@@ -39,6 +39,61 @@ describe('serena-search-guard.mjs', () => {
     expect(JSON.parse(r.out).hookSpecificOutput.permissionDecisionReason).toContain('mcp__serena__find_symbol');
   });
 
+  // Seen in the /dev-build 336 run 6 (a harmless redirect used to make the guard treat the command as a write), and
+  // the other ways to dump TypeScript that the first version missed.
+  it.each([
+    'ls packages/db && cat packages/db/drizzle.config.ts 2>/dev/null; cat packages/db/package.json | head -40',
+    'cat packages/db/drizzle.config.ts 2>&1',
+    'cat packages/core/src/a.ts >/dev/null 2>&1 || echo no',
+    'cat packages/core/src/a.ts &>/dev/null',
+    'cat packages/core/src/a.ts > /tmp/copy.txt',
+    'cat < packages/core/src/a.ts',
+    '(cd packages/core && cat src/a.ts)',
+    'echo $(cat packages/core/src/a.ts)',
+    'echo `head -5 packages/core/src/a.ts`',
+    'git grep -n model -- apps/api/src',
+    'git grep -l buildRunJob -- apps packages',
+    'git -C . grep -n effort',
+    'git grep -n effort packages/core/src/a.ts',
+    'git ls-files packages | xargs cat',
+    'git ls-files | xargs grep effort',
+    "find packages -name '*.ts' -exec cat {} \\;",
+    "find apps -name '*.tsx' -exec grep -n effort {} +",
+    "perl -ne 'print' packages/core/src/a.ts",
+    'python3 -c "print(open(\'packages/core/src/a.ts\').read())"',
+    'tac packages/core/src/a.ts',
+    'cut -c1-80 packages/core/src/a.ts',
+    'timeout 5 cat packages/core/src/a.ts',
+    'bat packages/core/src/a.ts',
+    'less packages/core/src/a.ts',
+    'nl packages/core/src/a.ts',
+  ])('denies %j', (command) => {
+    expect(denied(bash(command))).toBe(true);
+  });
+
+  it.each([
+    'ls packages/db 2>/dev/null | head',
+    'cat package.json 2>&1',
+    'cat docs/runbooks/runner-pod.md 2>/dev/null; wc -l packages/core/src/a.ts',
+    'cat images/runner/agents/claude/commands.sh',
+    'git grep -n "336" origin/main -- docs/superpowers/plans/ | head -20',
+    'git grep -ln "#336" origin/main -- docs',
+    'git grep -ln "#336\\|issues/336" origin/main -- docs | head',
+    'echo "a; cat packages/core/src/a.ts"',
+    'git ls-files packages/core | grep -iE "rout|rule" | grep -v test',
+    'git status --short && git log --oneline -3 && git add -A && git commit -q -m x',
+    'git diff --stat',
+    'find packages -name "*.ts" | wc -l',
+    'ls docs | xargs cat',
+    'grep -n graph .agent/skills/dev-plan/scripts/dev-plan.mjs',
+    'wc -l packages/core/src/a.ts',
+    "cat >> packages/core/src/a.test.ts <<'EOF'\ncat packages/core/src/b.ts\nEOF",
+    'echo done > packages/core/src/a.ts',
+    'sed -i s/a/b/ packages/core/src/a.ts 2>/dev/null',
+  ])('allows %j', (command) => {
+    expect(bash(command)).toEqual({ status: 0, out: '' });
+  });
+
   it('denies a cd into a code folder followed by a recursive grep', () => {
     expect(denied(bash('cd packages/core && grep -rn effort .'))).toBe(true);
   });
