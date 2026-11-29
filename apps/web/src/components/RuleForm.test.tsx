@@ -3,15 +3,30 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentModelsDto } from '@agentdesk/contracts';
+import { NO_EFFORT_HELP } from './EffortPicker';
 import { toModelList } from './ModelPicker';
 import { RuleForm, type RuleFormProps } from './RuleForm';
 import { RuleRow } from './RuleRow';
 import { RuleSentence, ruleAgentWarning, type RuleAgentOption, type RuleDraft } from './RuleSentence';
 
 const agents: RuleAgentOption[] = [
-  { id: 'a1', label: 'Claude - Personal', provider: 'claude', needsCredential: true, model: 'opus' },
-  { id: 'a2', label: 'Codex - Work', provider: 'codex', needsCredential: true, model: 'gpt-5' },
-  { id: 'a3', label: 'OpenCode - Own', provider: 'opencode', needsCredential: false },
+  {
+    id: 'a1',
+    label: 'Claude - Personal',
+    provider: 'claude',
+    needsCredential: true,
+    model: 'opus',
+    effortLevels: ['low', 'high', 'max'],
+  },
+  {
+    id: 'a2',
+    label: 'Codex - Work',
+    provider: 'codex',
+    needsCredential: true,
+    model: 'gpt-5',
+    effortLevels: ['low', 'high'],
+  },
+  { id: 'a3', label: 'OpenCode - Own', provider: 'opencode', needsCredential: false, effortLevels: [] },
 ];
 const draft: RuleDraft = {
   command: 'code-build',
@@ -180,5 +195,105 @@ describe('rule row agent wording and warning', () => {
     expect(
       screen.getByText('Claude - Personal has no working credential. Runs from this rule will fail.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('RuleForm effort', () => {
+  it('lists Default plus the levels of the chosen agent, and shows the saved value', () => {
+    render(<Stateful value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal', effort: 'high' }} />);
+    const effort = screen.getByLabelText('Effort');
+    expect(effort).toHaveValue('high');
+    expect(Array.from(effort.querySelectorAll('option')).map((o) => o.textContent)).toEqual([
+      'Default',
+      'low',
+      'high',
+      'max',
+    ]);
+  });
+
+  it('disables the field, with a note, for an agent without effort levels', () => {
+    render(<Stateful value={{ ...draft, agentId: 'a3', agentLabel: 'OpenCode - Own' }} />);
+    expect(screen.getByLabelText('Effort')).toBeDisabled();
+    expect(screen.getByLabelText('Effort')).toHaveAccessibleDescription(NO_EFFORT_HELP);
+  });
+
+  it('disables the field without the no-setting claim when the levels are unknown (no default levels, as on setup)', () => {
+    render(<Stateful value={draft} />);
+    expect(screen.getByLabelText('Effort')).toBeDisabled();
+    expect(screen.getByLabelText('Effort')).not.toHaveAccessibleDescription(NO_EFFORT_HELP);
+  });
+
+  it('does not claim a missing effort setting for a locked agent that is not in the list', () => {
+    render(<Stateful agentLocked agents={[]} value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal' }} />);
+    expect(screen.getByLabelText('Effort')).toBeDisabled();
+    expect(screen.getByLabelText('Effort')).not.toHaveAccessibleDescription(NO_EFFORT_HELP);
+  });
+
+  it('does not claim a missing effort setting while the agents load', () => {
+    render(
+      <Stateful
+        agents={[]}
+        agentsState="loading"
+        value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal' }}
+      />,
+    );
+    expect(screen.getByLabelText('Effort')).not.toHaveAccessibleDescription(NO_EFFORT_HELP);
+  });
+
+  it('saves a stale effort as null once the user sets it back to Default', async () => {
+    const onValue = vi.fn();
+    render(
+      <Stateful value={{ ...draft, agentId: 'a3', agentLabel: 'OpenCode - Own', effort: 'high' }} onValue={onValue} />,
+    );
+    expect(screen.getByLabelText('Effort')).toBeEnabled();
+    expect(screen.getByLabelText('Effort')).toHaveValue('high');
+    await userEvent.selectOptions(screen.getByLabelText('Effort'), 'Default');
+    expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ effort: null }));
+  });
+
+  it('uses the project default agent levels when no agent is named', () => {
+    render(<Stateful defaultEffortLevels={['low', 'medium']} value={draft} />);
+    expect(screen.getByLabelText('Effort')).toBeInTheDocument();
+  });
+
+  it('clears an effort the newly picked agent does not support', async () => {
+    const onValue = vi.fn();
+    render(
+      <Stateful
+        value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal', effort: 'max' }}
+        onValue={onValue}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText('With agent'), 'a2');
+    expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: 'a2', effort: null }));
+  });
+
+  it('keeps an effort the newly picked agent supports', async () => {
+    const onValue = vi.fn();
+    render(
+      <Stateful
+        value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal', effort: 'high' }}
+        onValue={onValue}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText('With agent'), 'a2');
+    expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: 'a2', effort: 'high' }));
+  });
+
+  it('reports a picked level', async () => {
+    const onValue = vi.fn();
+    render(<Stateful value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal' }} onValue={onValue} />);
+    await userEvent.selectOptions(screen.getByLabelText('Effort'), 'low');
+    expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ effort: 'low' }));
+  });
+
+  it('shows a field error', () => {
+    render(
+      <Stateful
+        value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal', effort: 'low' }}
+        errors={{ effort: 'Claude does not support this level.' }}
+      />,
+    );
+    expect(screen.getByLabelText('Effort')).toHaveAccessibleDescription('Claude does not support this level.');
   });
 });

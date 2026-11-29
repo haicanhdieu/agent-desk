@@ -41,7 +41,7 @@ export function createClaudeAdapter(http: AgentHttpGet = defaultHttp): AgentAdap
     pricing: { provider: 'anthropic' },
     builtinModels: ['opus', 'sonnet', 'haiku'].map((id) => ({ id, label: id })),
     credentialEnv: (type) => (type === 'oauth_token' ? 'CLAUDE_CODE_OAUTH_TOKEN' : 'ANTHROPIC_API_KEY'),
-    launchEnv: ({ model, baseUrl }) => [
+    launchEnv: ({ model, baseUrl, effort }) => [
       { name: 'AGENT', value: 'claude' },
       ...(model !== ''
         ? [
@@ -49,6 +49,7 @@ export function createClaudeAdapter(http: AgentHttpGet = defaultHttp): AgentAdap
             { name: 'ANTHROPIC_MODEL', value: model },
           ]
         : []),
+      ...(effort ? [{ name: 'AGENT_EFFORT', value: effort }] : []),
       ...(baseUrl ? [{ name: 'ANTHROPIC_BASE_URL', value: baseUrl }] : []),
     ],
     async listModels({ credential, baseUrl }) {

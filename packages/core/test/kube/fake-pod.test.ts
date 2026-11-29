@@ -33,6 +33,7 @@ const POD_ENV = [
   'FAKE_MAX_LIFE_MS',
   'FAKE_TRANSCRIPT_ADAPTER',
   'AGENT_MODEL',
+  'AGENT_EFFORT',
   'ANTHROPIC_BASE_URL',
   'AGENT',
   'OPENCODE_CONFIG_CONTENT',
@@ -73,6 +74,7 @@ async function boot(env: Record<string, string> = {}, stateDir: string | null = 
     RUN_MODE: '',
     // The launch line reads these; a shell that sets them must not leak in.
     AGENT_MODEL: '',
+    AGENT_EFFORT: '',
     ANTHROPIC_BASE_URL: '',
     AGENT: '',
     OPENCODE_CONFIG_CONTENT: '',
@@ -160,22 +162,36 @@ describe('fake-pod.mjs', () => {
         AGENT_MODEL: 'haiku',
         ANTHROPIC_BASE_URL: 'https://gateway.harbor-labs.com/v1/anthropic',
       });
-      expect(logLines()[0]).toBe('agentdesk: agent claude model haiku endpoint https://gateway.harbor-labs.com');
+      expect(logLines()[0]).toBe(
+        'agentdesk: agent claude model haiku effort default endpoint https://gateway.harbor-labs.com',
+      );
+    });
+
+    it('shows the effort between the model and the endpoint', async () => {
+      await boot({ AGENT_MODEL: 'haiku', AGENT_EFFORT: 'high' });
+      expect(logLines()[0]).toBe('agentdesk: agent claude model haiku effort high endpoint default');
+    });
+
+    it('sanitises the effort like the model', async () => {
+      await boot({ AGENT_EFFORT: 'a\nagentdesk: state running' });
+      expect(logLines().filter((l) => l.includes('agentdesk: agent '))).toEqual([
+        'agentdesk: agent claude model default effort a?agentdesk:?state?running endpoint default',
+      ]);
     });
 
     it('logs endpoint default without an address', async () => {
       await boot({ AGENT_MODEL: 'haiku' });
-      expect(logLines()[0]).toBe('agentdesk: agent claude model haiku endpoint default');
+      expect(logLines()[0]).toBe('agentdesk: agent claude model haiku effort default endpoint default');
     });
 
     it('logs endpoint default for an address that does not parse', async () => {
       await boot({ AGENT_MODEL: 'haiku', ANTHROPIC_BASE_URL: 'not a url' });
-      expect(logLines()[0]).toBe('agentdesk: agent claude model haiku endpoint default');
+      expect(logLines()[0]).toBe('agentdesk: agent claude model haiku effort default endpoint default');
     });
 
     it('logs model default without a model', async () => {
       await boot({});
-      expect(logLines()[0]).toBe('agentdesk: agent claude model default endpoint default');
+      expect(logLines()[0]).toBe('agentdesk: agent claude model default effort default endpoint default');
     });
 
     it.each([
@@ -196,20 +212,20 @@ describe('fake-pod.mjs', () => {
       ['an underscore in the host', 'https://gw_1.example.com/p', 'https://gw_1.example.com'],
     ])('prints the address like the runner does: %s', async (_n, url, endpoint) => {
       await boot({ ANTHROPIC_BASE_URL: url });
-      expect(logLines()[0]).toBe(`agentdesk: agent claude model default endpoint ${endpoint}`);
+      expect(logLines()[0]).toBe(`agentdesk: agent claude model default effort default endpoint ${endpoint}`);
     });
 
     it('replaces control characters in the model with ?, so it cannot forge a marker line', async () => {
       await boot({ AGENT_MODEL: 'a\rb\nagentdesk: state running\x1b[31mx' });
       expect(logLines().filter((l) => l.includes('agentdesk: agent '))).toEqual([
-        'agentdesk: agent claude model a?b?agentdesk:?state?running?[31mx endpoint default',
+        'agentdesk: agent claude model a?b?agentdesk:?state?running?[31mx effort default endpoint default',
       ]);
       expect(stateLines()).not.toContain('agentdesk: state running');
     });
 
     it('replaces C1 control characters and other characters outside the model id alphabet', async () => {
       await boot({ AGENT_MODEL: 'a\u009bb c d' });
-      expect(logLines()[0]).toMatch(/^agentdesk: agent claude model a\?+b\?+c\?d endpoint default$/);
+      expect(logLines()[0]).toMatch(/^agentdesk: agent claude model a\?+b\?+c\?d effort default endpoint default$/);
     });
 
     it('never prints credentials from the address or the API key', async () => {
@@ -218,21 +234,21 @@ describe('fake-pod.mjs', () => {
         ANTHROPIC_API_KEY: 'sk-ant-xyz',
       });
       const line = logLines()[0];
-      expect(line).toBe('agentdesk: agent claude model default endpoint default');
+      expect(line).toBe('agentdesk: agent claude model default effort default endpoint default');
       expect(read('log')).not.toContain('secret');
       expect(read('log')).not.toContain('sk-ant-xyz');
     });
 
     it('prints a model with $() neutralised, never evaluated', async () => {
       await boot({ AGENT_MODEL: '$(touch pwned) y' });
-      expect(logLines()[0]).toBe('agentdesk: agent claude model ??touch?pwned??y endpoint default');
+      expect(logLines()[0]).toBe('agentdesk: agent claude model ??touch?pwned??y effort default endpoint default');
     });
 
     it.each(['sonnet[1m]', 'vendor/model', 'arn:aws:bedrock:us-east-1:1:model/x.y_z+1@2-3'])(
       'prints the model id %s unchanged',
       async (model) => {
         await boot({ AGENT_MODEL: model });
-        expect(logLines()[0]).toBe(`agentdesk: agent claude model ${model} endpoint default`);
+        expect(logLines()[0]).toBe(`agentdesk: agent claude model ${model} effort default endpoint default`);
       },
     );
 
@@ -246,12 +262,12 @@ describe('fake-pod.mjs', () => {
         ['opencode', 'opencode/big-pickle'],
       ])('prints the launch line for %s', async (kind, model) => {
         await boot({ AGENT: kind, AGENT_MODEL: model });
-        expect(logLines()[0]).toBe(`agentdesk: agent ${kind} model ${model} endpoint default`);
+        expect(logLines()[0]).toBe(`agentdesk: agent ${kind} model ${model} effort default endpoint default`);
       });
 
       it('codex ignores an Anthropic address: it has no address field', async () => {
         await boot({ AGENT: 'codex', ANTHROPIC_BASE_URL: 'https://gw.example.com/v1' });
-        expect(logLines()[0]).toBe('agentdesk: agent codex model default endpoint default');
+        expect(logLines()[0]).toBe('agentdesk: agent codex model default effort default endpoint default');
       });
 
       it('opencode with an own endpoint prints its origin and never the key', async () => {
@@ -261,7 +277,9 @@ describe('fake-pod.mjs', () => {
           OPENCODE_CONFIG_CONTENT: inline('https://llm.example.com:8443/v1/path?x=1'),
           AGENTDESK_LLM_API_KEY: 'sk-canary-own-endpoint-key',
         });
-        expect(logLines()[0]).toBe('agentdesk: agent opencode model m1 endpoint https://llm.example.com:8443');
+        expect(logLines()[0]).toBe(
+          'agentdesk: agent opencode model m1 effort default endpoint https://llm.example.com:8443',
+        );
         expect(read('log')).not.toContain('sk-canary-own-endpoint-key');
       });
 
@@ -272,7 +290,7 @@ describe('fake-pod.mjs', () => {
         ['an address with userinfo', inline('https://u:p@llm.example.com/v1')],
       ])('opencode prints endpoint default for %s', async (_n, cfg) => {
         await boot({ AGENT: 'opencode', OPENCODE_CONFIG_CONTENT: cfg });
-        expect(logLines()[0]).toBe('agentdesk: agent opencode model default endpoint default');
+        expect(logLines()[0]).toBe('agentdesk: agent opencode model default effort default endpoint default');
       });
 
       it.each(['antigravity', 'nope', '$(id)'])('an unknown AGENT value is refused: %s', async (bad) => {
@@ -298,7 +316,9 @@ describe('fake-pod.mjs', () => {
         AGENT_MODEL: 'opus',
         ANTHROPIC_BASE_URL: 'https://gateway.harbor-labs.com/v1/anthropic',
       });
-      expect(logLines()[0]).toBe('agentdesk: agent claude model opus endpoint https://gateway.harbor-labs.com');
+      expect(logLines()[0]).toBe(
+        'agentdesk: agent claude model opus effort default endpoint https://gateway.harbor-labs.com',
+      );
     });
   });
 
@@ -306,7 +326,7 @@ describe('fake-pod.mjs', () => {
     it('logs checkout, plugins, a skipped setup and the session start, then the first turn working', async () => {
       await boot({ PROMPT: 'do the thing' });
       expect(logLines()).toEqual([
-        'agentdesk: agent claude model default endpoint default',
+        'agentdesk: agent claude model default effort default endpoint default',
         `agentdesk: checkout ${'0'.repeat(40)}`,
         'agentdesk: plugins begin',
         'agentdesk: plugins end',
@@ -381,7 +401,7 @@ describe('fake-pod.mjs', () => {
       await expect(boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume })).rejects.toMatchObject({ code: 79 });
       expect(read('exit')).toBe('79');
       expect(logLines()).toEqual([
-        'agentdesk: agent claude model default endpoint default',
+        'agentdesk: agent claude model default effort default endpoint default',
         'agentdesk: resume failed (no saved session)',
       ]);
     });
@@ -435,7 +455,7 @@ describe('fake-pod.mjs', () => {
       vi.clearAllTimers();
       await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume });
       expect(logLines()).toEqual([
-        'agentdesk: agent claude model default endpoint default',
+        'agentdesk: agent claude model default effort default endpoint default',
         'agentdesk: session resumed',
         'agentdesk: session started',
       ]);

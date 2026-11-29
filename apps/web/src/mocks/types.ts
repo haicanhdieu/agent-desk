@@ -48,6 +48,8 @@ export type RunSummary = {
   skill: string;
   agent: string;
   model: string;
+  /** The reasoning effort frozen on the run; absent when the rule set none. */
+  effort?: string;
   /** The agent's provider; absent is Claude. */
   provider?: AgentKind;
   ticket: Ticket;

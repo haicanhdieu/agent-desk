@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdtemp, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -184,9 +184,18 @@ describe('gh wrapper', () => {
   });
 
   it('fails clearly, without looping, when there is no real gh', async () => {
-    const r = await run('gh', ['--version'], { PATH: `${ghWrapperDir}:/usr/bin:/bin` });
-    expect(r.code).toBe(127);
-    expect(r.stderr).toContain('gh: not found');
+    // /usr/bin and /bin may hold a real gh (runner pods do), so use a PATH with only what the wrapper needs.
+    const toolDir = await mkdtemp(join(tmpdir(), 'no-gh-'));
+    try {
+      for (const tool of ['sh', 'dirname']) {
+        await symlink(await realpath(`/usr/bin/${tool}`), join(toolDir, tool));
+      }
+      const r = await run('gh', ['--version'], { PATH: `${ghWrapperDir}:${toolDir}` });
+      expect(r.code).toBe(127);
+      expect(r.stderr).toContain('gh: not found');
+    } finally {
+      await rm(toolDir, { recursive: true, force: true });
+    }
   });
 });
 

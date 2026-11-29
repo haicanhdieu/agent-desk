@@ -196,6 +196,8 @@ export const rules = pgTable(
     prompt: text('prompt'),
     /** Model this rule runs with; null follows the agent's default model. */
     model: text('model'),
+    /** Reasoning effort this rule runs with; null follows the agent's own default. */
+    effort: text('effort'),
     enabled: boolean('enabled').notNull().default(true),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
@@ -207,6 +209,7 @@ export const rules = pgTable(
     check('rules_skill_or_prompt_check', sql`(${t.skillName} is null) <> (${t.prompt} is null)`),
     check('rules_prompt_length_check', sql`char_length(${t.prompt}) <= 4000`),
     check('rules_model_check', sql`${t.model} is null or char_length(${t.model}) between 1 and 200`),
+    check('rules_effort_check', sql`${t.effort} is null or char_length(${t.effort}) between 1 and 32`),
     orgPolicy(),
   ],
 );
@@ -274,6 +277,8 @@ export const runs = pgTable(
     prompt: text('prompt'),
     /** Model the run was queued with (frozen at intake); null for runs queued before models existed. */
     model: text('model'),
+    /** Effort the run was queued with (frozen at intake); null follows the agent's default. */
+    effort: text('effort'),
     /** Final prompt sent to the agent, redacted; written once, null until the Job is created. */
     finalPrompt: text('final_prompt'),
     ticketRef: text('ticket_ref').notNull(),
@@ -367,6 +372,7 @@ export const runs = pgTable(
     check('runs_failure_stage_check', sql`${t.failureStage} in ('setup','agent')`),
     // Literals mirror FailureCode in @agentdesk/contracts.
     check('runs_failure_code_check', sql`${t.failureCode} in ('no_credential')`),
+    check('runs_effort_check', sql`${t.effort} is null or char_length(${t.effort}) between 1 and 32`),
     orgPolicy(),
   ],
 );

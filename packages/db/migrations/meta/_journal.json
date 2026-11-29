@@ -358,6 +358,13 @@
       "when": 1795622569727,
       "tag": "0050_run_failure_code",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795941045582,
+      "tag": "0051_rule_run_effort",
+      "breakpoints": true
     }
   ]
 }

@@ -82,6 +82,7 @@ export function toRuleAgentOption(a: AgentDto): RuleAgentOption {
     provider: a.provider,
     needsCredential: !AGENT_KIND_CAPABILITIES[a.provider].credentialOptional,
     model: a.model,
+    effortLevels: AGENT_KIND_CAPABILITIES[a.provider].effortLevels,
     connection: connectionOf(a),
   };
 }
@@ -125,6 +126,7 @@ export function toRule(
       agentLabel: agents === undefined ? LOADING_AGENT : agent ? agent.name : UNAVAILABLE_AGENT,
     }),
     model: dto.model,
+    effort: dto.effort,
     enabled: dto.enabled,
     stats: ruleStats(dto.stats, now),
     ...(warning !== '' && { warning }),

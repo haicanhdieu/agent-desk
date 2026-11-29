@@ -80,7 +80,7 @@ export function RunSidePanel({ data, collapsed, onExpand, links, maxRunsPerTicke
       term: 'Triggered by',
       value: <ActorRef actor={run.triggeredBy} note={data.triggerNote} noteHref={t.href} />,
     },
-    { term: 'Agent', value: <ModelTag agent={run.agent} model={run.model} /> },
+    { term: 'Agent', value: <ModelTag agent={run.agent} model={run.model} effort={run.effort} /> },
     ...(data.setup
       ? [
           {

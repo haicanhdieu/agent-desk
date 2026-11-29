@@ -1110,6 +1110,7 @@ const impl: Impl = {
       target,
       agentId,
       model: body.model ?? null,
+      effort: body.effort ?? null,
       kind,
       skillName: body.kind === 'skill' ? body.skillName : null,
       prompt: body.kind === 'prompt' ? body.prompt : null,
@@ -1129,6 +1130,7 @@ const impl: Impl = {
     if (enabled !== undefined) rule.enabled = enabled;
     if (body.agentId !== undefined) rule.agentId = body.agentId;
     if (body.model !== undefined) rule.model = body.model;
+    if (body.effort !== undefined) rule.effort = body.effort;
     // A kind switch sends kind plus the new field and clears the old one.
     if (kind !== undefined) rule.kind = kind;
     if (rule.kind === 'skill') {

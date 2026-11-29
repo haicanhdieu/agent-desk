@@ -332,6 +332,17 @@ describe('claude agent adapter', () => {
     ]);
   });
 
+  it('launchEnv adds AGENT_EFFORT only when an effort is set', () => {
+    const a = agentAdapterFor('claude');
+    expect(a.launchEnv({ model: '', baseUrl: null, credentialType: null, effort: 'high' })).toEqual([
+      { name: 'AGENT', value: 'claude' },
+      { name: 'AGENT_EFFORT', value: 'high' },
+    ]);
+    expect(a.launchEnv({ model: '', baseUrl: null, credentialType: null, effort: null }).map((e) => e.name)).toEqual([
+      'AGENT',
+    ]);
+  });
+
   it('builtinModels are opus, sonnet and haiku', () => {
     expect(agentAdapterFor('claude').builtinModels).toEqual([
       { id: 'opus', label: 'opus' },

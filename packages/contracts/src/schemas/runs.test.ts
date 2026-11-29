@@ -17,6 +17,7 @@ const run = {
   prompt: null,
   finalPrompt: null,
   agent: { id: ID, name: 'a', model: 'm', provider: 'claude' },
+  effort: null,
   ticket: { ref: 'r#1', kind: 'issue', number: 1, title: 't', url: 'https://example.test/1', labels: [] },
   args: null,
   status: 'paused',
@@ -299,6 +300,16 @@ describe('run usage on the DTOs', () => {
       nextQueuedNumber: null,
     });
     expect(stats.idleRun?.usage).toEqual(summary);
+  });
+});
+
+describe('RunDto effort', () => {
+  it('requires the effort key and accepts null or a level', () => {
+    const { effort: _e, ...noEffort } = run;
+    expect(RunDto.safeParse(noEffort).success).toBe(false);
+    expect(RunDto.safeParse({ ...run, effort: null }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, effort: 'high' }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, effort: 'a b' }).success).toBe(false);
   });
 });
 

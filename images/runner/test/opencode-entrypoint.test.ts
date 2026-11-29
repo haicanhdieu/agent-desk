@@ -64,7 +64,7 @@ describe('opencode entrypoint', () => {
     const home = newHome();
     const r = await runEntrypoint({ ...baseEnv(home), AGENT_MODEL: 'opencode/big-pickle' }, {});
     expect(r.exitCode).toBe(0);
-    expect(r.stdout[0]).toBe('agentdesk: agent opencode model opencode/big-pickle endpoint default');
+    expect(r.stdout[0]).toBe('agentdesk: agent opencode model opencode/big-pickle effort default endpoint default');
   });
 
   it('installs the status plugin where OpenCode auto-loads it, from the fixed file', async () => {
@@ -244,7 +244,7 @@ describe('opencode entrypoint', () => {
       const r = await runEntrypoint(env(newHome()), {});
       expect(r.exitCode).toBe(0);
       expect(r.stdout[0]).toBe(
-        'agentdesk: agent opencode model ??touch?PWNED? endpoint https://llm.example.invalid:8443',
+        'agentdesk: agent opencode model ??touch?PWNED? effort default endpoint https://llm.example.invalid:8443',
       );
       expect(imports(r)).toEqual([]);
     });
@@ -253,13 +253,17 @@ describe('opencode entrypoint', () => {
       const { AGENT_MODEL: _unset, ...rest } = env(newHome());
       const r = await runEntrypoint(rest, {});
       expect(r.exitCode).toBe(0);
-      expect(r.stdout[0]).toBe('agentdesk: agent opencode model default endpoint https://llm.example.invalid:8443');
+      expect(r.stdout[0]).toBe(
+        'agentdesk: agent opencode model default effort default endpoint https://llm.example.invalid:8443',
+      );
     });
 
     it('strips the agentdesk/ prefix from a plain model in the launch line', async () => {
       const r = await runEntrypoint({ ...env(newHome()), AGENT_MODEL: 'agentdesk/x' }, {});
       expect(r.exitCode).toBe(0);
-      expect(r.stdout[0]).toBe('agentdesk: agent opencode model x endpoint https://llm.example.invalid:8443');
+      expect(r.stdout[0]).toBe(
+        'agentdesk: agent opencode model x effort default endpoint https://llm.example.invalid:8443',
+      );
     });
 
     it('hands the key and the inline config to the CLI; hostile values reach no shell; the key is in no line', async () => {

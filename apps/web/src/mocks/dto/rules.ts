@@ -19,6 +19,7 @@ const rule = (
   target,
   agentId: ids.agent.invoicerApi,
   model: null,
+  effort: null,
   kind: 'skill',
   skillName: command,
   prompt: null,

@@ -125,6 +125,7 @@ export class RunsService {
       command: row.command,
       ruleKind: row.prompt !== null ? 'prompt' : 'skill',
       skillName: row.skillName,
+      effort: row.effort,
       // The live name, else the name recorded at queue time (the agent row can be gone: agent_id is ON DELETE SET NULL),
       // else a legacy run with neither.
       agent: {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AgentKind, PauseReason, RuleKind, RunListFilter, RunStatus, TicketKind, TriggerSource } from '../enums';
 import { AgentNote, WaitingOn } from './agent-state';
+import { AgentEffort } from './agents';
 import { Id, Timestamp } from './common';
 import { PageQuery, pageOf } from './page';
 import { RunUsageDetail, RunUsageSummary } from './usage';
@@ -34,6 +35,8 @@ export const RunDto = z.object({
   finalPrompt: z.string().nullable(),
   /** `id` and `provider` are the run's agent; null when the agent row is gone. */
   agent: z.object({ id: Id.nullable(), name: z.string(), model: z.string(), provider: AgentKind.nullable() }),
+  /** The reasoning effort frozen on the run when it was routed; null when the rule set none. */
+  effort: AgentEffort.nullable(),
   ticket: TicketDto,
   args: z.string().nullable(),
   status: RunStatus,

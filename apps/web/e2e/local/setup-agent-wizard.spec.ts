@@ -241,7 +241,9 @@ test.describe('BR-63, BR-64: the wizard swap on the real stack', () => {
       // A comment starts a run whose first pod line names the provider.
       const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
       try {
-        expect(await firstLine(runId)).toMatch(new RegExp(`^agentdesk: agent ${c.kind} model \\S+ endpoint \\S+$`));
+        expect(await firstLine(runId)).toMatch(
+          new RegExp(`^agentdesk: agent ${c.kind} model \\S+ effort default endpoint \\S+$`),
+        );
       } finally {
         await cancelRun(page, runId).catch(() => undefined);
       }

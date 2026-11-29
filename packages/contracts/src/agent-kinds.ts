@@ -14,6 +14,8 @@ export interface AgentKindCapability {
   modelOptional: boolean;
   /** The standard model names; each adapter in packages/core serves the same list (pinned by a parity test). */
   builtinModels: { id: string; label: string }[];
+  /** The reasoning-effort levels the agent's CLI accepts; empty when it has no effort setting. */
+  effortLevels: readonly string[];
 }
 
 const API_KEY_HELP = 'Billed per token. Usage cost shows on each run.';
@@ -44,6 +46,7 @@ export const AGENT_KIND_CAPABILITIES: Record<AgentKind, AgentKindCapability> = {
       { id: 'sonnet', label: 'sonnet' },
       { id: 'haiku', label: 'haiku' },
     ],
+    effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
   },
   codex: {
     label: 'OpenAI Codex',
@@ -68,6 +71,7 @@ export const AGENT_KIND_CAPABILITIES: Record<AgentKind, AgentKindCapability> = {
       { id: 'gpt-6-luna', label: 'GPT-6 Luna' },
       { id: 'gpt-5.5', label: 'GPT-5.5 (API key only)' },
     ],
+    effortLevels: ['low', 'medium', 'high', 'xhigh'],
   },
   opencode: {
     label: 'OpenCode',
@@ -100,8 +104,14 @@ export const AGENT_KIND_CAPABILITIES: Record<AgentKind, AgentKindCapability> = {
       { id: 'opencode/qwen4-max-free', label: 'Qwen4 Max (free)' },
       { id: 'opencode/nemotron-3.5-super-vl-free', label: 'Nemotron 3.5 Super VL (free)' },
     ],
+    effortLevels: [],
   },
 };
+
+/** True when the agent kind's CLI accepts this effort level. */
+export function isEffortSupported(kind: AgentKind, effort: string): boolean {
+  return AGENT_KIND_CAPABILITIES[kind].effortLevels.includes(effort);
+}
 
 /** The folder Codex and OpenCode share; searched after OpenCode's own folder. Claude Code does not read it. */
 export const SKILL_FOLDER_GENERIC = '.agents/skills';

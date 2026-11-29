@@ -136,6 +136,7 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
     skill: dto.skillName ?? 'Custom prompt',
     agent: dto.agent.name,
     model: dto.agent.model,
+    ...(dto.effort !== null && { effort: dto.effort }),
     ticket: {
       kind: dto.ticket.kind,
       number: dto.ticket.number,

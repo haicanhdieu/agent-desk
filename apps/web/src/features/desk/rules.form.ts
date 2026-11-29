@@ -19,7 +19,7 @@ import { useSaveRule } from './mutations';
  * The form's own view of the two contract branches: both kinds' fields live side by side, so switching kind keeps what
  * was typed. `toCreateRequest` narrows it to one branch.
  */
-export type RuleValues = Omit<CreateSkillRuleRequest, 'kind' | 'skillName' | 'agentId' | 'model'> &
+export type RuleValues = Omit<CreateSkillRuleRequest, 'kind' | 'skillName' | 'agentId' | 'model' | 'effort'> &
   Pick<CreateSkillRuleRequest, 'skillName'> &
   Pick<CreatePromptRuleRequest, 'prompt'> & {
     kind: RuleKind;
@@ -27,6 +27,8 @@ export type RuleValues = Omit<CreateSkillRuleRequest, 'kind' | 'skillName' | 'ag
     agentId: string | null;
     /** null follows the agent's default model; '' is an unfinished Other model… (not saveable). */
     model: string | null;
+    /** null follows the agent's default effort. */
+    effort: string | null;
   };
 type ValueField = Exclude<keyof RuleValues, 'enabled' | 'kind'>;
 /** The fields RuleForm shows as a field with a message; `agentId` has none (its message joins the banner). */
@@ -45,6 +47,7 @@ export function toCreateRequest(v: RuleValues): CreateRuleRequest {
     // No agentId is Project default: the API stores null and the rule follows the default agent.
     ...(v.agentId !== null && { agentId: v.agentId }),
     model: modelOf(v.model),
+    effort: v.effort,
   };
   return v.kind === 'prompt'
     ? { ...common, kind: 'prompt', prompt: v.prompt }
@@ -59,6 +62,7 @@ const SCREEN_FIELD = {
   skillName: 'skill',
   prompt: 'prompt',
   model: 'model',
+  effort: 'effort',
 } as const satisfies Record<ScreenValueField, string>;
 
 type ScreenField = (typeof SCREEN_FIELD)[ScreenValueField];
@@ -72,6 +76,7 @@ export const RULE_POINTERS: Record<string, ValueField> = {
   '/skillName': 'skillName',
   '/prompt': 'prompt',
   '/model': 'model',
+  '/effort': 'effort',
   // No screen field: the message is shown in the form banner.
   '/agentId': 'agentId',
 };
@@ -83,6 +88,7 @@ const modelIdMessage = AgentModelId.safeParse('!').error?.issues[0]?.message ?? 
 const SCHEMA_MESSAGE: Record<ValueField, string> = {
   agentId: 'Pick an agent.',
   model: modelIdMessage,
+  effort: 'Pick an effort level the agent supports.',
   command: 'Use lowercase letters, numbers and dashes, like code-build.',
   labelFilter: 'Check the labels.',
   target: 'Pick where the comment is posted.',
@@ -142,6 +148,7 @@ export function changedFields(base: RuleValues, value: RuleValues): UpdateRuleRe
   if (value.enabled !== base.enabled) body.enabled = value.enabled;
   if (value.agentId !== base.agentId) body.agentId = value.agentId;
   if (modelOf(value.model) !== base.model) body.model = modelOf(value.model);
+  if (value.effort !== base.effort) body.effort = value.effort;
   return body;
 }
 
@@ -168,6 +175,7 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
     enabled: initial?.enabled ?? true,
     agentId: initial?.agentId ?? null,
     model: initial?.model ?? null,
+    effort: initial?.effort ?? null,
   };
   // What the draft started from: an edit sends only what differs, so a row toggle made meanwhile is not reverted.
   const [base] = useState(defaultValues);
@@ -206,6 +214,7 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
     skillName: useField({ form, name: 'skillName' }),
     prompt: useField({ form, name: 'prompt' }),
     model: useField({ form, name: 'model' }),
+    effort: useField({ form, name: 'effort' }),
     agentId: useField({ form, name: 'agentId' }),
     kind: useField({ form, name: 'kind' }),
     enabled: useField({ form, name: 'enabled' }),
@@ -225,6 +234,7 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
       skillName: (v) => fields.skillName.handleChange(v),
       prompt: (v) => fields.prompt.handleChange(v),
       model: (v) => fields.model.handleChange(v),
+      effort: (v) => fields.effort.handleChange(v),
       agentId: (v) => fields.agentId.handleChange(v),
       kind: (v) => fields.kind.handleChange(v),
       enabled: (v) => fields.enabled.handleChange(v),
@@ -246,6 +256,7 @@ export function useRuleForm(org: string, projectId: string, { initial, defaultSk
       skillName: fields.skillName.state.value,
       prompt: fields.prompt.state.value,
       model: fields.model.state.value,
+      effort: fields.effort.state.value,
       agentId: fields.agentId.state.value,
       kind: fields.kind.state.value,
       enabled: fields.enabled.state.value,

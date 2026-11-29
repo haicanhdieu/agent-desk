@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { RuleKind, RuleTarget } from '../enums';
-import { AgentModelId } from './agents';
+import { AgentEffort, AgentModelId } from './agents';
 import { Id, SlugName, Timestamp } from './common';
 
 export const RULE_PROMPT_MAX = 4000;
@@ -14,6 +14,7 @@ export const RuleDto = z.object({
   target: RuleTarget,
   agentId: Id.nullable(),
   model: z.string().nullable(),
+  effort: AgentEffort.nullable(),
   kind: RuleKind,
   skillName: z.string().nullable(),
   prompt: z.string().nullable(),
@@ -29,6 +30,7 @@ const ruleCommon = {
   enabled: z.boolean(),
   agentId: Id.optional(),
   model: AgentModelId.nullable().optional(),
+  effort: AgentEffort.nullable().optional(),
 };
 
 export const CreateSkillRuleRequest = z.object({
@@ -56,6 +58,7 @@ export const UpdateRuleRequest = z
     enabled: ruleCommon.enabled.optional(),
     agentId: ruleCommon.agentId.nullable(),
     model: ruleCommon.model,
+    effort: ruleCommon.effort,
     kind: RuleKind.optional(),
     skillName: SlugName.optional(),
     prompt: RulePrompt.optional(),

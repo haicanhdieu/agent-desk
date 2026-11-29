@@ -1008,3 +1008,13 @@ describe('RunDetail page header in the shell', () => {
     expect(onTogglePanel).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('RunDetail effort', () => {
+  it('names the effort next to the model in the Agent fact, and nothing when the run has none', () => {
+    const data = runDetails.RunSucceeded;
+    const { rerender } = render(<RunDetailScreen data={{ ...data, run: { ...data.run, effort: 'high' } }} />);
+    expect(screen.getByText('effort high')).toBeInTheDocument();
+    rerender(<RunDetailScreen data={{ ...data, run: { ...data.run, effort: undefined } }} />);
+    expect(screen.queryByText(/effort/)).toBeNull();
+  });
+});

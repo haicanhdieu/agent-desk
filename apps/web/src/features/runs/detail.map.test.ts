@@ -45,6 +45,13 @@ describe('toRunDetail, final prompt', () => {
   });
 });
 
+describe('toRunDetail, effort', () => {
+  it('carries the effort frozen on the run, and none for a run without one', () => {
+    expect(detail(run({ effort: 'high' })).run.effort).toBe('high');
+    expect(detail(run({ effort: null })).run.effort).toBeUndefined();
+  });
+});
+
 describe('runDetailKey', () => {
   it.each([
     ['queued', 'RunStarting'],
