@@ -93,7 +93,7 @@ Two or more units: continue only when every unit in `UNITS` (and every fix unit)
 On the integration worktree, with `<base>` = `origin/main`, run **phase 4 A only** (gates; no Self-reviewer, because `dev-review` owns the whole-branch review):
 
 - With E2E requirements, the **E2E verifier** runs first, as in phase 4 A (`low` tier, `high` effort; it runs the e2e specs of the whole branch and reports, and commits nothing). Never skip it.
-- Run `verify.sh <integration worktree> origin/main --coverage` (full unit coverage per touched package).
+- Run `verify.sh <integration worktree> origin/main` (tests scoped to the diff against `origin/main` via `git diff`; never a full suite or a coverage run, the runner's resources are capped and CI is the backstop).
 
 "Unavailable" is not passed: block.
 
