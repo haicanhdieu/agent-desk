@@ -23,18 +23,22 @@ Task rules, on top of the skill's. The plan will be built by several agents at o
 
 A. Every task has these lines directly under its heading, in the shape of {MAIN}/.agent/skills/dev-plan/templates/plan-sections.md ("Task lines"): `**Depends on:** none` or `**Depends on:** Task 1, Task 4`, then `**Files:**` with every file the task creates, modifies or tests, exact paths in backticks. Write every dependency as "Task <n>" in full ("Task 1, Task 4", never "Task 1, 4" or a task's name); the check rejects anything else.
 
-B. A dependency is real only when the task uses an interface, type, route, table or file that another task creates or changes. "It reads better after", "same feature" and "lower task number" are not dependencies. List direct dependencies only.
+B. A dependency is real only when the task needs something another task creates or changes: an interface, type, route, table or file. A task that needs only an interface depends on the task that creates the interface, not on the task that implements it. "It reads better after", "same feature" and "lower task number" are not dependencies. List direct dependencies only.
 
-C. Shape for parallel work:
+C. Shape for parallel work: interfaces first. The three stages below are a shape of the dependency graph, not new sections in the plan.
 
-- Put what several tasks share into the earliest tasks: the contract in packages/contracts (AGENTS.md rule 1), a migration, a shared type or helper. Give them exact signatures in "Produces", so later tasks can be written against them without reading their code.
-- After that, cut along the lines where files do not overlap: by package or app (core, db, api, worker, web), then by route, screen or component.
+1. **Foundation.** The earliest tasks create what several tasks share: the contract in packages/contracts (AGENTS.md rule 1), a migration, shared types and helpers, and the service interfaces. Give them exact signatures in "Produces", so later tasks can be written against them without reading their code. Where a later task must call code that another task has not built yet, the foundation also adds a placeholder that fails with a clear "not implemented" error.
+2. **Parallel.** The core, db, api, worker and web tasks code against those interfaces and use test fakes, so no package waits for another's full implementation. Cut along the lines where files do not overlap: by package or app, then by route, screen or component.
+3. **Connect and prove.** Wiring, integration and e2e tasks depend on the implementations they connect or prove.
+
 - Two tasks that do not depend on each other must not touch the same file, tests included. When they would (a barrel export, a route table, a shared fixture), move that edit into one of them and make the other depend on it, or into the earlier shared task.
+- Each placeholder names, in the plan, the task that replaces it. None is left after the last task, and a connect task proves the real path without the fake.
 
-D. Size. A task is one slice a reviewer can accept or reject on its own, with its own tests: roughly 150 to 400 changed lines.
+D. Size. A task is one slice a reviewer can accept or reject on its own, with its own tests: roughly 150 to 1,000 changed lines.
 
 - Too small: a task that only adds an export, a config key, a type, a doc line or a rename. Fold it into the task that needs it.
-- Too big: over about 400 lines, or two parts that could be reviewed and built separately. Split it where the files part.
+- Too big: over about 1,000 lines. Split it where the files part.
+- Split a smaller task too when its parts touch separate files and can run in parallel. A higher maximum must not join work that could run at once.
 - Do not split one cohesive change across tasks just to add a wave.
 
 E. E2E. When the spec has an "## E2E requirements" section, every case in it (TC-<n.m>) is covered by a task that writes it as an e2e spec, grouped by screen or flow, not one task per rule. Name the rules and cases each such task covers; a rule marked "Not e2e" is proved by the test its "## Testing" row names. It depends on the tasks that deliver the behaviour it tests. Without that section, AGENTS.md's e2e rule still applies: each user-visible or cross-component behaviour gets an e2e step. The spec's "## Testing" section says at which layer each behaviour is proved and which fakes and fixtures are needed: put each test in the task that delivers its behaviour, and each new fake or fixture in the earliest task that needs it.
@@ -43,7 +47,7 @@ F. Storybook first. When the spec has a "## UI and Storybook" section, one task 
 
 G. Any new dependency goes under "## Needs approval", undecided. Every decision you made for the human is marked "Agent call:" with a one-line reason. Add no scope the spec does not state.
 
-Before you reply, check your own graph: for each task, could it start the moment its listed dependencies are merged, and does any other task that could run at the same time touch one of its files?
+Before you reply, check your own graph: for each task, could it start the moment its listed dependencies are merged, and does any other task that could run at the same time touch one of its files? Is any wait on the longest chain one that needs only an interface? Move that interface into the foundation.
 
 Reply with:
 

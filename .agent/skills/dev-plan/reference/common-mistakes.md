@@ -23,3 +23,4 @@ Each line is a mistake, then what to do instead.
 - Opening the PR on "looks fine" or silence: gate D needs a written yes.
 - `Closes #<n>` in the PR body, or no `dev-plan` label: `Refs #<n>`, and phase 7 step 6 checks the label; it belongs only on PRs this skill opens.
 - Creating or editing the linked issue yourself after the merge: the sync does it, once, idempotently.
+- A task that waits for another task's full implementation when it only needs the interface: put the interface (and a placeholder if it is called) in a foundation task and let both build in parallel (planner rules B and C).
