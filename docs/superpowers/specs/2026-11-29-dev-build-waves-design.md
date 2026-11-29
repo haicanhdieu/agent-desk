@@ -108,7 +108,7 @@ Builder rules (prompts):
 3. Take a separate git lock (`lock.sh` with its own name, so commits never wait behind a test run).
 4. Tick the task's plan checkboxes (inside the lock, so parallel ticks do not collide).
 5. `git add -- <paths> <plan file>`, then `git commit --only -F <msg> -- <paths> <plan file>` **[reasoned; V3]**.
-6. On `index.lock`: release, sleep 1-2 s, retry up to 10 times, then fail as a technical failure.
+6. On `index.lock`: release, sleep a random 0.2-1 s, retry up to 30 times, then fail as a technical failure (30 tries ride out a tool running plain `git status` in a tight loop; V3).
 7. Message ends with `Task: <t>` and the session's Co-Authored-By line. Prints `COMMIT=<sha>` and `PATHS=<list>`.
 
 The builder commits (not the orchestrator), so "the orchestrator never writes code" holds. A re-spawn adds another commit with the same trailer; never amend.
