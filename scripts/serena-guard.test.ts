@@ -34,6 +34,20 @@ describe('serena-guard.mjs', () => {
     expect(JSON.parse(r.out).hookSpecificOutput.permissionDecision).toBe('deny');
   });
 
+  // The LLM pod simulation (V8) passed relative_path "." and walked the whole checkout: anon memory reached 1.9 GiB
+  // and the 2 GiB pod OOM-killed a process. A path that names the checkout's root is no scope at all.
+  it.each(['.', './', ' . ', '/', './.', './/'])('denies find_symbol scoped to the root as %j', (relative_path) => {
+    const r = run(call(TOOL, { relative_path }));
+    expect(JSON.parse(r.out).hookSpecificOutput.permissionDecision).toBe('deny');
+  });
+
+  it('denies find_symbol scoped to the absolute path of the session root', () => {
+    const r = run(
+      JSON.stringify({ tool_name: TOOL, cwd: '/workspace/repo', tool_input: { relative_path: '/workspace/repo/' } }),
+    );
+    expect(JSON.parse(r.out).hookSpecificOutput.permissionDecision).toBe('deny');
+  });
+
   it('allows a scoped call', () => {
     expect(run(call(TOOL, { relative_path: 'packages/core' }))).toEqual({ status: 0, out: '' });
   });
