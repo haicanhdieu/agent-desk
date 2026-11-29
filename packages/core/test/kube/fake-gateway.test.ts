@@ -136,7 +136,7 @@ describe('FakeKubeGateway', () => {
     const c = collect(pod.name);
     await until(async () => c.lines.length >= 9);
     expect(c.lines.slice(0, 9)).toEqual([
-      'agentdesk: agent claude model claude-opus-4-1 endpoint default',
+      'agentdesk: agent claude model claude-opus-4-1 effort default endpoint default',
       'agentdesk: git identity bot bot@x.invalid',
       `agentdesk: checkout ${'0'.repeat(40)}`,
       'agentdesk: plugins begin',
@@ -180,7 +180,7 @@ describe('FakeKubeGateway', () => {
     const c = collect(name);
     await until(async () => c.lines.includes('agentdesk: session started'));
     expect(c.lines.slice(0, 4)).toEqual([
-      'agentdesk: agent claude model claude-opus-4-1 endpoint default',
+      'agentdesk: agent claude model claude-opus-4-1 effort default endpoint default',
       'agentdesk: git identity bot bot@x.invalid',
       'agentdesk: session resumed',
       'agentdesk: session started',

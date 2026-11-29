@@ -343,6 +343,13 @@ describe('run reads', () => {
     });
   });
 
+  it('a run DTO carries the effort frozen on the run, null when none', async () => {
+    const e = await insertRun({ effort: 'high' });
+    expect(expectContract('runs.get', await get(`/api/runs/${e.id}`))).toMatchObject({ effort: 'high' });
+    const n = await insertRun();
+    expect(expectContract('runs.get', await get(`/api/runs/${n.id}`))).toMatchObject({ effort: null });
+  });
+
   it('BR-45: a run takes its time limit, idle end and paused keep from the project, not from the agent', async () => {
     await withOrg(t.db, orgId, (tx) =>
       tx
