@@ -665,11 +665,19 @@ describe('rule effort', () => {
     expect(errorsOf(bad).map((e) => e.pointer)).toEqual(['/effort']);
   });
 
-  it('a legacy rule with no effort column value returns effort null', async () => {
+  it('a legacy rule inserted without the effort column returns effort null', async () => {
     const pid = await newProject();
     const made = expectContract('rules.create', await create({ ...promptRule, command: 'legacy' }, pid)) as RuleDto;
-    await withOrg(t.db, orgId, (tx) => tx.update(rulesTable).set({ effort: null }).where(eq(rulesTable.id, made.id)));
-    expect((await allRules(pid)).find((r) => r.id === made.id)?.effort).toBeNull();
+    const [row] = await withOrg(t.db, orgId, (tx) => tx.select().from(rulesTable).where(eq(rulesTable.id, made.id)));
+    if (!row) throw new Error('no rule');
+    const { id: _id, effort: _effort, ...rest } = row;
+    const [legacy] = await withOrg(t.db, orgId, (tx) =>
+      tx
+        .insert(rulesTable)
+        .values({ ...rest, command: 'legacy-2' })
+        .returning({ id: rulesTable.id }),
+    );
+    expect((await allRules(pid)).find((r) => r.id === legacy?.id)?.effort).toBeNull();
   });
 
   it('effort is checked inside the tenant: cross-org 404, member 403, other-project admin 404', async () => {
