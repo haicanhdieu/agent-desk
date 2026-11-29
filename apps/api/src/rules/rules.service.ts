@@ -2,7 +2,10 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { agents, projects, rules, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import {
+  AGENT_KIND_CAPABILITIES,
+  AgentKind,
   RuleTarget,
+  isEffortSupported,
   pageWindow,
   toPage,
   type Page,
@@ -68,6 +71,7 @@ export class RulesService {
       target: RuleTarget.parse(row.target),
       agentId: row.agentId,
       model: row.model,
+      effort: row.effort,
       kind: row.prompt !== null ? 'prompt' : 'skill',
       skillName: row.skillName,
       prompt: row.prompt,
@@ -134,6 +138,35 @@ export class RulesService {
     ]);
   }
 
+  /**
+   * 422 on /effort unless the agent kind the rule runs with accepts `effort`. The kind is the rule's agent, else the
+   * project's default agent. Nothing to check for a null effort or when the project has no agent to judge by.
+   */
+  private async assertEffortSupported(
+    tx: Tx,
+    projectId: string,
+    agentId: string | null,
+    effort: string | null,
+  ): Promise<void> {
+    if (effort === null) return;
+    const [agent] = await tx
+      .select({ provider: agents.provider })
+      .from(agents)
+      .where(
+        and(eq(agents.projectId, projectId), agentId === null ? eq(agents.isDefault, true) : eq(agents.id, agentId)),
+      )
+      .limit(1);
+    const kind = AgentKind.safeParse(agent?.provider);
+    if (!kind.success || isEffortSupported(kind.data, effort)) return;
+    const allowed = AGENT_KIND_CAPABILITIES[kind.data].effortLevels;
+    throw new UnprocessableProblemException('Unsupported effort', [
+      {
+        pointer: '/effort',
+        detail: `Effort ${effort} is not supported by ${kind.data}; allowed: ${allowed.length > 0 ? allowed.join(', ') : 'none'}`,
+      },
+    ]);
+  }
+
   list(org: OrgContext, projectId: string, q: PageQuery): Promise<Page<RuleDto>> {
     return withOrg(this.db, org.orgId, async (tx) => {
       const project = (await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)))[0];
@@ -167,6 +200,7 @@ export class RulesService {
     try {
       return await withOrg(this.db, org.orgId, async (tx) => {
         const agentId = await this.resolveAgent(tx, projectId, body.agentId);
+        await this.assertEffortSupported(tx, projectId, agentId, body.effort ?? null);
         const [row] = await tx
           .insert(rules)
           .values({
@@ -177,6 +211,7 @@ export class RulesService {
             target: body.target,
             agentId,
             model: body.model ?? null,
+            effort: body.effort ?? null,
             skillName: body.kind === 'skill' ? body.skillName : null,
             prompt: body.kind === 'prompt' ? body.prompt : null,
             enabled: body.enabled,
@@ -226,9 +261,19 @@ export class RulesService {
     }
     if (body.enabled !== undefined) set.enabled = body.enabled;
     if (body.model !== undefined) set.model = body.model;
+    if (body.effort !== undefined) set.effort = body.effort;
     try {
       return await withOrg(this.db, org.orgId, async (tx) => {
         if (body.agentId !== undefined) set.agentId = await this.resolveAgent(tx, existing.projectId, body.agentId);
+        // The agent and effort the rule ends up with, after the patch, must fit together.
+        if (body.agentId !== undefined || body.effort !== undefined) {
+          await this.assertEffortSupported(
+            tx,
+            existing.projectId,
+            set.agentId !== undefined ? set.agentId : existing.agentId,
+            set.effort !== undefined ? set.effort : existing.effort,
+          );
+        }
         const row =
           Object.keys(set).length === 0
             ? (await tx.select().from(rules).where(eq(rules.id, ruleId)))[0]

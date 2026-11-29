@@ -86,11 +86,11 @@
 - Consumes: `isEffortSupported`, `RuleDto.effort`.
 - Produces: create/update store `effort`; an unsupported effort returns 422 with pointer `/effort` and a message naming the agent kind and allowed levels. The kind checked is the rule's agent, else the project default agent. On update, the effective agent and effort after the patch are checked together.
 
-- [ ] **Step 1:** Failing integration tests: create with a supported effort (stored and returned); unsupported effort on opencode (422 `/effort`); rule with no agent uses the default agent's kind; update changing only the agent to a kind lacking the saved effort (422); update setting `effort: null`; legacy rule returns `effort: null`. Extend the existing cases for allowed, 403, 404, cross-tenant and project scope so they include `effort`.
-- [ ] **Step 2:** Run `pnpm --filter @agent-desk/api test -- rules.int`; expect FAIL.
-- [ ] **Step 3:** Implement in `rules.service.ts`; the tenant still comes from the session and queries stay in `withOrg`.
-- [ ] **Step 4:** Run again; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): validate and store rule effort`
+- [x] **Step 1:** Failing integration tests: create with a supported effort (stored and returned); unsupported effort on opencode (422 `/effort`); rule with no agent uses the default agent's kind; update changing only the agent to a kind lacking the saved effort (422); update setting `effort: null`; legacy rule returns `effort: null`. Extend the existing cases for allowed, 403, 404, cross-tenant and project scope so they include `effort`.
+- [x] **Step 2:** Run `pnpm --filter @agent-desk/api test -- rules.int`; expect FAIL.
+- [x] **Step 3:** Implement in `rules.service.ts`; the tenant still comes from the session and queries stay in `withOrg`.
+- [x] **Step 4:** Run again; expect PASS.
+- [x] **Step 5: Commit** `feat(api): validate and store rule effort`
 
 ### Task 5: Core intake and adapter env
 

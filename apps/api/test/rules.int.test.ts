@@ -580,3 +580,111 @@ describe('rules: permission (BR-33, BR-29)', () => {
     expect((await create({ ...valid, command: 'admin-made' }, other, admin)).statusCode).toBe(404);
   });
 });
+
+describe('rule effort', () => {
+  const newProject = async (): Promise<string> => (await makeProject(t, alice, await installFake(t, alice))).projectId;
+  const addAgent = async (pid: string, name: string, provider: string, model: string): Promise<string> => {
+    const [a] = await withOrg(t.db, orgId, (tx) =>
+      tx.insert(agents).values({ orgId, projectId: pid, name, provider, model }).returning({ id: agents.id }),
+    );
+    if (!a) throw new Error('no agent');
+    return a.id;
+  };
+
+  it('create with a supported effort stores and returns it; absent effort is null', async () => {
+    const pid = await newProject();
+    const res = await create({ ...promptRule, command: 'eff-ok', effort: 'high' }, pid);
+    expect(res.statusCode).toBe(201);
+    expect(expectContract('rules.create', res)).toMatchObject({ effort: 'high' });
+    expect((await allRules(pid)).find((r) => r.command === 'eff-ok')?.effort).toBe('high');
+    expect(expectContract('rules.create', await create({ ...promptRule, command: 'eff-none' }, pid))).toMatchObject({
+      effort: null,
+    });
+  });
+
+  it('an unsupported effort on an OpenCode agent is 422 on /effort and creates nothing', async () => {
+    const pid = await newProject();
+    const oc = await addAgent(pid, 'oc-eff', 'opencode', 'x/y');
+    const res = await create({ ...promptRule, command: 'oc-eff', agentId: oc, effort: 'high' }, pid);
+    expect(res.statusCode).toBe(422);
+    const errs = errorsOf(res);
+    expect(errs.map((e) => e.pointer)).toEqual(['/effort']);
+    expect(errs[0]?.detail).toContain('opencode');
+    expect(await allRules(pid)).toHaveLength(0);
+  });
+
+  it('an effort only some kinds accept names the kind and its allowed levels', async () => {
+    const pid = await newProject();
+    const res = await create(
+      { ...promptRule, command: 'codex-max', agentId: await addAgent(pid, 'cx', 'codex', 'gpt-5'), effort: 'max' },
+      pid,
+    );
+    expect(res.statusCode).toBe(422);
+    const detail = errorsOf(res)[0]?.detail ?? '';
+    expect(detail).toContain('codex');
+    expect(detail).toContain('low, medium, high, xhigh');
+  });
+
+  it('a rule with no agent is checked against the default agent kind', async () => {
+    const pid = await newProject();
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(agents).set({ provider: 'opencode' }).where(eq(agents.projectId, pid)),
+    );
+    const res = await create({ ...promptRule, command: 'default-oc', effort: 'low' }, pid);
+    expect(res.statusCode).toBe(422);
+    expect(errorsOf(res).map((e) => e.pointer)).toEqual(['/effort']);
+  });
+
+  it('changing only the agent to a kind lacking the saved effort is 422 and keeps the rule', async () => {
+    const pid = await newProject();
+    const made = expectContract(
+      'rules.create',
+      await create({ ...promptRule, command: 'mv', effort: 'max' }, pid),
+    ) as RuleDto;
+    const oc = await addAgent(pid, 'oc-mv', 'opencode', 'x/y');
+    const res = await patch(made.id, { agentId: oc });
+    expect(res.statusCode).toBe(422);
+    expect(errorsOf(res).map((e) => e.pointer)).toEqual(['/effort']);
+    expect((await allRules(pid)).find((r) => r.id === made.id)).toMatchObject({ agentId: null, effort: 'max' });
+    const ok = await patch(made.id, { agentId: oc, effort: null });
+    expect(expectContract('rules.update', ok)).toMatchObject({ agentId: oc, effort: null });
+  });
+
+  it('update sets effort, keeps it when untouched, and null clears it', async () => {
+    const pid = await newProject();
+    const made = expectContract('rules.create', await create({ ...promptRule, command: 'upd' }, pid)) as RuleDto;
+    expect(expectContract('rules.update', await patch(made.id, { effort: 'medium' }))).toMatchObject({
+      effort: 'medium',
+    });
+    expect(expectContract('rules.update', await patch(made.id, { enabled: false }))).toMatchObject({
+      effort: 'medium',
+    });
+    expect(expectContract('rules.update', await patch(made.id, { effort: null }))).toMatchObject({ effort: null });
+    const bad = await patch(made.id, { effort: 'ultra' });
+    expect(bad.statusCode).toBe(422);
+    expect(errorsOf(bad).map((e) => e.pointer)).toEqual(['/effort']);
+  });
+
+  it('a legacy rule with no effort column value returns effort null', async () => {
+    const pid = await newProject();
+    const made = expectContract('rules.create', await create({ ...promptRule, command: 'legacy' }, pid)) as RuleDto;
+    await withOrg(t.db, orgId, (tx) => tx.update(rulesTable).set({ effort: null }).where(eq(rulesTable.id, made.id)));
+    expect((await allRules(pid)).find((r) => r.id === made.id)?.effort).toBeNull();
+  });
+
+  it('effort is checked inside the tenant: cross-org 404, member 403, other-project admin 404', async () => {
+    const pid = await newProject();
+    const other = await newProject();
+    expect((await create({ ...promptRule, command: 'x-org-eff', effort: 'low' }, pid, bob)).statusCode).toBe(404);
+    const made = expectContract(
+      'rules.create',
+      await create({ ...promptRule, command: 'scoped', effort: 'low' }, pid),
+    ) as RuleDto;
+    expect((await patch(made.id, { effort: 'high' }, bob)).statusCode).toBe(404);
+    const member = await inviteAndLogin(t, orgId, 'rules-eff-member', 'member', { type: 'org' });
+    expect((await patch(made.id, { effort: 'high' }, member)).statusCode).toBe(403);
+    const admin = await inviteAndLogin(t, orgId, 'rules-eff-admin', 'admin', { type: 'project', projectIds: [other] });
+    expect((await patch(made.id, { effort: 'high' }, admin)).statusCode).toBe(404);
+    expect((await create({ ...promptRule, command: 'p-out', effort: 'low' }, pid, admin)).statusCode).toBe(404);
+  });
+});
