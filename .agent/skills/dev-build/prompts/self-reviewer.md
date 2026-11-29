@@ -11,7 +11,7 @@ Round: {ROUND}.
 - Round 1: read the whole unit diff, `git -C {WORKTREE} diff {BASE}...HEAD`.
 - Round 2: read only `git -C {WORKTREE} diff {SINCE}..HEAD` (the changes made since round 1) and the file of round 1 findings and how each was resolved. Your only job: does each fix resolve its finding, and did a fix add a defect? Do not re-raise a resolved or declined finding, and do not re-review code that did not change. Do steps 3 and 6 below only for what the new changes touch.
 
-Read first: {MAIN}/.agent/skills/dev-review/reference/severity.md (rate every finding with it), the "Dimensions" list in {MAIN}/.agent/skills/dev-review/prompts/reviewer.md (each dimension's focus and convention files are yours), docs/conventions/code-review-checklist.md and the docs/conventions/ file for each area the diff touches (all in {WORKTREE}).
+Read first: {MAIN}/.agent/skills/dev-build/reference/severity.md (rate every finding with it), {MAIN}/.agent/skills/dev-build/reference/review-dimensions.md (each dimension's focus and convention files are yours), docs/conventions/code-review-checklist.md and the docs/conventions/ file for each area the diff touches (all in {WORKTREE}).
 
 Do this:
 
