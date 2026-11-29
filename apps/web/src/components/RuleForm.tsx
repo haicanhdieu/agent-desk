@@ -22,7 +22,7 @@ export interface RuleFormProps {
   agentLocked?: boolean;
   /** With it, the form shows a "Model" field (Default model first) after "With agent". */
   modelField?: { list: ModelList; help: ReactNode };
-  /** The effort levels of the project default agent's kind, used while the rule names no agent. Absent means none. */
+  /** The effort levels of the project default agent's kind, used while the rule names no agent. Absent means unknown: the Effort field is disabled without a note. */
   defaultEffortLevels?: readonly string[];
   /** Setup page spacing: 24px between the sentence card and the fields (the desk pane keeps 16px). */
   spacious?: boolean;
@@ -87,7 +87,8 @@ export function RuleForm({
     const effort = value.effort != null && levels.includes(value.effort) ? value.effort : null;
     set({ agentId: next ? next.id : null, agentLabel: next?.label, model: null, effort });
   };
-  const effortLevels = value.agentId === null ? (defaultEffortLevels ?? []) : (current?.effortLevels ?? []);
+  // undefined means unknown (no default levels, agent list locked or loading, agent gone), not "no effort setting".
+  const effortLevels = value.agentId === null ? defaultEffortLevels : current?.effortLevels;
   const promptLength = (value.prompt ?? '').length;
   return (
     <div className={spacious ? `${styles.form} ${styles.formSpacious}` : styles.form}>

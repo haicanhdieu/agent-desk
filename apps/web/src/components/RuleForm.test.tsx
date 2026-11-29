@@ -26,7 +26,7 @@ const agents: RuleAgentOption[] = [
     model: 'gpt-5',
     effortLevels: ['low', 'high'],
   },
-  { id: 'a3', label: 'OpenCode - Own', provider: 'opencode', needsCredential: false },
+  { id: 'a3', label: 'OpenCode - Own', provider: 'opencode', needsCredential: false, effortLevels: [] },
 ];
 const draft: RuleDraft = {
   command: 'code-build',
@@ -215,6 +215,40 @@ describe('RuleForm effort', () => {
     render(<Stateful value={{ ...draft, agentId: 'a3', agentLabel: 'OpenCode - Own' }} />);
     expect(screen.getByLabelText('Effort')).toBeDisabled();
     expect(screen.getByLabelText('Effort')).toHaveAccessibleDescription(NO_EFFORT_HELP);
+  });
+
+  it('disables the field without the no-setting claim when the levels are unknown (no default levels, as on setup)', () => {
+    render(<Stateful value={draft} />);
+    expect(screen.getByLabelText('Effort')).toBeDisabled();
+    expect(screen.getByLabelText('Effort')).not.toHaveAccessibleDescription(NO_EFFORT_HELP);
+  });
+
+  it('does not claim a missing effort setting for a locked agent that is not in the list', () => {
+    render(<Stateful agentLocked agents={[]} value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal' }} />);
+    expect(screen.getByLabelText('Effort')).toBeDisabled();
+    expect(screen.getByLabelText('Effort')).not.toHaveAccessibleDescription(NO_EFFORT_HELP);
+  });
+
+  it('does not claim a missing effort setting while the agents load', () => {
+    render(
+      <Stateful
+        agents={[]}
+        agentsState="loading"
+        value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal' }}
+      />,
+    );
+    expect(screen.getByLabelText('Effort')).not.toHaveAccessibleDescription(NO_EFFORT_HELP);
+  });
+
+  it('saves a stale effort as null once the user sets it back to Default', async () => {
+    const onValue = vi.fn();
+    render(
+      <Stateful value={{ ...draft, agentId: 'a3', agentLabel: 'OpenCode - Own', effort: 'high' }} onValue={onValue} />,
+    );
+    expect(screen.getByLabelText('Effort')).toBeEnabled();
+    expect(screen.getByLabelText('Effort')).toHaveValue('high');
+    await userEvent.selectOptions(screen.getByLabelText('Effort'), 'Default');
+    expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ effort: null }));
   });
 
   it('uses the project default agent levels when no agent is named', () => {

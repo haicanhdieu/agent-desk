@@ -32,6 +32,12 @@ describe('EffortPicker', () => {
     expect(screen.getByLabelText('Effort')).toHaveAccessibleDescription(NO_EFFORT_HELP);
   });
 
+  it('is disabled without the no-setting claim when the levels are unknown', () => {
+    render(<EffortPicker levels={undefined} value={null} onChange={() => {}} />);
+    expect(screen.getByLabelText('Effort')).toBeDisabled();
+    expect(screen.getByLabelText('Effort')).not.toHaveAccessibleDescription(NO_EFFORT_HELP);
+  });
+
   it('stays editable when a saved effort is not in the levels, so it can be set back to Default', async () => {
     const onChange = vi.fn();
     render(<EffortPicker levels={[]} value="high" onChange={onChange} />);
