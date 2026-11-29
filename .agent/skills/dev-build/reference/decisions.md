@@ -6,6 +6,7 @@ The **Advisor** rules on a question that would otherwise wait for a human, from 
 
 - **Phase 1, Triage `BLOCKED`:** any single question, including a missing task list or plan (it escalates those itself; it never writes one).
 - **Phase 3, builder `blocked`:** the task contradicts the code, a spec or another task; a choice of test or behavior; two ways that both meet the rules; a "product decision" a spec, ADR or convention may settle.
+- **Phase 3, waves:** a plan defect (`waves.mjs` reports a graph error, or a `NEEDS_FILES` shows the plan is wrong, [waves.md](../phases/waves.md)).
 - **Phase 3, Fixer can't reproduce:** what to try next (another repro route, logs, a different entry point), or whether the report is not a bug.
 - **Phase 4, self-review:** only an `E2E RULE:` finding (a rule that looks wrong or contradicts another). Never a finding you can't rule on, and never a red gate: treat the finding as real or decline it with evidence, and fix the gate. Self-review has exactly 2 rounds and gets no Advisor round.
 - **Phase 5, PR agent stopped:** a judgment call (e.g. a diff well over about 5,000 lines) or a failed preflight (it says what to fix, never to skip).
@@ -21,16 +22,16 @@ The **Advisor** rules on a question that would otherwise wait for a human, from 
 
 **Repeats.** Call the Advisor as often as needed. Keep a list of each question and decision. A repeat, an agent contradicting a decision (including a finding starting `DECISION:`), or a builder blocked again on the same point still goes to the Advisor, which escalates it (MUST ESCALATE 11), so every human stop carries an Advisor verdict.
 
-**Spawn** it as [prompts/README.md](../prompts/README.md) says, only when nothing else runs in the worktree it reads. Values:
+**Spawn** it as [prompts/README.md](../prompts/README.md) says, only when nothing else runs in the checkout it reads (mid-wave: start no new builder and let the running ones return first). Values:
 
 - `WORKFLOW`: `dev-build` (or `dev-review`);
 - `SUBJECT`: `issue #<n> (kind: bug | feature | unknown)` (dev-review: `PR #<pr>, which closes issue #<n>` or `has no issue`);
-- `ASKED_BY`: the agent and step (e.g. `Implementer task 3 of unit U2`, `orchestrator, about a Self-reviewer finding`, `orchestrator, about a stop condition`);
+- `ASKED_BY`: the agent and step (e.g. `Implementer task 3, wave 2`, `orchestrator, about a Self-reviewer finding`, `orchestrator, about a stop condition`);
 - `QUESTION`: the asker's `QUESTION`, or the finding line(s) and your one-line question, verbatim;
 - `FOUND`: the asker's ROOT CAUSE / CHANGES / FINDINGS / JUDGMENT CALLS sections verbatim (or a scratchpad file holding them), or `none`;
 - `TASK_SOURCE`: `issue body`, the plan path and task heading, or `none`;
 - `DECISIONS`: every accepted decision so far this run;
-- `WHERE`: the worktree path, or in phase 1 `main checkout <path>` (it then reads from `origin/main`).
+- `WHERE`: the run's checkout path, or in phase 1 `main checkout <path>` (it then reads from `origin/main`).
 
 **Check its reply before acting** (its ruling is unchecked until you check it):
 

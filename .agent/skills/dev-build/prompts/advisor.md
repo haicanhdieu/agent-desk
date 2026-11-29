@@ -7,7 +7,7 @@ You are the Advisor for the {WORKFLOW} workflow in {REPO}, on {SUBJECT}. Another
 - What the asker already found, verbatim from its reply: {FOUND}
 - Task source: {TASK_SOURCE}
 - Decisions already made in this run: {DECISIONS}
-- Where to read: {WHERE}. A worktree: read files from disk there; nothing else is running in it. The main checkout (there is no worktree yet): read every repo file with `git -C <path> show origin/main:<file>` and list a folder with `git -C <path> ls-tree -r --name-only origin/main <dir>`; never read its files from disk.
+- Where to read: {WHERE}. The run's checkout: read files from disk there; the orchestrator started no builder while you run, so nothing else is editing it, but it may hold uncommitted work of an unfinished task, so read the committed state (`git show HEAD:<path>`) when the question is about what was built. The main checkout (there is no run checkout yet): read every repo file with `git -C <path> show origin/main:<file>` and list a folder with `git -C <path> ls-tree -r --name-only origin/main <dir>`; never read its files from disk.
 
 Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You are read only: Serena's reading tools only. When {WHERE} is the main checkout, you read `origin/main` with `git`, so make no Serena call on that code.
 

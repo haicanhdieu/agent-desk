@@ -1,0 +1,237 @@
+#!/usr/bin/env node
+// Claude Code PreToolUse hook (matcher "Bash|Grep"): while Serena is on, deny reading or searching TypeScript code
+// of this checkout with shell tools, so agents call Serena instead. Every command of a compound line is judged on its
+// own (split on ; && || | & newline, subshells and $( ) or backticks). Denied: cat/head/tail/sed/awk/grep/rg/perl/... on
+// a .ts/.tsx file (stdin redirects included), a recursive grep/rg over a code folder, `git grep` over code,
+// `xargs <reader>` and `find -exec <reader>` over code, and the Grep tool over TypeScript. Allowed: output redirects
+// (`2>/dev/null`, `> file`) are not reads, sed -i, anything outside this checkout (a run worktree, /tmp), docs and
+// config, git diff/show/log (code-tools.md reads refs with git), the Read tool (Edit needs it), and any command that
+// carries the marker `serena-fallback` (use it only after a Serena call failed or returned nothing). Unparseable
+// input is allowed (no output, exit 0). Registered by scripts/runner-serena.sh.
+import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = posix.resolve(posix.dirname(fileURLToPath(import.meta.url)), '..');
+const CODE_DIRS = new Set(['apps', 'packages', 'scripts', 'images']);
+const READERS = new Set([
+  ...[
+    'cat',
+    'head',
+    'tail',
+    'tac',
+    'nl',
+    'less',
+    'more',
+    'bat',
+    'cut',
+    'sort',
+    'uniq',
+    'diff',
+    'cmp',
+    'strings',
+    'xxd',
+  ],
+  ...['sed', 'awk', 'perl', 'python', 'python3', 'ruby', 'grep', 'egrep', 'fgrep', 'rg', 'ag'],
+]);
+const WRAPPERS = new Set(['time', 'timeout', 'nice', 'nohup', 'sudo', 'command', 'env', 'builtin']);
+const TS_FILE = /\.(ts|tsx|mts|cts)$/;
+const FALLBACK = 'serena-fallback';
+
+const REASON =
+  'Serena is on for this checkout: read and search TypeScript with its tools, not the shell. ' +
+  'mcp__serena__get_symbols_overview (relative_path=<file>) lists a file; mcp__serena__find_symbol ' +
+  '(name_path_pattern, relative_path=<file or folder>, include_body=true) reads one symbol; ' +
+  'mcp__serena__find_referencing_symbols finds callers. ' +
+  `If a Serena call failed or returned nothing, retry the same command with "# ${FALLBACK}: <what failed>" appended.`;
+
+const under = (p) => p === ROOT || p.startsWith(`${ROOT}/`);
+const unquote = (t) => t.replace(/^['"]|['"]$/g, '');
+const codeDir = (p) => {
+  if (!under(p)) return false;
+  const rel = posix.relative(ROOT, p);
+  return rel === '' || CODE_DIRS.has(rel.split('/')[0]);
+};
+const tsWord = (w, cwd) => TS_FILE.test(w) && under(posix.resolve(cwd, w));
+const limitsToOtherTypes = (args) =>
+  args.some((t) => /^--include=|^--glob=|^-g$|^--type=|^-t$/.test(t)) && !/(^|[=*.,{ ])tsx?\b/.test(args.join(' '));
+
+/** Words of a segment without redirections: output targets (`2>&1`, `>/dev/null`, `> file`) are not read, `< file` is. */
+function wordsOf(tokens) {
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    let m;
+    if (/^<<</.test(t) || /^\d*<<-?/.test(t)) continue; // here-string, heredoc (its body is cut before)
+    if ((m = /^(?:\d*|&)>>?(.*)$/.exec(t))) {
+      if (m[1] === '') i++; // the target is the next token
+      continue;
+    }
+    if ((m = /^\d*<(.*)$/.exec(t))) {
+      if (m[1] !== '') out.push(unquote(m[1]));
+      else if (tokens[i + 1] !== undefined) out.push(unquote(tokens[++i]));
+      continue;
+    }
+    out.push(unquote(t));
+  }
+  return out;
+}
+
+/** True when this command (one segment of the line) dumps or searches TypeScript of the checkout. */
+function readsCode(tokensIn, cwd, whole) {
+  const tokens = wordsOf(tokensIn);
+  while (tokens.length > 0 && (/^\w+=/.test(tokens[0]) || WRAPPERS.has(tokens[0]) || /^\d+$/.test(tokens[0]))) {
+    tokens.shift();
+  }
+  if (tokens[0] === 'xargs') {
+    const cmd = tokens.slice(1).find((t) => !t.startsWith('-'));
+    // The files come from a pipe we cannot see: deny unless the line is clearly about docs or config.
+    const docsOnly =
+      /\b(docs|\.agent|\.github)\b|\.(md|json|sh|ya?ml|sql)\b/.test(whole) &&
+      !/\.tsx?\b|\b(apps|packages)\b/.test(whole);
+    return READERS.has(cmd) && under(cwd) && !docsOnly;
+  }
+  if (tokens[0] === 'find') {
+    const at = tokens.findIndex((t) => t === '-exec' || t === '-execdir' || t === '-ok');
+    if (at < 0 || !READERS.has(tokens[at + 1])) return false;
+    const paths = tokens.slice(1, at).filter((t) => !t.startsWith('-') && !t.startsWith('(') && !t.startsWith('!'));
+    const tsPattern = tokens.some((t) => /\.tsx?$/.test(t));
+    return tsPattern || (paths.length === 0 ? codeDir(cwd) : paths.some((p) => codeDir(posix.resolve(cwd, p))));
+  }
+  if (tokens[0] === 'git') {
+    let i = 1;
+    while (i < tokens.length && tokens[i].startsWith('-')) i += tokens[i] === '-C' || tokens[i] === '-c' ? 2 : 1;
+    if (tokens[i] !== 'grep') return false; // diff, show and log are how code-tools.md says to read refs
+    const rest = tokens.slice(i + 1);
+    const dash = rest.indexOf('--');
+    // Pathspecs: everything after `--`, else the words that look like paths (the pattern and a ref do not).
+    const specs = dash >= 0 ? rest.slice(dash + 1) : rest.filter((t) => !t.startsWith('-') && t.includes('/'));
+    if (specs.length === 0) return under(cwd); // no pathspec: the whole tree
+    return specs.some((s) => tsWord(s, cwd) || codeDir(posix.resolve(cwd, s)) || /\*\.tsx?$/.test(s));
+  }
+  const cmd = tokens[0];
+  if (!READERS.has(cmd)) return false;
+  const args = tokens.slice(1);
+  if (cmd === 'sed' && args.some((t) => t === '--in-place' || /^-[a-zA-Z]*i/.test(t))) return false; // a write
+  const plain = args.filter((t) => !t.startsWith('-'));
+  if (plain.some((w) => tsWord(w, cwd))) return true;
+  const recursive =
+    cmd === 'rg' ||
+    cmd === 'ag' ||
+    (/^e?f?grep$/.test(cmd) && args.some((t) => t === '--recursive' || /^-[a-zA-Z]*[rR]/.test(t)));
+  if (!recursive || limitsToOtherTypes(args)) return false;
+  const paths = plain.slice(1); // plain[0] is the pattern
+  return paths.length === 0 ? codeDir(cwd) : paths.some((w) => codeDir(posix.resolve(cwd, w)));
+}
+
+/** Cuts heredoc bodies: they are file content, not commands. */
+function withoutHeredocs(command) {
+  const lines = command.split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]);
+    const m = /<<-?\s*(['"]?)(\w+)\1/.exec(lines[i]);
+    if (m) {
+      i++;
+      while (i < lines.length && lines[i].trim() !== m[2]) i++;
+    }
+  }
+  return out.join('\n');
+}
+
+/**
+ * Splits a line into commands on ; && || | & newline ( ) and backticks outside quotes (a quoted `\|` or `;` is part of
+ * an argument). Inside double quotes only `$(` and backticks still start a command.
+ */
+function splitCommands(command) {
+  const parts = [];
+  let cur = '';
+  let quote = '';
+  const cut = () => {
+    parts.push(cur);
+    cur = '';
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote === "'") {
+      if (c === "'") quote = '';
+      cur += c;
+    } else if (quote === '"') {
+      if (c === '"') quote = '';
+      else if (c === '`' || (c === '$' && command[i + 1] === '(')) {
+        cut();
+        if (c === '$') i++;
+        continue;
+      } else if (c === '\\') {
+        cur += c + (command[++i] ?? '');
+        continue;
+      }
+      cur += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      cur += c;
+    } else if (c === '\\') {
+      cur += c + (command[++i] ?? '');
+    } else if (c === '&' && command[i + 1] === '>') {
+      cur += c; // &>file is a redirect, not a separator
+    } else if ('&|;\n()`'.includes(c)) {
+      cut();
+    } else if (c === '$' && command[i + 1] === '(') {
+      cut();
+      i++;
+    } else {
+      cur += c;
+    }
+  }
+  cut();
+  return parts;
+}
+
+function bashDenied(commandIn, cwdIn) {
+  if (commandIn.includes(FALLBACK)) return false;
+  const command = withoutHeredocs(commandIn);
+  let cwd = typeof cwdIn === 'string' && cwdIn !== '' ? posix.resolve(cwdIn) : ROOT;
+  // A scripting one-liner opens the file inside its own quotes: any .ts path on such a line counts as a read.
+  if (/\b(python3?|perl|ruby)\b/.test(command)) {
+    const ts = command.match(/[\w./@-]+\.(?:ts|tsx|mts|cts)\b/g) ?? [];
+    if (ts.some((w) => tsWord(w, cwd))) return true;
+  }
+  for (const segment of splitCommands(command)) {
+    const tokens = segment.trim().split(/\s+/).filter(Boolean);
+    if (tokens[0] === 'cd' && tokens[1] !== undefined) cwd = posix.resolve(cwd, unquote(tokens[1]));
+    else if (tokens.length > 0 && readsCode(tokens, cwd, command)) return true;
+  }
+  return false;
+}
+
+function grepDenied(input, cwdIn) {
+  const cwd = typeof cwdIn === 'string' && cwdIn !== '' ? posix.resolve(cwdIn) : ROOT;
+  const path = posix.resolve(cwd, typeof input?.path === 'string' ? input.path : '.');
+  if (!under(path)) return false;
+  const glob = typeof input?.glob === 'string' ? input.glob : '';
+  const type = typeof input?.type === 'string' ? input.type : '';
+  if (glob !== '' || type !== '') return /\bts\b|tsx|\.ts|\*ts/.test(`${glob} ${type}`) || /^(ts|js)$/.test(type);
+  return TS_FILE.test(path) || codeDir(path);
+}
+
+try {
+  const event = JSON.parse(readFileSync(0, 'utf8'));
+  const tool = event?.tool_name;
+  const input = event?.tool_input;
+  const denied =
+    (tool === 'Bash' && typeof input?.command === 'string' && bashDenied(input.command, event.cwd)) ||
+    (tool === 'Grep' && grepDenied(input, event.cwd));
+  if (denied) {
+    process.stdout.write(
+      `${JSON.stringify({
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: REASON,
+        },
+      })}\n`,
+    );
+  }
+} catch {
+  // Unreadable or invalid input: allow the call.
+}

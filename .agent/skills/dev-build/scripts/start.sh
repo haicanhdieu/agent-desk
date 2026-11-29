@@ -1,96 +1,137 @@
 #!/usr/bin/env bash
-# Create (or, after a block, reopen) the worktree for a ticket and install deps.
+# Open the checkout for a ticket's run and install deps: in place on a runner pod, else one run worktree.
 #
-#   bash start.sh <n> <fix|feat> <slug>                  new run: branch from fresh origin/main, then push it
-#   bash start.sh <n> <fix|feat> <slug> --integration    same; the branch is the integration branch (two or more units)
-#   bash start.sh <n> --unit <id> --base <integration>   unit branch <integration>--u<id> from fresh origin/<integration>
-#   bash start.sh <n> --task <t> --base <unit branch>     task branch <unit branch>--t<t> from the LOCAL unit head
-#   bash start.sh <n> --resume <branch>                  continue a run that blocked (any of the branches above)
+#   bash start.sh <n> <fix|feat> <slug> [--in-place] [--touches <file>...]   new run: branch from fresh origin/main, then push it
+#   bash start.sh <n> --resume <branch> [--in-place] [--touches <file>...]   continue a run that blocked
 #
 # <slug> is 1-4 lowercase words joined by "-" (letters and digits only). It is
 # derived from untrusted issue text, so it is validated here and never passed
-# through a shell unquoted. <id> is 1-8 lowercase letters or digits. A unit
-# branch is <integration>--u<id>: "--" never occurs in a slug, so a unit branch
-# can't be mistaken for a slug word, and it does not nest under the integration
-# name (git refuses "a" and "a/b" side by side). <integration> must be
-# (fix|feat)/<n>-<slug> and on origin. <branch> in resume mode is
-# (fix|feat)/<n>-<slug> or (fix|feat)/<n>-<slug>--u<id>, either with --t<t>,
-# and must be on origin; a task branch also needs its unit branch there.
+# through a shell unquoted. <branch> in resume mode is (fix|feat)/<n>-<slug> and
+# must be on origin. There are no unit or task branches: one run is one branch.
 #
-# <t> is a task number (1-4 digits). A task's <unit branch> is the run's branch
-# or a unit branch, and must exist locally; its local head may be ahead of origin.
+# Without --in-place: a run worktree at <root>-wt/<n>. With --in-place: the
+# repo checkout itself (a pod that has one clean tree): it must have no changes,
+# untracked files included (ignored ones are fine; exit 3), the branch is cut with `git switch -c` from fresh origin/main
+# (resume: tracks the remote branch), deps install with --frozen-lockfile. The
+# start.sh turns --in-place on itself when scripts/detect-env.sh says mode=runner-pod (the pod's one Serena server
+# is rooted on this checkout, so a run worktree there is invisible to it); elsewhere pass --in-place by hand or not.
+# --touches lists the files the run edits; if one is under .agent/skills/dev-build/
+# the run falls back to a worktree (the checkout holds the scripts that are running).
 #
-# New run, integration, unit or task: refuses an existing branch or worktree (someone
-# else owns it). Resume: reuses the pushed branch. The caller (phases/1-triage.md)
-# has already checked that dev-build itself blocked this ticket. The branch is
-# NOT rebased; BEHIND says how far its base has moved.
-#
-# Worktrees: <root>-wt/<n> for a single or integration branch, <root>-wt/<n>-u<id>
-# for a unit; a task adds -t<t> to its unit's path.
+# New run: refuses an existing branch or worktree (someone else owns it). Resume:
+# reuses the pushed branch; the caller (phases/1-triage.md) has already checked
+# that dev-build itself blocked this ticket. The branch is NOT rebased; BEHIND
+# says how far origin/main has moved.
 #
 # Prints, on the last lines:
 #   BRANCH=<branch>
-#   WORKTREE=<abs path>
-#   MODE=new|integration|unit|task|resume
-#   BASE=<origin/main or origin/<parent branch>; task: the sha it was cut from>
+#   CHECKOUT=<abs path of the checkout>
+#   WORKTREE=<abs path>   (same value as CHECKOUT, kept for one release)
+#   MODE=new|resume
+#   BASE=origin/main
 #   BEHIND=<commits on BASE the branch lacks>   (resume only)
 #   AHEAD=<commits the branch has on top of BASE>   (resume only)
 #
-# Run it from the main checkout. Exit 2 = bad input, 3 = refused (owned/diverged).
+# Run it from the main checkout. Exit 2 = bad input, 3 = refused (owned/dirty/diverged).
 set -euo pipefail
 
-usage() { sed -n '2,39p' "$0" >&2; exit 2; }
+usage() { sed -n '2,34p' "$0" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 n=$1
 [[ $n =~ ^[0-9]+$ ]] || { echo "issue number must be digits: $n" >&2; exit 2; }
 
-lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before any cd
+lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) # before any cd; physical, so ../ works through .claude/skills
 root=$(git rev-parse --show-toplevel)
 slug_re='[a-z0-9]+(-[a-z0-9]+){0,3}'
-id_re='[a-z0-9]{1,8}'
 
-install_deps() {
-  cd "$wt"
+# Positional words first, then --in-place and --touches <files...>. Anything else
+# (the removed --integration, --unit, --task, --base included) is a usage error.
+pos=()
+in_place=0
+touches=""
+shift
+while [ $# -gt 0 ]; do
+  case $1 in
+    --in-place) in_place=1; shift ;;
+    --touches)
+      shift
+      while [ $# -gt 0 ] && [[ $1 != --* ]]; do touches="$touches $1"; shift; done
+      ;;
+    --integration | --unit | --task | --base) usage ;;
+    *) pos+=("$1"); shift ;;
+  esac
+done
+
+# On a runner pod the run is always in place, whatever the caller passed or forgot.
+detect="$lib/../../../../scripts/detect-env.sh"
+env_mode=unknown
+[ ! -f "$detect" ] || env_mode=$(bash "$detect" 2>/dev/null | sed -n 's/^mode=//p')
+if [ "$in_place" = 0 ] && [ "$env_mode" = runner-pod ]; then
+  echo "runner pod: working in place on $root (Serena's server is rooted here)" >&2
+  in_place=1
+fi
+
+if [ "$in_place" = 1 ]; then
+  case $touches in
+    *.agent/skills/dev-build/*)
+      echo "not in place: the run touches $root/.agent/skills/dev-build/, which holds the running scripts; using a run worktree" >&2
+      if [ "$env_mode" = runner-pod ]; then
+        echo "WARNING: this is a runner pod. Serena's server may be rooted on $root, not the run worktree: a builder uses Serena there only if it reports the worktree's path as its project." >&2
+      fi
+      in_place=0
+      ;;
+  esac
+fi
+
+install_deps() { # $1 checkout
+  cd "$1"
   # In a runner pod, one install or test run at a time (pod-lock.sh).
-  if command -v devbox >/dev/null 2>&1; then
+  if [ "$in_place" = 1 ]; then
+    bash "$lib/pod-lock.sh" pnpm install --frozen-lockfile
+  elif command -v devbox >/dev/null 2>&1; then
     bash "$lib/pod-lock.sh" devbox run -- pnpm install
   else
     bash "$lib/pod-lock.sh" pnpm install
   fi
 }
 
-refuse_existing() { # $1 branch, $2 worktree path
+refuse_existing() { # $1 branch, $2 worktree path (empty: in place)
   if git show-ref --verify --quiet "refs/heads/$1" ||
     git ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1; then
     echo "branch already exists: $1 (use --resume only if dev-build blocked this ticket)" >&2
     exit 3
   fi
-  [ ! -e "$2" ] || { echo "worktree path already exists: $2" >&2; exit 3; }
+  [ -z "$2" ] || [ ! -e "$2" ] || { echo "worktree path already exists: $2" >&2; exit 3; }
 }
 
-if [ "$2" = "--resume" ]; then
-  [ $# -eq 3 ] || usage
-  branch=$3
-  if [[ $branch =~ ^((fix|feat)/$n-$slug_re(--u($id_re))?)--t([0-9]{1,4})$ ]]; then
-    base_branch=${BASH_REMATCH[1]}
-    unit_id=${BASH_REMATCH[5]}
-    wt="$root-wt/$n${unit_id:+-u$unit_id}-t${BASH_REMATCH[6]}"
-  elif [[ $branch =~ ^((fix|feat)/$n-$slug_re)--u($id_re)$ ]]; then
-    base_branch=${BASH_REMATCH[1]}
-    wt="$root-wt/$n-u${BASH_REMATCH[4]}"
-  elif [[ $branch =~ ^(fix|feat)/$n-$slug_re$ ]]; then
-    base_branch=main
-    wt="$root-wt/$n"
-  else
-    echo "branch must be (fix|feat)/$n-<slug>[--u<id>][--t<t>]: $branch" >&2
-    exit 2
-  fi
+require_clean() {
+  # Untracked files count too (as at the wave barrier and in commit-task.sh); ignored files do not.
+  [ -z "$(git status --porcelain --untracked-files=normal)" ] ||
+    { echo "tree at $root has uncommitted changes; not starting in place" >&2; exit 3; }
+}
+
+# Where HEAD was, so a failed in-place start can go back.
+prev_ref() { git symbolic-ref --quiet --short HEAD || git rev-parse HEAD; }
+
+emit() { # $1 branch, $2 checkout, $3 mode
+  echo "BRANCH=$1"
+  echo "CHECKOUT=$2"
+  echo "WORKTREE=$2"
+  echo "MODE=$3"
+  echo "BASE=origin/main"
+}
+
+if [ "${pos[0]:-}" = "--resume" ]; then
+  [ ${#pos[@]} -eq 2 ] || usage
+  branch=${pos[1]}
+  [[ $branch =~ ^(fix|feat)/$n-$slug_re$ ]] ||
+    { echo "branch must be (fix|feat)/$n-<slug>: $branch" >&2; exit 2; }
+  wt="$root-wt/$n"
 
   git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 ||
     { echo "branch is not on origin, nothing to resume: $branch" >&2; exit 3; }
-  git ls-remote --exit-code --heads origin "$base_branch" >/dev/null 2>&1 ||
-    { echo "base branch is not on origin: $base_branch" >&2; exit 3; }
-  git fetch origin main "$base_branch" "$branch"
+  [ "$in_place" = 0 ] || require_clean
+  git fetch origin main "$branch"
   remote=$(git rev-parse "origin/$branch")
 
   if git show-ref --verify --quiet "refs/heads/$branch"; then
@@ -101,91 +142,78 @@ if [ "$2" = "--resume" ]; then
     fi
   fi
 
-  if [ -e "$wt" ]; then
+  if [ "$in_place" = 1 ]; then
+    wt=$root
+    prev=$(prev_ref)
+    created=0
+    if git show-ref --verify --quiet "refs/heads/$branch"; then
+      git switch -q "$branch" 2>/dev/null ||
+        { echo "$branch is checked out in another worktree" >&2; exit 3; }
+    else
+      git switch -q --track -c "$branch" "origin/$branch"
+      created=1
+    fi
+    if ! (install_deps "$wt"); then
+      git switch -q "$prev"
+      [ "$created" = 0 ] || git branch -D "$branch" >/dev/null
+      echo "install failed; went back to $prev, safe to retry" >&2
+      exit 1
+    fi
+  elif [ -e "$wt" ]; then
     # Reuse only our own clean worktree on this exact branch.
     [ "$(git -C "$wt" rev-parse --abbrev-ref HEAD 2>/dev/null || true)" = "$branch" ] &&
       [ -z "$(git -C "$wt" status --porcelain)" ] ||
       { echo "worktree $wt exists but is not a clean checkout of $branch" >&2; exit 3; }
+    install_deps "$wt"
   elif git show-ref --verify --quiet "refs/heads/$branch"; then
     git worktree add "$wt" "$branch" ||
       { echo "$branch is checked out in another worktree" >&2; exit 3; }
+    install_deps "$wt"
   else
     git worktree add --track -b "$branch" "$wt" "origin/$branch"
+    install_deps "$wt"
   fi
 
-  behind=$(git rev-list --count "$branch..origin/$base_branch")
-  ahead=$(git rev-list --count "origin/$base_branch..$branch")
-  install_deps
-  echo "BRANCH=$branch"
-  echo "WORKTREE=$wt"
-  echo "MODE=resume"
-  echo "BASE=origin/$base_branch"
+  behind=$(git rev-list --count "$branch..origin/main")
+  ahead=$(git rev-list --count "origin/main..$branch")
+  emit "$branch" "$wt" resume
   echo "BEHIND=$behind"
   echo "AHEAD=$ahead"
   exit 0
 fi
 
-if [ "$2" = "--unit" ]; then
-  [ $# -eq 5 ] && [ "$4" = "--base" ] || usage
-  id=$3 base_branch=$5
-  [[ $id =~ ^$id_re$ ]] || { echo "unit id must be 1-8 lowercase letters or digits: $id" >&2; exit 2; }
-  [[ $base_branch =~ ^(fix|feat)/$n-$slug_re$ ]] ||
-    { echo "base must be the integration branch (fix|feat)/$n-<slug>: $base_branch" >&2; exit 2; }
-  git ls-remote --exit-code --heads origin "$base_branch" >/dev/null 2>&1 ||
-    { echo "integration branch is not on origin: $base_branch" >&2; exit 3; }
-
-  branch="$base_branch--u$id"
-  wt="$root-wt/$n-u$id"
-  refuse_existing "$branch" "$wt"
-
-  git fetch origin "$base_branch"
-  git worktree add --no-track -b "$branch" "$wt" "origin/$base_branch"
-
-  install_deps
-  echo "BRANCH=$branch"
-  echo "WORKTREE=$wt"
-  echo "MODE=unit"
-  echo "BASE=origin/$base_branch"
-  exit 0
-fi
-
-if [ "$2" = "--task" ]; then
-  [ $# -eq 5 ] && [ "$4" = "--base" ] || usage
-  task=$3 base_branch=$5
-  [[ $task =~ ^[0-9]{1,4}$ ]] || { echo "task number must be 1-4 digits: $task" >&2; exit 2; }
-  [[ $base_branch =~ ^(fix|feat)/$n-$slug_re(--u($id_re))?$ ]] ||
-    { echo "base must be the run's branch or a unit branch of $n: $base_branch" >&2; exit 2; }
-  unit_id=${BASH_REMATCH[4]}
-  # The local head: the unit branch may hold commits that are not pushed yet.
-  cut=$(git rev-parse --verify --quiet "refs/heads/$base_branch") ||
-    { echo "unit branch does not exist locally: $base_branch" >&2; exit 3; }
-
-  branch="$base_branch--t$task"
-  wt="$root-wt/$n${unit_id:+-u$unit_id}-t$task"
-  refuse_existing "$branch" "$wt"
-
-  git worktree add --no-track -b "$branch" "$wt" "$cut"
-
-  # A failed install must not leave a branch that refuses the retry. Both were created just above.
-  if ! (install_deps); then
-    git worktree remove --force "$wt"
-    git branch -D "$branch"
-    echo "install failed; removed the new task worktree and branch, safe to retry" >&2
-    exit 1
-  fi
-  echo "BRANCH=$branch"
-  echo "WORKTREE=$wt"
-  echo "MODE=task"
-  echo "BASE=$cut"
-  exit 0
-fi
-
-[ $# -eq 3 ] || { [ $# -eq 4 ] && [ "$4" = "--integration" ]; } || usage
-type=$2 slug=$3 integration=${4:-}
+[ ${#pos[@]} -eq 2 ] || usage
+type=${pos[0]} slug=${pos[1]}
 [[ $type == fix || $type == feat ]] || { echo "type must be fix or feat: $type" >&2; exit 2; }
 [[ $slug =~ ^$slug_re$ ]] || { echo "slug must be 1-4 kebab-case words: $slug" >&2; exit 2; }
 
 branch="$type/$n-$slug"
+
+if [ "$in_place" = 1 ]; then
+  refuse_existing "$branch" ""
+  require_clean
+  prev=$(prev_ref)
+  git fetch origin main
+  git switch -q --no-track -c "$branch" origin/main
+  # The run's branch goes up before any work starts. A failure must not leave a
+  # branch that refuses the retry; the branch was created just above.
+  if ! git push -u origin "$branch"; then
+    git switch -q "$prev"
+    git branch -D "$branch" >/dev/null
+    echo "push failed; went back to $prev and removed the new branch, safe to retry" >&2
+    exit 1
+  fi
+  if ! (install_deps "$root"); then
+    git switch -q "$prev"
+    git branch -D "$branch" >/dev/null
+    git push -q origin --delete "$branch" || true
+    echo "install failed; went back to $prev and removed the new branch, safe to retry" >&2
+    exit 1
+  fi
+  emit "$branch" "$root" new
+  exit 0
+fi
+
 wt="$root-wt/$n"
 refuse_existing "$branch" "$wt"
 
@@ -200,11 +228,6 @@ if ! git -C "$wt" push -u origin "$branch"; then
   echo "push failed; removed the new worktree and branch, safe to retry" >&2
   exit 1
 fi
-mode=new
-[ -z "$integration" ] || mode=integration
 
-install_deps
-echo "BRANCH=$branch"
-echo "WORKTREE=$wt"
-echo "MODE=$mode"
-echo "BASE=origin/main"
+install_deps "$wt"
+emit "$branch" "$wt" new

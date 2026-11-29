@@ -4,6 +4,7 @@
 // 4. report what still fails, so the author fixes only what the tools could not.
 //
 // Usage: node scripts/fix-changed.mjs [--staged]   (--staged: only files already in the index)
+//        node scripts/fix-changed.mjs --paths <file...>   (only those files, if they exist; re-stages nothing)
 // Via devbox: devbox run fix | devbox run fix-staged
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -15,16 +16,21 @@ process.chdir(root);
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).split('\0').filter(Boolean);
 const stagedOnly = process.argv.includes('--staged');
 
+const pathsAt = process.argv.indexOf('--paths');
+const givenPaths = pathsAt === -1 ? null : process.argv.slice(pathsAt + 1);
+
 const staged = git('diff', '--name-only', '--cached', '--diff-filter=ACMR', '-z');
-const files = stagedOnly
-  ? staged
-  : [
-      ...new Set([
-        ...staged,
-        ...git('diff', '--name-only', '--diff-filter=ACMR', '-z'),
-        ...git('ls-files', '--others', '--exclude-standard', '-z'),
-      ]),
-    ];
+const files = givenPaths
+  ? givenPaths
+  : stagedOnly
+    ? staged
+    : [
+        ...new Set([
+          ...staged,
+          ...git('diff', '--name-only', '--diff-filter=ACMR', '-z'),
+          ...git('ls-files', '--others', '--exclude-standard', '-z'),
+        ]),
+      ];
 const existing = files.filter((f) => existsSync(f));
 
 if (existing.length === 0) {
@@ -63,7 +69,7 @@ for (const [dir, rel] of groups) {
 }
 
 // 3. Re-stage files that were staged before, so the commit gets the fixed content.
-const toRestage = staged.filter((f) => existsSync(f));
+const toRestage = givenPaths ? [] : staged.filter((f) => existsSync(f));
 if (toRestage.length > 0) execFileSync('git', ['add', '--', ...toRestage]);
 
 // 4. Result.

@@ -24,7 +24,7 @@ Create a todo per phase. Never skip or reorder them. Read a phase's file when yo
 3. [Prototype](phases/3-prototype.md) (UI only, optional): gates **P1**, **P2**; the **Prototyper**.
 4. [Spec approval](phases/4-spec-approval.md): gate **A**.
 5. [E2E requirements](phases/5-e2e.md) (optional): gates **B**, **C**; the **Test planner**.
-6. [Plan](phases/6-plan.md): the **Planner**, `graph --write`, gate **D**.
+6. [Plan](phases/6-plan.md): the **Planner**, `graph --write` (checks dependencies and that tasks in one wave own different files, which `dev-build` relies on to run builders in parallel), gate **D**.
 7. [PR and report](phases/7-pr-and-report.md): you commit; the **PR agent** runs `create-pr`.
 
 Working files, all in `<workdir>`, none committed: `requirement.md` (the requirement, untrusted), `areas/<area>.md` (each Analyst's findings and decisions), `triage.md` (each round's questions and dispositions), `answers.md` (every question and answer, design change and dependency answer), `e2e-section.md` (the Test planner's cases).

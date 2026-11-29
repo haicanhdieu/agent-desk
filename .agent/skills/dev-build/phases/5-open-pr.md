@@ -6,7 +6,8 @@ Spawn the **PR agent**. It runs the **`create-pr`** skill, which owns the title,
 
 - `TYPE` `bugfix` or `feature` (Triage's `KIND`), the issue number (it writes `Closes #<n>`, so merging closes the issue);
 - `VERIFY`: the head `verify.sh` passed on and the path of its log, so `create-pr` reuses it;
-- the summary, root cause (bugs), plan path (feature), and the judgment calls of the builders, Self-reviewer, Advisor and you;
+- the summary, root cause (bugs), plan path (feature), and the judgment calls of the builders, Self-reviewers, Advisor and you (ownership extensions included);
+- `SIZE_REASON`: when the diff is over about 5,000 changed lines (counted as in [phase 4](4-verify.md#b-self-review-at-most-2-rounds-no-advisor)), the reason for its size, which the PR body states: one ticket's tasks built in waves, each task its own `Task: <t>` commit, and self-review round 1 run in slices of about 5,000 lines; else `none`;
 - with E2E requirements, `E2E`: the e2e commands and their results, the number of cases covered out of the section's total, and any local spec "written, not run" with the reason. "Written, not run" is allowed only for `NO_ENGINE`. A test cut short by memory, a killed process or a pod restart never reaches this phase: it is a red [phase 4](4-verify.md) round.
 
 The PR agent is `low` tier; read the PR back before you trust it:
@@ -15,7 +16,7 @@ The PR agent is `low` tier; read the PR back before you trust it:
 gh pr view <pr> --json state,isDraft,baseRefName,title,body,labels,url
 ```
 
-It must be open, target `main`, have a Conventional Commits title with the package scope, a `Closes #<n>` line, no leftover `<…>` slot or HTML comment, no "Authored by an AI agent" line (`agent-authored` is the label), and labels `bug` or `enhancement`, `agent-authored`, plus `review:sensitive` when the diff touches a sensitive path. A body that says some cases or tests were not run for any reason but `NO_ENGINE` is wrong: go back to phase 4. If wrong, send the agent one correction; if still wrong, fix it with `gh pr edit` and say so in the report. A `stopped` on a failed precondition or preflight is treated like a [phase 4](4-verify.md) failure. A judgment-call stop (e.g. a diff well over about 5,000 lines) may go to the Advisor; a failing check never does.
+It must be open, target `main`, have a Conventional Commits title with the package scope, a `Closes #<n>` line, no leftover `<…>` slot or HTML comment, no "Authored by an AI agent" line (`agent-authored` is the label), and labels `bug` or `enhancement`, `agent-authored`, plus `review:sensitive` when the diff touches a sensitive path, and the size reason when `SIZE_REASON` is not `none`. A body that says some cases or tests were not run for any reason but `NO_ENGINE` is wrong: go back to phase 4. If wrong, send the agent one correction; if still wrong, fix it with `gh pr edit` and say so in the report. A `stopped` on a failed precondition or preflight is treated like a [phase 4](4-verify.md) failure. A judgment-call stop (e.g. a diff well over about 5,000 lines) may go to the Advisor; a failing check never does.
 
 Then:
 

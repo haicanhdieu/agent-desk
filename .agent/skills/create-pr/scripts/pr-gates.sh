@@ -15,7 +15,7 @@ lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before cd: the script may be
 cd "$wt" || exit 2
 
 # One verify at a time per machine. Each lint, typecheck or test command is a memory-heavy node process, so the verifies
-# of several units (phases/units.md runs up to 3 at once) must take turns. The lock is lock.sh, shared with pod-lock.sh.
+# of several runs on one machine must take turns. The lock is lock.sh, shared with pod-lock.sh.
 . "$lib/../../dev-build/scripts/lock.sh" # the same machine-wide lock as dev-build's verify.sh: heavy runs take turns
 lock_acquire
 out=$(mktemp -d)

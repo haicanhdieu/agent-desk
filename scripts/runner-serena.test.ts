@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // Drives scripts/runner-serena.sh with a controlled PATH (stub uname/curl/sha256sum/claude, a fake uv inside a fake
 // release tarball) and a tmp HOME. No network and no real uv, serena or claude are used.
 const script = resolve(__dirname, 'runner-serena.sh');
-const ARGS = 'start-mcp-server --context claude-code --agent-interface tools --project';
+const ARGS = 'start-mcp-server --context claude-code --agent-interface tools --project-from-cwd';
 
 let dir: string;
 let repo: string;
@@ -115,7 +115,7 @@ beforeEach(() => {
       'echo "claude $*" >> "$LOG"',
       'reg="$STATE/registered"',
       'case "$2" in',
-      '  get) [ -f "$reg" ] || exit 1; read -r cmd args < "$reg"; printf "serena:\\n  Scope: Local config\\n  Command: %s\\n  Args: %s\\n" "$cmd" "$args" ;;',
+      '  get) [ -f "$reg" ] || exit 1; read -r cmd args < "$reg"; printf "serena:\\n  Scope: User config (available in all your projects)\\n  Command: %s\\n  Args: %s\\n" "$cmd" "$args" ;;',
       '  add) shift 6; echo "$*" > "$reg" ;;',
       '  remove) rm -f "$reg" ;;',
       'esac',
@@ -161,14 +161,19 @@ describe('runner-serena.sh', () => {
     buildUvTarball();
   });
 
-  it.each([undefined, '0'])('does nothing when RUNNER_ENABLE_SERENA is %s', (value) => {
-    const r = run({ RUNNER_ENABLE_SERENA: value });
-    expect(r.status).toBe(0);
-    expect(r.out + r.err).toBe('');
-    expect(calls()).toEqual([]);
-    expect(existsSync(join(dir, '.local', 'bin', 'uv'))).toBe(false);
-    expect(existsSync(join(repo, '.claude'))).toBe(false);
-  });
+  it.each([undefined, '0'])(
+    'does nothing when RUNNER_ENABLE_SERENA is %s',
+    (value) => {
+      const r = run({ RUNNER_ENABLE_SERENA: value });
+      expect(r.status).toBe(0);
+      expect(r.out + r.err).toBe('');
+      expect(calls()).toEqual([]);
+      expect(existsSync(join(dir, '.local', 'bin', 'uv'))).toBe(false);
+      expect(existsSync(join(repo, '.claude'))).toBe(false);
+      // The first test pays the cold start (uv tarball, first spawn); under a loaded runner it passed 5 s.
+    },
+    30_000,
+  );
 
   it('rejects an invalid RUNNER_ENABLE_SERENA with exit 64', () => {
     const r = run({ RUNNER_ENABLE_SERENA: 'yes' });
@@ -184,7 +189,7 @@ describe('runner-serena.sh', () => {
     expect(count('curl')).toBe(1);
     expect(calls().find((l) => l.startsWith('curl'))).toContain('--proto =https --tlsv1.2');
     expect(calls()).toContain('uv tool install --python 3.12 serena-agent==2.1.0');
-    expect(calls()).toContain(`claude mcp add --scope local serena -- ${serenaBin} ${ARGS} ${repo}`);
+    expect(calls()).toContain(`claude mcp add --scope user serena -- ${serenaBin} ${ARGS}`);
   });
 
   it('is a no-op on the second run', () => {
@@ -200,27 +205,32 @@ describe('runner-serena.sh', () => {
     ).toEqual([]);
   });
 
-  it('does not register twice when already registered for this path', () => {
-    writeFileSync(join(state, 'registered'), `${serenaBin} ${ARGS} ${repo}\n`);
+  it('does not register twice when already registered for the working directory', () => {
+    writeFileSync(join(state, 'registered'), `${serenaBin} ${ARGS}\n`);
     run();
     expect(count('claude mcp add')).toBe(0);
     expect(count('claude mcp remove')).toBe(0);
   });
 
-  it('removes and re-adds when registered for a different path', () => {
-    writeFileSync(join(state, 'registered'), `${serenaBin} ${ARGS} /somewhere/else\n`);
+  it('removes and re-adds when registered with a pinned project path', () => {
+    writeFileSync(
+      join(state, 'registered'),
+      `${serenaBin} start-mcp-server --context claude-code --agent-interface tools --project /somewhere/else\n`,
+    );
     run();
     expect(calls()).toContain('claude mcp remove --scope local serena');
+    expect(calls()).toContain('claude mcp remove --scope user serena');
     expect(count('claude mcp add')).toBe(1);
-    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(`${serenaBin} ${ARGS} ${repo}`);
+    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(`${serenaBin} ${ARGS}`);
   });
 
   it('replaces a stale registration that uses the bare serena command', () => {
-    writeFileSync(join(state, 'registered'), `serena ${ARGS} ${repo}\n`);
+    writeFileSync(join(state, 'registered'), `serena ${ARGS}\n`);
     run();
     expect(calls()).toContain('claude mcp remove --scope local serena');
+    expect(calls()).toContain('claude mcp remove --scope user serena');
     expect(count('claude mcp add')).toBe(1);
-    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(`${serenaBin} ${ARGS} ${repo}`);
+    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(`${serenaBin} ${ARGS}`);
   });
 
   // A uv already in ~/.local/bin reporting the given versions (null = no serena-agent installed).
@@ -353,8 +363,12 @@ describe('runner-serena.sh', () => {
     const entry = (command: string) => ({ type: 'command', command });
     const toolEnv = { ENABLE_TOOL_SEARCH: 'false' };
     const group = (matcher: string, n: string) => ({ matcher, hooks: [entry(cmd(n))] });
+    const guardCmd = (): string => `node "${join(repo, 'scripts', 'serena-guard.mjs')}"`;
+    const guardGroup = () => ({ matcher: 'mcp__serena__.*find_symbol', hooks: [entry(guardCmd())] });
+    const searchCmd = (): string => `node "${join(repo, 'scripts', 'serena-search-guard.mjs')}"`;
+    const searchGroup = () => ({ matcher: 'Bash|Grep', hooks: [entry(searchCmd())] });
     const expected = () => ({
-      PreToolUse: [group('', 'remind'), group('mcp__serena__*', 'auto-approve')],
+      PreToolUse: [group('', 'remind'), group('mcp__serena__*', 'auto-approve'), guardGroup(), searchGroup()],
       SessionStart: [group('', 'activate')],
       SessionEnd: [group('', 'cleanup')],
     });
@@ -368,7 +382,7 @@ describe('runner-serena.sh', () => {
       return found;
     };
 
-    it('writes the four Serena hooks to settings.local.json', () => {
+    it('writes the Serena hooks and the find_symbol guard to settings.local.json', () => {
       const r = run();
       expect([r.status, r.err]).toEqual([0, '']);
       expect(r.out).toContain('==> runner-serena: hooks and tool loading (.claude/settings.local.json)');
@@ -403,6 +417,30 @@ describe('runner-serena.sh', () => {
       expect(commands().filter((c) => c.includes('/old/'))).toEqual([]);
       expect(commands()).toContain('mine');
       expect(commands().filter((c) => c.includes(' remind --client=claude-code'))).toEqual([cmd('remind')]);
+    });
+
+    it('replaces a guard entry that points to an old path, keeping its neighbour', () => {
+      const old = {
+        matcher: 'mcp__serena__.*find_symbol',
+        hooks: [entry('node "/old/scripts/serena-guard.mjs"'), entry('mine')],
+      };
+      writeClaudeFile(localFile, JSON.stringify({ hooks: { PreToolUse: [old] } }));
+      expect(run().status).toBe(0);
+      expect(run().status).toBe(0);
+      expect(commands().filter((c) => c.includes('serena-guard.mjs'))).toEqual([guardCmd()]);
+      expect(commands()).toContain('mine');
+    });
+
+    it('replaces a search guard entry that points to an old path, keeping its neighbour', () => {
+      const old = {
+        matcher: 'Bash|Grep',
+        hooks: [entry('node "/old/scripts/serena-search-guard.mjs"'), entry('mine')],
+      };
+      writeClaudeFile(localFile, JSON.stringify({ hooks: { PreToolUse: [old] } }));
+      expect(run().status).toBe(0);
+      expect(run().status).toBe(0);
+      expect(commands().filter((c) => c.includes('serena-search-guard.mjs'))).toEqual([searchCmd()]);
+      expect(commands()).toContain('mine');
     });
 
     it('treats an empty settings.local.json as {}', () => {

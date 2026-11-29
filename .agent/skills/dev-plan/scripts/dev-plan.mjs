@@ -28,9 +28,10 @@
 // never through a shell. Exit 2 = bad input, 1 = a check failed.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const LABEL = 'dev-plan';
 const LABEL_DESCRIPTION = 'Spec and plan written by the dev-plan skill (PR), or tracked by it (issue)';
@@ -210,7 +211,7 @@ export function parseTasks(text) {
     if (inFence) continue;
     const heading = line.match(/^### Task (\d+): (.+?)\s*$/);
     if (heading) {
-      current = { id: Number(heading[1]), title: heading[2], dependsOn: null, files: new Set() };
+      current = { id: Number(heading[1]), title: heading[2], dependsOn: null, files: new Set(), added: new Set() };
       tasks.push(current);
       continue;
     }
@@ -226,14 +227,58 @@ export function parseTasks(text) {
       else current.dependsOn = listed.length > 0 && leftover === '' ? listed : null;
       continue;
     }
-    if (/^\s*- (Create|Modify|Test|Delete):/.test(line)) {
+    const listing = line.match(/^\s*- (Create|Modify|Test|Delete):/);
+    if (listing) {
       for (const match of line.matchAll(/`([^`]+)`/g)) {
         const path = match[1].replace(/:\d+(-\d+)?$/, '');
-        if (path.includes('/') || path.includes('.')) current.files.add(path);
+        if (!path.includes('/') && !path.includes('.')) continue;
+        current.files.add(path);
+        // Creating or deleting a file changes generated or index files; modifying one does not.
+        if (listing[1] === 'Create' || listing[1] === 'Delete') current.added.add(path);
       }
     }
   }
   return tasks;
+}
+
+const TOKEN_RULES = [
+  ['@deps', (path) => /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(path), false],
+  ['@migrations', (path) => path.startsWith('packages/db/migrations/'), false],
+  [
+    '@routeTree',
+    (path, task) =>
+      task.added?.has(path) &&
+      path.startsWith('apps/web/src/app/routes/') &&
+      !/\.(test|stories)\.[cm]?[jt]sx?$/.test(path),
+    true,
+  ],
+  [
+    '@storybook-registry',
+    (path) =>
+      ['design/prototype/project/canvas.json', 'apps/web/src/screens/storyIds.ts', 'scripts/parity.mjs'].includes(path),
+    true,
+  ],
+];
+
+/** Tokens that two parallel tasks may not share (the rest are packed into separate waves, or only warned about). */
+const EXCLUSIVE_TOKENS = new Set(['@deps', '@migrations']);
+
+/**
+ * What a task owns: its listed files, the snapshot file of each listed test, and class tokens for
+ * areas that share generated or index files (see the dev-build-waves design, "Computing waves").
+ */
+export function ownedPaths(task) {
+  const files = new Set(task.files);
+  for (const path of task.files) {
+    const test = path.match(/^(.*\/)?([^/]+\.test\.[cm]?[jt]sx?)$/);
+    if (test) files.add(`${test[1] ?? ''}__snapshots__/${test[2]}.snap`);
+  }
+  const tokens = [];
+  for (const [token, claims] of TOKEN_RULES) {
+    if ([...task.files].some((path) => claims(path, task))) tokens.push(token);
+  }
+  if (task.files.size === 0) tokens.push('@no-files');
+  return { files: [...files], tokens };
 }
 
 /** Errors, warnings and the wave of every task. Wave 1 depends on nothing; wave n on something in wave n-1. */
@@ -301,7 +346,18 @@ export function analyzeGraph(tasks) {
       const a = tasks[i];
       const b = tasks[j];
       if (ancestors.get(a.id).has(b.id) || ancestors.get(b.id).has(a.id)) continue;
-      const shared = [...a.files].filter((file) => b.files.has(file));
+      const ownA = ownedPaths(a);
+      const ownB = ownedPaths(b);
+      const shared = ownA.files.filter((file) => ownB.files.includes(file));
+      const sharedTokens = ownA.tokens.filter((token) => token !== '@no-files' && ownB.tokens.includes(token));
+      for (const token of sharedTokens) {
+        const message = `Task ${a.id} and Task ${b.id} can run in parallel but both claim ${token}`;
+        if (EXCLUSIVE_TOKENS.has(token)) {
+          errors.push(`${message}: make one depend on the other`);
+        } else {
+          warnings.push(`${message}: they will be built in separate waves`);
+        }
+      }
       if (shared.length > 0) {
         errors.push(
           `Task ${a.id} and Task ${b.id} can run in parallel but both touch ${shared.join(', ')}: ` +
@@ -729,7 +785,15 @@ function sync(args) {
 
 const COMMANDS = { start, issue, stamp, check, graph, sync };
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
+// Entry check on real paths: .claude/skills is a symlink to ../.agent/skills, and argv[1] keeps the symlink path.
+const isEntry = () => {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+if (isEntry()) {
   const [command, ...rest] = process.argv.slice(2);
   try {
     if (!COMMANDS[command])
