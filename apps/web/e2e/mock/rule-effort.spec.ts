@@ -90,6 +90,10 @@ test.describe('a role without rule:update cannot change the effort of a rule', (
     test(`${tc}: a ${role} PATCHing effort high is answered 403 and the rule keeps its effort`, async ({ page }) => {
       await seedProjectSpace(page, { role });
       await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
+      // The mock worker answers /api only once the app has booted; a fetch sent before that reaches the preview server (empty 404).
+      await expect(
+        page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: /^Runs/ }),
+      ).toBeVisible();
       const result = await page.evaluate(async (ruleId) => {
         const patch = await fetch(`/api/rules/${ruleId}`, {
           method: 'PATCH',
