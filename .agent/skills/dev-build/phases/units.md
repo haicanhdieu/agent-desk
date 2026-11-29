@@ -65,7 +65,7 @@ It cuts the unit branch from the current `origin/<integration>`, so it builds on
 3. **Integration-test check.** The Docker-only integration tests and the patch-coverage gate can't run locally. Grep `*.int.test.ts` (and snapshots) for assertions that encode behavior this unit changed; fix those through an Implementer of this unit (then phase 4 A again) before the unit is done.
 4. **Merge into the integration branch, locally.** One unit: skip this step; the unit is done. Two or more: check every gate yourself on the current head, right before merging:
    - the last gates run on the unit head was green and self-review round 2 is done; the unit worktree is clean;
-   - the unit contains the integration head: `git -C <unit worktree> fetch origin <integration>` then `git -C <unit worktree> merge-base --is-ancestor origin/<integration> HEAD`. If not (a parallel unit merged first): `git -C <unit worktree> merge --no-edit origin/<integration>`. Clean → gates again (phase 4 A), then back here. Conflict → `git -C <unit worktree> merge --abort`, then a fresh Implementer of this unit, at tier `low`, effort `medium` (this holds for any merge conflict in a run), with the task "Merge `origin/<integration>` into this branch and resolve the conflicts, keeping both sides' intent; if the two sides want different behavior, stop and say so", then gates again.
+   - the unit contains the integration head: `git -C <unit worktree> fetch origin <integration>` then `git -C <unit worktree> merge-base --is-ancestor origin/<integration> HEAD`. If not (a parallel unit merged first): `git -C <unit worktree> merge --no-edit origin/<integration>`. Clean → gates again (phase 4 A), then back here. Conflict → `git -C <unit worktree> merge --abort`, then a fresh Implementer of this unit, at tier `low`, effort `high` (this holds for any merge conflict in a run), with the task "Merge `origin/<integration>` into this branch and resolve the conflicts, keeping both sides' intent; if the two sides want different behavior, stop and say so", then gates again.
 
    A merge, clean or conflicted, adds no review round: self-review is done after round 2.
 
@@ -91,7 +91,7 @@ Two or more units: continue only when every unit in `UNITS` (and every fix unit)
 
 On the integration worktree, with `<base>` = `origin/main`, run **phase 4 A only** (gates; no Self-reviewer, because `dev-review` owns the whole-branch review):
 
-- With E2E requirements, the **E2E verifier** runs first, as in phase 4 A (`low` tier, `medium` effort; it runs the e2e specs of the whole branch and reports, and commits nothing). Never skip it.
+- With E2E requirements, the **E2E verifier** runs first, as in phase 4 A (`low` tier, `high` effort; it runs the e2e specs of the whole branch and reports, and commits nothing). Never skip it.
 - Run `verify.sh <integration worktree> origin/main --coverage` (full unit coverage per touched package).
 
 "Unavailable" is not passed: block.
@@ -100,7 +100,7 @@ Red: nobody edits the integration branch. Classify each failure against the requ
 
 ## M6. Open the final PR
 
-Two or more units: recheck the integration branch is pushed and clean (M4), and run `flags.sh <integration worktree>` ([dev-review/scripts/flags.sh](../../dev-review/scripts/flags.sh)). Then [phase 5](5-open-pr.md) with head = the run's branch, base `main`, and, for two or more units, the PR agent's `UNITS` (every unit with its unit commit sha and title). `SENSITIVE` is yes if `flags.sh` says so or any unit was. `DECLINED` lists every finding a self-review declined, with its reason, and every `unsure` one. Judgment calls: every unit's builders', Self-reviewers' and Advisor's, plus yours.
+Two or more units: recheck the integration branch is pushed and clean (M4), and run `flags.sh <integration worktree>` ([scripts/flags.sh](../scripts/flags.sh)). Then [phase 5](5-open-pr.md) with head = the run's branch, base `main`, and, for two or more units, the PR agent's `UNITS` (every unit with its unit commit sha and title). `SENSITIVE` is yes if `flags.sh` says so or any unit was. `DECLINED` lists every finding a self-review declined, with its reason, and every `unsure` one. Judgment calls: every unit's builders', Self-reviewers' and Advisor's, plus yours.
 
 On read-back also check: with two or more units the body lists every unit and says it integrates self-reviewed units, and `review:sensitive` is set when sensitive. Then `board.sh status <n> "In review"`, post **PR opened** (units line filled when there are units), and report: issue, branch, units with their commit shas, PR URL, verification results (failures included), judgment calls, each Advisor decision.
 
