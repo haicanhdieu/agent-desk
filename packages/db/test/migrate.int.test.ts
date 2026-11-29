@@ -495,6 +495,48 @@ describe('bootstrap and migrations', () => {
       ).rejects.toMatchObject({ code: '23514' });
     });
 
+    it('rules and runs have a nullable effort; the app role writes it; the check rejects an empty value', async () => {
+      const ownerDb = env.ownerUrl.replace(/\/[^/]*$/, '/agentdesk');
+      let agentId = '';
+      await inOrg(async (c) => {
+        const a = await c.query<{ id: string }>(
+          `insert into agents (org_id, project_id, name, model) values ($1, $2, 'effort-agent', 'm') returning id`,
+          [orgId, projectId],
+        );
+        agentId = a.rows[0]?.id ?? '';
+      });
+      const insRule = (effort: string) =>
+        inOrg((c) =>
+          c
+            .query(
+              `insert into rules (org_id, project_id, command, agent_id, skill_name, effort)
+               values ($1, $2, '/e-${randomUUID()}', $3, 'fix', ${effort})`,
+              [orgId, projectId, agentId],
+            )
+            .then(() => undefined),
+        );
+      await insRule('null');
+      await insRule("'high'");
+      await insRule("repeat('a', 32)");
+      await expect(insRule("''")).rejects.toMatchObject({ code: '23514', constraint: 'rules_effort_check' });
+      await expect(insRule("repeat('a', 33)")).rejects.toMatchObject({
+        code: '23514',
+        constraint: 'rules_effort_check',
+      });
+
+      const before = await query<{ effort: string | null }>(ownerDb, `select effort from runs order by number`);
+      expect(before.map((r) => r.effort)).toEqual([null, null]);
+      const setRunEffort = (effort: string) =>
+        inOrg((c) =>
+          c.query(`update runs set effort = ${effort} where trigger_comment_id = 'c-2'`).then(() => undefined),
+        );
+      await setRunEffort("'high'");
+      const after = await query<{ effort: string | null }>(ownerDb, `select effort from runs order by number`);
+      expect(after.map((r) => r.effort)).toEqual([null, 'high']);
+      await expect(setRunEffort("''")).rejects.toMatchObject({ code: '23514', constraint: 'runs_effort_check' });
+      await setRunEffort('null');
+    });
+
     it('runs accept paused and expired, still reject unknown statuses', async () => {
       for (const status of ['paused', 'expired']) {
         await inOrg((c) =>

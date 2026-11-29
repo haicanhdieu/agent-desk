@@ -70,11 +70,11 @@
 **Interfaces:**
 - Produces: nullable `effort` text on `rules` and `runs`, with `CHECK (effort IS NULL OR char_length(effort) BETWEEN 1 AND 32)` added `NOT VALID` then `VALIDATE`, as in `0047_agent_configs.sql`.
 
-- [ ] **Step 1:** Failing test: inserting a rule and a run with `effort` null, `"high"`, and `""` (rejected) through `withOrg`.
-- [ ] **Step 2:** Run the db test for rules/runs; expect FAIL.
-- [ ] **Step 3:** Write the migration and the Drizzle columns.
-- [ ] **Step 4:** Run the db tests, including the applied-migrations hash test; expect PASS.
-- [ ] **Step 5: Commit** `feat(db): add effort to rules and runs`
+- [x] **Step 1:** Failing test: inserting a rule and a run with `effort` null, `"high"`, and `""` (rejected) through `withOrg`.
+- [x] **Step 2:** Run the db test for rules/runs; expect FAIL.
+- [x] **Step 3:** Write the migration and the Drizzle columns.
+- [x] **Step 4:** Run the db tests, including the applied-migrations hash test; expect PASS.
+- [x] **Step 5: Commit** `feat(db): add effort to rules and runs`
 
 ### Task 4: API rule validation
 
