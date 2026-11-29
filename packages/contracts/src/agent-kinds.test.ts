@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { AgentKind, CredentialType } from './enums';
-import { AgentModelId } from './schemas/agents';
+import { AgentEffort, AgentModelId } from './schemas/agents';
 import {
   AGENT_ACCOUNT_LABEL_MAX,
   AGENT_KIND_CAPABILITIES,
   AGENT_KINDS_COMING_SOON,
   AGENT_NAME_MAX,
+  isEffortSupported,
 } from './agent-kinds';
 
 const COMING_SOON_LABELS = [
@@ -43,6 +44,25 @@ describe('agent kinds', () => {
       }
       expect(new Set(models.map((m) => m.id)).size).toBe(models.length);
     }
+  });
+
+  it('lists effort levels per kind: claude and codex have them, opencode has none', () => {
+    expect(AGENT_KIND_CAPABILITIES.claude.effortLevels).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    expect(AGENT_KIND_CAPABILITIES.codex.effortLevels).toEqual(['low', 'medium', 'high', 'xhigh']);
+    expect(AGENT_KIND_CAPABILITIES.opencode.effortLevels).toEqual([]);
+    for (const kind of AgentKind.options) {
+      for (const level of AGENT_KIND_CAPABILITIES[kind].effortLevels) {
+        expect(AgentEffort.safeParse(level).success).toBe(true);
+      }
+    }
+  });
+
+  it('isEffortSupported is true only for a level the kind lists', () => {
+    expect(isEffortSupported('claude', 'max')).toBe(true);
+    expect(isEffortSupported('codex', 'xhigh')).toBe(true);
+    expect(isEffortSupported('codex', 'max')).toBe(false);
+    expect(isEffortSupported('claude', 'bogus')).toBe(false);
+    expect(isEffortSupported('opencode', 'high')).toBe(false);
   });
 
   it('every runnable kind has a capability row', () => {

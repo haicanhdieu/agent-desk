@@ -54,11 +54,11 @@
 **Interfaces:**
 - Produces: `AgentKindCapability.effortLevels: readonly string[]`; `AgentEffort` schema (`z.string()`, trimmed, matching `^[a-z0-9_-]{1,32}$`); `effort: AgentEffort.nullable()` on `RuleDto` and `RunDto`; `effort: AgentEffort.nullable().optional()` in `ruleCommon` and `UpdateRuleRequest`; `isEffortSupported(kind: AgentKind, effort: string): boolean`.
 
-- [ ] **Step 1:** Failing tests: each kind has `effortLevels` (claude and codex non-empty with the names from Task 1, opencode `[]`); `isEffortSupported` true/false cases; create/update schemas accept a valid effort and `null`, reject `"a b"` and `"x;rm"`; `RuleDto` and `RunDto` require the `effort` key.
-- [ ] **Step 2:** Run `pnpm --filter @agent-desk/contracts test -- agent-kinds rules runs`; expect FAIL.
-- [ ] **Step 3:** Implement the fields and `isEffortSupported` in `agent-kinds.ts` using Task 1 names.
-- [ ] **Step 4:** Run the same command; expect PASS. Also run `pnpm --filter @agent-desk/contracts typecheck`.
-- [ ] **Step 5: Commit** `feat(contracts): add effort to rules and runs`
+- [x] **Step 1:** Failing tests: each kind has `effortLevels` (claude and codex non-empty with the names from Task 1, opencode `[]`); `isEffortSupported` true/false cases; create/update schemas accept a valid effort and `null`, reject `"a b"` and `"x;rm"`; `RuleDto` and `RunDto` require the `effort` key.
+- [x] **Step 2:** Run `pnpm --filter @agent-desk/contracts test -- agent-kinds rules runs`; expect FAIL.
+- [x] **Step 3:** Implement the fields and `isEffortSupported` in `agent-kinds.ts` using Task 1 names.
+- [x] **Step 4:** Run the same command; expect PASS. Also run `pnpm --filter @agent-desk/contracts typecheck`.
+- [x] **Step 5: Commit** `feat(contracts): add effort to rules and runs`
 
 ### Task 3: Database
 

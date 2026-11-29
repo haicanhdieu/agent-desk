@@ -70,6 +70,12 @@ export const AgentModelId = z
   // The pattern carries the 1..200 length, so a bad value yields one message.
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:/@[\]+-]{0,199}$/, { message: AGENT_MODEL_ID_MESSAGE });
 
+/** A reasoning-effort level name. Shape only; which levels a kind accepts is `isEffortSupported`. */
+export const AgentEffort = z
+  .string()
+  .trim()
+  .regex(/^[a-z0-9_-]{1,32}$/, { message: 'Use 1 to 32 lowercase letters, digits, - or _' });
+
 export const AGENT_BASE_URL_MAX = 2048;
 
 function hasControlChar(s: string): boolean {

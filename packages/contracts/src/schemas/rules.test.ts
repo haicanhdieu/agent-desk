@@ -3,6 +3,44 @@ import { CreateRuleRequest, RuleDto, UpdateRuleRequest } from './rules';
 
 const base = { command: 'triage', labelFilter: [], target: 'any', enabled: true };
 
+describe('rule effort', () => {
+  const skill = { ...base, kind: 'skill', skillName: 'fix' };
+  it('CreateRuleRequest accepts a valid effort and null', () => {
+    expect(CreateRuleRequest.safeParse({ ...skill, effort: 'high' }).success).toBe(true);
+    expect(CreateRuleRequest.safeParse({ ...skill, effort: null }).success).toBe(true);
+    expect(CreateRuleRequest.safeParse(skill).success).toBe(true);
+  });
+  it('CreateRuleRequest and UpdateRuleRequest reject an effort with a space or shell characters', () => {
+    for (const effort of ['a b', 'x;rm', '', 'High', 'x'.repeat(33)]) {
+      expect(CreateRuleRequest.safeParse({ ...skill, effort }).success).toBe(false);
+      expect(UpdateRuleRequest.safeParse({ effort }).success).toBe(false);
+    }
+  });
+  it('UpdateRuleRequest accepts effort null and a level', () => {
+    expect(UpdateRuleRequest.safeParse({ effort: null }).success).toBe(true);
+    expect(UpdateRuleRequest.parse({ effort: ' high ' }).effort).toBe('high');
+  });
+  it('RuleDto requires the effort key', () => {
+    const dto = {
+      id: '11111111-1111-4111-8111-111111111111',
+      projectId: '11111111-1111-4111-8111-111111111111',
+      command: 'c',
+      labelFilter: [],
+      target: 'any',
+      agentId: null,
+      model: null,
+      kind: 'prompt',
+      skillName: null,
+      prompt: 'p',
+      enabled: true,
+      stats: { runs30d: 0, lastRunAt: null },
+    };
+    expect(RuleDto.safeParse(dto).success).toBe(false);
+    expect(RuleDto.safeParse({ ...dto, effort: null }).success).toBe(true);
+    expect(RuleDto.safeParse({ ...dto, effort: 'high' }).success).toBe(true);
+  });
+});
+
 describe('CreateRuleRequest', () => {
   it('accepts a skill rule and a prompt rule, and rejects a missing kind', () => {
     expect(CreateRuleRequest.safeParse({ ...base, kind: 'skill', skillName: 'fix' }).success).toBe(true);
@@ -96,6 +134,7 @@ describe('rule agentId', () => {
       target: 'any',
       agentId: null,
       model: null,
+      effort: null,
       kind: 'prompt',
       skillName: null,
       prompt: 'p',
