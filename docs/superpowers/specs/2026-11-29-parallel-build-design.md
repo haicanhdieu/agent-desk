@@ -70,7 +70,7 @@ It already prints `WAVES` and `WIDEST`. Add one line naming the tasks of one lon
 ### Task dependencies
 
 - A plan task with a `**Depends on:**` line has stated dependencies, including `none`.
-- A task without one depends on the task before it, as today. Tasks from an issue body stay serial.
+- A task without one depends on what the plan's wording says; where it says nothing, on every task before it, so it never runs beside a task the plan did not call independent. Tasks from an issue body stay serial.
 
 ### Grouping into units (`prompts/triage.md` D)
 
@@ -85,7 +85,7 @@ It already prints `WAVES` and `WIDEST`. Add one line naming the tasks of one lon
 - **Skill text stays generic:** no skill file or skill script added or changed by this work states a pod memory size. Reason (human): the cap can change over time. The pod rule below applies to every runner pod, whatever its size. Existing mentions go too:
   - `dev-build/scripts/verify.sh`: remove the "a run pod has 2 GiB" wording from its two comments; the behaviour is unchanged.
   - `dev-build/prompts/e2e-verifier.md` step 3b: replace "set it yourself when `mem_limit_mib` is 4096 or less" with "set it yourself in any runner pod". **Agent call:** this removes the fixed number. A machine that is not a pod no longer gets this setting from a memory size.
-- **Runner pods** (detected the way `verify.sh` already does it): builders still write code in parallel, but **only one install or test run happens at a time** across the whole run. Builders' installs and targeted tests, `start.sh`'s install and `verify.sh` (with its e2e run, including the E2E verifier's) all take turns through one machine-wide lock. A builder that waits for the lock does not count as failed, and a lock left by a dead process is freed. Outside pods there is no new lock.
+- **Runner pods** (detected the way `verify.sh` already does it): builders still write code in parallel, but **only one install or test run happens at a time** across the whole run. The E2E verifier keeps the lock while its stack is up. Builders' installs and targeted tests, `start.sh`'s install, `verify.sh` and the E2E verifier's run all take turns through one machine-wide lock. A builder that waits for the lock does not count as failed, and a lock left by a dead process is freed. Outside pods there is no new lock.
 - **Agent call:** in a pod, `devbox run fix` or its pod equivalent takes the same lock. Reason: linting is also memory-heavy.
 - A task is ready when every task it depends on is merged into the unit branch. A dependency in another unit means waiting for that whole unit to merge into the integration branch, as today.
 - At most **3 builders at once across the whole run**. At most 3 units are open at once, as today.

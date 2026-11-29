@@ -80,6 +80,48 @@ describe('pod-lock.sh', () => {
     expect(await run(['bash', podLock, 'true'])).toBe(0);
   });
 
+  it('keeps the lock until a terminated command has really stopped', async () => {
+    setMode('runner-pod');
+    const body = 'trap "" TERM; touch started; sleep 1; touch finished';
+    const child = spawn('bash', [podLock, 'sh', '-c', body], { cwd: dir, env: env(), stdio: 'ignore' });
+    const closed = new Promise<number | null>((done) => child.on('close', done));
+    while (!existsSync(join(dir, 'started'))) await new Promise((done) => setTimeout(done, 20));
+    child.kill('SIGTERM');
+    expect(await closed).toBe(143);
+    expect(existsSync(join(dir, 'finished'))).toBe(true);
+    expect(existsSync(lock)).toBe(false);
+  }, 30_000);
+
+  it('--hold keeps the lock across commands until --release', async () => {
+    setMode('runner-pod');
+    expect(await run(['--hold'])).toBe(0);
+    let ran = false;
+    const waiting = run(['true']).then((code) => {
+      ran = true;
+      return code;
+    });
+    await new Promise((done) => setTimeout(done, 800));
+    expect(ran).toBe(false);
+    expect(await run(['--release'])).toBe(0);
+    expect(await waiting).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+  }, 30_000);
+
+  it('--release leaves a running command its lock', async () => {
+    setMode('runner-pod');
+    const running = run(['sleep', '1']);
+    while (!existsSync(join(lock, 'pid'))) await new Promise((done) => setTimeout(done, 20));
+    expect(await run(['--release'])).toBe(0);
+    expect(existsSync(lock)).toBe(true);
+    expect(await running).toBe(0);
+  }, 30_000);
+
+  it('--hold outside a pod takes no lock', async () => {
+    setMode('human-devbox');
+    expect(await run(['--hold'])).toBe(0);
+    expect(existsSync(lock)).toBe(false);
+  });
+
   it('needs a command', () => {
     expect(spawnSync('bash', [podLock], { cwd: dir, env: env() }).status).toBe(2);
   });

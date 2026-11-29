@@ -19,7 +19,7 @@ The **unit branch** below is the run's branch with one unit, else the unit's bra
   start.sh <n> --task <t> --base <unit branch>   # <unit branch>--t<t>, cut from the local unit head
   ```
 
-  Keep its `BRANCH`, `WORKTREE` and `BASE` (the sha it was cut from): the builder gets these three. It refuses an existing branch or worktree: stop and report.
+  Keep its `BRANCH`, `WORKTREE` and `BASE` (the sha it was cut from): the builder gets these three. It refuses an existing branch or worktree: stop and report. Run `start.sh` in the background: in a runner pod its install may wait for the lock longer than your tool's timeout. If the install fails, a task run removes what it created, so it can be retried.
 
 - **One writer per worktree.** In a runner pod, installs and test runs take turns (`pod-lock.sh`): a builder that waits for the lock has not failed.
 
@@ -28,8 +28,8 @@ The **unit branch** below is the run's branch with one unit, else the unit's bra
 ```sh
 git -C <unit worktree> merge --no-ff <task branch> -m "<Conventional Commits title>" -m "Task: <t>"   # then the session's attribution lines
 git worktree remove <task worktree>
+git push origin --delete <task branch> 2>/dev/null || true   # only a resumed task was pushed; before -d, which would check its upstream
 git -C <unit worktree> branch -d <task branch>             # from the unit worktree: only its HEAD holds the merge
-git push origin --delete <task branch> 2>/dev/null || true   # only a resumed task was pushed
 ```
 
 On a conflict: `git -C <unit worktree> merge --abort`, then a fresh Implementer in the **task** worktree, at tier `low`, effort `high`, with the task "Merge `<unit branch>` into this branch and resolve the conflicts, keeping both sides' intent; if the two sides want different behavior, stop and say so". Then merge again.
@@ -53,7 +53,9 @@ If either fails, even when the diff looks fine, spawn the builder once more with
 
 ## Block and resume
 
-On a stop with task branches: start no new builder and wait for the running ones. Push the unit branch (even with no commit of its own when it has task branches: a task resumes against it), and every unmerged task branch that has commits (`git -C <task worktree> push -u origin <task branch>`). Never merge an unfinished or unchecked task to save work. In the block comment, `Stopped at:` is `build, tasks <the unfinished task numbers>`.
+On a stop with task branches: start no new builder and wait for the running ones. Push the unit branch (even with no commit of its own when it has task branches: a task resumes against it), and every unmerged task branch that has commits (`git -C <task worktree> push -u origin <task branch>`). Never merge an unfinished or unchecked task to save work. Then remove every unmerged task branch that has **no** commit since its `BASE`, so a resume on this machine can start it again: if its worktree is dirty, first keep the work with `git -C <task worktree> stash push -u -m "dev-build task <t>"` (name the stash in your report), then `git worktree remove <task worktree>` and `git branch -D <task branch>`.
+
+In the block comment, `Stopped at:` is `build, tasks <the unfinished task numbers>`.
 
 On a resume, per task of the unit:
 

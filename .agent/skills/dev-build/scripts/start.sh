@@ -166,7 +166,13 @@ if [ "$2" = "--task" ]; then
 
   git worktree add --no-track -b "$branch" "$wt" "$cut"
 
-  install_deps
+  # A failed install must not leave a branch that refuses the retry. Both were created just above.
+  if ! (install_deps); then
+    git worktree remove --force "$wt"
+    git branch -D "$branch"
+    echo "install failed; removed the new task worktree and branch, safe to retry" >&2
+    exit 1
+  fi
   echo "BRANCH=$branch"
   echo "WORKTREE=$wt"
   echo "MODE=task"

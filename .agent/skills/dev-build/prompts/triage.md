@@ -60,7 +60,7 @@ C. CLEAR ENOUGH TO BUILD:
 D. TASK DEPENDENCIES (every feature GO, a resume included: read them again from the source). Number each task: the plan's task number, or its position for issue-body tasks. For each, list the tasks it directly depends on:
 
 - A plan task with a "**Depends on:**" line has stated dependencies, "none" included.
-- A plan task without one depends on what the plan's wording says it needs (a phase precondition, "after", "lands only after", "waits for"). Where the plan says nothing, it depends on the task just before it.
+- A plan task without one depends on what the plan's wording says it needs (a phase precondition, "after", "lands only after", "waits for"). Where the plan says nothing, it depends on every task before it.
 - Issue-body tasks are serial: each depends on the one before it.
 
 Never infer independence the plan does not state: tasks that do not depend on each other are built at the same time.

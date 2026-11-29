@@ -55,7 +55,7 @@ A unit is **ready** when every unit in its `depends_on` is merged (one unit: rea
 start.sh <n> --unit <id> --base <integration>
 ```
 
-It cuts the unit branch from the current `origin/<integration>`, so it builds on everything merged so far. It refuses an existing branch or worktree: stop and report.
+Run it in the background (its install may wait for the pod lock). It cuts the unit branch from the current `origin/<integration>`, so it builds on everything merged so far. It refuses an existing branch or worktree: stop and report.
 
 **One writer per worktree.** Different units' agents run concurrently. Within a unit, independent tasks are built at the same time, each in its own task worktree ([phase 3](3-build.md#parallel-tasks)); its other steps stay in order. An Advisor call reads the asking unit's worktree: pause that unit only.
 

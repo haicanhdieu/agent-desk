@@ -9,6 +9,8 @@ start.sh <n> <fix|feat> <slug>        # new run
 start.sh <n> --resume <branch>        # Triage said RESUME: yes
 ```
 
+Run `start.sh` in the background: in a runner pod its install may wait for another install or test to end.
+
 **New run.** `fix` for a bug, `feat` for a feature; `<slug>` is Triage's `SLUG`. Cuts the worktree from freshly fetched `origin/main` at `<root>-wt/<n>` on `<type>/<n>-<slug>` and installs deps. It refuses an existing branch or worktree: someone owns it; stop and report.
 
 **Resume.** `<branch>` is Triage's `BRANCH`. Reopens that pushed branch in the worktree and installs deps. No rebase: `BEHIND` says how far `main` moved; `dev-review` rebases later. Exit 3 (a branch not on `origin`, diverged, checked out elsewhere, or a dirty worktree): stop and report; never delete or reset anything to get past it.

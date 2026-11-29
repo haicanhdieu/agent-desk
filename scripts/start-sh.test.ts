@@ -89,6 +89,15 @@ describe('start.sh --task', () => {
     expect(existsSync(`${repo}-wt/12-t3`)).toBe(false);
   });
 
+  it('leaves nothing behind when the install fails, so it can be retried', () => {
+    branchWithWork(single);
+    writeFileSync(join(dir, 'bin', 'devbox'), '#!/bin/sh\nexit 1\n');
+    expect(startSh(run, '--task', '3', '--base', single).status).not.toBe(0);
+    expect(existsSync(`${repo}-wt/12-t3`)).toBe(false);
+    writeFileSync(join(dir, 'bin', 'devbox'), '#!/bin/sh\nexit 0\n');
+    expect(startSh(run, '--task', '3', '--base', single).status).toBe(0);
+  });
+
   it('refuses an existing task worktree path', () => {
     branchWithWork(single);
     mkdirSync(`${repo}-wt/12-t3`, { recursive: true });
