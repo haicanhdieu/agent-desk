@@ -38,7 +38,7 @@ esac
 . "$LIB_DIR/agents/$AGENT_DIR/commands.sh"
 
 # One launch line per agent start, always the first log line (BR-52; fresh and resume; not setup_test, where no agent
-# runs): the agent, its model and the
+# runs): the agent, its model, its effort (default when unset) and the
 # origin of its API address. Values are only printed with printf '%s', and only the characters of a model id and an
 # address (letters, digits and . _ : / @ [ ] + -) are kept; anything else (control characters, C1 bytes, spaces) becomes
 # ?, so a value cannot forge a marker line. The origin is scheme://host[:port] only: a value that does not have that
@@ -49,6 +49,8 @@ if [ "${RUN_MODE:-}" != setup_test ]; then
   # runner adds for its own use).
   if declare -F agent_launch_model > /dev/null; then launch_model="$(agent_launch_model)"; fi
   [ -n "$launch_model" ] || launch_model=default
+  # AGENT_EFFORT is a closed-list level the worker validated; it is sanitised like the model all the same.
+  launch_effort="${AGENT_EFFORT:-default}"
   launch_endpoint=default
   # A kind's commands.sh may define agent_endpoint (prints the address); otherwise AGENT_ENDPOINT_URL names it.
   endpoint_url="${AGENT_ENDPOINT_URL:-}"
@@ -62,7 +64,8 @@ if [ "${RUN_MODE:-}" != setup_test ]; then
       launch_endpoint="$endpoint_scheme://$endpoint_rest"
     fi
   fi
-  printf 'agentdesk: agent %s model %s endpoint %s\n' "$AGENT_DIR" "${launch_model//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
+  printf 'agentdesk: agent %s model %s effort %s endpoint %s\n' "$AGENT_DIR" "${launch_model//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
+    "${launch_effort//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
     "${launch_endpoint//[!A-Za-z0-9._:\/@+\[\]-]/?}"
 fi
 

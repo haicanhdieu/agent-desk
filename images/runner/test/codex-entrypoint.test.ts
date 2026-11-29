@@ -29,7 +29,7 @@ describe('codex entrypoint', () => {
     const home = newHome();
     const r = await runEntrypoint({ ...baseEnv(home), AGENT_MODEL: 'gpt-6-sol' }, {});
     expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain('agentdesk: agent codex model gpt-6-sol endpoint default');
+    expect(r.stdout).toContain('agentdesk: agent codex model gpt-6-sol effort default endpoint default');
   });
 
   it('starts the TUI from the fixed command file with the model only as an env value', async () => {
@@ -79,6 +79,49 @@ describe('codex entrypoint', () => {
       env: { PATH: `${stubs}:${process.env.PATH}`, HOME: work, STUB_LOG: log, PROMPT: 'p' },
     });
     expect(readFileSync(log, 'utf8')).not.toContain('--model');
+  });
+
+  const codexArgv = async (env: Record<string, string>, runEnv: Record<string, string>) => {
+    const r = await runEntrypoint(env, {});
+    const work = mkdtempSync(join(tmpdir(), 'codex-run-'));
+    const log = join(work, 'stub.log');
+    writeFileSync(log, '');
+    spawnSync('bash', ['-c', sessionCmd(r)], {
+      encoding: 'utf8',
+      env: { PATH: `${stubs}:${process.env.PATH}`, HOME: work, STUB_LOG: log, PROMPT: 'p', ...runEnv },
+    });
+    return (JSON.parse(readFileSync(log, 'utf8').trim()) as { argv: string[] }).argv;
+  };
+
+  it('passes the effort as a model_reasoning_effort config override when AGENT_EFFORT is set', async () => {
+    const env = baseEnv(newHome());
+    const argv = await codexArgv(env, { AGENT_EFFORT: 'xhigh' });
+    const i = argv.indexOf('model_reasoning_effort="xhigh"');
+    expect(i).toBeGreaterThan(0);
+    expect(argv[i - 1]).toBe('-c');
+  });
+
+  it('passes the effort on resume too, and no override when AGENT_EFFORT is unset', async () => {
+    const home = newHome();
+    const env = baseEnv(home);
+    await runEntrypoint(env, GIT);
+    const resumed = await runEntrypoint({ ...env, RUN_MODE: 'resume' }, {});
+    const work = mkdtempSync(join(tmpdir(), 'codex-run-'));
+    const log = join(work, 'stub.log');
+    writeFileSync(log, '');
+    spawnSync('bash', ['-c', sessionCmd(resumed)], {
+      encoding: 'utf8',
+      env: { PATH: `${stubs}:${process.env.PATH}`, HOME: work, STUB_LOG: log, AGENT_EFFORT: 'low' },
+    });
+    const argv = (JSON.parse(readFileSync(log, 'utf8').trim()) as { argv: string[] }).argv;
+    expect(argv).toContain('model_reasoning_effort="low"');
+    expect(await codexArgv(env, {})).not.toContain('model_reasoning_effort="low"');
+    expect((await codexArgv(env, {})).some((a) => a.startsWith('model_reasoning_effort'))).toBe(false);
+  });
+
+  it('prints the effort in the launch line, or default', async () => {
+    const r = await runEntrypoint({ ...baseEnv(newHome()), AGENT_EFFORT: 'medium' }, {});
+    expect(r.stdout).toContain('agentdesk: agent codex model default effort medium endpoint default');
   });
 
   it('resumes with the spike resume command (codex resume --last) and the resume note as the prompt', async () => {

@@ -4,6 +4,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   AGENT_KIND_CAPABILITIES,
+  isEffortSupported,
   AgentKind,
   CredentialType,
   Provider,
@@ -270,6 +271,8 @@ interface RunDetails {
   maxTurns: number | null;
   /** The model the run was queued with, else the agent's default; empty when neither exists (agent gone, old run). */
   model: string;
+  /** The reasoning effort frozen on the run; null follows the agent's default. */
+  effort: string | null;
   /** The agent's kind; null when the agent was deleted after queueing. */
   agentKind: AgentKind | null;
   /** When the agent's credential was last replaced (the version marker of a file credential); null if never. */
@@ -343,6 +346,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         boardExternalId: board.externalId,
         maxTurns: agents.maxTurns,
         runModel: runs.model,
+        runEffort: runs.effort,
         agentModel: agents.model,
         agentKind: agents.provider,
         baseUrl: agents.baseUrl,
@@ -391,6 +395,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       board: { provider: r.boardProvider, externalId: r.boardExternalId },
       maxTurns: r.maxTurns,
       model: r.runModel ?? r.agentModel ?? '',
+      effort: r.runEffort,
       agentKind,
       baseUrl: r.baseUrl,
       credentialUpdatedAt: r.credentialUpdatedAt,
@@ -613,6 +618,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     if (stored && d.model === '' && AGENT_KIND_CAPABILITIES[d.agentKind].baseUrl?.requiredFor.includes(stored.type)) {
       throw ApplicationFailure.nonRetryable('choose a model for this endpoint');
     }
+    // The effort was checked when the rule was saved, but the agent can have changed kind since: fail the run clearly.
+    if (d.effort !== null && !isEffortSupported(d.agentKind, d.effort)) {
+      const allowed = AGENT_KIND_CAPABILITIES[d.agentKind].effortLevels.join(', ') || 'none';
+      throw ApplicationFailure.nonRetryable(
+        `effort ${d.effort} is not supported by ${d.agentKind}; allowed: ${allowed}`,
+      );
+    }
     const adapter = agentAdapterFor(d.agentKind);
     const cred = credentialSecretKeys(adapter, stored, d.credentialUpdatedAt);
     // The version marker is not a secret: only the credential value (and what is inside it) is masked in errors.
@@ -681,7 +693,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         gitHost: new URL(codeHost.repoUrl(project)).host,
         cliTokenEnvName: codeHost.cliTokenEnvName(),
         maxTurns: d.maxTurns,
-        agentEnv: adapter.launchEnv({ model: d.model, baseUrl: d.baseUrl, credentialType: stored?.type ?? null }),
+        agentEnv: adapter.launchEnv({
+          model: d.model,
+          effort: d.effort,
+          baseUrl: d.baseUrl,
+          credentialType: stored?.type ?? null,
+        }),
         deadlineSeconds: opts.deadlineSeconds ?? ctx.timeoutSeconds,
         resume,
         resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,

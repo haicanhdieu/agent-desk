@@ -726,6 +726,50 @@ describe('createRunSecretAndJob agent env', () => {
     expect(await envAfter(runId)).toMatchObject({ AGENT_MODEL: 'sonnet', ANTHROPIC_MODEL: 'sonnet' });
   });
 
+  const setRunEffort = (runId: string, effort: string | null) =>
+    asOwner((c) => c.query('update runs set effort = $1 where id = $2', [effort, runId]));
+
+  it('the Job env carries the run effort as AGENT_EFFORT, and none when the run has none', async () => {
+    const withEffort = await seedRun('x');
+    await setRunEffort(withEffort, 'high');
+    expect(await envAfter(withEffort)).toMatchObject({ AGENT: 'claude', AGENT_EFFORT: 'high' });
+    const without = await seedRun('x');
+    await setRunEffort(without, null);
+    expect((await envAfter(without))?.AGENT_EFFORT).toBeUndefined();
+  });
+
+  it('a resume keeps the effort frozen on the run', async () => {
+    const runId = await seedRun('x', 'queued');
+    await setRunEffort(runId, 'max');
+    expect((await envAfter(runId, { resume: true }))?.AGENT_EFFORT).toBe('max');
+  });
+
+  it('an effort the agent kind does not support fails non-retryably before anything is created', async () => {
+    await setAgent('provider = $2', ['opencode']);
+    const runId = await seedRun('x', 'queued');
+    await setRunEffort(runId, 'high');
+    const err = await createRunActivities(deps())
+      .createRunSecretAndJob(await ctxFor(runId))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as ApplicationFailure).message).toBe('effort high is not supported by opencode; allowed: none');
+    expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+  });
+
+  it('a claude-only level is rejected for codex and names the allowed levels', async () => {
+    await setAgent('provider = $2', ['codex']);
+    const runId = await seedRun('x', 'queued');
+    await setRunEffort(runId, 'max');
+    const err = await createRunActivities(deps())
+      .createRunSecretAndJob(await ctxFor(runId))
+      .catch((e: unknown) => e);
+    expect((err as ApplicationFailure).message).toBe(
+      'effort max is not supported by codex; allowed: low, medium, high, xhigh',
+    );
+  });
+
   it('an unknown agent kind fails non-retryably before anything is created, and in postComment too', async () => {
     await setAgent('provider = $2', ['mystery']);
     const runId = await seedRun('x', 'queued');

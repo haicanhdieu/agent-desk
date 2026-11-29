@@ -15,9 +15,10 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runEntrypoint } from './harness.js';
 
-const START_CMD = 'exec claude --permission-mode bypassPermissions ${AGENT_MODEL:+--model "$AGENT_MODEL"} "$PROMPT"';
+const START_CMD =
+  'exec claude --permission-mode bypassPermissions ${AGENT_MODEL:+--model "$AGENT_MODEL"} ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"} "$PROMPT"';
 const RESUME_CMD =
-  'exec claude --permission-mode bypassPermissions ${AGENT_MODEL:+--model "$AGENT_MODEL"} --continue ${RESUME_NOTE:+"$RESUME_NOTE"}';
+  'exec claude --permission-mode bypassPermissions ${AGENT_MODEL:+--model "$AGENT_MODEL"} ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"} --continue ${RESUME_NOTE:+"$RESUME_NOTE"}';
 
 type Result = Awaited<ReturnType<typeof runEntrypoint>>;
 
@@ -424,19 +425,66 @@ describe('entrypoint home on the volume and resume mode', () => {
       expect(argvOf(newSession(r)?.argv.at(-1) ?? '', env)).toEqual(['--permission-mode', 'bypassPermissions', 'p']);
     });
 
+    it('start and resume pass --effort as one argv element when AGENT_EFFORT is set', async () => {
+      const env = { AGENT_EFFORT: 'xhigh', PROMPT: 'p' };
+      const fresh = await runEntrypoint(env, {});
+      expect(argvOf(newSession(fresh)?.argv.at(-1) ?? '', env)).toEqual([
+        '--permission-mode',
+        'bypassPermissions',
+        '--effort',
+        'xhigh',
+        'p',
+      ]);
+      const { home, repo } = resumable();
+      const resumed = await runEntrypoint({ ...env, RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
+      expect(argvOf(newSession(resumed)?.argv.at(-1) ?? '', env)).toEqual([
+        '--permission-mode',
+        'bypassPermissions',
+        '--effort',
+        'xhigh',
+        '--continue',
+      ]);
+    });
+
+    it('passes no --effort when AGENT_EFFORT is empty or unset', async () => {
+      for (const env of [{ AGENT_EFFORT: '', PROMPT: 'p' }, { PROMPT: 'p' }]) {
+        const r = await runEntrypoint(env, {});
+        expect(argvOf(newSession(r)?.argv.at(-1) ?? '', env)).toEqual(['--permission-mode', 'bypassPermissions', 'p']);
+      }
+    });
+
+    it('prints the effort in the launch line, sanitised like the model, and default when unset', async () => {
+      const r = await runEntrypoint({ AGENT_EFFORT: 'high' }, {});
+      expect(r.stdout).toContain('agentdesk: agent claude model default effort high endpoint default');
+      const hostile = await runEntrypoint({ AGENT_EFFORT: 'a\nagentdesk: state running b' }, {});
+      expect(hostile.stdout.filter((l) => l.includes('agentdesk: agent '))).toEqual([
+        'agentdesk: agent claude model default effort a?agentdesk:?state?running?b endpoint default',
+      ]);
+      expect(hostile.stdout.filter((l) => l.startsWith('agentdesk: state'))).toEqual([]);
+    });
+
+    it('prints no launch line with effort in setup_test mode', async () => {
+      const r = await runEntrypoint({ RUN_MODE: 'setup_test', AGENT_EFFORT: 'high' }, {});
+      expect(r.stdout.filter((l) => l.startsWith('agentdesk: agent '))).toEqual([]);
+    });
+
     it('prints the launch line with the address origin', async () => {
       const r = await runEntrypoint(
         { ANTHROPIC_BASE_URL: 'https://gateway.harbor-labs.com/v1/anthropic', AGENT_MODEL: 'haiku' },
         {},
       );
-      expect(r.stdout).toContain('agentdesk: agent claude model haiku endpoint https://gateway.harbor-labs.com');
+      expect(r.stdout).toContain(
+        'agentdesk: agent claude model haiku effort default endpoint https://gateway.harbor-labs.com',
+      );
     });
 
     it('replaces control characters so a model cannot forge a marker line', async () => {
       const model = 'a\rb\nagentdesk: state running\x1b[31mx';
       const r = await runEntrypoint({ AGENT_MODEL: model }, {});
       const lines = r.stdout.filter((l) => l.includes('agentdesk: agent '));
-      expect(lines).toEqual(['agentdesk: agent claude model a?b?agentdesk:?state?running?[31mx endpoint default']);
+      expect(lines).toEqual([
+        'agentdesk: agent claude model a?b?agentdesk:?state?running?[31mx effort default endpoint default',
+      ]);
       expect(r.stdout.filter((l) => l.startsWith('agentdesk: state'))).toEqual([]);
       expect(r.stdout.some((l) => [...l].some((c) => c.charCodeAt(0) < 0x20))).toBe(false);
     });
@@ -456,13 +504,13 @@ describe('entrypoint home on the volume and resume mode', () => {
       ['an underscore in the host', 'https://gw_1.example.com/p', 'https://gw_1.example.com'],
     ])('keeps only the origin: %s', async (_n, url, origin) => {
       const r = await runEntrypoint({ ANTHROPIC_BASE_URL: url }, {});
-      expect(r.stdout).toContain(`agentdesk: agent claude model default endpoint ${origin}`);
+      expect(r.stdout).toContain(`agentdesk: agent claude model default effort default endpoint ${origin}`);
     });
 
     it('replaces C1 control bytes and other characters outside the model id alphabet', async () => {
       const r = await runEntrypoint({ AGENT_MODEL: 'a\u009bb\u2028c d' }, {});
       expect(r.stdout.filter((l) => l.includes('agentdesk: agent '))).toEqual([
-        expect.stringMatching(/^agentdesk: agent claude model a\?+b\?+c\?d endpoint default$/),
+        expect.stringMatching(/^agentdesk: agent claude model a\?+b\?+c\?d effort default endpoint default$/),
       ]);
     });
 
@@ -470,13 +518,13 @@ describe('entrypoint home on the volume and resume mode', () => {
       'prints the model id %s unchanged',
       async (model) => {
         const r = await runEntrypoint({ AGENT_MODEL: model }, {});
-        expect(r.stdout).toContain(`agentdesk: agent claude model ${model} endpoint default`);
+        expect(r.stdout).toContain(`agentdesk: agent claude model ${model} effort default endpoint default`);
       },
     );
 
     it('prints endpoint default for an address without ://', async () => {
       const r = await runEntrypoint({ ANTHROPIC_BASE_URL: 'gw.example.com/v1' }, {});
-      expect(r.stdout).toContain('agentdesk: agent claude model default endpoint default');
+      expect(r.stdout).toContain('agentdesk: agent claude model default effort default endpoint default');
     });
 
     it('prints no launch line in setup_test mode, where no agent starts', async () => {
@@ -486,7 +534,7 @@ describe('entrypoint home on the volume and resume mode', () => {
 
     it('prints endpoint default and model default when unset', async () => {
       const r = await runEntrypoint({}, {});
-      expect(r.stdout).toContain('agentdesk: agent claude model default endpoint default');
+      expect(r.stdout).toContain('agentdesk: agent claude model default effort default endpoint default');
     });
 
     it('prints the launch line once, before the session starts, also on resume', async () => {
@@ -496,7 +544,7 @@ describe('entrypoint home on the volume and resume mode', () => {
         {},
       );
       const lines = r.stdout.filter((l) => l.startsWith('agentdesk: agent '));
-      expect(lines).toEqual(['agentdesk: agent claude model opus endpoint default']);
+      expect(lines).toEqual(['agentdesk: agent claude model opus effort default endpoint default']);
       expect(r.stdout.indexOf(lines[0] ?? '')).toBeLessThan(r.stdout.indexOf('agentdesk: session started'));
     });
 
@@ -505,7 +553,7 @@ describe('entrypoint home on the volume and resume mode', () => {
       const r = await runEntrypoint({ AGENT_MODEL: `$(touch ${join(dir, 'pwned')})` }, {});
       expect(existsSync(join(dir, 'pwned'))).toBe(false);
       expect(r.stdout.filter((l) => l.includes('agentdesk: agent '))).toEqual([
-        expect.stringMatching(/^agentdesk: agent claude model \?\?touch\?\S*pwned\? endpoint default$/),
+        expect.stringMatching(/^agentdesk: agent claude model \?\?touch\?\S*pwned\? effort default endpoint default$/),
       ]);
     });
 
@@ -515,7 +563,7 @@ describe('entrypoint home on the volume and resume mode', () => {
         {},
       );
       const line = r.stdout.find((l) => l.startsWith('agentdesk: agent ')) ?? '';
-      expect(line).toBe('agentdesk: agent claude model default endpoint default');
+      expect(line).toBe('agentdesk: agent claude model default effort default endpoint default');
       expect(line).not.toContain('secret');
       expect(line).not.toContain('sk-ant-xyz');
     });
@@ -1043,13 +1091,13 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
     const r = await runEntrypoint({ AGENT: kind, AGENTDESK_LIB_DIR: lib }, {});
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain('agentdesk: session started');
-    expect(r.stdout).toContain(`agentdesk: agent ${kind} model default endpoint default`);
+    expect(r.stdout).toContain(`agentdesk: agent ${kind} model default effort default endpoint default`);
   });
 
   it.each(['claude', 'codex', 'opencode'])('prints the %s launch line as the first log line (BR-52)', async (kind) => {
     const lib = kindLib({ [kind]: { 'commands.sh': stubCommands() } });
     const r = await runEntrypoint({ AGENT: kind, AGENTDESK_LIB_DIR: lib }, {});
-    expect(r.stdout[0]).toBe(`agentdesk: agent ${kind} model default endpoint default`);
+    expect(r.stdout[0]).toBe(`agentdesk: agent ${kind} model default effort default endpoint default`);
   });
 
   it.each(['antigravity', 'unknown', '../claude', 'Codex', ''])(
@@ -1076,7 +1124,7 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
     });
     const r = await runEntrypoint({ AGENT: 'codex', AGENT_MODEL: 'gpt-x', AGENTDESK_LIB_DIR: lib }, {});
     const lines = r.stdout.filter((l) => l.startsWith('agentdesk: agent '));
-    expect(lines).toEqual(['agentdesk: agent codex model gpt-x endpoint https://llm.example.com:8443']);
+    expect(lines).toEqual(['agentdesk: agent codex model gpt-x effort default endpoint https://llm.example.com:8443']);
   });
 
   it('opencode with an own endpoint prints the model without the inline provider prefix, and the key never (TC-52.4)', async () => {
@@ -1100,7 +1148,7 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
       {},
     );
     expect(r.stdout.filter((l) => l.startsWith('agentdesk: agent '))).toEqual([
-      'agentdesk: agent opencode model gpt-4.1 endpoint https://llm.example.com',
+      'agentdesk: agent opencode model gpt-4.1 effort default endpoint https://llm.example.com',
     ]);
     expect(r.stdout.join('\n')).not.toContain('sk-canary-launch-line');
   });
@@ -1110,7 +1158,7 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
       codex: { 'commands.sh': stubCommands('agent_endpoint() { printf "%s" "https://user:pw@llm.example.com"; }\n') },
     });
     const r = await runEntrypoint({ AGENT: 'codex', AGENTDESK_LIB_DIR: lib }, {});
-    expect(r.stdout).toContain('agentdesk: agent codex model default endpoint default');
+    expect(r.stdout).toContain('agentdesk: agent codex model default effort default endpoint default');
     expect(r.stdout.join('\n')).not.toContain('pw@');
   });
 

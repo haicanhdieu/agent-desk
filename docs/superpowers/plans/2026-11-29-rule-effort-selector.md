@@ -117,11 +117,11 @@
 - Consumes: `launchEnv` with `effort`, `isEffortSupported`.
 - Produces: Job creation reads `runs.effort`, throws a non-retryable error "effort <e> is not supported by <kind>; allowed: <levels>" when unsupported, passes effort to `launchEnv`; runner applies `AGENT_EFFORT` with the mechanism from Task 1; the launch line becomes `agentdesk: agent <kind> model <m> effort <e|default> endpoint <e>` with effort sanitised like model.
 
-- [ ] **Step 1:** Failing tests: worker passes `AGENT_EFFORT` into the Job env and rejects an unsupported value; runner entrypoint tests per agent that the right flag/config is used when `AGENT_EFFORT` is set and absent when it isn't; launch line shows effort or `default`.
-- [ ] **Step 2:** Run the three test files; expect FAIL.
-- [ ] **Step 3:** Implement; resume reuses the frozen run effort through the same load.
-- [ ] **Step 4:** Run again; expect PASS.
-- [ ] **Step 5: Commit** `feat(worker): start agents with the rule's effort`
+- [x] **Step 1:** Failing tests: worker passes `AGENT_EFFORT` into the Job env and rejects an unsupported value; runner entrypoint tests per agent that the right flag/config is used when `AGENT_EFFORT` is set and absent when it isn't; launch line shows effort or `default`.
+- [x] **Step 2:** Run the three test files; expect FAIL.
+- [x] **Step 3:** Implement; resume reuses the frozen run effort through the same load.
+- [x] **Step 4:** Run again; expect PASS.
+- [x] **Step 5: Commit** `feat(worker): start agents with the rule's effort`
 
 ### Task 7: Web form and run details
 
