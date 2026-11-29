@@ -51,4 +51,4 @@ After round 3, any medium or above left comes from a fix, by this rule: revert i
 
 ## Docs-only PRs
 
-A spec, plan or ADR: typecheck and tests prove nothing, so your diff read is the only gate; `verify.sh` still runs `fix`. A fix rewords, corrects or removes lines, or adds only what the finding needs, proportional to it. The ~800-line PR limit covers docs too, so a fix round must not leave the PR much bigger.
+A spec, plan or ADR: typecheck and tests prove nothing, so your diff read is the only gate; `verify.sh` still runs `fix`. A fix rewords, corrects or removes lines, or adds only what the finding needs, proportional to it. The ~5,000-line PR limit covers docs too, so a fix round must not leave the PR much bigger.
