@@ -68,8 +68,20 @@ const msgFile = (text = 'feat(x): do the thing\n'): string => {
   return path;
 };
 
-const run = (args: string[], extra: Record<string, string> = {}): SpawnSyncReturns<string> =>
-  spawnSync('bash', [script, ...args], { cwd: work, env: env(extra), encoding: 'utf8' });
+const run = (args: string[], extra: Record<string, string> = {}, cwd = work): SpawnSyncReturns<string> =>
+  spawnSync('bash', [script, ...args], { cwd, env: env(extra), encoding: 'utf8' });
+
+// The run state (ownership.json) lives under the checkout's own git dir, as phases/waves.md W1 puts it.
+const stateDir = (checkout: string): string => {
+  const out = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'dev-build'], {
+    cwd: checkout,
+    encoding: 'utf8',
+  });
+  if (out.status !== 0) throw new Error(out.stderr);
+  const state = join(out.stdout.trim(), '7');
+  mkdirSync(state, { recursive: true });
+  return state;
+};
 
 const runAsync = (
   args: string[],
@@ -88,8 +100,8 @@ const runAsync = (
     child.on('close', (code) => done({ code, stdout, stderr }));
   });
 
-const commit = (task: string, extra: string[] = [], text?: string): SpawnSyncReturns<string> =>
-  run([ownership, task, msgFile(text), 'plan.md', ...extra]);
+const commit = (task: string, extra: string[] = [], text?: string, owner = ownership): SpawnSyncReturns<string> =>
+  run([owner, task, msgFile(text), 'plan.md', ...extra]);
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'commit-task-'));
@@ -109,7 +121,7 @@ beforeEach(() => {
   git('commit', '-q', '-m', 'init');
   git('push', '-q', 'origin', 'HEAD');
 
-  ownership = join(dir, 'ownership.json');
+  ownership = join(stateDir(work), 'ownership.json');
   writeFileSync(
     ownership,
     JSON.stringify({
@@ -266,6 +278,72 @@ describe('commit-task.sh commit', () => {
     expect(commit('1').status).toBe(0);
     expect(git('rev-parse', 'HEAD~1').trim()).toBe(first);
     expect(git('log', '--format=%H', '--grep', '^Task: 1$').split('\n').filter(Boolean)).toHaveLength(2);
+  });
+});
+
+describe('commit-task.sh checkout', () => {
+  let wt: string;
+  let wtOwnership: string;
+  const gitIn = (cwd: string, ...args: string[]): string => {
+    const out = spawnSync('git', args, { cwd, encoding: 'utf8' });
+    if (out.status !== 0) throw new Error(`git ${args.join(' ')}: ${out.stderr}`);
+    return out.stdout;
+  };
+
+  beforeEach(() => {
+    wt = join(dir, 'wt');
+    git('worktree', 'add', '-q', '-b', 'run', wt);
+    wtOwnership = join(stateDir(wt), 'ownership.json');
+    writeFileSync(wtOwnership, JSON.stringify({ '1': ['a/one.ts'] }));
+    writeFileSync(join(wt, 'a', 'one.ts'), 'one in the run worktree\n');
+  });
+
+  it('refuses, from the main checkout, an ownership.json of a linked worktree, and commits nothing', () => {
+    const mainHead = git('rev-parse', 'HEAD').trim();
+    const runHead = gitIn(wt, 'rev-parse', 'HEAD').trim();
+    write('a/one.ts', 'one in the main checkout\n');
+    for (const args of [
+      [wtOwnership, '1', msgFile(), join(wt, 'plan.md')],
+      ['--stash', wtOwnership, '1'],
+      ['--discard', wtOwnership, '1'],
+    ]) {
+      const result = run(args);
+      expect(result.status, result.stderr).toBe(2);
+      expect(result.stderr).toContain('does not belong to this checkout');
+    }
+    expect(existsSync(fixLog)).toBe(false);
+    expect(git('rev-parse', 'HEAD').trim()).toBe(mainHead);
+    expect(gitIn(wt, 'rev-parse', 'HEAD').trim()).toBe(runHead);
+    expect(status()).toBe(' M a/one.ts\n');
+    expect(gitIn(wt, 'status', '--porcelain')).toBe(' M a/one.ts\n');
+  });
+
+  it('refuses an ownership.json outside any checkout git dir', () => {
+    const stray = join(dir, 'ownership.json');
+    writeFileSync(stray, JSON.stringify({ '1': ['a/one.ts'] }));
+    write('a/one.ts', 'one v2\n');
+    const before = commitCount();
+    const result = commit('1', [], undefined, stray);
+    expect(result.status).toBe(2);
+    expect(commitCount()).toBe(before);
+  });
+
+  it('commits from the linked worktree into the worktree branch only', () => {
+    const mainHead = git('rev-parse', 'HEAD').trim();
+    const result = run([wtOwnership, '1', msgFile(), join(wt, 'plan.md')], {}, wt);
+    expect(result.status, result.stderr).toBe(0);
+    expect(git('rev-parse', 'HEAD').trim()).toBe(mainHead);
+    expect(gitIn(wt, 'show', '--name-only', '--format=', 'HEAD').split('\n').filter(Boolean).sort()).toEqual([
+      'a/one.ts',
+      'plan.md',
+    ]);
+    expect(gitIn(wt, 'show', 'HEAD:a/one.ts')).toBe('one in the run worktree\n');
+  });
+
+  it('resolves a relative plan path against the checkout, not the working directory', () => {
+    const result = run([wtOwnership, '1', msgFile(), 'plan.md'], {}, join(wt, 'a'));
+    expect(result.status, result.stderr).toBe(0);
+    expect(gitIn(wt, 'show', 'HEAD:plan.md')).toContain('### Task 1: one\n\n- [x]');
   });
 });
 

@@ -32,6 +32,8 @@ The **Started** comment may say `in <W> waves` ([templates/comments.md](../templ
 
 ## W2. Run a wave
 
+**Running `commit-task.sh`** (commit, `--stash`, `--pop`, `--discard`), you and every builder: always `cd <checkout> && bash <main checkout>/.agent/skills/dev-build/scripts/commit-task.sh …` with absolute `ownership.json`, message and plan paths. It commits in the checkout of its working directory and refuses (exit 2) an `ownership.json` that is not under that checkout's `--git-path dev-build`, so a call from the main checkout never lands a run worktree's task there.
+
 1. Spawn the wave's builders in task order, at most `K` at once ([prompts/README.md](../prompts/README.md): `CHECKOUT`, `BRANCH`, `TASK` as `<k> of <total>, wave <w>`, `TASK_ID`, `OWNERSHIP`, plus the task source values). When one returns and its [task checks](#w3-checks) pass, spawn the next task of the **same** wave (refill). Never start a task of wave w+1 early.
 2. Each builder edits only its owned paths, runs only its own tests (through `pod-lock.sh`), and commits as its last step through `commit-task.sh <ownership.json> <task> <msg-file> [<plan file>]`, which formats and commits only that task's owned paths and ticks its plan boxes ([scripts/commit-task.sh](../scripts/commit-task.sh): exit 3 outside ownership, 4 nothing to commit, 1 a technical failure). It never runs whole-tree `fix`, `git add -A`, `git commit` directly, or `rename_symbol` in a parallel wave; its prompt holds those rules.
 3. Act on each reply:

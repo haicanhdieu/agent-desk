@@ -10,6 +10,12 @@
 #   bash commit-task.sh --pop <ownership.json> <task>       restore that named stash
 #   bash commit-task.sh --discard <ownership.json> <task>   restore and clean the owned paths only
 #
+# Run it with the run's checkout as the working directory: `cd <checkout> && bash …/commit-task.sh …`. The checkout
+# is the git repo of the working directory, and ownership.json must sit under that checkout's own git dir
+# (`git rev-parse --git-path dev-build`, where phases/waves.md W1 puts it); any other ownership.json (say, a linked
+# run worktree's, called from the main checkout) is refused with exit 2 before anything is touched. A relative plan
+# path is read from the checkout's top.
+#
 # Steps of a commit: changed owned paths from git status; refuse outside paths; format them with
 # `fix-changed.mjs --paths` through pod-lock.sh (must print "fix: clean."); then, under the git lock (lock.sh with
 # LOCK_NAME=git, so commits never wait behind a test run): tick the task's "- [ ]" boxes in the plan, git add and
@@ -54,7 +60,7 @@ if [ "$mode" = commit ]; then
   msg_file=$(abspath "$1") || die "no such file: $1"
   shift
   if [ $# -ge 1 ] && [ "$1" != -- ]; then
-    plan=$(abspath "$1") || die "no such file: $1"
+    plan=$1
     shift
   fi
   if [ $# -ge 1 ]; then
@@ -70,7 +76,19 @@ fi
 top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not in a git checkout"
 top=$(cd "$top" && pwd -P)
 cd "$top" || die "cannot enter $top"
+# ownership.json must belong to this checkout: under its own git dir's dev-build state.
+state=$(git rev-parse --git-path dev-build 2>/dev/null) && state=$(cd "$state" 2>/dev/null && pwd -P) || state=
+case "$ownership_file" in
+  "$state"/*) [ -n "$state" ] ;;
+  *) false ;;
+esac || {
+  echo "commit-task: $ownership_file does not belong to this checkout ($top); run it as" \
+    "cd <checkout> && bash commit-task.sh … with that checkout's ownership.json" >&2
+  exit 2
+}
 if [ -n "$plan" ]; then
+  case "$plan" in /*) ;; *) plan=$top/$plan ;; esac
+  plan=$(abspath "$plan") || die "no such file: $plan"
   [ -f "$plan" ] || die "no such file: $plan"
   case "$plan" in "$top"/*) plan=${plan#"$top"/} ;; *) die "plan file is outside the checkout: $plan" ;; esac
 fi
