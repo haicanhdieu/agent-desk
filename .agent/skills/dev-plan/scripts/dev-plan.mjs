@@ -16,7 +16,7 @@
 //       Exit 1 unless every file is clean.
 //   node dev-plan.mjs graph <plan file> [--write]
 //       Check the tasks' "**Depends on:**" lines (missing, unknown, cycle, two parallel tasks
-//       touching one file) and print the waves. --write also (re)writes the "## Task graph" section.
+//       touching one file) and print the waves and one longest chain. --write also (re)writes the "## Task graph" section.
 //   node dev-plan.mjs sync --commit <sha> [--dry-run]
 //       CI, after a merge to main: only when the merged PR has the `dev-plan` label, create or
 //       update the linked issue for every stamped spec/plan the commit changed.
@@ -321,6 +321,19 @@ export function analyzeGraph(tasks) {
   return { errors, warnings, waves };
 }
 
+/** One longest dependency chain, in build order. Ties go to the lowest task number. */
+export function longestChain(tasks) {
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const lastWave = Math.max(...tasks.map((task) => task.wave));
+  let id = Math.min(...tasks.filter((task) => task.wave === lastWave).map((task) => task.id));
+  const chain = [id];
+  for (let wave = lastWave - 1; wave >= 1; wave -= 1) {
+    id = Math.min(...byId.get(id).dependsOn.filter((dep) => byId.get(dep).wave === wave));
+    chain.unshift(id);
+  }
+  return chain;
+}
+
 export function renderGraph(tasks) {
   const label = (task) => `${task.id}: ${task.title.replace(/["`[\]{}|<>]/g, '')}`;
   const lines = [
@@ -366,6 +379,11 @@ function graph(args) {
   }
   waves.forEach((ids, index) => console.log(`WAVE ${index + 1}: ${ids.map((id) => `Task ${id}`).join(', ')}`));
   console.log(`TASKS=${tasks.length} WAVES=${waves.length} WIDEST=${Math.max(...waves.map((ids) => ids.length))}`);
+  console.log(
+    `LONGEST_CHAIN: ${longestChain(tasks)
+      .map((id) => `Task ${id}`)
+      .join(' -> ')}`,
+  );
   if (args.includes('--write')) {
     const section = renderGraph(tasks);
     const begin = text.indexOf(GRAPH_BEGIN);
