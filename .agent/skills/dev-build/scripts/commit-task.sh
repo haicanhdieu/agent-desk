@@ -17,7 +17,8 @@
 # with exactly one "Task: <t>" trailer (other Task: trailers dropped). Never amends: a re-run adds another commit.
 #
 # Env (tests): COMMIT_TASK_FIX replaces the formatter (called with the paths, must print "fix: clean."),
-# COMMIT_TASK_RETRIES (default 10) and COMMIT_TASK_RETRY_SLEEP (default 1 or 2 s) tune the index.lock retries.
+# COMMIT_TASK_RETRIES (default 30) and COMMIT_TASK_RETRY_SLEEP (default a random 0.2 to 1 s) tune the index.lock
+# retries. 30 tries ride out a stray tool that runs plain `git status` (which takes index.lock) in a tight loop.
 # Bash 3.2 compatible.
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -130,7 +131,7 @@ list_changed() {
 
 # locked <function>: runs it under the git lock; while git reports index.lock, frees the lock, waits, tries again.
 locked() {
-  local tries=${COMMIT_TASK_RETRIES:-10} attempt=0 rc
+  local tries=${COMMIT_TASK_RETRIES:-30} attempt=0 rc wait
   while :; do
     lock_acquire
     "$1" 2>"$work/err"
@@ -139,8 +140,13 @@ locked() {
     [ $rc -ne 0 ] || return 0
     if grep -q 'index\.lock' "$work/err" && [ "$attempt" -lt "$tries" ]; then
       attempt=$((attempt + 1))
-      echo "commit-task: RETRY $attempt of $tries: index.lock is held" >&2
-      sleep "${COMMIT_TASK_RETRY_SLEEP:-$((RANDOM % 2 + 1))}"
+      wait=${COMMIT_TASK_RETRY_SLEEP:-}
+      if [ -z "$wait" ]; then
+        wait=$((RANDOM % 9 + 2)) # tenths: 2..10, so 0.2 to 1.0 s
+        if [ "$wait" -eq 10 ]; then wait=1.0; else wait=0.$wait; fi
+      fi
+      echo "commit-task: RETRY $attempt of $tries: index.lock is held; waiting $wait s" >&2
+      sleep "$wait"
       continue
     fi
     cat "$work/err" >&2

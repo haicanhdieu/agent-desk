@@ -296,6 +296,32 @@ describe('commit-task.sh index.lock', () => {
     expect(result.stderr).not.toContain('RETRY 4');
     expect(commitCount()).toBe(before);
   });
+
+  it('tries 30 times by default, never removing index.lock, then exits 1', () => {
+    write('a/one.ts', 'one v2\n');
+    const lockFile = join(work, '.git', 'index.lock');
+    writeFileSync(lockFile, '');
+    const result = run([ownership, '1', msgFile(), 'plan.md'], { COMMIT_TASK_RETRY_SLEEP: '0.01' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('RETRY 30 of 30');
+    expect(result.stderr).not.toContain('RETRY 31');
+    expect(existsSync(lockFile)).toBe(true);
+    expect(existsSync(join(dir, 'tmp', 'agentdesk-git.lock'))).toBe(false);
+  }, 30_000);
+
+  it('waits a jittered 0.2 to 1 s between tries by default', () => {
+    write('a/one.ts', 'one v2\n');
+    writeFileSync(join(work, '.git', 'index.lock'), '');
+    const env2 = { COMMIT_TASK_RETRIES: '2', COMMIT_TASK_RETRY_SLEEP: '' };
+    const result = run([ownership, '1', msgFile(), 'plan.md'], env2);
+    expect(result.status).toBe(1);
+    const waits = [...result.stderr.matchAll(/waiting ([0-9.]+) s/g)].map((match) => Number(match[1]));
+    expect(waits).toHaveLength(2);
+    for (const wait of waits) {
+      expect(wait).toBeGreaterThanOrEqual(0.2);
+      expect(wait).toBeLessThanOrEqual(1);
+    }
+  }, 30_000);
 });
 
 describe('commit-task.sh git lock', () => {
