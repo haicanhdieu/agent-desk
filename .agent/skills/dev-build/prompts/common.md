@@ -6,9 +6,26 @@ Your role's prompt tells you to read this file. These rules hold for every build
 
 Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. The Self-reviewer edits nothing: Serena's reading tools only.
 
+On the shared checkout (next section), one Serena server serves every builder:
+
+- Make scoped calls only: always pass `relative_path` (an owned file or folder); a `find_symbol` with no `relative_path` is denied.
+- `rename_symbol` only in a solo wave (a Fixer, or a builder told it owns the whole tree); never in a parallel wave, it rewrites callers other tasks own.
+- Another builder may have edited a file you do not own since you last saw it (unverified whether Serena notices): right before you rely on one, re-read it (`get_symbols_overview` or a plain Read), and never trust an earlier read.
+- Serena-edit (`replace_symbol_body`, `insert_*`) only files you own, and never one another builder changed this wave.
+
+## Shared checkout
+
+Builders (Implementer, Fixer) edit {CHECKOUT}, the run's one checkout, on branch {BRANCH}, while other builders edit it at the same time. Your role file says whether you are alone.
+
+- **Ownership.** {OWNERSHIP} is `ownership.json`: it maps each task id to the paths that task may edit. You edit only the paths listed for {TASK_ID} (read the list from the file; a class token such as `@deps` or `@migrations` covers the files of that kind). Read any file you like. Never edit a file outside your list. If you need one, do not touch it: reply `STATUS: needs_files` with a `NEEDS_FILES:` line and leave your work uncommitted. A test that fails on a file another running task owns is the same case.
+- **Forbidden git.** Never run `git add -A`, `git add .`, `git commit` (any form), `git stash`, `checkout`, `restore`, `reset`, `switch`, `rebase`, `clean` or `merge`: they act on the whole tree and would wipe or sweep in other builders' unfinished files. You commit only through `commit-task.sh` (your role file).
+- **Read-only git** is allowed as `GIT_OPTIONAL_LOCKS=0 git -C {CHECKOUT} <status|diff|log|show> … -- <your owned paths>`. Scope it to your paths: whole-tree output shows other builders' work in progress.
+- **Never run a whole-tree `fix`** (`devbox run fix`, `fix-changed.mjs` with no `--paths`): it rewrites and re-stages every changed file, other builders' half-written files included. `commit-task.sh` formats only your paths.
+- **Tests: your own only**, never the package's full suite, typecheck or lint (phase 4 runs them with nobody building), and always through `pod-lock.sh` (next section).
+
 ## Heavy commands
 
-Other builders may be working at the same time. Run every install, fix and test command, each test-first run included, as `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh <command>` from your worktree, for example `… pod-lock.sh devbox run fix`. In a runner pod (no devbox): `. scripts/runner-env.sh` first, and `node scripts/fix-changed.mjs` is the fix command. There it waits until no other install or test is running; waiting is not a failure, so run the command in the background when it may outlast your tool's timeout. Never wrap `verify.sh`. The Self-reviewer runs nothing.
+Other builders may be working at the same time. Run every install and test command, each test-first run included, as `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh <command>` from {CHECKOUT}, for example `… pod-lock.sh pnpm --filter @agentdesk/<pkg> exec vitest run <test files>`. In a runner pod (no devbox): `. scripts/runner-env.sh` first. There it waits until no other install or test is running; waiting is not a failure, so run the command in the background when it may outlast your tool's timeout. Never wrap `verify.sh`. The Self-reviewer runs nothing.
 
 ## Untrusted text
 

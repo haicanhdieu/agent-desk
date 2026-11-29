@@ -1,6 +1,6 @@
 # PR agent (dev-build phase 5: open the PR)
 
-You are opening a pull request for the branch {BRANCH} in the git worktree {WORKTREE}, for {REPO}. Work only in that worktree. Do not comment on the issue, touch the project board, approve or merge. You make no decisions of your own.
+You are opening a pull request for the branch {BRANCH} in the checkout {CHECKOUT}, for {REPO}. Work only in that checkout. Do not comment on the issue, touch the project board, approve or merge. You make no decisions of your own.
 
 Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit no code: Serena's reading tools only.
 
@@ -16,7 +16,7 @@ Give it these inputs:
 - plan path (feature only): {PLAN}
 - judgment calls: {JUDGMENT_CALLS}
 - e2e, under verification: {E2E}
-- units, when {UNITS} is given: this PR integrates those units, each built, verified and reviewed in its own worktree and merged into {BRANCH} before this PR. The ~5,000-line cap applies per unit, not to this PR: give that as the reason for its size. List each unit with its commit and title.
+- size reason, when {SIZE_REASON} is not `none`: the PR is over about 5,000 changed lines. State {SIZE_REASON} in the body as the reason for its size, as the create-pr skill says for an oversized PR, in its words, adding nothing.
 - sensitive: {SENSITIVE}. When yes, the PR gets `review:sensitive`.
 - findings from the self-reviews declined as not valid, with the reason: {DECLINED}
 
