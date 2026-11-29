@@ -15,12 +15,12 @@ Values every role gets: `MAIN` (main checkout abs path), `WORKTREE` (the worktre
 
 ## Roles
 
-- **Analyst ×4** ([analyst.md](analyst.md) + [areas/](areas/)), phase 1, four in parallel, resumed per round; tier `--brainstorm-tier`, effort `high`. Values: `AREA` (`business`, `architecture`, `ui-ux` or `testing`), `SPEC` (update mode: the existing spec path; else `none`), `CHANGED` (what changed, in the human's words; else `none`), `FRESH` (`no`; `lost` for a fresh spawn after a lost agent; `resumed-run` for one in a new session with no area file).
-- **Spec writer** ([spec-writer.md](spec-writer.md)), phase 2, one, resumed for changes; tier `--spec-tier`, effort `high`. Values: `AREAS` (the areas whose analyst replied `STATUS: design`), `SOURCE` (`issue #<n>`, `file` or `text`), `SPEC` (`new: <slug>`, or the existing spec path to revise in place).
+- **Analyst ×4** ([analyst.md](analyst.md) + [areas/](areas/)), phase 1, four in parallel, resumed per round; tier `--brainstorm-tier`, effort `medium`. Values: `AREA` (`business`, `architecture`, `ui-ux` or `testing`), `SPEC` (update mode: the existing spec path; else `none`), `CHANGED` (what changed, in the human's words; else `none`), `FRESH` (`no`; `lost` for a fresh spawn after a lost agent; `resumed-run` for one in a new session with no area file).
+- **Spec writer** ([spec-writer.md](spec-writer.md)), phase 2, one, resumed for changes; tier `--spec-tier`, effort `medium`. Values: `AREAS` (the areas whose analyst replied `STATUS: design`), `SOURCE` (`issue #<n>`, `file` or `text`), `SPEC` (`new: <slug>`, or the existing spec path to revise in place).
 - **Coverage checker** ([coverage-checker.md](coverage-checker.md)), phase 2, one, resumed after each spec revision for a gap; tier `medium`, effort `medium`. Values: `SPEC`.
-- **Prototyper** ([prototyper.md](prototyper.md)), phase 3, none or one, resumed per change round; tier `--prototype-tier`, effort `high`. Values: `SPEC`.
+- **Prototyper** ([prototyper.md](prototyper.md)), phase 3, none or one, resumed per change round; tier `--prototype-tier`, effort `medium`. Values: `SPEC`.
 - **Test planner** ([test-planner.md](test-planner.md)), phase 5, one (a fresh one per gate C change); tier `medium`, effort `medium`. Values: `SPEC`, `CHANGES` (the human's gate C changes, word for word; else `none`).
-- **Planner** ([planner.md](planner.md)), phase 6, one, resumed on graph errors and changes; tier `--plan-tier`, effort `high`. Values: `SPEC`, `PLAN` (`new: <slug>`, or the existing plan path to update in place), `APPROVED_DEPS` (from `answers.md`, or `none`).
+- **Planner** ([planner.md](planner.md)), phase 6, one, resumed on graph errors and changes; tier `--plan-tier`, effort `medium`. Values: `SPEC`, `PLAN` (`new: <slug>`, or the existing plan path to update in place), `APPROVED_DEPS` (from `answers.md`, or `none`).
 - **PR agent** ([pr-agent.md](pr-agent.md)), phase 7, one; tier `low`, effort `low`. Values: `REPO`, `SLUG`, `ACTION` (`add` or `update`), `OPEN_PR` (a number or `none`), `ISSUE` (a number or `none`), `SPEC` and `PLAN` (path, rev, hash), `BOARDS` (paths or `none`), `SUMMARY`, `HEAD` (the sha `check` and `graph` printed clean on), `JUDGMENT_CALLS`, `SENSITIVE` (`no`, or the sensitive path the planned work touches).
 
 ## Model and effort
