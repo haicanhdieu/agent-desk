@@ -27,6 +27,7 @@ The **unit branch** below is the run's branch with one unit, else the unit's bra
 
 ```sh
 git -C <unit worktree> merge --no-ff <task branch> -m "<Conventional Commits title>" -m "Task: <t>"   # then the session's attribution lines
+git -C <unit worktree> push -u origin <unit branch>        # right away (Keep origin current)
 git worktree remove <task worktree>
 git push origin --delete <task branch> 2>/dev/null || true   # only a resumed task was pushed; before -d, which would check its upstream
 git -C <unit worktree> branch -d <task branch>             # from the unit worktree: only its HEAD holds the merge
@@ -35,6 +36,15 @@ git -C <unit worktree> branch -d <task branch>             # from the unit workt
 On a conflict: `git -C <unit worktree> merge --abort`, then a fresh Implementer in the **task** worktree, at tier `low`, effort `high`, with the task "Merge `<unit branch>` into this branch and resolve the conflicts, keeping both sides' intent; if the two sides want different behavior, stop and say so". Then merge again.
 
 **No gates between task merges.** [Phase 4](4-verify.md) starts when every task of the unit is merged. From then on, fixes for gates and reviews are made by one builder at a time in the unit worktree.
+
+## Keep origin current
+
+Merged work never waits on this machine. `start.sh` pushes the run's branch (with several units, the integration branch) when it creates it. After that, push the branch that got the work, `git -C <its worktree> push -u origin <branch>`:
+
+- **after every task merge or unit merge into it:** a task merge (above, before the next one), a unit merge ([units.md](units.md) M3 step 4);
+- **every time its gates go green on a new head** ([phase 4](4-verify.md) A): that carries fixes, builds made straight in the unit worktree, and merges of the integration branch. Any other commit waits until the gates pass; when the run stops, push as [Block and resume](#block-and-resume) says.
+
+A unit branch first appears on origin with its first such push. Task branches are pushed only on a stop. Pushes must fast-forward: never force-push. A rejected push means someone else wrote to the branch: a stop condition for the Advisor (for a unit merge, follow [units.md](units.md) M3 step 4).
 
 ## Check each builder reply
 

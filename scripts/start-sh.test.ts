@@ -141,6 +141,23 @@ describe('start.sh older modes', () => {
     expect(result.stdout).toContain(`BRANCH=${single}\nWORKTREE=${repo}-wt/12\nMODE=new\n`);
   });
 
+  it.each([[[]], [['--integration']]])("pushes the run's branch at the start and tracks it %j", (flags) => {
+    expect(startSh(run, 'feat', 'add-thing', ...flags).status).toBe(0);
+    expect(git(repo, 'ls-remote', '--heads', 'origin', single)).toContain(`refs/heads/${single}`);
+    expect(git(`${repo}-wt/12`, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe(`origin/${single}`);
+  });
+
+  it('leaves nothing behind when the first push fails, so it can be retried', () => {
+    const hook = join(dir, 'origin.git', 'hooks', 'pre-receive');
+    writeFileSync(hook, '#!/bin/sh\nexit 1\n');
+    chmodSync(hook, 0o755);
+    expect(startSh(run, 'feat', 'add-thing').status).not.toBe(0);
+    expect(existsSync(`${repo}-wt/12`)).toBe(false);
+    expect(git(repo, 'branch', '--list', single)).toBe('');
+    rmSync(hook);
+    expect(startSh(run, 'feat', 'add-thing').status).toBe(0);
+  });
+
   it('starts a unit from the pushed integration branch', () => {
     expect(startSh(run, 'feat', 'add-thing', '--integration').status).toBe(0);
     const result = startSh(run, '--unit', '1', '--base', single);

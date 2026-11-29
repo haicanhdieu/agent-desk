@@ -12,9 +12,9 @@ No sub-PR, no per-unit CI wait. CI runs once, on the one PR to `main`, and `dev-
 
 Everything in [SKILL.md](../SKILL.md), [reference/decisions.md](../reference/decisions.md) and [reference/common-mistakes.md](../reference/common-mistakes.md) holds unless this file says otherwise.
 
-- **Integration branch:** `<type>/<n>-<slug>`, cut from fresh `origin/main` and pushed; worktree `<root>-wt/<n>`. With two or more units it changes only by the local merges of finished units (M3 step 4); nobody else commits in it.
+- **Integration branch:** `<type>/<n>-<slug>`, cut from fresh `origin/main`, pushed at once and after every unit merge; worktree `<root>-wt/<n>`. With two or more units it changes only by the local merges of finished units (M3 step 4); nobody else commits in it.
 - **Unit:** one line of Triage's `UNITS`: `U<id>`, its tasks and `depends_on`. About 5,000 changed lines or fewer; that cap ([git-workflow.md §3](../../../../docs/conventions/git-workflow.md#3-pull-requests)) applies per unit, not to the final PR, which says so in its body.
-- **Unit branch** (two or more units only): `<integration>--u<id>`, cut from current `origin/<integration>`; worktree `<root>-wt/<n>-u<id>`. With one unit, "unit worktree" below means the run's worktree, and `<base>` is `origin/main`.
+- **Unit branch** (two or more units only): `<integration>--u<id>`, cut from current `origin/<integration>`; worktree `<root>-wt/<n>-u<id>`; pushed as work lands on it ([Keep origin current](3-build.md#keep-origin-current)). With one unit, "unit worktree" below means the run's worktree, and `<base>` is `origin/main`.
 - **Unit commit:** the one squash commit a merged unit leaves on the integration branch; its message ends with the trailer `Unit: U<id>` (resume reads it).
 - **Fix unit:** added when the final verify finds a problem: id `<owner id>r<k>` (e.g. `3r1`), one task naming the problem.
 - **Order:** `depends_on` comes from the plan only. Other cross-unit rules the plan states (deploy or rollout order) are the plan's and humans'; never invent or enforce them.
@@ -32,8 +32,8 @@ A hit stuck check or technical failure is a stop condition: ask the Advisor ([re
 ## M1. Start
 
 ```sh
-start.sh <n> <fix|feat> <slug>             # one unit: the run's branch and worktree
-start.sh <n> feat <slug> --integration     # two or more units: also pushes the integration branch
+start.sh <n> <fix|feat> <slug>             # one unit: the run's branch and worktree, pushed
+start.sh <n> feat <slug> --integration     # two or more units: the integration branch, pushed
 start.sh <n> --resume <branch>             # Triage said RESUME: yes (the run's branch or the integration branch)
 ```
 
