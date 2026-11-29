@@ -81,6 +81,41 @@ describe('waves.mjs', () => {
     );
   });
 
+  it('adds the committed generated files each class token stands for, keeping the tokens', () => {
+    const run = waves([
+      ['none', [route('a')]],
+      ['none', ['- Create: `packages/db/migrations/0099_x.sql`']],
+      ['none', ['- Modify: `apps/web/package.json`', '- Modify: `pnpm-lock.yaml`']],
+      ['none', ['- Modify: `a/x.ts`']],
+    ]);
+    expect(run.status, run.stderr).toBe(0);
+    const ownership = JSON.parse(readFileSync(join(dir, 'out', 'ownership.json'), 'utf8'));
+    expect(ownership['1']).toEqual([
+      'apps/web/src/app/routes/a.tsx',
+      'apps/web/src/app/routeTree.gen.ts',
+      '@routeTree',
+    ]);
+    expect(ownership['2']).toEqual([
+      'packages/db/migrations/0099_x.sql',
+      'packages/db/migrations/meta/',
+      '@migrations',
+    ]);
+    // pnpm-lock.yaml is listed once even when the task names it itself.
+    expect(ownership['3']).toEqual(['apps/web/package.json', 'pnpm-lock.yaml', '@deps']);
+    expect(ownership['4']).toEqual(['a/x.ts']);
+  });
+
+  it('never packs a task that names a generated file next to the task whose token makes it', () => {
+    const run = waves([
+      ['none', [route('a')]],
+      ['none', ['- Modify: `apps/web/src/app/routeTree.gen.ts`']],
+      ['none', ['- Modify: `a/3.ts`']],
+    ]);
+    expect(run.status, run.stderr).toBe(0);
+    // Greedy: Task 2 opens the next wave, and Task 3 joins the current one (as for a shared token).
+    expect(lines(run.stdout)).toEqual(['WAVE 1: Task 1', 'WAVE 2: Task 2 Task 3']);
+  });
+
   it('exits 1 and prints the graph error on a cycle', () => {
     const run = waves([
       ['Task 2', ['- Modify: `a/1.ts`']],

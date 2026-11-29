@@ -10,7 +10,8 @@
 //
 // Packing (dev-build-waves design, "Computing waves"): level = dev-plan wave. In a level, solo tasks
 // (@deps, @migrations, @no-files) go first, each alone; the rest are packed greedily in task order
-// into the current wave while their files and tokens stay disjoint, else they open the next wave.
+// into the current wave while their files and tokens stay disjoint, else they open the next wave. A task's
+// files include the generated files its tokens stand for (GENERATED), in ownership.json and in packing.
 // --max is printed back as K and does not change the waves. Plain Node, no dependencies.
 
 import { spawnSync } from 'node:child_process';
@@ -19,6 +20,26 @@ import { join, resolve } from 'node:path';
 import { analyzeGraph, ownedPaths, parseTasks } from '../../dev-plan/scripts/dev-plan.mjs';
 
 const SOLO = new Set(['@deps', '@migrations', '@no-files']);
+
+/**
+ * The committed generated files each class token stands for. The claiming task owns them in ownership.json (so
+ * commit-task.sh lets it commit them) and in packing (so no parallel task that names one shares its wave).
+ * dev-plan's ownedPaths stays as it is; only the build adds these.
+ */
+export const GENERATED = {
+  '@routeTree': ['apps/web/src/app/routeTree.gen.ts'],
+  '@migrations': ['packages/db/migrations/meta/'], // _journal.json and the *_snapshot.json files
+  '@deps': ['pnpm-lock.yaml'],
+};
+
+/** ownedPaths(task) plus the generated files of its tokens (deduplicated, tokens kept). */
+export function buildOwnership(own) {
+  const files = [...own.files];
+  for (const token of own.tokens) {
+    for (const path of GENERATED[token] ?? []) if (!files.includes(path)) files.push(path);
+  }
+  return { files, tokens: [...own.tokens] };
+}
 
 function fail(message, code = 2) {
   console.error(`waves: ${message}`);
@@ -91,7 +112,7 @@ function main(args) {
   }
   for (const task of tasks) {
     task.level = task.wave;
-    task.own = ownedPaths(task);
+    task.own = buildOwnership(ownedPaths(task));
   }
   let out = option(args, '--out');
   if (!out) {
