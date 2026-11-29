@@ -174,6 +174,20 @@ test.describe('BR-61: drawer content and picking', () => {
     await expect(nav.getByText('Access', { exact: true })).toHaveCount(0);
   });
 
+  test('the menu fills the full width of the drawer panel at a mobile width', async ({ page }) => {
+    await seedProjectSpace(page, { role: 'owner' });
+    await page.goto(runsUrl);
+    const panel = await openDrawer(page);
+    const nav = panel.getByRole('navigation', { name: 'Project menu' });
+    await expect(nav).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [panelBox, navBox] = await Promise.all([panel.boundingBox(), nav.boundingBox()]);
+        return panelBox !== null && navBox !== null ? [navBox.x - panelBox.x, navBox.width - panelBox.width] : null;
+      })
+      .toEqual([0, 0]);
+  });
+
   test('TC-61.3: picking Skills opens it, closes the drawer and moves focus to the main', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.goto(runsUrl);

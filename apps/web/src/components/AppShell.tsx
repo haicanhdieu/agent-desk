@@ -60,7 +60,7 @@ export function AppShell({
       </div>
       {inDrawer && (
         <Drawer open={drawerOpen} label="Main menu" onClose={onDrawerClose ?? noop}>
-          {slot}
+          <div className={styles.drawerSlot}>{slot}</div>
         </Drawer>
       )}
     </div>

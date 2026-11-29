@@ -214,6 +214,19 @@ describe('AppShell fill mode', () => {
     expect(css).toMatch(/\.menuSlot\s*\{[^}]*overflow-y:\s*auto/);
     expect(css).not.toMatch(/calc\([^)]*52px/);
   });
+
+  it('puts the drawer menu in a slot whose CSS stretches the menu over the full drawer width', () => {
+    render(
+      <AppShell topBar={bar} menu={menu} menuMode="drawer" drawerOpen onDrawerClose={() => {}}>
+        <p>content</p>
+      </AppShell>,
+    );
+    const slot = screen.getByRole('dialog', { name: 'Main menu' }).firstElementChild;
+    expect(slot).toHaveClass('drawerSlot');
+    expect(slot).toContainElement(screen.getByText('menu'));
+    // The inline menu is a fixed 220px wide; in the 280px drawer it must give that up and fill the slot.
+    expect(css).toMatch(/\.drawerSlot\s+\.subnav\s*\{[^}]*width:\s*auto[^}]*flex:\s*1 1 auto/);
+  });
 });
 
 describe('shell context', () => {

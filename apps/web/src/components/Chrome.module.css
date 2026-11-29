@@ -62,6 +62,20 @@
   flex-direction: column;
   min-height: 0;
 }
+/* The menu inside the drawer: the inline menu is a fixed 220px wide, so here it gives that up and fills the panel
+   (the wizard's slot wraps the menu one level deeper, hence the descendant selector). */
+.drawerSlot {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.drawerSlot > .wizardSlot {
+  flex: 1 1 auto;
+}
+.drawerSlot .subnav {
+  width: auto;
+  flex: 1 1 auto;
+}
 .main {
   flex: 1;
   min-width: 0;
