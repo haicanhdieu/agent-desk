@@ -41,9 +41,9 @@
 **Interfaces:**
 - Produces: for claude and codex, the exact CLI flag/env/config key and the exact level names; for opencode, a confirmed "none".
 
-- [ ] **Step 1:** Find the pinned Claude Code and Codex CLI versions in the runner image, then check their docs or `--help` output for how effort (reasoning effort) is set and which levels exist.
-- [ ] **Step 2:** Write the findings in the note (one table: kind, mechanism, levels, source). If a CLI has no effort setting, set it to unsupported and tell the user before continuing.
-- [ ] **Step 3: Commit** `docs(agent): record effort mechanisms per agent kind`
+- [x] **Step 1:** Find the pinned Claude Code and Codex CLI versions in the runner image, then check their docs or `--help` output for how effort (reasoning effort) is set and which levels exist.
+- [x] **Step 2:** Write the findings in the note (one table: kind, mechanism, levels, source). If a CLI has no effort setting, set it to unsupported and tell the user before continuing.
+- [x] **Step 3: Commit** `docs(agent): record effort mechanisms per agent kind`
 
 ### Task 2: Contracts
 
