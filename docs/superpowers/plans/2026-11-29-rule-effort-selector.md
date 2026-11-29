@@ -145,10 +145,10 @@
 **Files:**
 - Create: `e2e/mock/rule-effort.spec.ts`, `e2e/local/run-effort.spec.ts` (follow the neighbouring `rule-model.spec.ts` and `local/run-model.spec.ts`)
 
-- [ ] **Step 1:** Mock spec: create a rule with effort, edit it, switch agent to opencode (field disappears), reopen and see the saved value; a lower role cannot edit the rule.
-- [ ] **Step 2:** Local spec (stack up): a run triggered by a rule with effort shows that effort in run details and in the fake pod's launch line.
+- [x] **Step 1:** Mock spec: create a rule with effort, edit it, switch agent to opencode (field disappears), reopen and see the saved value; a lower role cannot edit the rule.
+- [x] **Step 2:** Local spec (stack up): a run triggered by a rule with effort shows that effort in run details and in the fake pod's launch line.
 - [ ] **Step 3:** Run only these two specs using the commands in `docs/runbooks/tests-and-e2e.md` §3a. If the stack cannot start, say so in the PR and list them as written but not run.
-- [ ] **Step 4: Commit** `test(e2e): cover rule effort`
+- [x] **Step 4: Commit** `test(e2e): cover rule effort`
 
 ### Task 9: Wrap-up
 

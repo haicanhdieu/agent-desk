@@ -37,7 +37,7 @@ import {
  * Local end-to-end for the runs of a project with several agent configurations (spec
  * 2026-11-24-multi-agent-configs-design.md, BR-7, 26, 31, 34 to 41, 45, 52, 54, 68). Every test signs in as a new owner
  * of its own e2e-<rand> org and creates its own project and agents. The pod's first log line is read from the fake
- * pod's log file (`agentdesk: agent <kind> model <m> endpoint <origin>`, BR-52). The offline stack cannot make a
+ * pod's log file (`agentdesk: agent <kind> model <m> effort default endpoint <origin>`, BR-52). The offline stack cannot make a
  * connection test come out "Ready", so no case needs it. Cases that need paused runs run only on a stack started
  * with a short idle end (docs/runbooks/tests-and-e2e.md section 4) and E2E_IDLE_END_SECONDS set to it. A token or
  * credentials file typed here is never printed.
@@ -184,8 +184,10 @@ test.describe('BR-7: two agents of one provider', () => {
     const run1 = await commentOnNewTicket(page, handle, projectId, `/${r1}`);
     const run2 = await commentOnNewTicket(page, handle, projectId, `/${r2}`);
     try {
-      expect(await firstLine(run1)).toBe('agentdesk: agent claude model haiku endpoint default');
-      expect(await firstLine(run2)).toBe('agentdesk: agent claude model opus endpoint https://llm.example.com');
+      expect(await firstLine(run1)).toBe('agentdesk: agent claude model haiku effort default endpoint default');
+      expect(await firstLine(run2)).toBe(
+        'agentdesk: agent claude model opus effort default endpoint https://llm.example.com',
+      );
       expect((await runOf(page, run1)).agent.id).toBe(personal.id);
       expect((await runOf(page, run2)).agent.id).toBe(work.id);
     } finally {
@@ -288,7 +290,7 @@ test.describe('BR-35, BR-40: a rule naming an agent', () => {
     const runId = await commentOnNewTicket(page, handle, projectId, `/${command}`);
     try {
       await expectRunDetailAgent(page, handle, projectId, runId, b.name, 'haiku');
-      expect(await firstLine(runId)).toMatch(/^agentdesk: agent claude model haiku endpoint /);
+      expect(await firstLine(runId)).toMatch(/^agentdesk: agent claude model haiku effort default endpoint /);
     } finally {
       await cancelRun(page, runId).catch(() => undefined);
     }
@@ -324,7 +326,9 @@ test.describe('BR-35, BR-40: a rule naming an agent', () => {
     const runId = await commentOnNewTicket(page, handle, projectId, `/${command} --fake-done`);
     try {
       await expectRunDetailAgent(page, handle, projectId, runId, codex.name, codex.model);
-      expect(await firstLine(runId)).toBe(`agentdesk: agent codex model ${codex.model} endpoint default`);
+      expect(await firstLine(runId)).toBe(
+        `agentdesk: agent codex model ${codex.model} effort default endpoint default`,
+      );
       const header = runHeader(page);
       await expect(page.getByRole('region', { name: 'Terminal' })).toBeVisible({ timeout: 60_000 });
       await expect(header.getByText('Done', { exact: true })).toBeVisible({ timeout: 60_000 });
@@ -346,7 +350,7 @@ test.describe('BR-35, BR-40: a rule naming an agent', () => {
     const command = await ruleFor(page, handle, projectId, oc.id);
     const runId = await commentOnNewTicket(page, handle, projectId, `/${command} --fake-done`);
     try {
-      expect(await firstLine(runId)).toBe('agentdesk: agent opencode model default endpoint default');
+      expect(await firstLine(runId)).toBe('agentdesk: agent opencode model default effort default endpoint default');
       await expectRunDetailAgent(page, handle, projectId, runId, oc.name);
       const header = runHeader(page);
       await expect(header.getByText('Done', { exact: true })).toBeVisible({ timeout: 60_000 });
@@ -409,7 +413,7 @@ test.describe('BR-52: the launch line never shows a credential', () => {
     const runId = await commentOnNewTicket(page, handle, projectId, `/${command}`);
     try {
       const line = await firstLine(runId);
-      expect(line).toMatch(/^agentdesk: agent opencode model \S+ endpoint default$/);
+      expect(line).toMatch(/^agentdesk: agent opencode model \S+ effort default endpoint default$/);
       await waitForStatus(page, runId, 'idle', 90_000);
       await expectNowhere(page, handle, projectId, runId, [marker], line);
     } finally {
@@ -440,7 +444,7 @@ test.describe('BR-52: the launch line never shows a credential', () => {
     const runId = await commentOnNewTicket(page, handle, projectId, `/${command}`);
     try {
       const line = await firstLine(runId);
-      expect(line).toBe('agentdesk: agent opencode model gpt-4.1 endpoint https://llm.example.com');
+      expect(line).toBe('agentdesk: agent opencode model gpt-4.1 effort default endpoint https://llm.example.com');
       await waitForStatus(page, runId, 'idle', 90_000);
       await expectNowhere(page, handle, projectId, runId, [key], line);
     } finally {
@@ -632,7 +636,7 @@ test.describe('paused runs (short-idle stack, E2E_IDLE_END_SECONDS)', () => {
       // TC-38.1 step 2: the control that resumes the paused run.
       await page.getByRole('button', { name: 'Resume' }).click();
       const line = await firstLine(runId);
-      expect(line).toMatch(/^agentdesk: agent claude model haiku endpoint /);
+      expect(line).toMatch(/^agentdesk: agent claude model haiku effort default endpoint /);
       await expectRunDetailAgent(page, handle, projectId, runId, a.name);
       expect((await runOf(page, runId)).agent.id).toBe(a.id);
     } finally {
@@ -674,7 +678,7 @@ test.describe('paused runs (short-idle stack, E2E_IDLE_END_SECONDS)', () => {
       await page.getByRole('button', { name: 'Resume' }).click();
 
       // Step 3: the first line, the agent's secret file, the run detail.
-      expect(await firstLine(runId)).toMatch(/^agentdesk: agent claude model haiku endpoint /);
+      expect(await firstLine(runId)).toMatch(/^agentdesk: agent claude model haiku effort default endpoint /);
       expect(await secretText(a.id), "the agent's fake secret file holds the new token").toContain(token);
       await expectRunDetailAgent(page, handle, projectId, runId, a.name, 'haiku');
       const secretPod = z.object({ data: z.record(z.string(), z.string()) });

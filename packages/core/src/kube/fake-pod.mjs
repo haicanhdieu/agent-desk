@@ -57,7 +57,7 @@
 //     model, 3050 tokens in all; every later turn writes one fake-model-a call with fresh ids, 240 tokens; the mode is kept
 //     in $FAKE_VOLUME_DIR/usage-mode because a resumed pod gets no prompt),
 //     --fake-usage-unpriced (like --fake-usage with fake-model-unpriced as the second model).
-// The launch line is `agentdesk: agent <AGENT, default claude> model <AGENT_MODEL or default> endpoint <scheme://host[:port] of
+// The launch line is `agentdesk: agent <AGENT, default claude> model <AGENT_MODEL or default> effort <AGENT_EFFORT or default> endpoint <scheme://host[:port] of
 // ANTHROPIC_BASE_URL or default>`, built by the same rules as the runner's. The fake pod prints it first (before the
 // resume-failed exit 79 and the setup-failed exit 78, where the real runner prints none) so the e2e can read the first
 // log line; the real runner prints it just before the tmux session starts. setup_test prints none, like the runner.
@@ -158,9 +158,10 @@ const launchLine = () => {
       ? raw.replace(/^agentdesk\//, '')
       : raw;
   const model = shown || 'default';
+  const effort = (process.env.AGENT_EFFORT ?? '') || 'default';
   const endpoint = launchEndpoint(ENDPOINT_OF[agentKind]());
   log(
-    `agentdesk: agent ${agentKind} model ${model.replace(LAUNCH_SAFE, '?')} endpoint ${endpoint.replace(LAUNCH_SAFE, '?')}`,
+    `agentdesk: agent ${agentKind} model ${model.replace(LAUNCH_SAFE, '?')} effort ${effort.replace(LAUNCH_SAFE, '?')} endpoint ${endpoint.replace(LAUNCH_SAFE, '?')}`,
   );
 };
 const logIdentity = () => {

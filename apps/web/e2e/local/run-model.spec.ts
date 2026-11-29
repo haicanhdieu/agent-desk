@@ -51,7 +51,8 @@ const GATEWAY_V1 = `${GATEWAY}/v1/anthropic`;
 const FOLLOW_UP = 'code-review';
 
 const runUrl = (handle: string, projectId: string, number: number) => `/o/${handle}/p/${projectId}/runs/${number}`;
-const launchLine = (model: string, endpoint: string) => `agentdesk: agent claude model ${model} endpoint ${endpoint}`;
+const launchLine = (model: string, endpoint: string) =>
+  `agentdesk: agent claude model ${model} effort default endpoint ${endpoint}`;
 
 async function readRun(page: Page, runId: string): Promise<RunDto> {
   return RunDto.parse(await ok(await page.request.get(`/api/runs/${runId}`), 200, 'run'));
@@ -331,10 +332,12 @@ test('TC-34.1 a paused run resumed after the default changed to opus keeps sonne
   await setRuleModel(page, (await followUpRule(page, projectId)).id, null);
   const { runId, firstPodLine, number } = await startPausedRun(page, handle, projectId);
   try {
-    expect(firstPodLine, 'the run started under sonnet').toMatch(/^agentdesk: agent claude model sonnet endpoint /);
+    expect(firstPodLine, 'the run started under sonnet').toMatch(
+      /^agentdesk: agent claude model sonnet effort default endpoint /,
+    );
     await pickDefaultModelAndSave(page, handle, projectId, 'opus');
     const resumed = await resumeAndReadLaunchLine(page, handle, projectId, runId, number);
-    expect(resumed).toMatch(/^agentdesk: agent claude model sonnet endpoint \S+$/);
+    expect(resumed).toMatch(/^agentdesk: agent claude model sonnet effort default endpoint \S+$/);
     await expectRunDetailModel(page, handle, projectId, runId, 'sonnet');
   } finally {
     await cancelRun(page, runId);
