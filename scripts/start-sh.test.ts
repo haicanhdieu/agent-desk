@@ -8,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 const start = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'start.sh');
 const run = '12';
 const single = 'feat/12-add-thing';
-const unit = `${single}--u1`;
 
 let dir: string;
 let repo: string;
@@ -65,84 +64,17 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('start.sh --task', () => {
-  it('cuts from the local unit head, pushed or not', () => {
-    const { head } = branchWithWork(single);
-    const result = startSh(run, '--task', '3', '--base', single);
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain(`BRANCH=${single}--t3\nWORKTREE=${repo}-wt/12-t3\nMODE=task\nBASE=${head}\n`);
-    expect(git(`${repo}-wt/12-t3`, 'rev-parse', 'HEAD')).toBe(head);
-  });
-
-  it('names the worktree after the unit', () => {
-    branchWithWork(unit);
-    const result = startSh(run, '--task', '3', '--base', unit);
-    expect(result.stdout).toContain(`BRANCH=${unit}--t3\nWORKTREE=${repo}-wt/12-u1-t3\n`);
-  });
-
-  it('refuses an existing task branch and changes nothing', () => {
-    branchWithWork(single);
-    const left = branchWithWork(`${single}--t3`);
-    const result = startSh(run, '--task', '3', '--base', single);
-    expect(result.status).toBe(3);
-    expect(git(repo, 'rev-parse', `${single}--t3`)).toBe(left.head);
-    expect(existsSync(`${repo}-wt/12-t3`)).toBe(false);
-  });
-
-  it('leaves nothing behind when the install fails, so it can be retried', () => {
-    branchWithWork(single);
-    writeFileSync(join(dir, 'bin', 'devbox'), '#!/bin/sh\nexit 1\n');
-    expect(startSh(run, '--task', '3', '--base', single).status).not.toBe(0);
-    expect(existsSync(`${repo}-wt/12-t3`)).toBe(false);
-    writeFileSync(join(dir, 'bin', 'devbox'), '#!/bin/sh\nexit 0\n');
-    expect(startSh(run, '--task', '3', '--base', single).status).toBe(0);
-  });
-
-  it('refuses an existing task worktree path', () => {
-    branchWithWork(single);
-    mkdirSync(`${repo}-wt/12-t3`, { recursive: true });
-    expect(startSh(run, '--task', '3', '--base', single).status).toBe(3);
-  });
-
-  it.each([
-    ['1a', single],
-    ['12345', single],
-    ['3', 'main'],
-    ['3', 'feat/13-other-issue'],
-    ['3', `${single}--t1`],
-  ])('rejects task %s on base %s', (task, base) => {
-    expect(startSh(run, '--task', task, '--base', base).status).toBe(2);
-  });
-
-  it('refuses a base that does not exist locally', () => {
-    expect(startSh(run, '--task', '3', '--base', single).status).toBe(3);
-  });
-});
-
-describe('start.sh --resume of a task branch', () => {
-  it.each([
-    [single, '12-t3'],
-    [unit, '12-u1-t3'],
-  ])('reopens a pushed task branch of %s', (parent, wtName) => {
-    const { wt } = branchWithWork(parent);
-    git(wt, 'push', '-q', 'origin', parent);
-    const task = branchWithWork(`${parent}--t3`);
-    git(task.wt, 'push', '-q', 'origin', `${parent}--t3`);
-    git(repo, 'worktree', 'remove', task.wt);
-    const result = startSh(run, '--resume', `${parent}--t3`);
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain(`WORKTREE=${repo}-wt/${wtName}\nMODE=resume\nBASE=origin/${parent}\n`);
-  });
-});
-
-describe('start.sh older modes', () => {
-  it('starts a new run from origin/main', () => {
+describe('start.sh worktree mode', () => {
+  it('starts a new run from origin/main in a run worktree', () => {
     const result = startSh(run, 'feat', 'add-thing');
-    expect(result.stdout).toContain(`BRANCH=${single}\nWORKTREE=${repo}-wt/12\nMODE=new\n`);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `BRANCH=${single}\nCHECKOUT=${repo}-wt/12\nWORKTREE=${repo}-wt/12\nMODE=new\nBASE=origin/main\n`,
+    );
   });
 
-  it.each([[[]], [['--integration']]])("pushes the run's branch at the start and tracks it %j", (flags) => {
-    expect(startSh(run, 'feat', 'add-thing', ...flags).status).toBe(0);
+  it("pushes the run's branch at the start and tracks it", () => {
+    expect(startSh(run, 'feat', 'add-thing').status).toBe(0);
     expect(git(repo, 'ls-remote', '--heads', 'origin', single)).toContain(`refs/heads/${single}`);
     expect(git(`${repo}-wt/12`, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe(`origin/${single}`);
   });
@@ -151,16 +83,144 @@ describe('start.sh older modes', () => {
     const hook = join(dir, 'origin.git', 'hooks', 'pre-receive');
     writeFileSync(hook, '#!/bin/sh\nexit 1\n');
     chmodSync(hook, 0o755);
-    expect(startSh(run, 'feat', 'add-thing').status).not.toBe(0);
+    expect(startSh(run, 'feat', 'add-thing').status).toBe(1);
     expect(existsSync(`${repo}-wt/12`)).toBe(false);
     expect(git(repo, 'branch', '--list', single)).toBe('');
     rmSync(hook);
     expect(startSh(run, 'feat', 'add-thing').status).toBe(0);
   });
 
-  it('starts a unit from the pushed integration branch', () => {
-    expect(startSh(run, 'feat', 'add-thing', '--integration').status).toBe(0);
-    const result = startSh(run, '--unit', '1', '--base', single);
-    expect(result.stdout).toContain(`BRANCH=${unit}\nWORKTREE=${repo}-wt/12-u1\nMODE=unit\n`);
+  it('refuses an existing branch', () => {
+    git(repo, 'branch', single);
+    expect(startSh(run, 'feat', 'add-thing').status).toBe(3);
+  });
+});
+
+describe('start.sh --in-place', () => {
+  it('cuts the branch from origin/main and stays at the repo path', () => {
+    const main = git(repo, 'rev-parse', 'main');
+    const result = startSh(run, 'feat', 'add-thing', '--in-place');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `BRANCH=${single}\nCHECKOUT=${repo}\nWORKTREE=${repo}\nMODE=new\nBASE=origin/main\n`,
+    );
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(single);
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(main);
+    expect(existsSync(`${repo}-wt`)).toBe(false);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe(`origin/${single}`);
+    expect(git(repo, 'ls-remote', '--heads', 'origin', single)).toContain(`refs/heads/${single}`);
+  });
+
+  it('refuses a dirty tree and changes nothing', () => {
+    writeFileSync(join(repo, 'f.txt'), 'a');
+    git(repo, 'add', 'f.txt');
+    git(repo, 'commit', '-q', '-m', 'add f');
+    git(repo, 'push', '-q', 'origin', 'main');
+    writeFileSync(join(repo, 'f.txt'), 'changed');
+    const result = startSh(run, 'feat', 'add-thing', '--in-place');
+    expect(result.status).toBe(3);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+    expect(git(repo, 'branch', '--list', single)).toBe('');
+  });
+
+  it('falls back to a run worktree when the task touches the dev-build skill', () => {
+    const result = startSh(run, 'feat', 'add-thing', '--in-place', '--touches', '.agent/skills/dev-build/x.md a.ts');
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain(join(repo, '.agent/skills/dev-build/'));
+    expect(result.stdout).toContain(`CHECKOUT=${repo}-wt/12\n`);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+  });
+
+  it('stays in place when --touches names other files', () => {
+    const result = startSh(run, 'feat', 'add-thing', '--in-place', '--touches', 'apps/api/a.ts');
+    expect(result.stdout).toContain(`CHECKOUT=${repo}\n`);
+  });
+
+  it('switches back and removes the branch when the first push fails', () => {
+    const hook = join(dir, 'origin.git', 'hooks', 'pre-receive');
+    writeFileSync(hook, '#!/bin/sh\nexit 1\n');
+    chmodSync(hook, 0o755);
+    expect(startSh(run, 'feat', 'add-thing', '--in-place').status).toBe(1);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+    expect(git(repo, 'branch', '--list', single)).toBe('');
+    rmSync(hook);
+    expect(startSh(run, 'feat', 'add-thing', '--in-place').status).toBe(0);
+  });
+
+  it('switches back and removes the branch when the install fails', () => {
+    writeFileSync(join(dir, 'bin', 'pnpm'), '#!/bin/sh\nexit 1\n');
+    expect(startSh(run, 'feat', 'add-thing', '--in-place').status).toBe(1);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+    expect(git(repo, 'branch', '--list', single)).toBe('');
+    expect(git(repo, 'ls-remote', '--heads', 'origin', single)).toBe('');
+    writeFileSync(join(dir, 'bin', 'pnpm'), '#!/bin/sh\nexit 0\n');
+    expect(startSh(run, 'feat', 'add-thing', '--in-place').status).toBe(0);
+  });
+
+  it('refuses an existing branch', () => {
+    git(repo, 'branch', single);
+    expect(startSh(run, 'feat', 'add-thing', '--in-place').status).toBe(3);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+  });
+});
+
+describe('start.sh --resume', () => {
+  const pushed = (): string => {
+    const { wt, head } = branchWithWork(single);
+    git(wt, 'push', '-q', 'origin', single);
+    git(repo, 'worktree', 'remove', wt);
+    git(repo, 'branch', '-D', single);
+    return head;
+  };
+
+  it('in place tracks the existing remote branch', () => {
+    const head = pushed();
+    const result = startSh(run, '--resume', single, '--in-place');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      `BRANCH=${single}\nCHECKOUT=${repo}\nWORKTREE=${repo}\nMODE=resume\nBASE=origin/main\nBEHIND=0\nAHEAD=1\n`,
+    );
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(head);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', '@{upstream}')).toBe(`origin/${single}`);
+  });
+
+  it('in place refuses a branch checked out in another worktree', () => {
+    pushed();
+    const other = join(dir, 'other');
+    git(repo, 'worktree', 'add', '-q', '--track', '-b', single, other, `origin/${single}`);
+    const result = startSh(run, '--resume', single, '--in-place');
+    expect(result.status).toBe(3);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+  });
+
+  it('without the flag reopens the branch in a run worktree', () => {
+    pushed();
+    const result = startSh(run, '--resume', single);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(`CHECKOUT=${repo}-wt/12\nWORKTREE=${repo}-wt/12\nMODE=resume\nBASE=origin/main\n`);
+  });
+
+  it('refuses a branch checked out in another worktree', () => {
+    pushed();
+    git(repo, 'worktree', 'add', '-q', '--track', '-b', single, join(dir, 'other'), `origin/${single}`);
+    expect(startSh(run, '--resume', single).status).toBe(3);
+  });
+
+  it.each([`${single}--u1`, `${single}--t3`, 'main'])('rejects the branch %s', (branch) => {
+    expect(startSh(run, '--resume', branch).status).toBe(2);
+  });
+});
+
+describe('start.sh removed flags', () => {
+  it.each([
+    ['feat', 'add-thing', '--integration'],
+    ['--unit', '1', '--base', single],
+    ['--task', '3', '--base', single],
+    ['feat', 'add-thing', '--base', 'main'],
+  ])('prints the usage and exits 2 for %j', (...args) => {
+    const result = startSh(run, ...args);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('bash start.sh');
+    expect(git(repo, 'branch', '--list', single)).toBe('');
   });
 });
