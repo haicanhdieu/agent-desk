@@ -14,7 +14,7 @@
 # `fix-changed.mjs --paths` through pod-lock.sh (must print "fix: clean."); then, under the git lock (lock.sh with
 # LOCK_NAME=git, so commits never wait behind a test run): tick the task's "- [ ]" boxes in the plan, git add and
 # git commit --only on exactly those paths, so what other tasks staged or edited stays as it is. The message ends
-# with the "Task: <t>" trailer (appended when missing). Never amends: a re-run adds another commit.
+# with exactly one "Task: <t>" trailer (other Task: trailers dropped). Never amends: a re-run adds another commit.
 #
 # Env (tests): COMMIT_TASK_FIX replaces the formatter (called with the paths, must print "fix: clean."),
 # COMMIT_TASK_RETRIES (default 10) and COMMIT_TASK_RETRY_SLEEP (default 1 or 2 s) tune the index.lock retries.
@@ -193,10 +193,17 @@ tick_plan() {
 }
 
 do_commit() {
-  local extra=()
+  local extra=() to_add=() p
   [ -z "$plan" ] || extra=("$plan")
   tick_plan || return 1
-  g add -- "${changed[@]}" ${extra[@]+"${extra[@]}"} || return 1
+  # A staged rename's source is in neither the worktree nor the index: git add would reject it, but commit --only
+  # still takes it (it is in HEAD), so it stays in the commit pathspec only.
+  for p in "${changed[@]}"; do
+    if [ -e "$p" ] || [ -L "$p" ] || [ -n "$(g ls-files -- "$p")" ]; then to_add[${#to_add[@]}]=$p; fi
+  done
+  if [ ${#to_add[@]} -gt 0 ] || [ ${#extra[@]} -gt 0 ]; then
+    g add -- ${to_add[@]+"${to_add[@]}"} ${extra[@]+"${extra[@]}"} || return 1
+  fi
   g commit -q --only -F "$work/msg" -- "${changed[@]}" ${extra[@]+"${extra[@]}"} || return 1
   git rev-parse HEAD >"$work/sha"
 }
@@ -262,7 +269,18 @@ if [ ${#changed[@]} -eq 0 ]; then
   exit 4
 fi
 
-git interpret-trailers --if-exists addIfDifferent --trailer "Task: $task" <"$msg_file" >"$work/msg" ||
+# Exactly one "Task: <t>", last: drop any Task: line from the closing paragraph (never the subject), then append.
+awk '
+  { line[NR] = $0 }
+  END {
+    n = NR
+    while (n > 0 && line[n] ~ /^[ \t]*$/) n--
+    start = 1
+    for (i = n; i > 1; i--) if (line[i] ~ /^[ \t]*$/) { start = i + 1; break }
+    for (i = 1; i <= n; i++) if (!(i > 1 && i >= start && line[i] ~ /^Task:/)) print line[i]
+  }
+' "$msg_file" >"$work/msg.in" || die "cannot read $msg_file"
+git interpret-trailers --where end --if-exists add --trailer "Task: $task" <"$work/msg.in" >"$work/msg" ||
   die "cannot add the Task trailer"
 
 locked do_commit || die "commit failed"

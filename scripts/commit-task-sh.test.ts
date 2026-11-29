@@ -215,6 +215,26 @@ describe('commit-task.sh commit', () => {
     expect(message()).toBe('feat(x): three\n\nTask: 3');
   });
 
+  it('ends the message with exactly one Task trailer, after Co-Authored-By, dropping stale ones', () => {
+    write('a/one.ts', 'one v2\n');
+    const text = 'feat(x): one\n\nTask: 1\nCo-Authored-By: A <a@example.com>\nTask: 2\n';
+    expect(commit('1', [], text).status).toBe(0);
+    expect(message()).toBe('feat(x): one\n\nCo-Authored-By: A <a@example.com>\nTask: 1');
+    write('b/two.ts', 'two v2\n');
+    expect(commit('2', [], 'feat(x): two\n\nTask: 9\n').status).toBe(0);
+    expect(message()).toBe('feat(x): two\n\nTask: 2');
+  });
+
+  it('commits a staged rename inside an owned directory', () => {
+    write('b/two.ts', 'two v2\n');
+    git('mv', 'a/one.ts', 'a/moved.ts');
+    const result = commit('6');
+    expect(result.status, result.stderr).toBe(0);
+    // Task 6 has no plan section, so plan.md is not part of this commit.
+    expect(git('show', '--name-status', '--format=', 'HEAD').trim()).toBe('R100\ta/one.ts\ta/moved.ts');
+    expect(status()).toBe(' M b/two.ts\n');
+  });
+
   it('exits 4 when there is nothing to commit', () => {
     write('b/two.ts', 'two v2\n');
     const before = commitCount();
