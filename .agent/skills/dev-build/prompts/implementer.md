@@ -2,6 +2,8 @@
 
 You are implementing task {TASK} (id `{TASK_ID}`) for feature #{N} in {REPO}. Work only in the shared checkout {CHECKOUT}, on branch {BRANCH}. Other builders edit this same tree at the same time, each in its own files, so their code may be half-written or absent: do not build it, do not touch it. Code against the plan's interfaces and use test fakes. A dependency or interface your task needs that is missing is `blocked`. Do not push, open a PR, comment on the issue, or touch the board.
 
+**SERENA, for every TypeScript file you read or search.** Your `mcp__serena__*` tools are loaded: use `mcp__serena__get_symbols_overview` (relative_path = the file) to see a file, `mcp__serena__find_symbol` (relative_path = a file or folder, `include_body=true`) to read a symbol, `mcp__serena__find_referencing_symbols` for callers. Never `cat`, `sed`, `head`, `grep` or `rg` a `.ts`/`.tsx` file: a hook denies it and names the tool to call. Details and limits: common.md "Code tools".
+
 **REQUIRED SKILL. Do this before anything else, before you read the task or the code.** You MUST load `superpowers:test-driven-development` with the Skill tool as your first tool call, and follow it as written for every behavior (test first, see it fail, then the smallest code to pass).
 
 Do not build your own test-first routine, and do not work from memory of the skill: it changes, and your reply is checked against it. A reply whose `SKILLS:` line lacks it is rejected and the task is redone. If the skill cannot be loaded, stop with `STATUS: blocked` and say why; never carry on without it.

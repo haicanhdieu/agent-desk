@@ -2,6 +2,8 @@
 
 You are fixing bug #{N} in {REPO}. Work only in the checkout {CHECKOUT}, on branch {BRANCH}. You are alone in it (one solo wave, task id `{TASK_ID}`, which is `bug` or `fix-<k>`): {OWNERSHIP} gives you the whole tree. Do not push, open a PR, comment on the issue, or touch the board.
 
+**SERENA, for every TypeScript file you read or search.** Your `mcp__serena__*` tools are loaded: use `mcp__serena__get_symbols_overview` (relative_path = the file) to see a file, `mcp__serena__find_symbol` (relative_path = a file or folder, `include_body=true`) to read a symbol, `mcp__serena__find_referencing_symbols` for callers. Never `cat`, `sed`, `head`, `grep` or `rg` a `.ts`/`.tsx` file: a hook denies it and names the tool to call. Details and limits: common.md "Code tools".
+
 **REQUIRED SKILLS. Do this before anything else, before you read the ticket or the code.** You MUST load these with the Skill tool, in this order, and follow each one as written:
 
 1. `superpowers:systematic-debugging`: your first tool call. Use it for the whole root-cause step.

@@ -1,0 +1,88 @@
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+// Runs scripts/serena-search-guard.mjs the way Claude Code does: hook JSON on stdin, decision JSON on stdout.
+// The guard's checkout root is the folder above the script, so these tests use this repo's own root as "the checkout".
+const guard = resolve(__dirname, 'serena-search-guard.mjs');
+const root = resolve(__dirname, '..');
+
+function run(event: unknown): { status: number | null; out: string } {
+  const r = spawnSync('node', [guard], { input: JSON.stringify(event), encoding: 'utf8' });
+  return { status: r.status, out: r.stdout };
+}
+const bash = (command: string, cwd = root) => run({ tool_name: 'Bash', cwd, tool_input: { command } });
+const grep = (tool_input: unknown, cwd = root) => run({ tool_name: 'Grep', cwd, tool_input });
+const denied = (r: { status: number | null; out: string }): boolean =>
+  r.status === 0 && r.out !== '' && JSON.parse(r.out).hookSpecificOutput.permissionDecision === 'deny';
+
+describe('serena-search-guard.mjs', () => {
+  // The commands below are the ones the haiku Implementers ran in the /dev-build 336 simulation.
+  it.each([
+    'cat packages/contracts/src/agent-kinds.ts',
+    'ls packages/contracts/src && cat packages/contracts/src/agent-kinds.ts && echo ----',
+    'sed -n 40,200p packages/contracts/src/schemas/rules.ts',
+    'cat packages/contracts/src/schemas/agents.ts | head -150',
+    'cat images/runner/test/harness.ts | head -150; echo "=== grep effort"',
+    'head -40 "apps/api/src/main.tsx"',
+    'grep -n effort packages/contracts/src/schemas/rules.ts',
+    'grep -rni "effort" packages/ --include=*.ts',
+    'grep -rn effort apps packages',
+    'rg effort packages/core',
+    'rg effort',
+    `cat ${root}/apps/web/src/a.ts`,
+  ])('denies %j in the checkout', (command) => {
+    const r = bash(command);
+    expect(denied(r)).toBe(true);
+    expect(JSON.parse(r.out).hookSpecificOutput.permissionDecisionReason).toContain('mcp__serena__find_symbol');
+  });
+
+  it('denies a cd into a code folder followed by a recursive grep', () => {
+    expect(denied(bash('cd packages/core && grep -rn effort .'))).toBe(true);
+  });
+
+  it.each([
+    `cd ${root}-wt/336 && cat packages/contracts/src/agent-kinds.ts`,
+    'cat /tmp/x/notes.ts',
+    'cat docs/runbooks/runner-pod.md',
+    'grep -rn effort docs .agent',
+    'grep -rn effort packages --include=*.md',
+    'rg effort -g "*.md" docs',
+    'git diff -- packages/core/src/a.ts',
+    'git log --stat | head -20',
+    'pnpm --filter @agentdesk/contracts exec vitest run src/schemas/rules.test.ts',
+    "cat >> packages/contracts/src/schemas/rules.test.ts <<'EOF'\nit('x', () => {});\nEOF",
+    "sed -i 's/a/b/' packages/core/src/a.ts",
+    'echo ok > packages/core/src/a.ts',
+    'cat package.json',
+    'cat packages/core/src/a.ts # serena-fallback: find_symbol returned []',
+  ])('allows %j', (command) => {
+    expect(bash(command)).toEqual({ status: 0, out: '' });
+  });
+
+  it('denies the Grep tool over TypeScript and over a code folder', () => {
+    expect(denied(grep({ pattern: 'effort', path: 'packages/core' }))).toBe(true);
+    expect(denied(grep({ pattern: 'effort', glob: '*.ts' }))).toBe(true);
+    expect(denied(grep({ pattern: 'effort', type: 'ts' }))).toBe(true);
+    expect(denied(grep({ pattern: 'effort' }))).toBe(true);
+  });
+
+  it('allows the Grep tool over docs, other file types and other trees', () => {
+    expect(denied(grep({ pattern: 'effort', path: 'docs' }))).toBe(false);
+    expect(denied(grep({ pattern: 'effort', glob: '*.md' }))).toBe(false);
+    expect(denied(grep({ pattern: 'effort', path: `${root}-wt/336/packages` }))).toBe(false);
+  });
+
+  it('never guards Read or Serena tools, which Edit and the agent need', () => {
+    expect(run({ tool_name: 'Read', cwd: root, tool_input: { file_path: `${root}/apps/a.ts` } })).toEqual({
+      status: 0,
+      out: '',
+    });
+    expect(run({ tool_name: 'mcp__serena__find_symbol', tool_input: {} })).toEqual({ status: 0, out: '' });
+  });
+
+  it.each(['', 'not json', '[]', 'null'])('allows unparseable input %j', (text) => {
+    const r = spawnSync('node', [guard], { input: text, encoding: 'utf8' });
+    expect({ status: r.status, out: r.stdout }).toEqual({ status: 0, out: '' });
+  });
+});

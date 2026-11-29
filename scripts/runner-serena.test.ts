@@ -360,8 +360,10 @@ describe('runner-serena.sh', () => {
     const group = (matcher: string, n: string) => ({ matcher, hooks: [entry(cmd(n))] });
     const guardCmd = (): string => `node "${join(repo, 'scripts', 'serena-guard.mjs')}"`;
     const guardGroup = () => ({ matcher: 'mcp__serena__.*find_symbol', hooks: [entry(guardCmd())] });
+    const searchCmd = (): string => `node "${join(repo, 'scripts', 'serena-search-guard.mjs')}"`;
+    const searchGroup = () => ({ matcher: 'Bash|Grep', hooks: [entry(searchCmd())] });
     const expected = () => ({
-      PreToolUse: [group('', 'remind'), group('mcp__serena__*', 'auto-approve'), guardGroup()],
+      PreToolUse: [group('', 'remind'), group('mcp__serena__*', 'auto-approve'), guardGroup(), searchGroup()],
       SessionStart: [group('', 'activate')],
       SessionEnd: [group('', 'cleanup')],
     });
@@ -421,6 +423,18 @@ describe('runner-serena.sh', () => {
       expect(run().status).toBe(0);
       expect(run().status).toBe(0);
       expect(commands().filter((c) => c.includes('serena-guard.mjs'))).toEqual([guardCmd()]);
+      expect(commands()).toContain('mine');
+    });
+
+    it('replaces a search guard entry that points to an old path, keeping its neighbour', () => {
+      const old = {
+        matcher: 'Bash|Grep',
+        hooks: [entry('node "/old/scripts/serena-search-guard.mjs"'), entry('mine')],
+      };
+      writeClaudeFile(localFile, JSON.stringify({ hooks: { PreToolUse: [old] } }));
+      expect(run().status).toBe(0);
+      expect(run().status).toBe(0);
+      expect(commands().filter((c) => c.includes('serena-search-guard.mjs'))).toEqual([searchCmd()]);
       expect(commands()).toContain('mine');
     });
 
