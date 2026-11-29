@@ -29,16 +29,28 @@ Create a todo per step.
 
 1. **Preconditions.** The working tree is clean for the intended change; the branch is not `main`; the diff against `origin/main` holds only the scoped work (one concern, about 5,000 changed lines or fewer excluding lockfiles and migration snapshots, or a reason in the body). Nothing under "Never commit" in [AGENTS.md](../../../AGENTS.md) is in the diff. Push only if the caller authorized it; otherwise ask. If a precondition fails and you can't fix it, stop and report; do not open the PR.
 
-2. **Local CI preflight (default on).** One script is the local gate for the current head:
+2. **Local CI preflight (default on).** One script is the local gate for the current head. Every gate covers only what the diff against `origin/main` touches:
 
    ```sh
-   bash <main checkout>/.agent/skills/dev-build/scripts/verify.sh <worktree> origin/main
+   bash <main checkout>/.agent/skills/create-pr/scripts/pr-gates.sh <worktree> origin/main --e2e
    ```
 
-   It runs `devbox run fix` (which must print `fix: clean.`; it replaces repo-wide `format:check`), then lint and typecheck per touched package, then the tests scoped to the change, and prints `VERIFY: PASS` or `FAIL`. Integration tests run only when the diff touches one or `packages/db`, and need a Docker engine; if none is running, that check is unavailable, not passed. Full suites run in remote CI, which this step never replaces.
-   - **Reuse.** A caller that already ran the script on this same head passes its result: reuse it and rerun nothing. Rerun only when the head changed since.
+   | Gate              | What runs                                                                                                                                                |
+   | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Format            | `devbox run fix` on changed files; must print `fix: clean.` (it replaces repo-wide `format:check`)                                                       |
+   | Lint, typecheck   | each touched package, `images/runner` included; `tsc -p scripts` for `scripts/`                                                                          |
+   | Unit tests        | the tests the change reaches (`vitest --changed`), in apps and shared packages; for a changed shell script or image file, the tests that name it         |
+   | Integration tests | those the change reaches, when the diff touches one or `packages/db`, or when changed-line coverage is short without them                                |
+   | Coverage          | the lines the diff adds meet `patch.lines` in `coverage-thresholds.json`                                                                                 |
+   | Build             | web bundle when web or contracts sources change; image build and smoke run when its Dockerfile, `nginx.conf`, `.dockerignore` or `images/runner` changes |
+   | E2E (`--e2e`)     | only the added or changed Playwright specs, and specs importing a changed helper; it starts and stops the stack for local specs                          |
+
+   No full suite runs locally (Vitest reruns a whole package only when its `package.json` or config changes). Package, baseline and sensitive-path coverage floors need full coverage, so remote CI checks them; this step never replaces CI.
+   - **Reuse.** A caller that already ran the script on this same head passes its result: reuse it and rerun nothing. Rerun only when the head changed since. A `verify.sh` result from another skill does not count: it has no coverage or build gate. A caller with e2e results for this head (dev-build's E2E verifier) has covered the e2e gate: run the script without `--e2e`.
    - If `fix` changed files, commit them and run the script again.
    - Every check must pass. A failing, cancelled or unavailable check blocks the PR: report it and stop, unless the user explicitly bypasses preflight. Never weaken a check to make it pass, and never count remote CI as local evidence.
+   - **Allowed gaps**, only when the script prints them: `E2E NOT RUN` (no container engine) and `NOT RUN: image build` (runner pod). List them in the PR body as not run, never as passed.
+   - A stack that is already running makes the local specs fail on purpose: it may be another checkout's. Set `E2E_STACK_READY=1` only when it runs this worktree.
    - With `local_ci_preflight: false` from the user, skip this step and list the bypass and the checks not run in your report. It never bypasses remote CI or branch protection.
 
 3. **Detect type.** Bug fix if the caller says `bugfix`, or the source issue is a defect (`bug` or `qa:failed` label, issue type `Bug`, repro steps, error text). Otherwise feature. An explicit caller type wins; unclear means feature.
@@ -74,6 +86,7 @@ Do not approve or merge: only `dev-review` merges, after a clean review and gree
 ## Red flags: stop
 
 - "CI will catch it, skip preflight": preflight runs unless the user explicitly says skip.
+- "Run the full suite to be safe": no. The gates cover the PR's changes; CI runs the rest.
 - "Docker isn't up, integration tests count as passed": unavailable is not passed. Report it and stop.
 - "`format:check` fails, so run `pnpm format`": never repo-wide in a feature PR. `devbox run fix` covers yours.
 - "The Summary needs the function name to be precise": names go in "How it is supported" or the report.
