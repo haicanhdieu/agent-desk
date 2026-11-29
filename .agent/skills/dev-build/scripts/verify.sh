@@ -10,21 +10,15 @@
 # Prints one COMMAND / EXIT / OUTPUT block per command and a final VERIFY line; exit 0 only if all pass.
 set -u
 wt=${1:?worktree}; base=${2:?base}; coverage=${3:-}
+lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before cd: the script may be called by a relative path
 cd "$wt" || exit 2
 
-# One verify at a time per machine. A run pod has 2 GiB and each lint, typecheck or test command is a node process of
-# 0.5-1 GiB, so the verifies of several units (phases/units.md runs up to 3 at once) must take turns. A mkdir lock works
-# in bash 3 on macOS and in the pod; a holder that is gone (killed, crashed) or never wrote its pid is taken over.
-lock=${VERIFY_LOCK_DIR:-${TMPDIR:-/tmp}/agentdesk-verify.lock}
-until mkdir "$lock" 2>/dev/null; do
-  holder=$(cat "$lock/pid" 2>/dev/null || true)
-  if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$lock"; continue; fi
-  if [ -z "$holder" ] && [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$lock"; continue; fi
-  sleep 2
-done
-echo $$ >"$lock/pid"
+# One verify at a time per machine. Each lint, typecheck or test command is a memory-heavy node process, so the verifies
+# of several units (phases/units.md runs up to 3 at once) must take turns. The lock is lock.sh, shared with pod-lock.sh.
+. "$lib/lock.sh"
+lock_acquire
 out=$(mktemp -d)
-trap 'rm -rf "$out" "$lock"' EXIT
+trap 'rm -rf "$out"; lock_release' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 fail=0
@@ -62,7 +56,7 @@ if [ "$want_int" = yes ] && [ "$runner_pod" = no ] && ! docker ps >/dev/null 2>&
 fi
 
 # 3. Build the job lists. Light jobs (lint, typecheck) run CHECK_CONCURRENCY at a time (1 in a run pod, else 2; VERIFY_MAX_PARALLEL overrides), not all at once: each is a
-#    node process of 0.5-1 GiB and a run pod has 2 GiB. Test jobs then run one at a time: several jsdom/vitest suites
+#    memory-heavy node process. Test jobs then run one at a time: several jsdom/vitest suites
 #    at once starve each other of CPU and time out.
 light=(); tests=()
 for dir in $pkgs; do

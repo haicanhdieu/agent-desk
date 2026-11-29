@@ -21,10 +21,12 @@ If {RERUN} is not `none`: an earlier run left those tests without a result. Run 
 
    3b. Plan the run to fit this machine. Copy env:detect's `mem_limit_mib` and `mem_headroom_mib`.
    - List every test first: `pnpm --filter @agentdesk/web exec playwright test --list <the listed specs, relative to apps/web>`. Copy the output: this is the TEST LIST. Each test in it must get a passed or failed line on HEAD; none may be left without one.
-   - Run nothing else heavy while the e2e runs (no typecheck, lint, unit tests or a second stack). Keep `E2E_WORKERS=1` (a runner pod sets it in `scripts/runner-env.sh`; set it yourself when `mem_limit_mib` is 4096 or less).
+   - Run nothing else heavy while the e2e runs (no typecheck, lint, unit tests or a second stack). Keep `E2E_WORKERS=1` (a runner pod sets it in `scripts/runner-env.sh`; set it yourself in any runner pod).
    - Run one spec file per playwright command, never all files in one command.
    - A command that ends before every test of its file has a result (exit 137, "Killed", out of memory, browser or worker crash, the pod restarted, a global timeout) gave no result for those tests. Do not report them as not run. Free memory (stop processes you started that the run does not need; check `mem_headroom_mib` again), then run each test that has no result on its own, one command per test: `playwright test <file> -g "<exact title from the TEST LIST>"`. If headroom is still low, restart the stack you started (down, then up) between tests. Keep going case by case until every test in the TEST LIST has a result.
    - Only a single test that still dies from memory when run alone, on a freshly restarted stack, twice, may be reported as ENV_ISSUE, with the env:detect memory lines of both tries. Every other test still runs.
+
+   In steps 4 and 5, run every build, stack start and playwright command as `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh <command>`, from the worktree. In a runner pod it waits until no other install or test runs; waiting is not a failure, so run the command in the background when it may outlast your tool's timeout. Never wrap `verify.sh`.
 
 4. Mock specs (under apps/web/e2e/mock/), if any are listed (one command per spec file; step 3b if a command ends early):
 
