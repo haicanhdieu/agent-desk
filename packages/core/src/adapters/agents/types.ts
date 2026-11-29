@@ -41,6 +41,8 @@ export interface AgentAdapter {
     baseUrl: string | null;
     /** Ignored by claude and codex; opencode needs it to tell its own-endpoint type from the others. */
     credentialType: CredentialType | null;
+    /** Reasoning effort; AGENT_EFFORT is added only when non-null. opencode ignores it. */
+    effort?: string | null;
   }): { name: string; value: string }[];
   listModels(input: {
     credential: { type: CredentialType; value: string };

@@ -101,11 +101,11 @@
 **Interfaces:**
 - Produces: run insert writes `effort: decision.rule.effort ?? null`; `AgentAdapter.launchEnv({model, baseUrl, credentialType, effort}: …) → Record<string,string>` adds `AGENT_EFFORT` only when `effort` is non-null; opencode ignores it.
 
-- [ ] **Step 1:** Failing tests: intake freezes the rule's effort on the run (and null when the rule has none); `launchEnv` per adapter with and without effort.
-- [ ] **Step 2:** Run the three test files; expect FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run again; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): carry rule effort to the run and launch env`
+- [x] **Step 1:** Failing tests: intake freezes the rule's effort on the run (and null when the rule has none); `launchEnv` per adapter with and without effort.
+- [x] **Step 2:** Run the three test files; expect FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run again; expect PASS.
+- [x] **Step 5: Commit** `feat(core): carry rule effort to the run and launch env`
 
 ### Task 6: Worker and runner
 

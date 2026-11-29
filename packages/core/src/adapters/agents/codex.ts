@@ -21,9 +21,10 @@ export function createCodexAdapter(http: AgentHttpGet = defaultHttp): AgentAdapt
     // auth_json is delivered as $CODEX_HOME/auth.json, not an env var.
     credentialEnv: (type) => (type === 'api_key' ? 'CODEX_API_KEY' : null),
     // Codex has no address field: the address is never read.
-    launchEnv: ({ model }) => [
+    launchEnv: ({ model, effort }) => [
       { name: 'AGENT', value: 'codex' },
       ...(model !== '' ? [{ name: 'AGENT_MODEL', value: model }] : []),
+      ...(effort ? [{ name: 'AGENT_EFFORT', value: effort }] : []),
     ],
     async listModels({ credential }) {
       // A sign-in file has no API scope, so there is nothing to ask.

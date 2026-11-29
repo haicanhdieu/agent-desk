@@ -17,6 +17,7 @@ const rule = (over: Partial<RuleRow> = {}): RuleRow => ({
   target: 'any',
   agentId: 'a1',
   model: null,
+  effort: null,
   skillName: 'code-review',
   prompt: null,
   enabled: true,

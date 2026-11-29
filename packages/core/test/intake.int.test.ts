@@ -81,6 +81,7 @@ async function seed(
     maxRunsPerTicket?: number;
     prompt?: string;
     model?: string | null;
+    effort?: string | null;
     agentModel?: string;
     /** Role the linked commenter holds on the project; `none` links the account but grants nothing. */
     role?: 'member' | 'viewer' | 'none';
@@ -140,6 +141,7 @@ async function seed(
       target: 'any',
       labelFilter: over.labelFilter ?? [],
       model: over.model ?? null,
+      effort: over.effort ?? null,
     });
     const role = over.role ?? 'member';
     if (role !== 'none') {
@@ -345,6 +347,20 @@ describe('processTicketEvent', () => {
     const [run] = await runsOf(s);
     const [rule] = await withOrg(db, s.orgId, (tx) => tx.select().from(rules).where(eq(rules.projectId, s.projectId)));
     expect(run).toMatchObject({ prompt: 'Triage this.\nAdd labels.', skillName: null, ruleId: rule?.id });
+  });
+
+  it('a rule that names an effort freezes it on the run', async () => {
+    const s = await seed({ effort: 'high' });
+    const { deps } = harness();
+    await processTicketEvent(deps, eventFor(s), 'webhook');
+    expect((await runsOf(s))[0]?.effort).toBe('high');
+  });
+
+  it('a rule with no effort leaves the run effort null', async () => {
+    const s = await seed({ effort: null });
+    const { deps } = harness();
+    await processTicketEvent(deps, eventFor(s), 'webhook');
+    expect((await runsOf(s))[0]?.effort).toBeNull();
   });
 
   it('a rule that names a model freezes it on the run', async () => {

@@ -396,6 +396,7 @@ async function decideInTx(
     target: RuleTarget.parse(r.target),
     agentId: r.agentId,
     model: r.model,
+    effort: r.effort,
     skillName: r.skillName,
     prompt: r.prompt,
     enabled: r.enabled,
@@ -484,7 +485,7 @@ async function decideInTx(
     ...(proj.defaultBranch !== null ? { defaultBranch: proj.defaultBranch } : {}),
   });
 
-  // Freeze the agent, its name and the model on the run: the rule's agent, else the project's default as it is now.
+  // Freeze the agent, its name, the model and the effort on the run: the rule's agent, else the project's default as it is now.
   // A missing default or an agent outside this project throws; the handler records an error outcome and no run, and no other agent is used.
   const [agent] = await tx
     .select({ id: agents.id, name: agents.name, model: agents.model })
@@ -512,6 +513,7 @@ async function decideInTx(
           agentId: agent.id,
           agentName: agent.name,
           model: runModel,
+          effort: decision.rule.effort ?? null,
           command: decision.command,
           skillName: decision.rule.skillName,
           prompt: decision.rule.prompt,

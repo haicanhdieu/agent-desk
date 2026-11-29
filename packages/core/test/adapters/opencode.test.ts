@@ -92,6 +92,11 @@ describe('opencode adapter env', () => {
     ]);
   });
 
+  it('ignores an effort', () => {
+    const env = adapter().launchEnv({ model: '', baseUrl: null, credentialType: null, effort: 'high' });
+    expect(env.map((e) => e.name)).toEqual(['AGENT', 'OPENCODE_DISABLE_AUTOUPDATE']);
+  });
+
   it('no model and no credential: no AGENT_MODEL', () => {
     const env = adapter().launchEnv({ model: '', baseUrl: null, credentialType: null });
     expect(env.map((e) => e.name)).toEqual(['AGENT', 'OPENCODE_DISABLE_AUTOUPDATE']);

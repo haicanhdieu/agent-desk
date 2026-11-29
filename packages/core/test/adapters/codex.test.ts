@@ -49,6 +49,19 @@ describe('codex agent adapter', () => {
     ]);
   });
 
+  it('launchEnv adds AGENT_EFFORT only when an effort is set', () => {
+    const a = agentAdapterFor('codex');
+    expect(a.launchEnv({ model: 'm', baseUrl: null, credentialType: null, effort: 'medium' })).toEqual([
+      { name: 'AGENT', value: 'codex' },
+      { name: 'AGENT_MODEL', value: 'm' },
+      { name: 'AGENT_EFFORT', value: 'medium' },
+    ]);
+    expect(a.launchEnv({ model: 'm', baseUrl: null, credentialType: null, effort: null }).map((e) => e.name)).toEqual([
+      'AGENT',
+      'AGENT_MODEL',
+    ]);
+  });
+
   it('lists the ids of GET https://api.openai.com/v1/models with a Bearer key, ignoring any address', async () => {
     const r = recorder({ status: 200, json: fixture('models-ok') });
     const models = await agentAdapterFor('codex', { http: r.http }).listModels({
