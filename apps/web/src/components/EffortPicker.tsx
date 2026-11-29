@@ -1,9 +1,10 @@
 import { Field, Select } from '@/ds';
 
 export const DEFAULT_EFFORT_LABEL = 'Default';
+export const NO_EFFORT_HELP = 'This agent has no effort setting; its default applies.';
 
 export interface EffortPickerProps {
-  /** The levels the chosen agent kind accepts. Empty means it has no effort setting: nothing is rendered. */
+  /** The levels the chosen agent kind accepts. Empty means it has no effort setting: the field is disabled. */
   levels: readonly string[];
   /** The chosen level; null follows the agent's own default. */
   value: string | null;
@@ -17,16 +18,18 @@ const DEFAULT_VALUE = '';
 
 /** The rule form's Effort field: Default (null) first, then the levels of the agent kind. */
 export function EffortPicker({ levels, value, onChange, help, error }: EffortPickerProps) {
-  if (levels.length === 0) return null;
   // A saved level the agent no longer lists stays selectable, so the form never shows a different value than the rule's.
   const unlisted = value !== null && !levels.includes(value);
+  // No levels and nothing saved: the field stays visible but disabled, so the form says the agent default applies.
+  const noSetting = levels.length === 0 && value === null;
   return (
-    <Field label="Effort" help={help} error={error}>
+    <Field label="Effort" help={noSetting ? NO_EFFORT_HELP : help} error={error}>
       {({ id, describedBy, invalid }) => (
         <Select
           id={id}
           aria-describedby={describedBy}
           aria-invalid={invalid}
+          disabled={noSetting}
           value={value ?? DEFAULT_VALUE}
           onChange={(e) => onChange(e.target.value === DEFAULT_VALUE ? null : e.target.value)}
         >

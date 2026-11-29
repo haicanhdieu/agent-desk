@@ -31,8 +31,10 @@ type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
 export const Chosen: Story = { args: { value: 'high' } };
-/** An agent with no effort setting (OpenCode): the field is not rendered. */
+/** An agent with no effort setting (OpenCode): the field is disabled with a note. */
 export const Unsupported: Story = { args: { levels: [] } };
+/** A saved effort the agent no longer lists: still editable, so it can be set back to Default. */
+export const SavedButUnlisted: Story = { args: { levels: [], value: 'high' } };
 export const WithError: Story = {
   args: { value: 'max', error: 'This agent does not support effort max. Pick another level.' },
 };

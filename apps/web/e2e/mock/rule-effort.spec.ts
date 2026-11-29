@@ -4,7 +4,7 @@ import { INVOICER_API, ORG, options, seedAgents, seedProjectSpace } from './mock
 
 /*
  * The rule form's Effort field (spec 2026-11-29-rule-effort-design.md): the levels of the chosen agent kind after
- * Default, hidden for an agent kind with no effort setting, kept across edit and reopen, and a role without
+ * Default, disabled with a note for an agent kind with no effort setting, kept across edit and reopen, and a role without
  * rule:update cannot change a rule's effort. `perAgentModels` seeds the invoicer-api agents ("Claude - Personal" is the
  * project default, "OpenCode - No sign-in" has no effort setting). The mock store lives in the page, so a test never
  * reloads after saving.
@@ -67,12 +67,15 @@ test.describe('the Effort field on the rule form', () => {
     await expect(effortSelect(page)).toHaveValue('low');
   });
 
-  test('TC-1.4: switching the agent to OpenCode hides Effort, and the saved rule has no effort', async ({ page }) => {
+  test('TC-1.4: switching the agent to OpenCode disables Effort, and the saved rule has no effort', async ({
+    page,
+  }) => {
     await createRuleWithEffort(page, 'high');
     await openRule(page);
     await expect(effortSelect(page)).toHaveValue('high');
     await agentSelect(page).selectOption({ label: 'OpenCode - No sign-in' });
-    await expect(effortSelect(page)).toHaveCount(0);
+    await expect(effortSelect(page)).toBeDisabled();
+    await expect(page.getByText('This agent has no effort setting; its default applies.')).toBeVisible();
     await page.getByRole('button', { name: 'Save rule' }).click();
     await expect(rowOf(page, COMMAND)).toBeVisible();
     // Back on a Claude agent the field is there again, and the value that OpenCode could not hold was cleared.

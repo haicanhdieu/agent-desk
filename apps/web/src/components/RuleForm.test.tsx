@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentModelsDto } from '@agentdesk/contracts';
+import { NO_EFFORT_HELP } from './EffortPicker';
 import { toModelList } from './ModelPicker';
 import { RuleForm, type RuleFormProps } from './RuleForm';
 import { RuleRow } from './RuleRow';
@@ -210,9 +211,10 @@ describe('RuleForm effort', () => {
     ]);
   });
 
-  it('hides the field for an agent without effort levels', () => {
+  it('disables the field, with a note, for an agent without effort levels', () => {
     render(<Stateful value={{ ...draft, agentId: 'a3', agentLabel: 'OpenCode - Own' }} />);
-    expect(screen.queryByLabelText('Effort')).toBeNull();
+    expect(screen.getByLabelText('Effort')).toBeDisabled();
+    expect(screen.getByLabelText('Effort')).toHaveAccessibleDescription(NO_EFFORT_HELP);
   });
 
   it('uses the project default agent levels when no agent is named', () => {
