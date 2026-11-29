@@ -11,6 +11,8 @@ Run after every task is built and merged into the unit branch, and again after e
 1. **E2E verifier**, only when Triage's `E2E REQUIREMENTS` names a file (a spec or plan with a `## E2E requirements` section, as `dev-plan` writes). Spawn it first, alone in the worktree, and wait. `E2E_FILES` is the file. It runs the e2e specs this unit adds or changes (its diff against `<base>`). **Never skip it**, for any reason (a red unit test, a long stack start, a hurry). It only runs and reports: it edits and commits nothing, test code included. In a runner pod it holds the pod's turn while its stack is up, so other installs and tests wait (code writing goes on). When it has replied or failed, run `pod-lock.sh --release` from the unit worktree before anything else: it does nothing if the verifier already released.
 2. Then, on the HEAD the E2E verifier reported, run **`verify.sh`** yourself ([below](#run-verifysh)): `fix`, lint and typecheck per touched package, and the tests scoped to the change. Run it even when the E2E verifier found product bugs, so the builder gets every failure at once.
 
+Green on a new head: push it ([Keep origin current](3-build.md#keep-origin-current)) before the next step.
+
 **No repeated checks.** Builders run only the tests they wrote. `verify.sh` is the one local gate; the PR agent reuses its result (create-pr preflight) and reruns nothing on the same head. Full suites and integration shards are CI's job.
 
 ### Fix until green (no round cap)

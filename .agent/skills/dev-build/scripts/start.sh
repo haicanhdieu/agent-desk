@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Create (or, after a block, reopen) the worktree for a ticket and install deps.
 #
-#   bash start.sh <n> <fix|feat> <slug>                  new run: branch from fresh origin/main
-#   bash start.sh <n> <fix|feat> <slug> --integration    same, then push it (integration branch, two or more units)
+#   bash start.sh <n> <fix|feat> <slug>                  new run: branch from fresh origin/main, then push it
+#   bash start.sh <n> <fix|feat> <slug> --integration    same; the branch is the integration branch (two or more units)
 #   bash start.sh <n> --unit <id> --base <integration>   unit branch <integration>--u<id> from fresh origin/<integration>
 #   bash start.sh <n> --task <t> --base <unit branch>     task branch <unit branch>--t<t> from the LOCAL unit head
 #   bash start.sh <n> --resume <branch>                  continue a run that blocked (any of the branches above)
@@ -18,7 +18,7 @@
 # and must be on origin; a task branch also needs its unit branch there.
 #
 # <t> is a task number (1-4 digits). A task's <unit branch> is the run's branch
-# or a unit branch, and must exist locally; it need not be pushed.
+# or a unit branch, and must exist locally; its local head may be ahead of origin.
 #
 # New run, integration, unit or task: refuses an existing branch or worktree (someone
 # else owns it). Resume: reuses the pushed branch. The caller (phases/1-triage.md)
@@ -156,7 +156,7 @@ if [ "$2" = "--task" ]; then
   [[ $base_branch =~ ^(fix|feat)/$n-$slug_re(--u($id_re))?$ ]] ||
     { echo "base must be the run's branch or a unit branch of $n: $base_branch" >&2; exit 2; }
   unit_id=${BASH_REMATCH[4]}
-  # The local head: the unit branch holds task merges that are not pushed.
+  # The local head: the unit branch may hold commits that are not pushed yet.
   cut=$(git rev-parse --verify --quiet "refs/heads/$base_branch") ||
     { echo "unit branch does not exist locally: $base_branch" >&2; exit 3; }
 
@@ -192,12 +192,16 @@ refuse_existing "$branch" "$wt"
 git fetch origin main
 git worktree add -b "$branch" "$wt" origin/main
 
-mode=new
-if [ -n "$integration" ]; then
-  # The integration branch goes up before any unit starts, so a resume can find it.
-  git -C "$wt" push -u origin "$branch"
-  mode=integration
+# The run's branch goes up before any work starts; the run keeps pushing it as work lands.
+# A failed push must not leave a branch that refuses the retry. Both were created just above.
+if ! git -C "$wt" push -u origin "$branch"; then
+  git worktree remove --force "$wt"
+  git branch -D "$branch"
+  echo "push failed; removed the new worktree and branch, safe to retry" >&2
+  exit 1
 fi
+mode=new
+[ -z "$integration" ] || mode=integration
 
 install_deps
 echo "BRANCH=$branch"

@@ -11,7 +11,7 @@ start.sh <n> --resume <branch>        # Triage said RESUME: yes
 
 Run `start.sh` in the background: in a runner pod its install may wait for another install or test to end.
 
-**New run.** `fix` for a bug, `feat` for a feature; `<slug>` is Triage's `SLUG`. Cuts the worktree from freshly fetched `origin/main` at `<root>-wt/<n>` on `<type>/<n>-<slug>` and installs deps. It refuses an existing branch or worktree: someone owns it; stop and report.
+**New run.** `fix` for a bug, `feat` for a feature; `<slug>` is Triage's `SLUG`. Cuts the worktree from freshly fetched `origin/main` at `<root>-wt/<n>` on `<type>/<n>-<slug>`, pushes the branch to `origin` and installs deps ([Keep origin current](3-build.md#keep-origin-current) says when to push again). A failed push removes what it created, so it can be retried (a 403: [GitHub access](../SKILL.md#rules-that-hold-in-every-phase)). It refuses an existing branch or worktree: someone owns it; stop and report.
 
 **Resume.** `<branch>` is Triage's `BRANCH`. Reopens that pushed branch in the worktree and installs deps. No rebase: `BEHIND` says how far `main` moved; `dev-review` rebases later. Exit 3 (a branch not on `origin`, diverged, checked out elsewhere, or a dirty worktree): stop and report; never delete or reset anything to get past it.
 
