@@ -123,6 +123,24 @@ describe('start.sh --in-place', () => {
     expect(git(repo, 'branch', '--list', single)).toBe('');
   });
 
+  it('refuses a tree with an untracked file and changes nothing, but ignores ignored files', () => {
+    writeFileSync(join(repo, '.gitignore'), 'ignored.txt\n');
+    git(repo, 'add', '.gitignore');
+    git(repo, 'commit', '-q', '-m', 'ignore');
+    git(repo, 'push', '-q', 'origin', 'main');
+    writeFileSync(join(repo, 'ignored.txt'), 'local only');
+    writeFileSync(join(repo, 'stray.txt'), 'untracked');
+    const result = startSh(run, 'feat', 'add-thing', '--in-place');
+    expect(result.status).toBe(3);
+    expect(result.stderr).toContain('uncommitted changes');
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+    expect(git(repo, 'branch', '--list', single)).toBe('');
+    expect(git(repo, 'ls-remote', '--heads', 'origin', single)).toBe('');
+    expect(git(repo, 'status', '--porcelain')).toBe('?? stray.txt');
+    rmSync(join(repo, 'stray.txt'));
+    expect(startSh(run, 'feat', 'add-thing', '--in-place').status).toBe(0);
+  });
+
   it('falls back to a run worktree when the task touches the dev-build skill', () => {
     const result = startSh(run, 'feat', 'add-thing', '--in-place', '--touches', '.agent/skills/dev-build/x.md a.ts');
     expect(result.status).toBe(0);

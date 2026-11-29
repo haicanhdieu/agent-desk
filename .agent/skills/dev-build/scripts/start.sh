@@ -10,8 +10,8 @@
 # must be on origin. There are no unit or task branches: one run is one branch.
 #
 # Without --in-place: a run worktree at <root>-wt/<n>. With --in-place: the
-# repo checkout itself (a pod that has one clean tree): it must have no tracked
-# changes (exit 3), the branch is cut with `git switch -c` from fresh origin/main
+# repo checkout itself (a pod that has one clean tree): it must have no changes,
+# untracked files included (ignored ones are fine; exit 3), the branch is cut with `git switch -c` from fresh origin/main
 # (resume: tracks the remote branch), deps install with --frozen-lockfile. The
 # orchestrator passes --in-place only when `pnpm env:detect` says mode=runner-pod.
 # --touches lists the files the run edits; if one is under .agent/skills/dev-build/
@@ -92,7 +92,8 @@ refuse_existing() { # $1 branch, $2 worktree path (empty: in place)
 }
 
 require_clean() {
-  [ -z "$(git status --porcelain --untracked-files=no)" ] ||
+  # Untracked files count too (as at the wave barrier and in commit-task.sh); ignored files do not.
+  [ -z "$(git status --porcelain --untracked-files=normal)" ] ||
     { echo "tree at $root has uncommitted changes; not starting in place" >&2; exit 3; }
 }
 
