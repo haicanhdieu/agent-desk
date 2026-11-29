@@ -25,7 +25,7 @@ lock_acquire() {
     holder=$(cat "$_lock_dir/pid" 2>/dev/null || true)
     if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf "$_lock_dir"; continue; fi
     if [ -z "$holder" ] && [ -n "$(find "$_lock_dir" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$_lock_dir"; continue; fi
-    sleep 2
+    sleep "${AGENTDESK_LOCK_POLL:-2}" # seconds between tries; tests set it lower
   done
   _lock_mine=yes
   echo $$ >"$_lock_dir/pid"
