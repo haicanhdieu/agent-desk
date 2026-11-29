@@ -125,6 +125,23 @@ describe('pod-lock.sh', () => {
   it('needs a command', () => {
     expect(spawnSync('bash', [podLock], { cwd: dir, env: env() }).status).toBe(2);
   });
+
+  // A builder's shell resets between tool calls, so pnpm (in ~/.local/bin) is not on its PATH in a runner pod; the
+  // pod simulation's commit-task.sh failed its formatter step with "issues remain" because pnpm was not found.
+  const loadsRunnerEnv = async (mode: string): Promise<string> => {
+    setMode(mode);
+    writeFileSync(join(dir, 'scripts', 'runner-env.sh'), 'export POD_LOCK_ENV_PROBE=loaded\n');
+    expect(await run(['sh', '-c', 'printf "%s" "${POD_LOCK_ENV_PROBE:-}" > probe'])).toBe(0);
+    return readFileSync(join(dir, 'probe'), 'utf8');
+  };
+
+  it('in a pod, loads scripts/runner-env.sh before the command', async () => {
+    expect(await loadsRunnerEnv('runner-pod')).toBe('loaded');
+  });
+
+  it('outside a pod, leaves the environment alone', async () => {
+    expect(await loadsRunnerEnv('human-devbox')).toBe('');
+  });
 });
 
 // lock.sh itself: a second named lock (LOCK_NAME=git) next to the default one.

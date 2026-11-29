@@ -30,6 +30,10 @@ trap 'stop 130' INT
 in_pod=no
 if [ -f scripts/detect-env.sh ] && bash scripts/detect-env.sh 2>/dev/null | grep -qx 'mode=runner-pod'; then
   in_pod=yes
+  # An agent's shell resets between tool calls, so pnpm (in ~/.local/bin) and the pod's memory caps are missing unless
+  # this shell loads them; verify.sh does the same.
+  # shellcheck source=/dev/null
+  [ ! -f scripts/runner-env.sh ] || . scripts/runner-env.sh
 fi
 
 if [ "$1" = --hold ]; then
