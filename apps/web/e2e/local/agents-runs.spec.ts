@@ -484,7 +484,7 @@ async function expectNowhere(
   await page.goto(runUrl(handle, projectId, run.number));
   await expect(
     page
-      .getByRole('banner')
+      .getByRole('main')
       .getByText(/Running|Idle|Needs you|Paused/)
       .first(),
   ).toBeVisible();
