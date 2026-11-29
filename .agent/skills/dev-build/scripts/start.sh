@@ -34,7 +34,7 @@
 # Run it from the main checkout. Exit 2 = bad input, 3 = refused (owned/dirty/diverged).
 set -euo pipefail
 
-usage() { sed -n '2,36p' "$0" >&2; exit 2; }
+usage() { sed -n '2,34p' "$0" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 n=$1
 [[ $n =~ ^[0-9]+$ ]] || { echo "issue number must be digits: $n" >&2; exit 2; }

@@ -221,6 +221,7 @@ describe('start.sh removed flags', () => {
     const result = startSh(run, ...args);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('bash start.sh');
+    expect(result.stderr).not.toContain('set -euo');
     expect(git(repo, 'branch', '--list', single)).toBe('');
   });
 });
