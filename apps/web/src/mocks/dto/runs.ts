@@ -75,6 +75,7 @@ function fromSummary(r: RunSummary): MockRun {
     // Run 60 recorded its final prompt; the older runs started before prompts were recorded ("Not recorded").
     finalPrompt: r.id === 60 ? RUN_60_FINAL_PROMPT : null,
     agent: { id: agentListId(1), name: r.agent, model: r.model, provider: r.provider ?? 'claude' },
+    effort: r.effort ?? null,
     ticket: ticketDto(r.ticket),
     args: null,
     status: r.status,
@@ -128,6 +129,7 @@ const ended = (
     model: 'opus',
     provider: projectId === ids.project.invoicerApi ? 'claude' : null,
   },
+  effort: null,
   ticket: ticketDto(ticket, repo),
   args: null,
   status: 'succeeded',

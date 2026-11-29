@@ -1,4 +1,4 @@
-import type { AgentDto, RuleDto } from '@agentdesk/contracts';
+import { AGENT_KIND_CAPABILITIES, type AgentDto, type RuleDto } from '@agentdesk/contracts';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { z } from 'zod';
@@ -198,6 +198,7 @@ function RuleEditor({
         kind: values.kind,
         prompt: values.prompt,
         model: values.model,
+        effort: values.effort,
       }}
       modelField={
         chosen && {
@@ -206,6 +207,7 @@ function RuleEditor({
           settingsHref: projectPaths(org, projectId).agent,
         }
       }
+      defaultEffortLevels={defaultAgent && AGENT_KIND_CAPABILITIES[defaultAgent.provider].effortLevels}
       agents={agentsState === 'locked' ? undefined : agents.map(toRuleAgentOption)}
       defaultAgentName={defaultAgent?.name}
       agentsState={agentsState === 'loading' ? 'loading' : 'ready'}
@@ -223,6 +225,7 @@ function RuleEditor({
           enabled: d.enabled,
           agentId: d.agentId,
           model: d.model ?? null,
+          effort: d.effort ?? null,
         })
       }
       onClose={onClose}

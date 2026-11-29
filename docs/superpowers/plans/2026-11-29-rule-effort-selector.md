@@ -134,11 +134,11 @@
 - Consumes: `AGENT_KIND_CAPABILITIES[kind].effortLevels`, `RuleDto.effort`.
 - Produces: `EffortPicker({levels: readonly string[], value: string | null, onChange: (v: string | null) => void})` rendering "Default" plus levels; `null` when `levels` is empty (nothing rendered).
 
-- [ ] **Step 1:** Failing tests: picker lists Default plus levels and hides when empty; `pickAgent` clears an effort the new agent kind does not support and keeps a supported one; create request includes `effort`; PATCH includes `effort` only when changed; `/effort` problem pointer maps to the field; edit form shows the saved value; run detail shows effort.
-- [ ] **Step 2:** Run `pnpm --filter @agent-desk/web test -- EffortPicker RuleForm rules.form detail.map`; expect FAIL.
-- [ ] **Step 3:** Implement with design tokens, reusing the Select used for "With agent"; add the story with default, unsupported and error states.
-- [ ] **Step 4:** Run again; expect PASS, then `pnpm --filter @agent-desk/web typecheck`.
-- [ ] **Step 5: Commit** `feat(web): choose effort on rules and show it on runs`
+- [x] **Step 1:** Failing tests: picker lists Default plus levels and hides when empty; `pickAgent` clears an effort the new agent kind does not support and keeps a supported one; create request includes `effort`; PATCH includes `effort` only when changed; `/effort` problem pointer maps to the field; edit form shows the saved value; run detail shows effort.
+- [x] **Step 2:** Run `pnpm --filter @agent-desk/web test -- EffortPicker RuleForm rules.form detail.map`; expect FAIL.
+- [x] **Step 3:** Implement with design tokens, reusing the Select used for "With agent"; add the story with default, unsupported and error states.
+- [x] **Step 4:** Run again; expect PASS, then `pnpm --filter @agent-desk/web typecheck`.
+- [x] **Step 5: Commit** `feat(web): choose effort on rules and show it on runs`
 
 ### Task 8: E2E
 

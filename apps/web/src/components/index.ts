@@ -73,6 +73,7 @@ export {
   type ModelPickerState,
   type ModelList,
 } from './ModelPicker';
+export { EffortPicker, DEFAULT_EFFORT_LABEL, type EffortPickerProps } from './EffortPicker';
 export { PromptSystemPart, type PromptPreview, type PromptSystemPartProps } from './PromptSystemPart';
 export { RunPromptSection, type RunPromptSectionProps } from './RunPromptSection';
 export { RunUsage, type RunUsageProps } from './RunUsage';

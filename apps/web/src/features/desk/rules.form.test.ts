@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedFields, toCreateRequest, validateRule, type RuleValues } from './rules.form';
+import { changedFields, RULE_POINTERS, toCreateRequest, validateRule, type RuleValues } from './rules.form';
 
 const skillRule: RuleValues = {
   kind: 'skill',
@@ -11,6 +11,7 @@ const skillRule: RuleValues = {
   enabled: true,
   agentId: '00000000-0000-4000-8000-0000000000a1',
   model: null,
+  effort: null,
 };
 const promptRule: RuleValues = { ...skillRule, kind: 'prompt', skillName: '', prompt: 'Triage it' };
 
@@ -109,5 +110,26 @@ describe('rule agent: an agent or the project default', () => {
     const following = { ...skillRule, agentId: null };
     expect(changedFields(following, { ...following, agentId: other })).toEqual({ agentId: other });
     expect(changedFields(following, { ...following })).toEqual({});
+  });
+});
+
+describe('rule effort', () => {
+  it('create sends effort null for Default and the level otherwise', () => {
+    expect(toCreateRequest(skillRule)).toMatchObject({ effort: null });
+    expect(toCreateRequest({ ...skillRule, effort: 'high' })).toMatchObject({ effort: 'high' });
+  });
+
+  it('changedFields sends effort only when it changed', () => {
+    expect(changedFields(skillRule, { ...skillRule })).toEqual({});
+    expect(changedFields(skillRule, { ...skillRule, effort: 'low' })).toEqual({ effort: 'low' });
+    expect(changedFields({ ...skillRule, effort: 'low' }, { ...skillRule, effort: null })).toEqual({ effort: null });
+  });
+
+  it('maps the /effort problem pointer to the effort field', () => {
+    expect(RULE_POINTERS['/effort']).toBe('effort');
+  });
+
+  it('an effort name the contract rejects is an effort field error', () => {
+    expect(validateRule({ ...skillRule, effort: 'Not Valid!' })?.fields.effort).toBeTruthy();
   });
 });

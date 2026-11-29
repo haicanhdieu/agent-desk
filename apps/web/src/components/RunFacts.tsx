@@ -69,10 +69,16 @@ export function RuleText({ rule, command }: { rule: string; command: string }) {
   );
 }
 
-export function ModelTag({ agent, model }: { agent: string; model: string }) {
+export function ModelTag({ agent, model, effort }: { agent: string; model: string; effort?: string }) {
   return (
     <>
       {agent} <span className={styles.model}>{model}</span>
+      {effort !== undefined && (
+        <>
+          {' '}
+          <span className={styles.model}>effort {effort}</span>
+        </>
+      )}
     </>
   );
 }

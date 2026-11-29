@@ -121,6 +121,7 @@ function runOf(spec: RunSpec): RunDto {
     prompt: null,
     finalPrompt: null,
     agent: { id: null, name: 'Claude', model: 'opus', provider: null },
+    effort: null,
     ticket: {
       ref: String(ticketNumber),
       kind: 'issue',
@@ -231,6 +232,7 @@ function generateRules(spec: number | string[]): RuleDto[] {
       target: n % 2 === 0 ? 'pr' : 'issue',
       agentId: ids.agent.invoicerApi,
       model: null,
+      effort: null,
       kind: 'skill',
       skillName: `skill-${two(n)}`,
       prompt: null,

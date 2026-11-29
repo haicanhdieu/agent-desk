@@ -67,6 +67,8 @@ export interface RulePaneProps {
   /** The agents the "With agent" select offers. Without it the select is locked on the rule's own agent. */
   agents?: RuleFormProps['agents'];
   defaultAgentName?: string;
+  /** The effort levels of the project default agent's kind (see `RuleFormProps.defaultEffortLevels`). */
+  defaultEffortLevels?: RuleFormProps['defaultEffortLevels'];
   /** `loading`: the agent list is still coming. */
   agentsState?: RuleFormProps['agentsState'];
 }
@@ -88,6 +90,7 @@ export function RulePane({
   promptPreview,
   agents,
   defaultAgentName,
+  defaultEffortLevels,
   agentsState,
 }: RulePaneProps) {
   return (
@@ -135,6 +138,7 @@ export function RulePane({
             : [])
         }
         defaultAgentName={defaultAgentName}
+        defaultEffortLevels={defaultEffortLevels}
         agentsState={agentsState}
         agentLocked={!agents && agentsState !== 'loading'}
         modelField={

@@ -9,8 +9,22 @@ import { RuleRow } from './RuleRow';
 import { RuleSentence, ruleAgentWarning, type RuleAgentOption, type RuleDraft } from './RuleSentence';
 
 const agents: RuleAgentOption[] = [
-  { id: 'a1', label: 'Claude - Personal', provider: 'claude', needsCredential: true, model: 'opus' },
-  { id: 'a2', label: 'Codex - Work', provider: 'codex', needsCredential: true, model: 'gpt-5' },
+  {
+    id: 'a1',
+    label: 'Claude - Personal',
+    provider: 'claude',
+    needsCredential: true,
+    model: 'opus',
+    effortLevels: ['low', 'high', 'max'],
+  },
+  {
+    id: 'a2',
+    label: 'Codex - Work',
+    provider: 'codex',
+    needsCredential: true,
+    model: 'gpt-5',
+    effortLevels: ['low', 'high'],
+  },
   { id: 'a3', label: 'OpenCode - Own', provider: 'opencode', needsCredential: false },
 ];
 const draft: RuleDraft = {
@@ -180,5 +194,70 @@ describe('rule row agent wording and warning', () => {
     expect(
       screen.getByText('Claude - Personal has no working credential. Runs from this rule will fail.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('RuleForm effort', () => {
+  it('lists Default plus the levels of the chosen agent, and shows the saved value', () => {
+    render(<Stateful value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal', effort: 'high' }} />);
+    const effort = screen.getByLabelText('Effort');
+    expect(effort).toHaveValue('high');
+    expect(Array.from(effort.querySelectorAll('option')).map((o) => o.textContent)).toEqual([
+      'Default',
+      'low',
+      'high',
+      'max',
+    ]);
+  });
+
+  it('hides the field for an agent without effort levels', () => {
+    render(<Stateful value={{ ...draft, agentId: 'a3', agentLabel: 'OpenCode - Own' }} />);
+    expect(screen.queryByLabelText('Effort')).toBeNull();
+  });
+
+  it('uses the project default agent levels when no agent is named', () => {
+    render(<Stateful defaultEffortLevels={['low', 'medium']} value={draft} />);
+    expect(screen.getByLabelText('Effort')).toBeInTheDocument();
+  });
+
+  it('clears an effort the newly picked agent does not support', async () => {
+    const onValue = vi.fn();
+    render(
+      <Stateful
+        value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal', effort: 'max' }}
+        onValue={onValue}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText('With agent'), 'a2');
+    expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: 'a2', effort: null }));
+  });
+
+  it('keeps an effort the newly picked agent supports', async () => {
+    const onValue = vi.fn();
+    render(
+      <Stateful
+        value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal', effort: 'high' }}
+        onValue={onValue}
+      />,
+    );
+    await userEvent.selectOptions(screen.getByLabelText('With agent'), 'a2');
+    expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: 'a2', effort: 'high' }));
+  });
+
+  it('reports a picked level', async () => {
+    const onValue = vi.fn();
+    render(<Stateful value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal' }} onValue={onValue} />);
+    await userEvent.selectOptions(screen.getByLabelText('Effort'), 'low');
+    expect(onValue).toHaveBeenLastCalledWith(expect.objectContaining({ effort: 'low' }));
+  });
+
+  it('shows a field error', () => {
+    render(
+      <Stateful
+        value={{ ...draft, agentId: 'a1', agentLabel: 'Claude - Personal', effort: 'low' }}
+        errors={{ effort: 'Claude does not support this level.' }}
+      />,
+    );
+    expect(screen.getByLabelText('Effort')).toHaveAccessibleDescription('Claude does not support this level.');
   });
 });

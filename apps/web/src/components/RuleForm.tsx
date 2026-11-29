@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { RULE_PROMPT_MAX } from '@agentdesk/contracts';
 import { Field, LabelInput, PrefixInput, Select, SegmentedControl, TextArea, Toggle } from '@/ds';
+import { EffortPicker } from './EffortPicker';
 import { ModelPicker, type ModelList } from './ModelPicker';
 import { PromptSystemPart, type PromptPreview } from './PromptSystemPart';
 import { RuleSentence, type RuleAgentOption, type RuleDraft, type RuleKind, type RuleTarget } from './RuleSentence';
@@ -21,10 +22,12 @@ export interface RuleFormProps {
   agentLocked?: boolean;
   /** With it, the form shows a "Model" field (Default model first) after "With agent". */
   modelField?: { list: ModelList; help: ReactNode };
+  /** The effort levels of the project default agent's kind, used while the rule names no agent. Absent means none. */
+  defaultEffortLevels?: readonly string[];
   /** Setup page spacing: 24px between the sentence card and the fields (the desk pane keeps 16px). */
   spacious?: boolean;
   /** Field-level messages (e.g. from a problem+json response); the field is marked invalid and described by it. */
-  errors?: Partial<Record<'command' | 'labels' | 'target' | 'skill' | 'prompt' | 'model', string>>;
+  errors?: Partial<Record<'command' | 'labels' | 'target' | 'skill' | 'prompt' | 'model' | 'effort', string>>;
   /** The system lines Agent Desk adds to a custom prompt. With it, the form offers Skill / Custom prompt; without it, skill only. */
   promptPreview?: PromptPreview;
 }
@@ -58,6 +61,7 @@ export function RuleForm({
   onChange,
   agentLocked,
   modelField,
+  defaultEffortLevels,
   spacious,
   errors,
   promptPreview,
@@ -79,8 +83,11 @@ export function RuleForm({
       : modelField?.help;
   const pickAgent = (id: string) => {
     const next = agents.find((a) => a.id === id);
-    set({ agentId: next ? next.id : null, agentLabel: next?.label, model: null });
+    const levels = next ? (next.effortLevels ?? []) : (defaultEffortLevels ?? []);
+    const effort = value.effort != null && levels.includes(value.effort) ? value.effort : null;
+    set({ agentId: next ? next.id : null, agentLabel: next?.label, model: null, effort });
   };
+  const effortLevels = value.agentId === null ? (defaultEffortLevels ?? []) : (current?.effortLevels ?? []);
   const promptLength = (value.prompt ?? '').length;
   return (
     <div className={spacious ? `${styles.form} ${styles.formSpacious}` : styles.form}>
@@ -257,6 +264,12 @@ export function RuleForm({
             error={errors?.model}
           />
         )}
+        <EffortPicker
+          levels={effortLevels}
+          value={value.effort ?? null}
+          onChange={(effort) => set({ effort })}
+          error={errors?.effort}
+        />
         <Field label="Enabled" labelAs="span">
           {({ labelId }) => (
             <span className={styles.enabledRow}>

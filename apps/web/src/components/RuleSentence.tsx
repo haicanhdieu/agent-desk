@@ -21,6 +21,8 @@ export type RuleDraft = {
   prompt?: string;
   /** The model this rule asks for. Absent or null follows the agent's default model; '' is an unfinished Other model… and is not saveable. RuleSentence shows a non-empty one after the agent name, as Agent(model). */
   model?: string | null;
+  /** The reasoning effort this rule asks for. Absent or null follows the agent's default. */
+  effort?: string | null;
 };
 
 /** One choice in the rule form's agent select. */
@@ -32,6 +34,8 @@ export interface RuleAgentOption {
   needsCredential: boolean;
   /** The agent's default model, for the Model help. */
   model?: string;
+  /** The effort levels the agent's kind accepts; absent or empty means the kind has no effort setting. */
+  effortLevels?: readonly string[];
   /** The last known credential check; drives the row warning. */
   connection?: 'ok' | 'invalid' | 'rejected' | 'unreachable' | 'unsupported' | 'no_credential';
 }

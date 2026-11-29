@@ -21,6 +21,7 @@ const rule = (command: string, skillName: string, enabled = true): RuleDto => ({
   target: 'any',
   agentId: '00000000-0000-4000-8000-000000000002',
   model: null,
+  effort: null,
   kind: 'skill',
   skillName,
   prompt: null,
@@ -116,6 +117,7 @@ describe('toRule', () => {
       agentId: '00000000-0000-4000-8000-000000000002',
       agentLabel: 'Claude',
       model: null,
+      effort: null,
       enabled: true,
       stats: 'Never ran',
     });
