@@ -61,6 +61,7 @@ const env = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
   const inherited = { ...process.env };
   delete inherited['CHECK_CONCURRENCY'];
   delete inherited['VERIFY_MAX_PARALLEL'];
+  delete inherited['AGENTDESK_LOCK_HELD']; // set when this suite itself runs under the lock
   return {
     ...inherited,
     PATH: `${bin}:${process.env['PATH'] ?? ''}`,

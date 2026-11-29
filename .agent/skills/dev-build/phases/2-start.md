@@ -9,6 +9,8 @@ start.sh <n> <fix|feat> <slug>        # new run
 start.sh <n> --resume <branch>        # Triage said RESUME: yes
 ```
 
+Run `start.sh` in the background: in a runner pod its install may wait for another install or test to end.
+
 **New run.** `fix` for a bug, `feat` for a feature; `<slug>` is Triage's `SLUG`. Cuts the worktree from freshly fetched `origin/main` at `<root>-wt/<n>` on `<type>/<n>-<slug>` and installs deps. It refuses an existing branch or worktree: someone owns it; stop and report.
 
 **Resume.** `<branch>` is Triage's `BRANCH`. Reopens that pushed branch in the worktree and installs deps. No rebase: `BEHIND` says how far `main` moved; `dev-review` rebases later. Exit 3 (a branch not on `origin`, diverged, checked out elsewhere, or a dirty worktree): stop and report; never delete or reset anything to get past it.
@@ -18,7 +20,7 @@ Read `BRANCH`, `WORKTREE`, `MODE` (plus `BEHIND`, `AHEAD` on resume) from the en
 1. `board.sh status <n> "In progress"`.
 2. Post **Started** (new run) or **Resumed** (resume) from [templates/comments.md](../templates/comments.md).
 3. New run: [phase 3](3-build.md). On a resume, go where `STOPPED AT` says:
-   - `build, task <k> of <total>`: [phase 3](3-build.md) at task `<k>` (earlier tasks are committed);
+   - `build, tasks <numbers>`: [phase 3](3-build.md#block-and-resume) (merged tasks are done);
    - `build (bug fix)`: [phase 3](3-build.md), spawn the Fixer again; it continues from the branch's commits;
    - `verify`: [phase 4](4-verify.md), round 1;
    - `opening the PR`: [phase 5](5-open-pr.md).

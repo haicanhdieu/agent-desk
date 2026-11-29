@@ -28,7 +28,7 @@ One form, one question ([AGENTS.md › Talking to humans](../../../../AGENTS.md#
 <Only if a branch exists:>
 Work so far is pushed on `<branch>`.
 <Several units only:> Units: <U<id> merged <sha> | U<id> started | U<id> not started, joined by "; ">
-Stopped at: <build, task <k> of <total> | build (bug fix) | verify, gates | verify, self-review round <r> | opening the PR | several units: a value from the list in phases/units.md, Blocking and resume>
+Stopped at: <build, tasks <numbers> | build (bug fix) | verify, gates | verify, self-review round <r> | opening the PR | several units: a value from the list in phases/units.md, Blocking and resume>
 
 Reply here with your pick, move the card back to **Ready**, and run `/dev-build <n>` again<If a branch exists: "; it continues from that branch">.
 ```

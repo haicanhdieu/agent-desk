@@ -4,7 +4,8 @@
 #   bash start.sh <n> <fix|feat> <slug>                  new run: branch from fresh origin/main
 #   bash start.sh <n> <fix|feat> <slug> --integration    same, then push it (integration branch, two or more units)
 #   bash start.sh <n> --unit <id> --base <integration>   unit branch <integration>--u<id> from fresh origin/<integration>
-#   bash start.sh <n> --resume <branch>                  continue a run that blocked (integration, single or unit branch)
+#   bash start.sh <n> --task <t> --base <unit branch>     task branch <unit branch>--t<t> from the LOCAL unit head
+#   bash start.sh <n> --resume <branch>                  continue a run that blocked (any of the branches above)
 #
 # <slug> is 1-4 lowercase words joined by "-" (letters and digits only). It is
 # derived from untrusted issue text, so it is validated here and never passed
@@ -13,42 +14,48 @@
 # can't be mistaken for a slug word, and it does not nest under the integration
 # name (git refuses "a" and "a/b" side by side). <integration> must be
 # (fix|feat)/<n>-<slug> and on origin. <branch> in resume mode is
-# (fix|feat)/<n>-<slug> or (fix|feat)/<n>-<slug>--u<id> and must be on origin.
+# (fix|feat)/<n>-<slug> or (fix|feat)/<n>-<slug>--u<id>, either with --t<t>,
+# and must be on origin; a task branch also needs its unit branch there.
 #
-# New run, integration or unit: refuses an existing branch or worktree (someone
+# <t> is a task number (1-4 digits). A task's <unit branch> is the run's branch
+# or a unit branch, and must exist locally; it need not be pushed.
+#
+# New run, integration, unit or task: refuses an existing branch or worktree (someone
 # else owns it). Resume: reuses the pushed branch. The caller (phases/1-triage.md)
 # has already checked that dev-build itself blocked this ticket. The branch is
 # NOT rebased; BEHIND says how far its base has moved.
 #
 # Worktrees: <root>-wt/<n> for a single or integration branch, <root>-wt/<n>-u<id>
-# for a unit.
+# for a unit; a task adds -t<t> to its unit's path.
 #
 # Prints, on the last lines:
 #   BRANCH=<branch>
 #   WORKTREE=<abs path>
-#   MODE=new|integration|unit|resume
-#   BASE=<origin/main or origin/<integration>>
+#   MODE=new|integration|unit|task|resume
+#   BASE=<origin/main or origin/<parent branch>; task: the sha it was cut from>
 #   BEHIND=<commits on BASE the branch lacks>   (resume only)
 #   AHEAD=<commits the branch has on top of BASE>   (resume only)
 #
 # Run it from the main checkout. Exit 2 = bad input, 3 = refused (owned/diverged).
 set -euo pipefail
 
-usage() { sed -n '2,34p' "$0" >&2; exit 2; }
+usage() { sed -n '2,39p' "$0" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 n=$1
 [[ $n =~ ^[0-9]+$ ]] || { echo "issue number must be digits: $n" >&2; exit 2; }
 
+lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before any cd
 root=$(git rev-parse --show-toplevel)
 slug_re='[a-z0-9]+(-[a-z0-9]+){0,3}'
 id_re='[a-z0-9]{1,8}'
 
 install_deps() {
   cd "$wt"
+  # In a runner pod, one install or test run at a time (pod-lock.sh).
   if command -v devbox >/dev/null 2>&1; then
-    devbox run -- pnpm install
+    bash "$lib/pod-lock.sh" devbox run -- pnpm install
   else
-    pnpm install
+    bash "$lib/pod-lock.sh" pnpm install
   fi
 }
 
@@ -64,14 +71,18 @@ refuse_existing() { # $1 branch, $2 worktree path
 if [ "$2" = "--resume" ]; then
   [ $# -eq 3 ] || usage
   branch=$3
-  if [[ $branch =~ ^((fix|feat)/$n-$slug_re)--u($id_re)$ ]]; then
+  if [[ $branch =~ ^((fix|feat)/$n-$slug_re(--u($id_re))?)--t([0-9]{1,4})$ ]]; then
+    base_branch=${BASH_REMATCH[1]}
+    unit_id=${BASH_REMATCH[5]}
+    wt="$root-wt/$n${unit_id:+-u$unit_id}-t${BASH_REMATCH[6]}"
+  elif [[ $branch =~ ^((fix|feat)/$n-$slug_re)--u($id_re)$ ]]; then
     base_branch=${BASH_REMATCH[1]}
     wt="$root-wt/$n-u${BASH_REMATCH[4]}"
   elif [[ $branch =~ ^(fix|feat)/$n-$slug_re$ ]]; then
     base_branch=main
     wt="$root-wt/$n"
   else
-    echo "branch must be (fix|feat)/$n-<slug> or (fix|feat)/$n-<slug>--u<id>: $branch" >&2
+    echo "branch must be (fix|feat)/$n-<slug>[--u<id>][--t<t>]: $branch" >&2
     exit 2
   fi
 
@@ -135,6 +146,37 @@ if [ "$2" = "--unit" ]; then
   echo "WORKTREE=$wt"
   echo "MODE=unit"
   echo "BASE=origin/$base_branch"
+  exit 0
+fi
+
+if [ "$2" = "--task" ]; then
+  [ $# -eq 5 ] && [ "$4" = "--base" ] || usage
+  task=$3 base_branch=$5
+  [[ $task =~ ^[0-9]{1,4}$ ]] || { echo "task number must be 1-4 digits: $task" >&2; exit 2; }
+  [[ $base_branch =~ ^(fix|feat)/$n-$slug_re(--u($id_re))?$ ]] ||
+    { echo "base must be the run's branch or a unit branch of $n: $base_branch" >&2; exit 2; }
+  unit_id=${BASH_REMATCH[4]}
+  # The local head: the unit branch holds task merges that are not pushed.
+  cut=$(git rev-parse --verify --quiet "refs/heads/$base_branch") ||
+    { echo "unit branch does not exist locally: $base_branch" >&2; exit 3; }
+
+  branch="$base_branch--t$task"
+  wt="$root-wt/$n${unit_id:+-u$unit_id}-t$task"
+  refuse_existing "$branch" "$wt"
+
+  git worktree add --no-track -b "$branch" "$wt" "$cut"
+
+  # A failed install must not leave a branch that refuses the retry. Both were created just above.
+  if ! (install_deps); then
+    git worktree remove --force "$wt"
+    git branch -D "$branch"
+    echo "install failed; removed the new task worktree and branch, safe to retry" >&2
+    exit 1
+  fi
+  echo "BRANCH=$branch"
+  echo "WORKTREE=$wt"
+  echo "MODE=task"
+  echo "BASE=$cut"
   exit 0
 fi
 

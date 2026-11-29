@@ -15,7 +15,7 @@ The PR agent is `low` tier; read the PR back before you trust it:
 gh pr view <pr> --json state,isDraft,baseRefName,title,body,labels,url
 ```
 
-It must be open, target `main`, have a Conventional Commits title with the package scope, a `Closes #<n>` line, no leftover `<…>` slot or HTML comment, no "Authored by an AI agent" line (`agent-authored` is the label), and labels `bug` or `enhancement`, `agent-authored`, plus `review:sensitive` when the diff touches a sensitive path. A body that says some cases or tests were not run for any reason but `NO_ENGINE` is wrong: go back to phase 4. If wrong, send the agent one correction; if still wrong, fix it with `gh pr edit` and say so in the report. A `stopped` on a failed precondition or preflight is treated like a [phase 4](4-verify.md) failure. A judgment-call stop (e.g. a diff well over about 800 lines) may go to the Advisor; a failing check never does.
+It must be open, target `main`, have a Conventional Commits title with the package scope, a `Closes #<n>` line, no leftover `<…>` slot or HTML comment, no "Authored by an AI agent" line (`agent-authored` is the label), and labels `bug` or `enhancement`, `agent-authored`, plus `review:sensitive` when the diff touches a sensitive path. A body that says some cases or tests were not run for any reason but `NO_ENGINE` is wrong: go back to phase 4. If wrong, send the agent one correction; if still wrong, fix it with `gh pr edit` and say so in the report. A `stopped` on a failed precondition or preflight is treated like a [phase 4](4-verify.md) failure. A judgment-call stop (e.g. a diff well over about 5,000 lines) may go to the Advisor; a failing check never does.
 
 Then:
 
