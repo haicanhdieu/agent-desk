@@ -1,9 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { RuleDto, RunDto, pageOf } from '@agentdesk/contracts';
+import pg from 'pg';
 import { z } from 'zod';
 import {
   API,
@@ -183,45 +182,23 @@ async function waitForStarted(page: Page, runId: string) {
     .toBe(true);
 }
 
-const COMPOSE_FILE =
-  process.env['AGENTDESK_COMPOSE_FILE'] ?? fileURLToPath(new URL('../../../../docker-compose.yml', import.meta.url));
+const DATABASE_URL =
+  process.env['AGENTDESK_E2E_DATABASE_URL'] ?? 'postgres://postgres:postgres@localhost:54329/agentdesk';
 
 /**
- * Runs `sql` in the stack's Postgres (as `devbox run db-psql` does; needs docker-compose on the PATH, as devbox
- * provides). The run id is checked as a UUID first and reaches the SQL only as the psql variable :'id', set on stdin.
+ * Runs `sql` in the stack's Postgres over a direct connection (no docker-compose or psql needed). The run id is checked
+ * as a UUID first and reaches the SQL only as the bound parameter $1. Returns the psql-style command tag (`UPDATE 1`).
  */
 async function psqlForRun(runId: string, sql: string): Promise<string> {
   const id = z.uuid().parse(runId);
-  const child = spawn(
-    'docker-compose',
-    [
-      '-f',
-      COMPOSE_FILE,
-      'exec',
-      '-T',
-      'postgres',
-      'psql',
-      '-U',
-      'postgres',
-      '-d',
-      'agentdesk',
-      '-v',
-      'ON_ERROR_STOP=1',
-    ],
-    { stdio: ['pipe', 'pipe', 'pipe'] },
-  );
-  let stdout = '';
-  let stderr = '';
-  child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
-  child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-  const exited = new Promise<number | null>((resolve, reject) => {
-    child.on('error', reject);
-    child.on('close', resolve);
-  });
-  child.stdin.end(`\\set id ${id}\n${sql}\n`);
-  const code = await exited;
-  expect(code, `psql exit code: ${stderr}`).toBe(0);
-  return stdout;
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  await client.connect();
+  try {
+    const result = await client.query(sql, [id]);
+    return `${result.command} ${result.rowCount}\n`;
+  } finally {
+    await client.end();
+  }
 }
 
 /** Given: a run "queued before this change": no model recorded (and, for `withoutAgent`, no agent either). */
@@ -229,8 +206,8 @@ async function clearRunModel(runId: string, withoutAgent: boolean) {
   const out = await psqlForRun(
     runId,
     withoutAgent
-      ? `UPDATE runs SET model = NULL, agent_id = NULL WHERE id = :'id';`
-      : `UPDATE runs SET model = NULL WHERE id = :'id';`,
+      ? `UPDATE runs SET model = NULL, agent_id = NULL WHERE id = $1;`
+      : `UPDATE runs SET model = NULL WHERE id = $1;`,
   );
   expect(out, 'the run row was updated').toContain('UPDATE 1');
 }
