@@ -89,22 +89,31 @@ fi
 
 # The agent's PATH has no ~/.local/bin in the run pod, so register the absolute path of the serena executable.
 serena_bin="$(uv tool dir --bin)/serena"
-step "register with Claude Code ($serena_bin, project $PWD)"
-# `claude mcp get` prints "  Command: <exe>" and "  Args: <args>"; both must match, so a stale entry (bare `serena`,
-# another checkout) is replaced.
+step "register with Claude Code ($serena_bin, project from the working directory)"
+# --project-from-cwd, not a pinned --project: Serena activates the nearest folder (walking up from where Claude started)
+# that holds .serena/project.yml or .git, and a git worktree has its own .git, so the checkout, a Claude Code
+# worktree under .claude/worktrees/ and a run worktree each get their own project. One pinned path would keep every
+# worktree pointing at the original checkout. User scope, so a worktree (another project path to Claude Code) sees it too.
+# `claude mcp get` prints "  Scope: <scope>", "  Command: <exe>" and "  Args: <args>"; all must match, so a stale
+# entry (bare `serena`, a pinned --project, local scope) is replaced.
+want_args="start-mcp-server --context claude-code --agent-interface tools --project-from-cwd"
 registered=0
 if got="$(claude mcp get serena 2>/dev/null)"; then
   if printf '%s\n' "$got" | grep -qxF "  Command: $serena_bin" &&
-    printf '%s\n' "$got" | grep -qxF "  Args: start-mcp-server --context claude-code --agent-interface tools --project $PWD"; then
+    printf '%s\n' "$got" | grep -qxF "  Args: $want_args" &&
+    printf '%s\n' "$got" | grep -q '^  Scope: User'; then
     echo "already registered"
     registered=1
   else
-    # May fail (entry lives in another scope, or is already gone); add below reports any real problem.
-    claude mcp remove --scope local serena || echo "runner-serena: could not remove the old registration; adding anyway" >&2
+    # A local-scope entry would hide the user-scope one, so clear both. Either may be absent; add below reports any
+    # real problem.
+    claude mcp remove --scope local serena || true
+    claude mcp remove --scope user serena || echo "runner-serena: could not remove the old registration; adding anyway" >&2
   fi
 fi
 if [ "$registered" = 0 ]; then
-  if ! claude mcp add --scope local serena -- "$serena_bin" start-mcp-server --context claude-code --agent-interface tools --project "$PWD"; then
+  # shellcheck disable=SC2086 # want_args is a fixed word list
+  if ! claude mcp add --scope user serena -- "$serena_bin" $want_args; then
     echo "runner-serena: claude mcp add failed; Serena is installed but not registered (run it by hand)" >&2
     exit 1
   fi

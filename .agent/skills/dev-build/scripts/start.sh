@@ -76,7 +76,7 @@ if [ "$in_place" = 1 ]; then
     *.agent/skills/dev-build/*)
       echo "not in place: the run touches $root/.agent/skills/dev-build/, which holds the running scripts; using a run worktree" >&2
       if [ "$env_mode" = runner-pod ]; then
-        echo "WARNING: this is a runner pod. Serena sees $root, not the run worktree: builders must use plain tools (Read, grep) there, never Serena." >&2
+        echo "WARNING: this is a runner pod. Serena's server may be rooted on $root, not the run worktree: a builder uses Serena there only if it reports the worktree's path as its project." >&2
       fi
       in_place=0
       ;;
