@@ -135,10 +135,10 @@ if [ ! -x "$hooks_bin" ]; then
   echo "runner-serena: A plain rerun does not repair it. Reinstall with \`uv tool install --reinstall --python $UV_PYTHON serena-agent==$SERENA_VERSION\`, or bump the pin" >&2
   exit 1
 fi
-node - "$PWD/.claude/settings.local.json" "$hooks_bin" <<'JS'
+node - "$PWD/.claude/settings.local.json" "$hooks_bin" "$PWD/scripts/serena-guard.mjs" <<'JS'
 const fs = require('node:fs');
 const path = require('node:path');
-const [file, bin] = process.argv.slice(2);
+const [file, bin, guard] = process.argv.slice(2);
 const wanted = [
   ['PreToolUse', '', 'remind'],
   ['PreToolUse', 'mcp__serena__*', 'auto-approve'],
@@ -183,6 +183,17 @@ for (const [event, matcher, name] of wanted) {
   groups.push({ matcher, hooks: [{ type: 'command', command: `${quoted} ${name} --client=claude-code` }] });
   hooks[event] = groups;
 }
+// Deny find_symbol calls with no relative_path (scripts/serena-guard.mjs). Same replace-by-name rule as above, so an
+// entry at an older path goes.
+const guardCommand = `node "${guard}"`;
+const isGuard = (h) => typeof h?.command === 'string' && h.command.endsWith('serena-guard.mjs"');
+hooks.PreToolUse = (hooks.PreToolUse ?? []).flatMap((group) => {
+  if (!Array.isArray(group?.hooks)) return [group];
+  const kept = group.hooks.filter((h) => !isGuard(h));
+  if (kept.length === group.hooks.length) return [group];
+  return kept.length === 0 ? [] : [{ ...group, hooks: kept }];
+});
+hooks.PreToolUse.push({ matcher: 'mcp__serena__.*find_symbol', hooks: [{ type: 'command', command: guardCommand }] });
 settings.hooks = hooks;
 // Claude Code defers MCP tools behind ToolSearch by default, and agents then never load Serena's. 'false' loads every
 // MCP tool up front. A value already set here wins.

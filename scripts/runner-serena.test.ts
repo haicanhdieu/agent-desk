@@ -353,8 +353,10 @@ describe('runner-serena.sh', () => {
     const entry = (command: string) => ({ type: 'command', command });
     const toolEnv = { ENABLE_TOOL_SEARCH: 'false' };
     const group = (matcher: string, n: string) => ({ matcher, hooks: [entry(cmd(n))] });
+    const guardCmd = (): string => `node "${join(repo, 'scripts', 'serena-guard.mjs')}"`;
+    const guardGroup = () => ({ matcher: 'mcp__serena__.*find_symbol', hooks: [entry(guardCmd())] });
     const expected = () => ({
-      PreToolUse: [group('', 'remind'), group('mcp__serena__*', 'auto-approve')],
+      PreToolUse: [group('', 'remind'), group('mcp__serena__*', 'auto-approve'), guardGroup()],
       SessionStart: [group('', 'activate')],
       SessionEnd: [group('', 'cleanup')],
     });
@@ -368,7 +370,7 @@ describe('runner-serena.sh', () => {
       return found;
     };
 
-    it('writes the four Serena hooks to settings.local.json', () => {
+    it('writes the Serena hooks and the find_symbol guard to settings.local.json', () => {
       const r = run();
       expect([r.status, r.err]).toEqual([0, '']);
       expect(r.out).toContain('==> runner-serena: hooks and tool loading (.claude/settings.local.json)');
@@ -403,6 +405,18 @@ describe('runner-serena.sh', () => {
       expect(commands().filter((c) => c.includes('/old/'))).toEqual([]);
       expect(commands()).toContain('mine');
       expect(commands().filter((c) => c.includes(' remind --client=claude-code'))).toEqual([cmd('remind')]);
+    });
+
+    it('replaces a guard entry that points to an old path, keeping its neighbour', () => {
+      const old = {
+        matcher: 'mcp__serena__.*find_symbol',
+        hooks: [entry('node "/old/scripts/serena-guard.mjs"'), entry('mine')],
+      };
+      writeClaudeFile(localFile, JSON.stringify({ hooks: { PreToolUse: [old] } }));
+      expect(run().status).toBe(0);
+      expect(run().status).toBe(0);
+      expect(commands().filter((c) => c.includes('serena-guard.mjs'))).toEqual([guardCmd()]);
+      expect(commands()).toContain('mine');
     });
 
     it('treats an empty settings.local.json as {}', () => {
