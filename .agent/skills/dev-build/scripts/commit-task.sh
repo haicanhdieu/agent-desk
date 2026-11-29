@@ -275,11 +275,12 @@ case "$mode" in
     ;;
 esac
 
-# Format and lint only these paths; another builder's half-written files are never touched.
+# Format and lint only these paths; another builder's half-written files are never touched. GIT_OPTIONAL_LOCKS=0:
+# the formatter's own git calls must not take index.lock while other builders commit.
 if [ -n "${COMMIT_TASK_FIX:-}" ]; then
-  "$COMMIT_TASK_FIX" "${changed[@]}" >"$work/fix" 2>&1
+  GIT_OPTIONAL_LOCKS=0 "$COMMIT_TASK_FIX" "${changed[@]}" >"$work/fix" 2>&1
 else
-  bash "$here/pod-lock.sh" node scripts/fix-changed.mjs --paths "${changed[@]}" >"$work/fix" 2>&1
+  GIT_OPTIONAL_LOCKS=0 bash "$here/pod-lock.sh" node scripts/fix-changed.mjs --paths "${changed[@]}" >"$work/fix" 2>&1
 fi
 fix_rc=$?
 cat "$work/fix" >&2

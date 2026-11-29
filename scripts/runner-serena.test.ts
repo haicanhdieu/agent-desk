@@ -161,14 +161,19 @@ describe('runner-serena.sh', () => {
     buildUvTarball();
   });
 
-  it.each([undefined, '0'])('does nothing when RUNNER_ENABLE_SERENA is %s', (value) => {
-    const r = run({ RUNNER_ENABLE_SERENA: value });
-    expect(r.status).toBe(0);
-    expect(r.out + r.err).toBe('');
-    expect(calls()).toEqual([]);
-    expect(existsSync(join(dir, '.local', 'bin', 'uv'))).toBe(false);
-    expect(existsSync(join(repo, '.claude'))).toBe(false);
-  });
+  it.each([undefined, '0'])(
+    'does nothing when RUNNER_ENABLE_SERENA is %s',
+    (value) => {
+      const r = run({ RUNNER_ENABLE_SERENA: value });
+      expect(r.status).toBe(0);
+      expect(r.out + r.err).toBe('');
+      expect(calls()).toEqual([]);
+      expect(existsSync(join(dir, '.local', 'bin', 'uv'))).toBe(false);
+      expect(existsSync(join(repo, '.claude'))).toBe(false);
+      // The first test pays the cold start (uv tarball, first spawn); under a loaded runner it passed 5 s.
+    },
+    30_000,
+  );
 
   it('rejects an invalid RUNNER_ENABLE_SERENA with exit 64', () => {
     const r = run({ RUNNER_ENABLE_SERENA: 'yes' });

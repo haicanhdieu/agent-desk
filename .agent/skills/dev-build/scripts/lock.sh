@@ -4,11 +4,14 @@
 # that is gone (killed, crashed) or never wrote its pid is taken over. While it is held, AGENTDESK_LOCK_HELD=1 is
 # exported, so a command run under the lock that asks for it again goes ahead instead of waiting for itself.
 #
-# LOCK_NAME picks a second, independent lock (default verify; Task 5 uses git for commits): dir
+# LOCK_NAME picks a second, independent lock (default verify; Task 5 uses git for commits; only [a-z0-9-]): dir
 # ${TMPDIR:-/tmp}/agentdesk-<LOCK_NAME>.lock, held flag AGENTDESK_LOCK_HELD_<NAME in capitals>. The default lock keeps
 # its old names (VERIFY_LOCK_DIR, AGENTDESK_LOCK_HELD), so verify.sh and pod-lock.sh need no change.
 
 _lock_name=${LOCK_NAME:-verify}
+# The name becomes a path that lock_acquire may rm -rf: only [a-z0-9-] is taken, anything else is the default lock.
+# Spelled out, not a-z: a range can take capitals in some locales.
+case "$_lock_name" in *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) _lock_name=verify ;; esac
 if [ "$_lock_name" = verify ]; then
   _lock_dir=${VERIFY_LOCK_DIR:-${TMPDIR:-/tmp}/agentdesk-verify.lock}
   _lock_held=AGENTDESK_LOCK_HELD

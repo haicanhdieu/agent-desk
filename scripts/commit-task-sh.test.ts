@@ -52,6 +52,7 @@ const env = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => {
   const inherited = { ...process.env };
   for (const key of Object.keys(inherited)) if (key.startsWith('AGENTDESK_LOCK_HELD')) delete inherited[key];
   delete inherited['LOCK_NAME'];
+  delete inherited['GIT_OPTIONAL_LOCKS'];
   return {
     ...inherited,
     TMPDIR: join(dir, 'tmp'),
@@ -490,6 +491,20 @@ describe('commit-task.sh git lock', () => {
     expect(commitCount()).toBe(before + 1);
     expect(readFileSync(fixLog, 'utf8')).toBe('LOCK_NAME=unset\n');
   }, 30_000);
+});
+
+describe('commit-task.sh formatter environment', () => {
+  it('runs the formatter with GIT_OPTIONAL_LOCKS=0, so its git status never takes index.lock', () => {
+    writeFileSync(
+      fixStub,
+      `#!/usr/bin/env bash\necho "GIT_OPTIONAL_LOCKS=\${GIT_OPTIONAL_LOCKS-unset}" >> '${fixLog}'\necho 'fix: clean.'\n`,
+      { mode: 0o755 },
+    );
+    write('a/one.ts', 'one v2\n');
+    const result = commit('1');
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(fixLog, 'utf8')).toBe('GIT_OPTIONAL_LOCKS=0\n');
+  });
 });
 
 describe('commit-task.sh concurrency', () => {

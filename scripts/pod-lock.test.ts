@@ -174,6 +174,19 @@ describe('lock.sh LOCK_NAME', () => {
     expect(existsSync(join(dir, 'inner-verify'))).toBe(true);
   }, 30_000);
 
+  it.each(['../../evil', 'Git', 'a/b', 'x y', '*'])(
+    'falls back to the default lock for a LOCK_NAME outside [a-z0-9-] (%s)',
+    async (name) => {
+      expect(await withLock(name, 'echo "$_lock_dir" > seen')).toBe(0);
+      expect(readFileSync(join(dir, 'seen'), 'utf8')).toBe(`${join(dir, 'agentdesk-verify.lock')}\n`);
+    },
+  );
+
+  it('keeps a LOCK_NAME made of [a-z0-9-]', async () => {
+    expect(await withLock('git-2', 'echo "$_lock_dir" > seen')).toBe(0);
+    expect(readFileSync(join(dir, 'seen'), 'utf8')).toBe(`${join(dir, 'agentdesk-git-2.lock')}\n`);
+  });
+
   it('a nested call of the same name does not wait for itself', async () => {
     const nested = `LOCK_NAME=git bash -c '. "${lockSh}"; lock_acquire; touch nested; lock_release'`;
     expect(await withLock('git', nested)).toBe(0);

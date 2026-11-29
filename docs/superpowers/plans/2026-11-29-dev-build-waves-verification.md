@@ -1,6 +1,6 @@
 # Dev-build waves: pod simulation record
 
-Date: 2026-11-29. Branch `docs/dev-build-waves-spec` at `670f3290`. Checks V1 to V8 from the spec's "Verification" table ([2026-11-29-dev-build-waves-design.md](../specs/2026-11-29-dev-build-waves-design.md)).
+Date: 2026-11-29. Branch `docs/dev-build-waves-spec` at `670f3290` (V3 re-run at `a44a000e`). Checks V1 to V8 from the spec's "Verification" table ([2026-11-29-dev-build-waves-design.md](../specs/2026-11-29-dev-build-waves-design.md)).
 
 ## Setup
 
@@ -50,7 +50,7 @@ Not run: the subagent's Serena check (`Serena: usable (project /workspace/repo)`
 
 Run 2 head `c98fdf8b`, run 3 head `7ba8a6f4` (simulation repo only).
 
-Reading: no edit was ever lost or mixed into another task's commit, but the spec's pass line ("no `index.lock` failure past retries") fails when something runs plain `git status` without pause during a wave: that `git status` refreshes the index and takes `index.lock` most of the time, and `commit-task.sh` gives up after 10 retries of 1 to 2 s. The task's commit then fails (exit 1), which the orchestrator treats as a technical failure; the work stays in the tree and its next commit takes it. Agents in a wave are told to use `GIT_OPTIONAL_LOCKS=0` for read-only git (run 2 shows that is enough), so this needs a tool outside those rules to hit it. Not changed here; the human decides (see "Open").
+Reading: no edit was ever lost or mixed into another task's commit, but the spec's pass line ("no `index.lock` failure past retries") fails when something runs plain `git status` without pause during a wave: that `git status` refreshes the index and takes `index.lock` most of the time, and `commit-task.sh` gives up after 10 retries of 1 to 2 s. The task's commit then fails (exit 1), which the orchestrator treats as a technical failure; the work stays in the tree and its next commit takes it. Agents in a wave are told to use `GIT_OPTIONAL_LOCKS=0` for read-only git (run 2 shows that is enough), so this needs a tool outside those rules to hit it. This run left the script as it was; the retry was then changed in `a44a000e` and V3 re-verified (below).
 
 **Re-run after the retry change (commit `a44a000e`).** `commit-task.sh` now tries up to 30 times with a random 0.2 to 1 s wait between tries (it still frees the git lock between tries, never removes `index.lock`, and exits 1 when the lock never goes away). Same setup as run 1: local bare origin, temp clone, 3 shells x 20 loops on `sim/A/`, `sim/B/`, `sim/C/`, a fourth shell running plain `git status --porcelain` with no pause, formatter stub through `pod-lock.sh`. Checks per loop: the commit holding `sim/<t>/f<i>.txt` holds exactly that file and `sim/<t>/log.txt`, both blobs equal the recorded `git hash-object` values, the message ends with a single `Task: <t>`; plus clean tree at the end.
 

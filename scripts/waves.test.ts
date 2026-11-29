@@ -141,6 +141,13 @@ describe('waves.mjs', () => {
     expect(lines(run.stdout)).toEqual(['WAVE 1: Task 1', 'WAVE 2: Task 2', 'WAVE 3: Task 3']);
   });
 
+  it('can be imported without running its command line', () => {
+    const code = `import(${JSON.stringify(script)}).then((m) => console.log(typeof m.pack, typeof m.buildOwnership))`;
+    const run = spawnSync('node', ['-e', code], { encoding: 'utf8', cwd: dir });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toBe('function function\n');
+  });
+
   it('is deterministic', () => {
     const tasks: [string, string[]][] = [
       ['none', [route('a')]],
