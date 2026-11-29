@@ -3,13 +3,13 @@
 # package. Unit tests are scoped to the change (vitest --changed <base>) so a run costs seconds,
 # not the whole suite; remote CI runs everything and is the backstop.
 #
-#   verify.sh <worktree> <base> [--coverage]
+#   verify.sh <worktree> <base>
 #
-# <base> is origin/main (or origin/<integration branch> for a unit). --coverage (final verify
-# only) swaps the scoped tests for the full unit coverage run of each touched package.
+# <base> is origin/main (or origin/<integration branch> for a unit). Never a full suite: the runner's
+# resources are capped, so every package runs only the tests the diff against <base> reaches.
 # Prints one COMMAND / EXIT / OUTPUT block per command and a final VERIFY line; exit 0 only if all pass.
 set -u
-wt=${1:?worktree}; base=${2:?base}; coverage=${3:-}
+wt=${1:?worktree}; base=${2:?base}
 lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before cd: the script may be called by a relative path
 cd "$wt" || exit 2
 
@@ -48,7 +48,6 @@ if [ -n "$dirty" ]; then echo "FAIL: fix changed files the builder did not commi
 #    only those the change reaches. Otherwise CI's integration shards run them.
 want_int=no
 printf '%s\n' "$files" | grep -qE '\.int\.test\.ts$|^packages/db/' && want_int=yes
-[ "$coverage" = "--coverage" ] && want_int=no
 export TESTCONTAINERS_RYUK_DISABLED=${TESTCONTAINERS_RYUK_DISABLED:-true}
 if [ "$want_int" = yes ] && [ "$runner_pod" = no ] && ! docker ps >/dev/null 2>&1; then
   echo "FAIL: integration tests needed but no container engine is running (unavailable, not passed)"
@@ -62,13 +61,7 @@ light=(); tests=()
 for dir in $pkgs; do
   name=@agentdesk/${dir#*/}; id=${dir//\//_}
   light+=("$id.lint|pnpm --filter $name lint" "$id.typecheck|pnpm --filter $name typecheck")
-  if [ "$coverage" = "--coverage" ]; then
-    tests+=("$id.test|pnpm --filter $name test:unit:coverage")
-  elif [ "${dir%%/*}" = "packages" ]; then
-    tests+=("$id.test|pnpm --filter $name test:unit") # shared package: full unit suite, no Docker
-  else
-    tests+=("$id.test|pnpm --filter $name exec vitest run --changed $base --passWithNoTests --exclude **/*.int.test.ts")
-  fi
+  tests+=("$id.test|pnpm --filter $name exec vitest run --changed $base --passWithNoTests --exclude **/*.int.test.ts")
   [ "$want_int" = yes ] && tests+=("$id.testint|pnpm --filter $name exec vitest run --changed $base --passWithNoTests int.test")
 done
 if printf '%s\n' "$files" | grep -q '^scripts/'; then
