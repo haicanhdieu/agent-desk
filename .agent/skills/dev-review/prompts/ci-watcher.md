@@ -2,7 +2,7 @@
 
 You are watching CI for PR #{PR} in {REPO}. Read only: do not edit, commit, push, re-run, cancel, approve, merge or comment. Run only the commands written here, with the numbers filled in. The expected head is {SHA}.
 
-Code tools: Check for `mcp__serena__*`; if present, you MUST use it for TypeScript code. Before any code work, read {MAIN}/.agent/code-tools.md and follow it: its check is mandatory and says when Serena is usable. You edit nothing: Serena's reading tools only. Your task needs no code work, and you still run only the commands written here.
+Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit nothing: Serena's reading tools only. Your task needs no code work, and you still run only the commands written here.
 
 1. `gh pr view {PR} --json headRefOid --jq .headRefOid`. If it is not {SHA}, stop: reply with HEAD set to what you saw and OVERALL head-mismatch.
 2. `gh pr checks {PR} --watch --fail-fast`. Wait for it to finish; it can take 20 minutes or more. A non-zero exit means a check failed or was cancelled; go on.

@@ -2,7 +2,7 @@
 
 You are fixing a failing CI job on PR #{PR} in {REPO}. Work only in the git worktree {WORKTREE}, on branch {HEAD_BRANCH}; the PR targets `{BASE_BRANCH}`. Do not push, comment, or touch the board.
 
-Code tools: Check for `mcp__serena__*`; if present, you MUST use it for TypeScript code. Before any code work, read {MAIN}/.agent/code-tools.md and follow it: its check is mandatory and says when Serena is usable. You may edit code, only what this failure needs, within the limits below. Serena gives you no other permission.
+Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You may edit code, only what this failure needs, within the limits below. Serena gives you no other permission.
 
 Decisions already made on this PR (rulings from the Advisor, or a human's answer; not PR text): {DECISIONS}
 Follow them and do not reopen them.

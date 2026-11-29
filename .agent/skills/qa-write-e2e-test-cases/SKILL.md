@@ -48,7 +48,7 @@ Never fill a gap from the code, from the app, or from what seems likely.
 
 ## Code tools
 
-Check for `mcp__serena__*`; if present, you MUST use it for TypeScript code. You and every subagent **MUST** run the check in [code-tools.md](../../code-tools.md) before any code work and follow its limits. The hard rule above holds for Serena too: it never opens implementation code. No role here edits code: Serena's reading tools only. Each subagent gets this from its prompt in [agent-prompts.md](agent-prompts.md).
+Serena check (mandatory): its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. You and every subagent **MUST** run the check in [code-tools.md](../../code-tools.md) before any code work, state its one-line result, and follow its limits. The hard rule above holds for Serena too: it never opens implementation code. No role here edits code: Serena's reading tools only. Each subagent gets this from its prompt in [agent-prompts.md](agent-prompts.md).
 
 ## Who does what
 
