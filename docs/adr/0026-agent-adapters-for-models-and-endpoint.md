@@ -22,7 +22,8 @@ names and the model list are agent-specific, but the code treated "the agent" as
   neither the upstream body nor the credential.
 - Changing the address replaces the credential: the same save carries a new one, so a saved credential is never
   forwarded to an address it was not given for.
-- The runner passes `--model` to the CLI and prints `agentdesk: agent <kind> model <model> endpoint <origin|default>`.
+- The runner passes `--model` to the CLI and prints `agentdesk: agent <kind> model <model> effort <effort> endpoint <origin|default>`
+  (the `effort` field comes from `docs/superpowers/specs/2026-11-29-rule-effort-design.md`).
 - `AGENT_MODELS_SOURCE` is `live` (default) or `builtin`; the local stack and local e2e set `builtin`.
 
 ## Alternatives considered

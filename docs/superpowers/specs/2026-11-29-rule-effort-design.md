@@ -35,9 +35,9 @@ Agent call: option 1, because the request is a plain dropdown like Agent and Mod
 - **worker:** loads the run's effort and re-validates it at Job creation (non-retryable error with an actionable message).
 - **runner:** each agent's `commands.sh` or `prepare.sh` applies `AGENT_EFFORT` with that agent's own mechanism. The launch line gains `effort <e>`.
   - Claude and Codex are expected to have a CLI or config setting for effort; the exact flag, key and level names must be verified against the CLI versions in the runner image.
-  - OpenCode: `effortLevels` is empty at first, so the field is hidden and "Default" applies.
+  - OpenCode: `effortLevels` is empty at first, so the field is shown disabled with a note and "Default" applies.
 - **web:**
-  - `RuleForm` gets an `EffortPicker` (Select with "Default" plus levels), shown only when the chosen agent supports effort.
+  - `RuleForm` gets an `EffortPicker` (Select with "Default" plus levels), always shown; disabled with a note when the chosen agent has no effort setting, and still editable while a saved effort is not in its levels.
   - Changing the agent clears an effort the new agent does not support.
   - The edit form shows the saved value.
   - `rules.form.ts` carries `effort` through create and PATCH, and maps the `/effort` problem pointer to the field.
