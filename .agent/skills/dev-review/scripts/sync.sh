@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
-# Set up (or reuse) the worktree for a PR, rebase it on fresh origin/main, and
-# install deps. Run it again later in the same run when main moves.
+# Set up (or reuse) the worktree for a PR, rebase it on the fresh target branch
+# (the branch the PR merges into), and install deps. Run it again later in the
+# same run when the target moves.
 #
-#   bash start.sh <pr-number> <head-branch>
+#   bash sync.sh <pr-number> <head-branch> <base-branch>
 #
-# <head-branch> comes from the PR, so it is untrusted: it is validated here and
-# always quoted. It must already be on origin, and it may not be main.
+# Both branch names come from the PR, so they are untrusted: they are validated
+# here and always quoted. Both must already be on origin. <head-branch> gets
+# rewritten, so it may not be main, master or the base.
 #
 # Reuses a worktree that already has the branch checked out (dev-build's, or one a
 # blocked dev-review run left) only if it is clean and not mid-rebase. Otherwise
-# creates <root>-wt/pr-<pr>. A local branch that has diverged from origin is
-# refused. It never pushes, resets, stashes or deletes anything.
+# creates <root>-wt/pr-<pr>. A local branch that has diverged from origin, or has
+# unpushed commits, is refused. It never pushes, resets, stashes or deletes anything.
 #
 # Prints, on the last lines:
 #   WORKTREE=<abs path>
 #   BRANCH=<head-branch>
+#   BASE=<base-branch>
 #   MODE=new|reused
 #   REBASE=clean|up-to-date|conflicts
 #   CONFLICTS=<space-separated paths>      (conflicts only)
@@ -24,29 +27,34 @@
 #
 # Run it from the main checkout. Exit 2 = bad input, 3 = refused (dirty, diverged,
 # owned elsewhere), 4 = rebase stopped on conflicts: the worktree is left
-# mid-rebase for the Conflict resolver.
+# mid-rebase for the Branch syncer.
 set -euo pipefail
 
-usage() { sed -n '2,28p' "$0" >&2; exit 2; }
-[ $# -eq 2 ] || usage
-pr=$1 branch=$2
+usage() { sed -n '2,31p' "$0" >&2; exit 2; }
+[ $# -eq 3 ] || usage
+pr=$1 branch=$2 base=$3
 [[ $pr =~ ^[0-9]+$ ]] || { echo "PR number must be digits: $pr" >&2; exit 2; }
-[[ $branch =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $branch != *..* && $branch != */ ]] ||
-  { echo "unsafe branch name: $branch" >&2; exit 2; }
-git check-ref-format --branch "$branch" >/dev/null 2>&1 ||
-  { echo "invalid branch name: $branch" >&2; exit 2; }
-[[ $branch != main && $branch != master ]] || { echo "refusing to work on $branch" >&2; exit 2; }
+for name in "$branch" "$base"; do
+  [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $name != *..* && $name != */ ]] ||
+    { echo "unsafe branch name: $name" >&2; exit 2; }
+  git check-ref-format --branch "$name" >/dev/null 2>&1 ||
+    { echo "invalid branch name: $name" >&2; exit 2; }
+done
+[[ $branch != main && $branch != master && $branch != "$base" ]] ||
+  { echo "refusing to rewrite $branch" >&2; exit 2; }
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(git rev-parse --show-toplevel)
 
-git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 ||
-  { echo "branch is not on origin: $branch" >&2; exit 3; }
-git fetch origin main "$branch"
+for name in "$branch" "$base"; do
+  git ls-remote --exit-code --heads origin "refs/heads/$name" >/dev/null 2>&1 ||
+    { echo "branch is not on origin: $name" >&2; exit 3; }
+done
+git fetch origin "$base" "$branch"
 remote=$(git rev-parse "origin/$branch")
 
-# Is <local sha> safe to use against origin? equal / ahead are fine, behind is
-# fast-forwarded later, diverged is refused.
+# Is <local sha> safe to use against origin? equal is fine, behind is
+# fast-forwarded later, ahead and diverged are refused.
 relation() {
   local l=$1
   if [ "$l" = "$remote" ]; then echo equal
@@ -89,11 +97,12 @@ fi
 case "$(relation "$(git -C "$wt" rev-parse HEAD)")" in
   diverged) echo "local $branch has diverged from origin/$branch; not touching it" >&2; exit 3 ;;
   behind) git -C "$wt" merge --ff-only "origin/$branch" ;;
+  ahead) echo "worktree $wt has unpushed commits that nobody verified; not touching it" >&2; exit 3 ;;
 esac
 
-if git -C "$wt" merge-base --is-ancestor origin/main HEAD; then
+if git -C "$wt" merge-base --is-ancestor "origin/$base" HEAD; then
   rebase=up-to-date
-elif git -C "$wt" rebase origin/main; then
+elif git -C "$wt" rebase "origin/$base"; then
   rebase=clean
 else
   [ -e "$(git -C "$wt" rev-parse --git-path rebase-merge)" ] ||
@@ -102,6 +111,7 @@ else
   conflicts=$(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')
   echo "WORKTREE=$wt"
   echo "BRANCH=$branch"
+echo "BASE=$base"
   echo "MODE=$mode"
   echo "REBASE=conflicts"
   echo "CONFLICTS=${conflicts% }"
@@ -118,8 +128,9 @@ fi
 head=$(git -C "$wt" rev-parse HEAD)
 echo "WORKTREE=$wt"
 echo "BRANCH=$branch"
+echo "BASE=$base"
 echo "MODE=$mode"
 echo "REBASE=$rebase"
 echo "HEAD=$head"
 echo "PUSH_NEEDED=$([ "$head" = "$remote" ] && echo no || echo yes)"
-bash "$here/flags.sh" "$wt"
+bash "$here/flags.sh" "$wt" "$base"
