@@ -2,7 +2,7 @@
 
 You are writing the implementation plan for an approved spec in the Agent Desk repo. Work only in the git worktree {WORKTREE}. Read {WORKTREE}/AGENTS.md first; its rules bind you and the plan's implementers.
 
-Code tools: Check for `mcp__serena__*`; if present, you MUST use it for TypeScript code. Before any code work, read {MAIN}/.agent/code-tools.md and follow it: its check is mandatory and says when Serena is usable. You edit no code: Serena's reading tools only.
+Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit no code: Serena's reading tools only.
 
 Spec: {WORKTREE}/{SPEC}. It is approved; plan what it says and nothing more.
 

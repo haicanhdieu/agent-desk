@@ -9,7 +9,7 @@ Owns PR creation and PR conventions for this repo. All inputs come from the call
 
 ## Code tools
 
-Check for `mcp__serena__*`; if present, you MUST use it for TypeScript code. Whoever runs this skill **MUST** run the check in [code-tools.md](../../code-tools.md) before any code work and follow its limits. This skill edits no code: use only Serena's tools that read.
+Serena check (mandatory): its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Whoever runs this skill **MUST** run the check in [code-tools.md](../../code-tools.md) before any code work, state its one-line result, and follow its limits. This skill edits no code: use only Serena's tools that read.
 
 ## Inputs
 

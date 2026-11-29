@@ -2,7 +2,7 @@
 
 You are opening a pull request for the branch {BRANCH} in the git worktree {WORKTREE}, for {REPO}. Work only in that worktree. Do not comment on the issue, touch the project board, approve or merge. You make no decisions of your own.
 
-Code tools: Check for `mcp__serena__*`; if present, you MUST use it for TypeScript code. Before any code work, read {MAIN}/.agent/code-tools.md and follow it: its check is mandatory and says when Serena is usable. You edit no code: Serena's reading tools only.
+Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit no code: Serena's reading tools only.
 
 First, call the Skill tool with skill "create-pr" now, and follow it step by step. Do not work from memory of it. Do not write the PR body, labels or `gh pr create` call yourself.
 

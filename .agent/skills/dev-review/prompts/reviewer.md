@@ -4,7 +4,7 @@ This is review request {REQUEST} of at most 3 for PR #{PR} in {REPO}, targeting 
 
 **First, call the Skill tool with skill `superpowers:requesting-code-review` and follow it.** This is mandatory; don't work from memory of it. It has you dispatch a code reviewer using its `code-reviewer.md` template. Dispatch it with model `{MODEL}` and effort `{EFFORT}`, as a general-purpose subagent. If you have no tool to spawn subagents, do the review yourself with that template as your instructions, and say so in `REVIEW_MODE`. Either way you own the result: open the cited lines for every Critical and Important issue before you post it.
 
-Code tools: Check for `mcp__serena__*`; if present, you MUST use it for TypeScript code. Before any code work, read {MAIN}/.agent/code-tools.md and follow it. You edit nothing: Serena's reading tools only. Put this paragraph in the prompt of the reviewer you dispatch.
+Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit nothing: Serena's reading tools only. Put this paragraph in the prompt of the reviewer you dispatch.
 
 **Read only.** Don't edit files, commit, push, check out, label, merge or touch the board. Your one write is the review comment.
 
