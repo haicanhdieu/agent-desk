@@ -101,24 +101,21 @@ In Claude Code, from the repo root:
 
 The skill:
 
-1. Checks the PR can be taken: it stops (no comment) if the PR is closed, not against `main`, from a fork, or its issue is still **Blocked** on an unanswered question. Then it rebases the PR on the latest `main` in its own worktree (reusing `dev-build`'s or a blocked run's if it is clean) and resolves conflicts (or blocks if the two sides need a product decision).
-2. Reviews the diff with five agents in parallel: **requirements** (does the PR fully implement the issue and its spec or plan), **code quality** (against [docs/conventions/](../conventions/README.md)), **architecture**, **performance** and **security**. Each finding gets a severity:
+1. Checks the PR can be taken: it stops (no comment) if the PR is closed, from a fork, its issue is still **Blocked**, or its last "I stopped" comment has no answer. Then, in parallel, one agent moves the card to **In review** and another rebases the PR on its latest target branch (usually `main`) in its own worktree (reusing `dev-build`'s if it is clean and fully pushed), resolves conflicts and pushes. A conflict that needs a product decision goes to the Advisor.
+2. Runs a review loop. A reviewer agent uses `superpowers:requesting-code-review` and posts its issues (**Critical**, **Important**, **Minor**) and a "Ready to merge" verdict on the PR. If it found anything, a second agent uses `superpowers:receiving-code-review`: it fixes what holds, declines the rest with evidence, runs the checks, pushes and posts what it did. Then the PR is reviewed again.
 
-   | Severity | Means                                                                                       | Before merge      |
-   | -------- | ------------------------------------------------------------------------------------------- | ----------------- |
-   | critical | Security or tenancy hole, wrong architecture, data loss, damaging performance, broken build | fixed             |
-   | high     | Wrong behavior, missing test, a MUST broken, a perf problem at modest scale                 | fixed             |
-   | medium   | A SHOULD broken, missing edge case or UI state, maintenance cost                            | fixed             |
-   | low      | Nice to have                                                                                | listed, not fixed |
+   | Review request | Goes on to CI when                                  | Otherwise         |
+   | -------------- | --------------------------------------------------- | ----------------- |
+   | 1 and 2        | no issues, and ready to merge                       | fix, review again |
+   | 3              | ready to merge, with no Critical or Important issue | **Blocked**       |
 
-   Full rubric: [severity.md](../../.agent/skills/dev-review/reference/severity.md). A separate checker agent removes duplicates, checks each finding against the code and each suggested fix against how the repo's tools really work, and the orchestrator confirms every critical, high and medium itself. Findings are posted as one comment on the PR per round.
+   So there are at most two fix passes. A question or concern from any agent goes to an Advisor agent; anything it can't settle stops at **Blocked**.
 
-3. Sends agents to fix every critical, high and medium finding, then re-reviews all five dimensions. At most 3 rounds. A question a rule or ADR can settle (for example a conflict between two sides, or whether a finding holds) goes to an Advisor agent first; anything it can't settle stops at **Blocked**.
-4. Waits for CI and fixes failures this PR caused (at most 3 tries). A failure the PR didn't cause (it fails on `main` too, infra, a flaky test) blocks instead of being re-run.
-5. Squash-merges: with `--auto` if `main` has required status checks, otherwise after it has watched every check go green itself.
-6. Moves the issue to **QA** (reopening it if the merge closed it) and comments.
+3. Waits for CI and fixes failures (at most 6 tries, then one last try at higher effort). A red check counts as caused by the PR unless the log shows an infra error.
+4. Squash-merges into the target branch: with `--auto` if it has required status checks, otherwise after it has watched every check go green itself.
+5. Moves the issue to **QA** (closing it if the merge did not) and comments.
 
-It stops at **Blocked** when it needs a human: a conflict that needs a product decision, findings still open after round 3, or CI broken by something outside the PR. PRs that change agent rules or CI (`AGENTS.md`, `.claude/`, `.agent/`, `.github/workflows/`) get reviewed and fixed, then wait at **In review** for a human to merge ([git-workflow.md §7](../conventions/git-workflow.md#7-rules-for-ai-agent-authored-changes) rule 7).
+It stops at **Blocked** when it needs a human: the third review does not allow the merge, or a question the Advisor can't settle. PRs that change agent rules or CI (`AGENTS.md`, `.claude/`, `.agent/`, `.github/workflows/`) get reviewed and fixed, then wait at **In review** for a human to merge ([git-workflow.md §7](../conventions/git-workflow.md#7-rules-for-ai-agent-authored-changes) rule 7).
 
 To review by hand instead, use [code-review-checklist.md](../conventions/code-review-checklist.md), merge per [git-workflow.md §5](../conventions/git-workflow.md#5-merge-policy), and run `board.sh status <n> QA`.
 
@@ -138,5 +135,5 @@ To review by hand instead, use [code-review-checklist.md](../conventions/code-re
 | Issue still open after the PR merged                               | The PR body used `Refs #<n>`. Close the issue by hand and use `Closes #<n>` next time.                                                                                                         |
 | `dev-build` says "already in progress" but nobody is on it         | A run died. Check for an open PR or a pushed branch for the issue; if none, move the card to **Ready** and run again.                                                                          |
 | `dev-review` merged before CI finished                             | `main` has no required status checks, and auto-merge was used anyway. Make `gate / ci-passed` required in branch protection ([git-workflow.md §6](../conventions/git-workflow.md#6-ci-gates)). |
-| `dev-review` can't create its worktree: branch already checked out | `dev-build`'s worktree still holds it. The skill reuses it if it is clean; otherwise `git worktree remove <path>` after checking nothing is unpushed.                                          |
+| `dev-review` can't create its worktree: branch already checked out | `dev-build`'s worktree still holds it. The skill reuses it if it is clean and fully pushed; otherwise `git worktree remove <path>` after checking nothing is unpushed.                         |
 | Wrong project board                                                | `board.sh` defaults to project 4 of the repo owner. Set `BOARD_OWNER` / `BOARD_NUMBER` to point elsewhere.                                                                                     |

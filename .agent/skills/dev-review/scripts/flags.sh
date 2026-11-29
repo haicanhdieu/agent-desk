@@ -2,10 +2,10 @@
 # Report which gates a PR's diff trips: agent rules / CI (a human merges it) and
 # sensitive paths (review:sensitive label, security review at high effort).
 #
-#   bash flags.sh <worktree>
+#   bash flags.sh <worktree> <base-branch>
 #
-# Reads only `git diff --name-only --no-renames origin/main...HEAD` in <worktree>
-# (run `git fetch origin main` first). File names are data: they are matched with
+# Reads only `git diff --name-only --no-renames origin/<base>...HEAD` in <worktree>
+# (run `git fetch origin <base>` first). File names are data: they are matched with
 # shell patterns and never evaluated.
 #
 # The sensitive list is the path-based part of git-workflow.md "Sensitive paths",
@@ -22,12 +22,14 @@
 set -euo pipefail
 
 usage() { sed -n '2,22p' "$0" >&2; exit 2; }
-[ $# -eq 1 ] || usage
-wt=$1
+[ $# -eq 2 ] || usage
+wt=$1 base=$2
+[[ $base =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $base != *..* ]] ||
+  { echo "unsafe base branch name: $base" >&2; exit 2; }
 [ -d "$wt" ] && git -C "$wt" rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
   { echo "not a git worktree: $wt" >&2; exit 2; }
-git -C "$wt" rev-parse --verify --quiet origin/main >/dev/null ||
-  { echo "origin/main is missing in $wt; fetch it first" >&2; exit 2; }
+git -C "$wt" rev-parse --verify --quiet "origin/$base" >/dev/null ||
+  { echo "origin/$base is missing in $wt; fetch it first" >&2; exit 2; }
 
 agent_rules() {
   case "$1" in
@@ -58,7 +60,7 @@ rules_files="" sens_files=""
 while IFS= read -r -d '' f; do
   if agent_rules "$f"; then rules_files+="${rules_files:+ }$f"; fi
   if sensitive "$f"; then sens_files+="${sens_files:+ }$f"; fi
-done < <(git -C "$wt" diff -z --name-only --no-renames origin/main...HEAD)
+done < <(git -C "$wt" diff -z --name-only --no-renames "origin/$base...HEAD")
 
 echo "AGENT_RULES=$([ -n "$rules_files" ] && echo yes || echo no)"
 echo "AGENT_RULES_FILES=$rules_files"
