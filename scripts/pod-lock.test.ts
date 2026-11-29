@@ -126,3 +126,57 @@ describe('pod-lock.sh', () => {
     expect(spawnSync('bash', [podLock], { cwd: dir, env: env() }).status).toBe(2);
   });
 });
+
+// lock.sh itself: a second named lock (LOCK_NAME=git) next to the default one.
+const lockSh = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'lock.sh');
+
+describe('lock.sh LOCK_NAME', () => {
+  const lockEnv = (name?: string): NodeJS.ProcessEnv => {
+    const inherited = { ...process.env, TMPDIR: dir };
+    for (const key of ['AGENTDESK_LOCK_HELD', 'AGENTDESK_LOCK_HELD_GIT', 'VERIFY_LOCK_DIR', 'LOCK_NAME'])
+      delete inherited[key];
+    return name === undefined ? inherited : { ...inherited, LOCK_NAME: name };
+  };
+  /** Sources lock.sh, takes the lock, runs the body, releases. */
+  const withLock = (name: string | undefined, body: string): Promise<number | null> =>
+    new Promise((done) => {
+      const script = `. "${lockSh}"; lock_acquire; ${body}; lock_release`;
+      spawn('bash', ['-c', script], { cwd: dir, env: lockEnv(name), stdio: 'ignore' }).on('close', done);
+    });
+  const gitDir = (): string => join(dir, 'agentdesk-git.lock');
+  const peak = 'mkdir "run.$$"; ls | grep -c "^run\\." >> peaks; sleep 0.5; rmdir "run.$$"';
+  const peakOf = (): number =>
+    Math.max(...readFileSync(join(dir, 'peaks'), 'utf8').split('\n').filter(Boolean).map(Number));
+
+  it('a git lock and the default lock are held at once', async () => {
+    expect(await Promise.all([withLock('git', peak), withLock(undefined, peak)])).toEqual([0, 0]);
+    expect(peakOf()).toBe(2);
+  }, 30_000);
+
+  it('two git holders take turns', async () => {
+    expect(await Promise.all([withLock('git', peak), withLock('git', peak)])).toEqual([0, 0]);
+    expect(peakOf()).toBe(1);
+  }, 30_000);
+
+  it('takes over a dead holder of the git lock', async () => {
+    mkdirSync(gitDir());
+    writeFileSync(join(gitDir(), 'pid'), '999999\n');
+    expect(await withLock('git', 'true')).toBe(0);
+    expect(existsSync(gitDir())).toBe(false);
+  });
+
+  it('a default holder that takes git, and the reverse, neither waits nor deadlocks', async () => {
+    const inner = (name: string): string =>
+      `LOCK_NAME=${name} bash -c '. "${lockSh}"; lock_acquire; touch inner-${name}; lock_release'`;
+    expect(await withLock(undefined, inner('git'))).toBe(0);
+    expect(await withLock('git', inner('verify'))).toBe(0);
+    expect(existsSync(join(dir, 'inner-git'))).toBe(true);
+    expect(existsSync(join(dir, 'inner-verify'))).toBe(true);
+  }, 30_000);
+
+  it('a nested call of the same name does not wait for itself', async () => {
+    const nested = `LOCK_NAME=git bash -c '. "${lockSh}"; lock_acquire; touch nested; lock_release'`;
+    expect(await withLock('git', nested)).toBe(0);
+    expect(existsSync(join(dir, 'nested'))).toBe(true);
+  }, 30_000);
+});
