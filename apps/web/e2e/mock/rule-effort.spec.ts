@@ -87,7 +87,7 @@ test.describe('a role without rule:update cannot change the effort of a rule', (
     ['TC-2.1', 'viewer'],
     ['TC-2.2', 'member'],
   ] as const) {
-    test(`${tc}: a ${role} PATCHing effort high is answered 403 and the rule keeps its effort`, async ({ page }) => {
+    test(`${tc}: a ${role} PATCHing effort high is answered 403`, async ({ page }) => {
       await seedProjectSpace(page, { role });
       await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
       // The mock worker answers /api only once the app has booted; a fetch sent before that reaches the preview server (empty 404).

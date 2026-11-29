@@ -683,6 +683,7 @@ describe('rule effort', () => {
     expect((await patch(made.id, { effort: 'high' }, bob)).statusCode).toBe(404);
     const member = await inviteAndLogin(t, orgId, 'rules-eff-member', 'member', { type: 'org' });
     expect((await patch(made.id, { effort: 'high' }, member)).statusCode).toBe(403);
+    expect((await allRules(pid)).find((r) => r.id === made.id)?.effort).toBe('low');
     const admin = await inviteAndLogin(t, orgId, 'rules-eff-admin', 'admin', { type: 'project', projectIds: [other] });
     expect((await patch(made.id, { effort: 'high' }, admin)).statusCode).toBe(404);
     expect((await create({ ...promptRule, command: 'p-out', effort: 'low' }, pid, admin)).statusCode).toBe(404);
