@@ -21,7 +21,9 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "The Advisor ruled, just do what it says": check MUST ESCALATE and open its top source. Post the decision on the issue and list it in the PR.
 - "A check is stuck / the agent keeps failing; I'll stop and report": ask the Advisor first. Only `needs_human` stops.
 - "The plan has 10 phases; open 10 PRs" / "Open a sub-PR for this unit": one PR to `main` per run; units get self-review, local merge, CI once at the end.
-- "No dependencies stated, run all units at once": unstated means serial. At most 3 ready units at once.
+- "No dependencies stated, run all tasks at once": unstated means serial. At most 3 ready units and 3 builders at once.
+- "The task's reply looks fine, merge it now and check later": its reply and git evidence are checked on the task branch before the merge.
+- "Run lint and tests after each task merge, to be safe": gates run once every task of the unit is merged.
 - "Run `dev-review` on the unit": it merges to `main` and moves the board. Units get the Self-reviewer, two rounds.
 - "A third self-review round, or ask the Advisor, to be safe": two rounds, then the unit is done. Fix what the rounds found and keep the gates green.
 - "Review the whole branch at the final verify": the final verify is gates only; `dev-review` on the one PR owns that review.

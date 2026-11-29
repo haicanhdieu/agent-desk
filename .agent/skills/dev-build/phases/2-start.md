@@ -18,7 +18,7 @@ Read `BRANCH`, `WORKTREE`, `MODE` (plus `BEHIND`, `AHEAD` on resume) from the en
 1. `board.sh status <n> "In progress"`.
 2. Post **Started** (new run) or **Resumed** (resume) from [templates/comments.md](../templates/comments.md).
 3. New run: [phase 3](3-build.md). On a resume, go where `STOPPED AT` says:
-   - `build, task <k> of <total>`: [phase 3](3-build.md) at task `<k>` (earlier tasks are committed);
+   - `build, tasks <numbers>`: [phase 3](3-build.md#block-and-resume) (merged tasks are done);
    - `build (bug fix)`: [phase 3](3-build.md), spawn the Fixer again; it continues from the branch's commits;
    - `verify`: [phase 4](4-verify.md), round 1;
    - `opening the PR`: [phase 5](5-open-pr.md).

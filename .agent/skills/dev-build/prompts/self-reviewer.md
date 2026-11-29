@@ -17,7 +17,7 @@ Do this:
 
 1. Go through the diff against the checklist, the dimensions (requirements, quality, architecture, performance, and security by {SENSITIVE}: `yes` means the diff touches a sensitive path, so review it in depth against security.md and the matching Sensitive paths row of git-workflow.md; `no` means report only a critical security problem you happen to see) and the rules in AGENTS.md. Only report problems in code this diff adds or changes, or makes wrong. Every finding needs a concrete failure scenario (input or state -> wrong result). No scenario, no finding.
 2. Requirements: map every behavior in "What this diff must do" to code and a test (file:line). A behavior with no code or no test is a finding.
-3. Scope: the diff does only what the ticket asks. Count changed lines excluding lockfiles and migration snapshots; target about 800 or fewer. Flag anything out of scope.
+3. Scope: the diff does only what the ticket asks. Count changed lines excluding lockfiles and migration snapshots; target about 5,000 or fewer. Flag anything out of scope.
 4. TDD evidence:
    - bug: a regression test in the diff asserts the reported behavior, not something nearby.
    - feature: every behavior in the tasks has a test in the diff. A task with source changes and no tests is a failure.

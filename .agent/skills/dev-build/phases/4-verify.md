@@ -6,7 +6,7 @@ Two parts, in this order: **Gates** (fix until green), then **Self-review** (exa
 
 ## A. Gates: lint, types, unit tests, e2e
 
-Run after the last builder, and again after every fix. Green means all of these on the same head:
+Run after every task is built and merged into the unit branch, and again after every fix. Green means all of these on the same head:
 
 1. **E2E verifier**, only when Triage's `E2E REQUIREMENTS` names a file (a spec or plan with a `## E2E requirements` section, as `dev-plan` writes). Spawn it first, alone in the worktree, and wait. `E2E_FILES` is the file. It runs the e2e specs this unit adds or changes (its diff against `<base>`). **Never skip it**, for any reason (a red unit test, a long stack start, a hurry). It only runs and reports: it edits and commits nothing, test code included.
 2. Then, on the HEAD the E2E verifier reported, run **`verify.sh`** yourself ([below](#run-verifysh)): `fix`, lint and typecheck per touched package, and the tests scoped to the change. Run it even when the E2E verifier found product bugs, so the builder gets every failure at once.
@@ -40,7 +40,7 @@ It runs `fix`, then lint and typecheck per touched package, then the tests scope
 
 ```sh
 git -C <worktree> checkout <base> -- <the fix's non-test source files>
-(cd <worktree> && pnpm --filter @agentdesk/<pkg> exec vitest run <test file> -t "<test name>")   # must FAIL
+(cd <worktree> && bash <main checkout>/.agent/skills/dev-build/scripts/pod-lock.sh pnpm --filter @agentdesk/<pkg> exec vitest run <test file> -t "<test name>")   # must FAIL
 git -C <worktree> checkout HEAD -- <those files> && git -C <worktree> status --porcelain          # must print nothing
 ```
 

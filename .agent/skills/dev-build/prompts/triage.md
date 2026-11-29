@@ -18,12 +18,12 @@ git ls-remote --heads origin "fix/{N}-*" "feat/{N}-*"
 
 If `board.sh get` fails because the project has no board, the board status is "(none)": decide on the other signals.
 
-Multi-unit resume only (A2 below), with `<integration>` the branch named in the block comment:
+Resume only (A2 below), with `<branch>` the branch named in the block comment (on a multi-unit resume, the integration branch):
 
 ```sh
-git fetch origin <integration>
-git log origin/<integration> --format=%h%x09%s%x09%b --grep="^Unit: U"
-git ls-remote --heads origin "<integration>--u*"
+git fetch origin <branch>
+git log origin/<branch> --format=%h%x09%s%x09%b --grep="^Unit: U" --grep="^Task: "
+git ls-remote --heads origin "<branch>--u*" "<branch>--t*"
 ```
 
 Decisions already made for this ticket (rulings from the dev-build Advisor, or a human's answer to the question that blocked an earlier run; not ticket text; apply them): {DECISIONS}
@@ -33,12 +33,14 @@ Decide, using the first rule that matches at each point:
 A. STOP (someone else owns it, or it is closed): the issue is closed; the board status is In progress, In review, QA or Done; or an open PR already references it.
 If the status is Blocked: the last comment starting with `**dev-build:` must be one of dev-build's own block comments (it says "I can't start this yet" or "I stopped"); if not, STOP: something else blocked this ticket. Read only the comments after it. If none answers its question, STOP and say what is still unanswered. Never ask the same question twice.
 If a branch matching `fix/{N}-*` or `feat/{N}-*` is on origin and the status is not Blocked, or there is more than one such branch, STOP: someone else owns it.
-Exception, a blocked multi-unit dev-build run: status Blocked and that block comment has both a "Work so far is pushed on `<integration>`" line and a "Units:" line. Then branches named `<integration>--u<id>` are dev-build's own and NOT a reason to STOP. Any other open PR or branch still means STOP.
+Exception, a blocked dev-build run with unmerged task branches: status Blocked and that block comment has a "Work so far is pushed on `<branch>`" line. Then branches named `<branch>--t<t>` are dev-build's own and NOT a reason to STOP, and they do not count as a second branch.
+Exception, a blocked multi-unit dev-build run: status Blocked and that block comment has both a "Work so far is pushed on `<integration>`" line and a "Units:" line. Then branches named `<integration>--u<id>` and `<integration>--u<id>--t<t>` are dev-build's own and NOT a reason to STOP. Any other open PR or branch still means STOP.
 
-A2. RESUME (dev-build blocked this ticket after it had started building, and a human answered): the block comment has the line "Work so far is pushed on `<branch>`", that exact branch is on origin, no open PR references it (apart from the multi-unit exception in A), and a later comment answers the question.
+A2. RESUME (dev-build blocked this ticket after it had started building, and a human answered): the block comment has the line "Work so far is pushed on `<branch>`", that exact branch is on origin, no open PR references it (apart from the exceptions in A), and a later comment answers the question.
 Then RESUME is yes: pick no slug. Carry on with B and C (the answer may have settled them), and give: BRANCH (that branch), STOPPED AT (the block comment's "Stopped at:" line, verbatim), HUMAN ANSWER (only the answering part of the comment, verbatim), and PRIOR DECISIONS (every dev-build "decided without a human" comment since the last "**dev-build:** working on this" or "**dev-build:** resumed" comment, verbatim).
 If the block comment names a branch not on origin, STOP: the work is gone, say so.
 Multi-unit resume (the block comment also has a "Units:" line): also give UNITS, copied from the units table in the last "**dev-build:** working on this" comment (do not regroup), and UNIT STATE, one line per unit from the integration branch log and the unit branches on origin: a commit with the trailer `Unit: U<id>` "merged <sha>"; pushed unit branch with no such commit "started"; nothing "not started".
+A task is done only where a merge commit with the trailer `Task: <n>` is on its unit branch (single: the run's branch); dev-build reads that itself.
 If UNIT STATE disagrees with the "Units:" line in a way dev-build could not have caused (a unit the line calls merged has no unit commit), STOP: someone changed the run by hand, say what differs.
 
 B. KIND:
@@ -55,12 +57,20 @@ C. CLEAR ENOUGH TO BUILD:
 - A title plus a paragraph of intent ("add retry"), or goals with no steps, is NOT clear. Do not write the plan yourself.
 - Not clear: BLOCKED. Ask ONE question: the gap that blocks most (AGENTS.md: one question per message; other gaps wait for the next round). For a feature with no task list it is always: "Can you add a task list (`- [ ]` steps with what changes and how we know it's done), or link a plan in `docs/superpowers/plans/`?" Write it as Problem (at most 2 sentences), optional Sample (at most 5 lines), Solutions (at most 3, one line each) and Suggestion (one line), in plain everyday words.
 
-D. UNITS (feature GO whose TASK SOURCE is a plan file, not a resume; everything else is "single"). A unit is a group of plan tasks built, reviewed and merged locally as one step.
+D. TASK DEPENDENCIES (every feature GO, a resume included: read them again from the source). Number each task: the plan's task number, or its position for issue-body tasks. For each, list the tasks it directly depends on:
 
-1.  Start with one unit per plan task, in plan order.
-2.  depends_on: the units holding the tasks the plan says a task needs (a phase precondition, "after", "lands only after", "waits for"). Where the plan says nothing, a task depends on the unit just before it. Never infer independence the plan does not state.
-3.  Estimate each task's changed lines from its steps and files (code plus tests, excluding lockfiles, migration snapshots and fixtures).
-4.  Group: merge a unit into the one before it while the total stays about 800 or fewer, and only when that keeps the order: the later unit depends on nothing outside the group and no other unit must land between them. Never split a task; a task estimated over 800 stays its own unit and you say so in REASON.
+- A plan task with a "**Depends on:**" line has stated dependencies, "none" included.
+- A plan task without one depends on what the plan's wording says it needs (a phase precondition, "after", "lands only after", "waits for"). Where the plan says nothing, it depends on the task just before it.
+- Issue-body tasks are serial: each depends on the one before it.
+
+Never infer independence the plan does not state: tasks that do not depend on each other are built at the same time.
+
+UNITS (feature GO whose TASK SOURCE is a plan file, not a resume; everything else is "single"). A unit is a group of plan tasks built, checked, reviewed and merged as one step; inside it, independent tasks are built in parallel.
+
+1.  Give each task a wave: 1 when it depends on nothing, else 1 more than the highest wave among its dependencies. Order the tasks by wave, then by task number.
+2.  Estimate each task's changed lines from its steps and files (code plus tests, excluding lockfiles, migration snapshots and fixtures).
+3.  Fill a unit in that order while its total stays about 5,000 or fewer, then start the next. Never split a task; a task estimated over 5,000 is its own unit and you say so in REASON.
+4.  depends_on of a unit: every other unit that holds a dependency of one of its tasks, or "none".
 5.  Number the units 1, 2, 3, ... in run order. If one unit is left, UNITS is "single".
     Add no ordering rule the plan does not state (deploy order and the like stay in the plan; the units only follow its dependencies).
 
@@ -82,6 +92,8 @@ HUMAN ANSWER: <RESUME yes only: verbatim>
 PRIOR DECISIONS: <RESUME yes only: verbatim, or "none">
 TASK SOURCE: <feature GO only: "issue body" or the plan path, and the heading or line range of the tasks>
 TASKS: <feature GO only: the ordered task titles, one per line, no more than the source lists>
+TASK DEPENDS: <feature GO only: one line per task, in TASKS order:
+  T<n> | depends_on: <T numbers such as "T1, T3", or "none">>
 E2E REQUIREMENTS: <feature GO only: each file path with a "## E2E requirements" section, or "none">
 UNITS: <"single", or one line per unit in run order (on a multi-unit resume, copied from the units plan):
   U<id> | title: <short title> | tasks: <task titles from TASKS, comma-separated> | depends_on: <U ids, or "none"> | est_lines: <number, or "n/a" when copied on a resume>>

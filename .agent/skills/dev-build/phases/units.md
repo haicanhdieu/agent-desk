@@ -13,7 +13,7 @@ No sub-PR, no per-unit CI wait. CI runs once, on the one PR to `main`, and `dev-
 Everything in [SKILL.md](../SKILL.md), [reference/decisions.md](../reference/decisions.md) and [reference/common-mistakes.md](../reference/common-mistakes.md) holds unless this file says otherwise.
 
 - **Integration branch:** `<type>/<n>-<slug>`, cut from fresh `origin/main` and pushed; worktree `<root>-wt/<n>`. With two or more units it changes only by the local merges of finished units (M3 step 4); nobody else commits in it.
-- **Unit:** one line of Triage's `UNITS`: `U<id>`, its tasks and `depends_on`. About 800 changed lines or fewer; that cap ([git-workflow.md §3](../../../../docs/conventions/git-workflow.md#3-pull-requests)) applies per unit, not to the final PR, which says so in its body.
+- **Unit:** one line of Triage's `UNITS`: `U<id>`, its tasks and `depends_on`. About 5,000 changed lines or fewer; that cap ([git-workflow.md §3](../../../../docs/conventions/git-workflow.md#3-pull-requests)) applies per unit, not to the final PR, which says so in its body.
 - **Unit branch** (two or more units only): `<integration>--u<id>`, cut from current `origin/<integration>`; worktree `<root>-wt/<n>-u<id>`. With one unit, "unit worktree" below means the run's worktree, and `<base>` is `origin/main`.
 - **Unit commit:** the one squash commit a merged unit leaves on the integration branch; its message ends with the trailer `Unit: U<id>` (resume reads it).
 - **Fix unit:** added when the final verify finds a problem: id `<owner id>r<k>` (e.g. `3r1`), one task naming the problem.
@@ -22,6 +22,7 @@ Everything in [SKILL.md](../SKILL.md), [reference/decisions.md](../reference/dec
 ## Caps
 
 - Units running at once: **3**.
+- Builders at once across the whole run: **3** ([phase 3](3-build.md#parallel-tasks)).
 - Self-review rounds per unit: **exactly 2**, then done. No Advisor, no extra round.
 - Gates (lint, types, unit tests, e2e): **no cap**, fix until green. Stuck check: the same check failing the same way after 3 fix attempts goes to the Advisor.
 - Technical failure of an agent: spawn it **once** more with the error; a second failure goes to the Advisor.
@@ -41,7 +42,7 @@ Keep `BRANCH` and `WORKTREE`. Then `board.sh status <n> "In progress"` and post 
 **Resume (two or more units).** Per `UNIT STATE` line:
 
 - `merged <sha>`: done. Never rebuild or re-review it.
-- `started`: `start.sh <n> --resume <integration>--u<id>`, then M3 step 1 at the first task with no commit (`git -C <unit worktree> log --oneline origin/<integration>..HEAD` and ticked plan boxes show which are done). If every task has a commit, go to M3 step 2.
+- `started`: `start.sh <n> --resume <integration>--u<id>`, then M3 step 1 for every task not yet done ([phase 3, Block and resume](3-build.md#block-and-resume); ticked plan boxes help). If every task is done, go to M3 step 2.
 - `not started`: schedule as usual (M2).
 
 The unit or final step named in `STOPPED AT` resumes per the [Blocking and resume](#blocking-and-resume) list instead.
@@ -56,12 +57,12 @@ start.sh <n> --unit <id> --base <integration>
 
 It cuts the unit branch from the current `origin/<integration>`, so it builds on everything merged so far. It refuses an existing branch or worktree: stop and report.
 
-**One writer per worktree.** Different units' agents run concurrently; within a unit, steps stay in order. An Advisor call reads the asking unit's worktree: pause that unit only.
+**One writer per worktree.** Different units' agents run concurrently. Within a unit, independent tasks are built at the same time, each in its own task worktree ([phase 3](3-build.md#parallel-tasks)); its other steps stay in order. An Advisor call reads the asking unit's worktree: pause that unit only.
 
 ## M3. One unit
 
-1. **Build.** [Phase 3](3-build.md): a Fixer (bug) or one Implementer per unit task, in order, with `BASE` = `origin/<integration>` (one unit: `origin/main`) and the unit named in `TASK`. The git evidence check's base for the first task is that same `BASE`.
-2. **Verify.** [Phase 4](4-verify.md) with `<base>` = `BASE`: gates green, self-review round 1, fixes, gates green, round 2, fixes, gates green. With E2E requirements the E2E verifier runs the specs this unit changed, and the Self-reviewer gets `E2E_SCOPE` = the rules and cases this unit's tasks name (all of them for one unit; or `none named by this unit`, which the final verify covers). The Self-reviewer gets only this unit's tasks; scope is those tasks and about 800 changed lines. Never go on over a red gate. Never run `dev-review` on a unit: it merges to `main` and moves the board.
+1. **Build.** [Phase 3](3-build.md): a Fixer (bug) or one Implementer per unit task, independent tasks in parallel, each merged into the unit branch ([Parallel tasks](3-build.md#parallel-tasks)). `BASE` = `origin/<integration>` (one unit: `origin/main`) is the unit's base; a task worktree's builder gets the task's own cut sha instead. Name the unit in `TASK`.
+2. **Verify.** [Phase 4](4-verify.md) with `<base>` = `BASE`: gates green, self-review round 1, fixes, gates green, round 2, fixes, gates green. With E2E requirements the E2E verifier runs the specs this unit changed, and the Self-reviewer gets `E2E_SCOPE` = the rules and cases this unit's tasks name (all of them for one unit; or `none named by this unit`, which the final verify covers). The Self-reviewer gets only this unit's tasks; scope is those tasks and about 5,000 changed lines. Never go on over a red gate. Never run `dev-review` on a unit: it merges to `main` and moves the board.
 3. **Integration-test check.** The Docker-only integration tests and the patch-coverage gate can't run locally. Grep `*.int.test.ts` (and snapshots) for assertions that encode behavior this unit changed; fix those through an Implementer of this unit (then phase 4 A again) before the unit is done.
 4. **Merge into the integration branch, locally.** One unit: skip this step; the unit is done. Two or more: check every gate yourself on the current head, right before merging:
    - the last gates run on the unit head was green and self-review round 2 is done; the unit worktree is clean;
@@ -109,17 +110,17 @@ On read-back also check: with two or more units the body lists every unit and sa
 On a block (an Advisor `needs_human`; a stuck check or technical failure counts only after the Advisor was asked):
 
 1. Start no new agent. Wait for running ones to return, so each worktree is clean or known; name a dirty one in your report.
-2. Push every unit branch with commits (`git -C <unit worktree> push -u origin <unit branch>`). The integration branch is already pushed after each unit merge; never commit half a unit to it to save work.
+2. Push every unit branch with commits, or with unmerged task branches that have commits (`git -C <unit worktree> push -u origin <unit branch>`) and every unmerged task branch with commits ([phase 3, Block and resume](3-build.md#block-and-resume)). The integration branch is already pushed after each unit merge; never commit half a unit to it to save work.
 3. Post **Needs clarification** ([templates/comments.md](../templates/comments.md), "I stopped") with the resume lines: `Work so far is pushed on` the branch, `Units:` with every unit's state (two or more units), and `Stopped at:` the unit or final step that blocked.
 4. `board.sh status <n> Blocked`, report, stop.
 
 `Units:` names each unit as `U<id> merged <sha>`, `U<id> started` (branch pushed, not merged) or `U<id> not started`, separated by `; `. `Stopped at:` values, and where each resumes (one unit: leave out `U<id>, `):
 
-- `U<id>, build, task <k> of <total>` or `build (bug fix)`: M3 step 1, task `<k>`
+- `U<id>, build, tasks <numbers>` or `build (bug fix)`: M3 step 1, for the tasks not yet done
 - `U<id>, verify, gates`: M3 step 2, gates from the start
 - `U<id>, verify, self-review round <r>`: M3 step 2, gates, then self-review round 1 (a resumed run redoes round 1)
 - `U<id>, merging`: M3 step 4
 - `final verify`: M5
 - `opening the PR`: M6
 
-Triage reads these lines back next run and does not count the run's own unit branches as someone else's.
+Triage reads these lines back next run and does not count the run's own unit and task branches as someone else's.

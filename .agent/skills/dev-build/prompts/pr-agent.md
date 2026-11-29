@@ -16,7 +16,7 @@ Give it these inputs:
 - plan path (feature only): {PLAN}
 - judgment calls: {JUDGMENT_CALLS}
 - e2e, under verification: {E2E}
-- units, when {UNITS} is given: this PR integrates those units, each built, verified and reviewed in its own worktree and merged into {BRANCH} before this PR. The ~800-line cap applies per unit, not to this PR: give that as the reason for its size. List each unit with its commit and title.
+- units, when {UNITS} is given: this PR integrates those units, each built, verified and reviewed in its own worktree and merged into {BRANCH} before this PR. The ~5,000-line cap applies per unit, not to this PR: give that as the reason for its size. List each unit with its commit and title.
 - sensitive: {SENSITIVE}. When yes, the PR gets `review:sensitive`.
 - findings from the self-reviews declined as not valid, with the reason: {DECLINED}
 
