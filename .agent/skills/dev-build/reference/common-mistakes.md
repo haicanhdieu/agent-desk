@@ -20,14 +20,20 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "Hit the memory cap; list the rest as not run": red gates. Rerun the unrun tests one at a time until done.
 - "The Advisor ruled, just do what it says": check MUST ESCALATE and open its top source. Post the decision on the issue and list it in the PR.
 - "A check is stuck / the agent keeps failing; I'll stop and report": ask the Advisor first. Only `needs_human` stops.
-- "The plan has 10 phases; open 10 PRs" / "Open a sub-PR for this unit": one PR to `main` per run; units get self-review, local merge, CI once at the end.
-- "No dependencies stated, run all tasks at once": unstated means serial. At most 3 ready units and 3 builders at once.
-- "The task's reply looks fine, merge it now and check later": its reply and git evidence are checked on the task branch before the merge.
-- "Run lint and tests after each task merge, to be safe": gates run once every task of the unit is merged.
-- "Run `dev-review` on the unit": it merges to `main` and moves the board. Units get the Self-reviewer, two rounds.
-- "A third self-review round, or ask the Advisor, to be safe": two rounds, then the unit is done. Fix what the rounds found and keep the gates green.
-- "Review the whole branch at the final verify": the final verify is gates only; `dev-review` on the one PR owns that review.
-- "The Self-reviewer says clean, merge the unit": check its findings, the gates run and up-to-date yourself.
-- "Final verify is red; fix it on the integration branch": nobody edits there. Add a fix unit and merge it locally.
-- "Resuming; rebuild unit 2 to be safe": a merged unit is done. Follow `UNIT STATE`.
-- "It's a one-line fix, faster if I do it" / "The agent failed, I'll patch it myself": the orchestrator never writes code. Spawn a `medium` Implementer or Fixer (a merge conflict: the `low` Implementer of units.md M3); if it fails twice, ask the Advisor.
+- "The plan has 10 phases; open 10 PRs" / "Open a sub-PR per wave": one PR to `main` per run, from the run's one branch; CI runs once, on it.
+- "The plan lists no files or dependencies for these tasks, run them all at once": waves come from `waves.mjs` only. A task with no `**Files:**` is alone in its wave; unstated dependencies are never guessed away. At most `K` builders at once.
+- "Give each parallel task its own worktree, to be safe": one run, one checkout. Builders share it and own disjoint files.
+- "The task's reply looks fine, start the next wave and check later": every task's `Task: <t>` commit and clean owned paths, then the whole-tree barrier, before wave w+1 starts.
+- "This task of the next wave doesn't touch anything running, start it now": wave w+1 waits for the barrier of wave w, always.
+- "Run lint and tests after each task commit or wave, to be safe": gates run in phase 4, once every wave is done.
+- "Run `dev-review` before the PR, to be safe": it merges to `main` and moves the board. The run gets the Self-reviewer, two rounds.
+- "A third self-review round, or ask the Advisor, to be safe": two rounds, then self-review is done. Fix what the rounds found and keep the gates green.
+- "The diff is 9,000 lines, one Self-reviewer is enough": over about 5,000 lines, round 1 runs in slices of task commits, side by side.
+- "Resuming; rebuild task 2 to be safe": a task with a `Task: <t>` commit on the run branch is done.
+- "It's a one-line fix, faster if I do it" / "The agent failed, I'll patch it myself": the orchestrator never writes code. Spawn a `medium` Implementer or Fixer; if it fails twice, ask the Advisor.
+- "`git add -A` (or `git commit -a`, or a plain `git commit`) is quicker for this task": it takes other builders' half-written files. A task commits only through `commit-task.sh`, which commits its owned paths only.
+- "Run `devbox run fix` (or `fix-changed.mjs` without `--paths`) mid-wave": it formats and re-stages every changed file, other builders' too. `commit-task.sh` formats the task's own paths; whole-tree `fix` runs in phase 4 only.
+- "The builder needs one more file; let it edit it": never outside ownership. It replies `NEEDS_FILES`; you extend ownership, wait, park it to a solo wave, or ask the Advisor ([waves.md](../phases/waves.md)).
+- "`rename_symbol` is the clean way to do this rename, mid-wave": it rewrites callers other tasks may own. Only in a solo wave or phase 4.
+- "Clean up that stray file" / "stash, restore or discard to get a clean tree": never another task's paths, never the whole tree. Park a task's paths with `commit-task.sh --stash`, a stray path by name, and hand it to its task.
+- "Amend the task commit to fix it": never amend. A re-spawn adds another commit with the same `Task: <t>` trailer.

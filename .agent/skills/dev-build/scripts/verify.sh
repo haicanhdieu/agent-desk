@@ -5,7 +5,7 @@
 #
 #   verify.sh <worktree> <base>
 #
-# <base> is origin/main (or origin/<integration branch> for a unit). Never a full suite: the runner's
+# <base> is origin/main. Never a full suite: the runner's
 # resources are capped, so every package runs only the tests the diff against <base> reaches.
 # Prints one COMMAND / EXIT / OUTPUT block per command and a final VERIFY line; exit 0 only if all pass.
 set -u
@@ -14,7 +14,7 @@ lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before cd: the script may be
 cd "$wt" || exit 2
 
 # One verify at a time per machine. Each lint, typecheck or test command is a memory-heavy node process, so the verifies
-# of several units (phases/units.md runs up to 3 at once) must take turns. The lock is lock.sh, shared with pod-lock.sh.
+# of several runs on one machine must take turns. The lock is lock.sh, shared with pod-lock.sh.
 . "$lib/lock.sh"
 lock_acquire
 out=$(mktemp -d)

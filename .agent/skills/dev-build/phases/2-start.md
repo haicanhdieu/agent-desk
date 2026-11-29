@@ -1,26 +1,26 @@
 # Phase 2: Start
 
-Done by you, with `scripts/start.sh` (no model). Ends with a branch, a worktree, the card in `In progress`, and the phase to continue at.
-
-**Mode from Triage's `UNITS`.** `single` (every bug, a feature with a task list in the issue, a plan that groups to one unit): continue here. Two or more: follow [units.md](units.md) from M1 instead of the rest of this phase; it runs this phase, [phase 3](3-build.md) and [phase 4](4-verify.md) once per unit. A single unit is the same loop with no merge ([units.md](units.md)). On a resume, a `UNIT STATE` line marks a run with several units.
+Done by you, with `scripts/start.sh` (no model). Ends with a branch, the run's one checkout, the card in `In progress`, and the phase to continue at. Every run, bug or feature, uses this one checkout and branch for phases 3 to 5 ([waves.md](waves.md)).
 
 ```sh
-start.sh <n> <fix|feat> <slug>        # new run
-start.sh <n> --resume <branch>        # Triage said RESUME: yes
+start.sh <n> <fix|feat> <slug> [--in-place] [--touches <path>…]        # new run
+start.sh <n> --resume <branch> [--in-place] [--touches <path>…]        # Triage said RESUME: yes
 ```
+
+**Where the run lives.** Run `pnpm env:detect` in your main checkout. On `mode=runner-pod`, pass `--in-place`: the run uses the main checkout itself, so its `node_modules` and the pod's one Serena server are on the run's tree. Elsewhere, leave it out: the run gets one worktree `<root>-wt/<n>` and the user's checkout is untouched. With `--in-place`, also pass `--touches .agent/skills/dev-build/` when the run changes this skill (a plan whose `**Files:**` name a path under it: `git -C <main checkout> show origin/main:<plan path> | grep -c '\.agent/skills/dev-build/'` after `git -C <main checkout> fetch -q origin main`): `start.sh` then uses a run worktree, because the main checkout holds the scripts that are running.
 
 Run `start.sh` in the background: in a runner pod its install may wait for another install or test to end.
 
-**New run.** `fix` for a bug, `feat` for a feature; `<slug>` is Triage's `SLUG`. Cuts the worktree from freshly fetched `origin/main` at `<root>-wt/<n>` on `<type>/<n>-<slug>`, pushes the branch to `origin` and installs deps ([Keep origin current](3-build.md#keep-origin-current) says when to push again). A failed push removes what it created, so it can be retried (a 403: [GitHub access](../SKILL.md#rules-that-hold-in-every-phase)). It refuses an existing branch or worktree: someone owns it; stop and report.
+**New run.** `fix` for a bug, `feat` for a feature; `<slug>` is Triage's `SLUG`. Cuts `<type>/<n>-<slug>` from freshly fetched `origin/main` (in place: `git switch -c` in the main checkout, which must have no tracked changes; else the worktree), pushes the branch to `origin` and installs deps ([Keep origin current](3-build.md#keep-origin-current) says when to push again). A failed push removes what it created, so it can be retried (a 403: [GitHub access](../SKILL.md#rules-that-hold-in-every-phase)). It refuses an existing branch or worktree: someone owns it; stop and report.
 
-**Resume.** `<branch>` is Triage's `BRANCH`. Reopens that pushed branch in the worktree and installs deps. No rebase: `BEHIND` says how far `main` moved; `dev-review` rebases later. Exit 3 (a branch not on `origin`, diverged, checked out elsewhere, or a dirty worktree): stop and report; never delete or reset anything to get past it.
+**Resume.** `<branch>` is Triage's `BRANCH`. Reopens that pushed branch (in place: tracking it in the main checkout) and installs deps. No rebase: `BEHIND` says how far `main` moved; `dev-review` rebases later. Exit 3 (a branch not on `origin`, diverged, checked out elsewhere, or a dirty tree): stop and report; never delete or reset anything to get past it.
 
-Read `BRANCH`, `WORKTREE`, `MODE` (plus `BEHIND`, `AHEAD` on resume) from the end of its output. Work only in that worktree; leave the user's checkout alone. Then:
+Read `BRANCH`, `CHECKOUT`, `MODE` (plus `BEHIND`, `AHEAD` on resume) from the end of its output (`WORKTREE` repeats `CHECKOUT` for one release). Work only in that checkout; off a pod, leave the user's checkout alone. Then:
 
 1. `board.sh status <n> "In progress"`.
-2. Post **Started** (new run) or **Resumed** (resume) from [templates/comments.md](../templates/comments.md).
+2. Post **Started** (new run) or **Resumed** (resume) from [templates/comments.md](../templates/comments.md). For a new run, compute the waves first ([waves.md](waves.md) W1), so **Started** can say how many.
 3. New run: [phase 3](3-build.md). On a resume, go where `STOPPED AT` says:
-   - `build, tasks <numbers>`: [phase 3](3-build.md#block-and-resume) (merged tasks are done);
+   - `build, wave <w>, tasks <numbers>`: [phase 3](3-build.md#block-and-resume) (a task with a `Task: <t>` commit on the branch is done);
    - `build (bug fix)`: [phase 3](3-build.md), spawn the Fixer again; it continues from the branch's commits;
    - `verify`: [phase 4](4-verify.md), round 1;
    - `opening the PR`: [phase 5](5-open-pr.md).
