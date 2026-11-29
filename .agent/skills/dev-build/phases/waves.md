@@ -67,7 +67,7 @@ At least one commit has the trailer, touching only owned paths (and the plan fil
 GIT_OPTIONAL_LOCKS=0 git -C <checkout> status --porcelain
 ```
 
-It must print nothing. A stray dirty path (no builder of the wave may commit it): park it by name, `git -C <checkout> stash push -u -m "dev-build stray <path>" -- <path>`, then hand it to the task whose `CHANGES` mention it: add the path to that task's ownership, `git -C <checkout> stash pop <that stash>`, and re-spawn that builder to commit it (another commit with the same trailer). If no task mentions it, it is a stop condition for the Advisor. Only when the barrier is clean: push the branch ([Keep origin current](3-build.md#keep-origin-current)) and start wave w+1.
+It must print nothing. A stray dirty path (no builder of the wave may commit it): park it by name, `git -C <checkout> stash push -u -m "dev-build stray <path>" -- <path>`, then hand it to the task whose `CHANGES` mention it: add the path to that task's ownership, find its entry with `git -C <checkout> stash list` (the line naming `dev-build stray <path>`), `git -C <checkout> stash pop stash@{<n>}` with that entry's number, and re-spawn that builder to commit it (another commit with the same trailer). If no task mentions it, it is a stop condition for the Advisor. Only when the barrier is clean: push the branch ([Keep origin current](3-build.md#keep-origin-current)) and start wave w+1.
 
 No gates run between waves. [Phase 4](4-verify.md) starts when every wave is done.
 

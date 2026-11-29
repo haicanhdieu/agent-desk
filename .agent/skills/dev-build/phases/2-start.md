@@ -15,12 +15,12 @@ Run `start.sh` in the background: in a runner pod its install may wait for anoth
 
 **Resume.** `<branch>` is Triage's `BRANCH`. Reopens that pushed branch (in place: tracking it in the main checkout) and installs deps. No rebase: `BEHIND` says how far `main` moved; `dev-review` rebases later. Exit 3 (a branch not on `origin`, diverged, checked out elsewhere, or a dirty tree): stop and report; never delete or reset anything to get past it.
 
-Read `BRANCH`, `CHECKOUT`, `MODE` (plus `BEHIND`, `AHEAD` on resume) from the end of its output (`WORKTREE` repeats `CHECKOUT` for one release). Work only in that checkout; off a pod, leave the user's checkout alone. Then:
+Read `BRANCH`, `CHECKOUT`, `MODE` (plus `BEHIND`, `AHEAD` on resume) from the end of its output. Work only in that checkout; off a pod, leave the user's checkout alone. Then:
 
 1. `board.sh status <n> "In progress"`.
 2. Post **Started** (new run) or **Resumed** (resume) from [templates/comments.md](../templates/comments.md). For a new run, compute the waves first ([waves.md](waves.md) W1), so **Started** can say how many.
 3. New run: [phase 3](3-build.md). On a resume, go where `STOPPED AT` says:
    - `build, wave <w>, tasks <numbers>`: [phase 3](3-build.md#block-and-resume) (a task with a `Task: <t>` commit on the branch is done);
-   - `build (bug fix)`: [phase 3](3-build.md), spawn the Fixer again; it continues from the branch's commits;
+   - `build (bug fix)`: [phase 3](3-build.md); first restore its parked work as in [waves.md W5](waves.md#w5-block-and-resume) (`commit-task.sh --pop <ownership.json> bug` when the stash `dev-build task bug` is listed), then spawn the Fixer again; it continues from the branch's commits and that work;
    - `verify`: [phase 4](4-verify.md), round 1;
    - `opening the PR`: [phase 5](5-open-pr.md).

@@ -1,6 +1,6 @@
 # Review dimensions
 
-Each has a focus (what to look for) and convention files, in {WORKTREE}/docs/conventions/.
+Each has a focus (what to look for) and convention files, in {CHECKOUT}/docs/conventions/.
 
 - **requirements.** Whether the PR fully implements what it was built from. Extract every requirement and acceptance criterion (including failure cases and stated non-goals) from the linked issue (body, comments) and each linked or touched spec/plan; find the code and test covering each (file:line). Report a requirement missing, partly done or done differently from the text, a spec/plan task left out, and diff behavior contradicting the spec. Do not review code quality or ask for work the issue/spec excludes. With no issue and no spec or plan, return an empty list. Files: `code-review-checklist.md`.
 - **quality.** Correctness against the issue/spec and its failure cases; error handling; async; tests (behavior covered, fails without the change, deterministic, not weakened); naming and domain vocabulary; TypeScript strictness; UI states, stories, a11y, tokens. Files: `typescript.md`, `testing.md`, `backend.md`, `frontend.md`, `database.md`, `code-review-checklist.md`.
