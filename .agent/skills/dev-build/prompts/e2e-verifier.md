@@ -13,7 +13,7 @@ If {RERUN} is not `none`: an earlier run left those tests without a result. Run 
 1. Read {CHECKOUT}/AGENTS.md, {CHECKOUT}/docs/runbooks/tests-and-e2e.md (§3a, §4, §4a) and {CHECKOUT}/docs/conventions/testing.md.
 2. List the specs: `git diff --name-only {BASE}...HEAD -- apps/web/e2e`. Copy the list. If it is empty, stop here and report exactly: "no e2e spec added or changed on this branch".
    Skipped tests: `grep -nE "\.(skip|fixme|only)\(|test\.describe\.configure" <each listed spec>`. Copy the output; empty is fine.
-3. Find the environment: run `pnpm env:detect` in the checkout and copy its `mode=` and `tests=` lines. Follow the runbook for that mode, and only that runbook:
+3. Find the environment: run `bash scripts/detect-env.sh` in the checkout (same as `pnpm env:detect`, without needing pnpm on PATH) and copy its `mode=` and `tests=` lines. Follow the runbook for that mode, and only that runbook:
    - `mode=human-devbox` (or `human-docker`): docs/runbooks/tests-and-e2e.md §3a and §4.
    - `mode=runner-pod`: docs/runbooks/tests-and-e2e.md §4a and docs/runbooks/runner-pod.md (`RUNNER_SETUP_PROFILE=full bash scripts/runner-setup.sh` if Playwright is missing, `source scripts/runner-env.sh` in every shell).
 

@@ -10,7 +10,7 @@ Everything in [SKILL.md](../SKILL.md), [reference/decisions.md](../reference/dec
 
 Waves come from a script, never from a model.
 
-**`K`, the builders at once.** From `pnpm env:detect` (run in your main checkout): `K = 3` when `mode` is not `runner-pod`, or `mem_limit_mib` is 4096 or more; else `K = 2` (an `unknown` limit on a pod is 2). Never raise it: whether 3 builders fit under 4 GiB is unverified (spec V2, V7).
+**`K`, the builders at once.** From `bash <main checkout>/scripts/detect-env.sh` (needs only bash; `pnpm env:detect` runs the same script but fails when pnpm is not on your PATH, and a failed run is not an "unknown" limit: use the script): `K = 3` when `mode` is not `runner-pod`, or `mem_limit_mib` is 4096 or more; else `K = 2` (an `unknown` limit on a pod is 2). Never raise it: whether 3 builders fit under 4 GiB is unverified (spec V2, V7).
 
 **Plan task source.** Keep the run state under the checkout's git dir, never in the tree:
 
