@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -30,6 +30,17 @@ const graph = (deps: string[]) => {
 };
 
 describe('dev-plan graph', () => {
+  // .claude/skills is a symlink to ../.agent/skills; through it the script used to print nothing and exit 0.
+  it('runs through a symlinked skills folder', () => {
+    const link = join(dir, 'skills');
+    symlinkSync(resolve(__dirname, '..', '.agent', 'skills'), link);
+    const plan = join(dir, 'plan.md');
+    writeFileSync(plan, '### Task 1: t1\n\n**Depends on:** none\n\n**Files:**\n\n- Modify: `a/1.ts`\n');
+    const via = join(link, 'dev-plan', 'scripts', 'dev-plan.mjs');
+    const run = spawnSync('node', [via, 'graph', plan], { encoding: 'utf8' });
+    expect(run.stdout).toContain('LONGEST_CHAIN: Task 1');
+  });
+
   it('prints one longest chain', () => {
     const run = graph(['none', 'Task 1', 'Task 1', 'Task 3']);
     expect(run.status).toBe(0);

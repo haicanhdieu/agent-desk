@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -109,6 +118,18 @@ describe('start.sh on a runner pod', () => {
     expect(result.stdout).toContain(`CHECKOUT=${repo}\nWORKTREE=${repo}\nMODE=new\n`);
     expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(single);
     expect(existsSync(`${repo}-wt`)).toBe(false);
+  });
+
+  it('works in place when started through a symlinked skills folder (.claude/skills)', () => {
+    symlinkSync(resolve(__dirname, '..', '.agent', 'skills'), join(dir, 'skills'));
+    const via = join(dir, 'skills', 'dev-build', 'scripts', 'start.sh');
+    const result = spawnSync('bash', [via, run, 'feat', 'add-thing'], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: { ...env(), AGENTDESK_REPO_DIR: repo },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`CHECKOUT=${repo}\n`);
   });
 
   it('resumes in place without --in-place', () => {

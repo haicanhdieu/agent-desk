@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // Runs scripts/serena-search-guard.mjs the way Claude Code does: hook JSON on stdin, decision JSON on stdout.
@@ -79,6 +81,18 @@ describe('serena-search-guard.mjs', () => {
       out: '',
     });
     expect(run({ tool_name: 'mcp__serena__find_symbol', tool_input: {} })).toEqual({ status: 0, out: '' });
+  });
+
+  it('finds the same checkout root when run through a symlink to it', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'search-guard-'));
+    try {
+      symlinkSync(guard, join(tmp, 'g.mjs'));
+      const event = { tool_name: 'Bash', cwd: root, tool_input: { command: 'cat apps/web/src/a.ts' } };
+      const r = spawnSync('node', [join(tmp, 'g.mjs')], { input: JSON.stringify(event), encoding: 'utf8' });
+      expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it.each(['', 'not json', '[]', 'null'])('allows unparseable input %j', (text) => {

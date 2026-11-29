@@ -7,8 +7,9 @@
 // or returned nothing). Unparseable input is allowed (no output, exit 0). Registered by scripts/runner-serena.sh.
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = posix.resolve(posix.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = posix.resolve(posix.dirname(fileURLToPath(import.meta.url)), '..');
 const CODE_DIRS = new Set(['apps', 'packages', 'scripts', 'images']);
 const READERS = new Set([
   'cat',

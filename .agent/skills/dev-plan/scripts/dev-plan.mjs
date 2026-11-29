@@ -28,9 +28,10 @@
 // never through a shell. Exit 2 = bad input, 1 = a check failed.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const LABEL = 'dev-plan';
 const LABEL_DESCRIPTION = 'Spec and plan written by the dev-plan skill (PR), or tracked by it (issue)';
@@ -784,7 +785,15 @@ function sync(args) {
 
 const COMMANDS = { start, issue, stamp, check, graph, sync };
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
+// Entry check on real paths: .claude/skills is a symlink to ../.agent/skills, and argv[1] keeps the symlink path.
+const isEntry = () => {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+if (isEntry()) {
   const [command, ...rest] = process.argv.slice(2);
   try {
     if (!COMMANDS[command])

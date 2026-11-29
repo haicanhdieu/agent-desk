@@ -15,8 +15,9 @@
 // --max is printed back as K and does not change the waves. Plain Node, no dependencies.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { analyzeGraph, ownedPaths, parseTasks } from '../../dev-plan/scripts/dev-plan.mjs';
 
 const SOLO = new Set(['@deps', '@migrations', '@no-files']);
@@ -132,6 +133,14 @@ function main(args) {
   console.log(`OWNERSHIP: ${target}`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
+// Entry check on real paths: .claude/skills is a symlink to ../.agent/skills, and argv[1] keeps the symlink path.
+const isEntry = () => {
+  try {
+    return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+if (isEntry()) {
   main(process.argv.slice(2));
 }

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -139,6 +139,25 @@ describe('waves.mjs', () => {
     const run = spawnSync('node', [script, '--serial', '3'], { encoding: 'utf8' });
     expect(run.status).toBe(0);
     expect(lines(run.stdout)).toEqual(['WAVE 1: Task 1', 'WAVE 2: Task 2', 'WAVE 3: Task 3']);
+  });
+
+  // .claude/skills is a symlink to ../.agent/skills: the orchestrator runs the script through it, and argv[1] keeps the
+  // symlink path while import.meta.url is the real one. The script used to print nothing and exit 0 there.
+  it('runs through a symlinked skills folder and writes ownership.json', () => {
+    symlinkSync(resolve(__dirname, '..', '.agent', 'skills'), join(dir, 'skills'));
+    const viaLink = join(dir, 'skills', 'dev-build', 'scripts', 'waves.mjs');
+    const plan = join(dir, 'plan.md');
+    writeFileSync(plan, '### Task 1: t1\n\n**Depends on:** none\n\n**Files:**\n\n- Modify: `a/1.ts`\n');
+    const run = spawnSync('node', [viaLink, plan, '--max', '2', '--out', join(dir, 'out')], { encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+    expect(lines(run.stdout)).toEqual(['WAVE 1: Task 1']);
+    expect(JSON.parse(readFileSync(join(dir, 'out', 'ownership.json'), 'utf8'))).toEqual({ '1': ['a/1.ts'] });
+  });
+
+  it('runs through a symlink to the file itself', () => {
+    symlinkSync(script, join(dir, 'w.mjs'));
+    const run = spawnSync('node', [join(dir, 'w.mjs'), '--serial', '2'], { encoding: 'utf8' });
+    expect(lines(run.stdout)).toEqual(['WAVE 1: Task 1', 'WAVE 2: Task 2']);
   });
 
   it('can be imported without running its command line', () => {

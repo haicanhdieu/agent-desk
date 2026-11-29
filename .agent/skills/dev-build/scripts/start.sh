@@ -40,7 +40,7 @@ usage() { sed -n '2,34p' "$0" >&2; exit 2; }
 n=$1
 [[ $n =~ ^[0-9]+$ ]] || { echo "issue number must be digits: $n" >&2; exit 2; }
 
-lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before any cd
+lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P) # before any cd; physical, so ../ works through .claude/skills
 root=$(git rev-parse --show-toplevel)
 slug_re='[a-z0-9]+(-[a-z0-9]+){0,3}'
 
