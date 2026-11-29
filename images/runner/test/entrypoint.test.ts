@@ -447,7 +447,8 @@ describe('entrypoint home on the volume and resume mode', () => {
     });
 
     it('passes no --effort when AGENT_EFFORT is empty or unset', async () => {
-      for (const env of [{ AGENT_EFFORT: '', PROMPT: 'p' }, { PROMPT: 'p' }]) {
+      const envs: Record<string, string>[] = [{ AGENT_EFFORT: '', PROMPT: 'p' }, { PROMPT: 'p' }];
+      for (const env of envs) {
         const r = await runEntrypoint(env, {});
         expect(argvOf(newSession(r)?.argv.at(-1) ?? '', env)).toEqual(['--permission-mode', 'bypassPermissions', 'p']);
       }
