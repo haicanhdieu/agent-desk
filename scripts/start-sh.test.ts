@@ -14,7 +14,8 @@ let repo: string;
 
 const env = (): NodeJS.ProcessEnv => {
   const inherited = { ...process.env };
-  delete inherited['AGENTDESK_LOCK_HELD'];
+  // Not a runner pod unless a test says so (scripts/detect-env.sh reads AGENTDESK_*).
+  for (const key of Object.keys(inherited)) if (key.startsWith('AGENTDESK_')) delete inherited[key];
   return {
     ...inherited,
     PATH: `${join(dir, 'bin')}:${process.env['PATH'] ?? ''}`,
@@ -30,6 +31,10 @@ const git = (cwd: string, ...args: string[]): string => {
 };
 
 const startSh = (...args: string[]) => spawnSync('bash', [start, ...args], { cwd: repo, encoding: 'utf8', env: env() });
+
+/** The same, on a runner pod as detect-env.sh sees one (the Job sets AGENTDESK_REPO_DIR). */
+const startShOnPod = (...args: string[]) =>
+  spawnSync('bash', [start, ...args], { cwd: repo, encoding: 'utf8', env: { ...env(), AGENTDESK_REPO_DIR: repo } });
 
 const commit = (cwd: string, message: string): string => {
   git(cwd, 'commit', '-q', '--allow-empty', '-m', message);
@@ -93,6 +98,40 @@ describe('start.sh worktree mode', () => {
   it('refuses an existing branch', () => {
     git(repo, 'branch', single);
     expect(startSh(run, 'feat', 'add-thing').status).toBe(3);
+  });
+});
+
+describe('start.sh on a runner pod', () => {
+  it('works in place without --in-place, so Serena sees the run', () => {
+    const result = startShOnPod(run, 'feat', 'add-thing');
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain('runner pod: working in place');
+    expect(result.stdout).toContain(`CHECKOUT=${repo}\nWORKTREE=${repo}\nMODE=new\n`);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(single);
+    expect(existsSync(`${repo}-wt`)).toBe(false);
+  });
+
+  it('resumes in place without --in-place', () => {
+    expect(startShOnPod(run, 'feat', 'add-thing').status).toBe(0);
+    git(repo, 'switch', '-q', 'main');
+    git(repo, 'branch', '-q', '-D', single);
+    const result = startShOnPod(run, '--resume', single);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(`CHECKOUT=${repo}\n`);
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(single);
+  });
+
+  it('warns loudly when --touches forces a worktree on a pod', () => {
+    const result = startShOnPod(run, 'feat', 'add-thing', '--touches', '.agent/skills/dev-build/x.md');
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain('WARNING: this is a runner pod');
+    expect(result.stdout).toContain(`CHECKOUT=${repo}-wt/12\n`);
+  });
+
+  it('keeps a run worktree off a pod when --in-place is not passed', () => {
+    const result = startSh(run, 'feat', 'add-thing');
+    expect(result.stdout).toContain(`CHECKOUT=${repo}-wt/12\n`);
+    expect(result.stderr).not.toContain('runner pod');
   });
 });
 

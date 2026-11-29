@@ -13,7 +13,8 @@
 # repo checkout itself (a pod that has one clean tree): it must have no changes,
 # untracked files included (ignored ones are fine; exit 3), the branch is cut with `git switch -c` from fresh origin/main
 # (resume: tracks the remote branch), deps install with --frozen-lockfile. The
-# orchestrator passes --in-place only when `pnpm env:detect` says mode=runner-pod.
+# start.sh turns --in-place on itself when scripts/detect-env.sh says mode=runner-pod (the pod's one Serena server
+# is rooted on this checkout, so a run worktree there is invisible to it); elsewhere pass --in-place by hand or not.
 # --touches lists the files the run edits; if one is under .agent/skills/dev-build/
 # the run falls back to a worktree (the checkout holds the scripts that are running).
 #
@@ -61,10 +62,22 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# On a runner pod the run is always in place, whatever the caller passed or forgot.
+detect="$lib/../../../../scripts/detect-env.sh"
+env_mode=unknown
+[ ! -f "$detect" ] || env_mode=$(bash "$detect" 2>/dev/null | sed -n 's/^mode=//p')
+if [ "$in_place" = 0 ] && [ "$env_mode" = runner-pod ]; then
+  echo "runner pod: working in place on $root (Serena's server is rooted here)" >&2
+  in_place=1
+fi
+
 if [ "$in_place" = 1 ]; then
   case $touches in
     *.agent/skills/dev-build/*)
       echo "not in place: the run touches $root/.agent/skills/dev-build/, which holds the running scripts; using a run worktree" >&2
+      if [ "$env_mode" = runner-pod ]; then
+        echo "WARNING: this is a runner pod. Serena sees $root, not the run worktree: builders must use plain tools (Read, grep) there, never Serena." >&2
+      fi
       in_place=0
       ;;
   esac
