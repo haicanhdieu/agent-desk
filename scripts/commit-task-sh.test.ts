@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -344,6 +344,72 @@ describe('commit-task.sh checkout', () => {
     const result = run([wtOwnership, '1', msgFile(), 'plan.md'], {}, join(wt, 'a'));
     expect(result.status, result.stderr).toBe(0);
     expect(gitIn(wt, 'show', 'HEAD:plan.md')).toContain('### Task 1: one\n\n- [x]');
+  });
+});
+
+describe('commit-task.sh with the real fix-changed.mjs', () => {
+  // The real formatter path: commit-task.sh -> pod-lock.sh -> node scripts/fix-changed.mjs --paths, with a stub
+  // `pnpm` on PATH (as fix-changed.test.ts does) that records its arguments.
+  let pnpmLog: string;
+  const realFix = (): Record<string, string> => ({
+    COMMIT_TASK_FIX: '',
+    PATH: `${join(dir, 'bin')}:${process.env['PATH'] ?? ''}`,
+  });
+  const pnpmCalls = (): string[] =>
+    existsSync(pnpmLog) ? readFileSync(pnpmLog, 'utf8').split('\n').filter(Boolean) : [];
+
+  beforeEach(() => {
+    pnpmLog = join(dir, 'pnpm.log');
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(join(dir, 'bin', 'pnpm'), `#!/bin/sh\necho "$@" >> '${pnpmLog}'\nexit 0\n`, { mode: 0o755 });
+    mkdirSync(join(work, 'scripts'));
+    copyFileSync(resolve(__dirname, 'fix-changed.mjs'), join(work, 'scripts', 'fix-changed.mjs'));
+    git('add', '--', 'scripts/fix-changed.mjs');
+    git('commit', '-q', '-m', 'add the formatter');
+    writeFileSync(ownership, JSON.stringify({ '1': ['a/one.ts', 'b/two.ts'] }));
+  });
+
+  it('commits a deletion-only task (the formatter has no file left to format)', () => {
+    rmSync(join(work, 'a', 'one.ts'));
+    const result = run([ownership, '1', msgFile(), 'plan.md'], realFix());
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain('fix: no changed files.');
+    expect(git('show', '--name-status', '--format=', 'HEAD').trim()).toBe('D\ta/one.ts\nM\tplan.md');
+    expect(pnpmCalls()).toEqual([]);
+    expect(status()).toBe('');
+  });
+
+  it('commits a task that deletes one owned file and modifies another, formatting only the one left', () => {
+    rmSync(join(work, 'a', 'one.ts'));
+    write('b/two.ts', 'two v2\n');
+    const result = run([ownership, '1', msgFile(), 'plan.md'], realFix());
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain('fix: clean.');
+    expect(git('show', '--name-status', '--format=', 'HEAD').trim()).toBe('D\ta/one.ts\nM\tb/two.ts\nM\tplan.md');
+    const calls = pnpmCalls();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('prettier --write');
+    expect(calls[0]).toContain('b/two.ts');
+    expect(calls[0]).not.toContain('a/one.ts');
+  });
+
+  it('commits a normal modify after the formatter prints fix: clean.', () => {
+    write('a/one.ts', 'one v2\n');
+    const result = run([ownership, '1', msgFile(), 'plan.md'], realFix());
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toContain('fix: clean.');
+    expect(filesOf('HEAD')).toEqual(['a/one.ts', 'plan.md']);
+    expect(pnpmCalls()).toHaveLength(1);
+    expect(pnpmCalls()[0]).toContain('a/one.ts');
+  });
+
+  it('still exits 1 when the real formatter reports issues it cannot fix', () => {
+    writeFileSync(join(dir, 'bin', 'pnpm'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    write('a/one.ts', 'one v2\n');
+    const before = commitCount();
+    const result = run([ownership, '1', msgFile(), 'plan.md'], realFix());
+    expect(result.status).toBe(1);
+    expect(commitCount()).toBe(before);
   });
 });
 

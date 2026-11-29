@@ -17,7 +17,8 @@
 # path is read from the checkout's top.
 #
 # Steps of a commit: changed owned paths from git status; refuse outside paths; format them with
-# `fix-changed.mjs --paths` through pod-lock.sh (must print "fix: clean."); then, under the git lock (lock.sh with
+# `fix-changed.mjs --paths` through pod-lock.sh (must print "fix: clean.", or "fix: no changed files." when every path
+# was deleted); then, under the git lock (lock.sh with
 # LOCK_NAME=git, so commits never wait behind a test run): tick the task's "- [ ]" boxes in the plan, git add and
 # git commit --only on exactly those paths, so what other tasks staged or edited stays as it is. The message ends
 # with exactly one "Task: <t>" trailer (other Task: trailers dropped). Never amends: a re-run adds another commit.
@@ -282,7 +283,8 @@ else
 fi
 fix_rc=$?
 cat "$work/fix" >&2
-if [ $fix_rc -ne 0 ] || ! grep -qx 'fix: clean\.' "$work/fix"; then
+# "fix: no changed files." means none of the paths still exists (a deletion-only task): nothing to format.
+if [ $fix_rc -ne 0 ] || ! grep -qxE 'fix: (clean|no changed files)\.' "$work/fix"; then
   die "the formatter did not print \"fix: clean.\"; fix what it reports, then rerun"
 fi
 
