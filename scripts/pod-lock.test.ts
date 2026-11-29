@@ -132,7 +132,7 @@ const lockSh = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'script
 
 describe('lock.sh LOCK_NAME', () => {
   const lockEnv = (name?: string): NodeJS.ProcessEnv => {
-    const inherited = { ...process.env, TMPDIR: dir };
+    const inherited: NodeJS.ProcessEnv = { ...process.env, TMPDIR: dir };
     for (const key of ['AGENTDESK_LOCK_HELD', 'AGENTDESK_LOCK_HELD_GIT', 'VERIFY_LOCK_DIR', 'LOCK_NAME'])
       delete inherited[key];
     return name === undefined ? inherited : { ...inherited, LOCK_NAME: name };
