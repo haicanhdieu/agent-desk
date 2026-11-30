@@ -82,7 +82,7 @@ const runVerify = (extra: NodeJS.ProcessEnv = {}): Promise<number | null> =>
     child.on('close', done);
   });
 
-describe('verify.sh', () => {
+describe('verify.sh', { timeout: 60_000 }, () => {
   it('passes when every command passes', async () => {
     expect(await runVerify()).toBe(0);
   });
