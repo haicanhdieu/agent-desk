@@ -13,12 +13,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // .agent/skills/dev-review/scripts/sync.sh, driven in a throwaway repo whose `origin` is a local bare repo (no network).
 // The repo holds a copy of the skill and pod scripts, because in place the script runs from the tree it switches.
 const here = resolve(__dirname, '..');
 const branch = 'feat/12-add-thing';
+
+// Each test runs many real git and bash processes; the 5 s default times out on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 let dir: string;
 let repo: string;
