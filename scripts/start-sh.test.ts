@@ -11,7 +11,11 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Every test spawns git and bash several times; on a loaded CI runner (the suite files run in parallel) the first
+// one took 11.8 s against the 5 s default and timed out, though it needs about 0.1 s alone.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 // .agent/skills/dev-build/scripts/start.sh, driven in a throwaway repo whose `origin` is a local bare repo (no network).
 const start = resolve(__dirname, '..', '.agent', 'skills', 'dev-build', 'scripts', 'start.sh');
