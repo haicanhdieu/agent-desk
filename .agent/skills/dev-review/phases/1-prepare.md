@@ -1,16 +1,22 @@
-# Phase 1: Prepare (board and branch, in parallel)
+# Phase 1: Prepare (board and branch)
 
 Ends with the card at `In review` and a `WORKTREE` rebased on the fresh target branch and pushed.
 
-## 1. Spawn both in one message
+## 1. Spawn
+
+Run `bash <main checkout>/scripts/detect-env.sh` and read its `mode=` line.
+
+- **`mode=runner-pod`:** spawn the Board setter first, wait for its reply, then spawn the Branch syncer. The syncer may switch the main checkout to the PR branch, so nothing else may run then.
+- **Anything else:** spawn both in one message.
 
 - **Board setter** (skip when `ISSUE=none`).
 - **Branch syncer**, with `PR`, `HEAD_BRANCH`, `BASE_BRANCH`. It runs `sync.sh`, resolves any rebase conflict, and pushes.
 
 ## 2. Check the replies
 
-- **Board:** run `board.sh get <issue>` yourself; it must say `In review`.
-- **Syncer, `STATUS: done`:** all of these must hold:
+- **Board:** run `board.sh get <issue>` yourself; it must say `In review` (unless the board is unavailable: [No board](../SKILL.md#rules-in-every-phase)).
+- **Syncer, `STATUS: done`:** keep its `WORKTREE` and `IN_PLACE`. All of these must hold:
+  - with `IN_PLACE: yes`, `<worktree>` is the main checkout;
   - `git -C <worktree> status` shows no rebase in progress and a clean tree;
   - `git -C <worktree> fetch origin <BASE_BRANCH>` then `git -C <worktree> merge-base --is-ancestor origin/<BASE_BRANCH> HEAD` succeeds;
   - `gh pr view <pr> --json headRefOid --jq .headRefOid` equals `git -C <worktree> rev-parse HEAD`.

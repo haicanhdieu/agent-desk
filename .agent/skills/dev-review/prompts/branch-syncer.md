@@ -24,7 +24,7 @@ bash {MAIN}/.agent/skills/dev-review/scripts/sync.sh {PR} "{HEAD_BRANCH}" "{BASE
 1. `git -C <worktree> status`. For each conflicted file, read both sides and `git -C <worktree> log "origin/{BASE_BRANCH}" -- <file>` to learn why the target changed it.
 2. Resolve so both intents survive. Never drop the target's change just to make the PR apply.
 3. `git add`, `git rebase --continue`; repeat until the rebase finishes.
-4. `devbox run -- pnpm install`, `devbox run fix` until `fix: clean.`, then typecheck and test (`pnpm --filter @agentdesk/<pkg> …`) each package the conflicts touched. Commit anything `fix` changed.
+4. With `P={MAIN}/.agent/skills/dev-review/scripts/pod-run.sh`: `bash "$P" <worktree> install`, `bash "$P" <worktree> fix` until `fix: clean.`, then typecheck and test (`bash "$P" <worktree> run pnpm --filter @agentdesk/<pkg> …`) each package the conflicts touched. Commit anything `fix` changed.
 
 If the two sides want contradictory behavior and choosing is a product decision, leave the rebase as it is and reply `blocked`.
 
@@ -45,6 +45,7 @@ Reply with exactly these sections:
 ```text
 STATUS: done | blocked | refused
 WORKTREE: <abs path>
+IN_PLACE: yes | no   (from sync.sh)
 HEAD: <sha after push>
 REBASE: clean | up-to-date | conflicts
 RESOLVED: <file → how both intents were kept, or "none">

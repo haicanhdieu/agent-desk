@@ -85,7 +85,7 @@ done
 names=$(printf '%s\n' "$files" | grep -E '(\.(sh|mjs|py)|(^|/)(Dockerfile|nginx\.conf))$' | sed 's#.*/##' | sort -u)
 related() { # related <test dir>: basenames of the test files in it that mention a changed file
   [ -n "$names" ] && [ -d "$1" ] || return 0
-  printf '%s\n' "$names" | while read -r n; do grep -rlF -- "$n" "$1" --include='*.test.ts' --exclude-dir=node_modules; done |
+  printf '%s\n' "$names" | while read -r n; do grep -rlF --include='*.test.ts' --exclude-dir=node_modules -- "$n" "$1"; done |
     sed 's#.*/##' | sort -u | tr '\n' ' '
 }
 script_related=$(related scripts)
