@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { collectExports, mapEntry, rowsOf, sendExport } from '../agents/opencode/transcript.mjs';
+import { collectExports, mapEntry, mapUsage, rowsOf, sendExport, usageLine } from '../agents/opencode/transcript.mjs';
 
 const script = join(import.meta.dirname, '..', 'agents', 'opencode', 'transcript.mjs');
 const stubs = join(import.meta.dirname, 'stubs');
@@ -39,12 +39,36 @@ const sent = async (): Promise<Wire[]> =>
   existsSync(out)
     ? (await readFile(out, 'utf8'))
         .split('\n')
-        .filter(Boolean)
-        .map((l) => {
-          expect(l.startsWith('agentdesk: transcript ')).toBe(true);
-          return decode(l);
-        })
+        .filter((l) => l.startsWith('agentdesk: transcript '))
+        .map(decode)
     : [];
+
+interface UsageSent {
+  id: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cacheWriteLongTokens: number;
+  reasoningTokens?: number;
+}
+const usageSent = async (): Promise<UsageSent[]> =>
+  existsSync(out)
+    ? (await readFile(out, 'utf8'))
+        .split('\n')
+        .filter((l) => l.startsWith('agentdesk: usage '))
+        .map((l) => JSON.parse(Buffer.from(l.replace('agentdesk: usage ', ''), 'base64').toString('utf8')) as UsageSent)
+    : [];
+
+const assistant = (id: string, tokens: unknown, model: unknown = { id: 'org/model-b' }) => ({
+  id,
+  type: 'assistant',
+  time: { created: 1, completed: 2 },
+  content: [],
+  model,
+  tokens,
+});
 
 describe('opencode transcript adapter', () => {
   // The fixture is a real `opencode session export <id>` (CLI 2.4.1, scrubbed): { info, messages }, a user message, an
@@ -97,6 +121,80 @@ describe('opencode transcript adapter', () => {
     ]) {
       expect(mapEntry(row, SESSION)).toEqual([]);
     }
+  });
+
+  describe('usage', () => {
+    const tokens = { input: 100, output: 40, reasoning: 10, cache: { read: 30, write: 5 } };
+
+    it('maps a completed assistant message to disjoint buckets with reasoning inside output', () => {
+      expect(mapUsage(assistant('msg_9', tokens), SESSION)).toEqual({
+        id: `${SESSION}:msg_9`,
+        model: 'org/model-b',
+        inputTokens: 100,
+        outputTokens: 50,
+        cacheReadTokens: 30,
+        cacheWriteTokens: 5,
+        cacheWriteLongTokens: 0,
+        reasoningTokens: 10,
+      });
+    });
+
+    it('gives nothing for a message that is not completed, has no model, or has zero, missing or invalid tokens', () => {
+      const zero = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
+      expect(mapUsage({ ...assistant('a', tokens), time: { created: 1 } }, SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', tokens, null), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', tokens, { id: '' }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', zero), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', undefined), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', { ...tokens, input: -1 }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', { ...tokens, output: 1.5 }), SESSION)).toBeUndefined();
+      expect(mapUsage({ type: 'user', id: 'u', text: 'x' }, SESSION)).toBeUndefined();
+      expect(mapUsage('x', SESSION)).toBeUndefined();
+    });
+
+    it('defaults missing optional buckets to 0', () => {
+      expect(mapUsage(assistant('a', { input: 5, output: 3 }), SESSION)).toMatchObject({
+        inputTokens: 5,
+        outputTokens: 3,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        reasoningTokens: 0,
+      });
+    });
+
+    it('prints one usage line per assistant call with tokens, and none twice over repeated flushes', async () => {
+      sendExport({ id: SESSION, text: fixture, stateDir, out });
+      sendExport({ id: SESSION, text: fixture, stateDir, out });
+      expect(await usageSent()).toEqual([
+        {
+          id: `${SESSION}:msg_004`,
+          model: 'org/model-a',
+          inputTokens: 5,
+          outputTokens: 3,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWriteLongTokens: 0,
+          reasoningTokens: 0,
+        },
+      ]);
+    });
+
+    it('keeps several models as separate calls and sends a call that appeared since', async () => {
+      const whole = JSON.parse(fixture) as { messages: unknown[] };
+      sendExport({ id: SESSION, text: fixture, stateDir, out });
+      whole.messages.push(assistant('msg_007', tokens));
+      sendExport({ id: SESSION, text: JSON.stringify(whole), stateDir, out });
+      const lines = await usageSent();
+      expect(lines.map((l) => [l.id, l.model])).toEqual([
+        [`${SESSION}:msg_004`, 'org/model-a'],
+        [`${SESSION}:msg_007`, 'org/model-b'],
+      ]);
+    });
+
+    it('prints nothing for a body over 1000 chars', () => {
+      const u = mapUsage(assistant('a', tokens), SESSION);
+      expect(u && usageLine({ ...u, model: 'm'.repeat(2000) })).toBeUndefined();
+    });
   });
 
   it('maps tool parts of an assistant message to tool rows, after its text; the input is in state.input', () => {
