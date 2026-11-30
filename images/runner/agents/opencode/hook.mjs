@@ -166,11 +166,12 @@ export async function consume(events, env = process.env) {
           const ids = jobs.get(session) ?? new Set();
           if (job.status === 'running') {
             if (!finished.has(job.id)) ids.add(job.id);
-          } else {
-            ids.delete(job.id);
+          } else if (ids.delete(job.id)) {
+            // Only a job seen running can come back as a late duplicate.
             finished.add(job.id);
           }
-          jobs.set(session, ids);
+          if (ids.size > 0) jobs.set(session, ids);
+          else jobs.delete(session);
           break;
         }
         default:
