@@ -133,6 +133,45 @@ export function stopSessionRejection(input: StopSessionInput): string | undefine
   return undefined;
 }
 
+export interface ReplyRejectionInput {
+  phase: RunPhase;
+  /** Terminals the workflow counts as attached (a person is already looking at the run). */
+  attached: number;
+  ending: boolean;
+  finishRequested: boolean;
+  stopRequested: boolean;
+  /** A resume (a person's, or an earlier reply) was accepted and not yet acted on. */
+  resumeAccepted: boolean;
+  /** What the run was doing when the session end began or when it parked; `needs_input` means it waits for an answer. */
+  parkKind: ParkKind | undefined;
+  /** `patched('ticket-reply')`: false for a run that started before replies existed. */
+  patched: boolean;
+}
+
+/**
+ * Why a ticket reply cannot be taken, or `undefined` when it can: only a run that waits for an answer takes one. That is
+ * an `idle` run nobody is attached to (it parks now, then resumes), a run parked on a question, or one whose idle end is
+ * already under way (the resume queues behind it).
+ */
+export function replyRejection(input: ReplyRejectionInput): string | undefined {
+  if (!input.patched) return 'This run started before ticket replies were available';
+  if (input.finishRequested) return 'This run is being finished';
+  if (input.stopRequested) return 'This run is being stopped';
+  if (input.resumeAccepted) return 'This run is already being resumed';
+  switch (input.phase) {
+    case 'idle':
+      return input.attached > 0 ? 'A person is attached to this run' : undefined;
+    case 'parked':
+      return input.parkKind === 'needs_input' ? undefined : 'This run is not waiting for an answer';
+    case 'ending':
+      return input.parkKind === 'needs_input' && !input.finishRequested
+        ? undefined
+        : 'This run is not waiting for an answer';
+    default:
+      return 'This run is not waiting for an answer';
+  }
+}
+
 /**
  * A `stopSession` update waits for the session to end for the stop (`stopSessionEnding`), or for the run to be finalized
  * or parked by something else (idle timer, lost pod) before the main loop began the stop's own end.

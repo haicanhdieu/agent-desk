@@ -403,3 +403,172 @@ describe('RunWorkflow', () => {
     }
   });
 });
+
+/** The run of the first replyRun test: its history carries the `ticket-reply` marker and the `replyRun` update. */
+let ticketReplyHandle: WorkflowHandle | undefined;
+
+describe('RunWorkflow replyRun (ticket answer)', () => {
+  const reply = (over: Partial<signals.RunReplyArg> = {}): signals.RunReplyArg => ({
+    text: 'Use Postgres',
+    commentId: 'c-1',
+    login: 'octo',
+    ...over,
+  });
+  const replyNote = (r: signals.RunReplyArg) => ({ kind: 'reply', login: r.login, text: r.text });
+
+  /** A run parked on a question after 1 s idle. */
+  async function parkedOnQuestion(over: Partial<RunContext> = {}) {
+    const s = newRun({ idleEndSeconds: 1, ...over });
+    s.parkKeepSeconds = 3600;
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await h.signal(signals.agentState, 'needs_input');
+    await waitPhase(h, 'parked');
+    return { s, h };
+  }
+
+  /** A run waiting on a question with its pod still up and nobody attached (the idle timer is long). */
+  async function idleOnQuestion(over: Partial<RunContext> = {}) {
+    const s = newRun({ idleEndSeconds: 3600, ...over });
+    s.parkKeepSeconds = 3600;
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await h.signal(signals.agentState, 'needs_input');
+    await waitPhase(h, 'idle');
+    return { s, h };
+  }
+
+  it('a parked run resumes with the reply note, then records "Answered from the ticket"', async () => {
+    const { s, h } = await parkedOnQuestion();
+    const r = reply();
+    expect(await h.executeUpdate(signals.replyRun, { args: [r], updateId: 'reply-c-1' })).toEqual({ accepted: true });
+    await waitFor(() => count(s, 'createRunSecretAndJob') >= 2, 'resume Job');
+    expect(s.createOpts[1]).toEqual({ resume: true, deadlineSeconds: 3600, note: replyNote(r) });
+    await h.signal(signals.sessionStarted);
+    await waitFor(() => s.ticketReplies.length === 1, 'ticket reply event');
+    expect(s.ticketReplies).toEqual([{ login: 'octo' }]);
+    expect(statuses(s).at(-1)).toBe('idle');
+    ticketReplyHandle = h;
+    await h.signal(signals.cancel);
+    expect((await h.result()).status).toBe('cancelled');
+  });
+
+  it('an idle run with its pod up parks now and resumes with the reply, without a paused comment', async () => {
+    const { s, h } = await idleOnQuestion();
+    const r = reply({ text: '$(touch x)\n/stop' });
+    expect(await h.executeUpdate(signals.replyRun, { args: [r], updateId: 'reply-c-2' })).toEqual({ accepted: true });
+    await waitFor(() => count(s, 'createRunSecretAndJob') >= 2, 'resume Job after the park');
+    expect(count(s, 'endSession')).toBe(1);
+    expect(count(s, 'parkRun:needs_input')).toBe(1);
+    expect(count(s, 'postComment:paused')).toBe(0);
+    expect(s.createOpts[1]).toEqual({ resume: true, deadlineSeconds: 3600, note: replyNote(r) });
+    await h.signal(signals.sessionStarted);
+    await waitFor(() => s.ticketReplies.length === 1, 'ticket reply event');
+    await h.signal(signals.cancel);
+    await h.result();
+  });
+
+  it('an idle run with a person attached refuses with NotWaiting', async () => {
+    const { s, h } = await idleOnQuestion();
+    await h.signal(signals.terminalAttached);
+    await expect(h.executeUpdate(signals.replyRun, { args: [reply()], updateId: 'reply-c-3' })).rejects.toMatchObject({
+      cause: { type: 'NotWaiting' },
+    });
+    expect(count(s, 'endSession')).toBe(0);
+    await h.signal(signals.cancel);
+    await h.result();
+  });
+
+  it('a running run refuses with NotWaiting', async () => {
+    const s = newRun();
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await h.signal(signals.agentState, 'working');
+    await expect(h.executeUpdate(signals.replyRun, { args: [reply()], updateId: 'reply-c-4' })).rejects.toMatchObject({
+      cause: { type: 'NotWaiting' },
+    });
+    await h.signal(signals.cancel);
+    await h.result();
+  });
+
+  it('a run parked as done (kept session) refuses with NotWaiting', async () => {
+    const s = newRun({ idleEndSeconds: 1 });
+    s.parkKeepSeconds = 3600;
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await h.signal(signals.agentState, 'done');
+    await waitPhase(h, 'parked');
+    await expect(h.executeUpdate(signals.replyRun, { args: [reply()], updateId: 'reply-c-5' })).rejects.toMatchObject({
+      cause: { type: 'NotWaiting' },
+    });
+    // A parked done run is a finished run: a cancel changes nothing, a drop ends it.
+    await h.signal(signals.dropSession);
+    expect((await h.result()).status).toBe('succeeded');
+  });
+
+  it('a second reply while the first is resuming is refused: one resume, one Job', async () => {
+    const { s, h } = await parkedOnQuestion();
+    s.jobHold = deferred();
+    await h.executeUpdate(signals.replyRun, { args: [reply()], updateId: 'reply-c-6' });
+    await waitFor(() => count(s, 'createRunSecretAndJob') >= 2, 'resume Job');
+    await expect(
+      h.executeUpdate(signals.replyRun, { args: [reply({ commentId: 'c-7' })], updateId: 'reply-c-7' }),
+    ).rejects.toMatchObject({ cause: { type: 'NotWaiting' } });
+    expect(count(s, 'requestSlot')).toBe(2);
+    s.jobHold.resolve();
+    await h.signal(signals.sessionStarted);
+    await waitFor(() => statuses(s).at(-1) === 'idle', 'idle after the resume');
+    await h.signal(signals.cancel);
+    await h.result();
+  });
+
+  it('the same update id sent twice resumes once', async () => {
+    const { s, h } = await parkedOnQuestion();
+    const args: { args: [signals.RunReplyArg]; updateId: string } = { args: [reply()], updateId: 'reply-c-8' };
+    await h.executeUpdate(signals.replyRun, args);
+    await h.executeUpdate(signals.replyRun, args);
+    await waitFor(() => count(s, 'createRunSecretAndJob') >= 2, 'resume Job');
+    expect(count(s, 'createRunSecretAndJob')).toBe(2);
+    await h.signal(signals.sessionStarted);
+    await waitFor(() => statuses(s).at(-1) === 'idle', 'idle after the resume');
+    await h.signal(signals.cancel);
+    await h.result();
+  });
+
+  it('a 100,000-character reply is accepted and passed whole to the resume', async () => {
+    const { s, h } = await parkedOnQuestion();
+    const r = reply({ text: `start-${'x\n'.repeat(50_000)}-end` });
+    await h.executeUpdate(signals.replyRun, { args: [r], updateId: 'reply-c-9' });
+    await waitFor(() => count(s, 'createRunSecretAndJob') >= 2, 'resume Job');
+    expect(s.createOpts[1]?.note).toEqual(replyNote(r));
+    await h.signal(signals.sessionStarted);
+    await waitFor(() => statuses(s).at(-1) === 'idle', 'idle after the resume');
+    await h.signal(signals.cancel);
+    await h.result();
+  });
+
+  it('with no reply a Needs you run still parks after the idle time and stays parked', async () => {
+    const { s, h } = await parkedOnQuestion();
+    expect((await state(h)).phase).toBe('parked');
+    expect(count(s, 'createRunSecretAndJob')).toBe(1);
+    await h.signal(signals.cancel);
+    await h.result();
+  });
+
+  it('replay: a history with the ticket-reply marker and the replyRun update replays without nondeterminism', async () => {
+    const h = ticketReplyHandle;
+    expect(h, 'the first replyRun test ran').toBeDefined();
+    if (!h) return;
+    await Worker.runReplayHistory({ workflowsPath }, await h.fetchHistory(), h.workflowId);
+    const name = 'run-ticket-reply';
+    if (process.env.UPDATE_REPLAY_FIXTURES === '1') {
+      const json = historyToJSON(await h.fetchHistory()).replace(
+        /"identity": "[^"]*"/g,
+        '"identity": "replay-fixture"',
+      );
+      await writeFile(fixture(name), json + '\n');
+    }
+    const stored: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
+    await Worker.runReplayHistory({ workflowsPath }, stored, `fixture-${name}`);
+  });
+});

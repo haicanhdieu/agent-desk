@@ -70,6 +70,11 @@ function ActionLabel({ label }: { label: string }) {
 }
 
 /** Notes under the title: the agent's note, then the session line. */
+/** The ticket reply command (ADR 0042): a comment starting `/reply ` on the issue or pull request answers the agent. */
+const REPLY_ON_TICKET = 'Or comment /reply <your answer> on the issue or pull request.';
+const REPLY_ON_TICKET_RESUMES =
+  'Or comment /reply <your answer> on the issue or pull request: that also resumes the run.';
+
 function SessionLines({ data }: { data: RunDetailData }) {
   return (
     <>
@@ -144,6 +149,7 @@ function PausedNotice({
         }
       >
         <SessionLines data={data} />
+        <div>{REPLY_ON_TICKET_RESUMES}</div>
       </Banner>
     </>
   );
@@ -413,6 +419,7 @@ export function RunTerminalArea({
         Type your answer in the terminal below, or Finish to end the run as succeeded. The idle timer is paused while
         this page is attached. Pauses after 30 min with nobody attached.
       </div>
+      <div>{REPLY_ON_TICKET}</div>
     </Banner>
   ) : undefined;
   const notice = liveNotice ? (

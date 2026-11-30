@@ -69,3 +69,31 @@ describe('usablePodReason', () => {
       expect(usablePodReason(bad)).toBeUndefined();
   });
 });
+
+describe('reply resume note', () => {
+  const frame = (login: string, text: string) => `Agent Desk: ${login} answered on the ticket:\n${text}`;
+
+  it('frames the answer with the login and keeps shell characters, quotes and a /stop line verbatim', () => {
+    const text = '$(touch x); "quoted" \'single\'\n/stop';
+    expect(resumeNoteText({ kind: 'reply', login: 'octo', text }, '3Gi')).toBe(frame('octo', text));
+  });
+
+  it('keeps a 65,536-character answer whole', () => {
+    const text = `start-${'x'.repeat(65_536)}-end`;
+    expect(resumeNoteText({ kind: 'reply', login: 'octo', text }, '3Gi')).toBe(frame('octo', text));
+  });
+
+  it('strips control characters other than newline from the login and the text', () => {
+    const out = resumeNoteText({ kind: 'reply', login: 'oc\u0007to\r', text: 'a\u001b[31mb\tc\nd\u0000' }, '3Gi');
+    expect(out).toBe(frame('octo', 'a[31mb\tc\nd'));
+  });
+
+  it('leaves the end note unchanged when no kind is given', () => {
+    expect(resumeNoteText({ end: { kind: 'lost' } }, '3Gi')).toBe(
+      'Agent Desk: your last session was killed (pod lost, no exit code). Resumed. Background processes and /tmp are gone.',
+    );
+    expect(resumeNoteText({ kind: 'end', end: { kind: 'lost' } }, '3Gi')).toBe(
+      'Agent Desk: your last session was killed (pod lost, no exit code). Resumed. Background processes and /tmp are gone.',
+    );
+  });
+});

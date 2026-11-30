@@ -8,6 +8,7 @@ import {
   idleFixStatus,
   idleTimerApplies,
   nextTurnState,
+  replyRejection,
   stopSessionRejection,
   stoppedStatus,
   type TurnState,
@@ -304,5 +305,42 @@ describe('a reopened session of a succeeded run', () => {
     } as const;
     expect(stopSessionRejection({ ...base, reopened: true })).toBe('A reopened session can only be closed');
     expect(stopSessionRejection({ ...base, reopened: false })).toBeUndefined();
+  });
+});
+
+describe('replyRejection', () => {
+  const base = {
+    phase: 'idle' as RunPhase,
+    attached: 0,
+    ending: false,
+    finishRequested: false,
+    stopRequested: false,
+    resumeAccepted: false,
+    parkKind: undefined,
+    patched: true,
+  };
+  it('takes a reply while idle with nobody attached, parked on a question, or ending for an idle park', () => {
+    expect(replyRejection(base)).toBeUndefined();
+    expect(replyRejection({ ...base, phase: 'parked', parkKind: 'needs_input' })).toBeUndefined();
+    expect(replyRejection({ ...base, phase: 'ending', ending: true, parkKind: 'needs_input' })).toBeUndefined();
+  });
+  it('refuses a run that started before replies existed', () => {
+    expect(replyRejection({ ...base, patched: false })).toMatch(/before ticket replies/);
+  });
+  it('refuses while a finish, a stop or a resume is under way', () => {
+    expect(replyRejection({ ...base, finishRequested: true })).toMatch(/finished/);
+    expect(replyRejection({ ...base, stopRequested: true })).toMatch(/stopped/);
+    expect(replyRejection({ ...base, resumeAccepted: true })).toMatch(/already being resumed/);
+  });
+  it('refuses an idle run a person is attached to', () => {
+    expect(replyRejection({ ...base, attached: 1 })).toMatch(/attached/);
+  });
+  it('refuses every phase that is not waiting for an answer', () => {
+    for (const phase of PHASES.filter((p) => p !== 'idle' && p !== 'parked' && p !== 'ending')) {
+      expect(replyRejection({ ...base, phase })).toMatch(/not waiting/);
+    }
+    expect(replyRejection({ ...base, phase: 'parked', parkKind: 'done' })).toMatch(/not waiting/);
+    expect(replyRejection({ ...base, phase: 'ending', parkKind: 'done' })).toMatch(/not waiting/);
+    expect(replyRejection({ ...base, phase: 'ending', parkKind: undefined })).toMatch(/not waiting/);
   });
 });

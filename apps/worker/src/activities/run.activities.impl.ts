@@ -174,6 +174,11 @@ const SETUP_FAILED_EXIT_CODE = 78;
 const RESUME_FAILED_EXIT_CODE = 79;
 const COMMENT_TAIL_CHARS = 2000;
 const COMMENT_REASON_CHARS = 500;
+/** The agent's note in the question comment is cut here (the note is the agent's own words: bound what the ticket gets). */
+const QUESTION_NOTE_CHARS = 500;
+/** Every line terminator a quoted note is split at (CR, LF, U+2028, U+2029). */
+const QUOTE_LINE_BREAK = /\r\n|[\r\n\u2028\u2029]/;
+const REPLY_HINT = 'To answer, comment `/reply <your answer>` on this ticket.';
 
 const SetupMarkerPayload = z.object({
   kind: z.string(),
@@ -286,6 +291,9 @@ interface RunDetails {
   triggeredByExternalId: string | null;
   /** The organization's status now: a suspended organization's run is not started (a resume still is). */
   orgStatus: 'active' | 'suspended';
+  /** The agent's last note (already capped and redacted when stored) and when the run last became idle; null when unset. */
+  agentNote: string | null;
+  idleSince: Date | null;
 }
 
 /** Env names of a pasted credentials file and its version marker (the runner reads both; see images/runner/entrypoint.sh). */
@@ -354,6 +362,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         agentId: runs.agentId,
         triggeredBy: runs.triggeredBy,
         triggeredByExternalId: runs.triggeredByExternalId,
+        agentNote: runs.agentNote,
+        idleSince: runs.idleSince,
       })
       .from(runs)
       .innerJoin(projects, eq(projects.id, runs.projectId))
@@ -402,6 +412,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       agentId: r.agentId,
       triggeredBy: r.triggeredBy,
       triggeredByExternalId: r.triggeredByExternalId,
+      agentNote: r.agentNote,
+      idleSince: r.idleSince,
     };
   }
 
@@ -775,7 +787,20 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       return `Agent Desk started run #${d.number} (\`/${oneLine(d.command)}\`, ${via}).\n\nFollow it here: ${link}`;
     }
     if (kind === 'paused') {
-      return `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped after the idle time.\n\nResume it here: ${link}`;
+      return `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped after the idle time.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`;
+    }
+    if (kind === 'question') {
+      // Fixed first line (never a command). The agent's note is quoted line by line so no line of it can start with `/`.
+      const note = redact(d.agentNote ?? '', secrets)
+        .slice(0, QUESTION_NOTE_CHARS)
+        .trim();
+      const quoted = note === '' ? [] : [...note.split(QUOTE_LINE_BREAK).map((l) => `> ${l}`.trimEnd()), ''];
+      return [
+        `Agent Desk run #${d.number} is waiting for your answer.`,
+        '',
+        ...quoted,
+        `To answer, comment \`/reply <your answer>\` on this ticket, or open the run: ${link}`,
+      ].join('\n');
     }
     const status = fd?.status ?? d.status;
     const took = duration(d);
@@ -802,7 +827,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     // The finish comment names the end status, so a re-opened run that ends differently posts again; the same status
     // does not. Marker without a status (written before statuses were recorded) counts as posted.
     const status = kind === 'finish' ? (fd?.status ?? d.status) : undefined;
-    const stored = d.outbox[kind];
+    // A question is posted once per Needs-you entry: its marker is keyed by when the run became idle.
+    const key = kind === 'question' ? `question:${d.idleSince?.toISOString() ?? ''}` : kind;
+    const stored = d.outbox[key];
     if (stored !== undefined) {
       const storedStatus = FinishMarker.safeParse(stored).data?.status;
       if (status === undefined || storedStatus === undefined || storedStatus === status) return; // already posted
@@ -818,13 +845,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     }
     // At least once: a crash between the post and this write posts again on retry.
     await withOrg(db, ctx.orgId, async (tx) => {
-      const marker = JSON.stringify({ [kind]: { commentId, at: now(), ...(status !== undefined && { status }) } });
+      const marker = JSON.stringify({ [key]: { commentId, at: now(), ...(status !== undefined && { status }) } });
       // Write only if nothing is stored yet, or (finish) the stored status is recorded and differs: a concurrent
       // retry of the same status loses this race and does not append a second event.
       const notYetPosted =
         status === undefined
-          ? sql`not (${runs.outbox} ? ${kind})`
-          : sql`(not (${runs.outbox} ? ${kind}) or ${runs.outbox} -> ${kind} ->> 'status' is distinct from ${status} and ${runs.outbox} -> ${kind} ? 'status')`;
+          ? sql`not (${runs.outbox} ? ${key})`
+          : sql`(not (${runs.outbox} ? ${key}) or ${runs.outbox} -> ${key} ->> 'status' is distinct from ${status} and ${runs.outbox} -> ${key} ? 'status')`;
       const updated = await tx
         .update(runs)
         .set({ outbox: sql`${runs.outbox} || ${marker}::jsonb` })
@@ -1403,6 +1430,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     deleteJob: guarded('delete run Job', deleteJob),
     recordEndingDeadline: guarded('record ending deadline', recordEndingDeadline),
     recordAutoResume: guarded('record auto resume', session.recordAutoResume),
+    recordTicketReply: guarded('record ticket reply', session.recordTicketReply),
     ensureJobGone: guarded('clean up run Job', ensureJobGone),
     deleteRunVolume: guarded('delete run volume', deleteRunVolume),
     parkRun: guarded('park run', session.parkRun),

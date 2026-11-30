@@ -270,6 +270,18 @@ test('a paused run says it pauses after 30 min with nobody attached; a live idle
   await expect(page.getByText(/Pauses after 30 min with nobody attached\./)).toBeVisible();
 });
 
+test('TC-13.1: the Needs you banner says a /reply comment on the ticket answers the agent', async ({ page }) => {
+  await page.goto(runUrl(IDLE_RUN));
+  await expect(page.getByText('Or comment /reply <your answer> on the issue or pull request.')).toBeVisible();
+});
+
+test('TC-13.2: the paused notice carries the /reply line and says it also resumes the run', async ({ page }) => {
+  await page.goto(runUrl(PAUSED_RUN));
+  await expect(
+    page.getByText('Or comment /reply <your answer> on the issue or pull request: that also resumes the run.'),
+  ).toBeVisible();
+});
+
 test('a run nobody resumed in time shows that its saved session was deleted, with no actions', async ({ page }) => {
   await page.goto(runUrl(EXPIRED_RUN));
   await expect(

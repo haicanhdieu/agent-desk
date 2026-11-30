@@ -49,7 +49,7 @@ export interface RequestSlotInput {
   limit: number;
 }
 
-export type CommentKind = 'queued' | 'start' | 'finish' | 'paused';
+export type CommentKind = 'queued' | 'start' | 'finish' | 'paused' | 'question';
 
 /** What `requestSlot` knows about the gate once it has seen the request. */
 export interface RequestSlotResult {
@@ -206,4 +206,6 @@ export interface RunActivities {
   ): Promise<void>;
   /** Appends one `lifecycle` event: `auto_resume` or `auto_resume_gave_up` (fixed text, §3). */
   recordAutoResume(ctx: RunContext, input: RecordAutoResumeInput): Promise<void>;
+  /** Appends one `lifecycle` event `ticket_reply` ("Answered from the ticket by @login"); never the reply text. */
+  recordTicketReply(ctx: RunContext, input: { login: string; at: string }): Promise<void>;
 }

@@ -2522,6 +2522,79 @@ describe('postComment paused', () => {
   });
 });
 
+describe('postComment question', () => {
+  const setIdle = (runId: string, note: string | null, idleSince: string) =>
+    asOwner((c) =>
+      c.query(`update runs set status = 'idle', agent_note = $2, idle_since = $3 where id = $1`, [
+        runId,
+        note,
+        idleSince,
+      ]),
+    );
+  const postedSince = async (before: number) => (await store.listPosted()).slice(before);
+
+  it('posts the first line, the note quoted line by line, the /reply hint and the run link, once per entry', async () => {
+    const runId = await seedRun('x', 'idle');
+    await setIdle(runId, 'Which database?\n/stop\nPostgres or MySQL', '2026-11-12T00:00:00Z');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    const before = (await store.listPosted()).length;
+    await acts.postComment(ctx, 'question');
+    await acts.postComment(ctx, 'question');
+    const posted = await postedSince(before);
+    expect(posted).toHaveLength(1);
+    const number = (await load(runId)).run?.number;
+    const body = posted[0]?.body ?? '';
+    expect(body.split('\n')[0]).toBe(`Agent Desk run #${number} is waiting for your answer.`);
+    expect(body).toContain('> Which database?\n> /stop\n> Postgres or MySQL');
+    expect(body.split('\n').filter((l) => l.startsWith('/'))).toEqual([]);
+    expect(body).toContain('/reply <your answer>');
+    expect(body).toContain(`http://localhost:5173/o/acme/p/${projectId}/runs/${number}`);
+  });
+
+  it('posts again when the run enters Needs you again', async () => {
+    const runId = await seedRun('x', 'idle');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    const before = (await store.listPosted()).length;
+    await setIdle(runId, 'first?', '2026-11-12T00:00:00Z');
+    await acts.postComment(ctx, 'question');
+    await setIdle(runId, 'second?', '2026-11-12T01:00:00Z');
+    await acts.postComment(ctx, 'question');
+    const posted = await postedSince(before);
+    expect(posted.map((p) => (p.body.includes('first?') ? 'first' : 'second'))).toEqual(['first', 'second']);
+  });
+
+  it('caps the note at 500 characters', async () => {
+    const runId = await seedRun('x', 'idle');
+    await setIdle(runId, `${'a'.repeat(700)}END`, '2026-11-12T00:00:00Z');
+    const acts = createRunActivities(deps());
+    const before = (await store.listPosted()).length;
+    await acts.postComment(await ctxFor(runId), 'question');
+    const body = (await postedSince(before))[0]?.body ?? '';
+    expect(body).toContain('a'.repeat(500));
+    expect(body).not.toContain('a'.repeat(501));
+    expect(body).not.toContain('END');
+  });
+
+  it('redacts a secret in the note', async () => {
+    const runId = await seedRun('x', 'idle');
+    await setIdle(runId, 'token ghp_abcdefghijklmnopqrstuvwxyz0123456789 ok?', '2026-11-12T00:00:00Z');
+    const acts = createRunActivities(deps());
+    const before = (await store.listPosted()).length;
+    await acts.postComment(await ctxFor(runId), 'question');
+    expect((await postedSince(before))[0]?.body).not.toContain('ghp_abcdefghijklmnopqrstuvwxyz0123456789');
+  });
+
+  it('the paused comment tells how to reply', async () => {
+    const runId = await seedRun('x', 'paused');
+    const acts = createRunActivities(deps());
+    const before = (await store.listPosted()).length;
+    await acts.postComment(await ctxFor(runId), 'paused');
+    expect((await postedSince(before))[0]?.body).toContain('/reply <your answer>');
+  });
+});
+
 describe('postComment queued', () => {
   it('posts once across two calls, says the slots are in use, links the run and records the outbox key', async () => {
     const runId = await seedRun('x', 'queued');
@@ -2661,6 +2734,12 @@ describe('resume mode', () => {
       expect((await envAfter({ resume: true, note }))?.RESUME_NOTE).toBe(
         'Agent Desk: your last session was killed (agent CLI exited with code 1). Resumed. Background processes and /tmp are gone.',
       );
+    });
+
+    it('a reply note reaches the pod whole: shell characters and a 65,536-character text stay data', async () => {
+      const text = `start $(touch x) "q"\n/stop\n${'x'.repeat(65_536)} end`;
+      const env = await envAfter({ resume: true, note: { kind: 'reply', login: 'octo', text } });
+      expect(env?.RESUME_NOTE).toBe(`Agent Desk: octo answered on the ticket:\n${text}`);
     });
 
     it('an automatic resume names the try', async () => {
