@@ -16,6 +16,7 @@ export * from './schemas/projects';
 export * from './schemas/agents';
 export * from './schemas/skills';
 export * from './schemas/rules';
+export * from './schemas/run-reply';
 export * from './schemas/agent-state';
 export * from './schemas/runs';
 export * from './schemas/usage';

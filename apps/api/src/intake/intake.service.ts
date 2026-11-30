@@ -3,6 +3,7 @@ import type { Client } from '@temporalio/client';
 import type { Db } from '@agentdesk/db';
 import {
   processTicketEvent,
+  makeDeliverReply,
   startRunWorkflow,
   systemClock,
   type AdapterRegistry,
@@ -39,6 +40,7 @@ export class IntakeService {
       botLogin: config.BOT_NAME,
       log,
       startRun: async (orgId, runId) => void (await startRunWorkflow(temporal.workflow, db, orgId, runId, log)),
+      deliverReply: makeDeliverReply(temporal.workflow, log),
     };
   }
 

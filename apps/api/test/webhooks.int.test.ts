@@ -133,6 +133,39 @@ describe('POST /webhooks/:provider', () => {
     expect(t.temporal.callsOfKind('start')).toHaveLength(1);
   });
 
+  it('a signed /reply on a waiting run sends the replyRun update and starts no run; a bad signature does neither', async () => {
+    t.temporal.reset();
+    const aliceId = await userIdOf(t, 'alice');
+    const [waiting] = await withOrg(t.db, orgId, (tx) =>
+      tx
+        .insert(runs)
+        .values({
+          orgId,
+          projectId,
+          command: 'fix',
+          ticketRef: '11',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'idle',
+          idleSince: new Date(Date.now() - 3_600_000),
+          ownerUserId: aliceId,
+        })
+        .returning({ id: runs.id }),
+    );
+    const bad = await webhook({ ticketRef: '11', body: '/reply Use Postgres' }, 'wrong-secret').send();
+    expect(bad.statusCode).toBe(401);
+    expect(t.temporal.callsOfKind('update')).toHaveLength(0);
+
+    const res = await webhook({ ticketRef: '11', body: '/reply Use Postgres' }).send();
+    expect(res.json()).toEqual({ outcome: 'reply_delivered' });
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+    const updates = t.temporal.callsOfKind('update');
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.workflowId).toBe(`run-${waiting?.id}`);
+    expect(updates[0]?.args[0]).toBe('replyRun');
+  });
+
   it('one delivery for an installation two orgs link starts a run in each org and nothing leaks between them', async () => {
     t.temporal.reset();
     const orgB = (await createOrg(t, 'Alice Two', 'alice-two')).id;

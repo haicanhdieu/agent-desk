@@ -144,3 +144,15 @@ describe('rule agentId', () => {
     expect(RuleDto.safeParse(dto).success).toBe(true);
   });
 });
+
+describe('reserved rule command reply', () => {
+  const skill = { ...base, kind: 'skill', skillName: 'fix' };
+  it('CreateRuleRequest and UpdateRuleRequest reject the command reply', () => {
+    expect(CreateRuleRequest.safeParse({ ...skill, command: 'reply' }).success).toBe(false);
+    expect(UpdateRuleRequest.safeParse({ command: 'reply' }).success).toBe(false);
+  });
+  it('still accepts a command that only starts with reply', () => {
+    expect(CreateRuleRequest.safeParse({ ...skill, command: 'review' }).success).toBe(true);
+    expect(CreateRuleRequest.safeParse({ ...skill, command: 'reply-all' }).success).toBe(true);
+  });
+});

@@ -25,10 +25,12 @@ import {
   processTicketEvent,
   startRunWorkflow,
   sweepOutbox,
+  type DeliverReply,
   type IntakeDeps,
   type WorkflowStarter,
 } from '../src';
 import { botTriggerEvent } from './fixtures/bot-comment';
+import { replyEvent } from './fixtures/reply-event';
 
 let pgServer: TestPg;
 let db: Db;
@@ -177,15 +179,17 @@ function harness(over: Partial<IntakeDeps> = {}, getTicketImpl?: (ref: string) =
   } as unknown as CodeHostAdapter; // only checkoutRef is exercised by the intake
   const registry: AdapterRegistry = { board: () => board, codeHost: () => host, providers: () => ['fake'] };
   const startRun = vi.fn(async (_orgId: string, _runId: string) => {});
+  const deliverReply = vi.fn<DeliverReply>(async () => 'delivered');
   const deps: IntakeDeps = {
     db,
     registry,
     startRun,
+    deliverReply,
     clock: { now: () => new Date('2026-11-12T00:00:00Z') },
     botLogin: 'agentdesk[bot]',
     ...over,
   };
-  return { deps, startRun, getTicket, comment };
+  return { deps, startRun, getTicket, comment, deliverReply };
 }
 
 const eventFor = (s: Seed, over: Partial<TicketEvent> = {}): TicketEvent => {
@@ -1221,5 +1225,278 @@ describe('startRunWorkflow and sweepOutbox', () => {
     });
     expect(await startRunWorkflow(dup.starter, db, s.orgId, r.runId ?? '')).toBe(true);
     expect((await runsOf(s))[0]?.workflowId).toBe(`run-${r.runId}`);
+  });
+});
+
+describe('processTicketEvent: /reply to a waiting run', () => {
+  const IDLE_AT = '2026-11-11T23:00:00Z';
+  const REPLY_AT = '2026-11-12T00:00:00Z';
+
+  const waitingRun = (s: Seed, over: Partial<typeof runs.$inferInsert> = {}): Promise<string> =>
+    withOrg(db, s.orgId, async (tx) => {
+      const [r] = await tx
+        .insert(runs)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          command: 'code-review',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'webhook',
+          status: 'idle',
+          idleSince: new Date(IDLE_AT),
+          ownerUserId: s.ownerId,
+          ...over,
+        })
+        .returning({ id: runs.id });
+      return r!.id;
+    });
+  const paused = (s: Seed, over: Partial<typeof runs.$inferInsert> = {}) =>
+    waitingRun(s, {
+      status: 'paused',
+      idleSince: null,
+      pausedAt: new Date(IDLE_AT),
+      pauseReason: 'idle_timeout',
+      sessionExpiresAt: new Date('2026-11-20T00:00:00Z'),
+      ...over,
+    });
+  const reply = (s: Seed, text = 'Use Postgres', over: Partial<TicketEvent> = {}) =>
+    replyEvent(eventFor(s, { createdAt: REPLY_AT }), text, over);
+  const outcomesOf = async (s: Seed) => (await inboundOf(s)).map((r) => r.outcome);
+
+  it('an owner on an idle run delivers the reply once and records reply_delivered', async () => {
+    const s = await seed();
+    const runId = await waitingRun(s);
+    const h = harness();
+    const e = reply(s);
+    const r = await processTicketEvent(h.deps, e, 'webhook');
+    expect(r).toEqual({ outcome: 'reply_delivered', runId });
+    expect(h.deliverReply).toHaveBeenCalledExactlyOnceWith(s.orgId, runId, {
+      text: 'Use Postgres',
+      commentId: e.commentId,
+      login: s.author,
+    });
+    expect(h.startRun).not.toHaveBeenCalled();
+    expect(await outcomesOf(s)).toEqual(['reply_delivered']);
+  });
+
+  it.each(['idle_timeout', 'stopped', 'pod_lost', 'agent_crashed'])(
+    'a paused run (%s, session kept) is answered',
+    async (pauseReason) => {
+      const s = await seed();
+      const runId = await paused(s, { pauseReason });
+      const h = harness();
+      expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('reply_delivered');
+      expect(h.deliverReply).toHaveBeenCalledWith(s.orgId, runId, expect.objectContaining({ text: 'Use Postgres' }));
+    },
+  );
+
+  it('a paused run whose kept session expired is not answered', async () => {
+    const s = await seed();
+    await paused(s, { sessionExpiresAt: new Date('2026-11-11T23:30:00Z') });
+    const h = harness();
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_no_run');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('a comment older than the moment the run began waiting is ignored', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const e = reply(s, 'old', { createdAt: '2026-11-11T22:00:00Z' });
+    expect((await processTicketEvent(h.deps, e, 'poll')).outcome).toBe('ignored_reply_no_run');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it.each(['running', 'succeeded', 'failed', 'cancelled', 'queued'])('a %s run is not answered', async (status) => {
+    const s = await seed();
+    await waitingRun(s, { status, idleSince: null });
+    const h = harness();
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_no_run');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('two waiting runs on one ticket: ambiguous, nothing delivered', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    await paused(s);
+    const h = harness();
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_ambiguous');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('a waiting run on another ticket is not answered', async () => {
+    const s = await seed();
+    await waitingRun(s, { ticketRef: '8' });
+    const h = harness();
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_no_run');
+  });
+
+  it.each(['NONE', 'CONTRIBUTOR', 'FIRST_TIMER'])('association %s is ignored', async (association) => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const r = await processTicketEvent(h.deps, reply(s, 'x', { authorAssociation: association }), 'webhook');
+    expect(r.outcome).toBe('ignored_unauthorized');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('an unlinked commenter is ignored', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const r = await processTicketEvent(
+      h.deps,
+      reply(s, 'x', { author: 'stranger', authorId: 'stranger-1' }),
+      'webhook',
+    );
+    expect(r.outcome).toBe('ignored_owner_unlinked');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('a commenter without a provider user id is ignored', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const { authorId: _drop, ...noId } = reply(s);
+    expect((await processTicketEvent(h.deps, noId, 'webhook')).outcome).toBe('ignored_owner_unlinked');
+  });
+
+  it('a viewer (no run:update) is ignored', async () => {
+    const s = await seed({ role: 'viewer' });
+    await waitingRun(s);
+    const h = harness();
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_not_permitted');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('a linked person with no grant on the project is ignored', async () => {
+    const s = await seed({ role: 'none' });
+    await waitingRun(s);
+    const h = harness();
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_not_permitted');
+  });
+
+  it("run:update held for own runs only: allowed on their own run, refused on someone else's", async () => {
+    const s = await seed();
+    await admin.query(
+      `update role_permissions set condition = 'own' where org_id = $1 and role_id = $2 and permission = 'run:update'`,
+      [s.orgId, s.roleIds.member],
+    );
+    const otherOwner = await makeLinkedUser(`bob-${randomUUID().slice(0, 8)}`, `bob-${randomUUID()}`);
+    const theirs = await waitingRun(s, { ownerUserId: otherOwner, ticketRef: '8' });
+    const mine = await waitingRun(s, { ticketRef: '9' });
+    const h = harness();
+    const base = eventFor(s, { createdAt: REPLY_AT });
+    expect((await processTicketEvent(h.deps, replyEvent({ ...base, ticketRef: '8' }, 'no'), 'webhook')).outcome).toBe(
+      'ignored_reply_not_permitted',
+    );
+    expect((await processTicketEvent(h.deps, replyEvent({ ...base, ticketRef: '9' }, 'yes'), 'webhook')).outcome).toBe(
+      'reply_delivered',
+    );
+    expect(h.deliverReply).toHaveBeenCalledExactlyOnceWith(s.orgId, mine, expect.objectContaining({ text: 'yes' }));
+    expect(theirs).not.toBe(mine);
+  });
+
+  it("an any-permission member answers someone else's run", async () => {
+    const s = await seed();
+    await admin.query(
+      `update role_permissions set condition = 'any' where org_id = $1 and role_id = $2 and permission = 'run:update'`,
+      [s.orgId, s.roleIds.member],
+    );
+    const otherOwner = await makeLinkedUser(`bob-${randomUUID().slice(0, 8)}`, `bob-${randomUUID()}`);
+    const runId = await waitingRun(s, { ownerUserId: otherOwner });
+    const h = harness();
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('reply_delivered');
+    expect(h.deliverReply).toHaveBeenCalledWith(s.orgId, runId, expect.anything());
+  });
+
+  it('the desk bot is ignored: it must never answer itself', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const e = reply(s, 'x', { author: 'agentdesk[bot]', authorId: 'agentdesk[bot]', authorAssociation: 'NONE' });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_reply_bot');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('an empty /reply is ignored', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const e = eventFor(s, { createdAt: REPLY_AT, body: '/reply   ' });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_reply_empty');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('a comment that is not a reply signals nothing on a paused run', async () => {
+    const s = await seed();
+    await paused(s);
+    const h = harness();
+    const e = eventFor(s, { createdAt: REPLY_AT, body: 'Use Postgres' });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_no_command');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it("a reply on another project's ticket never touches this project's run", async () => {
+    const p1 = await seed();
+    const p2 = await seed();
+    await waitingRun(p1);
+    const h = harness();
+    expect((await processTicketEvent(h.deps, reply(p2), 'webhook')).outcome).toBe('ignored_reply_no_run');
+    expect(h.deliverReply).not.toHaveBeenCalled();
+  });
+
+  it('one installation linked by two orgs: only the org owning the waiting run is delivered', async () => {
+    const a = await seed();
+    const b = await seed({ like: a });
+    const runId = await waitingRun(a);
+    const h = harness();
+    await processTicketEvent(h.deps, reply(a), 'webhook');
+    expect(h.deliverReply).toHaveBeenCalledExactlyOnceWith(a.orgId, runId, expect.anything());
+    expect(await outcomesOf(b)).toEqual(['ignored_reply_no_run']);
+  });
+
+  it('the same comment through webhook then poll is delivered once', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const e = reply(s);
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('reply_delivered');
+    const again = await processTicketEvent(h.deps, { ...e, deliveryId: 'other-delivery' }, 'poll');
+    expect(again.outcome).toBe('duplicate_comment');
+    expect(h.deliverReply).toHaveBeenCalledTimes(1);
+  });
+
+  it('a not_waiting answer records ignored_reply_not_waiting', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    h.deliverReply.mockResolvedValueOnce('not_waiting');
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_not_waiting');
+    expect(await outcomesOf(s)).toEqual(['ignored_reply_not_waiting']);
+  });
+
+  it.each(['error result', 'a throwing deliverer'])('%s records error and does not throw', async (kind) => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    if (kind === 'error result') h.deliverReply.mockResolvedValueOnce('error');
+    else h.deliverReply.mockRejectedValueOnce(new Error('temporal down'));
+    expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('error');
+    expect(await outcomesOf(s)).toEqual(['error']);
+  });
+
+  it('the reply text is never stored in Postgres, even when the first line is very long', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    const secret = `SECRET-${'z'.repeat(1500)}`;
+    await processTicketEvent(h.deps, reply(s, secret), 'webhook');
+    const rows = await inboundOf(s);
+    expect(JSON.stringify(rows)).not.toContain('SECRET-');
+    const events = await admin.query(`select * from run_events where org_id = $1`, [s.orgId]);
+    expect(JSON.stringify(events.rows)).not.toContain('SECRET-');
   });
 });

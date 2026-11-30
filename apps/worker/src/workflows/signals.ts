@@ -49,6 +49,18 @@ export interface StopSessionResult {
 /** Ends a live session so the run parks as paused (reason `stopped`); resolves once the session is ending. */
 export const stopSession = defineUpdate<StopSessionResult>('stopSession');
 
+export interface ReplyRunResult {
+  accepted: true;
+}
+/** Mirrors `RunReply` in contracts (workflow code must not import core). */
+export interface RunReplyArg {
+  text: string;
+  commentId: string;
+  login: string;
+}
+/** Answers a waiting run from a ticket comment; fails `NotWaiting` when the run is not waiting. */
+export const replyRun = defineUpdate<ReplyRunResult, [RunReplyArg]>('replyRun');
+
 // Setup test signals
 export const endSetupTest = defineSignal<[]>('endSetupTest');
 
