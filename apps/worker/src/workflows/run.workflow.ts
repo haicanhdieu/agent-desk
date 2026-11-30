@@ -1191,6 +1191,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       return pod;
     }
     // Back to the kept state: no Job, no slot, no time counted for the failed pod. The answer is not kept for a later Resume.
+    const answerDropped = pendingReply !== undefined;
     pendingReply = undefined;
     reopened = false;
     hardTimer.cancel();
@@ -1228,7 +1229,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         }
       }
       await act.postComment(c, 'paused');
+      return undefined;
     }
+    // A ticket answer that was dropped: the park skipped the paused comment, so tell the replier the run still waits.
+    if (answerDropped) await act.postComment(c, 'paused');
     return undefined;
   }
 

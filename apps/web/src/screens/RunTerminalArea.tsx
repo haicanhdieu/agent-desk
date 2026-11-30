@@ -69,12 +69,12 @@ function ActionLabel({ label }: { label: string }) {
   );
 }
 
-/** Notes under the title: the agent's note, then the session line. */
 /** The ticket reply command (ADR 0042): a comment starting `/reply ` on the issue or pull request answers the agent. */
 const REPLY_ON_TICKET = 'Or comment /reply <your answer> on the issue or pull request.';
 const REPLY_ON_TICKET_RESUMES =
   'Or comment /reply <your answer> on the issue or pull request: that also resumes the run.';
 
+/** Notes under the title: the agent's note, then the session line. */
 function SessionLines({ data }: { data: RunDetailData }) {
   return (
     <>

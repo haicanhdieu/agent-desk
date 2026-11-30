@@ -2586,6 +2586,17 @@ describe('postComment question', () => {
     expect((await postedSince(before))[0]?.body).not.toContain('ghp_abcdefghijklmnopqrstuvwxyz0123456789');
   });
 
+  it('neutralises an @mention in the note so the quote pings nobody', async () => {
+    const runId = await seedRun('x', 'idle');
+    await setIdle(runId, 'Ask @octocat or @org/team?', '2026-11-12T00:00:00Z');
+    const acts = createRunActivities(deps());
+    const before = (await store.listPosted()).length;
+    await acts.postComment(await ctxFor(runId), 'question');
+    const body = (await postedSince(before))[0]?.body ?? '';
+    expect(body).not.toMatch(/@[A-Za-z0-9]/);
+    expect(body.split(String.fromCharCode(0x200b)).join('')).toContain('> Ask @octocat or @org/team?');
+  });
+
   it('the paused comment tells how to reply', async () => {
     const runId = await seedRun('x', 'paused');
     const acts = createRunActivities(deps());

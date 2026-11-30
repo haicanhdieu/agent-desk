@@ -790,10 +790,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       return `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped after the idle time.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`;
     }
     if (kind === 'question') {
-      // Fixed first line (never a command). The agent's note is quoted line by line so no line of it can start with `/`.
+      // Fixed first line (never a command). The agent's note is quoted line by line so no line of it can start with `/`,
+      // and every `@` gets a zero-width space after it so the quote cannot mention (ping) anyone from the bot account.
       const note = redact(d.agentNote ?? '', secrets)
         .slice(0, QUESTION_NOTE_CHARS)
-        .trim();
+        .trim()
+        .replace(/@/g, `@${String.fromCharCode(0x200b)}`);
       const quoted = note === '' ? [] : [...note.split(QUOTE_LINE_BREAK).map((l) => `> ${l}`.trimEnd()), ''];
       return [
         `Agent Desk run #${d.number} is waiting for your answer.`,

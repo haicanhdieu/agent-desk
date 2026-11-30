@@ -334,6 +334,17 @@ describe('an answer from the ticket (replyRun)', () => {
     await waitFor('second resumed pod', () => h.createOpts.length === 3);
     expect(h.createOpts[2]?.note).toBeUndefined();
   });
+
+  it('a failed resume with an answer posts the paused comment again so the ticket shows the run still waits', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    expect(h.comments.filter((c) => c.kind === 'paused')).toHaveLength(1);
+    h.resumeCreateError = ApplicationFailure.nonRetryable('quota exceeded', 'StartFailed');
+    await sendUpdate(replyRun, answer);
+    await waitFor('restored', () => h.restores.length === 1);
+    await waitFor('paused comment again', () => h.comments.filter((c) => c.kind === 'paused').length === 2);
+    expect(h.ticketReplies).toEqual([]);
+  });
 });
 
 describe('a run queued behind a full project gate', () => {

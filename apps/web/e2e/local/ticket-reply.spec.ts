@@ -12,13 +12,14 @@ import {
   signInAndCreateProject,
   waitForStatus,
 } from './helpers';
+import { buildCast, disposeCast, REPO_P1 } from './rbac-cast';
 
 /*
  * Local end-to-end for answering an agent's question from the ticket (spec 2026-11-30-agent-question-reply-design.md,
  * ## E2E requirements). The fake pod's agent goes to Needs you with the note "Fake agent is waiting". A `/reply <text>`
  * comment on the ticket resumes the run; the delivered answer is the resumed pod's RESUME_NOTE, which the fake pod writes to
- * its pane. Not covered here: TC-1.2 (the idle time cannot be shortened on the local stack), TC-8.3 to TC-8.5 (need the
- * RBAC cast with a viewer and an own-only member; they are proved by `packages/core/test/intake.int.test.ts`).
+ * its pane. Not covered here: TC-1.2 (the idle time cannot be shortened on the local stack), TC-8.4 and TC-8.5 (need an
+ * own-only member; they are proved by `packages/core/test/intake.int.test.ts`). TC-8.3 (a viewer) uses the RBAC cast.
  */
 test.describe.configure({ timeout: 240_000 });
 
@@ -41,6 +42,7 @@ async function waitingRun(page: Page) {
 
 interface Post {
   projectId: string;
+  repoPath?: string;
   ticket: number;
   body: string;
   author: string;
@@ -51,7 +53,7 @@ interface Post {
 async function post(page: Page, p: Post): Promise<{ outcome: string }> {
   const res = await page.request.post('/dev/fake/comments', {
     data: {
-      repoPath: REPO,
+      repoPath: p.repoPath ?? REPO,
       ticketNumber: p.ticket,
       body: p.body,
       deliver: p.deliver ?? 'webhook',
@@ -183,6 +185,25 @@ test('TC-8.1 and TC-8.2: a CONTRIBUTOR, a NONE and an unlinked MEMBER cannot ans
   }
   await expectUnchanged(page, r.runId, 'Denied-marker');
   await cancel(page, r.runId);
+});
+
+test('TC-8.3: a linked MEMBER with the viewer role cannot answer', async ({ browser }) => {
+  const cast = await buildCast(browser);
+  try {
+    const { v, o, p1, rb } = cast;
+    const run = await runOf(o.page, rb);
+    await post(o.page, {
+      projectId: p1,
+      repoPath: REPO_P1,
+      ticket: run.ticket.number,
+      body: '/reply Viewer-marker',
+      author: v.handle,
+      association: 'MEMBER',
+    });
+    await expectUnchanged(o.page, rb, 'Viewer-marker');
+  } finally {
+    await disposeCast(cast);
+  }
 });
 
 test('TC-11.1: the desk bot answering with /reply changes nothing', async ({ page }) => {
