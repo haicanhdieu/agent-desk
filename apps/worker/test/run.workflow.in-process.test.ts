@@ -370,6 +370,25 @@ describe('an answer from the ticket (replyRun)', () => {
     expect(h.comments.map((c) => c.kind)).toContain('finish');
   });
 
+  it('an answer accepted at idle in the same pass as a pod loss resumes once and the new pod is not ended', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    const reply = sendUpdate(replyRun, answer);
+    h.pods[0]?.exit({ exitCode: -1, agentStarted: true, podLost: true });
+    await expect(reply).resolves.toEqual({ accepted: true });
+    await waitFor('resumed pod', () => h.pods.length === 2);
+    expect(h.createOpts[1]).toMatchObject({ resume: true, note });
+    sendSignal(sessionStarted);
+    await waitFor('event recorded', () => h.ticketReplies.length === 1);
+    await settle();
+    // The stale answer flag must not end the resumed session at once.
+    expect(h.calls).not.toContain('endSession');
+    expect(h.pods).toHaveLength(2);
+    expect(phase()).toBe('idle');
+  });
+
   it('a cancel after the answer was accepted ends the run cancelled and resumes nothing', async () => {
     const h = start();
     await toRunning(h);

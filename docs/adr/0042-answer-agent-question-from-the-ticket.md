@@ -20,3 +20,5 @@ When an agent asks a question the run waits (Needs you, then Paused) and a perso
 ## Consequences
 
 Answers work from the ticket for claude, codex and opencode without a runner change. Workflow code is under `patched('ticket-reply')` so running histories replay.
+
+A Stop or Finish accepted in the same window as an answer wins, and the answer is dropped without a ticket comment. Intake has already recorded `reply_delivered`. Accepted: the person who stopped or finished the run made the later decision, and the run's own Stop or Finish comment tells the ticket what happened.

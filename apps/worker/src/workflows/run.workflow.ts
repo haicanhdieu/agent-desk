@@ -746,6 +746,9 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           await condition(wake);
         }
       }
+      // The pod is gone: an answer accepted at idle in the same pass is carried by the queued resume (`pendingReply`),
+      // and this flag only asks a live pod to end. Left set it would end the resumed pod, which starts idle, at once.
+      replyRequested = false;
       if (current.error !== undefined) throw current.error;
       if (current.result === undefined && !current.abandoned) {
         throw ApplicationFailure.nonRetryable('followPodLogs returned nothing');
