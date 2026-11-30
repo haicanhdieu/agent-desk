@@ -2,12 +2,15 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // .agent/skills/create-pr/scripts/pr-gates.sh gates only what a branch changes. The tests drive the real script in a
 // throwaway git repo with stub tools that record their arguments.
 const gates = resolve(__dirname, '..', '.agent', 'skills', 'create-pr', 'scripts', 'pr-gates.sh');
 const PACKAGES = ['a', 'b'];
+
+// Each test runs the real script with many git and stub processes; the 5 s default times out on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 let dir: string;
 let repo: string;
