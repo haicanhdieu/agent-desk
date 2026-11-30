@@ -5,6 +5,8 @@
 // Mapping: execution.started -> working; permission.asked -> needs_input approval; permission.replied -> working;
 // execution.succeeded|failed|interrupted -> the declared done / needs_input (agentdesk-status), else `waiting background`
 // while an experimental.job.updated job still runs, else needs_input undeclared with the last text.
+// session.step.ended -> a rate-limited usage flush (one at a time, a trailing one); session ids seen on events and
+// subagent jobs' childSessionID go to $AGENTDESK_STATE_DIR/sessions.json, so the flush exports them for usage only.
 // Event text is untrusted: it is only used as data, never a shell. Plain ESM, node:* only.
 import { spawn } from 'node:child_process';
 import {
@@ -21,6 +23,10 @@ import { join } from 'node:path';
 
 // Twice the stored cap (AGENT_NOTE_MAX in contracts): the worker redacts the full text, then cuts to 500.
 const NOTE_MAX = 1000;
+// Least gap between two flushes that only follow a step (a flush costs a CLI server start per session).
+const FLUSH_MIN_MS = 20_000;
+const MAX_SESSION_IDS = 200;
+const PLAIN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isRecord = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -48,6 +54,7 @@ const paths = (env) => {
     stateFile: join(stateDir, 'state.json'),
     out: env.AGENTDESK_STATUS_OUT || '/proc/1/fd/1',
     hookSeen: join(env.AGENTDESK_RUN_DIR || '/run/agentdesk', 'hook-seen'),
+    sessionsFile: join(stateDir, 'sessions.json'),
     transcript: join(env.AGENTDESK_LIB_DIR || '/usr/local/lib/agentdesk', 'agents', 'opencode', 'transcript.mjs'),
   };
 };
@@ -60,6 +67,12 @@ const readState = (file) => {
   } catch {
     return {};
   }
+};
+
+/** @param {string} file @returns {string[]} */
+const readIds = (file) => {
+  const parsed = readState(file);
+  return Array.isArray(parsed.ids) ? parsed.ids.filter((/** @type {unknown} */ s) => typeof s === 'string') : [];
 };
 
 /**
@@ -106,17 +119,67 @@ export async function consume(events, env = process.env) {
     renameSync(tmp, p.stateFile);
     return declared;
   };
-  const sendTranscript = () => {
+  // One flush at a time. A step flush waits at least minGapMs after the last start and a request that arrives meanwhile
+  // is kept (one trailing flush); a turn-end flush starts at once unless one runs, then right after it.
+  const minGapMs = Number(env.AGENTDESK_USAGE_FLUSH_MS ?? FLUSH_MIN_MS);
+  let flushing = false;
+  let pending = false;
+  let lastStart = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  const startFlush = () => {
+    timer = undefined;
+    if (flushing || !pending) return;
+    pending = false;
     if (!existsSync(p.transcript)) return;
+    flushing = true;
+    lastStart = Date.now();
+    const done = () => {
+      if (!flushing) return;
+      flushing = false;
+      if (pending) schedule(false);
+    };
     try {
       // `node` from PATH: inside OpenCode, process.execPath is the CLI binary itself.
-      spawn('node', [p.transcript, 'flush'], {
+      const child = spawn('node', [p.transcript, 'flush'], {
         detached: true,
         stdio: 'ignore',
-        env: { ...process.env, ...env },
-      }).unref();
+        env: { ...process.env, ...env, AGENTDESK_FLUSH_BUDGET_MS: '20000' },
+      });
+      child.once('error', done);
+      child.once('exit', done);
+      child.unref();
     } catch {
       // Best effort: the entrypoint flushes again at the end.
+      done();
+    }
+  };
+  /** @param {boolean} urgent */
+  const schedule = (urgent) => {
+    pending = true;
+    if (flushing || timer) return;
+    const wait = urgent ? 0 : Math.max(0, lastStart + minGapMs - Date.now());
+    if (wait === 0) startFlush();
+    else {
+      timer = setTimeout(startFlush, wait);
+      timer.unref();
+    }
+  };
+  const sendTranscript = () => schedule(true);
+  // Child (subagent) sessions are not in the CLI's session list: their ids, seen on events, go to the state dir for the
+  // flush to export for usage only (here and in the entrypoint's final flush, also after a resume).
+  const seenSessions = new Set(/** @type {string[]} */ (readIds(p.sessionsFile)));
+  /** @param {unknown} id */
+  const recordSession = (id) => {
+    if (typeof id !== 'string' || !PLAIN_ID.test(id) || seenSessions.has(id)) return;
+    seenSessions.add(id);
+    try {
+      mkdirSync(p.stateDir, { recursive: true });
+      const tmp = `${p.sessionsFile}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ version: 1, ids: [...seenSessions].slice(-MAX_SESSION_IDS) }));
+      renameSync(tmp, p.sessionsFile);
+    } catch {
+      // Best effort.
     }
   };
 
@@ -157,11 +220,17 @@ export async function consume(events, env = process.env) {
           sendTranscript();
           break;
         }
+        case 'session.step.ended':
+          // A completed step is a completed message: send its usage now, rate-limited.
+          recordSession(data.sessionID);
+          schedule(false);
+          break;
         case 'experimental.job.updated': {
           // Job.Info is { kind, id, sessionID, status: running | completed | error | cancelled, ... }; a foreground
           // shell only ever reports `completed`.
           const job = data.info;
           if (!isRecord(job) || typeof job.id !== 'string') break;
+          if (job.kind === 'subagent') recordSession(job.childSessionID);
           const session = typeof job.sessionID === 'string' ? job.sessionID : '';
           const ids = jobs.get(session) ?? new Set();
           if (job.status === 'running') {

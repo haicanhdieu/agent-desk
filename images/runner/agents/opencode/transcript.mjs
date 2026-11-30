@@ -34,6 +34,15 @@ const WAIT_STEP_MS = 50;
 // leaves room for a cold start (plus the lock wait, still under the limit) and each call's timeout is whatever is left of it.
 const CLI_BUDGET_MS = 3000;
 const MAX_SESSIONS = 20;
+// Child (subagent) sessions the plugin saw by event: the CLI's list has top-level sessions only. Exported for usage only.
+const MAX_EXTRA_SESSIONS = 200;
+// The detached flush the plugin starts (AGENTDESK_FLUSH_BUDGET_MS) has no 5 s limit, so it may spend longer on many sessions.
+const LIVE_BUDGET_MAX_MS = 60_000;
+/** @returns {number} */
+const liveBudget = () => {
+  const n = Number(process.env.AGENTDESK_FLUSH_BUDGET_MS);
+  return Number.isFinite(n) && n > CLI_BUDGET_MS ? Math.min(n, LIVE_BUDGET_MAX_MS) : CLI_BUDGET_MS;
+};
 const MAX_SENT_IDS = 5000;
 const PREFIX = 'agentdesk: transcript ';
 const USAGE_PREFIX = 'agentdesk: usage ';
@@ -266,7 +275,8 @@ function acquire(lock, waitMs, staleMs) {
 
 /**
  * Sends the entries of the given exports that were not sent before; holds the lock; returns the number of lines written.
- * @param {{ exports: { id: string; text: string }[]; stateDir: string; out: string; waitMs?: number; staleMs?: number }} args
+ * An export marked `usageOnly` (a subagent session) sends usage lines only, never its prompts and replies.
+ * @param {{ exports: { id: string; text: string; usageOnly?: boolean }[]; stateDir: string; out: string; waitMs?: number; staleMs?: number }} args
  * @returns {number}
  */
 export function sendAll({ exports, stateDir, out, waitMs = 0, staleMs = LOCK_STALE_MS }) {
@@ -280,9 +290,9 @@ export function sendAll({ exports, stateDir, out, waitMs = 0, staleMs = LOCK_STA
     const wire = [];
     /** @type {string[]} */
     const fresh = [];
-    for (const { id, text } of exports) {
+    for (const { id, text, usageOnly } of exports) {
       for (const row of rowsOf(text)) {
-        for (const entry of mapEntry(row, id)) {
+        for (const entry of usageOnly ? [] : mapEntry(row, id)) {
           if (known.has(entry.id)) continue;
           known.add(entry.id);
           fresh.push(entry.id);
@@ -347,18 +357,51 @@ function sessionIds(text) {
   return ids.slice(0, MAX_SESSIONS);
 }
 
+/** @param {string} stateDir */
+const extraFileOf = (stateDir) => join(stateDir, 'sessions.json');
+/** @param {string} stateDir */
+const cursorFileOf = (stateDir) => join(stateDir, 'sessions-cursor.json');
+
+/**
+ * The child session ids the plugin recorded (`sessions.json`, { version, ids }), plain ids only: they reach argv.
+ * @param {string} stateDir
+ * @returns {string[]}
+ */
+export function readExtraIds(stateDir) {
+  try {
+    const parsed = JSON.parse(readFileSync(extraFileOf(stateDir), 'utf8'));
+    if (!isRecord(parsed) || parsed.version !== STATE_VERSION || !Array.isArray(parsed.ids)) return [];
+    return parsed.ids.filter((/** @type {unknown} */ s) => typeof s === 'string' && PLAIN_ID.test(s));
+  } catch {
+    return [];
+  }
+}
+
+/** @param {string} stateDir @returns {number} */
+function readCursor(stateDir) {
+  try {
+    const parsed = JSON.parse(readFileSync(cursorFileOf(stateDir), 'utf8'));
+    return isRecord(parsed) && isCount(parsed.next) ? parsed.next : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Lists and exports the CLI's sessions within one time budget: each call gets what is left of it, and the exports stop
- * when it is spent. A session that cannot be exported does not hide the others; a failed list throws.
- * @param {{ run: (args: string[], timeoutMs: number) => string; budgetMs: number }} args
- * @returns {{ id: string; text: string }[]}
+ * when it is spent. A session that cannot be exported does not hide the others; a failed list throws. `extraIds` are
+ * sessions the list does not show (subagents): exported after the listed ones, marked `usageOnly`, starting at
+ * `extraStart` so a short budget does not starve the same ones every flush; `stats.extraTried` counts the attempts.
+ * @param {{ run: (args: string[], timeoutMs: number) => string; budgetMs: number; extraIds?: string[]; extraStart?: number; stats?: { extraTried: number } }} args
+ * @returns {{ id: string; text: string; usageOnly?: boolean }[]}
  */
-export function collectExports({ run, budgetMs }) {
+export function collectExports({ run, budgetMs, extraIds = [], extraStart = 0, stats }) {
   const deadline = Date.now() + budgetMs;
   const left = () => Math.max(1, deadline - Date.now());
-  /** @type {{ id: string; text: string }[]} */
+  /** @type {{ id: string; text: string; usageOnly?: boolean }[]} */
   const exports = [];
-  for (const id of sessionIds(run(['session', 'list', '--standalone', '--format', 'json'], left()))) {
+  const listed = sessionIds(run(['session', 'list', '--standalone', '--format', 'json'], left()));
+  for (const id of listed) {
     if (Date.now() >= deadline) break;
     try {
       exports.push({ id, text: run(['session', 'export', '--standalone', id], left()) });
@@ -366,16 +409,41 @@ export function collectExports({ run, budgetMs }) {
       // One session that cannot be exported does not hide the others.
     }
   }
+  const extras = extraIds.filter((id) => PLAIN_ID.test(id) && !listed.includes(id)).slice(-MAX_EXTRA_SESSIONS);
+  for (let n = 0; n < extras.length; n += 1) {
+    if (Date.now() >= deadline) break;
+    const id = extras[(extraStart + n) % extras.length];
+    if (stats) stats.extraTried += 1;
+    try {
+      exports.push({ id, text: run(['session', 'export', '--standalone', id], left()), usageOnly: true });
+    } catch {
+      // A child that cannot be exported does not hide the others.
+    }
+  }
   return exports;
 }
 
-/** `flush`: exports the CLI's sessions and sends the new rows. Never throws. */
-function flush() {
+/** `flush`: exports the CLI's sessions and sends the new rows. Never throws. @param {number} budgetMs */
+function flush(budgetMs) {
   try {
     const home = process.env.HOME || '/home/runner';
     const stateDir = process.env.AGENTDESK_STATE_DIR || join(home, '.agentdesk');
     const out = process.env.AGENTDESK_STATUS_OUT || '/proc/1/fd/1';
-    const exports = collectExports({ run: cli, budgetMs: CLI_BUDGET_MS });
+    const stats = { extraTried: 0 };
+    const exports = collectExports({
+      run: cli,
+      budgetMs,
+      extraIds: readExtraIds(stateDir),
+      extraStart: readCursor(stateDir),
+      stats,
+    });
+    if (stats.extraTried > 0) {
+      try {
+        writeFileSync(cursorFileOf(stateDir), JSON.stringify({ next: readCursor(stateDir) + stats.extraTried }));
+      } catch {
+        // The next flush starts at the same place.
+      }
+    }
     sendAll({ exports, stateDir, out, waitMs: FLUSH_WAIT_MS, staleMs: FLUSH_STALE_MS });
   } catch {
     // Best effort.
@@ -383,6 +451,6 @@ function flush() {
 }
 
 if (process.argv[1] && existsSync(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  if (process.argv[2] === 'flush') flush();
+  if (process.argv[2] === 'flush') flush(liveBudget());
   process.exit(0);
 }

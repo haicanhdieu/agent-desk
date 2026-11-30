@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -298,6 +298,30 @@ describe('opencode transcript adapter', () => {
       };
       expect(collectExports({ run, budgetMs: 5000 })).toEqual([{ id: 'ses_b', text: 'x' }]);
     });
+
+    it('exports extra (subagent) ids after the listed ones as usage only, rotating the start, and skips unsafe ids', () => {
+      const calls: string[] = [];
+      const run = (args: string[]) => {
+        if (args[1] === 'list') return sessions;
+        calls.push(args.at(-1) ?? '');
+        return 'x';
+      };
+      const stats = { extraTried: 0 };
+      const got = collectExports({
+        run,
+        budgetMs: 5000,
+        extraIds: ['ses_a', 'ses_c1', '--help', 'ses_c2'],
+        extraStart: 1,
+        stats,
+      });
+      expect(got.map((g) => [g.id, g.usageOnly === true])).toEqual([
+        ['ses_a', false],
+        ['ses_b', false],
+        ['ses_c2', true],
+        ['ses_c1', true],
+      ]);
+      expect(stats.extraTried).toBe(2);
+    });
   });
 
   describe('flush', () => {
@@ -350,6 +374,40 @@ describe('opencode transcript adapter', () => {
       expect((await usageSent()).map((l) => l.id)).toEqual([`${SESSION}:msg_004`]);
       expect(flush(env).status).toBe(0);
       expect((await usageSent()).map((l) => l.id)).toEqual([`${SESSION}:msg_004`]);
+    });
+
+    it('counts the usage of a subagent session the list does not show, sends none of its transcript, and none twice', async () => {
+      const dir = join(home, 'exports');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, `${SESSION}.json`), fixture);
+      const child = {
+        info: { id: 'ses_child' },
+        messages: [
+          { id: 'msg_u', type: 'user', time: { created: 1 }, text: 'secret subagent prompt' },
+          {
+            ...assistant('msg_c1', { input: 7, output: 3, reasoning: 0, cache: { read: 0, write: 0 } }),
+            content: [{ type: 'text', text: 'secret subagent reply' }],
+          },
+        ],
+      };
+      await writeFile(join(dir, 'ses_child.json'), JSON.stringify(child));
+      await mkdir(stateDir, { recursive: true });
+      await writeFile(
+        join(stateDir, 'sessions.json'),
+        JSON.stringify({ version: 1, ids: [SESSION, 'ses_child', '--help'] }),
+      );
+      const env = {
+        STUB_LOG: join(home, 'stub.log'),
+        STUB_OPENCODE_SESSIONS: JSON.stringify([{ id: SESSION }]),
+        STUB_OPENCODE_EXPORT_DIR: dir,
+      };
+      await writeFile(join(home, 'stub.log'), '');
+      expect(flush(env).status).toBe(0);
+      expect((await usageSent()).map((l) => l.id)).toEqual([`${SESSION}:msg_004`, 'ses_child:msg_c1']);
+      expect((await sent()).map((e) => e.text)).toEqual(['say hi using bash', 'echo hi', 'All done.']);
+      expect(flush(env).status).toBe(0);
+      expect(await usageSent()).toHaveLength(2);
+      expect(await sent()).toHaveLength(3);
     });
 
     it('skips a session id that is not a plain id (it would reach argv)', async () => {
