@@ -31,15 +31,14 @@ import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type C
 test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
-const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'GitHub connection', 'Limits'];
+const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository connection', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
-const FULL = [...PROJECT_MENU.slice(0, -1), 'Danger zone', 'Open repository'];
+const FULL = [...PROJECT_MENU.slice(0, -1), 'Delete project', 'Open repository'];
 const RUNS_ONLY = ['All projects', 'Runs', 'Open repository'];
-const AGENT_ITEMS = ['Agents', 'GitHub connection', 'Limits'];
-/** The Agent destinations share one page and h1, whatever item of the menu opened it. */
-const headingOf = (name: string): string => (AGENT_ITEMS.includes(name) ? 'Agent & settings' : name);
+/** Each Agent destination now uses its own name as the h1. */
+const headingOf = (name: string): string => name;
 const RUN_ACTION = /^(Finish run|Finish|Stop session|Cancel run|Resume|Close session)$/;
 
 let cast: Cast;
@@ -176,7 +175,7 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
       const menu = projectMenu(page);
       await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible(FIRST);
       await expect.poll(() => menuLabels(menu), FIRST).toEqual(expected);
-      const danger = menu.getByRole('link', { name: 'Danger zone', exact: true });
+      const danger = menu.getByRole('link', { name: 'Delete project', exact: true });
       if (who === cast.a) await expect(danger).toHaveCount(0);
       else await expect(danger).toBeVisible();
       const text = await menu.innerText();
@@ -201,7 +200,7 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
       await expect(current(menu)).toHaveCount(1);
       await expect.poll(() => menuLabels(menu), FIRST).toEqual(PROJECT_MENU);
     }
-    await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
   });
 });
 
@@ -244,7 +243,7 @@ test.describe('BR-24: rights do not carry across projects or orgs', () => {
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible(FIRST);
     await expect.poll(() => menuLabels(menu), FIRST).toEqual(PROJECT_MENU);
-    await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
 
     await page.goto(projectUrl(cast.p2, 'runs'));
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible(FIRST);
@@ -518,10 +517,10 @@ test.describe('The project switcher', () => {
     await expect(forbidden(page)).toHaveCount(0);
   });
 
-  test("TC-51.5: from GitHub connection, Limits and Danger zone, P2's Agent & settings opens on Agents with no tab in the address", async () => {
+  test("TC-51.5: from Repository connection, Limits and Danger zone, P2's Agent & settings opens on Agents with no tab in the address", async () => {
     const page = cast.o.page;
     await page.goto(projectUrl(cast.p1, 'desk/agent'));
-    for (const name of ['GitHub connection', 'Limits', 'Danger zone']) {
+    for (const name of ['Repository connection', 'Limits', 'Delete project']) {
       await projectMenu(page).getByRole('link', { name, exact: true }).click();
       await expect(page).toHaveURL(/tab=/, FIRST);
       await expect(projectMenu(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');

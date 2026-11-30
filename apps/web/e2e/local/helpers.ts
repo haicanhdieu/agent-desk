@@ -653,14 +653,16 @@ export const agentPane = (page: Page) => page.getByRole('complementary', { name:
 /** Desk → Agent & settings on one destination (the address carries `?tab=` for every item but Agents). */
 export async function openAgent(page: Page, handle: string, projectId: string, tab: AgentTab = 'agents') {
   await page.goto(`${deskAgentUrl(handle, projectId)}${tab === 'agents' ? '' : `?tab=${tab}`}`);
-  await expect(page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
   const menu = page.getByRole('navigation', { name: 'Project menu' });
-  const name = { agents: 'Agents', github: 'GitHub connection', limits: 'Limits', danger: 'Danger zone' }[tab];
+  const names = { agents: 'Agents', github: 'Repository connection', limits: 'Limits', danger: 'Delete project' };
   // A project admin has no Danger zone item: the address falls back to Agents, and the menu marks Agents then.
   const current =
-    tab === 'danger' && (await menu.getByRole('link', { name: 'Danger zone', exact: true }).count()) === 0
+    tab === 'danger' && (await menu.getByRole('link', { name: 'Delete project', exact: true }).count()) === 0
       ? 'Agents'
-      : name;
+      : names[tab];
+  await expect(
+    page.getByRole('heading', { name: current === 'Delete project' ? 'Danger zone' : current, level: 1 }),
+  ).toBeVisible();
   await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }
 

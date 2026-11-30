@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import {
   AgentPane,
   PageHeader,
+  agentDestinationTitle,
   type AgentListProps,
   type AgentPaneProps,
   type DeleteAgentDialogProps,
@@ -135,7 +136,7 @@ export function DeskAgent({
   return (
     <main className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
       <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
-        <PageHeader title="Agent & settings" />
+        <PageHeader title={agentDestinationTitle(active)} />
         <div className={styles.agentPanel}>
           {active === 'agents' && <AgentsPanel list={agents} deleteDialog={deleteDialog} lead={lead} />}
           {active === 'github' && (

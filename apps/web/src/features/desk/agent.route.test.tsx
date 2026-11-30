@@ -58,12 +58,14 @@ const menuLink = (name: string) =>
   within(screen.getByRole('navigation', { name: 'Project menu' })).getByRole('link', { name });
 
 /** Opens the screen and then the named destination (the screen starts on Agents; every setting here sits elsewhere). */
-async function openPage(destination: 'Limits' | 'GitHub connection' | 'Danger zone' = 'Limits') {
+async function openPage(destination: 'Limits' | 'Repository connection' | 'Danger zone' = 'Limits') {
+  const linkName = destination === 'Danger zone' ? 'Delete project' : destination;
   const rendered = await renderRoute(agentPage);
-  expect(await screen.findByRole('heading', { level: 1, name: 'Agent & settings' })).toBeInTheDocument();
-  fireEvent.click(menuLink(destination));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
+  fireEvent.click(menuLink(linkName));
   // The destination is in the URL: it is marked in the menu once the navigation settles.
-  await waitFor(() => expect(menuLink(destination)).toHaveAttribute('aria-current', 'page'));
+  await waitFor(() => expect(menuLink(linkName)).toHaveAttribute('aria-current', 'page'));
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: destination })).toBeInTheDocument());
   return rendered;
 }
 
@@ -78,7 +80,7 @@ describe('desk agent route', () => {
     expect(unitSelect()).toHaveValue('hours');
     expect(field('Concurrent runs')).toHaveValue('2');
     expect(field('Runs per ticket')).toHaveValue('10');
-    await user.click(menuLink('GitHub connection'));
+    await user.click(menuLink('Repository connection'));
     expect(screen.getByText('harbor-labs/invoicer-api', { selector: '.mono' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true');
   });
@@ -334,7 +336,7 @@ describe('desk agent route', () => {
 
   it('switching to polling every 30 min sends pollIntervalSeconds 1800 and the connection status refetches', async () => {
     const sent = captureWrites();
-    const { user } = await openPage('GitHub connection');
+    const { user } = await openPage('Repository connection');
     const connectionBefore = mockDb.requests('GET', `${projectPath}/connection`);
     await user.click(screen.getByRole('radio', { name: 'Polling' }));
     const interval = screen.getByRole('radiogroup', { name: 'Check every' });
@@ -353,7 +355,7 @@ describe('desk agent route', () => {
   });
 
   it('a failed trigger mode change goes back to the saved mode and shows the problem title', async () => {
-    const { user } = await openPage('GitHub connection');
+    const { user } = await openPage('Repository connection');
     scenarios.problem('projects.update', {
       status: 503,
       title: 'Polling unavailable',
@@ -379,7 +381,7 @@ describe('desk agent route', () => {
         );
       }),
     );
-    const { user } = await openPage('GitHub connection');
+    const { user } = await openPage('Repository connection');
     await user.click(screen.getByRole('radio', { name: 'Polling' }));
     const interval = screen.getByRole('radiogroup', { name: 'Check every' });
     await user.click(within(interval).getByRole('radio', { name: '30 min' }));
@@ -477,7 +479,7 @@ describe('desk agent route: Check now', () => {
         return new HttpResponse(null, { status: 202 });
       }),
     );
-    await openPage('GitHub connection');
+    await openPage('Repository connection');
     expect(screen.getByText('3 hours ago (polling)')).toBeInTheDocument();
     const button = checkNow();
     fireEvent.click(button);
@@ -498,7 +500,7 @@ describe('desk agent route: Check now', () => {
     let stopReads: (() => void) | undefined;
     try {
       pollingProject();
-      await openPage('GitHub connection');
+      await openPage('Repository connection');
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       expect(screen.getByText('3 hours ago (polling)')).toBeInTheDocument();
       // A scheduled poll ran after the page loaded: the server is ahead of the page's cache.
@@ -539,7 +541,7 @@ describe('desk agent route: Check now', () => {
 
   it('while polling is paused it shows the reason, sends no successful poll and leaves Last checked alone', async () => {
     pollingProject({ pausedReason: 'token_revoked', lastError: 'rejected' });
-    const { user } = await openPage('GitHub connection');
+    const { user } = await openPage('Repository connection');
     await user.click(checkNow());
     expect(await screen.findByRole('alert')).toHaveTextContent('Polling is paused: token_revoked');
     expect(screen.getByText('3 hours ago (polling)')).toBeInTheDocument();
@@ -548,7 +550,7 @@ describe('desk agent route: Check now', () => {
 
   it('a server error shows a message and the button is usable again', async () => {
     pollingProject();
-    const { user } = await openPage('GitHub connection');
+    const { user } = await openPage('Repository connection');
     scenarios.serverError('projects.pollNow');
     await user.click(checkNow());
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not start the check');
@@ -559,14 +561,14 @@ describe('desk agent route: Check now', () => {
 describe('desk agent route: Delete project gate (BR-21)', () => {
   const openAs = async (role: ProjectSpaceRole) => {
     const rendered = await renderRoute(agentPage, { scenario: () => applyProjectSpace(mockDb, { role }) });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Agent & settings' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
     return rendered;
   };
 
   it('shows no Delete project control to an admin of this project only', async () => {
     await openAs('projectAdmin');
     expect(
-      within(screen.getByRole('navigation', { name: 'Project menu' })).queryByRole('link', { name: 'Danger zone' }),
+      within(screen.getByRole('navigation', { name: 'Project menu' })).queryByRole('link', { name: 'Delete project' }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument();
     expect(screen.queryByText('Danger zone')).not.toBeInTheDocument();
@@ -574,7 +576,8 @@ describe('desk agent route: Delete project gate (BR-21)', () => {
 
   it.each(['owner', 'admin'] as const)('still shows Delete project to the %s', async (role) => {
     const { user } = await openAs(role);
-    await user.click(menuLink('Danger zone'));
+    await user.click(menuLink('Delete project'));
+    expect(screen.getByRole('heading', { level: 1, name: 'Danger zone' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
   });
 });

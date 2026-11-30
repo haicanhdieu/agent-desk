@@ -29,6 +29,21 @@ export const DESK_CRUMB: Record<'skills' | 'rules' | 'setup' | 'agent' | 'member
   audit: 'Audit log',
 };
 
+/** The four destinations of the Agent route; the title of each is also its visible page header. */
+export const AGENT_DESTINATION_TITLES = {
+  agents: 'Agents',
+  github: 'Repository connection',
+  limits: 'Limits',
+  danger: 'Danger zone',
+} as const;
+
+export type AgentDestinationKey = keyof typeof AGENT_DESTINATION_TITLES;
+
+/** The title for a validated destination; Agents is the default and the permission fallback. */
+export function agentDestinationTitle(tab: AgentDestinationKey | undefined): string {
+  return AGENT_DESTINATION_TITLES[tab ?? 'agents'];
+}
+
 /** The document title: "<page> · <scope> · Agent Desk"; the not-found and forbidden states replace the page. */
 export function pageTitle(input: { crumbs: readonly PageCrumb[]; scope?: string; state?: PageState }): string {
   if (input.state === 'notFound') return `Not found · ${PRODUCT}`;

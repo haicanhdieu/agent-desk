@@ -119,7 +119,7 @@ describe.each(['owner', 'orgAdmin'] as const)('an %s', (role) => {
 describe('an admin of one project', () => {
   it('opens the Desk of that project', async () => {
     await open(desk(P1, 'agent'), 'projectAdmin');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Agent & settings' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
   });
 
   it('sees Page not found on the Desk of a project they do not administer and requests none of its data', async () => {
@@ -144,7 +144,7 @@ describe('while access cannot be loaded', () => {
       },
     });
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 1, name: 'Agent & settings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Agents' })).not.toBeInTheDocument();
     expect(deskCalls()).toEqual([]);
   });
 });
@@ -219,11 +219,11 @@ describe('the project pages in the app shell', () => {
       'Skills',
       'Workspace setup',
       'Agents',
-      'GitHub connection',
+      'Repository connection',
       'Limits',
       'Members',
       'Audit log',
-      'Danger zone',
+      'Delete project',
       'Open repository',
     ]);
   });
@@ -241,7 +241,7 @@ describe('the project pages in the app shell', () => {
   it('adminP1ViewerP2 sees the configuration items on P1 and Runs only on P2', async () => {
     await renderRoute(`/o/alice/p/${P1}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(links()).toEqual(expect.arrayContaining(['Agents', 'GitHub connection', 'Limits'])));
+    await waitFor(() => expect(links()).toEqual(expect.arrayContaining(['Agents', 'Repository connection', 'Limits'])));
     cleanup();
     track();
     await renderRoute(`/o/alice/p/${P2}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });

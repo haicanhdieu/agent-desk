@@ -403,9 +403,13 @@ export async function openSideMenu(page: Page): Promise<Locator> {
   return page.getByRole('navigation', { name: SIDE_MENU_NAME });
 }
 
-/** The four Agent & settings destinations, now links in the project sidebar. */
-export const AGENT_DESTINATIONS = ['Agents', 'GitHub connection', 'Limits', 'Danger zone'] as const;
+/** The four Agent & settings destinations, named as they appear in the project sidebar. */
+export const AGENT_DESTINATIONS = ['Agents', 'Repository connection', 'Limits', 'Delete project'] as const;
 export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
+
+/** The sidebar's Delete project item opens the page titled Danger zone; the other three keep their names. */
+export const agentTitle = (name: AgentDestination | string): string =>
+  name === 'Delete project' ? 'Danger zone' : name;
 
 /** The project sidebar, opened when the window is narrow enough that it lives in the drawer. */
 export const projectNav = (page: Page): Locator => page.getByRole('navigation', { name: 'Project menu' });
@@ -431,7 +435,7 @@ export const currentProjectItem = (page: Page): Locator => projectNav(page).loca
 
 /** The one scrolling panel of a destination (the Agents panel names its list region). */
 export const agentPanel = (page: Page, name: AgentDestination | string): Locator =>
-  page.getByRole('region', { name: name === 'Agents' ? 'Agents list' : name, exact: true });
+  page.getByRole('region', { name: name === 'Agents' ? 'Agents list' : agentTitle(name), exact: true });
 
 /** Asserts that the sidebar marks the destination current and its own panel is showing. */
 export async function expectAgentDestination(page: Page, name: AgentDestination | string): Promise<void> {
@@ -465,7 +469,7 @@ export async function openAgentDestination(page: Page, name: AgentDestination | 
     await page.waitForURL((url) => url.pathname === target.pathname && url.search === target.search);
     break;
   }
-  await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: agentTitle(name) })).toBeVisible();
   await expectAgentDestination(page, name);
 }
 

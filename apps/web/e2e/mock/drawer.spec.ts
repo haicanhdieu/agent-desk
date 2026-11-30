@@ -143,7 +143,7 @@ test.describe('BR-61: drawer content and picking', () => {
       'Skills',
       'Workspace setup',
       'Agents',
-      'GitHub connection',
+      'Repository connection',
       'Limits',
       'Members',
       'Audit log',
@@ -156,7 +156,7 @@ test.describe('BR-61: drawer content and picking', () => {
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
     expect(await labelsOf(nav)).toEqual(desktop);
-    for (const name of ['Agents', 'GitHub connection', 'Limits', 'Danger zone']) {
+    for (const name of ['Agents', 'Repository connection', 'Limits', 'Delete project']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     const runs = nav.getByRole('link', { name: /^Runs/ });
@@ -306,7 +306,7 @@ test.describe('BR-62: the drawer keeps the page behind it', () => {
   }) => {
     const agentUrl = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
     await page.goto(agentUrl);
-    await expect(page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
     await page.getByRole('button', { name: 'Add agent' }).click();
     const pane = page.getByRole('complementary', { name: 'Add agent' });
     await pane.getByRole('radio', { name: 'Claude Code', exact: true }).check();

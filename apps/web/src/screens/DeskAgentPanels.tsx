@@ -118,8 +118,12 @@ export function GitHubPanel({
   const at = items.findIndex((g) => g.term === 'Repository') + 1 || items.length;
   const rows = [...items.slice(0, at), triggerRow, ...items.slice(at)];
   return (
-    <PanelScroll label="GitHub connection" lead={lead}>
-      <SettingsSection nested title="GitHub connection" description="Where commands come from and where agents write.">
+    <PanelScroll label="Repository connection" lead={lead}>
+      <SettingsSection
+        nested
+        title="Repository connection"
+        description="Where commands come from and where agents write."
+      >
         {state === 'loading' && (
           <div role="status" aria-label="Loading the connection" aria-busy="true" className={styles.agentLoading}>
             <Skeleton variant="text" lines={4} width="70%" />
@@ -393,40 +397,38 @@ export function DangerPanel({ onDeleteProject, lead }: { onDeleteProject(): void
   const [confirming, setConfirming] = useState(false);
   return (
     <PanelScroll label="Danger zone" lead={lead}>
-      <SettingsSection nested title="Danger zone">
-        <div className={styles.dangerCol}>
-          <DangerZone
-            title="Delete project"
-            body={deleteProjectBody}
-            actionLabel="Delete project"
-            onAction={() => setConfirming(true)}
-          />
-        </div>
-        <Dialog
-          open={confirming}
+      <div className={styles.dangerCol}>
+        <DangerZone
           title="Delete project"
-          onClose={() => setConfirming(false)}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setConfirming(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="solid-danger"
-                icon="trash"
-                onClick={() => {
-                  setConfirming(false);
-                  onDeleteProject();
-                }}
-              >
-                Delete project
-              </Button>
-            </>
-          }
-        >
-          <p>{deleteProjectBody}</p>
-        </Dialog>
-      </SettingsSection>
+          body={deleteProjectBody}
+          actionLabel="Delete project"
+          onAction={() => setConfirming(true)}
+        />
+      </div>
+      <Dialog
+        open={confirming}
+        title="Delete project"
+        onClose={() => setConfirming(false)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="solid-danger"
+              icon="trash"
+              onClick={() => {
+                setConfirming(false);
+                onDeleteProject();
+              }}
+            >
+              Delete project
+            </Button>
+          </>
+        }
+      >
+        <p>{deleteProjectBody}</p>
+      </Dialog>
     </PanelScroll>
   );
 }

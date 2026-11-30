@@ -3,6 +3,7 @@ import type { ComponentProps, ReactElement, ReactNode } from 'react';
 import { fn, userEvent, within } from 'storybook/test';
 import {
   AddProjectMemberDialog,
+  agentDestinationTitle,
   ChangeRoleDialog,
   InviteDialog,
   type AddProjectMemberDialogProps,
@@ -94,16 +95,16 @@ const RulesShell = ({ children }: { children: ReactNode }) => (
 );
 
 /** The project shell around an Agent & settings board. */
-const AgentShell = ({ children }: { children: ReactNode }) => (
-  <ProjectShellFrame page="agents" fill crumbs={[{ label: 'Agent & settings' }]}>
+const AgentShell = ({ children, crumb = 'Agents' }: { children: ReactNode; crumb?: string }) => (
+  <ProjectShellFrame page="agents" fill crumbs={[{ label: crumb }]}>
     {children}
   </ProjectShellFrame>
 );
 
-const artboard = (height: number): NonNullable<Story['decorators']> => [
+const artboard = (height: number, crumb = 'Agents'): NonNullable<Story['decorators']> => [
   (S) => (
     <div style={{ width: 1440, height }}>
-      <ProjectShellFrame page={null} height={height} crumbs={[{ label: 'Agent & settings' }]}>
+      <ProjectShellFrame page={null} height={height} crumbs={[{ label: crumb }]}>
         <S />
       </ProjectShellFrame>
     </div>
@@ -681,7 +682,7 @@ const pickRadio = (c: Canvas, name: string) => userEvent.click(c.getByRole('radi
 const agentBoard = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
   render: () => (
-    <AgentShell>
+    <AgentShell crumb={agentDestinationTitle(props.tab)}>
       <DeskAgentScreen frame={deskFrame} limits={agentLimits} github={agentGithub} agents={agentList()} {...props} />
     </AgentShell>
   ),
@@ -1736,7 +1737,7 @@ export const DeskRulesSideMenuSetupWarning: Story = deskShellStory({
 export const DeskAgentSideMenu: Story = deskShellStory({
   name: 'Agent & settings, side menu',
   render: () => (
-    <ProjectShellFrame page="agents" fill crumbs={[{ label: 'Agent & settings' }]}>
+    <ProjectShellFrame page="agents" fill crumbs={[{ label: 'Agents' }]}>
       <DeskAgentScreen frame={deskFrame} tab="agents" limits={agentLimits} github={agentGithub} agents={agentList()} />
     </ProjectShellFrame>
   ),
@@ -1792,7 +1793,7 @@ export const DeskSkillsPhone: Story = {
 // with Save limits pinned. The real shell frame draws the bar and the menu.
 const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
-  decorators: deskPhoneArtboard('agents', 'Agent & settings'),
+  decorators: deskPhoneArtboard('agents', agentDestinationTitle(props.tab)),
   globals: viewport(390, 844),
   render: () => (
     <DeskAgentScreen frame={deskFrame} limits={agentLimits} github={agentGithub} agents={agentList()} {...props} />

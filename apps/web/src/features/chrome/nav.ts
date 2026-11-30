@@ -100,8 +100,8 @@ export function projectMenuModel(i: {
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
       rights.setup && item('setup', current, 'Workspace setup', paths.setup, 'terminal'),
       rights.agent && item('agent', current, 'Agents', paths.agent, 'bot'),
-      rights.agent && item('agentGithub', current, 'GitHub connection', `${paths.agent}?tab=github`, 'github'),
-      rights.agent && item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'clock'),
+      rights.agent && item('agentGithub', current, 'Repository connection', `${paths.agent}?tab=github`, 'branch'),
+      rights.agent && item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),
     ].filter((x): x is SubNavItem => x !== false);
     const access = [
       rights.members && item('projectMembers', current, 'Members', paths.members, 'users'),
@@ -112,7 +112,7 @@ export function projectMenuModel(i: {
     if (rights.agent && rights.danger) {
       groups.push({
         heading: 'Danger zone',
-        items: [item('agentDanger', current, 'Danger zone', `${paths.agent}?tab=danger`, 'warning')],
+        items: [item('agentDanger', current, 'Delete project', `${paths.agent}?tab=danger`, 'warning')],
       });
     }
   }

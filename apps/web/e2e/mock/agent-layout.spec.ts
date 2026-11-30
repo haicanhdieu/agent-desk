@@ -20,7 +20,7 @@ const box = async (loc: Locator) => {
   return b;
 };
 
-const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agent & settings' });
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const pager = (page: Page) => page.getByRole('navigation', { name: 'Pagination' });
 const panel = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 
@@ -219,11 +219,11 @@ test('TC-61.3: the error banner of a refused save stays pinned with Save limits 
   await expectColumnFits(page);
 });
 
-// At 360 px the GitHub connection panel overflows. The Danger zone panel holds one short card and fits at 420 px, so it
+// At 360 px the Repository connection panel overflows. The Danger zone panel holds one short card and fits at 420 px, so it
 // has no scroll range to prove: it must stay at 0 (an unscrollable panel moves nothing) while the rest stays put.
 for (const [name, overflows, height] of [
-  ['GitHub connection', true, 360],
-  ['Danger zone', false, 420],
+  ['Repository connection', true, 360],
+  ['Delete project', false, 420],
 ] as const) {
   test(`TC-61.4: only the ${name} panel scrolls`, async ({ page }) => {
     await open(page, height);
@@ -253,7 +253,7 @@ for (const [name, overflows, height] of [
 for (const [name, height] of [
   ['Agents list', 420],
   ['Limits', 420],
-  ['GitHub connection', 360],
+  ['Repository connection', 360],
 ] as const) {
   test(`TC-61.5: Tab reaches the ${name} panel and PageDown scrolls it`, async ({ page }) => {
     await open(page, height);
@@ -277,12 +277,12 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
     { destination: 'Agents', area: 'Agents list', last: (page) => pager(page) },
     { destination: 'Limits', area: 'Limits', last: (page) => page.getByRole('button', { name: 'Save limits' }) },
     {
-      destination: 'GitHub connection',
-      area: 'GitHub connection',
-      last: (page) => page.getByRole('region', { name: 'GitHub connection' }).locator('dd').last(),
+      destination: 'Repository connection',
+      area: 'Repository connection',
+      last: (page) => page.getByRole('region', { name: 'Repository connection' }).locator('dd').last(),
     },
     {
-      destination: 'Danger zone',
+      destination: 'Delete project',
       area: 'Danger zone',
       last: (page) => page.getByRole('button', { name: 'Delete project' }),
     },

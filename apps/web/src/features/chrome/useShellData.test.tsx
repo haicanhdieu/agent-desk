@@ -8,7 +8,9 @@ import { createAppQueryClient } from '@/app/queryClient';
 import { createRouterForTree } from '@/app/router';
 import { ids } from '@/mocks/dto/ids';
 import { platformOrgDtoFixtures } from '@/mocks/dto/platform';
+import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
+import { applyProjectSpace } from '@/mocks/msw/projectSpaceScenarios';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { applyShellScenario } from '@/mocks/msw/shellScenarios';
 import { createTestRootRoute } from '@/test/renderRoute';
@@ -466,10 +468,10 @@ describe('useShellData: platform org pages', () => {
   });
 });
 
-describe('useShellData: agent and settings (BR-7)', () => {
+describe('useShellData: agent destinations (BR-7)', () => {
   it('has no search in its input: the same input gives the same menu item, crumbs and title scope', async () => {
     const input = projectInput({
-      chrome: standard({ scope: 'project', item: 'agent', crumb: 'Agent & settings' }),
+      chrome: standard({ scope: 'project', item: 'agent', crumb: 'Agents' }),
       pathname: `/o/alice/p/${P1}/desk/agent`,
     });
     const m = await mount(input);
@@ -486,5 +488,33 @@ describe('useShellData: agent and settings (BR-7)', () => {
       scope: m.result.current.titleScope,
     }).toEqual(first);
     expect(first.item).toEqual(['Agents']);
+  });
+
+  it.each([
+    ['agent', 'Agents'],
+    ['agentGithub', 'Repository connection'],
+    ['agentLimits', 'Limits'],
+    ['agentDanger', 'Danger zone'],
+  ] as const)('takes the %s crumb and document title from the validated destination', async (item, title) => {
+    const m = await mount(
+      projectInput({
+        chrome: standard({ scope: 'project', item, crumb: 'Agents' }),
+        pathname: `/o/alice/p/${P1}/desk/agent`,
+      }),
+    );
+    await ready(m);
+    await waitFor(() => expect(m.result.current.crumbs.map((c) => c.label)).toEqual([title]));
+  });
+
+  it('keeps Agents as the crumb when the Danger destination has no delete right', async () => {
+    const m = await mount(
+      projectInput({
+        chrome: standard({ scope: 'project', item: 'agentDanger', crumb: 'Agents' }),
+        pathname: `/o/alice/p/${P1}/desk/agent`,
+      }),
+      { scenario: () => applyProjectSpace(mockDb, { role: 'projectAdmin' }) },
+    );
+    await ready(m);
+    await waitFor(() => expect(m.result.current.crumbs.map((c) => c.label)).toEqual(['Agents']));
   });
 });

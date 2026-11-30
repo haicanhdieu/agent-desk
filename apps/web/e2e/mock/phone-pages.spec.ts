@@ -460,12 +460,12 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await expect(page).toHaveURL(/\/desk\/agent$/);
   });
 
-  test('TC-65.38: the card switch-to-polling link opens the GitHub connection destination', async ({ page }) => {
+  test('TC-65.38: the card switch-to-polling link opens the Repository connection destination', async ({ page }) => {
     await page.goto(`/o/${ORG}/projects`);
     const link = page.getByRole('link', { name: 'Switch to polling for docs-site' });
     await expectUsable(page, [link]);
     await link.click();
-    await expectAgentDestination(page, 'GitHub connection');
+    await expectAgentDestination(page, 'Repository connection');
   });
 
   test('TC-65.3: the Agent step stacks its cards, wraps ten chips and every pick can be filled', async ({ page }) => {
@@ -777,7 +777,7 @@ test.describe('BR-65: the run page at 390', () => {
       await page.goto(docsRuns);
       await page.getByRole('link', { name }).tap();
       await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-      await expectAgentDestination(page, 'GitHub connection');
+      await expectAgentDestination(page, 'Repository connection');
     }
   });
 });
@@ -965,7 +965,7 @@ test.describe('BR-83: the run line on phone Routing rules', () => {
     await seedAgents(page, 'perAgentModels');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
-    await expect(heading(page, 'Agent & settings')).toBeVisible();
+    await expect(heading(page, 'Agents')).toBeVisible();
     // The Given goes through the mock API route, as the rule form does; the link then reads the list fresh.
     await page.evaluate(
       async ({ projectId }) => {
@@ -1101,7 +1101,7 @@ const agentRows = (page: Page): Locator => agentsList(page).getByRole('listitem'
 const agentPaneOf = (page: Page, name: 'Add agent' | 'Edit agent'): Locator =>
   page.getByRole('complementary', { name });
 const longNamed = (page: Page): Locator => agentRows(page).filter({ has: page.locator('[title^="Long agent-name-"]') });
-const agentHeading = (page: Page): Locator => page.getByRole('heading', { level: 1, name: 'Agent & settings' });
+const agentHeading = (page: Page): Locator => page.getByRole('heading', { level: 1 });
 
 async function openAgentPage(page: Page, search = ''): Promise<void> {
   await page.goto(`${agentPath}${search}`);
@@ -1229,7 +1229,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     expect(Math.abs(other.x - field.x)).toBeLessThanOrEqual(1);
     await saveLimits(page);
 
-    await openDestination(page, 'Danger zone');
+    await openDestination(page, 'Delete project');
     const remove = destinationArea(page, 'Danger zone').getByRole('button', { name: 'Delete project', exact: true });
     await remove.scrollIntoViewIfNeeded();
     const removeBox = await boxOf(remove);
@@ -1250,14 +1250,14 @@ test.describe('BR-65: Agent & settings at 390', () => {
     const drawer = page.getByRole('dialog', { name: 'Main menu' });
     const menu = page.getByRole('navigation', { name: 'Project menu' });
     await page.getByRole('button', { name: 'Open menu' }).click();
-    for (const name of ['Agents', 'GitHub connection', 'Limits']) {
+    for (const name of ['Agents', 'Repository connection', 'Limits']) {
       await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
     }
-    await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close menu' }).click();
     await expect(drawer).toHaveCount(0);
 
-    for (const name of ['Agents', 'GitHub connection', 'Limits']) {
+    for (const name of ['Agents', 'Repository connection', 'Limits']) {
       await openDestination(page, name);
       await expectPhoneKeepsControls(page, () => [destinationArea(page, name)]);
     }
@@ -1416,7 +1416,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     page,
   }) => {
     await openAgentPage(page, '?tab=danger');
-    await expectAgentDestination(page, 'Danger zone');
+    await expectAgentDestination(page, 'Delete project');
     await expectFillPageFits(page, [destinationArea(page, 'Danger zone')]);
   });
 });
