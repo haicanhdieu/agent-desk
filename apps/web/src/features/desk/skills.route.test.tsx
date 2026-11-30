@@ -135,7 +135,13 @@ describe('desk skills route', () => {
     const menu = await screen.findByRole('navigation', { name: 'Project menu' });
     expect(within(menu).getByRole('link', { name: /Skills/ })).toHaveAttribute('href', `${base}/skills`);
     expect(within(menu).getByRole('link', { name: /Routing rules/ })).toHaveAttribute('href', `${base}/rules`);
-    expect(within(menu).getByRole('link', { name: /Agent & settings/ })).toHaveAttribute('href', `${base}/agent`);
+    expect(within(menu).getByRole('link', { name: 'Agents' })).toHaveAttribute('href', `${base}/agent`);
+    expect(within(menu).getByRole('link', { name: 'GitHub connection' })).toHaveAttribute(
+      'href',
+      `${base}/agent?tab=github`,
+    );
+    expect(within(menu).getByRole('link', { name: 'Limits' })).toHaveAttribute('href', `${base}/agent?tab=limits`);
+    expect(within(menu).getByRole('link', { name: 'Danger zone' })).toHaveAttribute('href', `${base}/agent?tab=danger`);
     expect(within(menu).getByRole('link', { name: /Runs/ })).toHaveAttribute('href', `/o/alice/p/${projectId}/runs`);
     expect(within(menu).getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/o/alice/projects');
   });

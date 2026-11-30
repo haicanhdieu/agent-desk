@@ -1,5 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { INVOICER_API, ORG, SESSION_MOCK_NOW, seedOnboarding, seedPlatform, startSignedOut } from './mock';
+import {
+  INVOICER_API,
+  ORG,
+  SESSION_MOCK_NOW,
+  expectAgentDestination,
+  seedOnboarding,
+  seedPlatform,
+  startSignedOut,
+} from './mock';
 
 /*
  * Smaller items of the sidebar navigation shell (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements":
@@ -13,15 +21,14 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const rowMenu = (page: Page, project = 'invoicer-api'): Locator =>
   page.getByRole('dialog', { name: `Actions for ${project}` });
-const tablist = (page: Page): Locator => page.getByRole('tablist', { name: 'Agent and project settings' });
 
 test.describe('BR-28: row action "Agent & settings"', () => {
-  test('TC-28.1: the row action opens the Agents tab with no tab in the address', async ({ page }) => {
+  test('TC-28.1: the row action opens the Agents destination with no tab in the address', async ({ page }) => {
     await page.goto(`/o/${ORG}/projects`);
     await page.getByRole('button', { name: 'More for invoicer-api' }).click();
     await rowMenu(page).getByRole('link', { name: 'Agent & settings' }).click();
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/agent$`));
-    await expect(tablist(page).getByRole('tab', { selected: true })).toHaveText('Agents');
+    await expectAgentDestination(page, 'Agents');
     expect(new URL(page.url()).searchParams.has('tab')).toBe(false);
   });
 

@@ -6,6 +6,7 @@ import {
   INVOICER_API_AGENT,
   ORG,
   OTHER,
+  openAgentDestination,
   options,
   setAgentModels,
 } from './mock';
@@ -19,13 +20,13 @@ const REPLACING_TEXTS = [
   'The API address changed. A saved credential is only sent to the address it was saved with, so paste it again for the new one.',
 ];
 
-/** The pane of the one seeded agent, by its deep link: the Agents tab with the Edit agent pane open. */
+/** The pane of the one seeded agent, by its deep link: the Agents destination with the Edit agent pane open. */
 const open = async (page: Page) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?agent=${INVOICER_API_AGENT}`);
   await expect(agentPane(page)).toBeVisible();
 };
 const agentPane = (page: Page) => page.getByRole('complementary', { name: 'Edit agent' });
-/** The agent's row on the Agents tab: Edit opens its pane (client-side, so the mock store is kept). */
+/** The agent's row on the Agents destination: Edit opens its pane (client-side, so the mock store is kept). */
 const editClaude = async (page: Page) => {
   await page.getByRole('button', { name: 'Edit Claude', exact: true }).click();
   await expect(agentPane(page)).toBeVisible();
@@ -48,8 +49,7 @@ async function openAgentWithoutCredential(page: Page) {
   await page.goBack();
   await page.goBack();
   await page.getByRole('link', { name: 'demo', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Agent & settings' }).click();
-  await expect(page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
+  await openAgentDestination(page, 'Agents');
   await editClaude(page);
 }
 
@@ -57,8 +57,7 @@ async function openAgentWithoutCredential(page: Page) {
 async function leaveAndReturn(page: Page) {
   await page.getByRole('link', { name: 'Routing rules' }).click();
   await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();
-  await page.getByRole('link', { name: 'Agent & settings' }).click();
-  await expect(page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
+  await openAgentDestination(page, 'Agents');
   await editClaude(page);
 }
 

@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, Page } from '@playwright/test';
 import { AGENT_MODELS_SCENARIO_KEY, type AgentModelsScenario } from '../../src/mocks/msw/agentModels';
 import { AGENT_SCENARIO_KEY, type AgentScenario } from '../../src/mocks/msw/agentScenarios';
 import { SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
@@ -379,9 +379,94 @@ export const SIDE_MENU_NAME = /^(Organization menu|Project menu|Platform menu|Se
 export async function openSideMenu(page: Page): Promise<Locator> {
   const open = page.getByRole('button', { name: 'Open menu' });
   const expand = page.getByRole('button', { name: 'Expand menu' });
-  if (await open.isVisible()) await open.click();
-  else if (await expand.isVisible()) await expand.click();
+  const dialog = page.getByRole('dialog', { name: 'Main menu' });
+  // The top bar carries the control below 1024 px; a wide window has a permanently visible menu and no control.
+  const bar = page.getByRole('banner');
+  await expect(bar).toBeVisible();
+  const control = bar.getByRole('button', { name: /^(Open menu|Expand menu)$/ });
+  // After a viewport change the shell's media query settles a frame later; wait for the right menu shape.
+  const width = page.viewportSize()?.width;
+  if (width !== undefined && width < 1024) await expect(control.first()).toBeVisible();
+  else await expect(open).toBeHidden();
+  if (await control.count()) await expect(control.first()).toBeVisible();
+  if (await open.isVisible()) {
+    if ((await open.getAttribute('aria-expanded')) === 'true') await expect(dialog).toBeVisible();
+    else {
+      await open.click();
+      // The button stays in the DOM on a phone, so wait for the drawer itself before another caller can toggle it shut.
+      await expect(dialog).toBeVisible();
+    }
+  } else if (await expand.isVisible()) {
+    // The run page's own collapsed menu can be re-replaced by the new route's shell mid-click; the caller checks the link.
+    await expand.click({ timeout: 2000 }).catch(() => undefined);
+  }
   return page.getByRole('navigation', { name: SIDE_MENU_NAME });
+}
+
+/** The four Agent & settings destinations, now links in the project sidebar. */
+export const AGENT_DESTINATIONS = ['Agents', 'GitHub connection', 'Limits', 'Danger zone'] as const;
+export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
+
+/** The project sidebar, opened when the window is narrow enough that it lives in the drawer. */
+export const projectNav = (page: Page): Locator => page.getByRole('navigation', { name: 'Project menu' });
+
+/** One destination link in the project sidebar. `openSideMenu` reveals the drawer below 1024 px. */
+export async function agentLink(page: Page, name: AgentDestination | string): Promise<Locator> {
+  const link = projectNav(page).getByRole('link', { name, exact: true });
+  // Arriving from a start-collapsed run page, the menu can still be collapsed a frame after the route changes.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await openSideMenu(page);
+    try {
+      await expect(link).toBeVisible({ timeout: 2000 });
+      return link;
+    } catch (error) {
+      if (attempt === 4) throw error;
+    }
+  }
+  throw new Error(`unreachable: the ${name} menu item never became visible`);
+}
+
+/** The one sidebar item marked as current; for `?tab=danger` without delete rights this is Agents. */
+export const currentProjectItem = (page: Page): Locator => projectNav(page).locator('[aria-current="page"]');
+
+/** The one scrolling panel of a destination (the Agents panel names its list region). */
+export const agentPanel = (page: Page, name: AgentDestination | string): Locator =>
+  page.getByRole('region', { name: name === 'Agents' ? 'Agents list' : name, exact: true });
+
+/** Asserts that the sidebar marks the destination current and its own panel is showing. */
+export async function expectAgentDestination(page: Page, name: AgentDestination | string): Promise<void> {
+  await expect(await agentLink(page, name)).toHaveAttribute('aria-current', 'page');
+  await expect(agentPanel(page, name)).toBeVisible();
+  // Leave the drawer closed so layout assertions see the page, not the menu over it.
+  const close = page.getByRole('button', { name: 'Close menu' });
+  if (await close.isVisible()) await close.click();
+  // Do not hand the next navigation a link from a drawer that is still closing.
+  await expect(page.getByRole('dialog', { name: 'Main menu' })).toHaveCount(0);
+  const openAgain = page.getByRole('button', { name: 'Open menu' });
+  if (await openAgain.isVisible()) await expect(openAgain).toHaveAttribute('aria-expanded', 'false');
+}
+
+/** Opens a destination by its Project menu link, as a person does, and checks the screen that follows. */
+export async function openAgentDestination(page: Page, name: AgentDestination | string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const link = await agentLink(page, name);
+    const href = await link.getAttribute('href');
+    if (!href) throw new Error(`the ${name} menu item has no href`);
+    const target = new URL(href, page.url());
+    try {
+      await link.click({ timeout: 5000 });
+    } catch (error) {
+      // A location update from the previous destination can close the drawer mid-click; retry from a fresh drawer.
+      const arrived = new URL(page.url());
+      if (arrived.pathname === target.pathname && arrived.search === target.search) break;
+      if (attempt === 2) throw error;
+      continue;
+    }
+    await page.waitForURL((url) => url.pathname === target.pathname && url.search === target.search);
+    break;
+  }
+  await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
+  await expectAgentDestination(page, name);
 }
 
 /** Opens the "More actions" menu of a platform org header and picks the item (status action or link). */

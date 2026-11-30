@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { INVOICER_API, ORG } from './mock';
+import { INVOICER_API, ORG, seedAgents } from './mock';
 
 // The run detail, Routing rules, Skills and Setup pages are not in the window-scroll list: in the shell they fill the
 // viewport and scroll inside (run-detail-layout.spec.ts, rules-layout.spec.ts, skills-layout.spec.ts,
@@ -55,10 +55,11 @@ for (const vp of viewports) {
   }
 }
 
-// The Desk Agent page fills the viewport (TC-6.4): the window does not scroll, the active tab's panel does, and the top
-// bar stays where it is and on top. (It used to scroll with the window, which the shell replaced.)
+// The Desk Agent page fills the viewport (TC-6.4): the window does not scroll, the open destination's panel does, and
+// the top bar stays where it is and on top. (It used to scroll with the window, which the shell replaced.)
 for (const vp of viewports) {
   test(`the top bar stays fixed while the Desk Agent page scrolls inside at ${vp.name} width`, async ({ page }) => {
+    await seedAgents(page, 'manyAgents');
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
     await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
@@ -68,12 +69,12 @@ for (const vp of viewports) {
     if (!bar0) throw new Error('the bar has no box');
     expect(bar0.y).toBe(0);
 
-    // The window never scrolls; the panel under the tab strip does.
+    // The window never scrolls; the panel of the open destination does.
     const o = await page.evaluate(() => ({ scroll: document.documentElement.scrollHeight, inner: window.innerHeight }));
     expect(o.scroll).toBe(o.inner);
     await scrollBy(page, 200);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    const moved = await page.getByRole('tabpanel').evaluate((el) => {
+    const moved = await page.getByRole('region', { name: 'Agents list' }).evaluate((el) => {
       const area = [el as HTMLElement, ...Array.from(el.querySelectorAll<HTMLElement>('*'))].find(
         (n) => ['auto', 'scroll'].includes(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight,
       );

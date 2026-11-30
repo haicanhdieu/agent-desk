@@ -1,9 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { answerRequest, INVOICER_API, ORG, seedAgents } from './mock';
+import { agentLink, answerRequest, INVOICER_API, ORG, openAgentDestination, seedAgents } from './mock';
 
 /*
- * BR-61: Agent & settings fits the window and only the active tab's panel scrolls. Layout is asserted from boxes and
- * scroll positions only (model: rules-layout.spec.ts). The window is 1280x420, so every tab overflows; the scenario
+ * BR-61: Agent & settings fits the window and only the open destination's panel scrolls. Layout is asserted from boxes
+ * and scroll positions only (model: rules-layout.spec.ts). Short windows make the panels overflow; the scenario
  * `manyAgents` lists more agents than one page.
  */
 test.describe.configure({ timeout: 60_000 });
@@ -20,8 +20,6 @@ const box = async (loc: Locator) => {
   return b;
 };
 
-const tab = (page: Page, name: string) =>
-  page.getByRole('tablist', { name: 'Agent and project settings' }).getByRole('tab', { name, exact: true });
 const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agent & settings' });
 const pager = (page: Page) => page.getByRole('navigation', { name: 'Pagination' });
 const panel = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
@@ -40,7 +38,7 @@ async function expectPageFits(page: Page): Promise<void> {
   expect((await box(page.getByRole('banner'))).y).toBe(0);
 }
 
-/** The column itself does not scroll at this height: only the open tab's panel does. */
+/** The column itself does not scroll at this height: only the open destination's panel does. */
 async function expectColumnFits(page: Page): Promise<void> {
   const main = page.locator('main').filter({ has: heading(page) });
   const o = await main.evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight, top: el.scrollTop }));
@@ -55,7 +53,7 @@ async function scrollPanel(page: Page, scroller: Locator): Promise<number> {
   return scroller.evaluate((el) => el.scrollTop);
 }
 
-test('TC-61.1: the Agents rows scroll under a fixed top bar, heading, tab strip and pager', async ({ page }) => {
+test('TC-61.1: the Agents rows scroll under a fixed top bar, heading and pager', async ({ page }) => {
   await open(page, 420);
   const list = panel(page, 'Agents list');
   const first = list.getByRole('listitem').first();
@@ -71,7 +69,7 @@ test('TC-61.1: the Agents rows scroll under a fixed top bar, heading, tab strip 
   ).toBeVisible();
 
   const h0 = await box(heading(page));
-  const t0 = await box(tab(page, 'Agents'));
+  const t0 = await box(await agentLink(page, 'Agents'));
   const p0 = await box(pager(page));
   const row0 = await box(first);
   const area = await box(list);
@@ -84,7 +82,7 @@ test('TC-61.1: the Agents rows scroll under a fixed top bar, heading, tab strip 
   expect(await scrollPanel(page, list)).toBeGreaterThan(0);
   expect((await box(first)).y).toBeLessThan(row0.y);
   expect((await box(heading(page))).y).toBe(h0.y);
-  expect((await box(tab(page, 'Agents'))).y).toBe(t0.y);
+  expect((await box(await agentLink(page, 'Agents'))).y).toBe(t0.y);
   expect((await box(pager(page))).y).toBe(p0.y);
   await expectPageFits(page);
   await expectColumnFits(page);
@@ -122,7 +120,7 @@ test('TC-61.2: the Add agent pane keeps its title and Save agent while its body 
 
 test('TC-61.3: Save limits stays pinned while the Limits panel scrolls', async ({ page }) => {
   await open(page, 420);
-  await tab(page, 'Limits').click();
+  await openAgentDestination(page, 'Limits');
   const area = panel(page, 'Limits');
   const save = page.getByRole('button', { name: 'Save limits' });
   await expect(save).toBeVisible();
@@ -153,7 +151,7 @@ test('TC-61.3: Save limits stays pinned while the Limits panel scrolls', async (
 
 test('TC-314: Save limits aligns with the settings grid, not the page edge', async ({ page }) => {
   await open(page, 900);
-  await tab(page, 'Limits').click();
+  await openAgentDestination(page, 'Limits');
   const label = box(page.getByText('Run time limit', { exact: true }));
   const save = box(page.getByRole('button', { name: 'Save limits' }));
   const area = box(panel(page, 'Limits'));
@@ -167,7 +165,7 @@ test('TC-314: at a narrow width the intro stacks and Save limits aligns with the
   await page.setViewportSize({ width: 640, height: 900 });
   await page.goto(AGENT);
   await expect(heading(page)).toBeVisible();
-  await tab(page, 'Limits').click();
+  await openAgentDestination(page, 'Limits');
   const intro = box(page.getByRole('heading', { level: 2, name: 'Limits' }));
   const label = box(page.getByText('Run time limit', { exact: true }));
   const save = box(page.getByRole('button', { name: 'Save limits' }));
@@ -187,7 +185,7 @@ test('TC-61.3: the error banner of a refused save stays pinned with Save limits 
     problem: { status: 409, title: 'Conflict', detail: 'Limits cannot be saved right now. Try again.' },
   });
   await open(page, 420);
-  await tab(page, 'Limits').click();
+  await openAgentDestination(page, 'Limits');
   const area = panel(page, 'Limits');
   const save = page.getByRole('button', { name: 'Save limits' });
   await page.getByLabel('End idle runs after').fill('45');
@@ -221,22 +219,22 @@ test('TC-61.3: the error banner of a refused save stays pinned with Save limits 
   await expectColumnFits(page);
 });
 
-// At 420 px the GitHub connection panel always overflows. The Danger zone panel holds one short card and fits, so it
+// At 360 px the GitHub connection panel overflows. The Danger zone panel holds one short card and fits at 420 px, so it
 // has no scroll range to prove: it must stay at 0 (an unscrollable panel moves nothing) while the rest stays put.
-for (const [name, overflows] of [
-  ['GitHub connection', true],
-  ['Danger zone', false],
+for (const [name, overflows, height] of [
+  ['GitHub connection', true, 360],
+  ['Danger zone', false, 420],
 ] as const) {
   test(`TC-61.4: only the ${name} panel scrolls`, async ({ page }) => {
-    await open(page, 420);
-    await tab(page, name).click();
+    await open(page, height);
+    await openAgentDestination(page, name);
     const area = panel(page, name);
     await expect(area).toBeVisible();
     await expectPageFits(page);
     const h0 = await box(heading(page));
-    const t0 = await box(tab(page, name));
+    const t0 = await box(await agentLink(page, name));
     await expectColumnFits(page);
-    // Whatever the panel scrolls, it scrolls inside itself: the heading, the tab strip, the column and the page stay.
+    // Whatever the panel scrolls, it scrolls inside itself: the heading, the menu, the column and the page stay.
     const range = await area.evaluate((el) => el.scrollHeight - el.clientHeight);
     const moved = await scrollPanel(page, area);
     if (overflows) {
@@ -246,21 +244,25 @@ for (const [name, overflows] of [
       expect({ range, moved }).toEqual({ range: 0, moved: 0 });
     }
     expect((await box(heading(page))).y).toBe(h0.y);
-    expect((await box(tab(page, name))).y).toBe(t0.y);
+    expect((await box(await agentLink(page, name))).y).toBe(t0.y);
     await expectPageFits(page);
     await expectColumnFits(page);
   });
 }
 
-for (const name of ['Agents list', 'Limits', 'GitHub connection']) {
+for (const [name, height] of [
+  ['Agents list', 420],
+  ['Limits', 420],
+  ['GitHub connection', 360],
+] as const) {
   test(`TC-61.5: Tab reaches the ${name} panel and PageDown scrolls it`, async ({ page }) => {
-    await open(page, 420);
-    if (name !== 'Agents list') await tab(page, name).click();
+    await open(page, height);
+    if (name !== 'Agents list') await openAgentDestination(page, name);
     const area = panel(page, name);
     await expect(area).toBeVisible();
     await expect(area).toHaveAttribute('tabindex', '0');
-    await tab(page, name === 'Agents list' ? 'Agents' : name).focus();
-    for (let presses = 0; presses < 12; presses += 1) {
+    await (await agentLink(page, name === 'Agents list' ? 'Agents' : name)).focus();
+    for (let presses = 0; presses < 20; presses += 1) {
       if (await area.evaluate((el) => el === document.activeElement)) break;
       await page.keyboard.press('Tab');
     }
@@ -271,27 +273,31 @@ for (const name of ['Agents list', 'Limits', 'GitHub connection']) {
 }
 
 test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px and reaches the last control', () => {
-  const cases: { tab: string; area: string; last: (page: Page) => Locator }[] = [
-    { tab: 'Agents', area: 'Agents list', last: (page) => pager(page) },
-    { tab: 'Limits', area: 'Limits', last: (page) => page.getByRole('button', { name: 'Save limits' }) },
+  const cases: { destination: string; area: string; last: (page: Page) => Locator }[] = [
+    { destination: 'Agents', area: 'Agents list', last: (page) => pager(page) },
+    { destination: 'Limits', area: 'Limits', last: (page) => page.getByRole('button', { name: 'Save limits' }) },
     {
-      tab: 'GitHub connection',
+      destination: 'GitHub connection',
       area: 'GitHub connection',
       last: (page) => page.getByRole('region', { name: 'GitHub connection' }).locator('dd').last(),
     },
-    { tab: 'Danger zone', area: 'Danger zone', last: (page) => page.getByRole('button', { name: 'Delete project' }) },
+    {
+      destination: 'Danger zone',
+      area: 'Danger zone',
+      last: (page) => page.getByRole('button', { name: 'Delete project' }),
+    },
   ];
   for (const c of cases) {
-    test(c.tab, async ({ page }) => {
+    test(c.destination, async ({ page }) => {
       await open(page, 240);
-      if (c.tab !== 'Agents') await tab(page, c.tab).click();
+      if (c.destination !== 'Agents') await openAgentDestination(page, c.destination);
       const area = panel(page, c.area);
       await expect(area).toBeVisible();
       expect((await box(area)).height).toBeGreaterThanOrEqual(120);
       // Scroll the way a person does: the wheel over a part of the page that is in the window. At 240 px the area's
-      // centre is below the window, so first the column (over the tab strip), then the area (now in view).
-      const strip = await box(page.getByRole('tablist', { name: 'Agent and project settings' }));
-      await page.mouse.move(strip.x + strip.width / 2, strip.y + strip.height / 2);
+      // centre is below the window, so first the column (over the heading), then the area (now in view).
+      const head = await box(heading(page));
+      await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
       for (let i = 0; i < 6; i += 1) await page.mouse.wheel(0, 400);
       const a = await box(area);
       await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
@@ -316,16 +322,16 @@ async function menuScroller(page: Page) {
 }
 
 // TC-6.4 (sidebar spec, page fit with the shell): at 1280x420 and at the 240 px window the page does not scroll,
-// scrolling the side menu moves no heading, tab strip, pager or footer, and the 120 px scroll area holds.
+// scrolling the side menu moves no heading, pager or footer, and the 120 px scroll area holds. The menu's own links
+// do move with it, as they are inside the scroller.
 for (const height of [420, 240]) {
-  test(`sidebar TC-6.4: scrolling the Project menu at 1280x${height} moves no heading, tab strip, pager or footer`, async ({
+  test(`sidebar TC-6.4: scrolling the Project menu at 1280x${height} moves no heading, pager or footer`, async ({
     page,
   }) => {
     await open(page, height);
     await expect(panel(page, 'Agents list')).toBeVisible();
     await expectPageFits(page);
     const h0 = await box(heading(page));
-    const t0 = await box(tab(page, 'Agents'));
     const area0 = await box(panel(page, 'Agents list'));
     expect(area0.height).toBeGreaterThanOrEqual(120);
     const p0 = await box(pager(page));
@@ -335,20 +341,23 @@ for (const height of [420, 240]) {
     expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expectPageFits(page);
-    expect(await box(heading(page))).toEqual(h0);
-    expect(await box(tab(page, 'Agents'))).toEqual(t0);
+    // The menu's scrollbar can change the main column width; what matters is that its contents stay put.
+    const h1 = await box(heading(page));
+    expect([h1.x, h1.y, h1.height]).toEqual([h0.x, h0.y, h0.height]);
     expect((await box(panel(page, 'Agents list'))).height).toBe(area0.height);
-    expect(await box(pager(page))).toEqual(p0);
+    const p1 = await box(pager(page));
+    expect([p1.x, p1.y, p1.height]).toEqual([p0.x, p0.y, p0.height]);
     if (height === 420) expect(p0.y + p0.height).toBeLessThanOrEqual(height);
 
-    // The Limits tab's pinned footer ("Save limits") stays too.
-    await tab(page, 'Limits').click();
+    // The Limits destination's pinned footer ("Save limits") stays too.
+    await openAgentDestination(page, 'Limits');
     const save = page.getByRole('button', { name: 'Save limits' });
     await expect(save).toBeVisible();
     const save0 = await box(save);
     await (await menuScroller(page)).evaluate((el) => el.scrollTo(0, 0));
     await (await menuScroller(page)).evaluate((el) => el.scrollTo(0, 5000));
-    expect(await box(save)).toEqual(save0);
+    const save1 = await box(save);
+    expect([save1.x, save1.y, save1.height]).toEqual([save0.x, save0.y, save0.height]);
     await expectPageFits(page);
   });
 }

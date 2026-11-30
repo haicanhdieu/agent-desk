@@ -204,7 +204,13 @@ describe('switching project drops drafts (BR-68)', () => {
 
 describe('switching project from Agent & settings (BR-68)', () => {
   const agentsHeading = () => screen.findByRole('heading', { level: 1, name: 'Agent & settings' });
-  const selectedTab = () => screen.getByRole('tab', { selected: true }).textContent;
+  const menuLink = (name: string) =>
+    within(screen.getByRole('navigation', { name: 'Project menu' })).getByRole('link', { name });
+  const selectedItem = () =>
+    within(screen.getByRole('navigation', { name: 'Project menu' }))
+      .getAllByRole('link')
+      .filter((a) => a.getAttribute('aria-current') === 'page')
+      .map((a) => a.textContent);
 
   it('a typed token in the add pane is in no DOM node, no cache entry and no later request', async () => {
     const { user, router, queryClient } = await renderRoute(`${at(P1, 'agent')}?agent=new`, { scenario: distinct });
@@ -217,7 +223,7 @@ describe('switching project from Agent & settings (BR-68)', () => {
     await switchTo(router, at(P2, 'agent'));
 
     await agentsHeading();
-    expect(selectedTab()).toBe('Agents');
+    expect(selectedItem()).toEqual(['Agents']);
     expect(screen.queryByRole('heading', { level: 2, name: 'Add agent' })).toBeNull();
     expect(screen.queryByLabelText('Subscription token')).toBeNull();
     expect(router.state.location.search).toEqual({});
@@ -239,7 +245,7 @@ describe('switching project from Agent & settings (BR-68)', () => {
           .map((m) => [m.state.variables, m.state.data]),
       ),
     ).not.toContain(FAKE_TOKEN);
-    // Opening the pane and the tabs again shows only P2's saved values.
+    // Opening the pane and the sidebar items again shows only P2's saved values.
     await user.click(screen.getByRole('button', { name: 'Add agent' }));
     await screen.findByRole('heading', { level: 2, name: 'Add agent' });
     await user.click(await screen.findByRole('radio', { name: 'Claude Code' }));
@@ -273,7 +279,7 @@ describe('switching project from Agent & settings (BR-68)', () => {
 
     await switchTo(router, at(P2, 'agent'));
     await agentsHeading();
-    await user.click(screen.getByRole('tab', { name: 'Limits' }));
+    await user.click(menuLink('Limits'));
 
     expect(timeout()).toHaveValue('2');
   });
@@ -290,8 +296,8 @@ describe('switching project from Agent & settings (BR-68)', () => {
 
     await switchTo(router, at(P2, 'agent'));
     await agentsHeading();
-    expect(selectedTab()).toBe('Agents');
-    await user.click(screen.getByRole('tab', { name: 'GitHub connection' }));
+    expect(selectedItem()).toEqual(['Agents']);
+    await user.click(menuLink('GitHub connection'));
 
     expect(await screen.findByRole('radio', { name: 'Polling' })).toBeChecked();
     expect(screen.getByRole('radio', { name: '30 min' })).toBeChecked();

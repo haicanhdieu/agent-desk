@@ -97,7 +97,7 @@ describe.each(['owner', 'orgAdmin'] as const)('an %s', (role) => {
     await open(desk(P1, tab), role);
     // The shell's Project menu marks the page's own item current; the page replaces its first render once its data
     // has loaded, so it is polled rather than found once.
-    const item = { agent: 'Agent & settings', setup: 'Workspace setup', skills: 'Skills', rules: 'Routing rules' }[tab];
+    const item = { agent: 'Agents', setup: 'Workspace setup', skills: 'Skills', rules: 'Routing rules' }[tab];
     const nav = await screen.findByRole('navigation', { name: 'Project menu' });
     await waitFor(() => expect(within(nav).getByRole('link', { name: item })).toHaveAttribute('aria-current', 'page'));
     expect(screen.queryByRole('heading', FORBIDDEN)).not.toBeInTheDocument();
@@ -218,9 +218,12 @@ describe('the project pages in the app shell', () => {
       'Routing rules',
       'Skills',
       'Workspace setup',
-      'Agent & settings',
+      'Agents',
+      'GitHub connection',
+      'Limits',
       'Members',
       'Audit log',
+      'Danger zone',
       'Open repository',
     ]);
   });
@@ -238,7 +241,7 @@ describe('the project pages in the app shell', () => {
   it('adminP1ViewerP2 sees the configuration items on P1 and Runs only on P2', async () => {
     await renderRoute(`/o/alice/p/${P1}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(links()).toContain('Agent & settings'));
+    await waitFor(() => expect(links()).toEqual(expect.arrayContaining(['Agents', 'GitHub connection', 'Limits'])));
     cleanup();
     track();
     await renderRoute(`/o/alice/p/${P2}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });

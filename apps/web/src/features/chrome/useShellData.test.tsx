@@ -485,6 +485,6 @@ describe('useShellData: agent and settings (BR-7)', () => {
       crumbs: m.result.current.crumbs,
       scope: m.result.current.titleScope,
     }).toEqual(first);
-    expect(first.item).toEqual(['Agent & settings']);
+    expect(first.item).toEqual(['Agents']);
   });
 });

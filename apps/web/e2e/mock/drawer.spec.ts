@@ -142,9 +142,12 @@ test.describe('BR-61: drawer content and picking', () => {
       'Routing rules',
       'Skills',
       'Workspace setup',
-      'Agent & settings',
+      'Agents',
+      'GitHub connection',
+      'Limits',
       'Members',
       'Audit log',
+      'Danger zone',
       'Open repository',
     ]);
 
@@ -153,6 +156,9 @@ test.describe('BR-61: drawer content and picking', () => {
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
     expect(await labelsOf(nav)).toEqual(desktop);
+    for (const name of ['Agents', 'GitHub connection', 'Limits', 'Danger zone']) {
+      await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+    }
     const runs = nav.getByRole('link', { name: /^Runs/ });
     await expect(runs).toHaveAccessibleName(/1 needs you/);
     await expect(runs).toHaveAttribute('aria-current', 'page');
@@ -195,6 +201,21 @@ test.describe('BR-61: drawer content and picking', () => {
     await panel.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Skills' }).tap();
 
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/skills$`));
+    await expect(drawer(page)).toHaveCount(0);
+    await expect(page.getByRole('main')).toBeFocused();
+  });
+
+  test('TC-61.6: picking a destination in the drawer opens it and closes the drawer', async ({ page }) => {
+    await seedProjectSpace(page, { role: 'owner' });
+    await page.goto(runsUrl);
+    const panel = await openDrawer(page);
+    const nav = panel.getByRole('navigation', { name: 'Project menu' });
+    const limits = nav.getByRole('link', { name: 'Limits', exact: true });
+    await expect(limits).toHaveAttribute('href', new RegExp(`/desk/agent\\?tab=limits$`));
+    await limits.tap();
+
+    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/agent\\?tab=limits$`));
+    await expect(page.getByRole('region', { name: 'Limits' })).toBeVisible();
     await expect(drawer(page)).toHaveCount(0);
     await expect(page.getByRole('main')).toBeFocused();
   });

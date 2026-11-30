@@ -1,7 +1,16 @@
 import { expect, test, type Locator, type Page, type Request } from '@playwright/test';
 import { AGENT_KIND_CAPABILITIES } from '@agentdesk/contracts';
 import { agentListId } from '../../src/mocks/dto/ids';
-import { answerRequest, INVOICER_API, ORG, OTHER, options, seedAgents, setAgentModels } from './mock';
+import {
+  answerRequest,
+  INVOICER_API,
+  ORG,
+  OTHER,
+  openAgentDestination,
+  options,
+  seedAgents,
+  setAgentModels,
+} from './mock';
 
 /*
  * The Edit agent pane and the row actions around it (spec 2026-11-24-multi-agent-configs-design.md, BR-10 to BR-12,
@@ -645,8 +654,8 @@ test.describe('BR-22: the test status is kept', () => {
 
     await runRowTest(page, 'Claude - Fresh');
     await expect(rowOf(page, 'Claude - Fresh')).toContainText('Ready');
-    await page.getByRole('tab', { name: 'Limits', exact: true }).click();
-    await page.getByRole('tab', { name: 'Agents', exact: true }).click();
+    await openAgentDestination(page, 'Limits');
+    await openAgentDestination(page, 'Agents');
     await expect(rowOf(page, 'Claude - Fresh')).toContainText('Ready');
     await expect(rowOf(page, 'Claude - Fresh')).not.toContainText('Not tested');
   });

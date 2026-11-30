@@ -50,32 +50,32 @@ const projectPath = /^\/api\/projects\/[^/]+$/;
 
 test('TC-21.4 A opens P1 Agent & settings and finds no Delete project control', async () => {
   const { a, slug, p1 } = cast;
-  // The page is loaded on each tab it offers this person: an absent control is not an unrendered page.
+  const menu = a.page.getByRole('navigation', { name: 'Project menu' });
+  // The page is loaded on each destination it offers this person: an absent control is not an unrendered page.
   await openAgent(a.page, slug, p1);
   await expect(a.page.getByRole('button', { name: 'Add agent' })).toBeVisible();
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
-  await openAgent(a.page, slug, p1, 'limits');
+  await menu.getByRole('link', { name: 'Limits', exact: true }).click();
   await expect(a.page.getByRole('button', { name: 'Save limits' })).toBeVisible();
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
   await expect(a.page.getByText('Delete project')).toHaveCount(0);
-  await expect(a.page.getByRole('tab', { name: 'Danger zone' })).toHaveCount(0);
-  // The same denial by address: ?tab=danger falls back to the Agents tab.
+  await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+  // The same denial by address: ?tab=danger falls back to Agents, which the menu marks then.
   await a.page.goto(`${deskAgentUrl(slug, p1)}?tab=danger`);
-  await expect(
-    a.page
-      .getByRole('tablist', { name: 'Agent and project settings' })
-      .getByRole('tab', { name: 'Agents', exact: true, selected: true }),
-  ).toBeVisible();
-  await expect(a.page.getByRole('tab', { name: 'Danger zone' })).toHaveCount(0);
+  await expect(a.page.getByRole('heading', { name: 'Agents', level: 2 })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
 });
 
-test('TC-57.4 A opens ?tab=danger and lands on Agents with no Danger zone tab, and DELETE of P1 answers 403 and P1 stays', async () => {
+test('TC-57.4 A opens ?tab=danger and lands on Agents with no Danger zone item, and DELETE of P1 answers 403 and P1 stays', async () => {
   const { a, o, slug, p1 } = cast;
   await a.page.goto(`${deskAgentUrl(slug, p1)}?tab=danger`);
   await expect(a.page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
-  const tabs = a.page.getByRole('tablist', { name: 'Agent and project settings' });
-  await expect(tabs.getByRole('tab', { name: 'Agents', exact: true, selected: true })).toBeVisible();
-  await expect(tabs.getByRole('tab', { name: 'Danger zone' })).toHaveCount(0);
+  const menu = a.page.getByRole('navigation', { name: 'Project menu' });
+  await expect(a.page.getByRole('heading', { name: 'Agents', level: 2 })).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+  await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
 
   const res = await a.api.delete(`/api/projects/${p1}`);
   expect(res.status(), await res.text()).toBe(403);
@@ -83,12 +83,14 @@ test('TC-57.4 A opens ?tab=danger and lands on Agents with no Danger zone tab, a
   expect(stays.status(), 'P1 still exists').toBe(200);
 });
 
-test('TC-57.5 O opens P1 Agent & settings and sees four tabs, Danger zone among them', async () => {
+test('TC-57.5 O opens P1 Agent & settings and sees four destinations, Danger zone among them', async () => {
   const { o, slug, p1 } = cast;
   await openAgent(o.page, slug, p1);
-  const tabs = o.page.getByRole('tablist', { name: 'Agent and project settings' });
-  await expect(tabs.getByRole('tab')).toHaveCount(4);
-  await expect(tabs.getByRole('tab', { name: 'Danger zone', exact: true })).toBeVisible();
+  const menu = o.page.getByRole('navigation', { name: 'Project menu' });
+  for (const name of ['Agents', 'GitHub connection', 'Limits', 'Danger zone']) {
+    await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
+  }
+  await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 
 test('TC-22.1 A edits a routing rule on P1, saves it, and the change shows after a reload', async () => {
