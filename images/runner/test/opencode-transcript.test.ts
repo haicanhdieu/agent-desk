@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -456,6 +456,51 @@ describe('opencode transcript adapter', () => {
       await writeFile(join(home, 'stub.log'), '');
       expect(flush(env).status).toBe(0);
       expect(await exported()).toEqual([SESSION, 'ses_live']);
+    });
+
+    it('exports a drained subagent session again once it runs again, and drains nothing while the lock is held', async () => {
+      const dir = join(home, 'exports');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, `${SESSION}.json`), fixture);
+      await writeFile(join(dir, 'ses_child.json'), JSON.stringify({ info: { id: 'ses_child' }, messages: [] }));
+      await mkdir(stateDir, { recursive: true });
+      const sessionsFile = join(stateDir, 'sessions.json');
+      const env = {
+        STUB_LOG: join(home, 'stub.log'),
+        STUB_OPENCODE_SESSIONS: JSON.stringify([{ id: SESSION }]),
+        STUB_OPENCODE_EXPORT_DIR: dir,
+      };
+      const exported = async () =>
+        (await readFile(join(home, 'stub.log'), 'utf8'))
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => (JSON.parse(l) as { argv: string[] }).argv)
+          .filter((a) => a[1] === 'export')
+          .map((a) => a.at(-1));
+      const drainedIds = async () =>
+        existsSync(join(stateDir, 'sessions-cursor.json'))
+          ? (JSON.parse(await readFile(join(stateDir, 'sessions-cursor.json'), 'utf8')) as { drained: string[] })
+              .drained
+          : [];
+      // R2-2: a lock that is held (fresh) means the usage was not sent: nothing is drained, the child is exported again.
+      await writeFile(sessionsFile, JSON.stringify({ version: 1, ids: ['ses_child'], done: ['ses_child'] }));
+      await writeFile(join(stateDir, 'transcript.lock'), String(process.pid));
+      await writeFile(join(home, 'stub.log'), '');
+      expect(flush(env).status).toBe(0);
+      expect(await drainedIds()).toEqual([]);
+      await rm(join(stateDir, 'transcript.lock'), { force: true });
+      // R2-1: drained by a flush, then running again (done cleared): the next flush exports it.
+      await writeFile(join(home, 'stub.log'), '');
+      expect(flush(env).status).toBe(0);
+      expect(await exported()).toContain('ses_child');
+      expect(await drainedIds()).toEqual(['ses_child']);
+      await writeFile(join(home, 'stub.log'), '');
+      expect(flush(env).status).toBe(0);
+      expect(await exported()).not.toContain('ses_child');
+      await writeFile(sessionsFile, JSON.stringify({ version: 1, ids: ['ses_child'], done: [] }));
+      await writeFile(join(home, 'stub.log'), '');
+      expect(flush(env).status).toBe(0);
+      expect(await exported()).toContain('ses_child');
     });
 
     it('keeps usage ids when more than 5000 entry ids were sent', async () => {

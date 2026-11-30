@@ -367,6 +367,20 @@ describe('opencode status plugin: recorded spike events map to the Claude hook s
     expect(saved.done).toEqual(['ses_child']);
   });
 
+  it('unmarks a finished subagent session when its job runs again', async () => {
+    await run([
+      sub('job_1', 'ses_001', 'ses_child'),
+      sub('job_1', 'ses_001', 'ses_child', 'completed'),
+      sub('job_2', 'ses_001', 'ses_child'),
+    ]);
+    const saved = JSON.parse(await readFile(join(root, 'state', 'sessions.json'), 'utf8')) as {
+      ids: string[];
+      done: string[];
+    };
+    expect(saved.ids).toEqual(['ses_child']);
+    expect(saved.done).toEqual([]);
+  });
+
   it('records the ids of subagent sessions for the flush, once and only plain ids', async () => {
     await run([
       ev('session.step.ended', { sessionID: 'ses_001' }),

@@ -201,8 +201,11 @@ export async function consume(events, env = process.env) {
     }
   };
   /** @param {unknown} id */
-  const recordSession = (id) => {
-    if (typeof id !== 'string' || !PLAIN_ID.test(id) || seenSessions.has(id)) return;
+  const recordSession = (id, running = false) => {
+    if (typeof id !== 'string' || !PLAIN_ID.test(id)) return;
+    // A job that runs again after it ended (a resumed session) is no longer done: its usage must be exported again.
+    const revived = running && doneSessions.delete(id);
+    if (seenSessions.has(id) && !revived) return;
     seenSessions.add(id);
     saveSessions();
   };
@@ -262,7 +265,7 @@ export async function consume(events, env = process.env) {
           const job = data.info;
           if (!isRecord(job) || typeof job.id !== 'string') break;
           if (job.kind === 'subagent') {
-            if (job.status === 'running') recordSession(job.childSessionID);
+            if (job.status === 'running') recordSession(job.childSessionID, true);
             else finishSession(job.childSessionID);
           }
           const session = typeof job.sessionID === 'string' ? job.sessionID : '';

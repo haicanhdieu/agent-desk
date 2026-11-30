@@ -474,7 +474,8 @@ function flush(budgetMs) {
     // A child whose job ended and that an earlier flush drained is not exported again (each export starts a CLI server).
     // `done` is read before the exports, so a drained child was exported after its job ended.
     const done = new Set(readDoneIds(stateDir));
-    const drained = new Set(cursor.drained);
+    // A drained id that is no longer done ran again (resumed): it is exported again.
+    const drained = new Set(cursor.drained.filter((id) => done.has(id)));
     /** @type {{ extraTried: number; extraDone: string[] }} */
     const stats = { extraTried: 0, extraDone: [] };
     const exports = collectExports({
