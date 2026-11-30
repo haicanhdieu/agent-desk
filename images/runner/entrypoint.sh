@@ -308,9 +308,13 @@ fi
 # allow-passthrough on: OpenCode runs inside tmux, so it wraps its OSC 52 in tmux's passthrough envelope (ESC P tmux; ...),
 # which tmux drops while this is off (the default); the copy then never reaches the browser. The browser still honours
 # only a clipboard "set" within a pointer gesture.
+# mouse on: with it off (the default) tmux swallows the mouse-reporting request the agent makes, so the browser terminal
+# (xterm.js) never enters mouse mode and turns a wheel tick on the alternate screen into an Up/Down arrow: scrolling
+# walks the prompt history and clicks do nothing. With it on, wheel and click reports reach the app (or scroll tmux's
+# own scrollback); a plain drag now goes to the app, so selecting text needs Shift-drag (Option-drag on Mac).
 tmux start-server \; set-option -g remain-on-exit on \; \
   set-option -g set-clipboard on \; set-option -ga terminal-features '*:clipboard' \; \
-  set-option -g allow-passthrough on \; \
+  set-option -g allow-passthrough on \; set-option -g mouse on \; \
   new-session -d -s agent -x 200 -y 50 -c "$REPO_DIR" "$LIB_DIR/bin/agentdesk-session" "$session_cmd"
 # Sends the agent's saved conversation (agentdesk: transcript lines) that no hook has sent yet. Best effort: a hang,
 # a failure or an agent without a transcript.mjs adapter never blocks the session (docs/adr/0027).
