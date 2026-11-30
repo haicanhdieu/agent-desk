@@ -123,6 +123,8 @@ describe('Agent & settings destinations, fallbacks (BR-57)', () => {
     expect(within(menu()).queryByRole('link', { name: 'Danger zone' })).not.toBeInTheDocument();
     expect(currentItems()).toEqual(['Agents']);
     expect(panel('Agents')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Agents · invoicer-api · Agent Desk'));
   });
 
   it('TC-57.3: an owner uses the project delete from the Danger zone panel', async () => {

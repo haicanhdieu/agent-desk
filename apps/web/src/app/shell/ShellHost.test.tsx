@@ -101,7 +101,7 @@ function buildTree(): AnyRoute {
       standard({ scope: 'org', item: 'projects', crumb: 'Missing' }),
       <Page name="Missing" state="notFound" />,
     ),
-    route('/o/$org/p/$project/desk/agent', standard({ scope: 'project', item: 'agent', crumb: 'Agent & settings' })),
+    route('/o/$org/p/$project/desk/agent', standard({ scope: 'project', item: 'agent', crumb: 'Agents' })),
   ]);
 }
 

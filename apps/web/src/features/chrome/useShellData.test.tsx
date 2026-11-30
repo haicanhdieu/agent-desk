@@ -468,10 +468,10 @@ describe('useShellData: platform org pages', () => {
   });
 });
 
-describe('useShellData: agent and settings (BR-7)', () => {
+describe('useShellData: agent destinations (BR-7)', () => {
   it('has no search in its input: the same input gives the same menu item, crumbs and title scope', async () => {
     const input = projectInput({
-      chrome: standard({ scope: 'project', item: 'agent', crumb: 'Agent & settings' }),
+      chrome: standard({ scope: 'project', item: 'agent', crumb: 'Agents' }),
       pathname: `/o/alice/p/${P1}/desk/agent`,
     });
     const m = await mount(input);
@@ -498,7 +498,7 @@ describe('useShellData: agent and settings (BR-7)', () => {
   ] as const)('takes the %s crumb and document title from the validated destination', async (item, title) => {
     const m = await mount(
       projectInput({
-        chrome: standard({ scope: 'project', item, crumb: 'Agent & settings' }),
+        chrome: standard({ scope: 'project', item, crumb: 'Agents' }),
         pathname: `/o/alice/p/${P1}/desk/agent`,
       }),
     );
@@ -509,7 +509,7 @@ describe('useShellData: agent and settings (BR-7)', () => {
   it('keeps Agents as the crumb when the Danger destination has no delete right', async () => {
     const m = await mount(
       projectInput({
-        chrome: standard({ scope: 'project', item: 'agentDanger', crumb: 'Agent & settings' }),
+        chrome: standard({ scope: 'project', item: 'agentDanger', crumb: 'Agents' }),
         pathname: `/o/alice/p/${P1}/desk/agent`,
       }),
       { scenario: () => applyProjectSpace(mockDb, { role: 'projectAdmin' }) },

@@ -397,40 +397,38 @@ export function DangerPanel({ onDeleteProject, lead }: { onDeleteProject(): void
   const [confirming, setConfirming] = useState(false);
   return (
     <PanelScroll label="Danger zone" lead={lead}>
-      <>
-        <div className={styles.dangerCol}>
-          <DangerZone
-            title="Delete project"
-            body={deleteProjectBody}
-            actionLabel="Delete project"
-            onAction={() => setConfirming(true)}
-          />
-        </div>
-        <Dialog
-          open={confirming}
+      <div className={styles.dangerCol}>
+        <DangerZone
           title="Delete project"
-          onClose={() => setConfirming(false)}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setConfirming(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="solid-danger"
-                icon="trash"
-                onClick={() => {
-                  setConfirming(false);
-                  onDeleteProject();
-                }}
-              >
-                Delete project
-              </Button>
-            </>
-          }
-        >
-          <p>{deleteProjectBody}</p>
-        </Dialog>
-      </>
+          body={deleteProjectBody}
+          actionLabel="Delete project"
+          onAction={() => setConfirming(true)}
+        />
+      </div>
+      <Dialog
+        open={confirming}
+        title="Delete project"
+        onClose={() => setConfirming(false)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="solid-danger"
+              icon="trash"
+              onClick={() => {
+                setConfirming(false);
+                onDeleteProject();
+              }}
+            >
+              Delete project
+            </Button>
+          </>
+        }
+      >
+        <p>{deleteProjectBody}</p>
+      </Dialog>
     </PanelScroll>
   );
 }
