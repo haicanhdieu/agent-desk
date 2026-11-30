@@ -3,8 +3,9 @@
 // $XDG_CONFIG_HOME/opencode/plugins/agentdesk-status.js, where OpenCode auto-loads it (spike.json, status): a default
 // export { id, setup(ctx) }, with ctx.event.subscribe() returning an async iterable of { type, data } events.
 // Mapping: execution.started -> working; permission.asked -> needs_input approval; permission.replied -> working;
-// execution.succeeded|failed|interrupted -> the declared done / needs_input (agentdesk-status), else needs_input
-// undeclared with the last text, or `waiting background` while an experimental.job.updated job still runs. Event text is untrusted: it is only used as data, never a shell. Plain ESM, node:* only.
+// execution.succeeded|failed|interrupted -> the declared done / needs_input (agentdesk-status), else `waiting background`
+// while an experimental.job.updated job still runs, else needs_input undeclared with the last text.
+// Event text is untrusted: it is only used as data, never a shell. Plain ESM, node:* only.
 import { spawn } from 'node:child_process';
 import {
   appendFileSync,
@@ -79,11 +80,15 @@ export async function consume(events, env = process.env) {
   /** @type {string | undefined} */
   let last;
   let lastText = '';
-  // Background jobs (experimental.job.updated) still running, by session then job id; a job is dropped on any
-  // terminal status. A session's execution ends while its jobs go on, which is not "waiting for a person".
+  // Background jobs (experimental.job.updated, payload { info: Job.Info }) still running, by session then job id. A
+  // session's execution ends while its jobs go on, which is not "waiting for a person". The pinned CLI starts a new
+  // execution when a job ends (background-jobs.jsonl), so that execution's end is what reports needs_input.
+  // Not handled: a dropped terminal event (stream disconnect or overflow) leaves the job counted, because the plugin
+  // does not reconnect or reconcile (a new execution cannot clear jobs: it starts while other jobs still run).
   /** @type {Map<string, Set<string>>} */
   const jobs = new Map();
-  let turnOpen = false;
+  // Finished job ids: a late duplicate `running` must not bring a finished job back.
+  const finished = new Set();
   const hasJobs = () => [...jobs.values()].some((ids) => ids.size > 0);
   /** @param {string} word @param {string} [rest] */
   const emit = (word, rest) => {
@@ -123,7 +128,6 @@ export async function consume(events, env = process.env) {
         case 'session.execution.started':
           takeDeclared();
           lastText = '';
-          turnOpen = true;
           emit('working');
           break;
         case 'session.text.ended':
@@ -150,22 +154,23 @@ export async function consume(events, env = process.env) {
           } else {
             emit('needs_input', `undeclared ${noteArg(lastText)}`);
           }
-          turnOpen = false;
           sendTranscript();
           break;
         }
         case 'experimental.job.updated': {
-          // Job.Info is { kind, id, sessionID, status: running | completed | error | cancelled }; read it flat or under
-          // `job`: the event's own payload is not documented, so be defensive.
-          const job = isRecord(data.job) ? data.job : data;
-          if (typeof job.id !== 'string') break;
+          // Job.Info is { kind, id, sessionID, status: running | completed | error | cancelled, ... }; a foreground
+          // shell only ever reports `completed`.
+          const job = data.info;
+          if (!isRecord(job) || typeof job.id !== 'string') break;
           const session = typeof job.sessionID === 'string' ? job.sessionID : '';
           const ids = jobs.get(session) ?? new Set();
-          if (job.status === 'running') ids.add(job.id);
-          else ids.delete(job.id);
+          if (job.status === 'running') {
+            if (!finished.has(job.id)) ids.add(job.id);
+          } else {
+            ids.delete(job.id);
+            finished.add(job.id);
+          }
           jobs.set(session, ids);
-          // The last job ended after the execution did: nothing is left to wait for.
-          if (!turnOpen && last === 'waiting' && !hasJobs()) emit('needs_input', `undeclared ${noteArg(lastText)}`);
           break;
         }
         default:

@@ -8,8 +8,8 @@ import plugin, { consume } from '../agents/opencode/hook.mjs';
 const fixtureFile = join(import.meta.dirname, 'fixtures', 'opencode-hooks', 'events.jsonl');
 
 type Event = { type: string; data: Record<string, unknown> };
-const recorded = async (): Promise<Event[]> =>
-  (await readFile(fixtureFile, 'utf8'))
+const recorded = async (file = fixtureFile): Promise<Event[]> =>
+  (await readFile(file, 'utf8'))
     .split('\n')
     .filter(Boolean)
     .map((l) => JSON.parse(l) as Event);
@@ -45,6 +45,9 @@ const declare = async (state: string, summary: string) => {
   await mkdir(env.AGENTDESK_STATE_DIR!, { recursive: true });
   await writeFile(join(env.AGENTDESK_STATE_DIR!, 'state.json'), JSON.stringify({ declared: { state, summary } }));
 };
+// The shape the pinned CLI (opencode v2.4.1) sends: the Job.Info sits under `info` (recorded in background-jobs.jsonl).
+const job = (id: string, status: string, sessionID = 'ses_1'): Event =>
+  ev('experimental.job.updated', { info: { kind: 'shell', id, sessionID, status, shellID: id } });
 
 describe('opencode status plugin: recorded spike events map to the Claude hook statuses', () => {
   it('has the default-export shape OpenCode loads', () => {
@@ -84,8 +87,6 @@ describe('opencode status plugin: recorded spike events map to the Claude hook s
   });
 
   it('an execution that ends while a background job runs is waiting background, then needs_input once the job ends', async () => {
-    const job = (id: string, status: string, sessionID = 'ses_1') =>
-      ev('experimental.job.updated', { id, sessionID, kind: 'shell', status });
     await run([
       ev('session.execution.started'),
       job('job_1', 'running'),
@@ -95,16 +96,21 @@ describe('opencode status plugin: recorded spike events map to the Claude hook s
       ev('session.execution.succeeded'),
       job('job_1', 'completed'),
       job('job_2', 'cancelled'),
+      // OpenCode starts a new execution to read each background result.
+      ev('session.execution.started'),
+      ev('session.text.ended', { text: 'all built' }),
+      ev('session.execution.succeeded'),
     ]);
     expect(await lines()).toEqual([
       'agentdesk: state working',
       'agentdesk: state waiting background',
-      `agentdesk: state needs_input undeclared ${b64('build started')}`,
+      'agentdesk: state working',
+      `agentdesk: state needs_input undeclared ${b64('all built')}`,
     ]);
   });
 
   it('a declaration wins over a running background job', async () => {
-    await run([ev('session.execution.started'), ev('experimental.job.updated', { id: 'job_1', status: 'running' })]);
+    await run([ev('session.execution.started'), job('job_1', 'running')]);
     await declare('done', 'Shipped');
     await run([ev('session.execution.succeeded')]);
     expect((await lines()).at(-1)).toBe(`agentdesk: state done declared ${b64('Shipped')}`);
@@ -113,11 +119,81 @@ describe('opencode status plugin: recorded spike events map to the Claude hook s
   it('a new execution while waiting on background work is working again', async () => {
     await run([
       ev('session.execution.started'),
-      ev('experimental.job.updated', { id: 'job_1', sessionID: 'ses_1', status: 'running' }),
+      job('job_1', 'running'),
       ev('session.execution.succeeded'),
       ev('session.execution.started'),
     ]);
     expect((await lines()).slice(-2)).toEqual(['agentdesk: state waiting background', 'agentdesk: state working']);
+  });
+
+  it('replays the recorded two-background-shell session: waiting until the last job is done', async () => {
+    await run(await recorded(join(import.meta.dirname, 'fixtures', 'opencode-hooks', 'background-jobs.jsonl')));
+    expect(await lines()).toEqual([
+      'agentdesk: state working',
+      'agentdesk: state waiting background',
+      'agentdesk: state working',
+      'agentdesk: state waiting background',
+      'agentdesk: state working',
+      `agentdesk: state needs_input undeclared ${b64('done')}`,
+    ]);
+  });
+
+  it.each(['session.execution.failed', 'session.execution.interrupted'])(
+    '%s while a background job runs is waiting background',
+    async (type) => {
+      await run([ev('session.execution.started'), job('job_1', 'running'), ev(type)]);
+      expect((await lines()).at(-1)).toBe('agentdesk: state waiting background');
+    },
+  );
+
+  it('a job of another session still counts: the run has one status', async () => {
+    await run([ev('session.execution.started'), job('job_1', 'running', 'ses_2'), ev('session.execution.succeeded')]);
+    expect((await lines()).at(-1)).toBe('agentdesk: state waiting background');
+  });
+
+  it('a foreground shell (a job that is only ever completed) leaves the run needs_input', async () => {
+    await run([ev('session.execution.started'), job('job_1', 'completed'), ev('session.execution.succeeded')]);
+    expect((await lines()).at(-1)).toBe(`agentdesk: state needs_input undeclared -`);
+  });
+
+  it('a job ending while the execution still runs does not change the status', async () => {
+    await run([ev('session.execution.started'), job('job_1', 'running'), job('job_1', 'completed')]);
+    expect(await lines()).toEqual(['agentdesk: state working']);
+  });
+
+  it('a late duplicate running event of a finished job does not strand the run', async () => {
+    await run([
+      ev('session.execution.started'),
+      job('job_1', 'running'),
+      job('job_1', 'completed'),
+      job('job_1', 'running'),
+      ev('session.execution.succeeded'),
+    ]);
+    expect((await lines()).at(-1)).toBe(`agentdesk: state needs_input undeclared -`);
+  });
+
+  it('an approval asked while waiting on a job is reported once; the job ending adds no second needs_input', async () => {
+    await run([
+      ev('session.execution.started'),
+      job('job_1', 'running'),
+      ev('session.execution.succeeded'),
+      ev('permission.asked', { resources: ['rm -rf build'] }),
+      job('job_1', 'completed'),
+    ]);
+    expect(await lines()).toEqual([
+      'agentdesk: state working',
+      'agentdesk: state waiting background',
+      `agentdesk: state needs_input approval ${b64('rm -rf build')}`,
+    ]);
+  });
+
+  it('an unrecorded job payload (no info, no id) is ignored', async () => {
+    await run([
+      ev('session.execution.started'),
+      ev('experimental.job.updated', { status: 'running' }),
+      ev('session.execution.succeeded'),
+    ]);
+    expect((await lines()).at(-1)).toBe(`agentdesk: state needs_input undeclared -`);
   });
 
   it('a declared needs_input is needs_input declared', async () => {
