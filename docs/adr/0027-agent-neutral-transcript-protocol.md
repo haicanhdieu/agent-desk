@@ -27,11 +27,13 @@ Add a second protocol line with the same split as 0020.
   CLI's own session log and prints new entries as wire lines, cutting text to the byte cap and skipping what the
   person never saw (hidden reasoning, meta entries). It keeps its read offsets in a state file under
   `$HOME/.agentdesk/` on the run volume, so a resumed pod continues where the last one stopped, behind an exclusive
-  lock file with a stale timeout. It offers `transcript.mjs flush`, which sends everything new and exits within 5 s.
+  lock file with a stale timeout. It offers `transcript.mjs flush`, which sends everything new and exits within its time limit (5 s at session start; the final flush gets 15 s and a larger
+  `AGENTDESK_FLUSH_BUDGET_MS`; an adapter's own detached mid-turn flush has no entrypoint limit).
   Claude Code is the first adapter; tool output (`tool_result`) and `thinking` are not stored.
 - **Getting entries out of the pod:** hooks plus a flush, not a tail process. The Claude hook that 0020 already runs
-  on every prompt, tool call and turn end calls the adapter each time. The entrypoint runs `flush` (with `timeout 5`,
-  errors ignored) right after `agentdesk: session started` and at the start of `end_session`, before the scrollback.
+  on every prompt, tool call and turn end calls the adapter each time. The entrypoint runs `flush` (with `timeout 5`, and
+  `timeout 15` for the final one; errors ignored) right after `agentdesk: session started` and at the start of
+  `end_session`, before the scrollback.
   Both calls are skipped when the agent's directory has no `transcript.mjs`, which is how an agent without an adapter
   behaves.
 - **Storage:** the worker's log follower redacts each entry's text with the run's secrets and inserts it into Postgres

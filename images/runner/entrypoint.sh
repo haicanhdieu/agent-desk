@@ -319,11 +319,13 @@ tmux start-server \; set-option -g remain-on-exit on \; \
   set-option -g allow-passthrough on \; set-option -g mouse on \; \
   new-session -d -s agent -x 200 -y 50 -c "$REPO_DIR" "$LIB_DIR/bin/agentdesk-session" "$session_cmd"
 # Sends the agent's saved conversation (agentdesk: transcript lines) that no hook has sent yet. Best effort: a hang,
-# a failure or an agent without a transcript.mjs adapter never blocks the session (docs/adr/0027).
+# a failure or an agent without a transcript.mjs adapter never blocks the session (docs/adr/0027). The final flush (end_session)
+# gets 15 s and a 10 s adapter budget: with many subagent sessions the 3 s default could leave the last child unexported.
 transcript_flush() {
+  local limit="${1:-5}" budget_ms="${2:-}"
   local adapter="$LIB_DIR/agents/$AGENT_DIR/transcript.mjs"
   [ -f "$adapter" ] || return 0
-  (cd "$REPO_DIR" && timeout 5 node "$adapter" flush </dev/null >/dev/null 2>&1) || true
+  (cd "$REPO_DIR" && { [ -z "$budget_ms" ] || export AGENTDESK_FLUSH_BUDGET_MS="$budget_ms"; } && timeout "$limit" node "$adapter" flush </dev/null >/dev/null 2>&1) || true
 }
 
 # bash as PID 1 ignores SIGTERM without a trap; the flag is checked by the loop below.
@@ -351,7 +353,7 @@ startup_began=$SECONDS
 # The entrypoint owns the end of the pod: it saves the scrollback, kills the tmux server (so stale attach clients cannot
 # hold it up), prints one end line and exits. end_session REASON CODE
 end_session() {
-  transcript_flush
+  transcript_flush 15 10000
   echo 'agentdesk: final scrollback begin'
   timeout 5 tmux capture-pane -J -p -S - -t '=agent:' 2>/dev/null || true
   echo 'agentdesk: final scrollback end'
