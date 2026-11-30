@@ -311,7 +311,9 @@ fi
 # mouse on: with it off (the default) tmux swallows the mouse-reporting request the agent makes, so the browser terminal
 # (xterm.js) never enters mouse mode and turns a wheel tick on the alternate screen into an Up/Down arrow: scrolling
 # walks the prompt history and clicks do nothing. With it on, wheel and click reports reach the app (or scroll tmux's
-# own scrollback); a plain drag now goes to the app, so selecting text needs Shift-drag (Option-drag on Mac).
+# own scrollback). tmux sees a drag first: it passes it on only if the app asked for mouse reports, else it starts its
+# own copy-mode selection; after a wheel-up on such a pane, keys go to copy-mode until the user scrolls to the bottom or
+# presses q. Selecting text outside the app's mouse handling needs Shift-drag (Option-drag on Mac).
 tmux start-server \; set-option -g remain-on-exit on \; \
   set-option -g set-clipboard on \; set-option -ga terminal-features '*:clipboard' \; \
   set-option -g allow-passthrough on \; set-option -g mouse on \; \
