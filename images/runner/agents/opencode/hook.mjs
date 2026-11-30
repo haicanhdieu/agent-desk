@@ -70,9 +70,10 @@ const readState = (file) => {
 };
 
 /** @param {string} file @returns {string[]} */
-const readIds = (file) => {
+const readIds = (file, key = 'ids') => {
   const parsed = readState(file);
-  return Array.isArray(parsed.ids) ? parsed.ids.filter((/** @type {unknown} */ s) => typeof s === 'string') : [];
+  const list = parsed[key];
+  return Array.isArray(list) ? list.filter((/** @type {unknown} */ s) => typeof s === 'string') : [];
 };
 
 /**
@@ -119,14 +120,15 @@ export async function consume(events, env = process.env) {
     renameSync(tmp, p.stateFile);
     return declared;
   };
-  // One flush at a time. A step flush waits at least minGapMs after the last start and a request that arrives meanwhile
-  // is kept (one trailing flush); a turn-end flush starts at once unless one runs, then right after it.
-  const minGapMs = Number(env.AGENTDESK_USAGE_FLUSH_MS ?? FLUSH_MIN_MS);
+  // One flush at a time. A step flush waits at least minGapMs after the last flush ended and a request that arrives
+  // meanwhile is kept (one trailing flush); a turn-end flush starts at once unless one runs, then right after it.
+  const gapSetting = Number(env.AGENTDESK_USAGE_FLUSH_MS ?? FLUSH_MIN_MS);
+  const minGapMs = Number.isFinite(gapSetting) && gapSetting >= 0 ? gapSetting : FLUSH_MIN_MS;
   let flushing = false;
   let pending = false;
   // A turn-end request stays urgent until a flush starts for it: it never waits for a step timer or the gap.
   let urgentPending = false;
-  let lastStart = 0;
+  let lastEnd = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
   const startFlush = () => {
@@ -136,10 +138,10 @@ export async function consume(events, env = process.env) {
     urgentPending = false;
     if (!existsSync(p.transcript)) return;
     flushing = true;
-    lastStart = Date.now();
     const done = () => {
       if (!flushing) return;
       flushing = false;
+      lastEnd = Date.now();
       if (pending) schedule(false);
     };
     try {
@@ -168,7 +170,7 @@ export async function consume(events, env = process.env) {
       return;
     }
     if (timer) return;
-    const wait = Math.max(0, lastStart + minGapMs - Date.now());
+    const wait = Math.max(0, lastEnd + minGapMs - Date.now());
     if (wait === 0) startFlush();
     else {
       timer = setTimeout(startFlush, wait);
@@ -179,18 +181,37 @@ export async function consume(events, env = process.env) {
   // Child (subagent) sessions are not in the CLI's session list: their ids, seen on events, go to the state dir for the
   // flush to export for usage only (here and in the entrypoint's final flush, also after a resume).
   const seenSessions = new Set(/** @type {string[]} */ (readIds(p.sessionsFile)));
-  /** @param {unknown} id */
-  const recordSession = (id) => {
-    if (typeof id !== 'string' || !PLAIN_ID.test(id) || seenSessions.has(id)) return;
-    seenSessions.add(id);
+  // Child sessions whose job ended: the flush exports each once more, then stops (each export starts a CLI server).
+  const doneSessions = new Set(/** @type {string[]} */ (readIds(p.sessionsFile, 'done')));
+  const saveSessions = () => {
     try {
       mkdirSync(p.stateDir, { recursive: true });
       const tmp = `${p.sessionsFile}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, ids: [...seenSessions].slice(-MAX_SESSION_IDS) }));
+      writeFileSync(
+        tmp,
+        JSON.stringify({
+          version: 1,
+          ids: [...seenSessions].slice(-MAX_SESSION_IDS),
+          done: [...doneSessions].slice(-MAX_SESSION_IDS),
+        }),
+      );
       renameSync(tmp, p.sessionsFile);
     } catch {
       // Best effort.
     }
+  };
+  /** @param {unknown} id */
+  const recordSession = (id) => {
+    if (typeof id !== 'string' || !PLAIN_ID.test(id) || seenSessions.has(id)) return;
+    seenSessions.add(id);
+    saveSessions();
+  };
+  /** @param {unknown} id */
+  const finishSession = (id) => {
+    if (typeof id !== 'string' || !PLAIN_ID.test(id) || doneSessions.has(id)) return;
+    seenSessions.add(id);
+    doneSessions.add(id);
+    saveSessions();
   };
 
   for await (const event of events) {
@@ -240,7 +261,10 @@ export async function consume(events, env = process.env) {
           // shell only ever reports `completed`.
           const job = data.info;
           if (!isRecord(job) || typeof job.id !== 'string') break;
-          if (job.kind === 'subagent') recordSession(job.childSessionID);
+          if (job.kind === 'subagent') {
+            if (job.status === 'running') recordSession(job.childSessionID);
+            else finishSession(job.childSessionID);
+          }
           const session = typeof job.sessionID === 'string' ? job.sessionID : '';
           const ids = jobs.get(session) ?? new Set();
           if (job.status === 'running') {

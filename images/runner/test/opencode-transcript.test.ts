@@ -299,6 +299,23 @@ describe('opencode transcript adapter', () => {
       expect(collectExports({ run, budgetMs: 5000 })).toEqual([{ id: 'ses_b', text: 'x' }]);
     });
 
+    it('keeps half of the budget for the extra (subagent) ids when the listed sessions would spend it all', () => {
+      const many = JSON.stringify(Array.from({ length: 8 }, (_, i) => ({ id: `ses_l${i}` })));
+      const run = (args: string[]) => {
+        if (args[1] === 'list') return many;
+        const end = Date.now() + 40;
+        while (Date.now() < end) {
+          // Each export takes 40 ms: the 8 listed ones alone would need 320 ms.
+        }
+        return 'x';
+      };
+      const stats = { extraTried: 0, extraDone: [] as string[] };
+      const got = collectExports({ run, budgetMs: 200, extraIds: ['ses_c1'], stats });
+      expect(got.filter((g) => !g.usageOnly).length).toBeLessThan(8);
+      expect(got.at(-1)).toEqual({ id: 'ses_c1', text: 'x', usageOnly: true });
+      expect(stats.extraDone).toEqual(['ses_c1']);
+    });
+
     it('exports extra (subagent) ids after the listed ones as usage only, rotating the start, and skips unsafe ids', () => {
       const calls: string[] = [];
       const run = (args: string[]) => {
@@ -408,6 +425,56 @@ describe('opencode transcript adapter', () => {
       expect(flush(env).status).toBe(0);
       expect(await usageSent()).toHaveLength(2);
       expect(await sent()).toHaveLength(3);
+    });
+
+    it('exports a finished subagent session once more, then never again', async () => {
+      const dir = join(home, 'exports');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, `${SESSION}.json`), fixture);
+      await writeFile(join(dir, 'ses_child.json'), JSON.stringify({ info: { id: 'ses_child' }, messages: [] }));
+      await mkdir(stateDir, { recursive: true });
+      await writeFile(
+        join(stateDir, 'sessions.json'),
+        JSON.stringify({ version: 1, ids: ['ses_child', 'ses_live'], done: ['ses_child'] }),
+      );
+      await writeFile(join(dir, 'ses_live.json'), JSON.stringify({ info: { id: 'ses_live' }, messages: [] }));
+      const env = {
+        STUB_LOG: join(home, 'stub.log'),
+        STUB_OPENCODE_SESSIONS: JSON.stringify([{ id: SESSION }]),
+        STUB_OPENCODE_EXPORT_DIR: dir,
+      };
+      const exported = async () =>
+        (await readFile(join(home, 'stub.log'), 'utf8'))
+          .split('\n')
+          .filter(Boolean)
+          .map((l) => (JSON.parse(l) as { argv: string[] }).argv)
+          .filter((a) => a[1] === 'export')
+          .map((a) => a.at(-1));
+      await writeFile(join(home, 'stub.log'), '');
+      expect(flush(env).status).toBe(0);
+      expect(await exported()).toEqual([SESSION, 'ses_child', 'ses_live']);
+      await writeFile(join(home, 'stub.log'), '');
+      expect(flush(env).status).toBe(0);
+      expect(await exported()).toEqual([SESSION, 'ses_live']);
+    });
+
+    it('keeps usage ids when more than 5000 entry ids were sent', async () => {
+      await mkdir(stateDir, { recursive: true });
+      const old = Array.from({ length: 5000 }, (_, i) => `ses_x:old_${i}`);
+      await writeFile(
+        join(stateDir, 'transcript.json'),
+        JSON.stringify({ version: 1, sent: ['usage:keep_me', ...old] }),
+      );
+      await writeFile(join(home, 'stub.log'), '');
+      await writeFile(join(home, 'export.json'), fixture);
+      const r = flush({
+        STUB_OPENCODE_SESSIONS: JSON.stringify([{ id: SESSION }]),
+        STUB_OPENCODE_EXPORT_FILE: join(home, 'export.json'),
+      });
+      expect(r.status).toBe(0);
+      const state = JSON.parse(await readFile(join(stateDir, 'transcript.json'), 'utf8')) as { sent: string[] };
+      expect(state.sent).toContain('usage:keep_me');
+      expect(state.sent.filter((id) => !id.startsWith('usage:'))).toHaveLength(5000);
     });
 
     it('skips a session id that is not a plain id (it would reach argv)', async () => {

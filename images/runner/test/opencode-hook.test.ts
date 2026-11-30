@@ -48,8 +48,9 @@ const declare = async (state: string, summary: string) => {
 // The shape the pinned CLI (opencode v2.4.1) sends: the Job.Info sits under `info` (recorded in background-jobs.jsonl).
 const job = (id: string, status: string, sessionID = 'ses_1'): Event =>
   ev('experimental.job.updated', { info: { kind: 'shell', id, sessionID, status, shellID: id } });
-const sub = (id: string, sessionID: string, childSessionID: string): Event =>
-  ev('experimental.job.updated', { info: { kind: 'subagent', id, sessionID, childSessionID, status: 'running' } });
+// The Job.Subagent schema compiled into the pinned CLI (2.4.1): { kind: 'subagent', ...base, childSessionID, agent, description }.
+const sub = (id: string, sessionID: string, childSessionID: string, status = 'running'): Event =>
+  ev('experimental.job.updated', { info: { kind: 'subagent', id, sessionID, childSessionID, status } });
 
 describe('opencode status plugin: recorded spike events map to the Claude hook statuses', () => {
   it('has the default-export shape OpenCode loads', () => {
@@ -308,6 +309,62 @@ describe('opencode status plugin: recorded spike events map to the Claude hook s
       ev('session.execution.succeeded'),
     ]);
     await expect.poll(async () => (await flushCount()).length).toBe(2);
+  });
+
+  // A flush that outlasts the gap and records when it starts and ends.
+  const stubSlowFlush = async (gapMs: string) => {
+    const lib = join(root, 'lib');
+    await mkdir(join(lib, 'agents', 'opencode'), { recursive: true });
+    await writeFile(
+      join(lib, 'agents', 'opencode', 'transcript.mjs'),
+      "import { appendFileSync } from 'node:fs'; const m = process.env.MARKER;" +
+        "appendFileSync(m, 'start ' + Date.now() + '\\n');" +
+        'await new Promise((r) => setTimeout(r, 600));' +
+        "appendFileSync(m, 'end ' + Date.now() + '\\n');",
+    );
+    env = { ...env, AGENTDESK_LIB_DIR: lib, MARKER: join(root, 'flushes'), AGENTDESK_USAGE_FLUSH_MS: gapMs };
+  };
+  const marks = async () => (await flushCount()).map((l) => l.split(' ') as [string, string]);
+
+  it('never runs two flushes at once: a turn end during a running flush gives exactly one flush right after it', async () => {
+    await stubSlowFlush('60000');
+    await run([
+      ev('session.step.ended', { sessionID: 'ses_001' }),
+      ev('session.step.ended', { sessionID: 'ses_001' }),
+      ev('session.execution.succeeded'),
+    ]);
+    await expect
+      .poll(async () => (await marks()).map(([k]) => k), { timeout: 5000 })
+      .toEqual(['start', 'end', 'start', 'end']);
+    await new Promise((r) => setTimeout(r, 800));
+    expect((await marks()).map(([k]) => k)).toEqual(['start', 'end', 'start', 'end']);
+  });
+
+  it('measures the gap from the end of the previous flush, not from its start', async () => {
+    await stubSlowFlush('500');
+    await run([ev('session.step.ended', { sessionID: 'ses_001' }), ev('session.step.ended', { sessionID: 'ses_001' })]);
+    await expect.poll(async () => (await marks()).length, { timeout: 5000 }).toBe(4);
+    const [, end1, start2] = (await marks()).map(([, t]) => Number(t)) as [number, number, number];
+    expect(start2 - end1).toBeGreaterThanOrEqual(450);
+  });
+
+  it('a non-numeric flush gap falls back to the default instead of turning the limit off', async () => {
+    await stubFlushCounter();
+    env = { ...env, AGENTDESK_USAGE_FLUSH_MS: 'soon' };
+    await run(Array.from({ length: 10 }, () => ev('session.step.ended', { sessionID: 'ses_001' })));
+    await expect.poll(flushCount).toEqual(['flush']);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await flushCount()).toHaveLength(1);
+  });
+
+  it('marks a subagent session finished when its job ends, so the flush can stop exporting it', async () => {
+    await run([sub('job_1', 'ses_001', 'ses_child'), sub('job_1', 'ses_001', 'ses_child', 'completed')]);
+    const saved = JSON.parse(await readFile(join(root, 'state', 'sessions.json'), 'utf8')) as {
+      ids: string[];
+      done: string[];
+    };
+    expect(saved.ids).toEqual(['ses_child']);
+    expect(saved.done).toEqual(['ses_child']);
   });
 
   it('records the ids of subagent sessions for the flush, once and only plain ids', async () => {

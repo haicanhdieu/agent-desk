@@ -1073,13 +1073,22 @@ describe('entrypoint transcript flush', () => {
     expect(r.stdout.at(-1)).toBe('agentdesk: session ended reason=agent_exit code=0');
   });
 
-  it('a flush that hangs is cut off by timeout 5 and the session still ends', async () => {
+  it('the first flush keeps the adapter default budget and the final flush gets a 10 s budget', async () => {
+    const mark = join(mkdtempSync(join(tmpdir(), 'budget-')), 'budgets');
+    const lib = libWith(
+      "import { appendFileSync } from 'node:fs'; appendFileSync(process.env.BUDGET_MARK, `[${process.env.AGENTDESK_FLUSH_BUDGET_MS ?? ''}]\\n`);\n",
+    );
+    await runEntrypoint({ STUB_TMUX_MODE: 'dead', AGENTDESK_LIB_DIR: lib, BUDGET_MARK: mark }, {});
+    expect(readFileSync(mark, 'utf8')).toBe('[]\n[10000]\n');
+  });
+
+  it('a flush that hangs is cut off by its timeout (5 s, then 15 s for the final one) and the session still ends', async () => {
     const lib = libWith('setInterval(() => {}, 1000);\n');
     const r = await runEntrypoint({ STUB_TMUX_MODE: 'dead', AGENTDESK_LIB_DIR: lib }, {});
     expect(r.stdout).toContain('agentdesk: final scrollback end');
     expect(r.stdout.at(-1)).toBe('agentdesk: session ended reason=agent_exit code=0');
     expect(r.exitCode).toBe(0);
-  }, 30_000);
+  }, 60_000);
 });
 
 describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
