@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, within } from 'storybook/test';
 import { runDetails, terminalByRun, transcriptFixtures, transcriptStateFixtures } from '@/mocks';
 import { RunTerminalArea } from './RunTerminalArea';
 
@@ -42,6 +43,11 @@ export const NeedsYouWithNote: Story = {
     data: { ...runDetails.RunIdle, agentNote: 'Should the export include voided invoices?' },
     lines: terminalByRun[62],
   },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText('Or comment /reply <your answer> on the issue or pull request.'),
+    ).toBeInTheDocument();
+  },
 };
 
 const { RunPaused, RunExpired, RunIdle, RunStarting, RunSucceeded } = runDetails;
@@ -71,6 +77,13 @@ export const InactiveClosed: Story = {
 /** Paused by the idle timer: the usual headline and reason. */
 export const PausedIdleTimeout: Story = {
   args: { data: RunPaused, lines: terminalByRun[62], onResume: () => {}, onFinish: () => {} },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText(
+        'Or comment /reply <your answer> on the issue or pull request: that also resumes the run.',
+      ),
+    ).toBeInTheDocument();
+  },
 };
 
 /** Paused because its pod stopped and the cluster gave no exit code (evicted, node lost, cluster unreachable). */

@@ -1,4 +1,10 @@
-import { sweepOutbox, type Config, type PriceSourceRegistry, type WorkflowStarter } from '@agentdesk/core';
+import {
+  sweepOutbox,
+  type Config,
+  type PriceSourceRegistry,
+  type ReplyUpdater,
+  type WorkflowStarter,
+} from '@agentdesk/core';
 import type { Db } from '@agentdesk/db';
 import { pausePollSchedule, pollOnce, resumePollSchedule, type PollDeps, type PollScheduleOps } from './poll.activity';
 import { syncModelPrices } from './price-sync.activity';
@@ -13,7 +19,7 @@ import type { Activities } from './types';
 export interface ActivityDeps extends Omit<RunActivityDeps, 'db' | 'config'> {
   config: RunActivityDeps['config'] & Pick<Config, 'POLL_MAX_BACKOFF_SECONDS'>;
   db: Db;
-  starter: WorkflowStarter;
+  starter: WorkflowStarter & ReplyUpdater;
   gate: GateSignaller;
   temporal: ReconcileTemporal;
   pollSchedules: PollScheduleOps;

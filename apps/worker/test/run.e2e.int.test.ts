@@ -202,8 +202,10 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
     expect(events.filter((e) => e.type === 'scrollback')).toHaveLength(1);
     expect(JSON.stringify(events)).not.toContain('sk-ant-api03-e2e-secret-value');
     const posted = (await new FakeStore(config.FAKE_STATE_DIR).listPosted()).filter((p) => p.ticketRef === '3');
-    expect(posted).toHaveLength(2);
-    expect(posted[1]?.body).toContain('succeeded');
+    // Start, then the question comment when the run went idle (Needs you), then finish.
+    expect(posted).toHaveLength(3);
+    expect(posted[1]?.body).toContain('is waiting for your answer');
+    expect(posted[2]?.body).toContain('succeeded');
     expect(await kube.readSecret(`run-${runId}`)).toBeNull();
     expect(await kube.listRunJobs()).toEqual([]); // the finished Job was removed by reconcile
   });

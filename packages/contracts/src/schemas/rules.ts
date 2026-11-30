@@ -23,8 +23,15 @@ export const RuleDto = z.object({
 });
 export type RuleDto = z.infer<typeof RuleDto>;
 
+/** Commands the intake handles itself; a rule can never use one, so it cannot swallow them. */
+export const RESERVED_RULE_COMMANDS = ['reply'] as const;
+
+const RuleCommand = SlugName.refine((v) => !(RESERVED_RULE_COMMANDS as readonly string[]).includes(v), {
+  message: 'this command is reserved',
+});
+
 const ruleCommon = {
-  command: SlugName,
+  command: RuleCommand,
   labelFilter: z.array(z.string()),
   target: RuleTarget,
   enabled: z.boolean(),

@@ -1,0 +1,78 @@
+import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { runs, type Tx } from '@agentdesk/db';
+import { can, type RunReply } from '@agentdesk/contracts';
+import type { TicketEvent } from '../adapters/types';
+import { findLinkedUser } from '../access/linked-user';
+import { loadAccess } from '../access/load-access';
+import { isAuthorizedAuthor } from '../router/route-event';
+import { parseReply } from '../router/parse-reply';
+
+export interface ReplyRouting {
+  outcome: string;
+  detail?: string;
+  runId?: string;
+  /** Present only when the reply is to be delivered: the run is known and the author may answer it. */
+  reply?: RunReply;
+}
+
+const ignore = (outcome: string, detail: string): ReplyRouting => ({ outcome, detail });
+
+/**
+ * Decides what a `/reply` comment does, inside the intake transaction. Order (ADR-0036): the desk's own comments, empty
+ * text, author association, linked Agent Desk user, the one waiting run of this project and ticket (404-equivalent: no
+ * detail about other tickets, projects or orgs), then `run:update` (own or any) against the run's owner. Nothing is
+ * delivered here; the caller delivers `reply` after the transaction commits.
+ */
+export async function routeReply(
+  tx: Tx,
+  input: { event: TicketEvent; projectId: string; botLogin: string; now: Date },
+): Promise<ReplyRouting> {
+  const { event, projectId, botLogin } = input;
+  const parsed = parseReply(event.body);
+  if (!parsed) return ignore('ignored_no_command', 'first line is not a reply');
+
+  if (botLogin !== '' && event.author === botLogin) return ignore('ignored_reply_bot', 'the desk never answers itself');
+  if (parsed.kind === 'empty') return ignore('ignored_reply_empty', 'no text after /reply');
+  if (!isAuthorizedAuthor(event, '')) {
+    return ignore('ignored_unauthorized', `author association ${event.authorAssociation || 'unknown'} is not allowed`);
+  }
+  if (!event.authorId) return ignore('ignored_owner_unlinked', 'commenter has no provider user id');
+  const userId = await findLinkedUser(tx, event.provider, event.authorId);
+  if (!userId) return ignore('ignored_owner_unlinked', 'commenter is not linked to an Agent Desk user');
+
+  const commentAt = new Date(event.createdAt);
+  const questionStart = sql`coalesce(${runs.idleSince}, ${runs.pausedAt})`;
+  const waiting = await tx
+    .select({ id: runs.id, ownerUserId: runs.ownerUserId, status: runs.status })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.projectId, projectId),
+        eq(runs.ticketRef, event.ticketRef),
+        or(
+          and(eq(runs.status, 'idle'), or(isNull(runs.idleSince), lt(runs.idleSince, commentAt))),
+          and(
+            eq(runs.status, 'paused'),
+            // The question began when the run entered Needs you (`idleSince`, kept while paused); a reply written before
+            // the idle timer parked it but ingested after still answers it.
+            or(isNull(questionStart), lt(questionStart, commentAt)),
+            or(isNull(runs.sessionExpiresAt), gt(runs.sessionExpiresAt, input.now)),
+          ),
+        ),
+      ),
+    )
+    .limit(2);
+  const [run] = waiting;
+  if (!run) return ignore('ignored_reply_no_run', 'no run is waiting on this ticket');
+  if (waiting.length > 1) return ignore('ignored_reply_ambiguous', 'more than one run is waiting on this ticket');
+
+  const access = await loadAccess(tx, userId);
+  if (!can(access, 'run:update', { projectId, ownerUserId: run.ownerUserId })) {
+    return { ...ignore('ignored_reply_not_permitted', 'commenter may not answer this run'), runId: run.id };
+  }
+  return {
+    outcome: 'reply_pending',
+    runId: run.id,
+    reply: { text: parsed.text, commentId: event.commentId, login: event.author },
+  };
+}

@@ -22,6 +22,7 @@ import {
   type Config,
   type PollCursor,
   type PollResult,
+  type ReplyUpdater,
   type WorkflowStarter,
 } from '@agentdesk/core';
 import {
@@ -67,11 +68,18 @@ let pollImpl: ((cursor: PollCursor) => Promise<PollResult>) | undefined;
 let pollCalls = 0;
 
 const started: string[] = [];
-const starter: WorkflowStarter = {
+const updates: { workflowId: string; name: string; updateId: string }[] = [];
+const starter: WorkflowStarter & ReplyUpdater = {
   start: async (_type, options) => {
     started.push(options.workflowId);
     return {};
   },
+  getHandle: (workflowId) => ({
+    executeUpdate: async (name, opts) => {
+      updates.push({ workflowId, name, updateId: opts.updateId });
+      return { accepted: true };
+    },
+  }),
 };
 
 const scheduleCalls: string[] = [];
@@ -225,6 +233,7 @@ const reset = () => {
   pollImpl = undefined;
   pollCalls = 0;
   started.length = 0;
+  updates.length = 0;
   scheduleCalls.length = 0;
 };
 
@@ -242,6 +251,36 @@ describe('pollOnce', () => {
     expect(cur.lastPolledAt?.getTime()).toBe(nowMs);
     const inbound = await withOrg(db, s.orgId, (tx) => tx.select().from(inboundEvents));
     expect(inbound.map((e) => [e.channel, e.deliveryId])).toEqual([['poll', `poll-${c.id}`]]);
+  });
+
+  it('a /reply comment answers the one waiting run through a replyRun update and starts no run', async () => {
+    reset();
+    const s = await seed();
+    const [waiting] = await withOrg(db, s.orgId, (tx) =>
+      tx
+        .insert(runs)
+        .values({
+          orgId: s.orgId,
+          projectId: s.projectId,
+          command: 'code-review',
+          ticketRef: '7',
+          ticketKind: 'issue',
+          checkoutRef: 'main',
+          triggerSource: 'polling',
+          status: 'idle',
+          idleSince: new Date(nowMs - 3_600_000),
+          ownerUserId: s.ownerId,
+        })
+        .returning({ id: runs.id }),
+    );
+    const c = await comment(s, '/reply Use Postgres');
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(started).toHaveLength(0);
+    expect(updates).toEqual([
+      { workflowId: `run-${waiting!.id}`, name: 'replyRun', updateId: expect.stringMatching(/^reply-/) },
+    ]);
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(c.id).toBeDefined();
   });
 
   it('the run belongs to the linked commenter', async () => {

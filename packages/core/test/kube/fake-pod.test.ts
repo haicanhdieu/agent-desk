@@ -435,6 +435,21 @@ describe('fake-pod.mjs', () => {
         expect(read('pane')).toBe(saved);
       });
 
+      it('a resume with a ticket answer runs a turn (working, then waiting again); another note runs none', async () => {
+        const answer = 'Agent Desk: octo answered on the ticket:\nUse Postgres';
+        await saveSession();
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RESUME_NOTE: answer });
+        const before = read('log');
+        advance(TURN_MS);
+        const lines = read('log').slice(before.length);
+        expect(lines).toContain('agentdesk: state needs_input declared');
+
+        await saveSession();
+        await boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RESUME_NOTE: 'Agent Desk: note 1' });
+        advance(TURN_MS);
+        expect(read('log')).not.toContain('agentdesk: state needs_input declared');
+      });
+
       it('a resume with no saved session writes no note', async () => {
         await expect(
           boot({ RUN_MODE: 'resume', FAKE_VOLUME_DIR: volume, RESUME_NOTE: 'Agent Desk: note 1' }),

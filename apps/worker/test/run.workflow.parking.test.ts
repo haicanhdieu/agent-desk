@@ -45,6 +45,7 @@ describe('RunWorkflow', () => {
     it('idle: ends the session, frees the slot, parks as needs_input, posts the paused comment, keeps the volume', async () => {
       const { s, h } = await parkedRun('needs_input');
       expect(s.calls.slice(s.calls.indexOf('followPodLogs') + 1)).toEqual([
+        'postComment:question',
         'endSession',
         'deleteJob',
         'parkRun:needs_input',

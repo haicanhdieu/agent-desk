@@ -24,9 +24,11 @@ import {
   granted,
   personInput,
   releaseSlot,
+  replyRun,
   resumed,
   resumeRun,
   runState,
+  type RunReplyArg,
   sessionStarted,
   stopSession,
   terminalAttached,
@@ -74,6 +76,7 @@ import {
   idleFixStatus,
   idleTimerApplies,
   nextTurnState,
+  replyRejection,
   stopSessionRejection,
   stopSessionSettled,
   stoppedStatus,
@@ -118,6 +121,8 @@ const PAUSE_RESUME_PATCH = 'pause-resume';
 const STOP_SESSION_PATCH = 'stop-session';
 /** Marks runs that resume themselves after an unexpected pod end; read once, right after `stopSessionPatch`. */
 const AUTO_RESUME_PATCH = 'auto-resume';
+/** Marks runs that accept the `replyRun` update (an answer from the ticket); read once, right after `reopenKeeps`. */
+const TICKET_REPLY_PATCH = 'ticket-reply';
 /** Marks runs that tell the ticket when they wait for a slot, so a run already waiting at deploy time replays unchanged. */
 const QUEUED_COMMENT_PATCH = 'queued-comment';
 /** Marks runs where a Finish after a done Re-open re-parks the kept session; read once, right after `autoResume`. */
@@ -187,6 +192,14 @@ const settled = proxyActivities<Pick<RunActivities, 'requestSlot' | 'createRunSe
   startToCloseTimeout: '2 minutes',
   retry: RETRY,
   cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+});
+/**
+ * The question comment is posted from the main loop, so a board outage must not hold up Finish, Stop or the idle timer for
+ * the long retry window: two short tries, then the run goes on without the comment (it is best effort).
+ */
+const questionAct = proxyActivities<Pick<RunActivities, 'postComment'>>({
+  startToCloseTimeout: '30 seconds',
+  retry: { maximumAttempts: 2, initialInterval: '2 seconds' },
 });
 
 /** Why a resume sent while the session is ending cannot be queued, or `undefined` when it can. */
@@ -262,6 +275,14 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let finishReparks = false;
   /** `patched('reopen-keeps-result')`, read once right after `finishReparks`; false keeps today's behaviour for runs that started before. */
   let reopenKeeps = false;
+  /** `patched('ticket-reply')`, read once right after `reopenKeeps`; false refuses `replyRun`. */
+  let ticketReply = false;
+  /** The answer from the ticket the next resume carries as its note; cleared once the resume ends, either way. */
+  let pendingReply: RunReplyArg | undefined;
+  /** The run entered Needs you and the ticket has not been told yet; the main loop posts the question comment. */
+  let questionPending = false;
+  /** A reply was accepted while the pod is up and idle: the main loop ends the session now (the idle timer, fired early). */
+  let replyRequested = false;
   /** The pod is a reopened session of a succeeded run (set when the reopen starts, cleared when the run is saved again). */
   let reopened = false;
   /** Why the reopened session is closing: a person's Close, the idle timer or the time limit; none means the pod ended by itself. */
@@ -381,8 +402,18 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   const onTurn = (event: TurnEvent): void => {
     const next = nextTurnState({ phase, finishRequested, resumePending, wroteRunningSinceTurn, idleFixPending }, event);
     if (next === undefined) return;
+    const wasIdle = phase === 'idle';
     ({ phase, resumePending, wroteRunningSinceTurn, idleFixPending } = next);
+    // One question comment per entry into Needs you; the main loop posts it (the agent's note is stored before this signal).
+    if (ticketReply && event === 'needs_input' && !wasIdle && phase === 'idle') questionPending = true;
     epoch += 1;
+  };
+  /** Forget an accepted ticket answer that did not get to park the run: the queued resume goes with it. */
+  const dropAnswer = (): void => {
+    replyRequested = false;
+    pendingReply = undefined;
+    resumeAccepted = false;
+    resumeScope = undefined;
   };
   setHandler(agentState, onTurn);
   // Legacy signals, kept for histories recorded before `agentState`.
@@ -495,6 +526,44 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       },
     },
   );
+  // A ticket answer to a waiting run: accepted at once like a Resume, with the answer as the resumed session's note. A run
+  // whose pod is still up and idle parks first (the main loop ends the session now), then the queued resume runs.
+  setHandler(
+    replyRun,
+    (arg: RunReplyArg) => {
+      pendingReply = arg;
+      if (phase === 'idle') replyRequested = true;
+      else if (phase !== 'ending') phase = 'resuming';
+      resumeAccepted = true;
+      resumeScope = new CancellationScope();
+      resumeAbortReason = undefined;
+      if (autoResume) {
+        autoResumeStreak = 0;
+        resumeIsAutomatic = false;
+        failedStarts = 0;
+        retryWaitMs = undefined;
+      }
+      return { accepted: true as const };
+    },
+    {
+      validator: (arg: RunReplyArg) => {
+        const rejection = replyRejection({
+          phase,
+          attached: attached(),
+          ending,
+          finishRequested,
+          stopRequested,
+          resumeAccepted,
+          parkKind,
+          patched: ticketReply,
+        });
+        if (rejection !== undefined) throw ApplicationFailure.nonRetryable(rejection, 'NotWaiting');
+        if (typeof arg?.text !== 'string' || arg.text.trim() === '' || typeof arg.login !== 'string') {
+          throw ApplicationFailure.nonRetryable('The reply has no text', 'InvalidReply');
+        }
+      },
+    },
+  );
   // Only matters while a resume waits for its session; the first pod's and repeated signals change nothing.
   let sessionStartedFlag = false;
   setHandler(sessionStarted, () => {
@@ -542,6 +611,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     autoResume = patched(AUTO_RESUME_PATCH);
     finishReparks = patched(FINISH_REPARKS_PATCH);
     reopenKeeps = patched(REOPEN_KEEPS_RESULT_PATCH);
+    ticketReply = patched(TICKET_REPLY_PATCH);
     if (c.leaseTtlSeconds !== undefined) leaseTtlMs = c.leaseTtlSeconds * 1000;
 
     // 1. Acquire a slot.
@@ -587,6 +657,12 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           await status('running');
           continue;
         }
+        if (questionPending) {
+          questionPending = false;
+          // Best effort: a ticket comment that cannot be posted must not hold up or fail the run.
+          await attempt('postComment(question)', () => questionAct.postComment(c, 'question'));
+          continue;
+        }
         if (idleFixPending) {
           idleFixPending = false;
           const fix = idleFixStatus(currentPhase());
@@ -594,6 +670,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           continue;
         }
         if (stopRequested && !ending) {
+          // A Stop that wins the pass over a ticket answer: the person's decision stands, the answer is dropped.
+          if (replyRequested) dropAnswer();
           parkKind = 'needs_input';
           parkReason = 'stopped';
           stopSessionEnding = true;
@@ -603,7 +681,25 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           await kubeAct().endSession(c);
           continue;
         }
+        // A Finish accepted in the same window wins over the answer: it is handled by the Finish branch below.
+        if (replyRequested && !ending && !finishRequested) {
+          if (currentPhase() !== 'idle') {
+            // The agent went back to work (a person answered another way) before the loop got here: the answer is dropped.
+            dropAnswer();
+            continue;
+          }
+          replyRequested = false;
+          // The idle timer, fired now: the same park path, then the queued resume carries the answer.
+          parkKind = 'needs_input';
+          ending = true;
+          endingStartedMs = Date.now();
+          phase = 'ending';
+          await kubeAct().endSession(c);
+          continue;
+        }
         if (!ending && finishRequested) {
+          // A Finish in the same window as a ticket answer: the Finish stands, so the answer must not resume or silence it.
+          if (replyRequested) dropAnswer();
           ending = true;
           endingStartedMs = Date.now();
           phase = 'ending';
@@ -620,6 +716,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           current.done ||
           (finishRequested && !ending) ||
           (stopRequested && !ending) ||
+          (replyRequested && !ending) ||
+          questionPending ||
           resumePending ||
           idleFixPending;
         // phase is read through a call: signal handlers change it between awaits, which TS narrowing cannot see.
@@ -648,6 +746,9 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           await condition(wake);
         }
       }
+      // The pod is gone: an answer accepted at idle in the same pass is carried by the queued resume (`pendingReply`),
+      // and this flag only asks a live pod to end. Left set it would end the resumed pod, which starts idle, at once.
+      replyRequested = false;
       if (current.error !== undefined) throw current.error;
       if (current.result === undefined && !current.abandoned) {
         throw ApplicationFailure.nonRetryable('followPodLogs returned nothing');
@@ -918,9 +1019,16 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       ...(reason === 'pod_lost' && podExitCode !== undefined && podExitCode >= 0 ? { podExitCode } : {}),
       ...(resumeAccepted ? { resumeQueued: true } : {}),
     });
-    if (reason === 'stopped' || auto === 'resume' || keepUntil !== undefined || closed !== undefined) {
+    if (
+      reason === 'stopped' ||
+      auto === 'resume' ||
+      keepUntil !== undefined ||
+      closed !== undefined ||
+      pendingReply !== undefined
+    ) {
       // A person's Stop is not announced on the ticket, nor is a pause the workflow resumes from by itself, nor a
-      // re-park after Finish or a closed reopened session (the finish comment was posted at the first park).
+      // re-park after Finish or a closed reopened session (the finish comment was posted at the first park), nor a pause
+      // that a ticket answer resumes at once.
     } else if (kind === 'needs_input') await act.postComment(c, 'paused');
     else await act.postComment(c, 'finish', { status: 'succeeded' });
     // `ending` described the pod's session end, which is over; a person Finish sets it again.
@@ -1039,14 +1147,16 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         const created = await settled.createRunSecretAndJob(c, {
           resume: true,
           deadlineSeconds: allowance,
-          ...(lastEnd !== undefined
-            ? {
-                note: {
-                  end: lastEnd,
-                  ...(resumeIsAutomatic ? { try: autoResumeStreak, max: c.autoResumeMax ?? 0 } : {}),
-                },
-              }
-            : {}),
+          ...(pendingReply !== undefined
+            ? { note: { kind: 'reply' as const, login: pendingReply.login, text: pendingReply.text } }
+            : lastEnd !== undefined
+              ? {
+                  note: {
+                    end: lastEnd,
+                    ...(resumeIsAutomatic ? { try: autoResumeStreak, max: c.autoResumeMax ?? 0 } : {}),
+                  },
+                }
+              : {}),
         });
         startHardTimer(allowance, true);
         const started = followPod(c, allowance, created, true);
@@ -1091,9 +1201,19 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       resumedKeep = { kind, expiresAt };
       epoch += 1;
       await status(statusOfParkKind(kind), { keepAgentNote: true, session: null });
+      if (pendingReply !== undefined) {
+        const answered = pendingReply;
+        pendingReply = undefined;
+        // Best effort: the event only tells the page the run was answered from the ticket; it never holds the text.
+        await attempt('recordTicketReply', () =>
+          act.recordTicketReply(c, { login: answered.login, at: new Date().toISOString() }),
+        );
+      }
       return pod;
     }
-    // Back to the kept state: no Job, no slot, no time counted for the failed pod.
+    // Back to the kept state: no Job, no slot, no time counted for the failed pod. The answer is not kept for a later Resume.
+    const answerDropped = pendingReply !== undefined;
+    pendingReply = undefined;
     reopened = false;
     hardTimer.cancel();
     await CancellationScope.nonCancellable(async () => {
@@ -1130,7 +1250,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         }
       }
       await act.postComment(c, 'paused');
+      return undefined;
     }
+    // A ticket answer that was dropped: the park skipped the paused comment, so tell the replier the run still waits.
+    if (answerDropped) await act.postComment(c, 'reply_failed');
     return undefined;
   }
 

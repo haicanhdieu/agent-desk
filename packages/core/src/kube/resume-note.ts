@@ -7,11 +7,14 @@ export interface UnexpectedEnd {
   podReason?: string;
 }
 /** `try`/`max` only on an automatic resume. */
-export interface ResumeNoteInput {
+export interface EndNote {
   end: UnexpectedEnd;
   try?: number;
   max?: number;
 }
+
+/** What a resumed session is told: why its last pod ended, or the answer a person gave on the ticket. */
+export type ResumeNoteInput = ({ kind?: 'end' } & EndNote) | { kind: 'reply'; login: string; text: string };
 
 /** A pod kill reason is a single plain word; anything else is dropped (it reaches the agent's prompt). */
 export const POD_REASON_PATTERN = /^[A-Za-z]{1,40}$/;
@@ -53,8 +56,17 @@ export function resumeBracket(end: UnexpectedEnd, memoryLimit: string): string {
   }
 }
 
-/** The fixed note the agent reads as `RESUME_NOTE`. Built only from checked values, never from ticket text. */
+/** Control characters other than newline and tab; a reply reaches the agent as typed input and must not carry them. */
+// eslint-disable-next-line no-control-regex -- the point is to match control characters
+const CONTROL_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
+const plain = (v: string): string => v.replace(CONTROL_CHARS, '');
+
+/**
+ * The note the agent reads as `RESUME_NOTE`. An end note is built only from checked values. A reply note is a fixed frame
+ * around the login and the answer, both data: kept whole (no length cap of ours), control characters removed.
+ */
 export function resumeNoteText(note: ResumeNoteInput, memoryLimit: string): string {
+  if (note.kind === 'reply') return `Agent Desk: ${plain(note.login)} answered on the ticket:\n${plain(note.text)}`;
   const tries = usableCount(note.try) && usableCount(note.max) ? `, try ${note.try}/${note.max}` : '';
   return `Agent Desk: your last session was killed (${resumeBracket(note.end, memoryLimit)}). Resumed${tries}. Background processes and /tmp are gone.`;
 }

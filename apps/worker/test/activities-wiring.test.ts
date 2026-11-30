@@ -57,7 +57,7 @@ function build(warnings?: string[], rec: Recorded = { gate: [], schedules: [] })
     clock,
     priceSources: { source: () => undefined },
     config,
-    starter: { start: unused },
+    starter: { start: unused, getHandle: () => ({ executeUpdate: unused }) },
     gate: {
       signalWithStart: async (...args: unknown[]) => {
         rec.gate.push(args);

@@ -12,9 +12,12 @@ import {
   type Db,
   type Tx,
 } from '@agentdesk/db';
-import { Provider, RuleTarget } from '@agentdesk/contracts';
+import { Provider, RuleTarget, type RunReply } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import { parseCommand } from '../router/parse-command';
+import { parseReply } from '../router/parse-reply';
+import { routeReply } from './route-reply';
+import type { DeliverReply } from './deliver-reply';
 import { isAuthorizedAuthor, routeEvent, type RuleRow } from '../router/route-event';
 import type { AdapterProject, AdapterRegistry, Ticket, TicketEvent } from '../adapters/types';
 import { toAdapterProject } from '../adapters/project';
@@ -30,6 +33,8 @@ export interface IntakeDeps {
   registry: AdapterRegistry;
   /** Called after the run row is committed. Must not throw for ordinary Temporal failures (see startRunWorkflow). */
   startRun: (orgId: string, runId: string) => Promise<void>;
+  /** Called after the transaction commits, with a `/reply` that may answer a waiting run. Failures come back as a result. */
+  deliverReply: DeliverReply;
   clock: Clock;
   /** Login the desk comments as; its own comments may trigger chains. */
   botLogin: string;
@@ -52,7 +57,13 @@ interface OwnerNotice {
   ticketRef: string;
 }
 
-type Routed = IntakeResult & { notice?: OwnerNotice };
+/** A reply to hand to the run's workflow once the intake transaction has committed. */
+interface PendingReply {
+  inboundId: string;
+  reply: RunReply;
+}
+
+type Routed = IntakeResult & { notice?: OwnerNotice; delivery?: PendingReply };
 
 export interface IntakeResult {
   /** `run_created`, `duplicate`, `duplicate_comment`, `ignored_*`. */
@@ -87,6 +98,8 @@ type Prefetched = { ok: true; ticket: Ticket } | { ok: false; err: unknown };
 
 /** The command column of an inbound row: the parsed command, else the (truncated) first line that failed to parse. */
 function commandColumn(body: string): string | null {
+  // A reply's first line is the answer itself: never store it (the text stays out of Postgres).
+  if (parseReply(body) !== null) return 'reply';
   const parsed = parseCommand(body);
   if (parsed) return parsed.command;
   const first = (body.split(/\r|\n/, 1)[0] ?? '').trim();
@@ -144,6 +157,7 @@ async function processForProject(
   const prefetched = await prefetchTicket(deps, event, target);
   const routed = await withOrg(deps.db, target.orgId, (tx) => routeInTx(deps, tx, event, channel, target, prefetched));
   if (routed.notice) await postOwnerNotice(deps, routed.notice);
+  if (routed.delivery) return deliverPendingReply(deps, target, routed.delivery, routed.runId);
   const result: IntakeResult = {
     outcome: routed.outcome,
     ...(routed.runId !== undefined ? { runId: routed.runId } : {}),
@@ -152,6 +166,34 @@ async function processForProject(
     await deps.startRun(target.orgId, result.runId);
   }
   return result;
+}
+
+const REPLY_OUTCOME = {
+  delivered: 'reply_delivered',
+  not_waiting: 'ignored_reply_not_waiting',
+  error: 'error',
+} as const;
+
+/** Hands the reply to the run's workflow after the intake transaction committed, then records what happened. */
+async function deliverPendingReply(
+  deps: IntakeDeps,
+  target: { orgId: string; projectId: string },
+  pending: PendingReply,
+  runId: string | undefined,
+): Promise<IntakeResult> {
+  let outcome: string = REPLY_OUTCOME.error;
+  if (runId !== undefined) {
+    try {
+      outcome = REPLY_OUTCOME[await deps.deliverReply(target.orgId, runId, pending.reply)];
+    } catch (err) {
+      // Error name only: the message may echo the reply.
+      deps.log?.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'reply delivery threw');
+    }
+  }
+  await withOrg(deps.db, target.orgId, (tx) =>
+    tx.update(inboundEvents).set({ outcome }).where(eq(inboundEvents.id, pending.inboundId)),
+  );
+  return { outcome, ...(runId !== undefined ? { runId } : {}) };
 }
 
 /** Best effort: a failed or slow post is logged by error name and never changes the intake outcome. */
@@ -353,6 +395,32 @@ async function decideInTx(
   // Serialise deliveries of the same comment: the loser waits here until the winner commits, then sees its run below
   // (otherwise its guards could see the winner's fresh run first and report ignored_active_run).
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${projectId}:${event.commentId}`}, 0))`);
+
+  // A `/reply` is an answer to a waiting run, never a command: it takes its own path and starts no run.
+  if (parseReply(event.body) !== null) {
+    const routing = await routeReply(tx, { event, projectId, botLogin: deps.botLogin, now: deps.clock.now() });
+    if (routing.reply === undefined) {
+      const result = await finish(routing.outcome, routing.detail ?? null);
+      return routing.runId !== undefined ? { ...result, runId: routing.runId } : result;
+    }
+    // Once per comment: the same comment can come through both channels under different delivery ids. Checked only for a
+    // reply that is authorized and about to be delivered (so a stranger's `/reply x` never runs this scan); the Temporal
+    // update id `reply-<commentId>` also keeps delivery idempotent.
+    const [delivered] = await tx
+      .select({ id: inboundEvents.id })
+      .from(inboundEvents)
+      .where(
+        and(
+          eq(inboundEvents.projectId, projectId),
+          eq(inboundEvents.commentId, event.commentId),
+          eq(inboundEvents.outcome, 'reply_delivered'),
+          ne(inboundEvents.id, inboundId),
+        ),
+      )
+      .limit(1);
+    if (delivered) return finish('duplicate_comment', 'this reply was already delivered');
+    return { outcome: routing.outcome, runId: routing.runId, delivery: { inboundId, reply: routing.reply } };
+  }
 
   // The same comment may arrive through both channels under different delivery ids.
   const [sameComment] = await tx

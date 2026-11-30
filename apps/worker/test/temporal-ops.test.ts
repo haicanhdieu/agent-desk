@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WorkflowNotFoundError, type Client } from '@temporalio/client';
-import { QUERY, SIGNAL, WORKFLOW, gateWorkflowId, runWorkflowId } from '@agentdesk/core';
+import { QUERY, SIGNAL, UPDATE, WORKFLOW, gateWorkflowId, runWorkflowId } from '@agentdesk/core';
 import { temporalOps } from '../src/activities/temporal-ops';
 
 interface Handle {
@@ -133,5 +133,12 @@ describe('temporalOps gate helpers', () => {
     await ops.releaseSlot('p1', 'r1');
     expect(asked).toEqual([gateWorkflowId('p1')]);
     expect(calls).toEqual([[SIGNAL.releaseSlot, 'r1']]);
+  });
+});
+
+describe('replyRun update name', () => {
+  it('the worker update name equals the shared UPDATE.replyRun', async () => {
+    const { replyRun } = await import('../src/workflows/signals');
+    expect(replyRun.name).toBe(UPDATE.replyRun);
   });
 });

@@ -25,7 +25,7 @@ export interface SessionActivityDeps {
 
 export type SessionActivityImpls = Pick<
   RunActivities,
-  'parkRun' | 'endKeptSession' | 'restoreParked' | 'recordAutoResume'
+  'parkRun' | 'endKeptSession' | 'restoreParked' | 'recordAutoResume' | 'recordTicketReply'
 >;
 
 const parseAt = (at: string): Date => {
@@ -261,5 +261,17 @@ export function createSessionActivities(deps: SessionActivityDeps): SessionActiv
     });
   }
 
-  return { parkRun, endKeptSession, restoreParked, recordAutoResume };
+  async function recordTicketReply(ctx: RunContext, input: { login: string; at: string }): Promise<void> {
+    const ts = parseAt(input.at);
+    // The login is the ticket author's name: data. Control characters are dropped and the length bounded; the reply text is never stored.
+    // eslint-disable-next-line no-control-regex -- the point is to match control characters
+    const login = input.login.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 100);
+    const payload = { kind: 'ticket_reply', text: `Answered from the ticket by @${login}` };
+    await withOrg(db, ctx.orgId, async (tx) => {
+      const ev = await appendRunEvent(tx, ctx.orgId, { runId: ctx.runId, type: 'lifecycle', payload, ts });
+      if (!ev) throw ApplicationFailure.nonRetryable('run not found');
+    });
+  }
+
+  return { parkRun, endKeptSession, restoreParked, recordAutoResume, recordTicketReply };
 }

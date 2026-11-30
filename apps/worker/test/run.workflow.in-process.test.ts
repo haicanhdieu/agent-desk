@@ -26,6 +26,7 @@ import {
   dropSession,
   finishRun,
   granted,
+  replyRun,
   resumeRun,
   runState,
   sessionStarted,
@@ -64,6 +65,8 @@ interface Harness {
   createOpts: ({ resume?: boolean; deadlineSeconds?: number; note?: ResumeNoteInput } | undefined)[];
   /** The input of every recordAutoResume call, in order. */
   autoResumes: RecordAutoResumeInput[];
+  /** The login of every recordTicketReply call, in order. */
+  ticketReplies: string[];
   parks: { kind: string; reason?: string; resumeQueued?: boolean; keepUntil?: string; closed?: string }[];
   restores: { kind: string; sessionExpiresAt: string; reason: string }[];
   kept: string[];
@@ -111,6 +114,7 @@ function start(
     pods: [],
     createOpts: [],
     autoResumes: [],
+    ticketReplies: [],
     parks: [],
     restores: [],
     kept: [],
@@ -194,6 +198,11 @@ function start(
     h.calls.push(`recordAutoResume:${input.event}`);
     return Promise.resolve();
   };
+  a.recordTicketReply = (_c: RunContext, input: { login: string }) => {
+    h.ticketReplies.push(input.login);
+    h.calls.push('recordTicketReply');
+    return Promise.resolve();
+  };
   a.endKeptSession = (_c: RunContext, reason: string) => {
     h.kept.push(reason);
     h.calls.push(`endKeptSession:${reason}`);
@@ -246,6 +255,163 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('an answer from the ticket (replyRun)', () => {
+  const answer = { text: 'Use Postgres', commentId: 'c1', login: 'octo' };
+  const note = { kind: 'reply', login: 'octo', text: 'Use Postgres' };
+
+  it('a parked run resumes with the answer as the note, records the event, and posts no second paused comment', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    await expect(sendUpdate(replyRun, answer)).resolves.toEqual({ accepted: true });
+    await waitFor('resumed pod', () => h.pods.length === 2);
+    expect(h.createOpts[1]).toMatchObject({ resume: true, note });
+    sendSignal(sessionStarted);
+    await waitFor('event recorded', () => h.ticketReplies.length === 1);
+    expect(h.ticketReplies).toEqual(['octo']);
+    expect(h.comments.filter((c) => c.kind === 'paused')).toHaveLength(1);
+  });
+
+  it('an idle run with its pod up parks now and the queued resume carries the answer', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    await expect(sendUpdate(replyRun, answer)).resolves.toEqual({ accepted: true });
+    await waitFor('session ended', () => h.calls.includes('endSession'));
+    h.pods[0]?.exit({ exitCode: 0 });
+    await waitFor('resumed pod', () => h.pods.length === 2);
+    expect(h.createOpts[1]).toMatchObject({ resume: true, note });
+    // The pause the answer resumes at once is not announced a second time.
+    expect(h.comments.filter((c) => c.kind === 'paused')).toHaveLength(0);
+    expect(h.parks[0]).toMatchObject({ kind: 'needs_input', resumeQueued: true });
+  });
+
+  it('a reply is refused while running, while a person is attached to an idle run, and when sent twice', async () => {
+    const h = start();
+    await toRunning(h);
+    await expect(sendUpdate(replyRun, answer)).rejects.toThrow('not waiting for an answer');
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    sendSignal(terminalAttached);
+    await expect(sendUpdate(replyRun, answer)).rejects.toThrow('attached');
+    sendSignal(terminalDetached);
+    await expect(sendUpdate(replyRun, answer)).resolves.toEqual({ accepted: true });
+    await expect(sendUpdate(replyRun, { ...answer, commentId: 'c2' })).rejects.toThrow('already being resumed');
+  });
+
+  it('a reply with no text is refused', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    await expect(sendUpdate(replyRun, { ...answer, text: '  ' })).rejects.toThrow('no text');
+    expect(h.pods).toHaveLength(1);
+  });
+
+  it('an answer given in the terminal first drops the reply: the agent is working again', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    const accepted = sendUpdate(replyRun, answer);
+    sendSignal(agentState, 'working');
+    await expect(accepted).resolves.toEqual({ accepted: true });
+    await settle();
+    expect(h.calls).not.toContain('endSession');
+    expect(h.pods).toHaveLength(1);
+  });
+
+  it('a pod that cannot start puts the run back to its kept state and the answer is not kept for a later resume', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    h.resumeCreateError = ApplicationFailure.nonRetryable('quota exceeded', 'StartFailed');
+    await sendUpdate(replyRun, answer);
+    await waitFor('restored', () => h.restores.length === 1);
+    expect(h.ticketReplies).toEqual([]);
+    h.resumeCreateError = undefined;
+    await waitFor('parked again', () => phase() === 'parked');
+    await sendUpdate(resumeRun);
+    await waitFor('second resumed pod', () => h.createOpts.length === 3);
+    expect(h.createOpts[2]?.note).toBeUndefined();
+  });
+
+  it('a Stop accepted in the same window as the answer wins: the run parks as stopped and the answer is not resumed', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(sessionStarted);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    const reply = sendUpdate(replyRun, answer);
+    const stop = sendUpdate(stopSession);
+    await expect(reply).resolves.toEqual({ accepted: true });
+    await expect(stop).resolves.toEqual({ accepted: true });
+    h.pods[0]?.exit({ exitCode: 0 });
+    await waitFor('parked', () => phase() === 'parked');
+    await settle();
+    expect(h.parks).toEqual([expect.objectContaining({ reason: 'stopped' })]);
+    expect(h.parks[0]).not.toHaveProperty('resumeQueued');
+    expect(h.pods).toHaveLength(1);
+    expect(h.ticketReplies).toEqual([]);
+  });
+
+  it('a Finish accepted in the same window as the answer wins: the run ends and the answer is not resumed', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    const reply = sendUpdate(replyRun, answer);
+    const finished = sendUpdate(finishRun);
+    await expect(reply).resolves.toEqual({ accepted: true });
+    await expect(finished).resolves.toEqual({ accepted: true });
+    h.pods[0]?.exit({ exitCode: 0 });
+    await expect(h.done).resolves.toMatchObject({ status: 'succeeded' });
+    expect(h.pods).toHaveLength(1);
+    expect(h.ticketReplies).toEqual([]);
+    expect(h.comments.map((c) => c.kind)).toContain('finish');
+  });
+
+  it('an answer accepted at idle in the same pass as a pod loss resumes once and the new pod is not ended', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    const reply = sendUpdate(replyRun, answer);
+    h.pods[0]?.exit({ exitCode: -1, agentStarted: true, podLost: true });
+    await expect(reply).resolves.toEqual({ accepted: true });
+    await waitFor('resumed pod', () => h.pods.length === 2);
+    expect(h.createOpts[1]).toMatchObject({ resume: true, note });
+    sendSignal(sessionStarted);
+    await waitFor('event recorded', () => h.ticketReplies.length === 1);
+    await settle();
+    // The stale answer flag must not end the resumed session at once.
+    expect(h.calls).not.toContain('endSession');
+    expect(h.pods).toHaveLength(2);
+    expect(phase()).toBe('idle');
+  });
+
+  it('a cancel after the answer was accepted ends the run cancelled and resumes nothing', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    await sendUpdate(replyRun, answer);
+    sendSignal(cancel);
+    await expect(h.done).resolves.toEqual({ status: 'cancelled' });
+    expect(h.pods).toHaveLength(1);
+    expect(h.ticketReplies).toEqual([]);
+  });
+
+  it('a failed resume with an answer posts a reply_failed comment so the ticket shows the run still waits', async () => {
+    const h = start();
+    await toParked(h, 'needs_input');
+    expect(h.comments.filter((c) => c.kind === 'paused')).toHaveLength(1);
+    h.resumeCreateError = ApplicationFailure.nonRetryable('quota exceeded', 'StartFailed');
+    await sendUpdate(replyRun, answer);
+    await waitFor('restored', () => h.restores.length === 1);
+    await waitFor('reply_failed comment', () => h.comments.filter((c) => c.kind === 'reply_failed').length === 1);
+    expect(h.comments.filter((c) => c.kind === 'paused')).toHaveLength(1);
+    expect(h.ticketReplies).toEqual([]);
+  });
 });
 
 describe('a run queued behind a full project gate', () => {
@@ -307,7 +473,9 @@ describe('parking on idle', () => {
     const h = start();
     await toParked(h, 'needs_input');
 
+    // Entering Needs you told the ticket the agent is waiting (one question comment) before the idle end began.
     expect(afterCalls(h, 'followPodLogs')).toEqual([
+      'postComment:question',
       'endSession',
       'deleteJob',
       'parkRun:needs_input',
@@ -1038,6 +1206,8 @@ describe('a pod that ends without being asked to', () => {
     if (result.exitCode >= 0) expect(h.parks[0]).toMatchObject({ podExitCode: result.exitCode });
     else expect(h.parks[0]).not.toHaveProperty('podExitCode');
     expect(afterCalls(h, 'followPodLogs')).toEqual([
+      // A run that was already waiting on a question told the ticket when it entered Needs you.
+      ...(boundary === 'needs_input' ? ['postComment:question'] : []),
       'deleteJob',
       `parkRun:${kind}`,
       kind === 'done' ? 'postComment:finish:succeeded' : 'postComment:paused',

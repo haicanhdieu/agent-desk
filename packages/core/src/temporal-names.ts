@@ -49,6 +49,8 @@ export const UPDATE = {
   resumeRun: 'resumeRun',
   /** RunWorkflow: stop a live session (park as paused/stopped); resolves `{ accepted: true }` or fails `NotStoppable`. */
   stopSession: 'stopSession',
+  /** RunWorkflow: answer a waiting run (idle, or parked on a question) from a ticket comment; fails `NotWaiting`. */
+  replyRun: 'replyRun',
 } as const;
 
 export const QUERY = {

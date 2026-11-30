@@ -432,6 +432,9 @@ if (prompt.includes('--fake-pending')) {
       } else turnTimer = setTimeout(endTurn, turnMs);
     };
     if (!setupTest && !resume) scheduleTurn();
+    // A resume whose note is a person's answer from the ticket starts a turn, as `claude --continue "<answer>"` does.
+    if (!setupTest && resume && /^Agent Desk: .* answered on the ticket:\n/.test(process.env.RESUME_NOTE ?? ''))
+      scheduleTurn();
 
     let inputOffset = 0;
     let pending = '';

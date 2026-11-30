@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { Provider } from '@agentdesk/contracts';
 import {
   processTicketEvent,
+  makeDeliverReply,
   startRunWorkflow,
   toAdapterProject,
   type AdapterProject,
@@ -10,6 +11,7 @@ import {
   type Config,
   type IntakeDeps,
   type PollResult,
+  type ReplyUpdater,
   type WorkflowStarter,
 } from '@agentdesk/core';
 import { connections, pollCursors, projects, withOrg, type Db } from '@agentdesk/db';
@@ -65,7 +67,7 @@ export interface PollScheduleOps {
 export interface PollDeps {
   db: Db;
   registry: AdapterRegistry;
-  starter: WorkflowStarter;
+  starter: WorkflowStarter & ReplyUpdater;
   clock: Clock;
   config: Pick<Config, 'POLL_MAX_BACKOFF_SECONDS' | 'BOT_NAME'>;
   schedules: PollScheduleOps;
@@ -183,6 +185,7 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
         botLogin: deps.config.BOT_NAME,
         ...(log ? { log } : {}),
         startRun: async (orgId, runId) => void (await startRunWorkflow(deps.starter, deps.db, orgId, runId, log)),
+        deliverReply: makeDeliverReply(deps.starter, log),
       };
       try {
         for (const event of result.events) await processTicketEvent(intake, event, 'poll', input);

@@ -120,6 +120,8 @@ export interface Script {
   currentLogs?: Deferred<FollowPodLogsResult>;
   /** The input of every recordAutoResume call, in order. */
   autoResumes: RecordAutoResumeInput[];
+  /** The login of every recordTicketReply call, in order. */
+  ticketReplies: { login: string }[];
   /** The inputs of every restoreParked call. */
   restores: { kind: string; sessionExpiresAt: string; reason: string }[];
   /** The expiry the latest parkRun reported. */
@@ -326,6 +328,11 @@ export function activities(): RunActivities {
       s.calls.push('recordAutoResume');
       s.autoResumes.push(input);
     },
+    async recordTicketReply(ctx, input) {
+      const s = script(ctx.runId);
+      s.calls.push('recordTicketReply');
+      s.ticketReplies.push({ login: input.login });
+    },
     async restoreParked(ctx, input) {
       const s = script(ctx.runId);
       s.calls.push('restoreParked');
@@ -367,6 +374,7 @@ export function newRun(
     resumeFollowStarted: deferred(),
     restores: [],
     autoResumes: [],
+    ticketReplies: [],
     endingDeadlines: [],
     parkReasons: [],
     parkKeepUntils: [],

@@ -1,7 +1,7 @@
 <!-- dev-plan: kind=spec id=agent-question-reply rev=2 hash=3af21b860e19 source=issue#242 -->
 # Agent question reply from the ticket design
 
-Status: draft. Sensitive paths: webhooks (intake), auth (reply authorization), run Job/runner (resume note in the Job env).
+Status: accepted (ADR-0042). Sensitive paths: webhooks (intake), auth (reply authorization), run Job/runner (resume note in the Job env).
 Source: issue #242
 
 ## Summary

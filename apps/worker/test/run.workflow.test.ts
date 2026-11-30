@@ -273,8 +273,8 @@ describe('RunWorkflow', () => {
   });
 
   it('a history near the limit ends the run as failed with a plain reason, and cleanup runs', async () => {
-    // 59: the startup history grew by the `reopen-keeps-result` patch marker; the limit must stay just above it.
-    const s = newRun({ historyEventLimit: 59 });
+    // 61: the startup history grew by the `reopen-keeps-result` and then the `ticket-reply` patch marker (60 was too low, 61 passes); the limit must stay just above it.
+    const s = newRun({ historyEventLimit: 61 });
     const h = await start(s);
     await s.logsStarted.promise;
     await waitPhase(h, 'running');
@@ -1005,5 +1005,50 @@ describe('RunWorkflow', () => {
       const json: unknown = JSON.parse(await readFile(fixture(name), 'utf8'));
       await Worker.runReplayHistory({ workflowsPath }, json, `fixture-${name}`);
     }
+  });
+});
+
+describe('RunWorkflow question comment (ticket reply)', () => {
+  it('posts one question comment each time the run enters Needs you, none on paused, and none for a repeat', async () => {
+    const s = newRun({ idleEndSeconds: 1 });
+    s.parkKeepSeconds = 3600;
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await h.signal(signals.agentState, 'needs_input');
+    await waitFor(() => count(s, 'postComment:question') === 1, 'question comment');
+    // A second needs_input in the same entry posts nothing.
+    await h.signal(signals.agentState, 'needs_input');
+    await waitPhase(h, 'parked');
+    // Parking posts the paused comment, not another question.
+    expect(count(s, 'postComment:paused')).toBe(1);
+    expect(count(s, 'postComment:question')).toBe(1);
+    await h.signal(signals.cancel);
+    await h.result();
+  });
+
+  it('posts again when the run goes back to work and then needs input again', async () => {
+    const s = newRun({ idleEndSeconds: 3600 });
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await h.signal(signals.agentState, 'needs_input');
+    await waitFor(() => count(s, 'postComment:question') === 1, 'first question');
+    await h.signal(signals.agentState, 'working');
+    await h.signal(signals.agentState, 'needs_input');
+    await waitFor(() => count(s, 'postComment:question') === 2, 'second question');
+    await h.signal(signals.cancel);
+    await h.result();
+  });
+
+  it('a run that is only working or done posts no question comment', async () => {
+    const s = newRun();
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await h.signal(signals.agentState, 'working');
+    await h.signal(signals.agentState, 'done');
+    await waitPhase(h, 'agent_done');
+    await sleepReal(300);
+    expect(count(s, 'postComment:question')).toBe(0);
+    await h.signal(signals.cancel);
+    await h.result();
   });
 });

@@ -8,6 +8,7 @@ import {
   promptSystemLines,
 } from '../src/router/prompt';
 import { parseCommand } from '../src/router/parse-command';
+import { parseReply } from '../src/router/parse-reply';
 import { routeEvent, type OwnerCheck, type RouteInput, type RuleRow } from '../src/router/route-event';
 
 const rule = (over: Partial<RuleRow> = {}): RuleRow => ({
@@ -504,5 +505,34 @@ describe('promptSourceOf', () => {
     expect(promptSourceOf({ skillName: 's', prompt: null })).toEqual({ skillName: 's' });
     expect(promptSourceOf({ skillName: null, prompt: 'p' })).toEqual({ customPrompt: 'p' });
     expect(() => promptSourceOf({ skillName: null, prompt: null })).toThrow('run has neither a skill nor a prompt');
+  });
+});
+
+describe('parseReply', () => {
+  it('returns the text after /reply', () => {
+    expect(parseReply('/reply Use Postgres')).toEqual({ kind: 'reply', text: 'Use Postgres' });
+  });
+  it('keeps later lines, including CRLF and a /stop line', () => {
+    expect(parseReply('/reply a\r\nb\n/stop')).toEqual({ kind: 'reply', text: 'a\r\nb\n/stop' });
+  });
+  it('is empty for a bare /reply or whitespace', () => {
+    expect(parseReply('/reply')).toEqual({ kind: 'empty' });
+    expect(parseReply('/reply   ')).toEqual({ kind: 'empty' });
+    expect(parseReply('/reply \n  ')).toEqual({ kind: 'empty' });
+  });
+  it('is null for anything else', () => {
+    for (const body of ['/Reply x', 'Thanks\n/reply x', '/replyx', '/review x', 'hi']) {
+      expect(parseReply(body)).toBeNull();
+    }
+  });
+  it('parses a first line of 20,000 characters', () => {
+    const text = 'y'.repeat(20_000);
+    expect(parseReply(`/reply ${text}`)).toEqual({ kind: 'reply', text });
+  });
+  it('returns shell metacharacters verbatim', () => {
+    expect(parseReply('/reply $(x) "q"')).toEqual({ kind: 'reply', text: '$(x) "q"' });
+  });
+  it('accepts U+2028 as the end of the first line and keeps what follows', () => {
+    expect(parseReply('/reply a b')).toEqual({ kind: 'reply', text: 'a b' });
   });
 });

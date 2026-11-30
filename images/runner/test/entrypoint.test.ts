@@ -381,6 +381,16 @@ describe('entrypoint home on the volume and resume mode', () => {
 
     const hostileNote = 'Agent Desk: killed (OOMKilled, exit 137). "q" $(touch /tmp/pwn) `back` ; rm -rf /';
 
+    it('resume keeps a 100,000-character multiline RESUME_NOTE as one argv element', async () => {
+      const longNote = `Agent Desk: octo answered on the ticket:\nstart\n${'line "q" $(x)\n'.repeat(7200)}end`;
+      expect(longNote.length).toBeGreaterThan(100_000);
+      const env = { RESUME_NOTE: longNote, PROMPT: 'p' };
+      const { home, repo } = resumable();
+      const r = await runEntrypoint({ ...env, RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
+      const argv = argvOf(newSession(r)?.argv.at(-1) ?? '', env);
+      expect(argv.slice(-2)).toEqual(['--continue', longNote]);
+    });
+
     it('resume with RESUME_NOTE passes it as one argv element after --continue', async () => {
       rmSync('/tmp/pwn', { force: true });
       const env = { RESUME_NOTE: hostileNote, PROMPT: 'p' };
