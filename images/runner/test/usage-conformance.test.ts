@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mapUsage as claudeMap } from '../agents/claude/transcript.mjs';
+import { mapUsage as opencodeMap } from '../agents/opencode/transcript.mjs';
 import { mapUsage as stubMap } from './stubs/subset-usage-agent.mjs';
 import { expectConformingUsageMapper, usageCost } from './usage-conformance';
 
@@ -33,6 +34,17 @@ const subsetStyle = {
 describe('usage mapper conformance', () => {
   it('Claude mapper gives the disjoint buckets', () => {
     expectConformingUsageMapper(claudeMap, { claudeStyle });
+  });
+
+  it('the OpenCode mapper gives the same buckets and carries reasoning', () => {
+    const opencodeStyle = {
+      id: 'msg_o',
+      type: 'assistant',
+      time: { created: 1, completed: 2 },
+      model: { id: 'org/model-b' },
+      tokens: { input: 2048, output: 200, reasoning: 300, cache: { read: 1800, write: 248 } },
+    };
+    expectConformingUsageMapper((raw) => opencodeMap(raw, 'ses_1'), { subsetStyle: opencodeStyle });
   });
 
   it('a subset-style agent mapper gives the same buckets and carries reasoning', () => {

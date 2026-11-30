@@ -120,6 +120,8 @@ export function mapEntry(row, sessionId) {
 
 /** @typedef {{ id: string; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; cacheWriteLongTokens: number; reasoningTokens: number }} UsageWire */
 
+const USAGE_TOKENS_MAX = 100_000_000;
+
 /** @param {unknown} v @returns {v is number} */
 const isCount = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
@@ -147,8 +149,14 @@ export function mapUsage(row, sessionId) {
   if (!parts.every(isCount)) return undefined;
   const [input, output, reasoning, cacheRead, cacheWrite] = /** @type {number[]} */ (parts);
   if (input + output + reasoning + cacheRead + cacheWrite === 0) return undefined;
+  // The worker drops a row outside the usage contract (id charset and length, 100,000,000 per bucket), so skip it here
+  // instead of marking it as sent.
+  const id = `${sessionPrefix(sessionId)}:${row.id}`;
+  if (id.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(id)) return undefined;
+  if (input > USAGE_TOKENS_MAX || cacheRead > USAGE_TOKENS_MAX || cacheWrite > USAGE_TOKENS_MAX) return undefined;
+  if (output + reasoning > USAGE_TOKENS_MAX) return undefined;
   return {
-    id: `${sessionPrefix(sessionId)}:${row.id}`,
+    id,
     model,
     inputTokens: input,
     outputTokens: output + reasoning,
