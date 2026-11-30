@@ -240,7 +240,7 @@ test('TC-14.2: a reply of about 20,000 characters reaches the agent from its sta
   page,
 }) => {
   const r = await waitingRun(page);
-  const body = `/reply START-MARKER\n${'0123456789 '.repeat(1800).replace(/(.{80})/g, '$1\n')}\nEND-MARKER`;
+  const body = `/reply START-MARKER\n${'0123456789 '.repeat(1790).replace(/(.{80})/g, '$1\n')}\nEND-MARKER`;
   expect(body.length).toBeLessThanOrEqual(20_000);
   await post(page, { projectId: r.projectId, ticket: r.ticket, body, author: r.handle });
   await expect.poll(() => podPane(r.runId), { timeout: 90_000 }).toContain('END-MARKER');
