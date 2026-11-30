@@ -6,7 +6,8 @@
 // `xargs <reader>` and `find -exec <reader>` over code, and the Grep tool over TypeScript. Allowed: output redirects
 // (`2>/dev/null`, `> file`) are not reads, sed -i, anything outside this checkout (a run worktree, /tmp), docs and
 // config, a recursive search that excludes *.ts and *.tsx or covers no TypeScript, git diff/show/log and `git grep` of another named ref (code-tools.md reads refs with git), the Read tool (Edit needs it), and any command that
-// carries the marker `serena-fallback` (use it only after a Serena call failed or returned nothing). Unparseable
+// contains the shell comment `# serena-fallback: <what failed>` (a real comment with a non-empty reason; a bare word,
+// an echo, a quoted string or a heredoc body does not count; use it only after a Serena call failed, never in advance). Unparseable
 // input is allowed (no output, exit 0). Registered by scripts/runner-serena.sh.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
@@ -43,7 +44,8 @@ const REASON =
   'mcp__serena__get_symbols_overview (relative_path=<file>) lists a file; mcp__serena__find_symbol ' +
   '(name_path_pattern, relative_path=<file or folder>, include_body=true) reads one symbol; ' +
   'mcp__serena__find_referencing_symbols finds callers. ' +
-  `If a Serena call failed or returned nothing, retry the same command with "# ${FALLBACK}: <what failed>" appended.`;
+  'A resume or an earlier disconnect is not a failure: call a Serena tool now. ' +
+  `Only if that call fails or returns nothing, or Serena has no tool for the job (for example text search), retry the same command with the shell comment "# ${FALLBACK}: <what failed>" appended; never add it in advance.`;
 
 const under = (p) => p === ROOT || p.startsWith(`${ROOT}/`);
 const unquote = (t) => t.replace(/^['"]|['"]$/g, '');
@@ -234,9 +236,32 @@ function splitCommands(command) {
   return parts;
 }
 
+/**
+ * True when the line carries the marker as a real shell comment with a reason: `# serena-fallback: <what failed>`.
+ * A `#` counts only outside quotes and at the start of a word; the same word in an echo, a quoted string, a heredoc
+ * body or with an empty reason is not a fallback claim.
+ */
+function hasFallbackComment(command) {
+  let quote = '';
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote !== '') {
+      if (c === '\\' && quote === '"') i++;
+      else if (c === quote) quote = '';
+    } else if (c === '\\') i++;
+    else if (c === "'" || c === '"') quote = c;
+    else if (c === '#' && (i === 0 || /\s/.test(command[i - 1]))) {
+      const comment = command.slice(i + 1, command.indexOf('\n', i) < 0 ? undefined : command.indexOf('\n', i));
+      if (new RegExp(`^\\s*${FALLBACK}:\\s*\\S`).test(comment)) return true;
+      i += comment.length; // the rest of this line is a comment: nothing in it can open a quote
+    }
+  }
+  return false;
+}
+
 function bashDenied(commandIn, cwdIn) {
-  if (commandIn.includes(FALLBACK)) return false;
   const command = withoutHeredocs(commandIn);
+  if (hasFallbackComment(command)) return false;
   let cwd = typeof cwdIn === 'string' && cwdIn !== '' ? posix.resolve(cwdIn) : ROOT;
   // A scripting one-liner opens the file inside its own quotes: any .ts path on such a line counts as a read.
   if (/\b(python3?|perl|ruby)\b/.test(command)) {
