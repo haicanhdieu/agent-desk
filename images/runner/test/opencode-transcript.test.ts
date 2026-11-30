@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { collectExports, mapEntry, rowsOf, sendExport } from '../agents/opencode/transcript.mjs';
+import { collectExports, mapEntry, mapUsage, rowsOf, sendExport, usageLine } from '../agents/opencode/transcript.mjs';
 
 const script = join(import.meta.dirname, '..', 'agents', 'opencode', 'transcript.mjs');
 const stubs = join(import.meta.dirname, 'stubs');
@@ -35,16 +35,42 @@ beforeEach(async () => {
 
 const decode = (line: string): Wire =>
   JSON.parse(Buffer.from(line.replace('agentdesk: transcript ', ''), 'base64').toString('utf8')) as Wire;
-const sent = async (): Promise<Wire[]> =>
+const sent = async (): Promise<Wire[]> => {
+  if (!existsSync(out)) return [];
+  const lines = (await readFile(out, 'utf8')).split('\n').filter(Boolean);
+  // Every line is a transcript line or a usage line (asserted by usageSent); anything else is a stray.
+  for (const l of lines) {
+    expect(l.startsWith('agentdesk: transcript ') || l.startsWith('agentdesk: usage ')).toBe(true);
+  }
+  return lines.filter((l) => l.startsWith('agentdesk: transcript ')).map(decode);
+};
+
+interface UsageSent {
+  id: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cacheWriteLongTokens: number;
+  reasoningTokens?: number;
+}
+const usageSent = async (): Promise<UsageSent[]> =>
   existsSync(out)
     ? (await readFile(out, 'utf8'))
         .split('\n')
-        .filter(Boolean)
-        .map((l) => {
-          expect(l.startsWith('agentdesk: transcript ')).toBe(true);
-          return decode(l);
-        })
+        .filter((l) => l.startsWith('agentdesk: usage '))
+        .map((l) => JSON.parse(Buffer.from(l.replace('agentdesk: usage ', ''), 'base64').toString('utf8')) as UsageSent)
     : [];
+
+const assistant = (id: string, tokens: unknown, model: unknown = { id: 'org/model-b' }) => ({
+  id,
+  type: 'assistant',
+  time: { created: 1, completed: 2 },
+  content: [],
+  model,
+  tokens,
+});
 
 describe('opencode transcript adapter', () => {
   // The fixture is a real `opencode session export <id>` (CLI 2.4.1, scrubbed): { info, messages }, a user message, an
@@ -97,6 +123,114 @@ describe('opencode transcript adapter', () => {
     ]) {
       expect(mapEntry(row, SESSION)).toEqual([]);
     }
+  });
+
+  describe('usage', () => {
+    const tokens = { input: 100, output: 40, reasoning: 10, cache: { read: 30, write: 5 } };
+
+    it('maps a completed assistant message to disjoint buckets with reasoning inside output', () => {
+      expect(mapUsage(assistant('msg_9', tokens), SESSION)).toEqual({
+        id: `${SESSION}:msg_9`,
+        model: 'org/model-b',
+        inputTokens: 100,
+        outputTokens: 50,
+        cacheReadTokens: 30,
+        cacheWriteTokens: 5,
+        cacheWriteLongTokens: 0,
+        reasoningTokens: 10,
+      });
+    });
+
+    it('gives nothing for a message that is not completed, has no model, or has zero, missing or invalid tokens', () => {
+      const zero = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
+      expect(mapUsage({ ...assistant('a', tokens), time: { created: 1 } }, SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', tokens, null), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', tokens, { id: '' }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', zero), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', undefined), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', { ...tokens, input: -1 }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', { ...tokens, output: 1.5 }), SESSION)).toBeUndefined();
+      expect(mapUsage({ type: 'user', id: 'u', text: 'x' }, SESSION)).toBeUndefined();
+      expect(mapUsage('x', SESSION)).toBeUndefined();
+    });
+
+    it('defaults missing optional buckets to 0', () => {
+      expect(mapUsage(assistant('a', { input: 5, output: 3 }), SESSION)).toMatchObject({
+        inputTokens: 5,
+        outputTokens: 3,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        reasoningTokens: 0,
+      });
+    });
+
+    it('prints one usage line per assistant call with tokens, and none twice over repeated flushes', async () => {
+      sendExport({ id: SESSION, text: fixture, stateDir, out });
+      sendExport({ id: SESSION, text: fixture, stateDir, out });
+      expect(await usageSent()).toEqual([
+        {
+          id: `${SESSION}:msg_004`,
+          model: 'org/model-a',
+          inputTokens: 5,
+          outputTokens: 3,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWriteLongTokens: 0,
+          reasoningTokens: 0,
+        },
+      ]);
+    });
+
+    it('keeps several models as separate calls and sends a call that appeared since', async () => {
+      const whole = JSON.parse(fixture) as { messages: unknown[] };
+      sendExport({ id: SESSION, text: fixture, stateDir, out });
+      whole.messages.push(assistant('msg_007', tokens));
+      sendExport({ id: SESSION, text: JSON.stringify(whole), stateDir, out });
+      const lines = await usageSent();
+      expect(lines.map((l) => [l.id, l.model])).toEqual([
+        [`${SESSION}:msg_004`, 'org/model-a'],
+        [`${SESSION}:msg_007`, 'org/model-b'],
+      ]);
+    });
+
+    it('gives nothing for a model id the usage contract rejects, and keeps a normal one', () => {
+      expect(mapUsage(assistant('a', tokens, { id: 'My Model (beta)' }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', tokens, { id: 'm'.repeat(129) }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', tokens, { id: 'm'.repeat(128) }), SESSION)).toMatchObject({
+        model: 'm'.repeat(128),
+      });
+      expect(mapUsage(assistant('a', tokens, { id: 'org/model-c@1.2:x_y' }), SESSION)).toMatchObject({
+        model: 'org/model-c@1.2:x_y',
+      });
+    });
+
+    it('gives nothing for a row id, or a token bucket, the usage contract rejects', () => {
+      expect(mapUsage(assistant('bad id', tokens), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('m'.repeat(128), tokens), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', { ...tokens, input: 100_000_001 }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', { ...tokens, cache: { read: 100_000_001, write: 0 } }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', { ...tokens, output: 100_000_000, reasoning: 1 }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', { ...tokens, input: 100_000_000 }), SESSION)).toMatchObject({
+        inputTokens: 100_000_000,
+      });
+    });
+
+    it('counts a message with completed null as completed, and sends a call once it completes', async () => {
+      expect(mapUsage({ ...assistant('a', tokens), time: { created: 1, completed: null } }, SESSION)).toBeDefined();
+      const running = { ...assistant('msg_r', tokens), time: { created: 1 } };
+      const done = assistant('msg_r', tokens);
+      const body = (m: unknown) => JSON.stringify({ info: { id: SESSION }, messages: [m] });
+      sendExport({ id: SESSION, text: body(running), stateDir, out });
+      expect(await usageSent()).toEqual([]);
+      sendExport({ id: SESSION, text: body(done), stateDir, out });
+      sendExport({ id: SESSION, text: body(done), stateDir, out });
+      expect((await usageSent()).map((l) => l.id)).toEqual([`${SESSION}:msg_r`]);
+    });
+
+    it('prints nothing for a body over 1000 chars', () => {
+      const u = mapUsage(assistant('a', tokens), SESSION);
+      expect(u && usageLine({ ...u, model: 'm'.repeat(2000) })).toBeUndefined();
+    });
   });
 
   it('maps tool parts of an assistant message to tool rows, after its text; the input is in state.input', () => {
@@ -201,6 +335,21 @@ describe('opencode transcript adapter', () => {
       ]);
       expect(calls[0]!.argv).toEqual(['session', 'list', '--standalone', '--format', 'json']);
       expect(calls[1]!.argv).toContain(SESSION);
+    });
+
+    it('prints a usage line once on the first flush and none on a second flush of the same export', async () => {
+      await writeFile(join(home, 'stub.log'), '');
+      await writeFile(join(home, 'export.json'), fixture);
+      const env = {
+        STUB_OPENCODE_SESSIONS: JSON.stringify([
+          { id: SESSION, updated: 2, created: 1, projectId: 'project_001', directory: '/workspace' },
+        ]),
+        STUB_OPENCODE_EXPORT_FILE: join(home, 'export.json'),
+      };
+      expect(flush(env).status).toBe(0);
+      expect((await usageSent()).map((l) => l.id)).toEqual([`${SESSION}:msg_004`]);
+      expect(flush(env).status).toBe(0);
+      expect((await usageSent()).map((l) => l.id)).toEqual([`${SESSION}:msg_004`]);
     });
 
     it('skips a session id that is not a plain id (it would reach argv)', async () => {

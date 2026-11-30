@@ -36,6 +36,10 @@ const CLI_BUDGET_MS = 3000;
 const MAX_SESSIONS = 20;
 const MAX_SENT_IDS = 5000;
 const PREFIX = 'agentdesk: transcript ';
+const USAGE_PREFIX = 'agentdesk: usage ';
+const USAGE_BASE64_MAX = 1000;
+// Usage ids share the `sent` list with entry ids; this keeps the two kinds apart.
+const USAGE_SENT = 'usage:';
 const STATE_VERSION = 1;
 const PLAIN_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
@@ -112,6 +116,65 @@ export function mapEntry(row, sessionId) {
     return entries;
   }
   return [];
+}
+
+/** @typedef {{ id: string; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; cacheWriteLongTokens: number; reasoningTokens: number }} UsageWire */
+
+const USAGE_TOKENS_MAX = 100_000_000;
+
+/** @param {unknown} v @returns {v is number} */
+const isCount = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+
+/**
+ * A completed assistant message to one agent-neutral usage record (disjoint buckets), or undefined when it has no model
+ * or no usable, non-zero tokens. OpenCode reports `tokens.input` without the cached and cache-written tokens, and
+ * `tokens.output` without `tokens.reasoning`, so reasoning is added back into the output total (and kept as the subset).
+ * The id is the session id plus the message id, so a repeated export gives the same id.
+ * @param {unknown} row
+ * @param {string} sessionId
+ * @returns {UsageWire | undefined}
+ */
+export function mapUsage(row, sessionId) {
+  if (!isRecord(row) || row.type !== 'assistant' || typeof row.id !== 'string' || row.id === '') return undefined;
+  if (!isRecord(row.time) || row.time.completed === undefined) return undefined;
+  const model = isRecord(row.model) && typeof row.model.id === 'string' ? row.model.id : '';
+  // The worker rejects a model the usage contract does not accept (1..128 chars of this set).
+  if (model === '' || model.length > 128 || !/^[A-Za-z0-9._:/@-]+$/.test(model) || !isRecord(row.tokens)) {
+    return undefined;
+  }
+  const t = row.tokens;
+  const cache = isRecord(t.cache) ? t.cache : {};
+  const optional = (/** @type {unknown} */ v) => (v === undefined ? 0 : v);
+  const parts = [t.input, t.output, optional(t.reasoning), optional(cache.read), optional(cache.write)];
+  if (!parts.every(isCount)) return undefined;
+  const [input, output, reasoning, cacheRead, cacheWrite] = /** @type {number[]} */ (parts);
+  if (input + output + reasoning + cacheRead + cacheWrite === 0) return undefined;
+  // The worker drops a row outside the usage contract (id charset and length, 100,000,000 per bucket), so skip it here
+  // instead of marking it as sent.
+  const id = `${sessionPrefix(sessionId)}:${row.id}`;
+  if (id.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(id)) return undefined;
+  if (input > USAGE_TOKENS_MAX || cacheRead > USAGE_TOKENS_MAX || cacheWrite > USAGE_TOKENS_MAX) return undefined;
+  if (output + reasoning > USAGE_TOKENS_MAX) return undefined;
+  return {
+    id,
+    model,
+    inputTokens: input,
+    outputTokens: output + reasoning,
+    cacheReadTokens: cacheRead,
+    cacheWriteTokens: cacheWrite,
+    cacheWriteLongTokens: 0,
+    reasoningTokens: reasoning,
+  };
+}
+
+/**
+ * One protocol line: `agentdesk: usage <base64(JSON)>`; undefined when the body is over 1000 chars.
+ * @param {UsageWire} u
+ * @returns {string | undefined}
+ */
+export function usageLine(u) {
+  const body = Buffer.from(JSON.stringify(u), 'utf8').toString('base64');
+  return body.length > USAGE_BASE64_MAX ? undefined : `${USAGE_PREFIX}${body}`;
 }
 
 /**
@@ -224,6 +287,13 @@ export function sendAll({ exports, stateDir, out, waitMs = 0, staleMs = LOCK_STA
           known.add(entry.id);
           fresh.push(entry.id);
           wire.push(wireLine(entry));
+        }
+        const u = mapUsage(row, id);
+        const line = u && !known.has(USAGE_SENT + u.id) ? usageLine(u) : undefined;
+        if (u && line) {
+          known.add(USAGE_SENT + u.id);
+          fresh.push(USAGE_SENT + u.id);
+          wire.push(line);
         }
       }
     }
