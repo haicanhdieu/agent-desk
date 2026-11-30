@@ -138,8 +138,30 @@ describe('serena-search-guard.mjs', () => {
     'echo ok > packages/core/src/a.ts',
     'cat package.json',
     'cat packages/core/src/a.ts # serena-fallback: find_symbol returned []',
+    'grep -rn "\\.skip" packages # serena-fallback: no text-search tool offered',
   ])('allows %j', (command) => {
     expect(bash(command)).toEqual({ status: 0, out: '' });
+  });
+
+  // The marker is a shell comment with a reason, added after a failed attempt. Anything else is not a fallback.
+  it.each([
+    'cat apps/api/src/x.ts; echo serena-fallback',
+    'cat apps/api/src/x.ts # serena-fallback',
+    'cat apps/api/src/x.ts # serena-fallback:',
+    'cat apps/api/src/x.ts # serena-fallback:   ',
+    'grep "serena-fallback: x" apps/api/src/x.ts',
+    'cat apps/api/src/x.ts "# serena-fallback: x"',
+    "cat apps/api/src/x.ts 'a # serena-fallback: x'",
+    "cat apps/api/src/x.ts <<'EOF'\n# serena-fallback: x\nEOF",
+  ])('denies %j, the marker is not a comment with a reason', (command) => {
+    expect(denied(bash(command))).toBe(true);
+  });
+
+  it('tells the agent a resume or earlier disconnect is not a failure', () => {
+    const r = bash('cat apps/api/src/x.ts; echo serena-fallback');
+    expect(JSON.parse(r.out).hookSpecificOutput.permissionDecisionReason).toContain(
+      'A resume or an earlier disconnect',
+    );
   });
 
   // Wrongly blocked in a QA run: a search that skips TypeScript, and one over files that hold none.
