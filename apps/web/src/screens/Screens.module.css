@@ -851,7 +851,7 @@
   overflow-x: auto;
 }
 
-/* Agent & settings: a page that fits the window. The top bar, page header and tab strip stay put; only the open tab's
+/* Agent & settings: a page that fits the window. The top bar and page header stay put; only the open destination's
    panel scrolls, and every scroll box is keyboard-reachable. */
 .agentSettingsMain {
   /* The pinned Limits action bar mirrors SettingsSection's grid so the button starts with the form, not the page. */
@@ -870,13 +870,7 @@
   flex: 0 0 auto;
   padding: 24px 40px 0;
 }
-.agentTabs {
-  flex: 0 0 auto;
-  margin-top: 14px;
-  padding: 0 32px;
-  border-bottom: 1px solid var(--line);
-}
-.agentSettingsMain > [role='tabpanel'] {
+.agentPanel {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -886,7 +880,7 @@
 /* A window too short for the 120 px scroll area plus the pinned bars: the panel keeps that minimum (the scroll areas
    count only their 120 px, see `contain: size`) and the column scrolls, so no control is cut off. */
 @media (max-height: 300px) {
-  .agentSettingsMain > [role='tabpanel'] {
+  .agentPanel {
     min-height: min-content;
   }
 }
@@ -1183,27 +1177,19 @@
   }
 }
 
-/* Phone and tablet (BR-65, TC-65.31): on Agent & settings the open add, edit or view pane takes the place of the tab panel
-   under the page header and the tab strip, which stay. The panel is hidden, not removed, so focus can return to its opener. */
+/* Phone and tablet (BR-65, TC-65.31): on Agent & settings the open add, edit or view pane takes the place of the panel
+   under the page header, which stays. The panel is hidden, not removed, so focus can return to its opener. */
 @media (max-width: 1023px) {
-  .shellSplitMain[data-pane-open] > .shellSplitCol > .agentTabs {
-    display: block;
-  }
-  .shellSplitMain[data-pane-open] > .shellSplitCol > [role='tabpanel'] {
+  .shellSplitMain[data-pane-open] > .shellSplitCol > .agentPanel {
     display: none;
   }
 }
 
-/* Phone (BR-65), Agent & settings: 16px gutters; the tab strip is one row that scrolls sideways inside itself; the Limits
-   fields are one column; the GitHub connection rows and the Danger zone stack. */
+/* Phone (BR-65), Agent & settings: 16px gutters; the Limits fields are one column; the GitHub connection rows and the
+   Danger zone stack. */
 @media (max-width: 639px) {
   .agentSettingsMain > header {
     padding: 0 16px 16px;
-  }
-  .agentTabs {
-    min-width: 0;
-    max-width: 100%;
-    padding: 0 16px;
   }
   .agentScroll {
     padding: 0 16px 24px;

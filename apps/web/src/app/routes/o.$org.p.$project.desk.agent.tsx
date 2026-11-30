@@ -190,10 +190,6 @@ function DeskAgentPage() {
     <DeskAgent
       frame={frame}
       tab={tab}
-      onTabChange={(next) =>
-        // Changing tab drops `agent` and `page`: the pane closes and nothing typed outlives it.
-        void navigate({ search: { tab: next === 'agents' ? undefined : next } })
-      }
       pane={pane}
       deleteDialog={rowActions.deleteDialog}
       agents={{
