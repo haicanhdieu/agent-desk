@@ -44,20 +44,23 @@ if ! gh pr view "$n" --json state >/dev/null 2>&1; then
   n=$prs
 fi
 
-fields=$(gh pr view "$n" --json state,isCrossRepository,headRefName,baseRefName,closingIssuesReferences,body)
-state=$(jq -r .state <<<"$fields")
+# gh's own --jq: a runner pod has no jq binary. One value per line; the last one may be empty.
+# GitHub fills closingIssuesReferences only for PRs into the default branch, so the issue falls back to the body.
+fields=$(gh pr view "$n" --json state,isCrossRepository,headRefName,baseRefName,closingIssuesReferences,body --jq "
+  [.state, (.isCrossRepository | tostring), .headRefName, .baseRefName,
+   ((.closingIssuesReferences[0].number // ([(.body // \"\") | scan(\"${closing}([0-9]+)\") | .[-1]] | .[0]) // \"\") | tostring)
+  ] | .[]")
+{ read -r state; read -r cross; read -r head; read -r base; read -r issue || issue=""; } <<<"$fields"
 [ "$state" = OPEN ] || stop "PR #$n is $state"
-[ "$(jq -r .isCrossRepository <<<"$fields")" = false ] || stop "PR #$n is from a fork; this workflow cannot push to it"
-head=$(jq -r .headRefName <<<"$fields")
-base=$(jq -r .baseRefName <<<"$fields")
-
-# GitHub fills closingIssuesReferences only for PRs into the default branch, so fall back to the body.
-issue=$(jq -r '.closingIssuesReferences[0].number // empty' <<<"$fields")
-[ -n "$issue" ] || issue=$(jq -r "[(.body // \"\") | scan(\"${closing}([0-9]+)\") | .[-1]] | .[0] // empty" <<<"$fields")
+[ "$cross" = false ] || stop "PR #$n is from a fork; this workflow cannot push to it"
 
 status=none
 if [ -n "$issue" ]; then
-  status=$(bash "$board" get "$issue")
+  # A board that cannot be read never stops a review (SKILL.md "No board").
+  if ! status=$(bash "$board" get "$issue"); then
+    echo "board unavailable: skip every board step in this run" >&2
+    status=none
+  fi
   [ "$status" != Blocked ] ||
     stop "issue #$issue is Blocked: answer the question, move it back to In review, then run again"
 fi

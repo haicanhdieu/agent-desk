@@ -94,6 +94,31 @@ describe('serena-search-guard.mjs', () => {
     expect(bash(command)).toEqual({ status: 0, out: '' });
   });
 
+  // A reviewer searches the base branch, and Serena cannot read another ref (code-tools.md: use git there).
+  it.each([
+    'git grep -n withOrg origin/main -- packages/db',
+    'git grep -n withOrg origin/main packages/db/src',
+    'git -C . grep -n "with org" origin/release/1.2 -- apps',
+    'git grep -n withOrg refs/remotes/origin/main -- packages',
+    'git grep -n withOrg 61bcf252 -- packages',
+    'git grep -n withOrg HEAD~1 -- packages',
+    'git grep -n -e withOrg main:packages/db',
+    'git grep -n -A 3 withOrg origin/main -- packages',
+  ])('allows %j, a search of another ref', (command) => {
+    expect(bash(command)).toEqual({ status: 0, out: '' });
+  });
+
+  it.each([
+    'git grep -n withOrg -- packages/db',
+    'git grep -n withOrg HEAD -- packages/db',
+    'git grep -n "see origin/main" -- packages/db',
+    'git grep -n main -- packages/db',
+    'git grep -n -e origin/main -- packages/db',
+    'git grep -n withOrg -- origin/main packages/db',
+  ])('denies %j, a search of the checkout', (command) => {
+    expect(denied(bash(command))).toBe(true);
+  });
+
   it('denies a cd into a code folder followed by a recursive grep', () => {
     expect(denied(bash('cd packages/core && grep -rn effort .'))).toBe(true);
   });

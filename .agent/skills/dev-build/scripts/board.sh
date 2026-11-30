@@ -47,10 +47,11 @@ status=$3
 want_label=$(label_for "$status")
 
 project_id=$(gh project view "$number" --owner "$owner" --format json --jq .id)
-field_json=$(gh project field-list "$number" --owner "$owner" --format json \
-  --jq '.fields[] | select(.name == "Status")')
-field_id=$(jq -r .id <<<"$field_json")
-option_id=$(jq -r --arg s "$status" '.options[] | select(.name == $s) | .id' <<<"$field_json")
+# gh's own --jq: a runner pod has no jq binary. $status is one of label_for's fixed names, checked above.
+field='.fields[] | select(.name == "Status")'
+field_id=$(gh project field-list "$number" --owner "$owner" --format json --jq "$field | .id")
+option_id=$(gh project field-list "$number" --owner "$owner" --format json \
+  --jq "$field | .options[] | select(.name == \"$status\") | .id")
 [ -n "$option_id" ] || { echo "board has no Status option '$status'" >&2; exit 1; }
 
 # item-add is idempotent: it returns the existing item if the issue is already on the board.

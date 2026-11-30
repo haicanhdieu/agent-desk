@@ -5,7 +5,7 @@
 // a .ts/.tsx file (stdin redirects included), a recursive grep/rg over a code folder, `git grep` over code,
 // `xargs <reader>` and `find -exec <reader>` over code, and the Grep tool over TypeScript. Allowed: output redirects
 // (`2>/dev/null`, `> file`) are not reads, sed -i, anything outside this checkout (a run worktree, /tmp), docs and
-// config, git diff/show/log (code-tools.md reads refs with git), the Read tool (Edit needs it), and any command that
+// config, git diff/show/log and `git grep` of another named ref (code-tools.md reads refs with git), the Read tool (Edit needs it), and any command that
 // carries the marker `serena-fallback` (use it only after a Serena call failed or returned nothing). Unparseable
 // input is allowed (no output, exit 0). Registered by scripts/runner-serena.sh.
 import { readFileSync } from 'node:fs';
@@ -77,8 +77,31 @@ function wordsOf(tokens) {
   return out;
 }
 
+// A ref that is not the checkout's own tree. Bare HEAD is left out on purpose: it is the checkout's own code.
+const OTHER_REF =
+  /^(?:(?:origin|upstream|refs)\/[\w./-]+|main|master|HEAD(?=[~^])|[0-9a-f]{7,40})(?:[~^]\d*)*(?::.*)?$/;
+const GREP_VALUE_FLAGS = new Set(['-A', '-B', '-C', '-m', '--max-depth', '--max-count', '--threads']);
+
+/**
+ * True when a `git grep` segment names another ref before `--`. Quotes keep a word whole, so a pattern such as
+ * "see origin/main" is never taken for a ref, and the first plain word is the pattern unless -e or -f gave it.
+ */
+function namesAnotherRef(segment) {
+  const words = segment.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g) ?? [];
+  const plain = [];
+  let patternGiven = false;
+  for (let i = words.indexOf('grep') + 1; i > 0 && i < words.length && words[i] !== '--'; i++) {
+    if (words[i] === '-e' || words[i] === '-f') {
+      patternGiven = true;
+      i++;
+    } else if (GREP_VALUE_FLAGS.has(words[i])) i++;
+    else if (!words[i].startsWith('-')) plain.push(words[i]);
+  }
+  return plain.slice(patternGiven ? 0 : 1).some((w) => OTHER_REF.test(unquote(w)));
+}
+
 /** True when this command (one segment of the line) dumps or searches TypeScript of the checkout. */
-function readsCode(tokensIn, cwd, whole) {
+function readsCode(tokensIn, cwd, whole, raw) {
   const tokens = wordsOf(tokensIn);
   while (tokens.length > 0 && (/^\w+=/.test(tokens[0]) || WRAPPERS.has(tokens[0]) || /^\d+$/.test(tokens[0]))) {
     tokens.shift();
@@ -102,6 +125,7 @@ function readsCode(tokensIn, cwd, whole) {
     let i = 1;
     while (i < tokens.length && tokens[i].startsWith('-')) i += tokens[i] === '-C' || tokens[i] === '-c' ? 2 : 1;
     if (tokens[i] !== 'grep') return false; // diff, show and log are how code-tools.md says to read refs
+    if (namesAnotherRef(raw)) return false; // Serena cannot read another ref, so git is the way
     const rest = tokens.slice(i + 1);
     const dash = rest.indexOf('--');
     // Pathspecs: everything after `--`, else the words that look like paths (the pattern and a ref do not).
@@ -199,7 +223,7 @@ function bashDenied(commandIn, cwdIn) {
   for (const segment of splitCommands(command)) {
     const tokens = segment.trim().split(/\s+/).filter(Boolean);
     if (tokens[0] === 'cd' && tokens[1] !== undefined) cwd = posix.resolve(cwd, unquote(tokens[1]));
-    else if (tokens.length > 0 && readsCode(tokens, cwd, command)) return true;
+    else if (tokens.length > 0 && readsCode(tokens, cwd, command, segment)) return true;
   }
   return false;
 }
