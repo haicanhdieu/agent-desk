@@ -136,7 +136,10 @@ export function mapUsage(row, sessionId) {
   if (!isRecord(row) || row.type !== 'assistant' || typeof row.id !== 'string' || row.id === '') return undefined;
   if (!isRecord(row.time) || row.time.completed === undefined) return undefined;
   const model = isRecord(row.model) && typeof row.model.id === 'string' ? row.model.id : '';
-  if (model === '' || !isRecord(row.tokens)) return undefined;
+  // The worker rejects a model the usage contract does not accept (1..128 chars of this set).
+  if (model === '' || model.length > 128 || !/^[A-Za-z0-9._:/@-]+$/.test(model) || !isRecord(row.tokens)) {
+    return undefined;
+  }
   const t = row.tokens;
   const cache = isRecord(t.cache) ? t.cache : {};
   const optional = (/** @type {unknown} */ v) => (v === undefined ? 0 : v);

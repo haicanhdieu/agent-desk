@@ -191,6 +191,17 @@ describe('opencode transcript adapter', () => {
       ]);
     });
 
+    it('gives nothing for a model id the usage contract rejects, and keeps a normal one', () => {
+      expect(mapUsage(assistant('a', tokens, { id: 'My Model (beta)' }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', tokens, { id: 'm'.repeat(129) }), SESSION)).toBeUndefined();
+      expect(mapUsage(assistant('a', tokens, { id: 'm'.repeat(128) }), SESSION)).toMatchObject({
+        model: 'm'.repeat(128),
+      });
+      expect(mapUsage(assistant('a', tokens, { id: 'org/model-c@1.2:x_y' }), SESSION)).toMatchObject({
+        model: 'org/model-c@1.2:x_y',
+      });
+    });
+
     it('prints nothing for a body over 1000 chars', () => {
       const u = mapUsage(assistant('a', tokens), SESSION);
       expect(u && usageLine({ ...u, model: 'm'.repeat(2000) })).toBeUndefined();
