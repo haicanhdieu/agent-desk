@@ -2597,6 +2597,31 @@ describe('postComment question', () => {
     expect(body.split(String.fromCharCode(0x200b)).join('')).toContain('> Ask @octocat or @org/team?');
   });
 
+  it('caps the note by code points: a surrogate pair at the cap is never split', async () => {
+    const runId = await seedRun('x', 'idle');
+    await setIdle(runId, `${'a'.repeat(499)}😀tail`, '2026-11-12T00:00:00Z');
+    const acts = createRunActivities(deps());
+    const before = (await store.listPosted()).length;
+    await acts.postComment(await ctxFor(runId), 'question');
+    const body = (await postedSince(before))[0]?.body ?? '';
+    expect(body).toContain(`${'a'.repeat(499)}😀`);
+    expect(body).not.toContain('tail');
+    expect(body).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+
+  it('a failed reply resume is told on the ticket even after the paused comment was posted', async () => {
+    const runId = await seedRun('x', 'paused');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    const before = (await store.listPosted()).length;
+    await acts.postComment(ctx, 'paused');
+    await acts.postComment(ctx, 'reply_failed');
+    const posted = await postedSince(before);
+    expect(posted).toHaveLength(2);
+    expect(posted[1]?.body).toContain('could not resume from your reply');
+    expect(posted[1]?.body).toContain('still waiting');
+  });
+
   it('the paused comment tells how to reply', async () => {
     const runId = await seedRun('x', 'paused');
     const acts = createRunActivities(deps());

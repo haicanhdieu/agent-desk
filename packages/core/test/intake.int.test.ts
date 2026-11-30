@@ -1292,6 +1292,16 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     },
   );
 
+  it('a reply written after the question began but before the idle timer paused the run is still answered', async () => {
+    const s = await seed();
+    // Needs you at 22:00, parked at 23:00 (the idle timer); `idle_since` is kept while paused.
+    const runId = await paused(s, { idleSince: new Date('2026-11-11T22:00:00Z') });
+    const h = harness();
+    const e = reply(s, 'early', { createdAt: '2026-11-11T22:30:00Z' });
+    expect((await processTicketEvent(h.deps, e, 'poll')).outcome).toBe('reply_delivered');
+    expect(h.deliverReply).toHaveBeenCalledWith(s.orgId, runId, expect.objectContaining({ text: 'early' }));
+  });
+
   it('a paused run whose kept session expired is not answered', async () => {
     const s = await seed();
     await paused(s, { sessionExpiresAt: new Date('2026-11-11T23:30:00Z') });

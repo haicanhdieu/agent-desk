@@ -193,6 +193,14 @@ const settled = proxyActivities<Pick<RunActivities, 'requestSlot' | 'createRunSe
   retry: RETRY,
   cancellationType: ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
 });
+/**
+ * The question comment is posted from the main loop, so a board outage must not hold up Finish, Stop or the idle timer for
+ * the long retry window: two short tries, then the run goes on without the comment (it is best effort).
+ */
+const questionAct = proxyActivities<Pick<RunActivities, 'postComment'>>({
+  startToCloseTimeout: '30 seconds',
+  retry: { maximumAttempts: 2, initialInterval: '2 seconds' },
+});
 
 /** Why a resume sent while the session is ending cannot be queued, or `undefined` when it can. */
 function queuedResumeRejection(
@@ -399,6 +407,13 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     // One question comment per entry into Needs you; the main loop posts it (the agent's note is stored before this signal).
     if (ticketReply && event === 'needs_input' && !wasIdle && phase === 'idle') questionPending = true;
     epoch += 1;
+  };
+  /** Forget an accepted ticket answer that did not get to park the run: the queued resume goes with it. */
+  const dropAnswer = (): void => {
+    replyRequested = false;
+    pendingReply = undefined;
+    resumeAccepted = false;
+    resumeScope = undefined;
   };
   setHandler(agentState, onTurn);
   // Legacy signals, kept for histories recorded before `agentState`.
@@ -645,7 +660,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         if (questionPending) {
           questionPending = false;
           // Best effort: a ticket comment that cannot be posted must not hold up or fail the run.
-          await attempt('postComment(question)', () => settled.postComment(c, 'question'));
+          await attempt('postComment(question)', () => questionAct.postComment(c, 'question'));
           continue;
         }
         if (idleFixPending) {
@@ -655,6 +670,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           continue;
         }
         if (stopRequested && !ending) {
+          // A Stop that wins the pass over a ticket answer: the person's decision stands, the answer is dropped.
+          if (replyRequested) dropAnswer();
           parkKind = 'needs_input';
           parkReason = 'stopped';
           stopSessionEnding = true;
@@ -664,15 +681,14 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           await kubeAct().endSession(c);
           continue;
         }
-        if (replyRequested && !ending) {
-          replyRequested = false;
+        // A Finish accepted in the same window wins over the answer: it is handled by the Finish branch below.
+        if (replyRequested && !ending && !finishRequested) {
           if (currentPhase() !== 'idle') {
             // The agent went back to work (a person answered another way) before the loop got here: the answer is dropped.
-            pendingReply = undefined;
-            resumeAccepted = false;
-            resumeScope = undefined;
+            dropAnswer();
             continue;
           }
+          replyRequested = false;
           // The idle timer, fired now: the same park path, then the queued resume carries the answer.
           parkKind = 'needs_input';
           ending = true;
@@ -682,6 +698,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
           continue;
         }
         if (!ending && finishRequested) {
+          // A Finish in the same window as a ticket answer: the Finish stands, so the answer must not resume or silence it.
+          if (replyRequested) dropAnswer();
           ending = true;
           endingStartedMs = Date.now();
           phase = 'ending';
@@ -1232,7 +1250,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       return undefined;
     }
     // A ticket answer that was dropped: the park skipped the paused comment, so tell the replier the run still waits.
-    if (answerDropped) await act.postComment(c, 'paused');
+    if (answerDropped) await act.postComment(c, 'reply_failed');
     return undefined;
   }
 

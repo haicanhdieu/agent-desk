@@ -335,14 +335,62 @@ describe('an answer from the ticket (replyRun)', () => {
     expect(h.createOpts[2]?.note).toBeUndefined();
   });
 
-  it('a failed resume with an answer posts the paused comment again so the ticket shows the run still waits', async () => {
+  it('a Stop accepted in the same window as the answer wins: the run parks as stopped and the answer is not resumed', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(sessionStarted);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    const reply = sendUpdate(replyRun, answer);
+    const stop = sendUpdate(stopSession);
+    await expect(reply).resolves.toEqual({ accepted: true });
+    await expect(stop).resolves.toEqual({ accepted: true });
+    h.pods[0]?.exit({ exitCode: 0 });
+    await waitFor('parked', () => phase() === 'parked');
+    await settle();
+    expect(h.parks).toEqual([expect.objectContaining({ reason: 'stopped' })]);
+    expect(h.parks[0]).not.toHaveProperty('resumeQueued');
+    expect(h.pods).toHaveLength(1);
+    expect(h.ticketReplies).toEqual([]);
+  });
+
+  it('a Finish accepted in the same window as the answer wins: the run ends and the answer is not resumed', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    const reply = sendUpdate(replyRun, answer);
+    const finished = sendUpdate(finishRun);
+    await expect(reply).resolves.toEqual({ accepted: true });
+    await expect(finished).resolves.toEqual({ accepted: true });
+    h.pods[0]?.exit({ exitCode: 0 });
+    await expect(h.done).resolves.toMatchObject({ status: 'succeeded' });
+    expect(h.pods).toHaveLength(1);
+    expect(h.ticketReplies).toEqual([]);
+    expect(h.comments.map((c) => c.kind)).toContain('finish');
+  });
+
+  it('a cancel after the answer was accepted ends the run cancelled and resumes nothing', async () => {
+    const h = start();
+    await toRunning(h);
+    sendSignal(agentState, 'needs_input');
+    await waitFor('idle', () => phase() === 'idle');
+    await sendUpdate(replyRun, answer);
+    sendSignal(cancel);
+    await expect(h.done).resolves.toEqual({ status: 'cancelled' });
+    expect(h.pods).toHaveLength(1);
+    expect(h.ticketReplies).toEqual([]);
+  });
+
+  it('a failed resume with an answer posts a reply_failed comment so the ticket shows the run still waits', async () => {
     const h = start();
     await toParked(h, 'needs_input');
     expect(h.comments.filter((c) => c.kind === 'paused')).toHaveLength(1);
     h.resumeCreateError = ApplicationFailure.nonRetryable('quota exceeded', 'StartFailed');
     await sendUpdate(replyRun, answer);
     await waitFor('restored', () => h.restores.length === 1);
-    await waitFor('paused comment again', () => h.comments.filter((c) => c.kind === 'paused').length === 2);
+    await waitFor('reply_failed comment', () => h.comments.filter((c) => c.kind === 'reply_failed').length === 1);
+    expect(h.comments.filter((c) => c.kind === 'paused')).toHaveLength(1);
     expect(h.ticketReplies).toEqual([]);
   });
 });

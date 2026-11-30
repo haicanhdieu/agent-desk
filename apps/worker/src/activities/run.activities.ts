@@ -49,7 +49,7 @@ export interface RequestSlotInput {
   limit: number;
 }
 
-export type CommentKind = 'queued' | 'start' | 'finish' | 'paused' | 'question';
+export type CommentKind = 'queued' | 'start' | 'finish' | 'paused' | 'question' | 'reply_failed';
 
 /** What `requestSlot` knows about the gate once it has seen the request. */
 export interface RequestSlotResult {

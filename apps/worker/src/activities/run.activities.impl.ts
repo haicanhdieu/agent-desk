@@ -789,11 +789,16 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     if (kind === 'paused') {
       return `Agent Desk run #${d.number} is paused: the agent is waiting for an answer, and its pod was stopped after the idle time.\n\n${REPLY_HINT}\n\nOr resume it here: ${link}`;
     }
+    if (kind === 'reply_failed') {
+      return `Agent Desk run #${d.number} could not resume from your reply: its pod did not start. The run is still waiting for an answer.\n\nTry \`/reply\` again later, or resume it here: ${link}`;
+    }
     if (kind === 'question') {
       // Fixed first line (never a command). The agent's note is quoted line by line so no line of it can start with `/`,
       // and every `@` gets a zero-width space after it so the quote cannot mention (ping) anyone from the bot account.
-      const note = redact(d.agentNote ?? '', secrets)
+      // Capped by code points, so a surrogate pair is never split.
+      const note = [...redact(d.agentNote ?? '', secrets)]
         .slice(0, QUESTION_NOTE_CHARS)
+        .join('')
         .trim()
         .replace(/@/g, `@${String.fromCharCode(0x200b)}`);
       const quoted = note === '' ? [] : [...note.split(QUOTE_LINE_BREAK).map((l) => `> ${l}`.trimEnd()), ''];
@@ -830,7 +835,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     // does not. Marker without a status (written before statuses were recorded) counts as posted.
     const status = kind === 'finish' ? (fd?.status ?? d.status) : undefined;
     // A question is posted once per Needs-you entry: its marker is keyed by when the run became idle.
-    const key = kind === 'question' ? `question:${d.idleSince?.toISOString() ?? ''}` : kind;
+    // A failed reply resume is told every time (the earlier paused marker would silence it), keyed by when it failed.
+    const key =
+      kind === 'question'
+        ? `question:${d.idleSince?.toISOString() ?? ''}`
+        : kind === 'reply_failed'
+          ? `reply_failed:${now()}`
+          : kind;
     const stored = d.outbox[key];
     if (stored !== undefined) {
       const storedStatus = FinishMarker.safeParse(stored).data?.status;

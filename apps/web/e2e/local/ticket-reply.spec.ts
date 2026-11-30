@@ -213,6 +213,19 @@ test('TC-11.1: the desk bot answering with /reply changes nothing', async ({ pag
   await cancel(page, r.runId);
 });
 
+test('TC-11.2: the question comment itself is not a reply: posted back as a comment it changes nothing', async ({
+  page,
+}) => {
+  const r = await waitingRun(page);
+  const isQuestion = (c: { ticketNumber: number; body: string }) =>
+    c.ticketNumber === r.ticket && c.body.includes('is waiting for your answer');
+  await expect.poll(async () => (await postedComments(page)).filter(isQuestion).length, { timeout: 30_000 }).toBe(1);
+  const [question] = (await postedComments(page)).filter(isQuestion);
+  await post(page, { projectId: r.projectId, ticket: r.ticket, body: question?.body ?? '', author: r.handle });
+  await expectUnchanged(page, r.runId, 'is waiting for your answer');
+  await cancel(page, r.runId);
+});
+
 test('TC-12.1: a plain comment on a paused run leaves it paused', async ({ page }) => {
   const r = await waitingRun(page);
   expect((await page.request.post(`/api/runs/${r.runId}/stop`)).ok(), 'stop').toBe(true);

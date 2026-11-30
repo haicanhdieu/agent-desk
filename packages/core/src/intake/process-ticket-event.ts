@@ -396,10 +396,16 @@ async function decideInTx(
   // (otherwise its guards could see the winner's fresh run first and report ignored_active_run).
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${projectId}:${event.commentId}`}, 0))`);
 
-  // The same comment may arrive through both channels under different delivery ids.
   // A `/reply` is an answer to a waiting run, never a command: it takes its own path and starts no run.
   if (parseReply(event.body) !== null) {
-    // Once per comment: the same comment can come through both channels under different delivery ids.
+    const routing = await routeReply(tx, { event, projectId, botLogin: deps.botLogin, now: deps.clock.now() });
+    if (routing.reply === undefined) {
+      const result = await finish(routing.outcome, routing.detail ?? null);
+      return routing.runId !== undefined ? { ...result, runId: routing.runId } : result;
+    }
+    // Once per comment: the same comment can come through both channels under different delivery ids. Checked only for a
+    // reply that is authorized and about to be delivered (so a stranger's `/reply x` never runs this scan); the Temporal
+    // update id `reply-<commentId>` also keeps delivery idempotent.
     const [delivered] = await tx
       .select({ id: inboundEvents.id })
       .from(inboundEvents)
@@ -413,14 +419,10 @@ async function decideInTx(
       )
       .limit(1);
     if (delivered) return finish('duplicate_comment', 'this reply was already delivered');
-    const routing = await routeReply(tx, { event, projectId, botLogin: deps.botLogin, now: deps.clock.now() });
-    if (routing.reply === undefined) {
-      const result = await finish(routing.outcome, routing.detail ?? null);
-      return routing.runId !== undefined ? { ...result, runId: routing.runId } : result;
-    }
     return { outcome: routing.outcome, runId: routing.runId, delivery: { inboundId, reply: routing.reply } };
   }
 
+  // The same comment may arrive through both channels under different delivery ids.
   const [sameComment] = await tx
     .select({ id: runs.id })
     .from(runs)

@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, or } from 'drizzle-orm';
+import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { runs, type Tx } from '@agentdesk/db';
 import { can, type RunReply } from '@agentdesk/contracts';
 import type { TicketEvent } from '../adapters/types';
@@ -41,6 +41,7 @@ export async function routeReply(
   if (!userId) return ignore('ignored_owner_unlinked', 'commenter is not linked to an Agent Desk user');
 
   const commentAt = new Date(event.createdAt);
+  const questionStart = sql`coalesce(${runs.idleSince}, ${runs.pausedAt})`;
   const waiting = await tx
     .select({ id: runs.id, ownerUserId: runs.ownerUserId, status: runs.status })
     .from(runs)
@@ -52,7 +53,9 @@ export async function routeReply(
           and(eq(runs.status, 'idle'), or(isNull(runs.idleSince), lt(runs.idleSince, commentAt))),
           and(
             eq(runs.status, 'paused'),
-            or(isNull(runs.pausedAt), lt(runs.pausedAt, commentAt)),
+            // The question began when the run entered Needs you (`idleSince`, kept while paused); a reply written before
+            // the idle timer parked it but ingested after still answers it.
+            or(isNull(questionStart), lt(questionStart, commentAt)),
             or(isNull(runs.sessionExpiresAt), gt(runs.sessionExpiresAt, input.now)),
           ),
         ),
