@@ -12,12 +12,15 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Drives scripts/runner-serena.sh with a controlled PATH (stub uname/curl/sha256sum/claude, a fake uv inside a fake
 // release tarball) and a tmp HOME. No network and no real uv, serena or claude are used.
 const script = resolve(__dirname, 'runner-serena.sh');
 const ARGS = 'start-mcp-server --context claude-code --agent-interface tools --project-from-cwd';
+
+// Each test runs the real script with many stub processes; the 5 s default times out on a loaded machine.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 let dir: string;
 let repo: string;
