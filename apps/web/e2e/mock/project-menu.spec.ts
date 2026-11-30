@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { INVOICER_API, ORG } from './mock';
+import { INVOICER_API, ORG, expectAgentDestination } from './mock';
 
 test('the project list More menu offers Runs and Agent & settings and an enabled Delete project', async ({ page }) => {
   await page.goto(`/o/${ORG}/projects`);
@@ -12,6 +12,7 @@ test('the project list More menu offers Runs and Agent & settings and an enabled
 
   await menu.getByRole('link', { name: 'Agent & settings' }).click();
   await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/agent$`));
+  await expectAgentDestination(page, 'Agents');
 });
 
 test('Delete project in the project list More menu asks to confirm, then removes the row', async ({ page }) => {

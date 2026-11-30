@@ -54,13 +54,16 @@ const projectRow = () => {
   return row;
 };
 
-/** Opens the screen and then the named tab (the screen starts on Agents; every setting here sits on another tab). */
-async function openPage(tab: 'Limits' | 'GitHub connection' | 'Danger zone' = 'Limits') {
+const menuLink = (name: string) =>
+  within(screen.getByRole('navigation', { name: 'Project menu' })).getByRole('link', { name });
+
+/** Opens the screen and then the named destination (the screen starts on Agents; every setting here sits elsewhere). */
+async function openPage(destination: 'Limits' | 'GitHub connection' | 'Danger zone' = 'Limits') {
   const rendered = await renderRoute(agentPage);
   expect(await screen.findByRole('heading', { level: 1, name: 'Agent & settings' })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('tab', { name: tab }));
-  // The tab is in the URL: it shows once the navigation settles.
-  await waitFor(() => expect(screen.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true'));
+  fireEvent.click(menuLink(destination));
+  // The destination is in the URL: it is marked in the menu once the navigation settles.
+  await waitFor(() => expect(menuLink(destination)).toHaveAttribute('aria-current', 'page'));
   return rendered;
 }
 
@@ -75,7 +78,7 @@ describe('desk agent route', () => {
     expect(unitSelect()).toHaveValue('hours');
     expect(field('Concurrent runs')).toHaveValue('2');
     expect(field('Runs per ticket')).toHaveValue('10');
-    await user.click(screen.getByRole('tab', { name: 'GitHub connection' }));
+    await user.click(menuLink('GitHub connection'));
     expect(screen.getByText('harbor-labs/invoicer-api', { selector: '.mono' })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true');
   });
@@ -562,14 +565,16 @@ describe('desk agent route: Delete project gate (BR-21)', () => {
 
   it('shows no Delete project control to an admin of this project only', async () => {
     await openAs('projectAdmin');
-    expect(screen.queryByRole('tab', { name: 'Danger zone' })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Project menu' })).queryByRole('link', { name: 'Danger zone' }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete project' })).not.toBeInTheDocument();
     expect(screen.queryByText('Danger zone')).not.toBeInTheDocument();
   });
 
   it.each(['owner', 'admin'] as const)('still shows Delete project to the %s', async (role) => {
     const { user } = await openAs(role);
-    await user.click(screen.getByRole('tab', { name: 'Danger zone' }));
+    await user.click(menuLink('Danger zone'));
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
   });
 });

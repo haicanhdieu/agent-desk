@@ -144,33 +144,56 @@ describe('projectMenuModel', () => {
       ...extra,
     });
   const repo = { owner: 'acme', name: 'api', branch: 'main', repoUrl: 'https://example.test/acme/api' };
-  const allLinks = {
+  const projectLinks = {
     Runs: `${paths(P1)}/runs`,
     'Routing rules': `${paths(P1)}/desk/rules`,
     Skills: `${paths(P1)}/desk/skills`,
     'Workspace setup': `${paths(P1)}/desk/setup`,
-    'Agent & settings': `${paths(P1)}/desk/agent`,
+    Agents: `${paths(P1)}/desk/agent`,
+    'GitHub connection': `${paths(P1)}/desk/agent?tab=github`,
+    Limits: `${paths(P1)}/desk/agent?tab=limits`,
     Members: `${paths(P1)}/desk/members`,
     'Audit log': `${paths(P1)}/desk/audit`,
   };
+  const allLinks = { ...projectLinks, 'Danger zone': `${paths(P1)}/desk/agent?tab=danger` };
   const linksOf = (m: MenuModel) => Object.fromEntries(itemsOf(m).map((i) => [i.label, i.href]));
 
-  it.each(['owner', 'admin', 'projectAdmin'] as const)('gives the %s every group on P1', (role) => {
+  it.each(['owner', 'admin'] as const)('gives the %s every group including Danger zone on P1', (role) => {
     const m = menu(tenantAccessFixtures[role], P1, { repo });
     expect(m.label).toBe('Project menu');
     expect(m.back).toEqual({ label: 'All projects', href: `/o/${SLUG}/projects` });
+    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access', 'Danger zone']);
+    expect(labels(m.groups)).toEqual([
+      'Runs',
+      'Routing rules',
+      'Skills',
+      'Workspace setup',
+      'Agents',
+      'GitHub connection',
+      'Limits',
+      'Members',
+      'Audit log',
+      'Danger zone',
+    ]);
+    expect(linksOf(m)).toEqual(allLinks);
+    expect(m.footer).toEqual({ kind: 'repo', repo });
+  });
+
+  it('gives a project admin the three Agent destinations but no Danger zone group', () => {
+    const m = menu(tenantAccessFixtures.projectAdmin, P1, { repo });
     expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access']);
     expect(labels(m.groups)).toEqual([
       'Runs',
       'Routing rules',
       'Skills',
       'Workspace setup',
-      'Agent & settings',
+      'Agents',
+      'GitHub connection',
+      'Limits',
       'Members',
       'Audit log',
     ]);
-    expect(linksOf(m)).toEqual(allLinks);
-    expect(m.footer).toEqual({ kind: 'repo', repo });
+    expect(linksOf(m)).toEqual(projectLinks);
   });
 
   it.each(['member', 'viewer', 'noRole'] as const)('gives a %s Runs only', (role) => {
@@ -192,15 +215,15 @@ describe('projectMenuModel', () => {
   });
 
   it.each([
-    ['rule:read', 'Routing rules', 'Configure'],
-    ['skill:read', 'Skills', 'Configure'],
-    ['setup:read', 'Workspace setup', 'Configure'],
-    ['agent:read', 'Agent & settings', 'Configure'],
-    ['assignment:read', 'Members', 'Access'],
-    ['project-audit:read', 'Audit log', 'Access'],
-  ] as const)('gives a P1 %s grant alone Runs plus %s, under the %s heading only', (permission, label, heading) => {
+    ['rule:read', ['Routing rules'], 'Configure'],
+    ['skill:read', ['Skills'], 'Configure'],
+    ['setup:read', ['Workspace setup'], 'Configure'],
+    ['agent:read', ['Agents', 'GitHub connection', 'Limits'], 'Configure'],
+    ['assignment:read', ['Members'], 'Access'],
+    ['project-audit:read', ['Audit log'], 'Access'],
+  ] as const)('gives a P1 %s grant alone Runs plus %s, under the %s heading only', (permission, expected, heading) => {
     const m = menu(onP1(permission));
-    expect(labels(m.groups)).toEqual(['Runs', label]);
+    expect(labels(m.groups)).toEqual(['Runs', ...expected]);
     expect(headings(m.groups)).toEqual([undefined, heading]);
     const p2 = menu(onP1(permission), P2);
     expect(labels(p2.groups)).toEqual(['Runs']);
@@ -211,6 +234,13 @@ describe('projectMenuModel', () => {
     const m = menu(onP1('assignment:read', 'project-audit:read', 'skill:read'));
     expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access']);
     expect(labels(m.groups)).toEqual(['Runs', 'Skills', 'Members', 'Audit log']);
+  });
+
+  it('adds Danger zone only when agent:read and org-level project:delete are both held', () => {
+    const withBoth = menu(orgOnly('agent:read', 'project:delete'));
+    expect(headings(withBoth.groups)).toEqual([undefined, 'Configure', 'Danger zone']);
+    expect(labels(withBoth.groups)).toEqual(['Runs', 'Agents', 'GitHub connection', 'Limits', 'Danger zone']);
+    expect(labels(menu(onP1('agent:read', 'project:delete')).groups)).not.toContain('Danger zone');
   });
 
   it('gives nothing gated while the grants are not loaded', () => {
@@ -225,7 +255,7 @@ describe('projectMenuModel', () => {
     const viewer = tenantAccessFixtures.viewer;
     const admin = tenantAccessFixtures.projectAdmin;
     const dto: AccessDto = { ...viewer, assignments: [...viewer.assignments, ...admin.assignments] };
-    expect(linksOf(menu(dto, P1))).toEqual(allLinks);
+    expect(linksOf(menu(dto, P1))).toEqual(projectLinks);
     expect(Object.keys(linksOf(menu(dto, P2)))).toEqual(['Runs']);
   });
 
@@ -287,13 +317,38 @@ describe('projectMenuModel', () => {
     expect(m.footer).toBeUndefined();
   });
 
-  // BR-7, BR-10: the current item comes only from `item`, never from the address or a search param.
-  it('makes Agent & settings the only current item with a bare href, whatever the tab', () => {
-    const m = menu(tenantAccessFixtures.owner, P1, { item: 'agent' });
-    const agent = itemsOf(m).find((i) => i.label === 'Agent & settings');
-    expect(agent?.href).toBe(`/o/${SLUG}/p/${P1}/desk/agent`);
-    expect(agent?.href).not.toContain('?');
-    expect(itemsOf(m).filter((i) => i.active)).toEqual([expect.objectContaining({ label: 'Agent & settings' })]);
+  it.each([
+    ['agent', 'Agents'],
+    ['agentGithub', 'GitHub connection'],
+    ['agentLimits', 'Limits'],
+    ['agentDanger', 'Danger zone'],
+  ] as const)('marks only the %s item as current', (item, label) => {
+    const m = menu(tenantAccessFixtures.owner, P1, { item });
+    expect(
+      itemsOf(m)
+        .filter((i) => i.active)
+        .map((i) => i.label),
+    ).toEqual([label]);
+  });
+
+  it.each([
+    ['agent', 'Agents'],
+    ['agentGithub', 'GitHub connection'],
+    ['agentLimits', 'Limits'],
+    ['agentDanger', 'Danger zone'],
+  ] as const)('keeps the %s address whatever item is current', (item, label) => {
+    const m = menu(tenantAccessFixtures.owner, P1, { item });
+    const link = itemsOf(m).find((i) => i.label === label);
+    expect(link?.href).toBe(allLinks[label as keyof typeof allLinks]);
+  });
+
+  it('marks Agents when the Danger item is hidden from a project admin', () => {
+    const m = menu(tenantAccessFixtures.projectAdmin, P1, { item: 'agentDanger' });
+    expect(
+      itemsOf(m)
+        .filter((i) => i.active)
+        .map((i) => i.label),
+    ).toEqual(['Agents']);
   });
 
   it('marks nothing as current without an item', () => {

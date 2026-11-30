@@ -474,99 +474,43 @@ const agentList = {
 const base = { frame: deskFrame, limits: limitsValues, github, agents: agentList };
 
 describe('DeskAgent', () => {
-  it('has one main, the h1 and the four tabs in order, Agents selected by default', () => {
+  const panels = ['Agents', 'GitHub connection', 'Limits', 'Danger zone'];
+  const panelOf = () => screen.getByRole('heading', { level: 1 }).closest('header')!.nextElementSibling as HTMLElement;
+
+  it('has one main, the h1 and no tab strip; Agents is the panel without a tab', () => {
     render(<DeskAgent {...base} onDeleteProject={vi.fn()} />);
     expect(screen.getAllByRole('main')).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeInTheDocument();
-    const tabs = within(screen.getByRole('tablist', { name: 'Agent and project settings' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Agents', 'GitHub connection', 'Limits', 'Danger zone']);
-    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Limits' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Limits' })).toBeNull();
   });
 
-  it('has no Danger zone tab without onDeleteProject (BR-55)', () => {
-    render(<DeskAgent {...base} />);
-    const tabs = within(screen.getByRole('tablist', { name: 'Agent and project settings' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Agents', 'GitHub connection', 'Limits']);
+  it.each(panels)('shows only the %s panel when that destination is selected', (name) => {
+    const tab = { Agents: 'agents', 'GitHub connection': 'github', Limits: 'limits', 'Danger zone': 'danger' }[name];
+    render(<DeskAgent {...base} tab={tab as 'agents' | 'github' | 'limits' | 'danger'} onDeleteProject={vi.fn()} />);
+    expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
+    for (const other of panels) {
+      if (other !== name) expect(screen.queryByRole('heading', { level: 2, name: other })).toBeNull();
+    }
   });
 
-  it('reports a clicked tab, and arrow keys, Home and End move between tabs', async () => {
-    const onTabChange = vi.fn();
-    render(<DeskAgent {...base} onDeleteProject={vi.fn()} tab="agents" onTabChange={onTabChange} />);
-    await userEvent.click(screen.getByRole('tab', { name: 'Limits' }));
-    expect(onTabChange).toHaveBeenLastCalledWith('limits');
-    screen.getByRole('tab', { name: 'Agents' }).focus();
-    await userEvent.keyboard('{ArrowRight}');
-    expect(onTabChange).toHaveBeenLastCalledWith('github');
-    await userEvent.keyboard('{End}');
-    expect(onTabChange).toHaveBeenLastCalledWith('danger');
-    await userEvent.keyboard('{Home}');
-    expect(onTabChange).toHaveBeenLastCalledWith('agents');
+  it('has no Danger zone panel without onDeleteProject, even when asked for', () => {
+    render(<DeskAgent {...base} tab="danger" />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
   });
 
-  it('keeps its own tab when the caller does not control it', async () => {
-    render(<DeskAgent {...base} />);
-    await userEvent.click(screen.getByRole('tab', { name: 'Limits' }));
-    expect(screen.getByRole('tab', { name: 'Limits' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('heading', { level: 2, name: 'Limits' })).toBeInTheDocument();
-  });
-
-  it('TC-58.4: drops unsaved limit edits when the person switches tabs and back', async () => {
-    render(<DeskAgent {...base} />);
-    await userEvent.click(screen.getByRole('tab', { name: 'Limits' }));
+  it('TC-58.4: drops unsaved limit edits when the caller switches away and back', async () => {
+    const { rerender } = render(<DeskAgent {...base} tab="limits" />);
     const idle = screen.getByLabelText('End idle runs after');
     await userEvent.clear(idle);
     await userEvent.type(idle, '45');
-    await userEvent.click(screen.getByRole('tab', { name: 'Agents' }));
-    await userEvent.click(screen.getByRole('tab', { name: 'Limits' }));
+    rerender(<DeskAgent {...base} tab="agents" />);
+    rerender(<DeskAgent {...base} tab="limits" />);
     expect(screen.getByLabelText('End idle runs after')).toHaveValue(String(base.limits.idleEndMinutes));
-  });
-
-  describe('the selected tab is scrolled into view in the strip (TC-65.34)', () => {
-    const original = Element.prototype.scrollIntoView;
-    const shown: { tab: string | null; options: unknown }[] = [];
-    beforeEach(() => {
-      shown.length = 0;
-      Element.prototype.scrollIntoView = function (this: Element, options?: boolean | ScrollIntoViewOptions) {
-        shown.push({ tab: this.textContent, options });
-      };
-    });
-    afterEach(() => {
-      Element.prototype.scrollIntoView = original;
-    });
-    const nearest = { block: 'nearest', inline: 'nearest' };
-
-    it('scrolls the tab the screen opens on', () => {
-      render(<DeskAgent {...base} onDeleteProject={vi.fn()} tab="danger" />);
-      expect(shown.at(-1)).toEqual({ tab: 'Danger zone', options: nearest });
-    });
-
-    it('scrolls the tab the caller changes to', () => {
-      const { rerender } = render(<DeskAgent {...base} onDeleteProject={vi.fn()} tab="agents" />);
-      expect(shown.at(-1)).toEqual({ tab: 'Agents', options: nearest });
-      rerender(<DeskAgent {...base} onDeleteProject={vi.fn()} tab="limits" />);
-      expect(shown.at(-1)).toEqual({ tab: 'Limits', options: nearest });
-    });
-
-    it('scrolls the tab that is clicked when the screen keeps its own tab', async () => {
-      render(<DeskAgent {...base} />);
-      await userEvent.click(screen.getByRole('tab', { name: 'GitHub connection' }));
-      expect(shown.at(-1)).toEqual({ tab: 'GitHub connection', options: nearest });
-    });
-
-    it('Arrow, Home and End still move between the tabs', async () => {
-      render(<DeskAgent {...base} onDeleteProject={vi.fn()} />);
-      screen.getByRole('tab', { name: 'Agents' }).focus();
-      await userEvent.keyboard('{ArrowRight}');
-      expect(screen.getByRole('tab', { name: 'GitHub connection' })).toHaveAttribute('aria-selected', 'true');
-      await userEvent.keyboard('{End}');
-      expect(screen.getByRole('tab', { name: 'Danger zone' })).toHaveAttribute('aria-selected', 'true');
-      expect(shown.at(-1)).toEqual({ tab: 'Danger zone', options: nearest });
-      await userEvent.keyboard('{Home}');
-      expect(screen.getByRole('tab', { name: 'Agents' })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByRole('tab', { name: 'Agents' })).toHaveFocus();
-    });
   });
 
   it('marks the main while the add or edit pane is open, so a narrow window shows the pane in place of the list (BR-65)', () => {
@@ -582,9 +526,9 @@ describe('DeskAgent', () => {
     expect(screen.getByRole('main')).not.toHaveAttribute('data-pane-open');
     rerender(<DeskAgent {...base} pane={pane} />);
     expect(screen.getByRole('main')).toHaveAttribute('data-pane-open', 'true');
-    // The list and the tab strip stay in the page (hidden or kept by the layout), so focus can return to the opener.
+    // The list stays in the page (hidden by the layout), so focus can return to the opener.
     expect(screen.getByRole('button', { name: `Edit ${agentRowViews[0].name}` })).toBeInTheDocument();
-    expect(screen.getByRole('tablist', { name: 'Agent and project settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).toBeNull();
   });
 
   it('the panel is the one scroll area: focusable, named, and the Pagination sits outside it (BR-61)', () => {
@@ -594,7 +538,7 @@ describe('DeskAgent', () => {
     expect(scroll).toHaveAccessibleName('Agents list');
     const nav = screen.getByRole('navigation', { name: 'Pagination' });
     expect(scroll.contains(nav)).toBe(false);
-    expect(screen.getByRole('tabpanel')).toContainElement(nav);
+    expect(panelOf()).toContainElement(nav);
   });
 
   it('the add or edit pane is a right column beside the list', () => {
@@ -612,9 +556,9 @@ describe('DeskAgent', () => {
       />,
     );
     const pane = screen.getByRole('complementary', { name: 'Edit agent' });
-    // The pane is a column of the page's main, beside the heading, tabs and list column.
+    // The pane is a column of the page's main, beside the heading and list column.
     expect(screen.getByRole('main')).toContainElement(pane);
-    expect(screen.getByRole('tabpanel').contains(pane)).toBe(false);
+    expect(panelOf().contains(pane)).toBe(false);
     expect(screen.getByRole('region', { name: 'Agents list' }).contains(pane)).toBe(false);
   });
 
@@ -725,7 +669,7 @@ describe('DeskAgent', () => {
       const scroll = screen.getByRole('region', { name: 'Limits' });
       const save = screen.getByRole('button', { name: 'Save limits' });
       expect(scroll.contains(save)).toBe(false);
-      expect(screen.getByRole('tabpanel')).toContainElement(save);
+      expect(panelOf()).toContainElement(save);
     });
 
     it('shows limit field errors on their inputs and disables Save limits while saving', () => {
@@ -803,7 +747,7 @@ describe('DeskAgent', () => {
     });
   });
 
-  describe('Danger zone tab', () => {
+  describe('Danger zone destination', () => {
     it('Delete project asks to confirm before calling onDeleteProject', async () => {
       const onDeleteProject = vi.fn();
       render(<DeskAgent {...base} tab="danger" onDeleteProject={onDeleteProject} />);
@@ -815,9 +759,9 @@ describe('DeskAgent', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    it('a Danger zone tab asked for without the right falls back to Agents', () => {
+    it('a Danger zone address asked for without the right falls back to Agents', () => {
       render(<DeskAgent {...base} tab="danger" />);
-      expect(screen.getByRole('tab', { name: 'Agents' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     });
   });
@@ -960,19 +904,18 @@ describe('DeskAgent and DeskRules in the shell', () => {
     screen.getByRole('region', { name: 'GitHub connection' }).querySelector('[class*="deskActions"]');
 
   it.each(['agents', 'github', 'limits', 'danger'] as const)(
-    'the %s tab has one h1, the header and tab strip outside the scroll area, and the setup warning first in it',
+    'the %s destination has one h1, no tab strip, and the setup warning first in the panel',
     (tab) => {
       agentInShell({ tab, frame: warned, onDeleteProject: vi.fn() });
       const main = expectShellOwnedPage('Agent & settings', { menu });
       const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
       expect(within(header).queryByText(warning.title)).toBeNull();
-      const strip = screen.getByRole('tablist').parentElement!;
-      expect(header.nextElementSibling).toBe(strip);
-      const scroll = within(screen.getByRole('tabpanel')).getAllByRole('region', {
+      expect(screen.queryByRole('tablist')).toBeNull();
+      const panel = header.nextElementSibling as HTMLElement;
+      const scroll = within(panel).getAllByRole('region', {
         name: /^(Agents list|GitHub connection|Limits|Danger zone)$/,
       })[0]!;
       expect(scroll.contains(header)).toBe(false);
-      expect(scroll.contains(strip)).toBe(false);
       expect(scroll.firstElementChild).toContainElement(screen.getByText(warning.title));
       expect(within(main).getAllByText(warning.title)).toHaveLength(1);
     },
@@ -985,9 +928,11 @@ describe('DeskAgent and DeskRules in the shell', () => {
     expect(column().contains(side)).toBe(false);
   });
 
-  it('a project admin has three tabs', () => {
-    agentInShell();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Agents', 'GitHub connection', 'Limits']);
+  it('a project admin sees no Danger zone panel, and a Danger address falls back to Agents', () => {
+    agentInShell({ tab: 'danger' });
+    expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
   });
 
   it('BR-44: the GitHub tab has no Send test ping, Manage installation or empty action row', () => {

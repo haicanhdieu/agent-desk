@@ -1,7 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
 import type { OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios';
-import { INVOICER_API, ORG, seedOnboarding, seedProjectSpace } from './mock';
+import {
+  AGENT_DESTINATIONS,
+  INVOICER_API,
+  ORG,
+  agentLink,
+  openAgentDestination,
+  projectNav,
+  seedOnboarding,
+  seedProjectSpace,
+} from './mock';
 
 /*
  * Issue 216: a member or viewer cannot open the Desk configuration pages or the new-project wizard. Each Desk route
@@ -65,7 +74,9 @@ for (const role of ['member', 'viewer'] as const) {
       const menu = page.getByRole('navigation', { name: 'Project menu' });
       await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
       await expect(menu.getByRole('link', { name: 'Routing rules' })).toHaveCount(0);
-      await expect(menu.getByRole('link', { name: 'Agent & settings' })).toHaveCount(0);
+      for (const name of AGENT_DESTINATIONS) {
+        await expect(menu.getByRole('link', { name, exact: true })).toHaveCount(0);
+      }
       expect(seen.filter((p) => DESK_DATA.test(p))).toEqual([]);
     });
 
@@ -119,7 +130,7 @@ test.describe('the Danger zone on Agent & settings', () => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await page.goto(agentPage);
     await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
-    await expect(page.getByText('Danger zone')).toHaveCount(0);
+    await expect(projectNav(page).getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
     await expect(deleteProject(page)).toHaveCount(0);
   });
 
@@ -138,7 +149,7 @@ test.describe('the Danger zone on Agent & settings', () => {
     test(`${tc}: an org ${role} sees the Danger zone with Delete project`, async ({ page }) => {
       await seedProjectSpace(page, { role });
       await page.goto(agentPage);
-      await page.getByRole('tab', { name: 'Danger zone' }).click();
+      await openAgentDestination(page, 'Danger zone');
       await expect(deleteProject(page)).toBeVisible();
     });
   }
@@ -157,10 +168,12 @@ test.describe('BR-46: Agent & settings access', () => {
       page,
     }) => {
       const seen = await open(page, role, `/o/acme/p/${P1}/runs`);
-      // MA TC-46.x: wait for the side menu's "Runs" item, then assert there is no Agent & settings.
+      // MA TC-46.x: wait for the side menu's "Runs" item, then assert there is no Agent destination.
       const menu = page.getByRole('navigation', { name: 'Project menu' });
       await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-      await expect(page.getByRole('link', { name: /Agent & settings/ })).toHaveCount(0);
+      for (const name of AGENT_DESTINATIONS) {
+        await expect(menu.getByRole('link', { name, exact: true })).toHaveCount(0);
+      }
 
       await page.goto(agentPath);
       await expect(forbidden(page)).toBeVisible();
@@ -172,9 +185,9 @@ test.describe('BR-46: Agent & settings access', () => {
   test('TC-46.5: an org admin sees the Agent & settings entry and page', async ({ page }) => {
     await open(page, 'orgAdmin', agentPath);
     await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
-    await expect(
-      page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Agent & settings' }),
-    ).toBeVisible();
+    for (const name of AGENT_DESTINATIONS) {
+      await expect(await agentLink(page, name)).toBeVisible();
+    }
     await expect(forbidden(page)).toHaveCount(0);
   });
 });

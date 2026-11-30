@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
@@ -117,7 +117,11 @@ describe('the rest of /desk is untouched (BR-82)', () => {
 
   it('TC-82.6: /desk/agent?tab=limits keeps its search, opens Limits and does not open Runs', async () => {
     const { router } = await renderRoute(`${base(P1)}/desk/agent?tab=limits`, { scenario: asRole('owner') });
-    expect(await screen.findByRole('tab', { name: 'Limits', selected: true })).toBeInTheDocument();
+    const nav = await screen.findByRole('navigation', { name: 'Project menu' });
+    await waitFor(() =>
+      expect(within(nav).getByRole('link', { name: 'Limits' })).toHaveAttribute('aria-current', 'page'),
+    );
+    expect(await screen.findByLabelText('Run time limit')).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.href).toBe(`${base(P1)}/desk/agent?tab=limits`));
   });
 });

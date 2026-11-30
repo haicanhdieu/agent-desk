@@ -5,6 +5,7 @@ import { MARKER } from '../../src/mocks/msw/shellScenarios';
 import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
 import type { TenantAdminScenario } from '../../src/mocks/msw/tenantAdminScenarios';
 import {
+  AGENT_DESTINATIONS,
   IDLE_RUN,
   INVOICER_API,
   NO_CREDENTIAL_RUN,
@@ -16,7 +17,10 @@ import {
   TRANSCRIPT_TIMED_OUT_RUN,
   chooseAction,
   answerRequest,
+  currentProjectItem,
+  expectAgentDestination,
   holdReads,
+  openAgentDestination,
   release,
   runHeader,
   setRead,
@@ -482,8 +486,12 @@ const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name
 const runsUrl = (project = P1) => `/o/${ORG}/p/${project}/runs`;
 const deskUrl = (page: string, project = P1) => `/o/${ORG}/p/${project}/desk/${page}`;
 const WARNING = 'The setup script has not passed a test yet';
-const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agent & settings'];
+const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'GitHub connection', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
+const OWNER_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Danger zone', 'Open repository'];
+/** The Agent destinations share one page and h1, whatever link opened it. */
+const headingOf = (name: string): string =>
+  (AGENT_DESTINATIONS as readonly string[]).includes(name) ? 'Agent & settings' : name;
 
 /** The box of an element in the window; throws when it has none. */
 async function box(loc: Locator) {
@@ -562,20 +570,17 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
     expect(Math.abs(without.y - withBanner.h1.y)).toBeLessThanOrEqual(1);
   });
 
-  test('TC-9.3: on each Agent & settings tab the banner is the first item of the scrolling area, below the h1 and tab strip', async ({
+  test('TC-9.3: on each Agent & settings destination the banner is the first item of the scrolling area, below the h1', async ({
     page,
   }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(deskUrl('agent'));
-    const tabs = page.getByRole('tablist', { name: 'Agent and project settings' });
     const h1Positions: number[] = [];
-    for (const name of ['Agents', 'GitHub connection', 'Limits', 'Danger zone']) {
-      await tabs.getByRole('tab', { name, exact: true }).click();
+    for (const name of AGENT_DESTINATIONS) {
+      await openAgentDestination(page, name);
       const m = await measureWithBanner(page);
-      const strip = await box(tabs);
       expect(m.banner.y).toBeGreaterThanOrEqual(m.h1.y + m.h1.height);
-      expect(m.banner.y).toBeGreaterThanOrEqual(strip.y + strip.height);
       // First in the scrolling area: the banner's nearest scrolling ancestor holds nothing visible above it.
       const first = await page.getByText(WARNING).evaluate((banner) => {
         let area: HTMLElement | null = banner.parentElement;
@@ -592,28 +597,38 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
     }
     await page.goto(deskUrl('agent', P2));
     await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
-    for (const [i, name] of ['Agents', 'GitHub connection', 'Limits', 'Danger zone'].entries()) {
-      await tabs.getByRole('tab', { name, exact: true }).click();
+    for (const [i, name] of AGENT_DESTINATIONS.entries()) {
+      await openAgentDestination(page, name);
       await expect(page.getByText(WARNING)).toHaveCount(0);
       const h1 = await measureH1(page);
       const baseline = h1Positions[i];
-      if (baseline === undefined) throw new Error('no baseline for the tab');
+      if (baseline === undefined) throw new Error('no baseline for the destination');
       expect(Math.abs(h1.y - baseline)).toBeLessThanOrEqual(1);
     }
   });
 });
 
 test.describe('BR-22: the project menu by role', () => {
-  const FULL = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
+  const WITHOUT_DANGER = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
+  const FULL = OWNER_MENU;
 
-  test('TC-22.1: an owner, an org admin and the project admin see the full project menu in order', async ({ page }) => {
-    for (const role of ['owner', 'admin', 'projectAdmin'] as const) {
+  test('TC-22.1: an owner, an org admin and the project admin see the project menu in order, with Danger zone only for the first two', async ({
+    page,
+  }) => {
+    for (const [role, expected] of [
+      ['owner', FULL],
+      ['admin', FULL],
+      ['projectAdmin', WITHOUT_DANGER],
+    ] as const) {
       await seedProjectSpace(page, { role });
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto(runsUrl());
       const menu = projectMenu(page);
       await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible();
-      await expect.poll(() => menuLabels(menu)).toEqual(FULL);
+      await expect.poll(() => menuLabels(menu)).toEqual(expected);
+      const danger = menu.getByRole('link', { name: 'Danger zone', exact: true });
+      if (role === 'projectAdmin') await expect(danger).toHaveCount(0);
+      else await expect(danger).toBeVisible();
       const text = await menu.innerText();
       const at = (needle: string) => text.indexOf(needle);
       const order = ['Runs', 'Configure', 'Routing rules', 'Access', 'Members', 'Repository'].map(at);
@@ -631,11 +646,12 @@ test.describe('BR-22: the project menu by role', () => {
     const menu = projectMenu(page);
     for (const name of [...CONFIGURE, ...ACCESS]) {
       await menu.getByRole('link', { name, exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: headingOf(name) })).toBeVisible();
       await expect(menu.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
       await expect(menu.locator('[aria-current]')).toHaveCount(1);
-      await expect.poll(() => menuLabels(menu)).toEqual(FULL);
+      await expect.poll(() => menuLabels(menu)).toEqual(WITHOUT_DANGER);
     }
+    await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
   });
 
   test('TC-23.1: a member, then a viewer, see "All projects", Runs and the repository block only', async ({ page }) => {
@@ -708,9 +724,7 @@ test.describe('BR-24: the project menu follows each project and org grant', () =
     await expect(orgMenu(page).getByRole('link')).toHaveText(FULL_ORG_MENU);
     await page.getByRole('link', { name: 'invoicer-api', exact: true }).first().click();
     await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible();
-    await expect
-      .poll(() => menuLabels(menu))
-      .toEqual(['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository']);
+    await expect.poll(() => menuLabels(menu)).toEqual(OWNER_MENU);
   });
 });
 
@@ -852,41 +866,34 @@ test('TC-44.3: a skill open on Skills, with no repository file URL, has no Histo
 
 test.describe('Agent & settings in the shell', () => {
   const AGENT = deskUrl('agent');
-  const TABS = ['Agents', 'GitHub connection', 'Limits', 'Danger zone'];
-  const current = (page: Page): Locator => projectMenu(page).locator('[aria-current="page"]');
-  const tabButton = (page: Page, name: string): Locator =>
-    page.getByRole('tablist', { name: 'Agent and project settings' }).getByRole('tab', { name, exact: true });
 
-  test('TC-7.5: on every tab "Agent & settings" is the one current menu item', async ({ page }) => {
+  test('TC-7.5: each destination is the one current item in the Project menu', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(AGENT);
-    await expect(current(page)).toHaveText('Agent & settings');
-    for (const name of TABS.slice(1)) {
-      await tabButton(page, name).click();
-      await expect(tabButton(page, name)).toHaveAttribute('aria-selected', 'true');
-      await expect(current(page)).toHaveCount(1);
-      await expect(current(page)).toHaveText('Agent & settings');
+    await expectAgentDestination(page, 'Agents');
+    for (const name of AGENT_DESTINATIONS) {
+      await openAgentDestination(page, name);
+      await expect(currentProjectItem(page)).toHaveCount(1);
+      await expect(currentProjectItem(page)).toHaveText(name);
     }
   });
 
-  test('TC-7.6: with the add pane or an edit pane open, "Agent & settings" is the one current item', async ({
-    page,
-  }) => {
+  test('TC-7.6: with the add pane or an edit pane open, Agents is the one current item', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(AGENT);
     await page.getByRole('button', { name: 'Add agent' }).click();
     await expect(page).toHaveURL(/agent=new/);
-    await expect(current(page)).toHaveCount(1);
-    await expect(current(page)).toHaveText('Agent & settings');
+    await expect(currentProjectItem(page)).toHaveCount(1);
+    await expect(currentProjectItem(page)).toHaveText('Agents');
     await page.keyboard.press('Escape');
     await expect(page).not.toHaveURL(/agent=/);
     await page.getByRole('button', { name: /^Edit/ }).first().click();
     await expect(page).toHaveURL(/agent=[0-9a-f-]{36}/);
-    await expect(current(page)).toHaveCount(1);
-    await expect(current(page)).toHaveText('Agent & settings');
+    await expect(currentProjectItem(page)).toHaveCount(1);
+    await expect(currentProjectItem(page)).toHaveText('Agents');
   });
 
-  test('TC-8.6: the h1 is single, "Agent & settings", and as placed as on Runs on each tab and pane', async ({
+  test('TC-8.6: the h1 is single, "Agent & settings", and as placed as on Runs on each destination and pane', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -901,7 +908,6 @@ test.describe('Agent & settings in the shell', () => {
       const cs = getComputedStyle(el);
       return `${cs.fontSize} ${cs.fontWeight} ${cs.fontFamily}`;
     });
-    await projectMenu(page).getByRole('link', { name: 'Agent & settings' }).click();
     const h1 = page.getByRole('heading', { level: 1 });
     const same = async () => {
       await expect(h1).toHaveCount(1);
@@ -917,14 +923,12 @@ test.describe('Agent & settings in the shell', () => {
           return `${cs.fontSize} ${cs.fontWeight} ${cs.fontFamily}`;
         }),
       ).toBe(font);
-      const strip = await box(page.getByRole('tablist', { name: 'Agent and project settings' }));
-      expect(strip.y).toBeGreaterThanOrEqual(b.y + b.height);
     };
-    for (const name of TABS) {
-      await tabButton(page, name).click();
+    for (const name of AGENT_DESTINATIONS) {
+      await openAgentDestination(page, name);
       await same();
     }
-    await tabButton(page, 'Agents').click();
+    await openAgentDestination(page, 'Agents');
     await page.getByRole('button', { name: 'Add agent' }).click();
     await same();
     await page.keyboard.press('Escape');
@@ -932,7 +936,7 @@ test.describe('Agent & settings in the shell', () => {
     await same();
   });
 
-  test('TC-10.5: the document title and the breadcrumb are the same on every tab and with either pane open', async ({
+  test('TC-10.5: the document title and the breadcrumb are the same on every destination and with either pane open', async ({
     page,
   }) => {
     await page.goto(AGENT);
@@ -940,12 +944,12 @@ test.describe('Agent & settings in the shell', () => {
     const crumb = page.getByRole('navigation', { name: 'Breadcrumb' });
     await expect(page).toHaveTitle(title);
     await expect(crumb.locator('[aria-current="page"]')).toHaveText('Agent & settings');
-    for (const name of TABS.slice(1)) {
-      await tabButton(page, name).click();
+    for (const name of AGENT_DESTINATIONS) {
+      await openAgentDestination(page, name);
       await expect(page).toHaveTitle(title);
       await expect(crumb.locator('[aria-current="page"]')).toHaveText('Agent & settings');
     }
-    await tabButton(page, 'Agents').click();
+    await openAgentDestination(page, 'Agents');
     await page.getByRole('button', { name: 'Add agent' }).click();
     await expect(page).toHaveTitle(title);
     await expect(crumb.locator('[aria-current="page"]')).toHaveText('Agent & settings');
@@ -990,7 +994,7 @@ test.describe('BR-6: the side menu and the page fit', () => {
         expect(await fits()).toBe(0);
         expect(await heading.boundingBox()).toEqual(before);
         // The page's own scroll area keeps at least 120 px.
-        const area = page.getByRole('main').locator('[role="region"], [role="tabpanel"]').first();
+        const area = page.getByRole('main').locator('[role="region"]').first();
         expect((await box(area)).height).toBeGreaterThanOrEqual(120);
       }
     });
@@ -1101,7 +1105,7 @@ test.describe('BR-29, BR-82: the bare project URL and the bare /desk URL', () =>
     await seedProjectSpace(page, { role: 'owner' });
     await page.goto(`${deskUrl('agent')}?tab=limits`);
     await expect(page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Limits', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expectAgentDestination(page, 'Limits');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
     await expect(runsH1(page)).toHaveCount(0);
   });
@@ -1124,7 +1128,7 @@ test.describe('The project switcher', () => {
     await menu.getByRole('link', { name: new RegExp(name) }).click();
   };
   const agentUrl = (project: string) => new RegExp(`/o/${ORG}/p/${project}/desk/agent$`);
-  const agentsTabSelected = (page: Page): Locator => page.getByRole('tab', { name: 'Agents', exact: true });
+  const agentsCurrent = (page: Page): Locator => projectMenu(page).getByRole('link', { name: 'Agents', exact: true });
   const forbidden = (page: Page): Locator => page.getByText("You don't have access");
   const linkNames = async (menu: Locator): Promise<(string | undefined)[]> =>
     (await menu.getByRole('link').allInnerTexts()).map((t) => t.replace(/\s*\d+ needs you\s*$/, '').trim());
@@ -1251,19 +1255,16 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
     });
 
-    test('TC-51.5: from GitHub connection, Limits and Danger zone, P2 opens on the Agents tab with no tab in the address', async ({
+    test('TC-51.5: from GitHub connection, Limits and Danger zone, P2 opens on Agents with no tab in the address', async ({
       page,
     }) => {
       await page.goto(deskUrl('agent'));
-      for (const tab of ['GitHub connection', 'Limits', 'Danger zone']) {
-        await page
-          .getByRole('tablist', { name: 'Agent and project settings' })
-          .getByRole('tab', { name: tab, exact: true })
-          .click();
+      for (const name of ['GitHub connection', 'Limits', 'Danger zone']) {
+        await openAgentDestination(page, name);
         await expect(page).toHaveURL(/tab=/);
         await switchTo(page, 'invoicer-web');
         await expect(page).toHaveURL(agentUrl(P2));
-        await expect(agentsTabSelected(page)).toHaveAttribute('aria-selected', 'true');
+        await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
         await switchTo(page, 'invoicer-api');
         await expect(page).toHaveURL(agentUrl(P1));
       }
@@ -1279,16 +1280,16 @@ test.describe('The project switcher', () => {
       await expect(page).toHaveURL(/page=2/);
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(agentUrl(P2));
-      await expect(agentsTabSelected(page)).toHaveAttribute('aria-selected', 'true');
+      await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: 'Edit agent' })).toHaveCount(0);
     });
 
-    test('TC-51.7: an admin of P1 and viewer of P2 on an Agent & settings tab lands on P2 Runs, with no forbidden state', async ({
+    test('TC-51.7: an admin of P1 and viewer of P2 on an Agent & settings destination lands on P2 Runs, with no forbidden state', async ({
       page,
     }) => {
       await seedShell(page, 'adminP1ViewerP2');
       await page.goto(`${deskUrl('agent')}?tab=limits`);
-      await expect(page.getByRole('tab', { name: 'Limits', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expectAgentDestination(page, 'Limits');
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/runs$`));
       await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
@@ -1424,9 +1425,9 @@ test.describe('The project switcher', () => {
 
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(agentUrl(P2));
-      await expect(agentsTabSelected(page)).toHaveAttribute('aria-selected', 'true');
+      await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: /Add agent|Edit agent/ })).toHaveCount(0);
-      await page.getByRole('tab', { name: 'GitHub connection', exact: true }).click();
+      await openAgentDestination(page, 'GitHub connection');
       await expect(page.getByRole('radio', { name: 'Polling' })).toBeChecked();
       await expect(page.getByRole('radio', { name: '30 min', exact: true })).toBeChecked();
       await expect(page.getByRole('radio', { name: '5 min', exact: true })).not.toBeChecked();
@@ -1442,7 +1443,7 @@ test.describe('The project switcher', () => {
 
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(agentUrl(P2));
-      await expect(agentsTabSelected(page)).toHaveAttribute('aria-selected', 'true');
+      await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: 'Add agent' })).toHaveCount(0);
       await page.getByRole('button', { name: 'Add agent' }).click();
       await page.getByRole('radio', { name: 'Claude Code' }).click();
@@ -1467,7 +1468,7 @@ test.describe('The project switcher', () => {
       await expect(page.getByText('P1 unsaved name')).toHaveCount(0);
     });
 
-    test('TC-68.8: an unsaved Limits value on P1 is gone on P2, whose Limits tab shows P2 saved values', async ({
+    test('TC-68.8: an unsaved Limits value on P1 is gone on P2, whose Limits destination shows P2 saved values', async ({
       page,
     }) => {
       await seedShell(page, 'distinctProjects');
@@ -1477,8 +1478,8 @@ test.describe('The project switcher', () => {
       await timeout.fill('5');
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(agentUrl(P2));
-      await expect(agentsTabSelected(page)).toHaveAttribute('aria-selected', 'true');
-      await page.getByRole('tab', { name: 'Limits', exact: true }).click();
+      await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
+      await openAgentDestination(page, 'Limits');
       await expect(timeout).toHaveValue('2');
     });
 
@@ -1516,13 +1517,13 @@ test.describe('The project switcher', () => {
 
       await page.goBack();
       await expect(page).toHaveURL(agentUrl(P2));
-      await expect(agentsTabSelected(page)).toHaveAttribute('aria-selected', 'true');
+      await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.getByText('Codex - invoicer-api')).toHaveCount(0);
 
       await page.goForward();
       await expect(page).toHaveURL(agentUrl(P1));
-      await expect(agentsTabSelected(page)).toHaveAttribute('aria-selected', 'true');
+      await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(page.getByText('Codex - invoicer-api', { exact: true })).toBeVisible();
     });
@@ -1607,9 +1608,7 @@ test.describe('BR-38: the run page starts collapsed', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(runUrl(IDLE_RUN));
     await expandButton(page).click();
-    await expect
-      .poll(() => menuLabels(projectMenu(page)))
-      .toEqual(['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository']);
+    await expect.poll(() => menuLabels(projectMenu(page))).toEqual(OWNER_MENU);
   });
 
   test('TC-38.3: after expanding on a run page and going back to Runs, each run opens collapsed', async ({ page }) => {
@@ -1817,31 +1816,33 @@ test.describe('BR-41: the run page header', () => {
     );
   });
 
-  test('TC-41.4: "Connection details" and "Switch to polling" open the GitHub connection tab', async ({ page }) => {
+  test('TC-41.4: "Connection details" and "Switch to polling" open the GitHub connection destination', async ({
+    page,
+  }) => {
     const docsRuns = `/o/${ORG}/p/${ids.project.docsSite}/runs?filter=ignored`;
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Connection details' }).click();
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-    await expect(page.getByRole('tab', { name: 'GitHub connection', selected: true })).toBeVisible();
+    await expectAgentDestination(page, 'GitHub connection');
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Switch to polling' }).click();
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-    await expect(page.getByRole('tab', { name: 'GitHub connection', selected: true })).toBeVisible();
+    await expectAgentDestination(page, 'GitHub connection');
   });
 
-  test('TC-41.5: "Change time limit" on a timed-out run opens the Limits tab', async ({ page }) => {
+  test('TC-41.5: "Change time limit" on a timed-out run opens the Limits destination', async ({ page }) => {
     await page.goto(runUrl(TRANSCRIPT_TIMED_OUT_RUN));
     await page.getByRole('link', { name: 'Change time limit' }).click();
     await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
-    await expect(page.getByRole('tab', { name: 'Limits', selected: true })).toBeVisible();
+    await expectAgentDestination(page, 'Limits');
   });
 
-  test('TC-41.6: "Replace credential" opens the Agents tab with that run agent pane', async ({ page }) => {
+  test('TC-41.6: "Replace credential" opens the Agents destination with that run agent pane', async ({ page }) => {
     await seedAgents(page, 'perAgentModels');
     await page.goto(runUrl(NO_CREDENTIAL_RUN));
     await page.getByRole('link', { name: 'Replace credential' }).click();
     await expect(page).toHaveURL(new RegExp(`/desk/agent\\?agent=${agentListId(1)}$`));
-    await expect(page.getByRole('tab', { name: 'Agents', selected: true })).toBeVisible();
+    await expectAgentDestination(page, 'Agents');
     await expect(page.getByRole('complementary', { name: 'Edit agent' })).toBeVisible();
   });
 });
@@ -2185,23 +2186,25 @@ test.describe('BR-7: the current item', () => {
   test('TC-7.2: on each project page exactly the matching project menu item is current', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const [name, path] of [
-      ['Runs', 'runs'],
-      ['Routing rules', 'desk/rules'],
-      ['Skills', 'desk/skills'],
-      ['Workspace setup', 'desk/setup'],
-      ['Agent & settings', 'desk/agent'],
-      ['Members', 'desk/members'],
-      ['Audit log', 'desk/audit'],
-    ] as const) {
+    for (const { heading, item, path } of [
+      { heading: 'Runs', item: 'Runs', path: 'runs' },
+      { heading: 'Routing rules', item: 'Routing rules', path: 'desk/rules' },
+      { heading: 'Skills', item: 'Skills', path: 'desk/skills' },
+      { heading: 'Workspace setup', item: 'Workspace setup', path: 'desk/setup' },
+      { heading: 'Agent & settings', item: 'Agents', path: 'desk/agent' },
+      { heading: 'Members', item: 'Members', path: 'desk/members' },
+      { heading: 'Audit log', item: 'Audit log', path: 'desk/audit' },
+    ]) {
       await page.goto(`/o/${ORG}/p/${P1}/${path}`);
-      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
       const menu = projectMenu(page);
       await expect(menu.locator('[aria-current]')).toHaveCount(1);
-      await expect(menu.getByRole('link', { name: new RegExp(`^${name.replace(/[&]/g, '\\$&')}`) })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
+      // Runs carries a "needs you" badge, so its accessible name has a suffix.
+      const link =
+        item === 'Runs'
+          ? menu.getByRole('link', { name: /^Runs/ })
+          : menu.getByRole('link', { name: item, exact: true });
+      await expect(link).toHaveAttribute('aria-current', 'page');
     }
   });
 });

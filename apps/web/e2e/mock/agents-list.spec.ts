@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { answerRequest, INVOICER_API, ORG, seedAgents } from './mock';
+import { answerRequest, INVOICER_API, ORG, currentProjectItem, seedAgents } from './mock';
 
 /*
  * The Agents tab (spec 2026-11-24-multi-agent-configs-design.md, BR-1 to BR-3, BR-23, BR-25, BR-62). The mock store
@@ -29,7 +29,7 @@ const OWN_ENDPOINT = 'OpenCode - Own endpoint';
 const FILE = 'OpenCode - Credentials file';
 const NO_SIGN_IN = 'OpenCode - No sign-in';
 
-test.describe('BR-1: the Agents tab', () => {
+test.describe('BR-1: the Agents destination', () => {
   test.beforeEach(async ({ page }) => {
     await seedAgents(page, 'perAgentModels');
   });
@@ -38,7 +38,7 @@ test.describe('BR-1: the Agents tab', () => {
     page,
   }) => {
     await open(page);
-    await expect(page.getByRole('tab', { name: 'Agents', exact: true, selected: true })).toBeVisible();
+    await expect(currentProjectItem(page)).toHaveText('Agents');
     await expect(page.getByRole('heading', { level: 2, name: 'Agents', exact: true })).toBeVisible();
     await expect(
       page.getByText('Configure the agent runtimes and accounts available to this project.', { exact: true }),

@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { TabPanel, Tabs } from '@/ds';
+import { useState, type ReactNode } from 'react';
 import {
   AgentPane,
   PageHeader,
@@ -26,29 +25,20 @@ export type { AgentLimits, LimitField };
 
 export type DeskAgentTab = 'agents' | 'github' | 'limits' | 'danger';
 
-const TAB_PREFIX = 'agent-settings';
-const TABS: { value: DeskAgentTab; label: string }[] = [
-  { value: 'agents', label: 'Agents' },
-  { value: 'github', label: 'GitHub connection' },
-  { value: 'limits', label: 'Limits' },
-  { value: 'danger', label: 'Danger zone' },
-];
-
 export interface DeskAgentProps {
   /** The project, its connection and the setup warning. */
   frame: DeskFrameData;
-  /** The open tab; without it the screen keeps its own, starting on `agents`. */
+  /** The open destination; without it the screen shows Agents. */
   tab?: DeskAgentTab;
-  onTabChange?(tab: DeskAgentTab): void;
-  /** Agents tab: the list, its state and its row actions. */
+  /** Agents: the list, its state and its row actions. */
   agents?: AgentListProps;
-  /** Agents tab: the add, edit or view pane, a right column beside the list. */
+  /** Agents: the add, edit or view pane, a right column beside the list. */
   pane?: AgentPaneProps;
-  /** Agents tab: the delete confirmation or why the delete is refused. */
+  /** Agents: the delete confirmation or why the delete is refused. */
   deleteDialog?: DeleteAgentDialogProps;
   /** GitHub connection rows. A Trigger mode row is added after Repository. */
   github: { term: string; value: ReactNode }[];
-  /** The GitHub tab could not load, or is loading. */
+  /** The GitHub panel could not load, or is loading. */
   githubState?: 'ready' | 'loading' | 'error';
   githubError?: { requestId?: string };
   onRetryGithub?(): void;
@@ -77,7 +67,7 @@ export interface DeskAgentProps {
   savingLimits?: boolean;
   /** The reader may see the limits but not change them. */
   limitsReadOnly?: boolean;
-  /** Called after the delete is confirmed in a dialog. Without it there is no Danger zone tab (project admins). */
+  /** Called after the delete is confirmed in a dialog. Without it there is no Danger zone panel (project admins). */
   onDeleteProject?(): void;
 }
 
@@ -93,7 +83,7 @@ const NO_LIST: AgentListProps = {
   onDelete: () => undefined,
 };
 
-/** The Limits tab with its own form state: leaving the tab drops unsaved edits (BR-58), saved values stay. */
+/** The Limits destination with its own form state: leaving it drops unsaved edits (BR-58), saved values stay. */
 function LimitsTab({ limits, ...panel }: { limits: AgentLimits } & Omit<LimitsPanelProps, 'form'>) {
   const form = useLimitsForm(limits);
   return <LimitsPanel form={form} {...panel} />;
@@ -102,7 +92,6 @@ function LimitsTab({ limits, ...panel }: { limits: AgentLimits } & Omit<LimitsPa
 export function DeskAgent({
   frame,
   tab,
-  onTabChange,
   agents = NO_LIST,
   pane,
   deleteDialog,
@@ -126,14 +115,9 @@ export function DeskAgent({
   limitsReadOnly = false,
   onDeleteProject,
 }: DeskAgentProps) {
-  const [ownTab, setOwnTab] = useState<DeskAgentTab>('agents');
-  const tabs = onDeleteProject ? TABS : TABS.filter((t) => t.value !== 'danger');
-  const requested = tab ?? ownTab;
-  const active = tabs.some((t) => t.value === requested) ? requested : 'agents';
-  const changeTab = (next: DeskAgentTab) => {
-    setOwnTab(next);
-    onTabChange?.(next);
-  };
+  // The destinations live in the project sidebar now: this screen only draws the one the address selected. Danger
+  // without the right (a project admin) falls back to Agents, as it did when it was a tab.
+  const active: DeskAgentTab = tab === 'danger' && onDeleteProject === undefined ? 'agents' : (tab ?? 'agents');
 
   const [ownMode, setMode] = useState<TriggerMode>(connection?.mode ?? 'webhook');
   const [ownInterval, setPollEvery] = useState(pollInterval);
@@ -145,67 +129,46 @@ export function DeskAgent({
     onTriggerChange?.(next);
   };
 
-  // The strip scrolls sideways inside itself on a phone: keep the selected tab in view without moving the page.
-  const stripRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    stripRef.current
-      ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [active]);
-
   const paneOpen = active === 'agents' && pane !== undefined;
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
-  const strip = (
-    <div ref={stripRef} className={styles.agentTabs}>
-      <Tabs tabs={tabs} value={active} onChange={changeTab} label="Agent and project settings" idPrefix={TAB_PREFIX} />
-    </div>
-  );
-  const panels = (
-    <>
-      <TabPanel value="agents" active={active} idPrefix={TAB_PREFIX}>
-        <AgentsPanel list={agents} deleteDialog={deleteDialog} lead={lead} />
-      </TabPanel>
-      <TabPanel value="github" active={active} idPrefix={TAB_PREFIX}>
-        <GitHubPanel
-          state={githubState}
-          error={githubError}
-          onRetry={onRetryGithub}
-          items={github}
-          mode={mode}
-          interval={interval}
-          onTriggerChange={pick}
-          triggerError={triggerError}
-          onCheckNow={onCheckNow}
-          checkingNow={checkingNow}
-          checkNowError={checkNowError}
-          lead={lead}
-        />
-      </TabPanel>
-      <TabPanel value="limits" active={active} idPrefix={TAB_PREFIX}>
-        <LimitsTab
-          limits={limits}
-          onSave={onSaveLimits}
-          errors={limitsErrors}
-          error={limitsError}
-          saving={savingLimits}
-          readOnly={limitsReadOnly}
-          lead={lead}
-        />
-      </TabPanel>
-      {onDeleteProject && (
-        <TabPanel value="danger" active={active} idPrefix={TAB_PREFIX}>
-          <DangerPanel onDeleteProject={onDeleteProject} lead={lead} />
-        </TabPanel>
-      )}
-    </>
-  );
-  // The shell draws the bar and the menu: one main holding the column (header, tabs, panel) and the side pane.
+  // The shell draws the bar and the menu: one main holding the column (header and panel) and the side pane.
   return (
     <main className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
       <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
         <PageHeader title="Agent & settings" />
-        {strip}
-        {panels}
+        <div className={styles.agentPanel}>
+          {active === 'agents' && <AgentsPanel list={agents} deleteDialog={deleteDialog} lead={lead} />}
+          {active === 'github' && (
+            <GitHubPanel
+              state={githubState}
+              error={githubError}
+              onRetry={onRetryGithub}
+              items={github}
+              mode={mode}
+              interval={interval}
+              onTriggerChange={pick}
+              triggerError={triggerError}
+              onCheckNow={onCheckNow}
+              checkingNow={checkingNow}
+              checkNowError={checkNowError}
+              lead={lead}
+            />
+          )}
+          {active === 'limits' && (
+            <LimitsTab
+              limits={limits}
+              onSave={onSaveLimits}
+              errors={limitsErrors}
+              error={limitsError}
+              saving={savingLimits}
+              readOnly={limitsReadOnly}
+              lead={lead}
+            />
+          )}
+          {active === 'danger' && onDeleteProject !== undefined && (
+            <DangerPanel onDeleteProject={onDeleteProject} lead={lead} />
+          )}
+        </div>
       </div>
       {paneOpen && <AgentPane key={`${pane.mode}-${pane.agent?.id ?? 'new'}`} {...pane} />}
     </main>

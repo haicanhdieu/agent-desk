@@ -1,6 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import { AGENT_KIND_CAPABILITIES, type AgentKind } from '@agentdesk/contracts';
-import { BUILTIN, FIRST_CREATED_AGENT, ORG, OTHER, options, seedAgents, setAgentModels } from './mock';
+import {
+  BUILTIN,
+  FIRST_CREATED_AGENT,
+  ORG,
+  OTHER,
+  openAgentDestination,
+  options,
+  seedAgents,
+  setAgentModels,
+} from './mock';
 
 const GATEWAY = 'https://gateway.harbor-labs.com';
 const TOKEN = 'sk-ant-oat01-e2e-not-a-real-token';
@@ -178,7 +187,7 @@ function recordWrites(page: Page): string[] {
   return writes;
 }
 
-/** From a wizard step back to the projects list by the browser history (as many steps as it takes), then the new project's Agents tab. */
+/** From a wizard step back to the projects list by the browser history (as many steps as it takes), then the new project's Agents destination. */
 async function openAgentsTab(page: Page): Promise<void> {
   for (let i = 0; i < 5 && !new URL(page.url()).pathname.endsWith('/projects'); i++) {
     const from = page.url();
@@ -187,8 +196,7 @@ async function openAgentsTab(page: Page): Promise<void> {
   }
   await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
   await page.getByRole('link', { name: 'demo', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Project menu' }).getByRole('link', { name: 'Agent & settings' }).click();
-  await expect(page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
+  await openAgentDestination(page, 'Agents');
   await expect(agentsList(page).first()).toBeVisible();
 }
 

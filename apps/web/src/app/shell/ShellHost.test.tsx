@@ -63,7 +63,7 @@ function buildTree(): AnyRoute {
       getParentRoute: () => root,
       path,
       ...(chrome && { staticData: { chrome } }),
-      validateSearch: (s: Record<string, unknown>) => ({ tab: typeof s.tab === 'string' ? s.tab : undefined }),
+      validateSearch: (s: Record<string, unknown>) => ({ ...s, tab: typeof s.tab === 'string' ? s.tab : undefined }),
       component: () => page,
     });
   return root.addChildren([
@@ -101,6 +101,7 @@ function buildTree(): AnyRoute {
       standard({ scope: 'org', item: 'projects', crumb: 'Missing' }),
       <Page name="Missing" state="notFound" />,
     ),
+    route('/o/$org/p/$project/desk/agent', standard({ scope: 'project', item: 'agent', crumb: 'Agent & settings' })),
   ]);
 }
 
@@ -238,6 +239,57 @@ describe('ShellHost: the page stays mounted', () => {
     expect(screen.getByRole('link', { name: 'Projects', current: 'page' })).toBeInTheDocument();
     expect(document.title).toBe(title);
     expect(crumb()).toBe('Alice');
+  });
+});
+
+describe('ShellHost: the Agent menu item follows the tab in the address', () => {
+  const agentHref = `/o/alice/p/${ids.project.invoicerApi}/desk/agent`;
+  const currentItems = () =>
+    within(screen.getByRole('navigation', { name: 'Project menu' }))
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('aria-current') === 'page')
+      .map((link) => link.textContent);
+
+  it.each([
+    [undefined, 'Agents'],
+    ['github', 'GitHub connection'],
+    ['limits', 'Limits'],
+    ['danger', 'Danger zone'],
+  ] as const)('a deep link with tab=%s marks only %s', async (tab, name) => {
+    await renderRoute(`${agentHref}${tab === undefined ? '' : `?tab=${tab}`}`, org());
+    await screen.findByRole('navigation', { name: 'Project menu' });
+    await waitFor(() => expect(currentItems()).toEqual([name]));
+  });
+
+  it('keeps the chosen item when Agents-only search params accompany the tab', async () => {
+    await renderRoute(`${agentHref}?tab=github&agent=${ids.agent.invoicerApi}&page=2`, org());
+    await screen.findByRole('navigation', { name: 'Project menu' });
+    await waitFor(() => expect(currentItems()).toEqual(['GitHub connection']));
+  });
+
+  it('follows a tab change, back and forward without remounting the page', async () => {
+    const { router } = await renderRoute(agentHref, org());
+    await screen.findByRole('navigation', { name: 'Project menu' });
+    await waitFor(() => expect(currentItems()).toEqual(['Agents']));
+    expect(mounts).toBe(1);
+
+    await act(() => router.navigate({ href: `${agentHref}?tab=limits` }));
+    await waitFor(() => expect(currentItems()).toEqual(['Limits']));
+    await act(async () => router.history.back());
+    await waitFor(() => expect(currentItems()).toEqual(['Agents']));
+    await act(async () => router.history.forward());
+    await waitFor(() => expect(currentItems()).toEqual(['Limits']));
+    expect(mounts).toBe(1);
+    expect(unmounts).toBe(0);
+  });
+
+  it('keeps the collapse choice while the tab changes', async () => {
+    const { router, user } = await renderRoute(agentHref, org());
+    await screen.findByRole('navigation', { name: 'Project menu' });
+    await user.click(screen.getByRole('button', { name: 'Collapse menu' }));
+    await act(() => router.navigate({ href: `${agentHref}?tab=limits` }));
+    expect(await screen.findByRole('button', { name: 'Expand menu' })).toBeInTheDocument();
+    expect(mounts).toBe(1);
   });
 });
 

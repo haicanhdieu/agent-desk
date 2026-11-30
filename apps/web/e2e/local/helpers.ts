@@ -647,19 +647,21 @@ export const addressInput = (page: Page) => page.getByRole('textbox', { name: 'A
 /** The pane's credential entry: its label is the authentication's name ("Subscription token" for Claude Code). */
 export const newToken = (page: Page) => page.getByRole('textbox', { name: 'Subscription token', exact: true });
 export const newTokenValue = () => `sk-ant-e2e-${randomBytes(8).toString('hex')}`;
-/** The Edit agent pane (a side pane on the Agents tab). */
+/** The Edit agent pane (a side pane on the Agents destination). */
 export const agentPane = (page: Page) => page.getByRole('complementary', { name: 'Edit agent' });
 
-/** Desk → Agent & settings on one tab (the address carries `?tab=` for every tab but Agents). */
+/** Desk → Agent & settings on one destination (the address carries `?tab=` for every item but Agents). */
 export async function openAgent(page: Page, handle: string, projectId: string, tab: AgentTab = 'agents') {
   await page.goto(`${deskAgentUrl(handle, projectId)}${tab === 'agents' ? '' : `?tab=${tab}`}`);
   await expect(page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
-  const tabName = { agents: 'Agents', github: 'GitHub connection', limits: 'Limits', danger: 'Danger zone' }[tab];
-  await expect(
-    page
-      .getByRole('tablist', { name: 'Agent and project settings' })
-      .getByRole('tab', { name: tabName, exact: true, selected: true }),
-  ).toBeVisible();
+  const menu = page.getByRole('navigation', { name: 'Project menu' });
+  const name = { agents: 'Agents', github: 'GitHub connection', limits: 'Limits', danger: 'Danger zone' }[tab];
+  // A project admin has no Danger zone item: the address falls back to Agents, and the menu marks Agents then.
+  const current =
+    tab === 'danger' && (await menu.getByRole('link', { name: 'Danger zone', exact: true }).count()) === 0
+      ? 'Agents'
+      : name;
+  await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
 /** The Edit agent pane of one agent, opened by its address (`?agent=<id>`) once the model picker has its whole list. */

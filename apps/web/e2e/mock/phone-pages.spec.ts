@@ -4,6 +4,7 @@ import { INVITATIONS_MOCK_NOW } from '../../src/mocks/dto/invitations';
 import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
 import { FOREIGN } from '../../src/mocks/msw/shellScenarios';
 import {
+  AGENT_DESTINATIONS,
   IDLE_RUN,
   INVOICER_API,
   NO_CREDENTIAL_RUN,
@@ -11,7 +12,10 @@ import {
   PAUSED_RUN,
   SESSION_MOCK_NOW,
   TRANSCRIPT_TIMED_OUT_RUN,
+  agentLink,
+  expectAgentDestination,
   holdReads,
+  openAgentDestination,
   seedAgents,
   seedOnboarding,
   seedPlatform,
@@ -54,6 +58,8 @@ const overlaps = (a: Box, b: Box): boolean =>
 async function expectBarFits(page: Page, width: number): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
   const controls = bar(page).locator('a:visible, button:visible');
+  // The shell renders a loading status before the bar's controls; measure the settled bar, not that first frame.
+  await expect(controls.first()).toBeVisible();
   const boxes: Box[] = [];
   for (let i = 0; i < (await controls.count()); i += 1) boxes.push(await boxOf(controls.nth(i)));
   expect(boxes.length).toBeGreaterThan(0);
@@ -224,8 +230,9 @@ async function expectPageFits(page: Page, width: number): Promise<void> {
   const main = page.getByRole('main').first();
   expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   const content = main.locator('h1, h2, form, dl, input, a:visible, button:visible, [role="alert"]');
+  // Wait for real page content: the shell shows a status while the route and its data settle.
+  await expect(content.first()).toBeVisible();
   const count = await content.count();
-  expect(count).toBeGreaterThan(0);
   for (let i = 0; i < count; i += 1) {
     const b = await content.nth(i).boundingBox();
     if (!b) continue;
@@ -388,8 +395,6 @@ const ENDPOINT = 'https://llm.harbor-labs.com/v1';
 const pickAgent = (page: Page, label: string) => page.getByRole('radio', { name: label, exact: true }).check();
 const cont = (page: Page) => page.getByRole('button', { name: 'Continue', exact: true });
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 1 });
-const selectedTab = (page: Page) =>
-  page.getByRole('tablist', { name: 'Agent and project settings' }).getByRole('tab', { selected: true });
 
 /** The wizard's one column fits the window and each named control is inside it, enabled and not covered. */
 async function expectUsable(page: Page, controls: Locator[]): Promise<void> {
@@ -444,23 +449,23 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     inside(await boxOf(page.getByRole('dialog', { name: 'Actions for invoicer-api' })), 390, 844);
   });
 
-  test('TC-28.4: More, Agent & settings opens the Agents tab with no tab in the address', async ({ page }) => {
+  test('TC-28.4: More, Agent & settings opens the Agents destination with no tab in the address', async ({ page }) => {
     await page.goto(`/o/${ORG}/projects`);
     await page.getByRole('button', { name: 'More for invoicer-api' }).click();
     await page
       .getByRole('dialog', { name: 'Actions for invoicer-api' })
       .getByRole('link', { name: 'Agent & settings' })
       .click();
-    await expect(selectedTab(page)).toHaveText('Agents');
+    await expectAgentDestination(page, 'Agents');
     await expect(page).toHaveURL(/\/desk\/agent$/);
   });
 
-  test('TC-65.38: the card switch-to-polling link opens the GitHub connection tab', async ({ page }) => {
+  test('TC-65.38: the card switch-to-polling link opens the GitHub connection destination', async ({ page }) => {
     await page.goto(`/o/${ORG}/projects`);
     const link = page.getByRole('link', { name: 'Switch to polling for docs-site' });
     await expectUsable(page, [link]);
     await link.click();
-    await expect(selectedTab(page)).toHaveText('GitHub connection');
+    await expectAgentDestination(page, 'GitHub connection');
   });
 
   test('TC-65.3: the Agent step stacks its cards, wraps ten chips and every pick can be filled', async ({ page }) => {
@@ -615,6 +620,7 @@ test.describe('BR-65: Runs at 390', () => {
     expect(await row.evaluate((el) => getComputedStyle(el).overflowX)).toBe('auto');
     await row.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
     const last = row.getByRole('button', { name: /^Ignored/ });
+    await last.scrollIntoViewIfNeeded();
     await expect(last).toBeVisible();
     inside(await boxOf(last), 390, 844);
     const needsYou = chips.getByRole('button', { name: /^Needs you/ });
@@ -742,8 +748,6 @@ test.describe('BR-65: the run page at 390', () => {
   });
 
   test('TC-65.37: the run agent name and the run links keep their targets from the Details view', async ({ page }) => {
-    const settings = (p: Page) =>
-      p.getByRole('tablist', { name: 'Agent and project settings' }).getByRole('tab', { selected: true });
     // "Change time limit" on a timed-out run, and the agent name in Details.
     await page.goto(runPath(TRANSCRIPT_TIMED_OUT_RUN));
     await page.getByRole('radiogroup', { name: 'Run view switch' }).getByRole('radio', { name: 'Details' }).tap();
@@ -754,7 +758,7 @@ test.describe('BR-65: the run page at 390', () => {
     await page.getByRole('radiogroup', { name: 'Run view switch' }).getByRole('radio', { name: 'Terminal' }).tap();
     await page.getByRole('link', { name: 'Change time limit' }).tap();
     await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
-    await expect(settings(page)).toHaveText('Limits');
+    await expectAgentDestination(page, 'Limits');
     await expectPageFits(page, 390);
 
     // "Replace credential" on a run that failed for a missing credential.
@@ -773,7 +777,7 @@ test.describe('BR-65: the run page at 390', () => {
       await page.goto(docsRuns);
       await page.getByRole('link', { name }).tap();
       await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-      await expect(settings(page)).toHaveText('GitHub connection');
+      await expectAgentDestination(page, 'GitHub connection');
     }
   });
 });
@@ -1086,14 +1090,12 @@ test.describe('BR-65: Skills at 390', () => {
 
 /*
  * Agent & settings at 390 (TC-65.13, TC-65.28 to TC-65.32, TC-65.34, TC-65.35). The page fills the window: the page itself
- * never scrolls, the open tab's panel or the pane body does, so every fit check also reads the scroll areas. The scenario
- * `manyAgents` lists 30 agents; the shell scenario `phoneLongAgentName` lists 30 with the third named with 256 characters.
+ * never scrolls, the open destination's panel or the pane body does, so every fit check also reads the scroll area. The
+ * destinations are links in the Project menu drawer, which opens over the page and closes on navigation or Escape. The
+ * scenario `manyAgents` lists 30 agents; `phoneLongAgentName` lists 30 with the third named with 256 characters.
  */
 const agentPath = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
-const AGENT_TABS = ['Agents', 'GitHub connection', 'Limits', 'Danger zone'] as const;
 
-const tabStrip = (page: Page): Locator => page.getByRole('tablist', { name: 'Agent and project settings' });
-const agentTab = (page: Page, name: string): Locator => tabStrip(page).getByRole('tab', { name, exact: true });
 const agentsList = (page: Page): Locator => page.getByRole('region', { name: 'Agents list' });
 const agentRows = (page: Page): Locator => agentsList(page).getByRole('listitem');
 const agentPaneOf = (page: Page, name: 'Add agent' | 'Edit agent'): Locator =>
@@ -1106,31 +1108,14 @@ async function openAgentPage(page: Page, search = ''): Promise<void> {
   await expect(agentHeading(page)).toBeVisible();
 }
 
-/** The scroll areas of a tab: the panel and the region inside it that holds the content. */
-const tabAreas = (page: Page, name: string): Locator[] => [
-  page.getByRole('tabpanel'),
-  page.getByRole('region', { name: name === 'Agents' ? 'Agents list' : name, exact: true }),
-];
+/** The scrolling panel of a destination, named after the destination (Agents has its own list region). */
+const destinationArea = (page: Page, name: string): Locator =>
+  page.getByRole('region', { name: name === 'Agents' ? 'Agents list' : name, exact: true });
 
-/** The strip is one row: its tabs share a line, and the strip stays inside the window (it scrolls inside itself). */
-async function expectStripOneRow(page: Page, width: number): Promise<void> {
-  const strip = await boxOf(tabStrip(page));
-  expect(strip.x).toBeGreaterThanOrEqual(-1);
-  expect(strip.x + strip.width).toBeLessThanOrEqual(width + 1);
-  const tabs = tabStrip(page).getByRole('tab');
-  const ys: number[] = [];
-  for (let i = 0; i < (await tabs.count()); i += 1) ys.push((await boxOf(tabs.nth(i))).y);
-  expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(1);
-}
-
-/** Opens a tab from the strip, scrolling the strip sideways as a person would, and checks the fit. */
-async function openTabFromStrip(page: Page, name: string): Promise<void> {
-  const tab = agentTab(page, name);
-  await tab.scrollIntoViewIfNeeded();
-  await tab.click();
-  await expect(tab).toHaveAttribute('aria-selected', 'true');
-  await expectStripOneRow(page, 390);
-  await expectFillPageFits(page, tabAreas(page, name));
+/** Opens a destination from the Project menu drawer, as a person does, and checks the fit with the drawer closed. */
+async function openDestination(page: Page, name: string): Promise<void> {
+  await openAgentDestination(page, name);
+  await expectFillPageFits(page, [destinationArea(page, name)]);
 }
 
 /** "Save limits" stays pinned under the scrolling panel and inside the window; the save works. */
@@ -1203,13 +1188,13 @@ async function expectPaneControlsReachable(pane: Locator, width: number): Promis
   }
 }
 
-/** The pane is open in place of the list, under the heading and the strip, at the full content width. */
+/** The pane is open in place of the list, under the heading, at the full content width. */
 async function expectAgentPaneInPlaceOfList(page: Page, pane: Locator, width: number): Promise<void> {
   await expect(pane).toBeVisible();
-  const [box, strip] = [await boxOf(pane), await boxOf(tabStrip(page))];
+  const [box, header] = [await boxOf(pane), await boxOf(agentHeading(page))];
   expect(box.x).toBeLessThanOrEqual(1);
   expect(box.width).toBeGreaterThanOrEqual(width - 1);
-  expect(box.y).toBeGreaterThanOrEqual(strip.y + strip.height - 1);
+  expect(box.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
   await expect(agentsList(page)).toBeHidden();
   await expect(agentHeading(page)).toBeVisible();
   await expectFillPageFits(page, [paneBodyOf(pane)]);
@@ -1218,27 +1203,34 @@ async function expectAgentPaneInPlaceOfList(page: Page, pane: Locator, width: nu
 test.describe('BR-65: Agent & settings at 390', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test('TC-65.13: the four tabs open from a strip that scrolls inside itself; Save limits is pinned and Delete project is reachable', async ({
+  test('TC-65.13: the four destinations open from the drawer, Save limits is pinned and Delete project is reachable', async ({
     page,
   }) => {
     await openAgentPage(page);
-    await expect(tabStrip(page).getByRole('tab')).toHaveText([...AGENT_TABS]);
-    await expectStripOneRow(page, 390);
-    await expectFillPageFits(page, tabAreas(page, 'Agents'));
-    for (const name of AGENT_TABS) {
-      await openTabFromStrip(page, name);
-      await expectPhoneKeepsControls(page, () => [tabStrip(page), page.getByRole('tabpanel')]);
+    // The drawer holds the three Agent destinations and, for this owner, the Danger zone link too.
+    const drawer = page.getByRole('dialog', { name: 'Main menu' });
+    const menu = page.getByRole('navigation', { name: 'Project menu' });
+    for (const name of AGENT_DESTINATIONS) await expect(await agentLink(page, name)).toBeVisible();
+    await expect(menu.getByRole('list', { name: 'Configure' })).toBeVisible();
+    await expect(menu.getByRole('list', { name: 'Danger zone' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close menu' }).click();
+    await expect(drawer).toHaveCount(0);
+
+    await expectFillPageFits(page, [destinationArea(page, 'Agents')]);
+    for (const name of AGENT_DESTINATIONS) {
+      await openDestination(page, name);
+      await expectPhoneKeepsControls(page, () => [destinationArea(page, name)]);
     }
 
-    await openTabFromStrip(page, 'Limits');
+    await openDestination(page, 'Limits');
     const field = await boxOf(page.getByLabel('Run time limit', { exact: true }));
     const other = await boxOf(page.getByLabel('End idle runs after'));
     expect(other.y).toBeGreaterThan(field.y);
     expect(Math.abs(other.x - field.x)).toBeLessThanOrEqual(1);
     await saveLimits(page);
 
-    await openTabFromStrip(page, 'Danger zone');
-    const remove = page.getByRole('tabpanel').getByRole('button', { name: 'Delete project', exact: true });
+    await openDestination(page, 'Danger zone');
+    const remove = destinationArea(page, 'Danger zone').getByRole('button', { name: 'Delete project', exact: true });
     await remove.scrollIntoViewIfNeeded();
     const removeBox = await boxOf(remove);
     expect(removeBox.x + removeBox.width).toBeLessThanOrEqual(390 + 1);
@@ -1250,16 +1242,30 @@ test.describe('BR-65: Agent & settings at 390', () => {
     await expect(confirm).toBeHidden();
   });
 
-  test('TC-65.28: a project admin reaches three tabs, no Danger zone, and the Limits save works', async ({ page }) => {
-    await seedShell(page, 'adminP1ViewerP2');
+  test('TC-65.28: a project admin reaches three destinations, no Danger zone, and ?tab=danger shows Agents', async ({
+    page,
+  }) => {
+    await seedProjectSpace(page, { role: 'projectAdmin' });
     await openAgentPage(page);
-    await expect(tabStrip(page).getByRole('tab')).toHaveText(['Agents', 'GitHub connection', 'Limits']);
-    await expect(agentTab(page, 'Danger zone')).toHaveCount(0);
+    const drawer = page.getByRole('dialog', { name: 'Main menu' });
+    const menu = page.getByRole('navigation', { name: 'Project menu' });
+    await page.getByRole('button', { name: 'Open menu' }).click();
     for (const name of ['Agents', 'GitHub connection', 'Limits']) {
-      await openTabFromStrip(page, name);
-      await expectPhoneKeepsControls(page, () => [tabStrip(page), page.getByRole('tabpanel')]);
+      await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
+    }
+    await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close menu' }).click();
+    await expect(drawer).toHaveCount(0);
+
+    for (const name of ['Agents', 'GitHub connection', 'Limits']) {
+      await openDestination(page, name);
+      await expectPhoneKeepsControls(page, () => [destinationArea(page, name)]);
     }
     await saveLimits(page);
+
+    await openAgentPage(page, '?tab=danger');
+    await expectAgentDestination(page, 'Agents');
+    await expect(page.getByRole('button', { name: 'Delete project', exact: true })).toHaveCount(0);
   });
 
   test('TC-65.29: stacked rows keep everything the 1440 rows show; the 256-character name, pager and row menu fit', async ({
@@ -1268,7 +1274,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     await seedShell(page, 'phoneLongAgentName');
     await openAgentPage(page);
     await expect(longNamed(page)).toHaveCount(1);
-    await expectFillPageFits(page, tabAreas(page, 'Agents'));
+    await expectFillPageFits(page, [destinationArea(page, 'Agents')]);
 
     // "Add agent" is usable: enabled and inside the 16px gutters.
     const add = page.getByRole('button', { name: 'Add agent' });
@@ -1314,7 +1320,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     expect(nextBox.y + nextBox.height).toBeLessThanOrEqual(844 + 1);
     await next.click();
     await expect(agentRows(page)).toHaveCount(10);
-    await expectFillPageFits(page, tabAreas(page, 'Agents'));
+    await expectFillPageFits(page, [destinationArea(page, 'Agents')]);
     await pager.getByRole('button', { name: 'Previous' }).click();
     await expect(agentRows(page)).toHaveCount(20);
 
@@ -1352,7 +1358,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
       expect(b.x).toBeGreaterThanOrEqual(-1);
       expect(b.x + b.width).toBeLessThanOrEqual(390 + 1);
     }
-    await expectFillPageFits(page, tabAreas(page, 'Agents'));
+    await expectFillPageFits(page, [destinationArea(page, 'Agents')]);
     await expectPhoneKeepsControls(page, () => [dialog]);
     await dialog.getByRole('button', { name: 'Delete agent', exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -1406,20 +1412,12 @@ test.describe('BR-65: Agent & settings at 390', () => {
     await expect(agentsList(page).getByText('Claude - Phone', { exact: true })).toBeVisible();
   });
 
-  test('TC-65.34: ?tab=danger opens with the Danger zone tab in view and the page not wider than the window', async ({
+  test('TC-65.34: ?tab=danger opens the Danger zone destination and the page is not wider than the window', async ({
     page,
   }) => {
     await openAgentPage(page, '?tab=danger');
-    const tab = agentTab(page, 'Danger zone');
-    await expect(tab).toHaveAttribute('aria-selected', 'true');
-    // In view without the person scrolling the strip: the tab lies inside the strip's visible box.
-    await expect
-      .poll(async () => {
-        const [t, strip] = [await boxOf(tab), await boxOf(tabStrip(page))];
-        return t.x >= strip.x - 1 && t.x + t.width <= strip.x + strip.width + 1;
-      })
-      .toBe(true);
-    await expectFillPageFits(page, tabAreas(page, 'Danger zone'));
+    await expectAgentDestination(page, 'Danger zone');
+    await expectFillPageFits(page, [destinationArea(page, 'Danger zone')]);
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { INVOICER_API, ORG, seedShell } from './mock';
+import { INVOICER_API, ORG, expectAgentDestination, seedShell } from './mock';
 
 /*
  * Wizard rule links, the Ignored filter and "Resume setup" of the sidebar navigation shell (spec
@@ -31,16 +31,14 @@ const expectStepCurrent = (page: Page, label: string) =>
 const agentHeading = (page: Page) => page.getByRole('heading', { name: 'Add your agent', level: 1 });
 
 test.describe('BR-72: the wizard rule guards', () => {
-  test('TC-72.1: Change opens Agent & settings on the Limits tab in the same tab', async ({ page }) => {
+  test('TC-72.1: Change opens Agent & settings on the Limits destination in the same tab', async ({ page }) => {
     await seedShell(page, 'unfinishedAtRules');
     await page.goto(`/o/${ORG}/projects/new/rules?project=${INVOICER_API}`);
     const change = page.getByRole('link', { name: 'Change', exact: true });
     await expect(change).toBeVisible();
     await change.click();
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${INVOICER_API}/desk/agent\\?tab=limits$`));
-    await expect(
-      page.getByRole('tablist', { name: 'Agent and project settings' }).getByRole('tab', { selected: true }),
-    ).toHaveText('Limits');
+    await expectAgentDestination(page, 'Limits');
   });
 
   test('TC-72.2: Runs, Ignored opens the project Runs with the Ignored filter selected', async ({ page }) => {

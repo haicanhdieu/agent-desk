@@ -677,7 +677,7 @@ const workName = 'Claude - Work';
 type Canvas = ReturnType<typeof within>;
 const pickRadio = (c: Canvas, name: string) => userEvent.click(c.getByRole('radio', { name }));
 
-/** An Agent & settings board: the Agents tab unless the board says otherwise. One 1440x900 artboard; the panel scrolls. */
+/** An Agent & settings board: the Agents destination unless the board says otherwise. One 1440x900 artboard; the panel scrolls. */
 const agentBoard = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
   render: () => (
@@ -690,46 +690,46 @@ const agentBoard = (name: string, props: Partial<DeskAgentProps>, play?: Story['
 const agentsBoard = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story =>
   agentBoard(name, { tab: 'agents', ...props }, play);
 
-// Agents tab: the list
-export const DeskAgentList: Story = agentsBoard('Agents tab', {});
-export const DeskAgentListEmpty: Story = agentsBoard('Agents tab, no agents yet', {
+// Agents: the list
+export const DeskAgentList: Story = agentsBoard('Agents', {});
+export const DeskAgentListEmpty: Story = agentsBoard('Agents, no agents yet', {
   agents: agentList({ rows: [], state: 'empty', pagination: paging(0) }),
 });
-export const DeskAgentListError: Story = agentsBoard('Agents tab, list could not load', {
+export const DeskAgentListError: Story = agentsBoard('Agents, list could not load', {
   agents: agentList({ rows: [], state: 'error', error: { requestId: 'req_8f3a21' } }),
 });
-export const DeskAgentListLoading: Story = agentsBoard('Agents tab, list loading', {
+export const DeskAgentListLoading: Story = agentsBoard('Agents, list loading', {
   agents: agentList({ rows: [], state: 'loading' }),
 });
-export const DeskAgentListPaged: Story = agentsBoard('Agents tab, second page', {
+export const DeskAgentListPaged: Story = agentsBoard('Agents, second page', {
   agents: agentList({ rows: manyAgents(24).slice(20).map(agentRowView), pagination: paging(24, 2) }),
 });
 /** Lee Park, an admin of this project only: three tabs, no Danger zone. */
 export const DeskAgentListProjectAdmin: Story = {
-  ...agentsBoard('Agents tab, project admin (no Danger zone)', {}),
+  ...agentsBoard('Agents, project admin (no Danger zone)', {}),
   render: () => (
     <DeskAgentBase frame={deskFrame} limits={agentLimits} github={agentGithub} agents={agentList()} tab="agents" />
   ),
 };
-export const DeskAgentListReadOnly: Story = agentsBoard('Agents tab, read-only', {
+export const DeskAgentListReadOnly: Story = agentsBoard('Agents, read-only', {
   agents: agentList({ readOnly: true }),
   pane: agentPane({ mode: 'view', agent: paneAgent(workName), modelList: liveModels }),
   limitsReadOnly: true,
 });
-export const DeskAgentListTesting: Story = agentsBoard('Agents tab, testing one row', {
+export const DeskAgentListTesting: Story = agentsBoard('Agents, testing one row', {
   agents: agentList({ testingId: agentRowViews[1].id }),
 });
-export const DeskAgentRowMenu: Story = agentsBoard('Agents tab, row menu open', {}, async ({ canvasElement }) => {
+export const DeskAgentRowMenu: Story = agentsBoard('Agents, row menu open', {}, async ({ canvasElement }) => {
   await userEvent.click(within(canvasElement).getByRole('button', { name: `Actions for ${agentRowViews[1].name}` }));
 });
-export const DeskAgentTestFailed: Story = agentsBoard('Agents tab, test connection failed', {
+export const DeskAgentTestFailed: Story = agentsBoard('Agents, test connection failed', {
   pane: editPane(workName),
 });
-export const DeskAgentDefaultChanged: Story = agentsBoard('Agents tab, default changed', {
+export const DeskAgentDefaultChanged: Story = agentsBoard('Agents, default changed', {
   agents: agentList({ rows: agentRowViews.map((r, i) => ({ ...r, isDefault: i === 1 })) }),
 });
 
-// Agents tab: the Add pane
+// Agents: the Add pane
 export const DeskAgentAdd: Story = agentsBoard('Add agent, no provider picked yet', { pane: agentPane() });
 export const DeskAgentAddForm: Story = agentsBoard(
   'Add agent, Claude Code',
@@ -770,7 +770,7 @@ export const DeskAgentAddSaving: Story = agentsBoard(
   async ({ canvasElement }) => pickRadio(within(canvasElement), 'Claude Code'),
 );
 
-// Agents tab: the Edit pane
+// Agents: the Edit pane
 export const DeskAgentEdit: Story = agentsBoard('Edit the default agent', { pane: editPane('Claude - Personal') });
 export const DeskAgentEditWork: Story = agentsBoard('Edit a second Claude agent', { pane: editPane(workName) });
 export const DeskAgentEditCodex: Story = agentsBoard('Edit a Codex agent', { pane: editPane('Codex') });
@@ -813,7 +813,7 @@ export const DeskAgentEditModelLoading: Story = agentsBoard('Edit, model list lo
   pane: editPane('Claude - Personal', { modelList: toModelList({ status: 'pending' }, null) }),
 });
 
-// Agents tab: Delete
+// Agents: Delete
 const toDelete = (state: DeleteAgentDialogProps) => ({ deleteDialog: state });
 const deleteBase = { name: workName, onKeep: noop, onDelete: noop };
 export const DeskAgentDelete: Story = agentsBoard('Delete confirm', toDelete({ ...deleteBase, state: 'confirm' }));
@@ -838,53 +838,53 @@ export const DeskAgentDeleteError: Story = agentsBoard(
 );
 export const DeskAgentDeleting: Story = agentsBoard('Deleting', toDelete({ ...deleteBase, state: 'deleting' }));
 
-// GitHub connection tab
+// GitHub connection
 const githubBoard = (name: string, props: Partial<DeskAgentProps>): Story =>
   agentBoard(name, { tab: 'github', ...props });
-export const DeskAgentGitHub: Story = githubBoard('GitHub connection tab', {});
-export const DeskAgentGitHubPolling: Story = githubBoard('GitHub connection tab, polling', {
+export const DeskAgentGitHub: Story = githubBoard('GitHub connection', {});
+export const DeskAgentGitHubPolling: Story = githubBoard('GitHub connection, polling', {
   connection: connections.pollingOk,
   github: pollingGithub,
 });
-export const DeskAgentGitHubCheckingNow: Story = githubBoard('GitHub connection tab, checking now', {
+export const DeskAgentGitHubCheckingNow: Story = githubBoard('GitHub connection, checking now', {
   connection: connections.pollingOk,
   checkingNow: true,
   github: pollingGithub,
 });
-export const DeskAgentGitHubCheckRefused: Story = githubBoard('GitHub connection tab, check refused', {
+export const DeskAgentGitHubCheckRefused: Story = githubBoard('GitHub connection, check refused', {
   connection: connections.pollingRevoked,
   checkNowError: "Polling is paused: the connection's token was revoked. Reconnect it, then check again.",
   github: github({ term: connectionCopy.lastCheckedTerm, text: '2 hours ago (polling)' }),
 });
-export const DeskAgentGitHubTriggerError: Story = githubBoard('GitHub connection tab, saving the trigger mode failed', {
+export const DeskAgentGitHubTriggerError: Story = githubBoard('GitHub connection, saving the trigger mode failed', {
   triggerError: 'Internal server error',
 });
-export const DeskAgentGitHubLoading: Story = githubBoard('GitHub connection tab, loading', { githubState: 'loading' });
-export const DeskAgentGitHubError: Story = githubBoard('GitHub connection tab, could not load', {
+export const DeskAgentGitHubLoading: Story = githubBoard('GitHub connection, loading', { githubState: 'loading' });
+export const DeskAgentGitHubError: Story = githubBoard('GitHub connection, could not load', {
   githubState: 'error',
   githubError: { requestId: 'req_01JDE7Q3M9KT' },
 });
 
-// Limits tab
+// Limits
 const limitsBoard = (name: string, props: Partial<DeskAgentProps>): Story =>
   agentBoard(name, { tab: 'limits', ...props });
-export const DeskAgentLimits: Story = limitsBoard('Limits tab, project-wide', {});
-export const DeskAgentLimitsSaving: Story = limitsBoard('Limits tab, saving', { savingLimits: true });
-export const DeskAgentLimitsFieldErrors: Story = limitsBoard('Limits tab, field errors', {
+export const DeskAgentLimits: Story = limitsBoard('Limits, project-wide', {});
+export const DeskAgentLimitsSaving: Story = limitsBoard('Limits, saving', { savingLimits: true });
+export const DeskAgentLimitsFieldErrors: Story = limitsBoard('Limits, field errors', {
   limits: { ...agentLimits, autoResumeMax: 12 },
   limitsErrors: {
     timeoutMinutes: 'Too big: expected number to be <=10080',
     autoResumeMax: 'Automatic resumes must be between 0 and 10',
   },
 });
-export const DeskAgentLimitsError: Story = limitsBoard('Limits tab, the save failed', {
+export const DeskAgentLimitsError: Story = limitsBoard('Limits, the save failed', {
   limitsError: 'Internal server error',
 });
-export const DeskAgentLimitsReadOnly: Story = limitsBoard('Limits tab, read-only', { limitsReadOnly: true });
+export const DeskAgentLimitsReadOnly: Story = limitsBoard('Limits, read-only', { limitsReadOnly: true });
 
 /** Fits the window: a short canvas with a long list, so the list's own scroll box and the pinned Pagination show. */
 export const DeskAgentListFitsViewport: Story = {
-  name: 'Agents tab, fits the window',
+  name: 'Agents, fits the window',
   decorators: [
     (S) => (
       <div style={{ width: 1440, height: 560 }}>
@@ -1787,9 +1787,9 @@ export const DeskSkillsPhone: Story = {
   render: () => <DeskSkillsScreen {...skillsProps} />,
 };
 
-// BR-65: Agent & settings at 390x844 (phone boards). The tab strip is one row that scrolls inside itself, the agent rows
-// stack, an open add or edit pane takes the place of the list under the strip, the delete dialog and the row menu stay
-// inside the window, and Limits is one column with Save limits pinned. The real shell frame draws the bar and the menu.
+// BR-65: Agent & settings at 390x844 (phone boards). The agent rows stack, an open add or edit pane takes the place
+// of the list under the page header, the delete dialog and the row menu stay inside the window, and Limits is one column
+// with Save limits pinned. The real shell frame draws the bar and the menu.
 const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['play']): Story => ({
   name,
   decorators: deskPhoneArtboard('agents', 'Agent & settings'),
@@ -1800,7 +1800,7 @@ const agentPhone = (name: string, props: Partial<DeskAgentProps>, play?: Story['
   play,
 });
 
-export const DeskAgentPhone: Story = agentPhone('Phone: agents, rows stacked under the tab strip', {
+export const DeskAgentPhone: Story = agentPhone('Phone: agents, rows stacked', {
   tab: 'agents',
   agents: agentList({
     rows: [
@@ -1831,12 +1831,9 @@ export const DeskAgentDeletePhone: Story = agentPhone('Phone: delete agent dialo
   tab: 'agents',
   ...toDelete({ ...deleteBase, state: 'confirm' }),
 });
-export const DeskAgentGitHubPhone: Story = agentPhone(
-  'Phone: GitHub connection, rows stacked, strip scrolled to the tab',
-  {
-    tab: 'github',
-  },
-);
+export const DeskAgentGitHubPhone: Story = agentPhone('Phone: GitHub connection, rows stacked', {
+  tab: 'github',
+});
 export const DeskAgentLimitsPhone: Story = agentPhone('Phone: limits, one column with Save limits pinned', {
   tab: 'limits',
 });

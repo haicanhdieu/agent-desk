@@ -19,7 +19,7 @@ import {
 } from '@/components';
 import { AppLink, BELOW_DESKTOP, useMediaQuery } from '@/ds';
 import type { MenuModel } from '@/features/chrome/nav';
-import type { RouteChrome } from '@/features/chrome/routeChrome';
+import { agentItemOf, type RouteChrome } from '@/features/chrome/routeChrome';
 import { sessionQuery } from '@/features/auth/session';
 import { useShellData } from '@/features/chrome/useShellData';
 
@@ -42,8 +42,20 @@ function useChrome(): {
   return useRouterState({
     select: (s) => {
       const deepest = s.matches[s.matches.length - 1];
+      const declared: RouteChrome | undefined = deepest?.staticData.chrome;
+      // Agent & settings is the one route whose item comes from the address: all four destinations share its path,
+      // so the menu item follows `?tab=` here rather than in the route's static chrome. The entry key stays free of
+      // the search, so changing tab keeps the page mounted and the drawer/collapse choice.
+      const tab = (deepest?.search as { tab?: unknown } | undefined)?.tab;
+      const chrome: RouteChrome | undefined =
+        declared?.item === 'agent'
+          ? {
+              ...declared,
+              item: agentItemOf(tab === 'github' || tab === 'limits' || tab === 'danger' ? tab : undefined),
+            }
+          : declared;
       return {
-        chrome: deepest?.staticData.chrome,
+        chrome,
         entryKey: deepest ? `${deepest.routeId}:${JSON.stringify(deepest.params)}` : '',
         params: {
           org: stringParam(deepest?.params ?? {}, 'org'),

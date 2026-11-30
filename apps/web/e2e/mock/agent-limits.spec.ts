@@ -1,15 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { INVOICER_API, ORG } from './mock';
+import { INVOICER_API, ORG, openAgentDestination } from './mock';
 
-const agentTab = (page: import('@playwright/test').Page, name: string) =>
-  page.getByRole('tablist', { name: 'Agent and project settings' }).getByRole('tab', { name, exact: true });
-
-// BR-43: Limits is its own tab, labelled Project-wide, apart from Agents.
-test('TC-43.1: the Limits tab shows Project-wide, the every-agent line and the limits, not the Agents rows', async ({
+// BR-43: Limits is its own destination, labelled Project-wide, apart from Agents.
+test('TC-43.1: Limits shows Project-wide, the every-agent line and the limits, not the Agents rows', async ({
   page,
 }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
-  await agentTab(page, 'Limits').click();
+  await openAgentDestination(page, 'Limits');
   await expect(page.getByText('Project-wide', { exact: true })).toBeVisible();
   await expect(page.getByText('Applies to every agent in this project.')).toBeVisible();
   for (const label of [
@@ -25,7 +22,7 @@ test('TC-43.1: the Limits tab shows Project-wide, the every-agent line and the l
   await expect(page.getByRole('button', { name: 'Add agent' })).toHaveCount(0);
 });
 
-test('TC-43.2: the Agents tab shows no limit field', async ({ page }) => {
+test('TC-43.2: the Agents destination shows no limit field', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
   await expect(page.getByRole('heading', { level: 2, name: 'Agents', exact: true })).toBeVisible();
   for (const label of [
@@ -52,8 +49,7 @@ test('End idle runs after is editable, saved, and shown again after leaving the 
 
   // Leave by link (a reload would reseed the mock store) and come back: the saved value is read from the agent.
   await page.getByRole('link', { name: 'Routing rules' }).click();
-  await page.getByRole('link', { name: 'Agent & settings' }).click();
-  await page.getByRole('tab', { name: 'Limits' }).click();
+  await openAgentDestination(page, 'Limits');
   await expect(idleField(page)).toHaveValue('90');
 });
 
