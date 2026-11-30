@@ -474,22 +474,30 @@ const agentList = {
 const base = { frame: deskFrame, limits: limitsValues, github, agents: agentList };
 
 describe('DeskAgent', () => {
-  const panels = ['Agents', 'GitHub connection', 'Limits', 'Danger zone'];
+  const panels = ['Agents', 'Repository connection', 'Limits', 'Danger zone'];
   const panelOf = () => screen.getByRole('heading', { level: 1 }).closest('header')!.nextElementSibling as HTMLElement;
 
   it('has one main, the h1 and no tab strip; Agents is the panel without a tab', () => {
     render(<DeskAgent {...base} onDeleteProject={vi.fn()} />);
     expect(screen.getAllByRole('main')).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: 'Limits' })).toBeNull();
   });
 
   it.each(panels)('shows only the %s panel when that destination is selected', (name) => {
-    const tab = { Agents: 'agents', 'GitHub connection': 'github', Limits: 'limits', 'Danger zone': 'danger' }[name];
+    const tab = { Agents: 'agents', 'Repository connection': 'github', Limits: 'limits', 'Danger zone': 'danger' }[
+      name
+    ];
     render(<DeskAgent {...base} tab={tab as 'agents' | 'github' | 'limits' | 'danger'} onDeleteProject={vi.fn()} />);
-    expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name })).toBeInTheDocument();
+    if (name === 'Danger zone') {
+      expect(screen.queryByRole('heading', { level: 2, name })).toBeNull();
+      expect(screen.getByRole('region', { name })).toBeInTheDocument();
+    } else {
+      expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
+    }
     for (const other of panels) {
       if (other !== name) expect(screen.queryByRole('heading', { level: 2, name: other })).toBeNull();
     }
@@ -497,6 +505,7 @@ describe('DeskAgent', () => {
 
   it('has no Danger zone panel without onDeleteProject, even when asked for', () => {
     render(<DeskAgent {...base} tab="danger" />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
@@ -572,14 +581,14 @@ describe('DeskAgent', () => {
     expect(onKeep).toHaveBeenCalledOnce();
   });
 
-  describe('GitHub connection tab', () => {
+  describe('Repository connection tab', () => {
     const open = (extra: Partial<React.ComponentProps<typeof DeskAgent>> = {}) =>
       render(<DeskAgent {...base} tab="github" {...extra} />);
 
     it('is a named focusable region with the section heading', () => {
       open();
-      expect(screen.getByRole('region', { name: 'GitHub connection' })).toHaveAttribute('tabindex', '0');
-      expect(screen.getByRole('heading', { level: 2, name: 'GitHub connection' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Repository connection' })).toHaveAttribute('tabindex', '0');
+      expect(screen.getByRole('heading', { level: 2, name: 'Repository connection' })).toBeInTheDocument();
     });
 
     it('adds a Trigger mode row after Repository, webhook by default', () => {
@@ -748,6 +757,15 @@ describe('DeskAgent', () => {
   });
 
   describe('Danger zone destination', () => {
+    it('names the region Danger zone once and the card and button Delete project', () => {
+      render(<DeskAgent {...base} tab="danger" onDeleteProject={vi.fn()} />);
+      expect(screen.getByRole('heading', { level: 1, name: 'Danger zone' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
+      const region = screen.getByRole('region', { name: 'Danger zone' });
+      expect(within(region).getByText('Delete project', { selector: 'b' })).toBeInTheDocument();
+      expect(within(region).getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
+    });
+
     it('Delete project asks to confirm before calling onDeleteProject', async () => {
       const onDeleteProject = vi.fn();
       render(<DeskAgent {...base} tab="danger" onDeleteProject={onDeleteProject} />);
@@ -761,6 +779,7 @@ describe('DeskAgent', () => {
 
     it('a Danger zone address asked for without the right falls back to Agents', () => {
       render(<DeskAgent {...base} tab="danger" />);
+      expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     });
@@ -901,19 +920,20 @@ describe('DeskAgent and DeskRules in the shell', () => {
   const menu = 'Project menu';
   const column = () => screen.getByRole('heading', { level: 1 }).closest('header')!.parentElement!;
   const actionRow = () =>
-    screen.getByRole('region', { name: 'GitHub connection' }).querySelector('[class*="deskActions"]');
+    screen.getByRole('region', { name: 'Repository connection' }).querySelector('[class*="deskActions"]');
+  const titles = { agents: 'Agents', github: 'Repository connection', limits: 'Limits', danger: 'Danger zone' };
 
   it.each(['agents', 'github', 'limits', 'danger'] as const)(
     'the %s destination has one h1, no tab strip, and the setup warning first in the panel',
     (tab) => {
       agentInShell({ tab, frame: warned, onDeleteProject: vi.fn() });
-      const main = expectShellOwnedPage('Agent & settings', { menu });
+      const main = expectShellOwnedPage(titles[tab], { menu });
       const header = screen.getByRole('heading', { level: 1 }).closest('header')!;
       expect(within(header).queryByText(warning.title)).toBeNull();
       expect(screen.queryByRole('tablist')).toBeNull();
       const panel = header.nextElementSibling as HTMLElement;
       const scroll = within(panel).getAllByRole('region', {
-        name: /^(Agents list|GitHub connection|Limits|Danger zone)$/,
+        name: /^(Agents list|Repository connection|Limits|Danger zone)$/,
       })[0]!;
       expect(scroll.contains(header)).toBe(false);
       expect(scroll.firstElementChild).toContainElement(screen.getByText(warning.title));
@@ -923,13 +943,14 @@ describe('DeskAgent and DeskRules in the shell', () => {
 
   it.each(['add', 'edit'] as const)('with the %s pane open the pane is beside the main column', (mode) => {
     agentInShell({ pane: { ...pane, mode, agent: mode === 'edit' ? pane.agent : undefined } });
-    const main = expectShellOwnedPage('Agent & settings', { menu });
+    const main = expectShellOwnedPage('Agents', { menu });
     const side = within(main).getByRole('complementary');
     expect(column().contains(side)).toBe(false);
   });
 
   it('a project admin sees no Danger zone panel, and a Danger address falls back to Agents', () => {
     agentInShell({ tab: 'danger' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();

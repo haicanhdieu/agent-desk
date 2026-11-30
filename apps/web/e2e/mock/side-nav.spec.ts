@@ -17,6 +17,7 @@ import {
   TRANSCRIPT_TIMED_OUT_RUN,
   chooseAction,
   answerRequest,
+  agentTitle,
   currentProjectItem,
   expectAgentDestination,
   holdReads,
@@ -34,7 +35,7 @@ import {
 } from './mock';
 
 /*
- * BR-44: the GitHub connection tab shows only what its trigger mode can do. Webhook: no "Send test ping", no "Manage
+ * BR-44: the Repository connection tab shows only what its trigger mode can do. Webhook: no "Send test ping", no "Manage
  * installation", no "Check now" and no empty action row. Polling: "Check now" only.
  */
 test.describe.configure({ timeout: 60_000 });
@@ -43,7 +44,7 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 async function openGithubTab(page: Page, project: string) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/o/${ORG}/p/${project}/desk/agent?tab=github`);
-  const connection = page.getByRole('region', { name: 'GitHub connection' });
+  const connection = page.getByRole('region', { name: 'Repository connection' });
   await expect(connection.getByText('Trigger mode', { exact: true })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return connection;
@@ -486,12 +487,12 @@ const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name
 const runsUrl = (project = P1) => `/o/${ORG}/p/${project}/runs`;
 const deskUrl = (page: string, project = P1) => `/o/${ORG}/p/${project}/desk/${page}`;
 const WARNING = 'The setup script has not passed a test yet';
-const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'GitHub connection', 'Limits'];
+const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository connection', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
-const OWNER_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Danger zone', 'Open repository'];
-/** The Agent destinations share one page and h1, whatever link opened it. */
+const OWNER_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Delete project', 'Open repository'];
+/** Each Agent destination has its own h1; other menu items keep their name. */
 const headingOf = (name: string): string =>
-  (AGENT_DESTINATIONS as readonly string[]).includes(name) ? 'Agent & settings' : name;
+  (AGENT_DESTINATIONS as readonly string[]).includes(name) ? agentTitle(name) : name;
 
 /** The box of an element in the window; throws when it has none. */
 async function box(loc: Locator) {
@@ -596,7 +597,7 @@ test.describe('BR-9: the setup warning sits below the page header', () => {
       h1Positions.push(m.h1.y);
     }
     await page.goto(deskUrl('agent', P2));
-    await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
     for (const [i, name] of AGENT_DESTINATIONS.entries()) {
       await openAgentDestination(page, name);
       await expect(page.getByText(WARNING)).toHaveCount(0);
@@ -626,7 +627,7 @@ test.describe('BR-22: the project menu by role', () => {
       const menu = projectMenu(page);
       await expect(menu.getByRole('link', { name: 'Audit log' })).toBeVisible();
       await expect.poll(() => menuLabels(menu)).toEqual(expected);
-      const danger = menu.getByRole('link', { name: 'Danger zone', exact: true });
+      const danger = menu.getByRole('link', { name: 'Delete project', exact: true });
       if (role === 'projectAdmin') await expect(danger).toHaveCount(0);
       else await expect(danger).toBeVisible();
       const text = await menu.innerText();
@@ -651,7 +652,7 @@ test.describe('BR-22: the project menu by role', () => {
       await expect(menu.locator('[aria-current]')).toHaveCount(1);
       await expect.poll(() => menuLabels(menu)).toEqual(WITHOUT_DANGER);
     }
-    await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
   });
 
   test('TC-23.1: a member, then a viewer, see "All projects", Runs and the repository block only', async ({ page }) => {
@@ -893,7 +894,7 @@ test.describe('Agent & settings in the shell', () => {
     await expect(currentProjectItem(page)).toHaveText('Agents');
   });
 
-  test('TC-8.6: the h1 is single, "Agent & settings", and as placed as on Runs on each destination and pane', async ({
+  test('TC-8.6: the h1 is single, named for the destination, and as placed as on Runs on each destination and pane', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -903,15 +904,15 @@ test.describe('Agent & settings in the shell', () => {
     await page.evaluate(() => document.fonts.ready);
     const reference = await runsH1.boundingBox();
     if (!reference) throw new Error('the Runs h1 has no box');
-    // The width follows the text ("Runs" against "Agent & settings"), so the size is the height and the font.
+    // The h1 text varies, so the size is compared by height and font, not width.
     const font = await runsH1.evaluate((el) => {
       const cs = getComputedStyle(el);
       return `${cs.fontSize} ${cs.fontWeight} ${cs.fontFamily}`;
     });
     const h1 = page.getByRole('heading', { level: 1 });
-    const same = async () => {
+    const same = async (title: string) => {
       await expect(h1).toHaveCount(1);
-      await expect(h1).toHaveText('Agent & settings');
+      await expect(h1).toHaveText(title);
       const b = await h1.boundingBox();
       if (!b) throw new Error('the h1 has no box');
       expect(Math.abs(b.x - reference.x)).toBeLessThanOrEqual(1);
@@ -926,37 +927,36 @@ test.describe('Agent & settings in the shell', () => {
     };
     for (const name of AGENT_DESTINATIONS) {
       await openAgentDestination(page, name);
-      await same();
+      await same(agentTitle(name));
     }
     await openAgentDestination(page, 'Agents');
     await page.getByRole('button', { name: 'Add agent' }).click();
-    await same();
+    await same('Agents');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /^Edit/ }).first().click();
-    await same();
+    await same('Agents');
   });
 
-  test('TC-10.5: the document title and the breadcrumb are the same on every destination and with either pane open', async ({
+  test('TC-10.5: the document title and the breadcrumb follow the destination and stay put with a pane open', async ({
     page,
   }) => {
     await page.goto(AGENT);
-    const title = 'Agent & settings · invoicer-api · Agent Desk';
     const crumb = page.getByRole('navigation', { name: 'Breadcrumb' });
-    await expect(page).toHaveTitle(title);
-    await expect(crumb.locator('[aria-current="page"]')).toHaveText('Agent & settings');
+    const expectTitle = async (title: string) => {
+      await expect(page).toHaveTitle(`${title} · invoicer-api · Agent Desk`);
+      await expect(crumb.locator('[aria-current="page"]')).toHaveText(title);
+    };
+    await expectTitle('Agents');
     for (const name of AGENT_DESTINATIONS) {
       await openAgentDestination(page, name);
-      await expect(page).toHaveTitle(title);
-      await expect(crumb.locator('[aria-current="page"]')).toHaveText('Agent & settings');
+      await expectTitle(agentTitle(name));
     }
     await openAgentDestination(page, 'Agents');
     await page.getByRole('button', { name: 'Add agent' }).click();
-    await expect(page).toHaveTitle(title);
-    await expect(crumb.locator('[aria-current="page"]')).toHaveText('Agent & settings');
+    await expectTitle('Agents');
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /^Edit/ }).first().click();
-    await expect(page).toHaveTitle(title);
-    await expect(crumb.locator('[aria-current="page"]')).toHaveText('Agent & settings');
+    await expectTitle('Agents');
   });
 });
 
@@ -969,7 +969,7 @@ test.describe('BR-6: the side menu and the page fit', () => {
       await seedLists(page, { rules: 45 });
       await page.setViewportSize({ width: 1280, height });
       for (const [url, h1] of [
-        [deskUrl('agent'), 'Agent & settings'],
+        [deskUrl('agent'), 'Agents'],
         [deskUrl('rules'), 'Routing rules'],
       ] as const) {
         await page.goto(url);
@@ -1104,7 +1104,7 @@ test.describe('BR-29, BR-82: the bare project URL and the bare /desk URL', () =>
   test('TC-82.6: /desk/agent?tab=limits keeps its search, opens Limits and not Runs', async ({ page }) => {
     await seedProjectSpace(page, { role: 'owner' });
     await page.goto(`${deskUrl('agent')}?tab=limits`);
-    await expect(page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Limits', level: 1 })).toBeVisible();
     await expectAgentDestination(page, 'Limits');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
     await expect(runsH1(page)).toHaveCount(0);
@@ -1255,11 +1255,11 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
     });
 
-    test('TC-51.5: from GitHub connection, Limits and Danger zone, P2 opens on Agents with no tab in the address', async ({
+    test('TC-51.5: from Repository connection, Limits and Danger zone, P2 opens on Agents with no tab in the address', async ({
       page,
     }) => {
       await page.goto(deskUrl('agent'));
-      for (const name of ['GitHub connection', 'Limits', 'Danger zone']) {
+      for (const name of ['Repository connection', 'Limits', 'Delete project']) {
         await openAgentDestination(page, name);
         await expect(page).toHaveURL(/tab=/);
         await switchTo(page, 'invoicer-web');
@@ -1427,7 +1427,7 @@ test.describe('The project switcher', () => {
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: /Add agent|Edit agent/ })).toHaveCount(0);
-      await openAgentDestination(page, 'GitHub connection');
+      await openAgentDestination(page, 'Repository connection');
       await expect(page.getByRole('radio', { name: 'Polling' })).toBeChecked();
       await expect(page.getByRole('radio', { name: '30 min', exact: true })).toBeChecked();
       await expect(page.getByRole('radio', { name: '5 min', exact: true })).not.toBeChecked();
@@ -1816,18 +1816,18 @@ test.describe('BR-41: the run page header', () => {
     );
   });
 
-  test('TC-41.4: "Connection details" and "Switch to polling" open the GitHub connection destination', async ({
+  test('TC-41.4: "Connection details" and "Switch to polling" open the Repository connection destination', async ({
     page,
   }) => {
     const docsRuns = `/o/${ORG}/p/${ids.project.docsSite}/runs?filter=ignored`;
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Connection details' }).click();
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-    await expectAgentDestination(page, 'GitHub connection');
+    await expectAgentDestination(page, 'Repository connection');
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Switch to polling' }).click();
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-    await expectAgentDestination(page, 'GitHub connection');
+    await expectAgentDestination(page, 'Repository connection');
   });
 
   test('TC-41.5: "Change time limit" on a timed-out run opens the Limits destination', async ({ page }) => {
@@ -2191,7 +2191,7 @@ test.describe('BR-7: the current item', () => {
       { heading: 'Routing rules', item: 'Routing rules', path: 'desk/rules' },
       { heading: 'Skills', item: 'Skills', path: 'desk/skills' },
       { heading: 'Workspace setup', item: 'Workspace setup', path: 'desk/setup' },
-      { heading: 'Agent & settings', item: 'Agents', path: 'desk/agent' },
+      { heading: 'Agents', item: 'Agents', path: 'desk/agent' },
       { heading: 'Members', item: 'Members', path: 'desk/members' },
       { heading: 'Audit log', item: 'Audit log', path: 'desk/audit' },
     ]) {
@@ -2233,7 +2233,7 @@ test.describe('BR-8: one page header', () => {
       [deskUrl('rules'), 'Routing rules'],
       [deskUrl('skills'), 'Skills'],
       [deskUrl('setup'), 'Workspace setup'],
-      [deskUrl('agent'), 'Agent & settings'],
+      [deskUrl('agent'), 'Agents'],
       [runUrl(IDLE_RUN), `Run ${IDLE_RUN}`],
       [ORGS, 'Organizations'],
       [ORG_BASE, 'Acme'],

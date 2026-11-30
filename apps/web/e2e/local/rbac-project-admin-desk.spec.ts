@@ -59,22 +59,22 @@ test('TC-21.4 A opens P1 Agent & settings and finds no Delete project control', 
   await expect(a.page.getByRole('button', { name: 'Save limits' })).toBeVisible();
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
   await expect(a.page.getByText('Delete project')).toHaveCount(0);
-  await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+  await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
   // The same denial by address: ?tab=danger falls back to Agents, which the menu marks then.
   await a.page.goto(`${deskAgentUrl(slug, p1)}?tab=danger`);
   await expect(a.page.getByRole('heading', { name: 'Agents', level: 2 })).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+  await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
 });
 
 test('TC-57.4 A opens ?tab=danger and lands on Agents with no Danger zone item, and DELETE of P1 answers 403 and P1 stays', async () => {
   const { a, o, slug, p1 } = cast;
   await a.page.goto(`${deskAgentUrl(slug, p1)}?tab=danger`);
-  await expect(a.page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
+  await expect(a.page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
   const menu = a.page.getByRole('navigation', { name: 'Project menu' });
   await expect(a.page.getByRole('heading', { name: 'Agents', level: 2 })).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(menu.getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+  await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
   await expect(a.page.getByRole('button', { name: 'Delete project' })).toHaveCount(0);
 
   const res = await a.api.delete(`/api/projects/${p1}`);
@@ -87,7 +87,7 @@ test('TC-57.5 O opens P1 Agent & settings and sees four destinations, Danger zon
   const { o, slug, p1 } = cast;
   await openAgent(o.page, slug, p1);
   const menu = o.page.getByRole('navigation', { name: 'Project menu' });
-  for (const name of ['Agents', 'GitHub connection', 'Limits', 'Danger zone']) {
+  for (const name of ['Agents', 'Repository connection', 'Limits', 'Delete project']) {
     await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
   }
   await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');

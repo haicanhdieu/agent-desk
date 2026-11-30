@@ -93,7 +93,7 @@ describe('Back after the bare /desk redirect (TC-82.2)', () => {
 
 describe('the rest of /desk is untouched (BR-82)', () => {
   it.each([
-    ['agent', 'Agent & settings'],
+    ['agent', 'Agents'],
     ['setup', 'Workspace setup'],
     ['skills', 'Skills'],
     ['rules', 'Routing rules'],

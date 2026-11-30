@@ -101,7 +101,7 @@ async function createRuleOn(page: Page, command: string, agentName: string): Pro
  */
 async function openRulesAfter(page: Page, given: () => Promise<void>): Promise<void> {
   await page.goto(agentPage);
-  await expect(page.getByRole('heading', { name: 'Agent & settings', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Agents', level: 1 })).toBeVisible();
   await given();
   await page.getByRole('link', { name: 'Routing rules' }).click();
   await expect(page.getByRole('heading', { name: 'Routing rules', level: 1 })).toBeVisible();

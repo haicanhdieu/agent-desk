@@ -203,7 +203,7 @@ describe('switching project drops drafts (BR-68)', () => {
 });
 
 describe('switching project from Agent & settings (BR-68)', () => {
-  const agentsHeading = () => screen.findByRole('heading', { level: 1, name: 'Agent & settings' });
+  const agentsHeading = () => screen.findByRole('heading', { level: 1, name: 'Agents' });
   const menuLink = (name: string) =>
     within(screen.getByRole('navigation', { name: 'Project menu' })).getByRole('link', { name });
   const selectedItem = () =>
@@ -270,7 +270,7 @@ describe('switching project from Agent & settings (BR-68)', () => {
 
   it('an unsaved Limits value of P1 is gone: P2 shows its saved limit on Limits', async () => {
     const { user, router } = await renderRoute(`${at(P1, 'agent')}?tab=limits`, { scenario: distinct });
-    await agentsHeading();
+    await screen.findByRole('heading', { level: 1, name: 'Limits' });
     const timeout = () => screen.getByLabelText('Run time limit');
     expect(timeout()).toHaveValue('24');
     await user.clear(timeout());
@@ -284,11 +284,11 @@ describe('switching project from Agent & settings (BR-68)', () => {
     expect(timeout()).toHaveValue('2');
   });
 
-  it("an unsaved trigger pick of P1 on GitHub connection shows P2's saved choice, not the pick", async () => {
+  it("an unsaved trigger pick of P1 on Repository connection shows P2's saved choice, not the pick", async () => {
     // P1's trigger save is held: the pick shows at once and stays until the save settles.
     server.use(http.patch(`*/api/projects/${P1}`, () => new Promise<Response>(() => undefined)));
     const { user, router } = await renderRoute(`${at(P1, 'agent')}?tab=github`, { scenario: distinct });
-    await agentsHeading();
+    await screen.findByRole('heading', { level: 1, name: 'Repository connection' });
     expect(await screen.findByRole('radio', { name: 'Webhook' })).toBeChecked();
     await user.click(screen.getByRole('radio', { name: 'Polling' }));
     expect(screen.getByRole('radio', { name: 'Polling' })).toBeChecked();
@@ -297,7 +297,7 @@ describe('switching project from Agent & settings (BR-68)', () => {
     await switchTo(router, at(P2, 'agent'));
     await agentsHeading();
     expect(selectedItem()).toEqual(['Agents']);
-    await user.click(menuLink('GitHub connection'));
+    await user.click(menuLink('Repository connection'));
 
     expect(await screen.findByRole('radio', { name: 'Polling' })).toBeChecked();
     expect(screen.getByRole('radio', { name: '30 min' })).toBeChecked();
@@ -307,12 +307,12 @@ describe('switching project from Agent & settings (BR-68)', () => {
 describe('the project layout keeps the page for the same project (BR-68)', () => {
   it('changing only the search does not remount the page', async () => {
     const { router } = await renderRoute(at(P1, 'agent'), { scenario: distinct });
-    const h1 = await screen.findByRole('heading', { level: 1, name: 'Agent & settings' });
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Agents' });
     await act(async () => {
       await router.navigate({ to: at(P1, 'agent'), search: { tab: 'limits' } });
     });
     await screen.findByLabelText('Run time limit');
-    expect(screen.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBe(h1);
+    expect(screen.getByRole('heading', { level: 1, name: 'Limits' })).toBe(h1);
   });
 });
 
@@ -347,9 +347,9 @@ describe('the switcher keeps the page (BR-48 to BR-52)', () => {
     expect(href(menu, 'invoicer-web')).toBe(at(P2, target));
   });
 
-  it('BR-51: from an Agent & settings tab or pane the target is the agent page with no search', async () => {
+  it('BR-51: from an Agent destination the target is the agent page with no search', async () => {
     const { user } = await renderRoute(`${at(P1, 'agent')}?tab=limits`, { scenario: distinct });
-    await screen.findByRole('heading', { level: 1, name: 'Agent & settings' });
+    await screen.findByRole('heading', { level: 1, name: 'Limits' });
     const menu = await openSwitcher(user);
     expect(href(menu, 'invoicer-web')).toBe(at(P2, 'agent'));
   });

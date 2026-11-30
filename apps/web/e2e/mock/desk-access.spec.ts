@@ -129,8 +129,8 @@ test.describe('the Danger zone on Agent & settings', () => {
   test('TC-21.1: a project admin sees no Danger zone and no Delete project control', async ({ page }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await page.goto(agentPage);
-    await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
-    await expect(projectNav(page).getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
+    await expect(projectNav(page).getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
     await expect(deleteProject(page)).toHaveCount(0);
   });
 
@@ -149,7 +149,7 @@ test.describe('the Danger zone on Agent & settings', () => {
     test(`${tc}: an org ${role} sees the Danger zone with Delete project`, async ({ page }) => {
       await seedProjectSpace(page, { role });
       await page.goto(agentPage);
-      await openAgentDestination(page, 'Danger zone');
+      await openAgentDestination(page, 'Delete project');
       await expect(deleteProject(page)).toBeVisible();
     });
   }
@@ -177,14 +177,14 @@ test.describe('BR-46: Agent & settings access', () => {
 
       await page.goto(agentPath);
       await expect(forbidden(page)).toBeVisible();
-      await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toHaveCount(0);
       expect(seen.filter((p) => AGENT_DATA.test(p))).toEqual([]);
     });
   }
 
   test('TC-46.5: an org admin sees the Agent & settings entry and page', async ({ page }) => {
     await open(page, 'orgAdmin', agentPath);
-    await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
     for (const name of AGENT_DESTINATIONS) {
       await expect(await agentLink(page, name)).toBeVisible();
     }

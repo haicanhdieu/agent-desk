@@ -4,6 +4,15 @@
 Status: draft. Sensitive paths: terminal (web side only: the run page that hosts terminal attach, and the extra-key input to the live terminal); access and tenant isolation in the web app (menu filtering, shell data wiring, project switcher). No sensitive server path.
 Source: issue #289
 
+## Superseded by issue 360: destination titles and generic connection copy
+
+Issue #360 is a later accepted change to this design. Wherever this document calls "Agent & settings" the h1, breadcrumb, document title or current menu item of a destination, or calls the connection item "GitHub connection", read the following instead:
+
+- The side menu's Configure items are Agents, Repository connection and Limits; the Danger zone group holds one item, Delete project. Icons are `bot`, `branch`, `sliders`, and `warning` for Delete project (Audit log uses `clock`).
+- The page header, breadcrumb and document title name the destination: Agents, Repository connection, Limits or Danger zone. A `?tab=danger` address without org-level `project:delete` falls back to Agents in the page, the menu and the title. Panes (`?agent=`) do not change the title.
+- The connection panel's region and heading are "Repository connection"; the Danger panel's region stays "Danger zone" but its duplicate visible `Danger zone` section heading is removed. The delete card, button and dialog are named "Delete project".
+- The projects-list row action and the help copy that say "Agent & settings" keep that wording; only the destination labels and titles above changed.
+
 ## Summary
 
 Navigation moves, changes shape or disappears from page to page, and it breaks on narrow screens.
@@ -60,7 +69,7 @@ Surface: UI (every change is something a person sees or presses).
 | BR-19 | permission | When an admin of projects only is on an org page, they see Projects and Invitations, no Members, Audit log or General. |
 | BR-20 | navigation | When a platform admin on an org page presses "Manage in Platform" at the bottom of the menu, that org opens in the platform area; a person who is not a platform admin never sees the item. |
 | BR-21 | navigation | When a person opens `/o/<org>/settings`, they land on the first page they may open in the order Members, Invitations, Audit log, General; with none they see the no-access state with the org menu. |
-| BR-22 | conditional-display | When an owner, org admin or admin of this project is on a project page, they see "← All projects", Runs, Configure (Routing rules, Skills, Workspace setup, Agent & settings), Access (Members, Audit log) and the repository block. |
+| BR-22 | conditional-display | When an owner, org admin or admin of this project is on a project page, they see "← All projects", Runs, Configure (Routing rules, Skills, Workspace setup, Agents, Repository connection, Limits), Access (Members, Audit log) and the repository block, plus a Danger zone group with Delete project when they may delete the project. |
 | BR-23 | permission | When a member or viewer is on a project page, they see Runs and the repository block only, with no empty group heading, on Runs and run pages alike. |
 | BR-24 | permission | When an admin of project P1 only is on project P2 (as member or viewer there), they see no Configure or Access item; an org admin of org A who is a member of org B sees none in B's projects and only Projects in B's org menu. |
 | BR-25 | calculation | When runs of the project need a person, the Runs menu item shows their count as "needs you", it updates without a reload, and no badge shows at zero. |
@@ -372,7 +381,7 @@ Where each piece lives:
 
 The shell is rendered once in `app/root.tsx`, not in a pathless layout route. This keeps it mounted around child errors, not-found and pending states.
 
-Each route declares its chrome with the router's typed `staticData`: menu item key, crumb, mode (`standard`, `wizard` or `none`) and `fill` for full-height pages (run detail; Desk rules, skills and setup; and Agent & settings, per "Multi-agent configs overlay"). The Agent & settings menu item, crumb and title do not change with its tab, and the current menu item comes from `staticData`, not from matching links on search params. Dynamic names (org, project, run number) come from cached queries. One crumb source feeds both the breadcrumb and the title. `features/platform/crumbs.ts` is the precedent for a pure crumb function and may stay as the platform resolver. This replaces per-screen props and the path regexes in `platform.tsx` and `o.$org.settings.tsx`. The title is `<page> · <scope> · Agent Desk`, and `<scope>` keeps today's names: "Platform" on platform pages, the organization name on organization pages, and the project name on project and run pages.
+Each route declares its chrome with the router's typed `staticData`: menu item key, crumb, mode (`standard`, `wizard` or `none`) and `fill` for full-height pages (run detail; Desk rules, skills and setup; and Agent & settings, per "Multi-agent configs overlay"). On Agent & settings the validated `?tab=` supplies the current menu item, crumb and title (Agents, Repository connection, Limits or Danger zone, with Agents when org-level `project:delete` is missing); other routes' chrome comes from `staticData`. Dynamic names (org, project, run number) come from cached queries. One crumb source feeds both the breadcrumb and the title. `features/platform/crumbs.ts` is the precedent for a pure crumb function and may stay as the platform resolver. This replaces per-screen props and the path regexes in `platform.tsx` and `o.$org.settings.tsx`. The title is `<page> · <scope> · Agent Desk`, and `<scope>` keeps today's names: "Platform" on platform pages, the organization name on organization pages, and the project name on project and run pages.
 
 The shell is the one owner of `document.title`. `NotFound`, `Forbidden` and similar report `notFound` or `forbidden` to the shell through a small context, because pages that throw during render (for example `o.$org.p.$project.desk.members.tsx` throwing `list.error`, or the settings layout with no tabs) do not show up in the router's match status.
 
@@ -757,7 +766,7 @@ Source: the multi-agent spec ("MA"), its plan and its boards. Its web work is bu
 
 Kept from MA, inside this shell:
 
-- Agent & settings: the menu item and h1 "Agent & settings"; the tab strip Agents, GitHub connection, Limits, Danger zone (strip name "Agent and project settings"); no Danger zone for a project admin; per-tab loading and errors; the add and edit pane; the delete dialog; every MA state and copy. Any tab marks the one menu item, and the title and breadcrumb do not change by tab. The project list row action and the menu item open Agents. MA's tab links stand, the run "Replace credential" link with its agent pane included.
+- Agent & settings: the Configure items Agents, Repository connection and Limits, plus a Danger zone group with Delete project (no such group for a project admin); the h1, breadcrumb and document title name the current destination (Agents, Repository connection, Limits, Danger zone), with Agents as the fallback for `?tab=danger` without org-level `project:delete`; no tab strip; per-destination loading and errors; the add and edit pane; the delete dialog; every MA state and copy. The project list row action and the menu item open Agents. MA's destination links stand, the run "Replace credential" link with its agent pane included.
 - The wizard's "Change" (the runs-per-ticket guard) opens `?tab=limits`; a link to a setting carries its tab, and it still needs `agent:read`.
 - A project switch from any tab lands on Agents, so an old agent pane or Danger zone is never carried to another project; the project-keyed outlet also drops a typed secret.
 - Routing rules: agent names or "with the project default agent" on rows, the no-credential row warning, the "With agent" select with "Project default (<name>)", and all MA pane states. Each row keeps its run line.
@@ -1261,7 +1270,7 @@ Behaviour with no rule of its own, proved with the nearest rule:
 
 The tests for Agent & settings, Routing rules, the wizard, the project row and run links are written against the multi-agent UI as merged on `main`, after it lands. The invitations, project switcher keyboard and Desk menu fixes do not wait. "MA BR-n" and "MA TC-n.m" are the multi-agent spec's ids.
 
-- BR-7 and BR-10, unit, integration and mock: with no `tab`, with `github`, `limits` and `danger`, and with `?agent=new` and `?agent=<id>`, the one current item is "Agent & settings", and the title and crumb are the same.
+- BR-7 and BR-10, unit, integration and mock: with no `tab`, with `github`, `limits` and `danger`, and with `?agent=new` and `?agent=<id>`, the current item, h1, breadcrumb and document title are Agents, Repository connection, Limits or Danger zone respectively (Agents for the pane variants and for `?tab=danger` without `project:delete`).
 - BR-8, mock: title position and size match other side-menu pages, also with the add or edit pane open. A tab's load error keeps the h1 and strip (proved by the MA BR-59 tests).
 - BR-28, mock, from the phone card too: it lands with "Agents" selected. MA TC-60.7's "project Settings link" step uses this row action and its "navigation link" step the side menu item, with the same expected result. MA TC-60.3 (switch to polling) still lands on "GitHub connection", also from the card at 390px.
 - BR-41 and BR-65, run page: the moved header and the Details view keep the agent name (MA BR-54) and the links "Connection details", "Switch to polling", "Change time limit" and "Replace credential" with MA's targets (integration asserts the rendered hrefs; MA TC-60.1, 60.2, 60.4 and 60.6 keep their results).
@@ -1494,7 +1503,7 @@ These rules are requirements. Each is what a user can see at the UI; the feature
 | BR-19 | permission | When an admin of projects only is on an org page, they see Projects and Invitations, no Members, Audit log or General. | this spec § Business rules › Rules; this spec § Business rules › Actors |
 | BR-20 | navigation | When a platform admin on an org page presses "Manage in Platform" at the bottom of the menu, that org opens in the platform area; a person who is not a platform admin never sees the item. | this spec § Business rules › Rules |
 | BR-21 | navigation | When a person opens `/o/<org>/settings`, they land on the first page they may open in the order Members, Invitations, Audit log, General; with none they see the no-access state with the org menu. | this spec § Business rules › Rules |
-| BR-22 | conditional-display | When an owner, org admin or admin of this project is on a project page, they see "← All projects", Runs, Configure (Routing rules, Skills, Workspace setup, Agent & settings), Access (Members, Audit log) and the repository block. | this spec § Business rules › Rules |
+| BR-22 | conditional-display | When an owner, org admin or admin of this project is on a project page, they see "← All projects", Runs, Configure (Routing rules, Skills, Workspace setup, Agents, Repository connection, Limits), Access (Members, Audit log) and the repository block, plus a Danger zone group with Delete project when they may delete the project. | this spec § Business rules › Rules |
 | BR-23 | permission | When a member or viewer is on a project page, they see Runs and the repository block only, with no empty group heading, on Runs and run pages alike. | this spec § Business rules › Rules; 2026-11-22-desk-access-matrix.md §Roles |
 | BR-24 | permission | When an admin of project P1 only is on project P2 (as member or viewer there), they see no Configure or Access item; an org admin of org A who is a member of org B sees none in B's projects and only Projects in B's org menu. | this spec § Business rules › Rules; ADR-0036; this spec § Tenancy and permission |
 | BR-25 | calculation | When runs of the project need a person, the Runs menu item shows their count as "needs you", it updates without a reload, and no badge shows at zero. | this spec § Business rules › Rules |
@@ -1611,8 +1620,8 @@ These rules are requirements. Each is what a user can see at the UI; the feature
 | TC-7.2 | positive | mock | Org owner, a project, 1440 wide. | 1. Open, in turn, Runs, Routing rules, Skills, Workspace setup, Agent & settings, Members and Audit log of the project. | On each, exactly the matching project menu item is marked current. |
 | TC-7.3 | state | mock | Org owner on a run page, 1440 wide. | 1. Press "Expand menu". | Runs is marked current as the parent (`aria-current="true"`); no other item is current. |
 | TC-7.4 | negative | mock | Org owner on `/invitations`. | 1. Look at the org menu. | No menu item is marked current. |
-| TC-7.5 | state | mock | Org owner on a project's Agent & settings, 1440 wide. | 1. With no `tab` in the address, read the side menu. 2. Click "GitHub connection", "Limits" and "Danger zone" in turn, reading the menu each time. | On every tab "Agent & settings" is the one menu item marked current. |
-| TC-7.6 | state | mock | Same. | 1. Press "Add agent" (address has `?agent=new`) and read the menu. 2. Close the pane, press "Edit" on an agent (address has `?agent=<id>`) and read the menu. | With either pane open, "Agent & settings" is the one menu item marked current. |
+| TC-7.5 | state | mock | Org owner on a project's Agent & settings, 1440 wide. | 1. With no `tab` in the address, read the side menu. 2. Click "Repository connection", "Limits" and "Delete project" in turn, reading the menu each time. | Each destination is the one menu item marked current, named Agents, Repository connection, Limits or Delete project. |
+| TC-7.6 | state | mock | Same. | 1. Press "Add agent" (address has `?agent=new`) and read the menu. 2. Close the pane, press "Edit" on an agent (address has `?agent=<id>`) and read the menu. | With either pane open, "Agents" is the one menu item marked current and the title stays Agents. |
 
 #### BR-8: One page header
 
@@ -1623,7 +1632,7 @@ These rules are requirements. Each is what a user can see at the UI; the feature
 | TC-8.3 | boundary | mock | Org owner in the new-project wizard. | 1. Open a wizard step at 1440 wide. | There is exactly one h1, the same size as on other pages. Its vertical position is not compared. |
 | TC-8.4 | state | mock | (a) A member on a forbidden page; (b) any user on an unknown address; (c) a page mocked to crash. | 1. Open each. | Each has exactly one h1 (the forbidden, "Page not found" and crash titles stay). |
 | TC-8.5 | state | mock | Project Runs whose page data is mocked to fail with 500, then succeed. | 1. Open Runs. 2. When the error with "Retry" shows, press "Retry". | After the retry the loaded page has exactly one h1 at the standard position and size. Nothing is asserted about a title on the error state itself. |
-| TC-8.6 | state | mock | Org owner, 1440 wide, fonts loaded; the title position and size noted on the project's Runs page. | 1. Open Agent & settings and measure the h1 on each of the four tabs. 2. On "Agents", open the add pane and measure again. 3. Close it, open an agent's edit pane and measure again. | Each time there is exactly one h1, "Agent & settings", at the same position and size as on Runs (1px tolerance), with the tab strip under it. |
+| TC-8.6 | state | mock | Org owner, 1440 wide, fonts loaded; the title position and size noted on the project's Runs page. | 1. Open Agent & settings and measure the h1 on each of the four destinations. 2. On "Agents", open the add pane and measure again. 3. Close it, open an agent's edit pane and measure again. | Each time there is exactly one h1, named for the destination (Agents, Repository connection, Limits, Danger zone), at the same position and size as on Runs (1px tolerance). |
 
 #### BR-9: Warning banner below the title
 
@@ -1641,7 +1650,7 @@ These rules are requirements. Each is what a user can see at the UI; the feature
 | TC-10.2 | positive | mock | Org owner. | 1. Open org Members. 2. Read the document title. 3. Open the project's Routing rules. 4. Read the document title. | The titles are `Members · <organization name> · Agent Desk` and `Routing rules · <project name> · Agent Desk`, with the real organization and project names. |
 | TC-10.3 | negative | mock | A run, number 62, whose ticket title and comment hold a unique marker text and HTML-like text. | 1. Open the run page. 2. Read the document title and the page header. | The title is `Run 62 · <project name> · Agent Desk` and holds none of the marker text. Ticket text shown on the page appears as plain text. |
 | TC-10.4 | positive | mock | Platform admin. | 1. Open platform Organizations and read the document title. 2. Open one organization's Members page in the platform area and read the document title. | The titles are `Organizations · Platform · Agent Desk` and `Members · Platform · Agent Desk`. |
-| TC-10.5 | state | mock | Org owner on a project's Agent & settings. | 1. Read the document title and breadcrumb with no `tab`. 2. Open each other tab, then the add pane and an edit pane, reading both each time. | The document title keeps the form `<page> · <project name> · Agent Desk` and, like the breadcrumb, is the same on every tab and with either pane open. |
+| TC-10.5 | state | mock | Org owner on a project's Agent & settings. | 1. Read the document title and breadcrumb with no `tab`. 2. Open each other destination, then the add pane and an edit pane, reading both each time. | The document title keeps the form `<page> · <project name> · Agent Desk`; `<page>` and the breadcrumb follow the destination (Agents, Repository connection, Limits, Danger zone) and stay at Agents with either pane open. |
 
 #### BR-11: Shell stays while a page loads
 

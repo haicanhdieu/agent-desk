@@ -150,13 +150,29 @@ describe('projectMenuModel', () => {
     Skills: `${paths(P1)}/desk/skills`,
     'Workspace setup': `${paths(P1)}/desk/setup`,
     Agents: `${paths(P1)}/desk/agent`,
-    'GitHub connection': `${paths(P1)}/desk/agent?tab=github`,
+    'Repository connection': `${paths(P1)}/desk/agent?tab=github`,
     Limits: `${paths(P1)}/desk/agent?tab=limits`,
     Members: `${paths(P1)}/desk/members`,
     'Audit log': `${paths(P1)}/desk/audit`,
   };
-  const allLinks = { ...projectLinks, 'Danger zone': `${paths(P1)}/desk/agent?tab=danger` };
+  const allLinks = { ...projectLinks, 'Delete project': `${paths(P1)}/desk/agent?tab=danger` };
   const linksOf = (m: MenuModel) => Object.fromEntries(itemsOf(m).map((i) => [i.label, i.href]));
+  const iconsOf = (m: MenuModel) => Object.fromEntries(itemsOf(m).map((i) => [i.label, i.icon]));
+
+  it('uses the destination icons: branch for Repository connection, sliders for Limits, clock only for Audit log', () => {
+    const icons = iconsOf(menu(tenantAccessFixtures.owner, P1, { repo }));
+    expect(icons['Agents']).toBe('bot');
+    expect(icons['Repository connection']).toBe('branch');
+    expect(icons['Limits']).toBe('sliders');
+    expect(icons['Audit log']).toBe('clock');
+    expect(icons['Delete project']).toBe('warning');
+  });
+
+  it('names the last group Danger zone and its item Delete project', () => {
+    const m = menu(tenantAccessFixtures.owner, P1, { repo });
+    expect(headings(m.groups)).toEqual([undefined, 'Configure', 'Access', 'Danger zone']);
+    expect(m.groups.find((g) => g.heading === 'Danger zone')?.items?.map((i) => i.label)).toEqual(['Delete project']);
+  });
 
   it.each(['owner', 'admin'] as const)('gives the %s every group including Danger zone on P1', (role) => {
     const m = menu(tenantAccessFixtures[role], P1, { repo });
@@ -169,11 +185,11 @@ describe('projectMenuModel', () => {
       'Skills',
       'Workspace setup',
       'Agents',
-      'GitHub connection',
+      'Repository connection',
       'Limits',
       'Members',
       'Audit log',
-      'Danger zone',
+      'Delete project',
     ]);
     expect(linksOf(m)).toEqual(allLinks);
     expect(m.footer).toEqual({ kind: 'repo', repo });
@@ -188,7 +204,7 @@ describe('projectMenuModel', () => {
       'Skills',
       'Workspace setup',
       'Agents',
-      'GitHub connection',
+      'Repository connection',
       'Limits',
       'Members',
       'Audit log',
@@ -218,7 +234,7 @@ describe('projectMenuModel', () => {
     ['rule:read', ['Routing rules'], 'Configure'],
     ['skill:read', ['Skills'], 'Configure'],
     ['setup:read', ['Workspace setup'], 'Configure'],
-    ['agent:read', ['Agents', 'GitHub connection', 'Limits'], 'Configure'],
+    ['agent:read', ['Agents', 'Repository connection', 'Limits'], 'Configure'],
     ['assignment:read', ['Members'], 'Access'],
     ['project-audit:read', ['Audit log'], 'Access'],
   ] as const)('gives a P1 %s grant alone Runs plus %s, under the %s heading only', (permission, expected, heading) => {
@@ -239,8 +255,8 @@ describe('projectMenuModel', () => {
   it('adds Danger zone only when agent:read and org-level project:delete are both held', () => {
     const withBoth = menu(orgOnly('agent:read', 'project:delete'));
     expect(headings(withBoth.groups)).toEqual([undefined, 'Configure', 'Danger zone']);
-    expect(labels(withBoth.groups)).toEqual(['Runs', 'Agents', 'GitHub connection', 'Limits', 'Danger zone']);
-    expect(labels(menu(onP1('agent:read', 'project:delete')).groups)).not.toContain('Danger zone');
+    expect(labels(withBoth.groups)).toEqual(['Runs', 'Agents', 'Repository connection', 'Limits', 'Delete project']);
+    expect(labels(menu(onP1('agent:read', 'project:delete')).groups)).not.toContain('Delete project');
   });
 
   it('gives nothing gated while the grants are not loaded', () => {
@@ -319,9 +335,9 @@ describe('projectMenuModel', () => {
 
   it.each([
     ['agent', 'Agents'],
-    ['agentGithub', 'GitHub connection'],
+    ['agentGithub', 'Repository connection'],
     ['agentLimits', 'Limits'],
-    ['agentDanger', 'Danger zone'],
+    ['agentDanger', 'Delete project'],
   ] as const)('marks only the %s item as current', (item, label) => {
     const m = menu(tenantAccessFixtures.owner, P1, { item });
     expect(
@@ -333,9 +349,9 @@ describe('projectMenuModel', () => {
 
   it.each([
     ['agent', 'Agents'],
-    ['agentGithub', 'GitHub connection'],
+    ['agentGithub', 'Repository connection'],
     ['agentLimits', 'Limits'],
-    ['agentDanger', 'Danger zone'],
+    ['agentDanger', 'Delete project'],
   ] as const)('keeps the %s address whatever item is current', (item, label) => {
     const m = menu(tenantAccessFixtures.owner, P1, { item });
     const link = itemsOf(m).find((i) => i.label === label);

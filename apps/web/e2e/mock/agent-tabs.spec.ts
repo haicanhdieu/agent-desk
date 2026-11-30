@@ -39,7 +39,7 @@ const idleField = (page: Page) => page.getByLabel('End idle runs after');
 
 async function openAgentPage(page: Page, search = ''): Promise<void> {
   await page.goto(`${agentPage}${search}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
 }
 
 test.describe('BR-55: the Project menu destinations', () => {
@@ -61,8 +61,8 @@ test.describe('BR-55: the Project menu destinations', () => {
 
   test('TC-55.2: each destination shows only its own content', async ({ page }) => {
     await openAgentPage(page);
-    await openAgentDestination(page, 'GitHub connection');
-    await expect(currentProjectItem(page)).toHaveText('GitHub connection');
+    await openAgentDestination(page, 'Repository connection');
+    await expect(currentProjectItem(page)).toHaveText('Repository connection');
     await expect(webhook(page)).toBeVisible();
     await expect(agentsHeading(page)).toHaveCount(0);
     await expect(limitsField(page)).toHaveCount(0);
@@ -73,8 +73,8 @@ test.describe('BR-55: the Project menu destinations', () => {
     await expect(webhook(page)).toHaveCount(0);
     await expect(agentsHeading(page)).toHaveCount(0);
 
-    await openAgentDestination(page, 'Danger zone');
-    await expect(currentProjectItem(page)).toHaveText('Danger zone');
+    await openAgentDestination(page, 'Delete project');
+    await expect(currentProjectItem(page)).toHaveText('Delete project');
     await expect(deleteProject(page).first()).toBeVisible();
     await expect(limitsField(page)).toHaveCount(0);
 
@@ -88,11 +88,11 @@ test.describe('BR-55: the Project menu destinations', () => {
 test.describe('BR-56: destination URLs and keyboard', () => {
   test('TC-56.1: the address shows tab=github, tab=limits, tab=danger and then no tab', async ({ page }) => {
     await openAgentPage(page);
-    await openAgentDestination(page, 'GitHub connection');
+    await openAgentDestination(page, 'Repository connection');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
     await openAgentDestination(page, 'Limits');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
-    await openAgentDestination(page, 'Danger zone');
+    await openAgentDestination(page, 'Delete project');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=danger$/);
     await openAgentDestination(page, 'Agents');
     await expect(page).toHaveURL(/\/desk\/agent$/);
@@ -119,7 +119,7 @@ test.describe('BR-56: destination URLs and keyboard', () => {
     const agents = menu.getByRole('link', { name: 'Agents', exact: true });
     await agents.focus();
     await page.keyboard.press('Tab');
-    await expect(menu.getByRole('link', { name: 'GitHub connection', exact: true })).toBeFocused();
+    await expect(menu.getByRole('link', { name: 'Repository connection', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     const limits = menu.getByRole('link', { name: 'Limits', exact: true });
     await expect(limits).toBeFocused();
@@ -141,17 +141,17 @@ test.describe('BR-57: unknown destination and Danger zone', () => {
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await openAgentPage(page);
-    for (const name of ['Agents', 'GitHub connection', 'Limits']) {
+    for (const name of ['Agents', 'Repository connection', 'Limits']) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
-    await expect(projectNav(page).getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+    await expect(projectNav(page).getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
     expect(new URL(page.url()).search).toBe('');
 
     await openAgentPage(page, '?tab=danger');
-    for (const name of ['Agents', 'GitHub connection', 'Limits']) {
+    for (const name of ['Agents', 'Repository connection', 'Limits']) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
-    await expect(projectNav(page).getByRole('link', { name: 'Danger zone', exact: true })).toHaveCount(0);
+    await expect(projectNav(page).getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
     await expectAgentDestination(page, 'Agents');
     await expect(agentsHeading(page)).toBeVisible();
     await expect(deleteProject(page)).toHaveCount(0);
@@ -159,7 +159,7 @@ test.describe('BR-57: unknown destination and Danger zone', () => {
 
   test('TC-57.3: an owner deletes the project from the Danger zone destination', async ({ page }) => {
     await openAgentPage(page);
-    await openAgentDestination(page, 'Danger zone');
+    await openAgentDestination(page, 'Delete project');
     await deleteProject(page).click();
     const dialog = page.getByRole('dialog', { name: 'Delete project' });
     await dialog.getByRole('button', { name: 'Delete project' }).click();
@@ -240,7 +240,7 @@ test.describe('BR-59: per-destination errors', () => {
     const agents = agentPanel(page, 'Agents');
     await expect(agents.getByText('Could not load the agents. Try again.')).toBeVisible();
     await expect(agents.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await openAgentDestination(page, 'GitHub connection');
+    await openAgentDestination(page, 'Repository connection');
     await expect(webhook(page)).toBeVisible();
     await openAgentDestination(page, 'Limits');
     await expect(limitsField(page)).toBeVisible();
@@ -279,24 +279,24 @@ test.describe('BR-59: per-destination errors', () => {
 test.describe('BR-60: links land on the right destination', () => {
   const docsRuns = `/o/${ORG}/p/${ids.project.docsSite}/runs?filter=ignored`;
 
-  test('TC-60.1: "Connection details" opens GitHub connection', async ({ page }) => {
+  test('TC-60.1: "Connection details" opens Repository connection', async ({ page }) => {
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Connection details' }).click();
-    await expectAgentDestination(page, 'GitHub connection');
+    await expectAgentDestination(page, 'Repository connection');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
   });
 
-  test('TC-60.2: "Switch to polling" on the runs page opens GitHub connection', async ({ page }) => {
+  test('TC-60.2: "Switch to polling" on the runs page opens Repository connection', async ({ page }) => {
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Switch to polling' }).click();
-    await expectAgentDestination(page, 'GitHub connection');
+    await expectAgentDestination(page, 'Repository connection');
     await expect(webhook(page)).toBeVisible();
   });
 
-  test('TC-60.3: the projects-list switch-to-polling link opens GitHub connection', async ({ page }) => {
+  test('TC-60.3: the projects-list switch-to-polling link opens Repository connection', async ({ page }) => {
     await page.goto(`/o/${ORG}/projects`);
     await page.getByRole('link', { name: 'Switch to polling for docs-site' }).click();
-    await expectAgentDestination(page, 'GitHub connection');
+    await expectAgentDestination(page, 'Repository connection');
     await expect(page).toHaveURL(new RegExp(`/p/${ids.project.docsSite}/desk/agent\\?tab=github$`));
   });
 

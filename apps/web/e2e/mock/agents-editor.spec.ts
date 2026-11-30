@@ -13,7 +13,7 @@ test.describe.configure({ timeout: 60_000 });
 const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
 const TOKEN = 'sk-ant-oat01-e2e-not-a-real-token';
 
-const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agent & settings' });
+const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents' });
 const list = (page: Page) => page.getByRole('region', { name: 'Agents list' });
 const rows = (page: Page) => list(page).getByRole('listitem');
 const rowOf = (page: Page, name: string) => rows(page).filter({ has: page.getByText(name, { exact: true }) });

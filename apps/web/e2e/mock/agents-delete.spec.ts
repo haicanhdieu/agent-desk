@@ -15,7 +15,7 @@ const WORK = 'Claude - Work';
 const CODEX = 'Codex';
 const FILE = 'OpenCode - Credentials file';
 
-const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agent & settings' });
+const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents' });
 const rows = (page: Page) => page.getByRole('region', { name: 'Agents list' }).getByRole('listitem');
 const rowOf = (page: Page, name: string) => rows(page).filter({ has: page.getByText(name, { exact: true }) });
 const menuOf = (page: Page, name: string) => page.getByRole('button', { name: `Actions for ${name}`, exact: true });

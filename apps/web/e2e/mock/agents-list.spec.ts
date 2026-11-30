@@ -10,7 +10,7 @@ test.describe.configure({ timeout: 60_000 });
 
 const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
 
-const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agent & settings' });
+const heading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents' });
 const list = (page: Page) => page.getByRole('region', { name: 'Agents list' });
 const rows = (page: Page) => list(page).getByRole('listitem');
 const rowOf = (page: Page, name: string) => rows(page).filter({ has: page.getByText(name, { exact: true }) });

@@ -3,7 +3,7 @@ import { INVOICER_API, ORG } from './mock';
 
 test('switch the trigger from webhook to polling every 5 min', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`);
-  const connection = page.getByRole('region', { name: 'GitHub connection' });
+  const connection = page.getByRole('region', { name: 'Repository connection' });
   await expect(connection.getByRole('radio', { name: 'Webhook' })).toBeChecked();
 
   await connection.getByRole('radio', { name: 'Polling' }).check();

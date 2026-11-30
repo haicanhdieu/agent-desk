@@ -2,13 +2,21 @@ import { useState } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { can, type Access } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
-import type { OrgSwitchProps, PageCrumb, ProjectSwitchMenu, RepoBlockProps, ShellPageState } from '@/components';
+import {
+  agentDestinationTitle,
+  type AgentDestinationKey,
+  type OrgSwitchProps,
+  type PageCrumb,
+  type ProjectSwitchMenu,
+  type RepoBlockProps,
+  type ShellPageState,
+} from '@/components';
 import type { Actor } from '@/mocks/types';
 import { useNow } from '@/app/useNow';
 import { orgAccessQuery, platformAdminQuery, sessionAccessQuery, toAccess } from '../access/queries';
 import { orgsQuery, sessionQuery, type Organization } from '../auth/session';
 import { urlOrgId } from '../auth/orgResync';
-import { projectPaths } from '../desk/frame';
+import { deskRightsOf, projectPaths } from '../desk/frame';
 import { toOrgSwitch, toOrgSwitchList } from '../orgs/orgSwitch';
 import { platformCrumbs, type PlatformOrgCrumb } from '../platform/crumbs';
 import { platformOrgQuery } from '../platform/queries';
@@ -58,6 +66,14 @@ const isStatus = (e: unknown, ...codes: number[]) => e instanceof ApiError && co
 type QueryState = 'loading' | 'error' | 'ready';
 const stateOf = (q: Pick<UseQueryResult, 'data' | 'isError'>): QueryState =>
   q.data !== undefined ? 'ready' : q.isError ? 'error' : 'loading';
+
+/** The shell already resolves `?tab=` into the menu item; the page title follows that validated item. */
+const AGENT_ITEM_DESTINATIONS: Partial<Record<MenuItemKey, AgentDestinationKey>> = {
+  agent: 'agents',
+  agentGithub: 'github',
+  agentLimits: 'limits',
+  agentDanger: 'danger',
+};
 
 /** The menu to build: where the page is, or (on a not-found or forbidden page) the deepest scope its address names that may open. */
 type Target =
@@ -370,7 +386,16 @@ export function useShellData(input: ShellInput): ShellData {
     titleScope = 'Platform';
   } else {
     const suspended = orgSuspended;
+    const agentDestination = !errorPage && chrome?.item ? AGENT_ITEM_DESTINATIONS[chrome.item] : undefined;
+    // A project admin's `?tab=danger` falls back to Agents, as it does in the page and the menu.
+    const agentTitle =
+      agentDestination === undefined
+        ? undefined
+        : agentDestination === 'danger' && !deskRightsOf(access, projectId ?? '').danger
+          ? agentDestinationTitle('agents')
+          : agentDestinationTitle(agentDestination);
     const label =
+      agentTitle ??
       chrome?.crumb ??
       (chrome?.mode === 'wizard' ? 'New project' : target.scope === 'personal' ? 'My invitations' : undefined);
     if (pageState !== 'notFound' && !suspended) {

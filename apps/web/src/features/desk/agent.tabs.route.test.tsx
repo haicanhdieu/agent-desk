@@ -38,11 +38,12 @@ const currentItems = () =>
     .map((a) => a.textContent);
 const search = (router: { state: { location: { search: unknown } } }) =>
   router.state.location.search as Record<string, unknown>;
-const panel = (name: string) => screen.getByRole('heading', { level: 2, name });
+const panel = (name: string) =>
+  name === 'Danger zone' ? screen.getByRole('region', { name }) : screen.getByRole('heading', { level: 2, name });
 
-async function open(path = agentPage, scenario?: () => void) {
+async function open(path = agentPage, scenario?: () => void, title = 'Agents') {
   const rendered = await renderRoute(path, scenario ? { scenario } : {});
-  expect(await screen.findByRole('heading', { level: 1, name: 'Agent & settings' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
   return rendered;
 }
 
@@ -56,23 +57,23 @@ describe('Agent & settings destinations (BR-55, BR-56)', () => {
   it('TC-55.1: opens on Agents with the four sidebar items and only the Agents panel', async () => {
     await open();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
-    for (const name of ['Agents', 'GitHub connection', 'Limits', 'Danger zone']) {
+    for (const name of ['Agents', 'Repository connection', 'Limits', 'Delete project']) {
       expect(link(name)).toBeInTheDocument();
     }
     expect(currentItems()).toEqual(['Agents']);
-    expect(await screen.findByRole('heading', { name: 'Agents' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Run time limit')).not.toBeInTheDocument();
   });
 
   it('TC-55.2, TC-56.1: each item shows its own panel and the URL carries tab, none for Agents', async () => {
     const { router, user } = await open();
-    await pick(user, 'GitHub connection');
+    await pick(user, 'Repository connection');
     expect(screen.getByRole('radio', { name: 'Webhook' })).toBeInTheDocument();
     expect(search(router).tab).toBe('github');
     await pick(user, 'Limits');
     expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
     expect(search(router).tab).toBe('limits');
-    await pick(user, 'Danger zone');
+    await pick(user, 'Delete project');
     expect(screen.getByRole('button', { name: 'Delete project' })).toBeInTheDocument();
     expect(search(router).tab).toBe('danger');
     await pick(user, 'Agents');
@@ -81,13 +82,13 @@ describe('Agent & settings destinations (BR-55, BR-56)', () => {
   });
 
   it.each([
-    ['github', 'GitHub connection'],
-    ['limits', 'Limits'],
-    ['danger', 'Danger zone'],
-  ])('TC-56.3: ?tab=%s opens %s', async (value, name) => {
-    await open(`${agentPage}?tab=${value}`);
-    expect(currentItems()).toEqual([name]);
-    await waitFor(() => expect(panel(name)).toBeInTheDocument());
+    ['github', 'Repository connection', 'Repository connection'],
+    ['limits', 'Limits', 'Limits'],
+    ['danger', 'Delete project', 'Danger zone'],
+  ])('TC-56.3: ?tab=%s marks %s and titles the page %s', async (value, item, title) => {
+    await open(`${agentPage}?tab=${value}`, undefined, title);
+    expect(currentItems()).toEqual([item]);
+    await waitFor(() => expect(panel(title)).toBeInTheDocument());
   });
 
   it('TC-56.2: Back restores the item before', async () => {
@@ -125,7 +126,7 @@ describe('Agent & settings destinations, fallbacks (BR-57)', () => {
   });
 
   it('TC-57.3: an owner uses the project delete from the Danger zone panel', async () => {
-    const { user } = await open(`${agentPage}?tab=danger`);
+    const { user } = await open(`${agentPage}?tab=danger`, undefined, 'Danger zone');
     await user.click(screen.getByRole('button', { name: 'Delete project' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
@@ -147,7 +148,7 @@ describe('Agent & settings destinations, state (BR-58)', () => {
   });
 
   it('TC-58.4: an unsaved Limits edit is dropped on the way back', async () => {
-    const { user } = await open(`${agentPage}?tab=limits`);
+    const { user } = await open(`${agentPage}?tab=limits`, undefined, 'Limits');
     const saved = (screen.getByLabelText('Concurrent runs') as HTMLInputElement).value;
     fireEvent.change(screen.getByLabelText('Concurrent runs'), { target: { value: '7' } });
     expect(screen.getByLabelText('Concurrent runs')).toHaveValue('7');
@@ -162,7 +163,7 @@ describe('Agent & settings destinations, own data (BR-59)', () => {
     const { user } = await open(agentPage, () => scenarios.agents('listError'));
     const agents = await screen.findByRole('region', { name: 'Agents list' });
     expect(await within(agents).findByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    await pick(user, 'GitHub connection');
+    await pick(user, 'Repository connection');
     expect(screen.getByRole('radio', { name: 'Webhook' })).toBeInTheDocument();
     await pick(user, 'Limits');
     expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
@@ -175,8 +176,8 @@ describe('Agent & settings destinations, own data (BR-59)', () => {
 
   it('the agent list is requested only while Agents is open', async () => {
     const gets = logGets();
-    const { user } = await open(`${agentPage}?tab=limits`);
-    await pick(user, 'GitHub connection');
+    const { user } = await open(`${agentPage}?tab=limits`, undefined, 'Limits');
+    await pick(user, 'Repository connection');
     expect(agentListGets(gets)).toHaveLength(0);
     await pick(user, 'Agents');
     await screen.findByText('Claude');
@@ -185,41 +186,52 @@ describe('Agent & settings destinations, own data (BR-59)', () => {
 });
 
 describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
-  const crumbs = () =>
+  const crumbs = (label: string) =>
     screen
       .getAllByRole('banner')
       .filter((b) => !b.closest('main'))
-      .flatMap((b) => within(b).queryAllByText('Agent & settings'));
+      .flatMap((b) => within(b).queryAllByText(label));
   const agentId = () => {
     const agent = mockDb.state.agents.find((a) => a.projectId === projectId);
     if (!agent) throw new Error('agent missing');
     return agent.id;
   };
 
-  it('BR-7, BR-10: the matching item is current, with one title and crumb, on every destination and pane', async () => {
+  it('BR-7, BR-10: each destination has its own h1, breadcrumb and document title', async () => {
     const { router } = await open();
-    const title = document.title;
     const variants = [
-      [agentPage, 'Agents'],
-      [`${agentPage}?tab=github`, 'GitHub connection'],
-      [`${agentPage}?tab=limits`, 'Limits'],
-      [`${agentPage}?tab=danger`, 'Danger zone'],
-      [`${agentPage}?agent=new`, 'Agents'],
-      [`${agentPage}?agent=${agentId()}`, 'Agents'],
+      [agentPage, 'Agents', 'Agents'],
+      [`${agentPage}?tab=github`, 'Repository connection', 'Repository connection'],
+      [`${agentPage}?tab=limits`, 'Limits', 'Limits'],
+      [`${agentPage}?tab=danger`, 'Delete project', 'Danger zone'],
+      [`${agentPage}?agent=new`, 'Agents', 'Agents'],
+      [`${agentPage}?agent=${agentId()}`, 'Agents', 'Agents'],
     ] as const;
-    for (const [href, item] of variants) {
+    for (const [href, item, title] of variants) {
       await act(async () => {
         await router.navigate({ href });
       });
-      await screen.findByRole('heading', { level: 1, name: 'Agent & settings' });
+      await screen.findByRole('heading', { level: 1, name: title });
       await waitFor(() => expect(currentItems()).toEqual([item]));
-      expect(document.title).toBe(title);
-      expect(crumbs()).toHaveLength(1);
+      expect(crumbs(title)).toHaveLength(1);
+      await waitFor(() => expect(document.title).toBe(`${title} · invoicer-api · Agent Desk`));
     }
   });
 
+  it('BR-10: browser back and forward restore the active destination title', async () => {
+    const { router } = await open();
+    await act(async () => {
+      await router.navigate({ href: `${agentPage}?tab=limits` });
+    });
+    await waitFor(() => expect(document.title).toBe('Limits · invoicer-api · Agent Desk'));
+    router.history.back();
+    await waitFor(() => expect(document.title).toBe('Agents · invoicer-api · Agent Desk'));
+    router.history.forward();
+    await waitFor(() => expect(document.title).toBe('Limits · invoicer-api · Agent Desk'));
+  });
+
   it('BR-44: the webhook GitHub panel has no Send test ping, no Manage installation and no Check now', async () => {
-    await open(`${agentPage}?tab=github`);
+    await open(`${agentPage}?tab=github`, undefined, 'Repository connection');
     await screen.findByRole('radio', { name: 'Webhook' });
     expect(await screen.findByText('Trigger mode')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send test ping' })).not.toBeInTheDocument();
@@ -228,11 +240,15 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
   });
 
   it('BR-44: the polling GitHub panel has Check now and none of the removed controls', async () => {
-    await open(`${agentPage}?tab=github`, () => {
-      const row = mockDb.state.projects.find((p) => p.id === projectId);
-      if (!row) throw new Error('project missing');
-      Object.assign(row, { triggerMode: 'polling', pollIntervalSeconds: 300 });
-    });
+    await open(
+      `${agentPage}?tab=github`,
+      () => {
+        const row = mockDb.state.projects.find((p) => p.id === projectId);
+        if (!row) throw new Error('project missing');
+        Object.assign(row, { triggerMode: 'polling', pollIntervalSeconds: 300 });
+      },
+      'Repository connection',
+    );
     expect(await screen.findByRole('button', { name: 'Check now' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send test ping' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Manage installation/ })).not.toBeInTheDocument();

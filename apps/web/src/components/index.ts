@@ -154,7 +154,17 @@ export { AssignmentDialog, type AssignmentDialogProps, type AssignmentRoleKey } 
 export { EditOrgDialog, type EditOrgDialogProps } from './EditOrgDialog';
 export { PlatformProjectRow, platformProjectColumns } from './PlatformProjectRow';
 export { PlatformMemberRow, platformMemberColumns, type PlatformMemberRowProps } from './PlatformMemberRow';
-export { pageTitle, NO_PAGE_CRUMBS, ORG_SETTINGS_CRUMB, DESK_CRUMB, type PageCrumb, type PageState } from './pageTitle';
+export {
+  pageTitle,
+  agentDestinationTitle,
+  AGENT_DESTINATION_TITLES,
+  NO_PAGE_CRUMBS,
+  ORG_SETTINGS_CRUMB,
+  DESK_CRUMB,
+  type AgentDestinationKey,
+  type PageCrumb,
+  type PageState,
+} from './pageTitle';
 export { useDocumentTitle } from './useDocumentTitle';
 export { ProviderMark, type ProviderMarkProps } from './ProviderMark';
 export { AgentRow, type AgentRowProps } from './AgentRow';

@@ -62,7 +62,7 @@ for (const vp of viewports) {
     await seedAgents(page, 'manyAgents');
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
-    await expect(page.getByRole('heading', { level: 1, name: 'Agent & settings' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
     const bar = page.getByRole('banner').first();
     await expect(bar).toBeVisible();
     const bar0 = await bar.boundingBox();
