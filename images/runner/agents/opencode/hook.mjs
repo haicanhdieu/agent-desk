@@ -124,6 +124,8 @@ export async function consume(events, env = process.env) {
   const minGapMs = Number(env.AGENTDESK_USAGE_FLUSH_MS ?? FLUSH_MIN_MS);
   let flushing = false;
   let pending = false;
+  // A turn-end request stays urgent until a flush starts for it: it never waits for a step timer or the gap.
+  let urgentPending = false;
   let lastStart = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
@@ -131,6 +133,7 @@ export async function consume(events, env = process.env) {
     timer = undefined;
     if (flushing || !pending) return;
     pending = false;
+    urgentPending = false;
     if (!existsSync(p.transcript)) return;
     flushing = true;
     lastStart = Date.now();
@@ -157,8 +160,15 @@ export async function consume(events, env = process.env) {
   /** @param {boolean} urgent */
   const schedule = (urgent) => {
     pending = true;
-    if (flushing || timer) return;
-    const wait = urgent ? 0 : Math.max(0, lastStart + minGapMs - Date.now());
+    if (urgent) urgentPending = true;
+    if (flushing) return;
+    if (urgentPending) {
+      if (timer) clearTimeout(timer);
+      startFlush();
+      return;
+    }
+    if (timer) return;
+    const wait = Math.max(0, lastStart + minGapMs - Date.now());
     if (wait === 0) startFlush();
     else {
       timer = setTimeout(startFlush, wait);

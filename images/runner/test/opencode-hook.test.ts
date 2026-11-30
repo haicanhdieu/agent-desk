@@ -299,6 +299,17 @@ describe('opencode status plugin: recorded spike events map to the Claude hook s
     expect(await flushCount()).toHaveLength(2);
   });
 
+  it('a turn end flushes at once even when a step flush is waiting for the gap', async () => {
+    await stubFlushCounter();
+    env = { ...env, AGENTDESK_USAGE_FLUSH_MS: '60000' };
+    await run([
+      ev('session.step.ended', { sessionID: 'ses_001' }),
+      ev('session.step.ended', { sessionID: 'ses_001' }),
+      ev('session.execution.succeeded'),
+    ]);
+    await expect.poll(async () => (await flushCount()).length).toBe(2);
+  });
+
   it('records the ids of subagent sessions for the flush, once and only plain ids', async () => {
     await run([
       ev('session.step.ended', { sessionID: 'ses_001' }),

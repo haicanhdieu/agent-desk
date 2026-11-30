@@ -1057,7 +1057,7 @@ describe('entrypoint transcript flush', () => {
     const r = await runEntrypoint({ STUB_TMUX_MODE: 'dead' }, {});
     const names = callNames(r);
     const flushes = names.flatMap((n, i) => (n.startsWith('flush') ? [i] : []));
-    expect(names.filter((n) => n.startsWith('flush'))).toEqual(['flush 5 flush', 'flush 5 flush']);
+    expect(names.filter((n) => n.startsWith('flush'))).toEqual(['flush 5 flush', 'flush 15 flush']);
     const [first = -1, second = -1] = flushes;
     expect(first).toBeGreaterThan(names.indexOf('tmux new-session'));
     expect(second).toBeGreaterThan(first);
