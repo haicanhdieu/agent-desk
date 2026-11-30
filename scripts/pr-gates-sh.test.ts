@@ -111,6 +111,17 @@ describe('pr-gates.sh', () => {
     expect(log).toContain('docker build -f images/runner/Dockerfile');
   });
 
+  it('picks only test files that name a changed script, and none from node_modules', async () => {
+    commit({
+      'scripts/tool.sh': 'echo hi\n',
+      'scripts/tool.test.ts': '// drives tool.sh\n',
+      'scripts/other.sh': '# not a test, but names tool.sh\n',
+      'scripts/node_modules/dep/dep.test.ts': '// names tool.sh\n',
+    });
+    const { log } = await calls();
+    expect(log).toMatch(/pnpm exec vitest run --root scripts tool\.test\.ts\n/);
+  });
+
   it('builds the web app only when web files change', async () => {
     expect((await calls()).log).not.toContain('vite build');
     commit({ 'apps/web/src/main.tsx': 'export {};\n' });
