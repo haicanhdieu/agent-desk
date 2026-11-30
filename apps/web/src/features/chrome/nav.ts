@@ -93,18 +93,28 @@ export function projectMenuModel(i: {
   const groups: SubNavGroup[] = loading ? [] : [{ items: [runs] }];
   if (ready) {
     const rights = deskRightsOf(i.access, i.projectId);
+    // `?tab=danger` falls back to Agents when Danger is hidden, so the shell marks Agents then too.
+    const current: MenuItemKey | undefined = i.item === 'agentDanger' && !rights.danger ? 'agent' : i.item;
     const configure = [
-      rights.rules && item('rules', i.item, 'Routing rules', paths.rules, 'rule'),
-      rights.skills && item('skills', i.item, 'Skills', paths.skills, 'skill-file'),
-      rights.setup && item('setup', i.item, 'Workspace setup', paths.setup, 'terminal'),
-      rights.agent && item('agent', i.item, 'Agent & settings', paths.agent, 'bot'),
+      rights.rules && item('rules', current, 'Routing rules', paths.rules, 'rule'),
+      rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
+      rights.setup && item('setup', current, 'Workspace setup', paths.setup, 'terminal'),
+      rights.agent && item('agent', current, 'Agents', paths.agent, 'bot'),
+      rights.agent && item('agentGithub', current, 'GitHub connection', `${paths.agent}?tab=github`, 'github'),
+      rights.agent && item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'clock'),
     ].filter((x): x is SubNavItem => x !== false);
     const access = [
-      rights.members && item('projectMembers', i.item, 'Members', paths.members, 'users'),
-      rights.audit && item('projectAudit', i.item, 'Audit log', paths.audit, 'clock'),
+      rights.members && item('projectMembers', current, 'Members', paths.members, 'users'),
+      rights.audit && item('projectAudit', current, 'Audit log', paths.audit, 'clock'),
     ].filter((x): x is SubNavItem => x !== false);
     if (configure.length > 0) groups.push({ heading: 'Configure', items: configure });
     if (access.length > 0) groups.push({ heading: 'Access', items: access });
+    if (rights.agent && rights.danger) {
+      groups.push({
+        heading: 'Danger zone',
+        items: [item('agentDanger', current, 'Danger zone', `${paths.agent}?tab=danger`, 'warning')],
+      });
+    }
   }
   return {
     label: 'Project menu',

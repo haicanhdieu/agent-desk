@@ -32,6 +32,9 @@ describe('switchTargetHref (BR-51, BR-52)', () => {
     ['skills', paths.skills],
     ['setup', paths.setup],
     ['agent', paths.agent],
+    ['agentGithub', paths.agent],
+    ['agentLimits', paths.agent],
+    ['agentDanger', paths.agent],
     ['projectMembers', paths.members],
     ['projectAudit', paths.audit],
   ] as const)('keeps the %s page when the target allows it', (item, href) => {
@@ -60,10 +63,12 @@ describe('switchTargetHref (BR-51, BR-52)', () => {
     expect(href).not.toMatch(/[?&#]|tab|page/);
   });
 
-  it('without agent:read on the target, Agent & settings gives Runs', () => {
+  it('without agent:read on the target, every Agent destination gives Runs', () => {
     const access = toAccess(adminP1ViewerP2());
-    expect(switchTargetHref('acme', P1, 'agent', false, access)).toBe(projectPaths('acme', P1).agent);
-    expect(switchTargetHref('acme', P2, 'agent', false, access)).toBe(paths.runs);
+    for (const item of ['agent', 'agentGithub', 'agentLimits', 'agentDanger'] as const) {
+      expect(switchTargetHref('acme', P1, item, false, access)).toBe(projectPaths('acme', P1).agent);
+      expect(switchTargetHref('acme', P2, item, false, access)).toBe(paths.runs);
+    }
   });
 
   it('adminP1ViewerP2 from P1 rules to P2 gives P2 Runs', () => {

@@ -11,6 +11,7 @@ const rights = (dto: AccessDto | undefined, projectId: string) => deskRightsOf(d
 const both = { members: true, audit: true };
 const neither = { members: false, audit: false };
 const pick = (r: ReturnType<typeof deskRightsOf>) => ({ members: r.members, audit: r.audit });
+const danger = (dto: AccessDto | undefined, projectId: string) => rights(dto, projectId).danger;
 
 describe('deskRightsOf (BR-1, BR-26)', () => {
   it.each(['owner', 'admin', 'projectAdmin'] as const)('gives the %s Members and Audit log on P1', (role) => {
@@ -35,6 +36,21 @@ describe('deskRightsOf (BR-1, BR-26)', () => {
     const dto: AccessDto = { ...viewer, assignments: [...viewer.assignments, ...admin.assignments] };
     expect(pick(rights(dto, P1))).toEqual(both);
     expect(pick(rights(dto, P2))).toEqual(neither);
+  });
+});
+
+describe('deskRightsOf: project deletion needs an org-level grant', () => {
+  it.each(['owner', 'admin'] as const)('lets the %s see Danger zone on P1', (role) => {
+    expect(danger(tenantAccessFixtures[role], P1)).toBe(true);
+  });
+
+  it('does not let a project-level admin see Danger zone, even with agent:read on P1', () => {
+    expect(rights(tenantAccessFixtures.projectAdmin, P1).agent).toBe(true);
+    expect(danger(tenantAccessFixtures.projectAdmin, P1)).toBe(false);
+  });
+
+  it.each(['member', 'viewer', 'noRole', undefined] as const)('does not let %s see Danger zone', (role) => {
+    expect(danger(role === undefined ? undefined : tenantAccessFixtures[role], P1)).toBe(false);
   });
 });
 

@@ -33,6 +33,8 @@ export interface DeskRights {
   members: boolean;
   /** `project-audit:read` on the project: the Audit log page. */
   audit: boolean;
+  /** `project:delete` at org level: the Danger zone item and panel (a project grant never counts). */
+  danger: boolean;
 }
 
 /** The Desk pages the caller may open on `projectId` (issue 216: not a member or a viewer). */
@@ -51,6 +53,7 @@ export function deskRightsOf(access: Access | undefined, projectId: string): Des
     setup: holds('setup:read'),
     members: holds('assignment:read'),
     audit: holds('project-audit:read'),
+    danger: holds('project:delete'),
   };
 }
 

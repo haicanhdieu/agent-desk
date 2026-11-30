@@ -13,6 +13,9 @@ export type MenuItemKey =
   | 'skills'
   | 'setup'
   | 'agent'
+  | 'agentGithub'
+  | 'agentLimits'
+  | 'agentDanger'
   | 'projectMembers'
   | 'projectAudit'
   | 'platformOrgs'
@@ -22,6 +25,20 @@ export type MenuItemKey =
   | 'orgProjects'
   | 'orgMembers'
   | 'orgInvitations';
+
+/** The one menu item the Agent & settings route marks for each `?tab=` value. */
+export function agentItemOf(tab: 'github' | 'limits' | 'danger' | undefined): MenuItemKey {
+  switch (tab) {
+    case 'github':
+      return 'agentGithub';
+    case 'limits':
+      return 'agentLimits';
+    case 'danger':
+      return 'agentDanger';
+    default:
+      return 'agent';
+  }
+}
 
 /** What a route declares about the shell around it (its `staticData.chrome`). */
 export interface RouteChrome {

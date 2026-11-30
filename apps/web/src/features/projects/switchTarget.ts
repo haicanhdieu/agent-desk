@@ -11,6 +11,9 @@ const KEPT: Partial<
   skills: { right: 'skills', path: 'skills' },
   setup: { right: 'setup', path: 'setup' },
   agent: { right: 'agent', path: 'agent' },
+  agentGithub: { right: 'agent', path: 'agent' },
+  agentLimits: { right: 'agent', path: 'agent' },
+  agentDanger: { right: 'agent', path: 'agent' },
   projectMembers: { right: 'members', path: 'members' },
   projectAudit: { right: 'audit', path: 'audit' },
 };
