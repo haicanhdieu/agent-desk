@@ -142,6 +142,31 @@ describe('serena-search-guard.mjs', () => {
     expect(bash(command)).toEqual({ status: 0, out: '' });
   });
 
+  // Wrongly blocked in a QA run: a search that skips TypeScript, and one over files that hold none.
+  it.each([
+    'grep -rIl tmux --exclude=*.ts --exclude=*.tsx .',
+    'grep -rn tmux --exclude=\'*.ts\' --exclude="*.tsx" apps packages',
+    'grep -rn tui images/runner/agents',
+    'cd images/runner && grep -n "tui\\|FLICKER" -r agents entrypoint.sh ../../docs/adr 2>/dev/null',
+    'grep -rn tui images/runner/no-such-file images/runner/agents',
+  ])('allows %j, a recursive search that reads no TypeScript', (command) => {
+    expect(bash(command)).toEqual({ status: 0, out: '' });
+  });
+
+  it.each([
+    'grep -rn tmux --exclude=*.ts .',
+    'grep -rn tmux --exclude=*.tsx packages',
+    'grep -rn tmux --exclude=*.test.ts --exclude=*.test.tsx packages',
+    'grep -rn tmux --exclude-dir=*.ts --exclude-dir=*.tsx packages',
+    'rg tmux --exclude=*.ts --exclude=*.tsx packages',
+    'grep -rn tui images/runner',
+    'grep -rn tui images/runner/agents images/runner/test',
+    'grep -rn tui images/*/test',
+    'grep -rn tui "$DIR" apps/$NAME',
+  ])('denies %j, a recursive search that can read TypeScript', (command) => {
+    expect(denied(bash(command))).toBe(true);
+  });
+
   it('denies the Grep tool over TypeScript and over a code folder', () => {
     expect(denied(grep({ pattern: 'effort', path: 'packages/core' }))).toBe(true);
     expect(denied(grep({ pattern: 'effort', glob: '*.ts' }))).toBe(true);

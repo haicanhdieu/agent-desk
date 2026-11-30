@@ -5,10 +5,10 @@
 // a .ts/.tsx file (stdin redirects included), a recursive grep/rg over a code folder, `git grep` over code,
 // `xargs <reader>` and `find -exec <reader>` over code, and the Grep tool over TypeScript. Allowed: output redirects
 // (`2>/dev/null`, `> file`) are not reads, sed -i, anything outside this checkout (a run worktree, /tmp), docs and
-// config, git diff/show/log and `git grep` of another named ref (code-tools.md reads refs with git), the Read tool (Edit needs it), and any command that
+// config, a recursive search that excludes *.ts and *.tsx or covers no TypeScript, git diff/show/log and `git grep` of another named ref (code-tools.md reads refs with git), the Read tool (Edit needs it), and any command that
 // carries the marker `serena-fallback` (use it only after a Serena call failed or returned nothing). Unparseable
 // input is allowed (no output, exit 0). Registered by scripts/runner-serena.sh.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -55,6 +55,25 @@ const codeDir = (p) => {
 const tsWord = (w, cwd) => TS_FILE.test(w) && under(posix.resolve(cwd, w));
 const limitsToOtherTypes = (args) =>
   args.some((t) => /^--include=|^--glob=|^-g$|^--type=|^-t$/.test(t)) && !/(^|[=*.,{ ])tsx?\b/.test(args.join(' '));
+
+/** True when grep's --exclude globs drop both .ts and .tsx files (one alone, or a narrower glob, is not enough). */
+function excludesTypeScript(args) {
+  const words = args.map((t) => t.replace(/['"]/g, ''));
+  return words.includes('--exclude=*.ts') && words.includes('--exclude=*.tsx');
+}
+
+/** False only when a recursive search of this path finds no TypeScript. A path that cannot be read counts as code. */
+function holdsTypeScript(path) {
+  try {
+    if (!statSync(path).isDirectory()) return TS_FILE.test(path);
+    return readdirSync(path, { withFileTypes: true }).some((e) => {
+      if (!e.isDirectory()) return TS_FILE.test(e.name);
+      return e.name !== 'node_modules' && e.name !== '.git' && holdsTypeScript(posix.join(path, e.name));
+    });
+  } catch (e) {
+    return e?.code !== 'ENOENT'; // a missing path holds nothing
+  }
+}
 
 /** Words of a segment without redirections: output targets (`2>&1`, `>/dev/null`, `> file`) are not read, `< file` is. */
 function wordsOf(tokens) {
@@ -143,9 +162,13 @@ function readsCode(tokensIn, cwd, whole, raw) {
     cmd === 'rg' ||
     cmd === 'ag' ||
     (/^e?f?grep$/.test(cmd) && args.some((t) => t === '--recursive' || /^-[a-zA-Z]*[rR]/.test(t)));
-  if (!recursive || limitsToOtherTypes(args)) return false;
+  if (!recursive || limitsToOtherTypes(args) || (/grep$/.test(cmd) && excludesTypeScript(args))) return false;
   const paths = plain.slice(1); // plain[0] is the pattern
-  return paths.length === 0 ? codeDir(cwd) : paths.some((w) => codeDir(posix.resolve(cwd, w)));
+  return (paths.length === 0 ? ['.'] : paths).some((w) => {
+    const path = posix.resolve(cwd, w);
+    // A glob or a variable is expanded by the shell, so what it names cannot be checked here: it counts as code.
+    return codeDir(path) && (/[*?[\]{}$]/.test(w) || holdsTypeScript(path));
+  });
 }
 
 /** Cuts heredoc bodies: they are file content, not commands. */
