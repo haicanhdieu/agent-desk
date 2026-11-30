@@ -4,7 +4,7 @@
 // export { id, setup(ctx) }, with ctx.event.subscribe() returning an async iterable of { type, data } events.
 // Mapping: execution.started -> working; permission.asked -> needs_input approval; permission.replied -> working;
 // execution.succeeded|failed|interrupted -> the declared done / needs_input (agentdesk-status), else needs_input
-// undeclared with the last text. Event text is untrusted: it is only used as data, never a shell. Plain ESM, node:* only.
+// undeclared with the last text, or `waiting background` while an experimental.job.updated job still runs. Event text is untrusted: it is only used as data, never a shell. Plain ESM, node:* only.
 import { spawn } from 'node:child_process';
 import {
   appendFileSync,
@@ -79,6 +79,12 @@ export async function consume(events, env = process.env) {
   /** @type {string | undefined} */
   let last;
   let lastText = '';
+  // Background jobs (experimental.job.updated) still running, by session then job id; a job is dropped on any
+  // terminal status. A session's execution ends while its jobs go on, which is not "waiting for a person".
+  /** @type {Map<string, Set<string>>} */
+  const jobs = new Map();
+  let turnOpen = false;
+  const hasJobs = () => [...jobs.values()].some((ids) => ids.size > 0);
   /** @param {string} word @param {string} [rest] */
   const emit = (word, rest) => {
     appendFileSync(p.out, `agentdesk: state ${word}${rest ? ` ${rest}` : ''}\n`);
@@ -117,6 +123,7 @@ export async function consume(events, env = process.env) {
         case 'session.execution.started':
           takeDeclared();
           lastText = '';
+          turnOpen = true;
           emit('working');
           break;
         case 'session.text.ended':
@@ -138,10 +145,27 @@ export async function consume(events, env = process.env) {
           const declared = takeDeclared();
           if (isRecord(declared) && (declared.state === 'done' || declared.state === 'needs_input')) {
             emit(declared.state, `declared ${noteArg(declared.summary)}`);
+          } else if (hasJobs()) {
+            emit('waiting', 'background');
           } else {
             emit('needs_input', `undeclared ${noteArg(lastText)}`);
           }
+          turnOpen = false;
           sendTranscript();
+          break;
+        }
+        case 'experimental.job.updated': {
+          // Job.Info is { kind, id, sessionID, status: running | completed | error | cancelled }; read it flat or under
+          // `job`: the event's own payload is not documented, so be defensive.
+          const job = isRecord(data.job) ? data.job : data;
+          if (typeof job.id !== 'string') break;
+          const session = typeof job.sessionID === 'string' ? job.sessionID : '';
+          const ids = jobs.get(session) ?? new Set();
+          if (job.status === 'running') ids.add(job.id);
+          else ids.delete(job.id);
+          jobs.set(session, ids);
+          // The last job ended after the execution did: nothing is left to wait for.
+          if (!turnOpen && last === 'waiting' && !hasJobs()) emit('needs_input', `undeclared ${noteArg(lastText)}`);
           break;
         }
         default:

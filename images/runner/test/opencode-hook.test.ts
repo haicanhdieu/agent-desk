@@ -83,6 +83,43 @@ describe('opencode status plugin: recorded spike events map to the Claude hook s
     expect((await lines()).at(-1)).toBe('agentdesk: state needs_input undeclared -');
   });
 
+  it('an execution that ends while a background job runs is waiting background, then needs_input once the job ends', async () => {
+    const job = (id: string, status: string, sessionID = 'ses_1') =>
+      ev('experimental.job.updated', { id, sessionID, kind: 'shell', status });
+    await run([
+      ev('session.execution.started'),
+      job('job_1', 'running'),
+      job('job_2', 'running'),
+      job('job_1', 'running'),
+      ev('session.text.ended', { text: 'build started' }),
+      ev('session.execution.succeeded'),
+      job('job_1', 'completed'),
+      job('job_2', 'cancelled'),
+    ]);
+    expect(await lines()).toEqual([
+      'agentdesk: state working',
+      'agentdesk: state waiting background',
+      `agentdesk: state needs_input undeclared ${b64('build started')}`,
+    ]);
+  });
+
+  it('a declaration wins over a running background job', async () => {
+    await run([ev('session.execution.started'), ev('experimental.job.updated', { id: 'job_1', status: 'running' })]);
+    await declare('done', 'Shipped');
+    await run([ev('session.execution.succeeded')]);
+    expect((await lines()).at(-1)).toBe(`agentdesk: state done declared ${b64('Shipped')}`);
+  });
+
+  it('a new execution while waiting on background work is working again', async () => {
+    await run([
+      ev('session.execution.started'),
+      ev('experimental.job.updated', { id: 'job_1', sessionID: 'ses_1', status: 'running' }),
+      ev('session.execution.succeeded'),
+      ev('session.execution.started'),
+    ]);
+    expect((await lines()).slice(-2)).toEqual(['agentdesk: state waiting background', 'agentdesk: state working']);
+  });
+
   it('a declared needs_input is needs_input declared', async () => {
     await declare('needs_input', 'Which branch?');
     await run([ev('session.execution.succeeded')]);
