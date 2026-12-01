@@ -123,9 +123,18 @@ describe('org and project allocation contracts', () => {
   });
 
   it('org and project resources share the figures shape', () => {
-    const both = { cpu: figures, memory: figures };
+    const both = { cpu: figures, memory: figures, platformUnset: false };
     expect(OrgResourcesSchema.safeParse(both).success).toBe(true);
     expect(ProjectResourcesSchema.safeParse(both).success).toBe(true);
-    expect(ProjectResourcesSchema.safeParse({ cpu: figures }).success).toBe(false);
+    expect(ProjectResourcesSchema.safeParse({ cpu: figures, platformUnset: false }).success).toBe(false);
+  });
+
+  it('org and project resources need platformUnset as a boolean', () => {
+    const base = { cpu: figures, memory: figures };
+    for (const schema of [OrgResourcesSchema, ProjectResourcesSchema]) {
+      expect(schema.safeParse(base).success).toBe(false);
+      expect(schema.safeParse({ ...base, platformUnset: 'no' }).success).toBe(false);
+      expect(schema.safeParse({ ...base, platformUnset: true }).success).toBe(true);
+    }
   });
 });

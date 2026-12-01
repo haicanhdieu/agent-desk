@@ -269,6 +269,31 @@ describe('access (BR-2, BR-5, BR-19, BR-20)', () => {
 });
 
 describe('GET /api/orgs/:orgId/resources (BR-24, BR-29)', () => {
+  it('says the platform pool is set, and shows only that boolean, never the pool numbers', async () => {
+    const w = await world('pset');
+    const res = expectContract('resources.orgResources', await get(w.owner, orgUrl(w, 'resources'))) as OrgResources;
+    expect(res.platformUnset).toBe(false);
+    expect(Object.keys(res).sort()).toEqual(['cpu', 'memory', 'platformUnset']);
+  });
+
+  it('says the platform pool is unset when the pool keys are not configured', async () => {
+    const w = await world('punset');
+    const unset = await createTestApp({ pg: t.pg });
+    try {
+      const res = await unset.app.inject({ method: 'GET', url: orgUrl(w, 'resources'), headers: { cookie: w.owner } });
+      const body = expectContract('resources.orgResources', res) as OrgResources;
+      expect(body.platformUnset).toBe(true);
+      const project = await unset.app.inject({
+        method: 'GET',
+        url: `/api/projects/${w.p1}/resources`,
+        headers: { cookie: w.viewer },
+      });
+      expect((expectContract('resources.projectResources', project) as ProjectResources).platformUnset).toBe(true);
+    } finally {
+      await unset.close();
+    }
+  });
+
   it('reads a new org as 0/0 with the live figures null when the gate cannot be read', async () => {
     const w = await world('new');
     const res = expectContract('resources.orgResources', await get(w.owner, orgUrl(w, 'resources'))) as OrgResources;
@@ -473,6 +498,16 @@ describe('PUT /api/orgs/:orgId/resource-allocations (BR-2, BR-6, BR-7, BR-22)', 
 });
 
 describe('GET /api/projects/:projectId/resources (BR-27, BR-20)', () => {
+  it('says the platform pool is set, and shows only that boolean', async () => {
+    const w = await world('prset');
+    const res = expectContract(
+      'resources.projectResources',
+      await get(w.viewer, `/api/projects/${w.p1}/resources`),
+    ) as ProjectResources;
+    expect(res.platformUnset).toBe(false);
+    expect(Object.keys(res).sort()).toEqual(['cpu', 'memory', 'platformUnset']);
+  });
+
   it('reads the project limits and what its own runs reserve, and nothing of its sibling', async () => {
     const w = await world('pr');
     await setOrgLimits(w.orgId, limits(2000, 8000, 2000, 8000));

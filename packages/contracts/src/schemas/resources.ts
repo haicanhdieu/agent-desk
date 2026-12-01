@@ -94,7 +94,7 @@ export type PlatformResourcePool = z.infer<typeof PlatformResourcePoolSchema>;
 
 // Org and project
 
-export const OrgResourcesSchema = ResourceFiguresSchema;
+export const OrgResourcesSchema = ResourceFiguresSchema.extend({ platformUnset: z.boolean() });
 export type OrgResources = z.infer<typeof OrgResourcesSchema>;
 
 export const ProjectAllocationRowSchema = z.object({
@@ -113,5 +113,5 @@ export const PutOrgResourceAllocationsRequest = z.object({
 });
 export type PutOrgResourceAllocationsRequest = z.infer<typeof PutOrgResourceAllocationsRequest>;
 
-export const ProjectResourcesSchema = ResourceFiguresSchema;
+export const ProjectResourcesSchema = ResourceFiguresSchema.extend({ platformUnset: z.boolean() });
 export type ProjectResources = z.infer<typeof ProjectResourcesSchema>;

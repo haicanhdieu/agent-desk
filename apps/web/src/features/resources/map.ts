@@ -3,6 +3,7 @@ import type {
   PlatformOrgAllocationRow,
   PlatformResourcePool,
   ProjectAllocationRow,
+  ProjectResources,
   ResourceFigures,
 } from '@agentdesk/contracts';
 import type { ApiError } from '@agentdesk/contracts/client';
@@ -118,6 +119,11 @@ export function poolTotal(pool: PlatformResourcePool): { cpu: number; memory: nu
 export function poolFigures(pool: PlatformResourcePool): ResourceFigures {
   const { cpu, memory } = pool.figures;
   return { cpu: { ...cpu, maximum: cpu.maximum ?? 0 }, memory: { ...memory, maximum: memory.maximum ?? 0 } };
+}
+
+/** The operator has not set the platform total; the API sends only this flag, never the pool numbers. */
+export function isPlatformUnset(figures: OrgResources | ProjectResources): boolean {
+  return figures.platformUnset;
 }
 
 /** The org has no limits yet: Guaranteed and Maximum are 0 for both CPU and memory. */

@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import {
   figures,
+  poolFromConfig,
   validateProjectAllocations,
   type AllocationRowInput,
   type AllocationValidationError,
@@ -18,6 +19,7 @@ import type {
 } from '@agentdesk/contracts';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { ValidationProblemException } from '../common/zod-validation';
+import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { GateAllocationClient, type SetAllocationInput } from './gate-allocation.client';
 import { GateTotalsClient } from './gate-totals.client';
@@ -54,6 +56,7 @@ interface ProjectInfo {
 export class OrgResourcesService {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
     @Inject(GateTotalsClient) private readonly gate: GateTotalsClient,
     @Inject(GateAllocationClient) private readonly allocations: GateAllocationClient,
   ) {}
@@ -138,7 +141,12 @@ export class OrgResourcesService {
     const limits = await withOrg(this.db, orgId, (tx) => this.orgLimits(tx, orgId));
     const totals = await this.gate.read();
     const own = totals === null ? null : (totals.byOrg[orgId] ?? { cpuMillicores: 0, memoryMiB: 0 });
-    return figures({ limits, reserved: own });
+    return { ...figures({ limits, reserved: own }), platformUnset: this.platformUnset() };
+  }
+
+  /** True when the platform pool keys are not both set. Only this boolean reaches org users, never the pool numbers. */
+  private platformUnset(): boolean {
+    return poolFromConfig(this.config) === null;
   }
 
   /** `GET /api/orgs/:orgId/resource-allocations`: every project of the org with its limits and figures. */
@@ -155,10 +163,13 @@ export class OrgResourcesService {
       const [p] = await this.projectInfo(tx, orgId, projectId);
       if (!p) throw new NotFoundException('Project not found');
       const org = await this.orgLimits(tx, orgId);
-      return figures({
-        limits: p.saved ?? inherited(org),
-        reserved: { cpuMillicores: p.reserved.cpu, memoryMiB: p.reserved.memory },
-      });
+      return {
+        ...figures({
+          limits: p.saved ?? inherited(org),
+          reserved: { cpuMillicores: p.reserved.cpu, memoryMiB: p.reserved.memory },
+        }),
+        platformUnset: this.platformUnset(),
+      };
     });
   }
 

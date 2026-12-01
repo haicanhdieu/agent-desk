@@ -96,14 +96,24 @@ export const platformAllocationFixtures = {
 
 /** The signed-in org (Harbor Labs): guaranteed 16 CPU and 64 GB, maximum 24 CPU and 96 GB. */
 export const orgResourceFixtures = {
-  ready: { cpu: dim(16 * CORE, 24 * CORE, 18 * CORE), memory: dim(64 * GB, 96 * GB, 72 * GB) },
+  ready: { cpu: dim(16 * CORE, 24 * CORE, 18 * CORE), memory: dim(64 * GB, 96 * GB, 72 * GB), platformUnset: false },
   /** A new org: 0 and 0. */
-  empty: { cpu: dim(0, 0, 0), memory: dim(0, 0, 0) },
+  empty: { cpu: dim(0, 0, 0), memory: dim(0, 0, 0), platformUnset: false },
   /** Running now has reached the maximum: nothing is available. */
-  atCapacity: { cpu: dim(16 * CORE, 18 * CORE, 18 * CORE), memory: dim(64 * GB, 72 * GB, 72 * GB) },
+  atCapacity: {
+    cpu: dim(16 * CORE, 18 * CORE, 18 * CORE),
+    memory: dim(64 * GB, 72 * GB, 72 * GB),
+    platformUnset: false,
+  },
   /** The limits were lowered below what is running. */
-  overReserved: { cpu: dim(12 * CORE, 16 * CORE, 18 * CORE), memory: dim(48 * GB, 64 * GB, 72 * GB) },
-  nullReserved: { cpu: dim(16 * CORE, 24 * CORE, null), memory: dim(64 * GB, 96 * GB, null) },
+  overReserved: {
+    cpu: dim(12 * CORE, 16 * CORE, 18 * CORE),
+    memory: dim(48 * GB, 64 * GB, 72 * GB),
+    platformUnset: false,
+  },
+  nullReserved: { cpu: dim(16 * CORE, 24 * CORE, null), memory: dim(64 * GB, 96 * GB, null), platformUnset: false },
+  /** The operator has not set the platform total (the pool numbers are never sent to org users). */
+  platformUnset: { cpu: dim(0, 0, 0), memory: dim(0, 0, 0), platformUnset: true },
 } satisfies Record<string, OrgResources>;
 
 const projectRow = (
@@ -129,7 +139,9 @@ export const projectAllocationFixtures = {
 
 /** The first project (invoicer-api): the usage its Limits tab shows. */
 export const projectResourceFixtures = {
-  ready: { cpu: dim(8 * CORE, 8 * CORE, 8 * CORE), memory: dim(32 * GB, 32 * GB, 32 * GB) },
-  empty: { cpu: dim(0, 0, 0), memory: dim(0, 0, 0) },
-  nullReserved: { cpu: dim(8 * CORE, 8 * CORE, null), memory: dim(32 * GB, 32 * GB, null) },
+  ready: { cpu: dim(8 * CORE, 8 * CORE, 8 * CORE), memory: dim(32 * GB, 32 * GB, 32 * GB), platformUnset: false },
+  empty: { cpu: dim(0, 0, 0), memory: dim(0, 0, 0), platformUnset: false },
+  nullReserved: { cpu: dim(8 * CORE, 8 * CORE, null), memory: dim(32 * GB, 32 * GB, null), platformUnset: false },
+  /** The operator has not set the platform total. */
+  platformUnset: { cpu: dim(0, 0, 0), memory: dim(0, 0, 0), platformUnset: true },
 } satisfies Record<string, ProjectResources>;

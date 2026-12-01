@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ids } from '@/mocks/dto/ids';
-import { projectAllocationFixtures } from '@/mocks/dto/resources';
+import { orgResourceFixtures, projectAllocationFixtures } from '@/mocks/dto/resources';
 import { mockDb } from '@/mocks/msw/db';
 import { problemResponse, routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
@@ -225,10 +225,36 @@ describe('Resources tab: states', () => {
     expect(screen.getByRole('button', { name: SAVE })).toBeDisabled();
   });
 
+  it('shows the platform-capacity-not-set state and disables project rows when the API says platformUnset', async () => {
+    await renderRoute(PATH, {
+      scenario: () => {
+        asRole('twoOwners')();
+        server.use(
+          routeHandler('resources.orgResources', async () =>
+            HttpResponse.json({ ...orgResourceFixtures.ready, platformUnset: true }),
+          ),
+        );
+      },
+    });
+    await ready();
+    expect(
+      await screen.findByText('Platform capacity is not set. Runs wait until the operator sets it.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Project limits can be set once the platform capacity is set.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'invoicer-api Maximum CPU (cores)' })).toBeDisabled();
+  });
+
+  it('shows no platform-capacity warning when the API says platformUnset is false', async () => {
+    await renderRoute(PATH, { scenario: asRole('twoOwners') });
+    await ready();
+    expect(screen.queryByText('Platform capacity is not set. Runs wait until the operator sets it.')).toBeNull();
+  });
+
   it('limits lowered below what is reserved show the note that new runs only are affected', async () => {
     const lowered = {
       cpu: { guaranteed: 12000, maximum: 16000, reserved: 18000, borrowed: 6000, available: 0 },
       memory: { guaranteed: 49152, maximum: 65536, reserved: 73728, borrowed: 24576, available: 0 },
+      platformUnset: false,
     };
     server.use(routeHandler('resources.orgResources', async () => HttpResponse.json(lowered)));
     await renderRoute(PATH, { scenario: asRole('twoOwners') });
@@ -240,6 +266,7 @@ describe('Resources tab: states', () => {
     const full = {
       cpu: { guaranteed: 16000, maximum: 18000, reserved: 18000, borrowed: 2000, available: 0 },
       memory: { guaranteed: 65536, maximum: 73728, reserved: 73728, borrowed: 8192, available: 0 },
+      platformUnset: false,
     };
     server.use(routeHandler('resources.orgResources', async () => HttpResponse.json(full)));
     await renderRoute(PATH, { scenario: asRole('twoOwners') });

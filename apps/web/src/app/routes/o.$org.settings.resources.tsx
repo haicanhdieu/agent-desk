@@ -15,6 +15,7 @@ import {
   hasNoLimits,
   isAtCapacity,
   isOverReserved,
+  isPlatformUnset,
   ORG_ERROR_COPY,
   stageRow,
   toProjectRow,
@@ -146,8 +147,7 @@ function ResourcesContent({ org, orgId }: { org: string; orgId: string | undefin
           ? null
           : budgetOf(rows, staged, { cpu: figures.cpu.guaranteed, memory: figures.memory.guaranteed }),
       readOnly: !can(access, 'resource-allocation:update'),
-      // The org's figures do not say whether the operator set the platform total, so this page cannot tell.
-      platformUnset: false,
+      platformUnset: isPlatformUnset(figures),
       noLimits,
       atCapacity: isAtCapacity(figures),
       overReserved: isOverReserved(figures),

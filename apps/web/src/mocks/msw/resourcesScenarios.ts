@@ -148,7 +148,11 @@ export function resourcesScenarioHandlers(name: ResourcesScenario): HttpHandler[
     case 'resourcesForbidden':
       return [...READ_KEYS, ...WRITE_KEYS].map(forbidden);
     case 'resourcesUnsetTotal':
-      return [answering('resources.platformResourcePool', () => resourcePoolFixtures.unset)];
+      return [
+        answering('resources.platformResourcePool', () => resourcePoolFixtures.unset),
+        answering('resources.orgResources', () => orgResourceFixtures.platformUnset),
+        answering('resources.projectResources', () => projectResourceFixtures.platformUnset),
+      ];
     case 'resourcesOverAllocated':
       return [answering('resources.platformResourcePool', () => resourcePoolFixtures.overAllocated)];
     case 'resourcesNullReserved':
