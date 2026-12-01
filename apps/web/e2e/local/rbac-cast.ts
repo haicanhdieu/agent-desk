@@ -182,7 +182,7 @@ async function startRun(
 
 /**
  * The spec's Cast in a fresh org: PA creates it, O is invited owner; P1 (dev/demo) and P2 (dev/demo-2) set up over the
- * API with a credential and the prompt rule /rbac-run, maxConcurrentRuns 3; A admin P1, B member P1+P2, C member P1,
+ * API with a credential and the prompt rule /rbac-run and ample org and project limits; A admin P1, B member P1+P2, C member P1,
  * V viewer org, D admin org, all invited and signed in; RB, RC (P1) and RP2 (P2) started by B's, C's and O's trigger
  * comments and awaited active with waitForStatus.
  */
@@ -252,9 +252,10 @@ export async function secondOrg(
 ): Promise<{ orgId: string; slug: string; owner: Actor; project: string; run: string }> {
   const tag = uniq();
   const org = await createOrg(pa, `RBAC Y ${tag}`, `rbac-y-${tag}`);
+  await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
   const owner = await signIn(browser, pa, org.id, `rbac-y-${tag}`, 'owner', { type: 'org' });
   const connectionId = await installFake(owner);
-  const project = await setUpProject(owner, connectionId, REPO_NEW);
+  const project = await setUpProject(owner, org.id, connectionId, REPO_NEW);
   const run = await startRun(owner, project, REPO_NEW);
   return { orgId: org.id, slug: `rbac-y-${tag}`, owner, project, run };
 }

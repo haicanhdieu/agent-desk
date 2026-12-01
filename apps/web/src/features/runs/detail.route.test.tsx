@@ -89,6 +89,16 @@ describe('run detail route', () => {
     ).toHaveAttribute('href', `${base}/runs`);
   });
 
+  it('a queued run waiting for organization room shows the Waiting for capacity notice with its place (#367)', async () => {
+    const queued = dbRun(62);
+    queued.status = 'queued';
+    queued.waitReason = 'org_full';
+    queued.queuePosition = 2;
+    await renderRoute(`${base}/runs/62`);
+    const notice = await screen.findByRole('status', { name: 'Waiting for capacity' });
+    expect(notice).toHaveTextContent('Waiting for capacity: organization is full. Position 2 in the queue');
+  });
+
   describe('Pull request section', () => {
     const section = () => {
       const s = screen.getByText('Pull request').closest('section');

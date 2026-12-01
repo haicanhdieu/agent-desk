@@ -5,8 +5,12 @@ import {
   API,
   CommentResult,
   REPO,
+  asPlatformAdmin,
   commentOnNewTicket,
   ok,
+  platformOrgIdBySlug,
+  seedProjectLimits,
+  setRunnerSize,
   signInAndCreateProject,
   signInAndStartProject,
 } from './helpers';
@@ -15,7 +19,7 @@ import {
  * Local end-to-end for the paged lists against the real stack (spec docs/superpowers/specs/2026-11-19-shared-pagination-design.md,
  * "E2E requirements": BR-20, 24, 34, 36, 37 and 38). The stack runs with KUBE_MODE=fake and the fake provider. Every test
  * signs in as a new dev-login user and creates its own project, so the tests do not depend on each other. The projects
- * keep one run slot (maxConcurrentRuns 1), so the first run starts and every later one stays queued.
+ * keep one run slot (the project's maximum is one run's size), so the first run starts and every later one stays queued.
  *
  * TC-20.3, TC-37.1 and TC-37.3 (more than 20 projects in a local org) are proven in apps/api/test/projects.int.test.ts:
  * the fake provider exposes one repo, and a connection holds one project per repo (plan Task 14, Agent calls).
@@ -42,17 +46,26 @@ const chipCount = async (page: Page, label: string) =>
 const runLinks = (page: Page) => page.getByRole('link', { name: /^Run \d+$/ });
 const todayLine = (page: Page) => main(page).getByText(/^Today: /);
 
+/** What one run reserves in these tests. */
+const ONE_RUN = { cpuMillicores: 500, memoryMiB: 1024 };
+
 const projectUrl = (handle: string, projectId: string) => `/o/${handle}/p/${projectId}`;
 const hex = () => randomBytes(4).toString('hex');
 const two = (n: number) => String(n).padStart(2, '0');
 
-/** One run slot, so the first run starts and the rest stay queued. */
-async function limitToOneRun(page: Page, projectId: string) {
-  await ok(
-    await page.request.patch(`/api/projects/${projectId}`, { data: { maxConcurrentRuns: 1 } }),
-    200,
-    'project limit',
-  );
+/** One run slot (the project's maximum is exactly one run's size), so the first run starts and the rest stay queued. */
+async function limitToOneRun(page: Page, handle: string, projectId: string) {
+  const pa = await asPlatformAdmin();
+  try {
+    const orgId = await platformOrgIdBySlug(pa, handle);
+    await setRunnerSize(page.request, projectId, ONE_RUN);
+    await seedProjectLimits(page.request, orgId, projectId, {
+      cpu: { guaranteed: 0, maximum: ONE_RUN.cpuMillicores },
+      memory: { guaranteed: 0, maximum: ONE_RUN.memoryMiB },
+    });
+  } finally {
+    await pa.dispose();
+  }
 }
 
 /** Given: `count` runs queued one after another, each on its own ticket; returns their run ids, oldest first. */
@@ -91,7 +104,7 @@ async function runNumbers(page: Page): Promise<string[]> {
 test.describe('BR-20: paging through a list while no rows change', () => {
   test('TC-20.1: 45 runs read on pages 1, 2 and 3: newest queued first, each run once', async ({ page }) => {
     const { handle, projectId } = await signInAndCreateProject(page);
-    await limitToOneRun(page, projectId);
+    await limitToOneRun(page, handle, projectId);
     await queueRuns(page, handle, projectId, 45);
 
     await page.goto(`${projectUrl(handle, projectId)}/runs`);
@@ -457,7 +470,7 @@ test.describe('Shared fake skills repo: paging and setup writes one after anothe
 test.describe('BR-36: live changes on page 1', () => {
   test('TC-36.1: a new run is the first row on page 1 and the range total grows by one', async ({ page }) => {
     const { handle, projectId } = await signInAndCreateProject(page);
-    await limitToOneRun(page, projectId);
+    await limitToOneRun(page, handle, projectId);
     await queueRuns(page, handle, projectId, 25);
 
     await page.goto(`${projectUrl(handle, projectId)}/runs`);
@@ -473,7 +486,7 @@ test.describe('BR-36: live changes on page 1', () => {
     page,
   }) => {
     const { handle, projectId } = await signInAndCreateProject(page);
-    await limitToOneRun(page, projectId);
+    await limitToOneRun(page, handle, projectId);
     const [first, second] = await queueRuns(page, handle, projectId, 2);
     const secondNumber = await runNumberOf(page, second);
 
@@ -500,14 +513,14 @@ test.describe('BR-36: live changes on page 1', () => {
 test.describe('BR-37: other orgs do not count', () => {
   test('TC-37.2: org A with 25 runs sees "of 25" and All 25 while org B has 40 runs', async ({ page, browser }) => {
     const a = await signInAndCreateProject(page);
-    await limitToOneRun(page, a.projectId);
+    await limitToOneRun(page, a.handle, a.projectId);
     await queueRuns(page, a.handle, a.projectId, 25);
 
     const contextB = await browser.newContext({ baseURL: test.info().project.use.baseURL });
     try {
       const pageB = await contextB.newPage();
       const b = await signInAndCreateProject(pageB);
-      await limitToOneRun(pageB, b.projectId);
+      await limitToOneRun(pageB, b.handle, b.projectId);
       await queueRuns(pageB, b.handle, b.projectId, 40);
     } finally {
       await contextB.close();
@@ -528,7 +541,7 @@ test.describe('BR-38: the Runs screen with more than 20 runs', () => {
     page,
   }) => {
     const { handle, projectId } = await signInAndCreateProject(page);
-    await limitToOneRun(page, projectId);
+    await limitToOneRun(page, handle, projectId);
     await queueRuns(page, handle, projectId, 25);
 
     await page.goto(`${projectUrl(handle, projectId)}/runs`);
@@ -554,7 +567,7 @@ test.describe('BR-38: the Runs screen with more than 20 runs', () => {
 
   test('TC-38.3: 20 runs show one page and no pagination control', async ({ page }) => {
     const { handle, projectId } = await signInAndCreateProject(page);
-    await limitToOneRun(page, projectId);
+    await limitToOneRun(page, handle, projectId);
     await queueRuns(page, handle, projectId, 20);
 
     await page.goto(`${projectUrl(handle, projectId)}/runs`);

@@ -151,12 +151,12 @@ describe('Agent & settings destinations, state (BR-58)', () => {
 
   it('TC-58.4: an unsaved Limits edit is dropped on the way back', async () => {
     const { user } = await open(`${agentPage}?tab=limits`, undefined, 'Limits');
-    const saved = (screen.getByLabelText('Concurrent runs') as HTMLInputElement).value;
-    fireEvent.change(screen.getByLabelText('Concurrent runs'), { target: { value: '7' } });
-    expect(screen.getByLabelText('Concurrent runs')).toHaveValue('7');
+    const saved = (screen.getByLabelText('Runs per ticket') as HTMLInputElement).value;
+    fireEvent.change(screen.getByLabelText('Runs per ticket'), { target: { value: '7' } });
+    expect(screen.getByLabelText('Runs per ticket')).toHaveValue('7');
     await pick(user, 'Agents');
     await pick(user, 'Limits');
-    expect(screen.getByLabelText('Concurrent runs')).toHaveValue(saved);
+    expect(screen.getByLabelText('Runs per ticket')).toHaveValue(saved);
   });
 });
 

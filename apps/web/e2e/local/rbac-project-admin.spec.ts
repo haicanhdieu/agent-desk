@@ -179,10 +179,10 @@ test.describe('BR-29: an admin on P1 only', () => {
     expect(agent.credential.set, 'the cast set a credential on P1').toBe(true);
 
     await expect2xx(
-      await a.api.patch(`/api/projects/${p1}`, { data: { maxConcurrentRuns: project.maxConcurrentRuns + 1 } }),
+      await a.api.patch(`/api/projects/${p1}`, { data: { maxRunsPerTicket: project.maxRunsPerTicket + 1 } }),
       'projects.update',
     );
-    expect((await projectOf(o, p1)).maxConcurrentRuns, 'the settings changed').toBe(project.maxConcurrentRuns + 1);
+    expect((await projectOf(o, p1)).maxRunsPerTicket, 'the settings changed').toBe(project.maxRunsPerTicket + 1);
 
     await expect2xx(
       await a.api.put(`/api/projects/${p1}/agent`, {

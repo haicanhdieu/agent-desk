@@ -235,7 +235,7 @@ test.describe('BR-33: a member is refused every edit area', () => {
     const { b, o, p1 } = cast;
     const before = await projectOf(o, p1);
 
-    await expect403(await b.api.patch(`/api/projects/${p1}`, { data: { maxConcurrentRuns: 5 } }), 'projects.update');
+    await expect403(await b.api.patch(`/api/projects/${p1}`, { data: { maxRunsPerTicket: 5 } }), 'projects.update');
     expect(await projectOf(o, p1)).toEqual(before);
   });
 

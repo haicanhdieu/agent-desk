@@ -8,9 +8,13 @@ import {
   CommentResult,
   FAKE_STATE_DIR,
   REPO,
+  asPlatformAdmin,
   commentOnNewTicket,
   ok,
+  platformOrgIdBySlug,
+  seedProjectLimits,
   setAutoResumeMax,
+  setRunnerSize,
   signInAndCreateProject,
   runHeader,
 } from './helpers';
@@ -185,11 +189,17 @@ test.describe('pause and resume', () => {
     const { handle, projectId } = await signInAndCreateProject(page);
 
     // One slot, so the second run queues behind the first.
-    await ok(
-      await page.request.patch(`/api/projects/${projectId}`, { data: { maxConcurrentRuns: 1 } }),
-      200,
-      'project limit',
-    );
+    const pa = await asPlatformAdmin();
+    try {
+      const orgId = await platformOrgIdBySlug(pa, handle);
+      await setRunnerSize(page.request, projectId, { cpuMillicores: 500, memoryMiB: 1024 });
+      await seedProjectLimits(page.request, orgId, projectId, {
+        cpu: { guaranteed: 0, maximum: 500 },
+        memory: { guaranteed: 0, maximum: 1024 },
+      });
+    } finally {
+      await pa.dispose();
+    }
     const first = await commentOnNewTicket(page, handle, projectId, '/code-review');
     const second = await commentOnNewTicket(page, handle, projectId, '/code-review');
     await expect.poll(() => statusOf(page, second), { timeout: 30_000 }).toBe('queued');
