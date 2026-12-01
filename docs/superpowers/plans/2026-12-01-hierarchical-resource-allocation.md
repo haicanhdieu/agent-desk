@@ -394,11 +394,11 @@ graph LR
 
 - Produces: the config-load activity result gains `allocation: { project: AllocationLimits | null; org: AllocationLimits | null; pool: ResourceVector | null; runner: ResourceVector }` read under `withOrg` (org row by the run's `orgId`, missing row = 0/0, project row missing = inherit); `RequestSlotInput` gains `vector` and `kind: RunKind`, drops `limit`; `setRunStatus` writes `runs.reserved_cpu_millicores`, `reserved_memory_mib` (set while starting/running/idle/done; cleared on end and pause) and `runs.wait_reason`, and records failure code `run_exceeds_allocation`; the job-spec call passes the project's runner size.
 
-- [ ] **Step 1: Write failing tests**: `config load returns the runner size or the env default and 0/0 for an org with no row`, `setRunStatus writes the reservation only on holding statuses and clears it on end and pause`, `setRunStatus stores wait_reason and the failure code`, `a project with no allocation row inherits the org maximum` (BR-27), `lowering a maximum below the runner size fails the run at admission` (BR-31).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test`; confirm failure.
-- [ ] **Step 3: Implement**; keep `maxConcurrentRuns` reads out of the activities.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(worker): load allocation limits and record reservations`.
+- [x] **Step 1: Write failing tests**: `config load returns the runner size or the env default and 0/0 for an org with no row`, `setRunStatus writes the reservation only on holding statuses and clears it on end and pause`, `setRunStatus stores wait_reason and the failure code`, `a project with no allocation row inherits the org maximum` (BR-27), `lowering a maximum below the runner size fails the run at admission` (BR-31).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test`; confirm failure.
+- [x] **Step 3: Implement**; keep `maxConcurrentRuns` reads out of the activities.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(worker): load allocation limits and record reservations`.
 
 ### Task 10: Run workflow uses the resource gate
 

@@ -1,0 +1,2 @@
+ALTER TABLE "runs" DROP CONSTRAINT "runs_failure_code_check";--> statement-breakpoint
+ALTER TABLE "runs" ADD CONSTRAINT "runs_failure_code_check" CHECK ("runs"."failure_code" in ('no_credential', 'run_exceeds_allocation'));

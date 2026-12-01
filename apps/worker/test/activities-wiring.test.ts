@@ -65,7 +65,7 @@ function build(warnings?: string[], rec: Recorded = { gate: [], schedules: [] })
         return undefined as never;
       },
       // requestSlot reads the gate's state after signalling; an empty settled gate says the run is not queued.
-      getHandle: () => ({ query: async () => ({ limit: 1, queue: [], active: [], settled: true }) }) as never,
+      getHandle: () => ({ query: async () => ({ queue: [], failed: {}, settled: true }) }) as never,
     },
     temporal: {
       isWorkflowOpen: async () => false,
@@ -106,13 +106,17 @@ describe('createActivities', () => {
     }
   });
 
-  it('requestSlot signals the project gate', async () => {
+  it('requestSlot signals the platform resource gate with the run vector and kind', async () => {
     const rec: Recorded = { gate: [], schedules: [] };
-    await build(undefined, rec).requestSlot({ projectId: 'p1', runId: 'r1', limit: 2 });
+    const vector = { cpuMillicores: 500, memoryMiB: 512 };
+    await build(undefined, rec).requestSlot({ orgId: 'o1', projectId: 'p1', runId: 'r1', vector, kind: 'new' });
     expect(rec.gate).toEqual([
       [
         expect.any(String),
-        expect.objectContaining({ workflowId: 'gate-p1', args: [{ projectId: 'p1', limit: 2 }], signalArgs: ['r1'] }),
+        expect.objectContaining({
+          workflowId: 'resource-gate',
+          signalArgs: [{ runId: 'r1', orgId: 'o1', projectId: 'p1', vector, kind: 'new' }],
+        }),
       ],
     ]);
   });
@@ -145,6 +149,12 @@ describe('createActivities', () => {
       status: 'running',
       timeoutSeconds: 600,
       maxConcurrentRuns: 1,
+      allocation: {
+        project: null,
+        org: null,
+        pool: null,
+        runner: { cpuMillicores: 500, memoryMiB: 512 },
+      },
     };
     await expect(build().deleteRunVolume(ctx)).rejects.toMatchObject({
       message: 'delete run volume: unused',

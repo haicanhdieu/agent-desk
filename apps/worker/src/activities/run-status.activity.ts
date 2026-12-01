@@ -1,10 +1,19 @@
 import { ApplicationFailure } from '@temporalio/activity';
 import { eq } from 'drizzle-orm';
-import { FINAL_RUN_STATUSES, RunStatus, toAgentNote, type WaitingOn } from '@agentdesk/contracts';
+import {
+  FINAL_RUN_STATUSES,
+  RunStatus,
+  toAgentNote,
+  type ResourceVector,
+  type WaitingOn,
+  type WaitReason,
+} from '@agentdesk/contracts';
 import { notifyRunStatus, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import { appendRunEvent, currentSeq } from './run-events';
 
 const isFinal = (s: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(s);
+/** Statuses in which a run holds its resources at the gate. */
+const HOLDING_STATUSES: readonly string[] = ['starting', 'running', 'idle', 'done'];
 
 export interface SetRunStatusInput {
   orgId: string;
@@ -15,7 +24,14 @@ export interface SetRunStatusInput {
   /** Written with the final status: `setup` (workspace setup failed), `agent` (the agent exited non-zero); else null. */
   failureStage?: 'setup' | 'agent';
   /** Written with the final status: a structured failure kind (`no_credential`); else null. */
-  failureCode?: 'no_credential';
+  failureCode?: 'no_credential' | 'run_exceeds_allocation';
+  /**
+   * What the run holds at the gate. Written with `starting`, `running`, `idle` and `done` (a holding status without it
+   * keeps what is held); `paused` and every final status clear it. Never written for another status.
+   */
+  reserved?: ResourceVector;
+  /** Why a `queued` run waits (a code only). Written only with `queued`; every other status clears it. */
+  waitReason?: WaitReason | null;
   /** Why a `running` run is not busy with the agent itself. Written only with `running`; else cleared. */
   waitingOn?: WaitingOn | null;
   /** Agent's note, already redacted. Written only with `idle` or `done` (collapsed to one line, capped); else cleared. */
@@ -127,10 +143,20 @@ export async function setRunStatusTx(
   // mid-resume and a failed resume restores the parked run as it was, and finals keep it as history.
   const pausedAt = input.session ? at : input.session === null && !isFinal(status) ? null : run.pausedAt;
 
+  const holding = HOLDING_STATUSES.includes(status);
+  const reservation =
+    status === 'paused' || isFinal(status)
+      ? { reservedCpuMillicores: null, reservedMemoryMib: null }
+      : holding && input.reserved
+        ? { reservedCpuMillicores: input.reserved.cpuMillicores, reservedMemoryMib: input.reserved.memoryMiB }
+        : {};
+
   await tx
     .update(runs)
     .set({
       status,
+      ...reservation,
+      waitReason: status === 'queued' ? (input.waitReason ?? null) : null,
       ...(status === 'running' && run.startedAt === null ? { startedAt: at } : {}),
       ...(isFinal(status) ? { finishedAt: at } : {}),
       ...(reopening ? { finishedAt: null, exitCode: null } : {}),

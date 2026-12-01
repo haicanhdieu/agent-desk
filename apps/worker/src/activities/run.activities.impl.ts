@@ -12,6 +12,8 @@ import {
   TicketKind,
   toAgentNote,
   type AgentState,
+  type AllocationLimits,
+  type ResourceVector,
 } from '@agentdesk/contracts';
 import {
   agentAdapterFor,
@@ -36,6 +38,8 @@ import {
   runJobName,
   runLabels,
   runPodConfigFrom,
+  runPodReservation,
+  poolFromConfig,
   resolveRunAuthor,
   resumeNoteText,
   usablePodReason,
@@ -57,7 +61,9 @@ import {
   connections,
   notifyRunStatus,
   organization,
+  platformOrgAllocations,
   projects,
+  resourceAllocations,
   runEvents,
   runs,
   setupScriptVersions,
@@ -133,6 +139,8 @@ export type RunActivityConfig = Pick<
   | 'RUN_IDLE_END_SECONDS'
   | 'RUN_ENDING_DEADLINE_SECONDS'
   | 'RUN_LEASE_TTL_SECONDS'
+  | 'RESOURCE_POOL_CPU_MILLICORES'
+  | 'RESOURCE_POOL_MEMORY_MIB'
 >;
 
 export interface RunActivityTiming {
@@ -270,6 +278,8 @@ interface RunDetails {
   finishedAt: Date | null;
   repoPath: string;
   defaultBranch: string | null;
+  /** The project's runner size; null means the RUN_POD_* defaults. */
+  runnerSize: ResourceVector | null;
   orgSlug: string | null;
   code: { provider: string; externalId: string };
   board: { provider: string; externalId: string };
@@ -306,6 +316,25 @@ const CREDENTIAL_VERSION_FALLBACK = 'unversioned';
  * The per-run Secret keys that carry the pinned agent's credential: its adapter env name, or, for a credential the
  * kind takes as a file, the file's exact text plus its version marker. No credential means no keys.
  */
+/** The project's runner size, or null when it has none (the RUN_POD_* limits then apply). */
+function runnerSizeOf(p: {
+  runnerCpuMillicores: number | null;
+  runnerMemoryMib: number | null;
+}): ResourceVector | null {
+  return p.runnerCpuMillicores === null || p.runnerMemoryMib === null
+    ? null
+    : { cpuMillicores: p.runnerCpuMillicores, memoryMiB: p.runnerMemoryMib };
+}
+
+/** Allocation rows to limits; a dimension with no row reads as 0/0. */
+function limitsFrom(rows: readonly { dimension: string; guaranteed: number; maximum: number }[]): AllocationLimits {
+  const of = (dimension: string) => {
+    const r = rows.find((x) => x.dimension === dimension);
+    return { guaranteed: r?.guaranteed ?? 0, maximum: r?.maximum ?? 0 };
+  };
+  return { cpu: of('cpu'), memory: of('memory') };
+}
+
 function credentialSecretKeys(
   adapter: { credentialEnv(type: CredentialType): string | null },
   stored: { type: CredentialType; value: string } | null,
@@ -348,6 +377,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         finishedAt: runs.finishedAt,
         repoPath: projects.repoPath,
         defaultBranch: projects.defaultBranch,
+        runnerCpuMillicores: projects.runnerCpuMillicores,
+        runnerMemoryMib: projects.runnerMemoryMib,
         codeProvider: code.provider,
         codeExternalId: code.externalId,
         boardProvider: board.provider,
@@ -399,6 +430,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       finishedAt: r.finishedAt,
       repoPath: r.repoPath,
       defaultBranch: r.defaultBranch,
+      runnerSize: runnerSizeOf(r),
       orgSlug: o?.slug ?? null,
       orgStatus: o?.status === 'suspended' ? 'suspended' : 'active',
       code: { provider: r.codeProvider, externalId: r.codeExternalId },
@@ -484,13 +516,37 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           timeoutSeconds: projects.timeoutSeconds,
           idleEndSeconds: projects.idleEndSeconds,
           autoResumeMax: projects.autoResumeMax,
+          runnerCpuMillicores: projects.runnerCpuMillicores,
+          runnerMemoryMib: projects.runnerMemoryMib,
         })
         .from(runs)
         .innerJoin(projects, eq(projects.id, runs.projectId))
         .where(eq(runs.id, runId));
-      return r;
+      if (!r) return undefined;
+      const projectRows = await tx
+        .select({
+          dimension: resourceAllocations.dimension,
+          guaranteed: resourceAllocations.guaranteed,
+          maximum: resourceAllocations.maximum,
+        })
+        .from(resourceAllocations)
+        .where(and(eq(resourceAllocations.orgId, orgId), eq(resourceAllocations.projectId, r.projectId)));
+      // Platform data without RLS: only this org's rows are read.
+      const orgRows = await tx
+        .select({
+          dimension: platformOrgAllocations.dimension,
+          guaranteed: platformOrgAllocations.guaranteed,
+          maximum: platformOrgAllocations.maximum,
+        })
+        .from(platformOrgAllocations)
+        .where(eq(platformOrgAllocations.targetOrgId, orgId));
+      return { ...r, projectRows, orgRows };
     });
     if (!row) throw ApplicationFailure.nonRetryable('run not found');
+    const runner = runPodReservation({
+      runnerSize: runnerSizeOf(row),
+      pod: runPodConfigFrom(deps.config),
+    });
     return {
       orgId,
       runId,
@@ -505,6 +561,13 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       autoResumeMax: row.autoResumeMax,
       endingDeadlineSeconds: deps.config.RUN_ENDING_DEADLINE_SECONDS,
       leaseTtlSeconds: deps.config.RUN_LEASE_TTL_SECONDS,
+      allocation: {
+        // No row for a project means it inherits the org's limits; an org with no row has 0/0.
+        project: row.projectRows.length === 0 ? null : limitsFrom(row.projectRows),
+        org: limitsFrom(row.orgRows),
+        pool: poolFromConfig(deps.config),
+        runner,
+      },
     };
   }
 
@@ -721,6 +784,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         setupScript,
         pod: runPodConfigFrom(deps.config),
+        runnerSize: d.runnerSize,
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
       });
       // The per-run volume holds the workspace and the agent's home; it outlives the pod.

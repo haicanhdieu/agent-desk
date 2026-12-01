@@ -246,6 +246,95 @@ describe('loadRun', () => {
       autoResumeMax: 5,
       endingDeadlineSeconds: 90,
       leaseTtlSeconds: 300,
+      allocation: {
+        project: null,
+        org: { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } },
+        pool: null,
+        runner: { cpuMillicores: 2000, memoryMiB: 2048 },
+      },
+    });
+  });
+
+  describe('allocation', () => {
+    const setOrg = async (cpu: [number, number], memory: [number, number]) => {
+      await asOwner(async (c) => {
+        await c.query(`delete from platform_org_allocations where target_org_id = $1`, [ORG]);
+        await c.query(
+          `insert into platform_org_allocations (target_org_id, dimension, guaranteed, maximum)
+           values ($1, 'cpu', $2, $3), ($1, 'memory', $4, $5)`,
+          [ORG, cpu[0], cpu[1], memory[0], memory[1]],
+        );
+      });
+    };
+    const setProjectLimits = async (cpu: [number, number], memory: [number, number]) => {
+      await asOwner(async (c) => {
+        await c.query(`delete from resource_allocations where project_id = $1`, [projectId]);
+        await c.query(
+          `insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+           values ($1, $2, 'cpu', $3, $4), ($1, $2, 'memory', $5, $6)`,
+          [ORG, projectId, cpu[0], cpu[1], memory[0], memory[1]],
+        );
+      });
+    };
+    afterEach(async () => {
+      await asOwner(async (c) => {
+        await c.query(`delete from platform_org_allocations where target_org_id = $1`, [ORG]);
+        await c.query(`delete from resource_allocations where project_id = $1`, [projectId]);
+        await c.query(`update projects set runner_cpu_millicores = null, runner_memory_mib = null where id = $1`, [
+          projectId,
+        ]);
+      });
+    });
+
+    it('returns the runner size or the env default and 0/0 for an org with no row', async () => {
+      const runId = await seedRun('x', 'queued');
+      expect((await ctxFor(runId)).allocation).toEqual({
+        project: null,
+        org: { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } },
+        pool: null,
+        runner: { cpuMillicores: 2000, memoryMiB: 2048 },
+      });
+      await asOwner((c) =>
+        c.query(`update projects set runner_cpu_millicores = 750, runner_memory_mib = 1536 where id = $1`, [projectId]),
+      );
+      expect((await ctxFor(runId)).allocation.runner).toEqual({ cpuMillicores: 750, memoryMiB: 1536 });
+    });
+
+    it('returns the platform pool from config', async () => {
+      const runId = await seedRun('x', 'queued');
+      const pooled = createRunActivities(
+        deps({ config: { ...config, RESOURCE_POOL_CPU_MILLICORES: 16000, RESOURCE_POOL_MEMORY_MIB: 32768 } }),
+      );
+      expect((await pooled.loadRun(ORG, runId)).allocation.pool).toEqual({ cpuMillicores: 16000, memoryMiB: 32768 });
+    });
+
+    it('a project with no allocation row inherits the org maximum (BR-27)', async () => {
+      await setOrg([1000, 8000], [1024, 16384]);
+      const runId = await seedRun('x', 'queued');
+      const { allocation } = await ctxFor(runId);
+      expect(allocation.project).toBeNull();
+      expect(allocation.org).toEqual({
+        cpu: { guaranteed: 1000, maximum: 8000 },
+        memory: { guaranteed: 1024, maximum: 16384 },
+      });
+    });
+
+    it('returns the project limits when the project has rows', async () => {
+      await setOrg([1000, 8000], [1024, 16384]);
+      await setProjectLimits([500, 4000], [512, 8192]);
+      const runId = await seedRun('x', 'queued');
+      expect((await ctxFor(runId)).allocation.project).toEqual({
+        cpu: { guaranteed: 500, maximum: 4000 },
+        memory: { guaranteed: 512, maximum: 8192 },
+      });
+    });
+
+    it('lowering a maximum below the runner size shows in the limits the gate fails the run on (BR-31)', async () => {
+      await setOrg([0, 8000], [0, 16384]);
+      await setProjectLimits([0, 1000], [0, 8192]);
+      const runId = await seedRun('x', 'queued');
+      const { allocation } = await ctxFor(runId);
+      expect(allocation.project?.cpu.maximum).toBeLessThan(allocation.runner.cpuMillicores);
     });
   });
 
