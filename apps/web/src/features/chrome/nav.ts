@@ -20,6 +20,7 @@ const SETTINGS_ITEM: Record<(typeof ORG_SETTINGS_ORDER)[number], Pick<SubNavItem
   invitations: { label: 'Invitations', icon: 'mail' },
   audit: { label: 'Audit log', icon: 'clock' },
   general: { label: 'General', icon: 'sliders' },
+  resources: { label: 'Resources', icon: 'panel' },
 };
 
 /** The menu state for a grant state: the org list loading is a ready menu, the org list failing is an error. */
@@ -140,6 +141,7 @@ export function platformMenu(i: { item?: MenuItemKey }): MenuModel {
         items: [
           item('platformOrgs', i.item, 'Organizations', '/platform/orgs', 'grid'),
           item('platformAdmins', i.item, 'Platform admins', '/platform/admins', 'users'),
+          item('platformCapacity', i.item, 'Capacity', '/platform/capacity', 'panel'),
           item('platformAudit', i.item, 'Audit log', '/platform/audit', 'clock'),
         ],
       },

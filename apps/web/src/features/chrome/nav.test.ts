@@ -40,21 +40,22 @@ describe('orgMenu', () => {
     orgMenu({ slug: SLUG, state: 'ready', access: accessOf(dto), ...extra });
 
   it('orders the Settings group with ORG_SETTINGS_ORDER', () => {
-    expect(ORG_SETTINGS_ORDER).toEqual(['members', 'invitations', 'audit', 'general']);
+    expect(ORG_SETTINGS_ORDER).toEqual(['members', 'invitations', 'audit', 'general', 'resources']);
   });
 
-  it.each(['owner', 'admin'] as const)('gives the %s Projects then Settings with four items', (role) => {
+  it.each(['owner', 'admin'] as const)('gives the %s Projects then Settings with five items', (role) => {
     const m = menu(tenantAccessFixtures[role]);
     expect(m.label).toBe('Organization menu');
     expect(m.state).toBe('ready');
     expect(headings(m.groups)).toEqual([undefined, 'Settings']);
-    expect(labels(m.groups)).toEqual(['Projects', 'Members', 'Invitations', 'Audit log', 'General']);
+    expect(labels(m.groups)).toEqual(['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources']);
     expect(itemsOf(m).map((i) => i.href)).toEqual([
       `/o/${SLUG}/projects`,
       `/o/${SLUG}/settings/members`,
       `/o/${SLUG}/settings/invitations`,
       `/o/${SLUG}/settings/audit`,
       `/o/${SLUG}/settings/general`,
+      `/o/${SLUG}/settings/resources`,
     ]);
   });
 
@@ -62,6 +63,19 @@ describe('orgMenu', () => {
     const m = menu(tenantAccessFixtures[role]);
     expect(labels(m.groups)).toEqual(['Projects']);
     expect(headings(m.groups)).toEqual([undefined]);
+  });
+
+  it('shows Resources for a resource-allocation:read grant alone', () => {
+    expect(labels(menu(orgOnly('resource-allocation:read')).groups)).toEqual(['Projects', 'Resources']);
+  });
+
+  it('marks Resources when it is the current item', () => {
+    const m = orgMenu({ slug: SLUG, state: 'ready', access: accessOf(tenantAccessFixtures.owner), item: 'resources' });
+    expect(
+      itemsOf(m)
+        .filter((i) => i.active)
+        .map((i) => i.label),
+    ).toEqual(['Resources']);
   });
 
   it('gives a project admin Projects and Invitations', () => {
@@ -166,6 +180,16 @@ describe('projectMenuModel', () => {
     expect(icons['Limits']).toBe('sliders');
     expect(icons['Audit log']).toBe('clock');
     expect(icons['Delete project']).toBe('warning');
+  });
+
+  it('groups the project menu as Configure, Access and Danger zone', () => {
+    const m = menu(tenantAccessFixtures.owner, P1, { repo });
+    expect(m.groups.map((g) => [g.heading, g.items?.map((i) => i.label)])).toEqual([
+      [undefined, ['Runs']],
+      ['Configure', ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository connection', 'Limits']],
+      ['Access', ['Members', 'Audit log']],
+      ['Danger zone', ['Delete project']],
+    ]);
   });
 
   it('names the last group Danger zone and its item Delete project', () => {
@@ -373,15 +397,25 @@ describe('projectMenuModel', () => {
 });
 
 describe('platformMenu', () => {
-  it('has the three platform items', () => {
+  it('lists Capacity between Platform admins and Audit log', () => {
     const m = platformMenu({});
     expect(m.label).toBe('Platform menu');
     expect(m.state).toBe('ready');
     expect(itemsOf(m).map((i) => [i.label, i.href])).toEqual([
       ['Organizations', '/platform/orgs'],
       ['Platform admins', '/platform/admins'],
+      ['Capacity', '/platform/capacity'],
       ['Audit log', '/platform/audit'],
     ]);
+  });
+
+  it('marks Capacity when it is the current item', () => {
+    const m = platformMenu({ item: 'platformCapacity' });
+    expect(
+      itemsOf(m)
+        .filter((i) => i.active)
+        .map((i) => i.label),
+    ).toEqual(['Capacity']);
   });
 
   it('marks the item named by `item`', () => {

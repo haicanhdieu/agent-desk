@@ -293,7 +293,7 @@ export interface InviteOption {
 }
 
 // Tenant admin (Settings → General, Members, Invitations, Audit log).
-export type OrgSettingsTabKey = 'general' | 'members' | 'invitations' | 'audit';
+export type OrgSettingsTabKey = 'general' | 'members' | 'invitations' | 'audit' | 'resources';
 export type OrgRoleKey = 'owner' | 'admin' | 'member' | 'viewer';
 /** One grant of a member: `scopeName` is "Organization" or a project name. */
 export interface MemberGrantView {

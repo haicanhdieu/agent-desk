@@ -604,11 +604,11 @@ graph LR
 
 - Produces: Capacity item in `platformMenu` between Platform admins and Audit log; Resources as the last item of `ORG_SETTINGS_ORDER`, shown only when `can()` says the session holds `resource-allocation:read`; `projectMenuModel` groups Configure (Routing rules, Skills, Workspace setup, Agents, Repository connection, Limits), Access (Members, Audit log) and Danger zone (Delete project, org owner and admin only). Agent call: `nav.ts` for structure, `appBar.ts` for the permission gate, as the spec says.
 
-- [ ] **Step 1: Write failing tests**: `platform menu lists Capacity between Platform admins and Audit log`, `Resources shows for owner and admin and is absent for member and viewer`, `project menu groups`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- chrome`; confirm failure.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add Capacity, Resources and grouped project menu`.
+- [x] **Step 1: Write failing tests**: `platform menu lists Capacity between Platform admins and Audit log`, `Resources shows for owner and admin and is absent for member and viewer`, `project menu groups`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- chrome`; confirm failure.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add Capacity, Resources and grouped project menu`.
 
 ### Task 18: Web Capacity and Resources routes and data
 
