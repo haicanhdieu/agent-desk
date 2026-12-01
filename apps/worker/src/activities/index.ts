@@ -1,4 +1,5 @@
 import {
+  poolFromConfig,
   sweepOutbox,
   type Config,
   type PriceSourceRegistry,
@@ -65,6 +66,7 @@ export function createActivities(deps: ActivityDeps): Activities {
           error: (msg, meta) => deps.log?.error?.(msg, meta),
         },
       }),
+    readPlatformPool: async () => poolFromConfig(deps.config),
     reconcile: async (): Promise<void> => {
       await reconcile({
         db: deps.db,

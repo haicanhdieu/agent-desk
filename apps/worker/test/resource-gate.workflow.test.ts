@@ -24,6 +24,8 @@ let worker: Worker;
 let running: Promise<void>;
 const TQ = 'resource-gate-test';
 let n = 0;
+/** What the `readPlatformPool` activity returns: the platform total in the worker's environment. */
+let platformPool: ResourceVector | null = null;
 
 beforeAll(async () => {
   env = await createTimeSkippingTestEnv();
@@ -31,6 +33,10 @@ beforeAll(async () => {
     connection: env.nativeConnection,
     taskQueue: TQ,
     workflowsPath: fileURLToPath(new URL('./stub-workflows.ts', import.meta.url)),
+    // The gate re-reads the platform total through this activity while it is unset.
+    activities: {
+      readPlatformPool: async (): Promise<ResourceVector | null> => platformPool,
+    },
   });
   running = worker.run();
 }, 240_000);
@@ -266,6 +272,25 @@ describe('ResourceGateWorkflow', () => {
     expect(st.queue).toEqual([]);
     expect(st.leases.sort()).toEqual(c.ids('r1', 'r2').sort());
     expect([await grants(c, 'r1'), await grants(c, 'r2')]).toEqual([1, 1]);
+    await c.gate.terminate();
+  });
+
+  it('grants a run queued as pool_unset once the platform total becomes set, with no new request or allocation (BR-28)', async () => {
+    platformPool = null;
+    const c = await startGate(null, ['r1']);
+    await allocate(c, null, limits(0, 2));
+    await allocate(c, 'p1', limits(0, 2));
+    await request(c, 'r1');
+    let st = await settle(c.gate);
+    expect(st.queue).toEqual([{ runId: c.ids('r1')[0], reason: 'pool_unset' }]);
+    // An API restart with the total configured: the gate's own environment now reports it.
+    platformPool = pods(2);
+    await env.sleep('2 minutes');
+    st = await settle(c.gate);
+    expect(st.queue).toEqual([]);
+    expect(st.leases).toEqual(c.ids('r1'));
+    expect(await grants(c, 'r1')).toBe(1);
+    platformPool = null;
     await c.gate.terminate();
   });
 

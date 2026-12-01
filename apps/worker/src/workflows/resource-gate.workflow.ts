@@ -1,4 +1,13 @@
-import { condition, continueAsNew, getExternalWorkflowHandle, setHandler } from '@temporalio/workflow';
+import {
+  condition,
+  continueAsNew,
+  getExternalWorkflowHandle,
+  patched,
+  proxyActivities,
+  setHandler,
+} from '@temporalio/workflow';
+import type { Activities } from '../activities/types';
+import { ACTIVITY_RETRY } from './retry';
 import type { AllocationLimits, ResourceVector, WaitReason } from '@agentdesk/contracts';
 import { gateTotals, granted, releaseSlot, requestResourceSlot, resourceGateState, setAllocation } from './signals';
 import { projectKey, runPass, sumVectors, type GateSnapshot, type Lease, type Waiter } from './resource-gate-algo';
@@ -14,6 +23,15 @@ export interface ResourceGateInput {
   /** Next queue sequence number; carried so queue order survives continue-as-new. */
   seq?: number;
 }
+
+const act = proxyActivities<Pick<Activities, 'readPlatformPool'>>({
+  startToCloseTimeout: '30 seconds',
+  retry: ACTIVITY_RETRY,
+});
+
+/** Gates the platform-total poll: an execution recorded before it replays without one. */
+const GATE_READS_POOL_PATCH = 'gate-reads-pool';
+const POOL_POLL_INTERVAL = '30 seconds';
 
 /** Mirrors GATE_CONTINUE_AS_NEW_AFTER in @agentdesk/core (workflow code cannot import core). */
 export const CONTINUE_AS_NEW_AFTER = 1000;
@@ -105,7 +123,21 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   });
 
   for (;;) {
-    await condition(() => dirty || handled >= CONTINUE_AS_NEW_AFTER);
+    const wake = () => dirty || handled >= CONTINUE_AS_NEW_AFTER;
+    // A restart with the platform total set never signals this long-lived gate, so while runs wait on an unset total it
+    // re-reads the total itself, on a timer, until it sees one. Each poll counts toward the continue-as-new budget.
+    if (pool === null && queue.length > 0 && patched(GATE_READS_POOL_PATCH)) {
+      if (!(await condition(wake, POOL_POLL_INTERVAL))) {
+        handled += 1;
+        try {
+          pool = await act.readPlatformPool();
+        } catch {
+          // Unreadable now: the next poll tries again.
+        }
+      }
+    } else {
+      await condition(wake);
+    }
     dirty = false;
     const snapshot: GateSnapshot = { pool, orgLimits, projectLimits, leases, queue };
     const pass = runPass(snapshot);
