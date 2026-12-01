@@ -250,11 +250,11 @@ graph LR
 - Produces config: `RESOURCE_POOL_CPU_MILLICORES`, `RESOURCE_POOL_MEMORY_MIB` optional ints (unset parses to undefined, never 0), helper `poolFromConfig(cfg): ResourceVector | null`.
 - Produces names: `WORKFLOW.resourceGate`, `resourceGateWorkflowId = 'resource-gate'`, `SIGNAL.setAllocation`, `QUERY.gateTotals` (existing `requestSlot`, `releaseSlot` reused).
 
-- [ ] **Step 1: Write failing tests**: `runnerSizeOrDefault returns the default for null and the runner size otherwise`; config: `unset pool keys parse to unset and startup does not fail`, `pool keys parse as integers`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test`; expect failure.
-- [ ] **Step 3: Implement** as listed; placeholders throw the clear error.
-- [ ] **Step 4: Run** tests and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): add resource types, pool config and placeholders`.
+- [x] **Step 1: Write failing tests**: `runnerSizeOrDefault returns the default for null and the runner size otherwise`; config: `unset pool keys parse to unset and startup does not fail`, `pool keys parse as integers`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test`; expect failure.
+- [x] **Step 3: Implement** as listed; placeholders throw the clear error.
+- [x] **Step 4: Run** tests and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(core): add resource types, pool config and placeholders`.
 
 ### Task 4: Core admission and ordering
 

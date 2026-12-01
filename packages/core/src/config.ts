@@ -127,6 +127,9 @@ export const ConfigSchema = z
           }
         }, 'must be an https URL without credentials or a fragment, at most 2048 characters'),
     ),
+    /** Platform capacity the allocations draw from. Unset means the pool is 0: every run waits as `pool_unset`. */
+    RESOURCE_POOL_CPU_MILLICORES: optional(z.coerce.number().int().min(0)),
+    RESOURCE_POOL_MEMORY_MIB: optional(z.coerce.number().int().min(0)),
     AUTH_DEV_LOGIN: blankDefault(bool.default(false)),
     SSE_SAFETY_TICK_MS: blankDefault(z.coerce.number().int().min(10).default(30000)),
     SSE_DRAIN_TIMEOUT_MS: blankDefault(z.coerce.number().int().min(10).default(30000)),
@@ -202,6 +205,15 @@ export const ConfigSchema = z
   }));
 
 export type Config = z.infer<typeof ConfigSchema>;
+
+/** The platform pool, or null when either total is unset (the pool is then 0 and every run waits as `pool_unset`). */
+export function poolFromConfig(
+  cfg: Pick<Config, 'RESOURCE_POOL_CPU_MILLICORES' | 'RESOURCE_POOL_MEMORY_MIB'>,
+): { cpuMillicores: number; memoryMiB: number } | null {
+  const cpu = cfg.RESOURCE_POOL_CPU_MILLICORES;
+  const memory = cfg.RESOURCE_POOL_MEMORY_MIB;
+  return cpu === undefined || memory === undefined ? null : { cpuMillicores: cpu, memoryMiB: memory };
+}
 
 /** Nearest ancestor of `start` (inclusive) that holds `pnpm-workspace.yaml`, or null. */
 export function findWorkspaceRoot(start: string): string | null {

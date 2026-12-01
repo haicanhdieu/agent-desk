@@ -4,6 +4,8 @@ export const TASK_QUEUE = 'agentdesk';
 export const WORKFLOW = {
   run: 'RunWorkflow',
   projectGate: 'ProjectGateWorkflow',
+  /** The one platform-wide gate that admits runs against the resource allocations. */
+  resourceGate: 'ResourceGateWorkflow',
   pollOnce: 'PollOnceWorkflow',
   /** One-shot timer: unpauses a project's poll Schedule when its rate limit lifts. */
   resumePoll: 'resumePollWorkflow',
@@ -20,6 +22,8 @@ export const SIGNAL = {
   requestSlot: 'requestSlot',
   /** ProjectGateWorkflow: a run gives its slot back (or leaves the queue). Args: [runId]. */
   releaseSlot: 'releaseSlot',
+  /** ResourceGateWorkflow: a tenant's allocation changed. Args: [SetAllocationPayload]. */
+  setAllocation: 'setAllocation',
   /** RunWorkflow: the gate granted a slot. */
   granted: 'granted',
   /** RunWorkflow: the agent declared its state. Args: ['working' | 'waiting' | 'needs_input' | 'done']. */
@@ -58,6 +62,8 @@ export const QUERY = {
   runState: 'state',
   /** ProjectGateWorkflow: `{ limit, queue, active, settled }`. */
   gateState: 'gateState',
+  /** ResourceGateWorkflow: `{ poolReserved, byOrg }`. */
+  gateTotals: 'gateTotals',
 } as const;
 
 /** RunWorkflow ends an idle session after this long with no terminal attached. */
@@ -81,6 +87,7 @@ export const GATE_CONTINUE_AS_NEW_AFTER = 1000;
 export const runWorkflowId = (runId: string): string => `run-${runId}`;
 export const setupTestWorkflowId = (setupTestId: string): string => `setup-test-${setupTestId}`;
 export const gateWorkflowId = (projectId: string): string => `gate-${projectId}`;
+export const resourceGateWorkflowId = 'resource-gate';
 export const pollScheduleId = (projectId: string): string => `poll-${projectId}`;
 export const pollResumeWorkflowId = (projectId: string): string => `poll-resume-${projectId}`;
 export const OUTBOX_SWEEP_SCHEDULE_ID = 'outbox-sweep';
