@@ -1,0 +1,156 @@
+import { condition, continueAsNew, getExternalWorkflowHandle, setHandler } from '@temporalio/workflow';
+import type { AllocationLimits, ResourceVector, WaitReason } from '@agentdesk/contracts';
+import { gateTotals, granted, releaseSlot, requestResourceSlot, resourceGateState, setAllocation } from './signals';
+import { projectKey, runPass, sumVectors, type GateSnapshot, type Lease, type Waiter } from './resource-gate-algo';
+
+export interface ResourceGateInput {
+  /** The platform total; null or absent means unset (every run waits as `pool_unset`). */
+  pool?: ResourceVector | null;
+  orgLimits?: Record<string, AllocationLimits>;
+  projectLimits?: Record<string, AllocationLimits>;
+  leases?: Lease[];
+  queue?: Waiter[];
+  failed?: Record<string, 'run_exceeds_allocation'>;
+  /** Next queue sequence number; carried so queue order survives continue-as-new. */
+  seq?: number;
+}
+
+/** Mirrors GATE_CONTINUE_AS_NEW_AFTER in @agentdesk/core (workflow code cannot import core). */
+export const CONTINUE_AS_NEW_AFTER = 1000;
+
+/**
+ * The one platform-wide resource gate (id `resource-gate`): admits runs against the project, org and platform
+ * allocations, so a run reserves its runner size at every level or waits. Handlers are synchronous and only mutate
+ * state; the main loop admits, so ordering is deterministic. Nothing is ever preempted: lowering a limit changes only
+ * future admissions. Grants signal `granted` to `run-{id}`; state carries through `continueAsNew`.
+ */
+export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promise<void> {
+  let pool: ResourceVector | null = input.pool ?? null;
+  const orgLimits: Record<string, AllocationLimits> = { ...(input.orgLimits ?? {}) };
+  const projectLimits: Record<string, AllocationLimits> = { ...(input.projectLimits ?? {}) };
+  const leases: Lease[] = [...(input.leases ?? [])];
+  let queue: Waiter[] = [...(input.queue ?? [])];
+  const failed: Record<string, 'run_exceeds_allocation'> = { ...(input.failed ?? {}) };
+  const reasons: Record<string, WaitReason> = {};
+  let seq = input.seq ?? 0;
+  // Runs that need a (re)sent `granted`: newly granted, or a holder that asked again.
+  const toGrant: string[] = [];
+  let handled = 0;
+  // Grants issued but not yet delivered; `settled` must not report true before they land.
+  let granting = 0;
+  let dirty = queue.length > 0 || leases.length > 0;
+
+  const forget = (runId: string): void => {
+    const l = leases.findIndex((x) => x.runId === runId);
+    if (l >= 0) leases.splice(l, 1);
+    queue = queue.filter((w) => w.runId !== runId);
+    delete failed[runId];
+    delete reasons[runId];
+    const g = toGrant.indexOf(runId);
+    if (g >= 0) toGrant.splice(g, 1);
+  };
+
+  setHandler(resourceGateState, () => ({
+    queue: queue.map((w) => ({ runId: w.runId, reason: reasons[w.runId] ?? null })),
+    leases: leases.map((l) => l.runId),
+    failed: { ...failed },
+    settled: !dirty && toGrant.length === 0 && granting === 0 && handled < CONTINUE_AS_NEW_AFTER,
+  }));
+  setHandler(gateTotals, () => {
+    const byOrg: Record<string, ResourceVector> = {};
+    for (const orgId of new Set(leases.map((l) => l.orgId))) {
+      byOrg[orgId] = sumVectors(leases.filter((l) => l.orgId === orgId).map((l) => l.vector));
+    }
+    return { poolReserved: sumVectors(leases.map((l) => l.vector)), byOrg };
+  });
+
+  setHandler(requestResourceSlot, (payload, seed) => {
+    handled += 1;
+    dirty = true;
+    if (seed) {
+      // The environment is the truth for the platform total; limits are only filled in where the gate has none, so a
+      // stale seed never overwrites a `setAllocation`.
+      pool = seed.pool;
+      if (seed.org && orgLimits[payload.orgId] === undefined) orgLimits[payload.orgId] = seed.org;
+      const key = projectKey(payload.orgId, payload.projectId);
+      if (seed.project && projectLimits[key] === undefined) projectLimits[key] = seed.project;
+    }
+    if (leases.some((l) => l.runId === payload.runId)) {
+      if (!toGrant.includes(payload.runId)) toGrant.push(payload.runId);
+      return;
+    }
+    // A fresh request re-opens a run that failed: limits may have changed since.
+    delete failed[payload.runId];
+    if (queue.some((w) => w.runId === payload.runId)) return;
+    seq += 1;
+    queue.push({
+      runId: payload.runId,
+      orgId: payload.orgId,
+      projectId: payload.projectId,
+      vector: payload.vector,
+      kind: payload.kind,
+      seq,
+    });
+  });
+  setHandler(releaseSlot, (runId) => {
+    handled += 1;
+    dirty = true;
+    forget(runId);
+  });
+  setHandler(setAllocation, (p) => {
+    handled += 1;
+    dirty = true;
+    if (p.projectId === null) orgLimits[p.orgId] = p.limits;
+    else projectLimits[projectKey(p.orgId, p.projectId)] = p.limits;
+  });
+
+  for (;;) {
+    await condition(() => dirty || handled >= CONTINUE_AS_NEW_AFTER);
+    dirty = false;
+    const snapshot: GateSnapshot = { pool, orgLimits, projectLimits, leases, queue };
+    const pass = runPass(snapshot);
+    for (const runId of pass.granted) {
+      const w = queue.find((x) => x.runId === runId);
+      if (w === undefined) continue;
+      leases.push({ runId, orgId: w.orgId, projectId: w.projectId, vector: w.vector });
+      queue = queue.filter((x) => x.runId !== runId);
+      delete reasons[runId];
+      toGrant.push(runId);
+    }
+    for (const f of pass.failed) {
+      queue = queue.filter((x) => x.runId !== f.runId);
+      failed[f.runId] = f.code;
+      delete reasons[f.runId];
+    }
+    for (const w of pass.waiting) reasons[w.runId] = w.reason;
+
+    while (toGrant.length > 0) {
+      const runId = toGrant.shift();
+      if (runId === undefined) break;
+      granting += 1;
+      try {
+        await getExternalWorkflowHandle(`run-${runId}`).signal(granted);
+      } catch {
+        // The run workflow is gone (finished or never started): its reservation is of no use to anyone.
+        const l = leases.findIndex((x) => x.runId === runId);
+        if (l >= 0) {
+          leases.splice(l, 1);
+          dirty = true;
+        }
+      } finally {
+        granting -= 1;
+      }
+    }
+    if (handled >= CONTINUE_AS_NEW_AFTER && !dirty) {
+      await continueAsNew<typeof ResourceGateWorkflow>({
+        pool,
+        orgLimits,
+        projectLimits,
+        leases: [...leases],
+        queue: [...queue],
+        failed: { ...failed },
+        seq,
+      });
+    }
+  }
+}

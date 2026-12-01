@@ -369,11 +369,11 @@ graph LR
 - Produces: `ResourceGateWorkflow` id `resource-gate` with idempotent signals `requestSlot`, `releaseSlot`, `setAllocation`; state: node tree, queue of `{ runId, orgId, projectId, vector }`, leases; main loop admits, handlers only mutate; grant sends `granted` to `run-{id}`; a failed grant signal frees the lease; `continueAsNew` carries queue and leases; query `gateTotals(): GateTotals` and `gateState`. The algorithm lives in `resource-gate-algo.ts` (workflow code cannot import core) and mirrors `admit`/`orderQueue`.
 - Produces: `requestSlot` activity (new signature) `signalWithStart` on `resource-gate` and returns `{ queued, reason: WaitReason | null, failCode: 'run_exceeds_allocation' | null }`.
 
-- [ ] **Step 1: Write failing tests** (time-skipping): `third run queues with capacity for 2 pods and concurrency 3` (the stated bug, BR-11), `release grants the oldest eligible run` (BR-12), `release is idempotent and a restart does not double-reserve`, `cancel while queued holds nothing`, `lowered limit affects only future admissions` (BR-16), `lender contention stops new borrowed grants and never stops a running job` (BR-15), `unset pool keeps runs queued with pool_unset until setAllocation arrives` (BR-28), `continue-as-new carries queue and leases`, `gateTotals returns pool reserved and per-org reserved`. Parity: `the algorithm file gives the same verdicts as core admit over the admission table`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- resource-gate`; confirm failure.
-- [ ] **Step 3: Implement** the workflow, algorithm file, signals and the `requestSlot` activity.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(worker): add the platform resource gate workflow`.
+- [x] **Step 1: Write failing tests** (time-skipping): `third run queues with capacity for 2 pods and concurrency 3` (the stated bug, BR-11), `release grants the oldest eligible run` (BR-12), `release is idempotent and a restart does not double-reserve`, `cancel while queued holds nothing`, `lowered limit affects only future admissions` (BR-16), `lender contention stops new borrowed grants and never stops a running job` (BR-15), `unset pool keeps runs queued with pool_unset until setAllocation arrives` (BR-28), `continue-as-new carries queue and leases`, `gateTotals returns pool reserved and per-org reserved`. Parity: `the algorithm file gives the same verdicts as core admit over the admission table`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- resource-gate`; confirm failure.
+- [x] **Step 3: Implement** the workflow, algorithm file, signals and the `requestSlot` activity.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(worker): add the platform resource gate workflow`.
 
 ### Task 9: Worker activities (limits load, reservation write, failure codes)
 

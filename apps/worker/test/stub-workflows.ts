@@ -2,6 +2,7 @@ import { condition, defineQuery, defineSignal, setHandler } from '@temporalio/wo
 import { granted } from '../src/workflows/signals';
 
 export { ProjectGateWorkflow } from '../src/workflows/gate.workflow';
+export { ResourceGateWorkflow } from '../src/workflows/resource-gate.workflow';
 
 export const grantsQuery = defineQuery<number>('grants');
 export const stopSignal = defineSignal<[]>('stop');

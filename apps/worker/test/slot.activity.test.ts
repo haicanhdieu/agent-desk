@@ -1,29 +1,45 @@
 import { describe, expect, it } from 'vitest';
-import type { GateState } from '../src/workflows/signals';
-import { requestSlot, type GateSignaller } from '../src/activities/slot.activity';
+import { QUERY, SIGNAL, TASK_QUEUE, WORKFLOW, resourceGateWorkflowId } from '@agentdesk/core';
+import type { ResourceGateState } from '../src/workflows/signals';
+import { requestSlot, type GateSignaller, type SlotRequest } from '../src/activities/slot.activity';
 
-const unsettled = (queue: string[]): GateState => ({ limit: 1, queue, active: ['other'], settled: false });
-const settled = (state: Partial<GateState>): GateState => ({
-  limit: 1,
+const v = (cpuMillicores: number, memoryMiB: number) => ({ cpuMillicores, memoryMiB });
+const input: SlotRequest = {
+  runId: 'r1',
+  orgId: 'org-a',
+  projectId: 'p1',
+  vector: v(1000, 1024),
+  kind: 'new',
+  seed: { pool: v(4000, 4096), org: null, project: null },
+};
+
+const unsettled = (): ResourceGateState => ({ queue: [], leases: [], failed: {}, settled: false });
+const settled = (state: Partial<ResourceGateState>): ResourceGateState => ({
   queue: [],
-  active: [],
+  leases: [],
+  failed: {},
   ...state,
   settled: true,
 });
 
+interface Recorded {
+  signalWithStart: unknown[];
+  queries: string[];
+}
+
 /** A gate client whose `gateState` query answers with `states` in order (the last one repeats). */
-function fakeGate(states: (GateState | Error)[]) {
-  const rec = { signals: 0, queries: 0 };
+function fakeGate(states: (ResourceGateState | Error)[]) {
+  const rec: Recorded = { signalWithStart: [], queries: [] };
   let i = 0;
   const client: GateSignaller = {
-    signalWithStart: async () => {
-      rec.signals += 1;
+    signalWithStart: async (...args: unknown[]) => {
+      rec.signalWithStart.push(args);
       return undefined as never;
     },
-    getHandle: () =>
+    getHandle: (id: string) =>
       ({
-        query: async () => {
-          rec.queries += 1;
+        query: async (name: string) => {
+          rec.queries.push(`${id}:${name}`);
           const next = states[Math.min(i, states.length - 1)];
           i += 1;
           if (next instanceof Error) throw next;
@@ -34,43 +50,75 @@ function fakeGate(states: (GateState | Error)[]) {
   return { client, rec };
 }
 
-const input = { projectId: 'p1', runId: 'r1', limit: 1 };
-
 describe('requestSlot', () => {
-  it('reports queued when the gate has settled with the run still waiting in its queue', async () => {
-    const { client, rec } = fakeGate([settled({ active: ['other'], queue: ['r1'] })]);
-    await expect(requestSlot(client, input)).resolves.toEqual({ queued: true });
-    expect(rec.signals).toBe(1);
+  it('signals the platform resource gate with the run, its size and the seed', async () => {
+    const { client, rec } = fakeGate([settled({ leases: ['r1'] })]);
+    await requestSlot(client, input);
+    expect(rec.signalWithStart).toEqual([
+      [
+        WORKFLOW.resourceGate,
+        {
+          workflowId: resourceGateWorkflowId,
+          taskQueue: TASK_QUEUE,
+          args: [{ pool: input.seed?.pool }],
+          signal: SIGNAL.requestSlot,
+          signalArgs: [
+            { runId: 'r1', orgId: 'org-a', projectId: 'p1', vector: v(1000, 1024), kind: 'new' },
+            input.seed,
+          ],
+        },
+      ],
+    ]);
+    expect(rec.queries).toEqual([`${resourceGateWorkflowId}:${QUERY.gateState}`]);
   });
 
-  it('reports not queued when the gate granted the run a slot', async () => {
-    const { client } = fakeGate([settled({ active: ['r1'] })]);
-    await expect(requestSlot(client, input)).resolves.toEqual({ queued: false });
+  it('reports queued with the reason when the gate settled with the run still waiting', async () => {
+    const { client } = fakeGate([settled({ leases: ['other'], queue: [{ runId: 'r1', reason: 'org_full' }] })]);
+    await expect(requestSlot(client, input)).resolves.toEqual({ queued: true, reason: 'org_full', failCode: null });
+  });
+
+  it('reports not queued when the gate granted the run', async () => {
+    const { client } = fakeGate([settled({ leases: ['r1'] })]);
+    await expect(requestSlot(client, input)).resolves.toEqual({ queued: false, reason: null, failCode: null });
+  });
+
+  it('returns the failure code for a run bigger than a maximum', async () => {
+    const { client } = fakeGate([settled({ failed: { r1: 'run_exceeds_allocation' } })]);
+    await expect(requestSlot(client, input)).resolves.toEqual({
+      queued: false,
+      reason: null,
+      failCode: 'run_exceeds_allocation',
+    });
   });
 
   it('waits for the gate to process the signal before reading the queue', async () => {
-    const { client, rec } = fakeGate([unsettled([]), unsettled([]), settled({ active: ['r1'] })]);
-    await expect(requestSlot(client, input)).resolves.toEqual({ queued: false });
-    expect(rec.queries).toBe(3);
+    const { client, rec } = fakeGate([unsettled(), unsettled(), settled({ leases: ['r1'] })]);
+    await expect(requestSlot(client, input)).resolves.toEqual({ queued: false, reason: null, failCode: null });
+    expect(rec.queries).toHaveLength(3);
   });
 
-  it('reports not queued, and does not fail, when the gate cannot be queried', async () => {
+  it('fails, so the activity retries, when the gate cannot be queried', async () => {
     const { client } = fakeGate([new Error('query failed')]);
-    await expect(requestSlot(client, input)).resolves.toEqual({ queued: false });
+    await expect(requestSlot(client, input)).rejects.toThrow('query failed');
   });
 
   it('logs a warning with the run and the error kind, never the error text, when the gate cannot be queried', async () => {
     const { client } = fakeGate([new TypeError('secret-looking detail')]);
     const warnings: { msg: string; meta?: Record<string, unknown> }[] = [];
     const log = { warn: (msg: string, meta?: Record<string, unknown>) => void warnings.push({ msg, meta }) };
-    await expect(requestSlot(client, input, log)).resolves.toEqual({ queued: false });
+    await expect(requestSlot(client, input, log)).rejects.toThrow(TypeError);
     expect(warnings).toEqual([
-      { msg: 'requestSlot could not read the project gate', meta: { runId: 'r1', err: 'TypeError' } },
+      { msg: 'requestSlot could not read the resource gate', meta: { runId: 'r1', err: 'TypeError' } },
     ]);
   });
 
+  it('fails, so the activity retries, when the gate never settles', async () => {
+    const { client } = fakeGate([unsettled()]);
+    await expect(requestSlot(client, input)).rejects.toThrow('resource gate did not settle');
+  });
+
   it('logs nothing when the gate answers', async () => {
-    const { client } = fakeGate([settled({ active: ['r1'] })]);
+    const { client } = fakeGate([settled({ leases: ['r1'] })]);
     const warnings: string[] = [];
     await requestSlot(client, input, { warn: (msg) => void warnings.push(msg) });
     expect(warnings).toEqual([]);
