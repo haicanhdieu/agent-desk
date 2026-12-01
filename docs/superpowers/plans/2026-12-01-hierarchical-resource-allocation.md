@@ -756,6 +756,6 @@ graph LR
 
 - Produces: ADR for the singleton hierarchical gate (supersedes the per-project gate decision), ADR for the platform table without `org_id` (amends the ADR-0037 list), `database.md` §2 update, and rollout notes (set both pool env keys, run migrations before the new api and worker, then the platform admin sets org limits; the env numbers are the source of truth). Confirm the next free ADR numbers with `ls docs/adr` before writing.
 
-- [ ] **Step 1: Write** the two ADRs and doc edits from the spec's Architecture, Data model and Lifecycle sections.
-- [ ] **Step 2: Run** `pnpm format:check` on the changed docs via `devbox run fix`; expect `fix: clean.`
-- [ ] **Step 3: Commit** `docs: add ADRs and rollout notes for resource allocation`.
+- [x] **Step 1: Write** the two ADRs and doc edits from the spec's Architecture, Data model and Lifecycle sections.
+- [x] **Step 2: Run** `pnpm format:check` on the changed docs via `devbox run fix`; expect `fix: clean.`
+- [x] **Step 3: Commit** `docs: add ADRs and rollout notes for resource allocation`.
