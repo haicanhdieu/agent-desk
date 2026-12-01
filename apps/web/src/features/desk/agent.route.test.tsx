@@ -1454,3 +1454,100 @@ describe('desk agent route: runner size and derived concurrency (#367)', () => {
     expect(screen.getByText('No limits set yet.')).toBeInTheDocument();
   });
 });
+
+describe('desk agent route: read-only Limits for project members and viewers (#367, BR-5, TC-5.1, TC-5.2)', () => {
+  const limitsPage = `${agentPage}?tab=limits`;
+  const usagePath = `/api/projects/${projectId}/resources`;
+
+  const logGets = () => {
+    const paths: string[] = [];
+    const listener = ({ request }: { request: Request }) => {
+      if (request.method === 'GET') paths.push(new URL(request.url).pathname);
+    };
+    server.events.on('request:start', listener);
+    stopCapture = () => server.events.removeListener('request:start', listener);
+    return paths;
+  };
+
+  const openAs = (role: ProjectSpaceRole, path = limitsPage) =>
+    renderRoute(path, { scenario: () => applyProjectSpace(mockDb, { role }) });
+
+  const asNoRole = () => server.use(routeHandler('me.access', async () => Response.json(tenantAccessFixtures.noRole)));
+
+  it.each(['member', 'viewer'] as const)(
+    '%s sees the project usage and no edit control, and reads only project routes',
+    async (role) => {
+      const gets = logGets();
+      await openAs(role);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
+      expect(await screen.findByText('Based on reserved size, not live usage.')).toBeInTheDocument();
+      expect(screen.getByLabelText('CPU (cores)')).toHaveAttribute('readonly');
+      expect(screen.getByLabelText('Memory (GB)')).toHaveAttribute('readonly');
+      expect(screen.queryByRole('button', { name: 'Save limits' })).toBeNull();
+      expect(screen.getByLabelText('Run time limit')).toBeDisabled();
+
+      // Only this project's own usage is read: no org or platform limits, nothing behind agent:read.
+      expect(gets).toContain(usagePath);
+      expect(gets.filter((p) => p.endsWith('/resources') && p !== usagePath)).toEqual([]);
+      expect(gets.filter((p) => p.includes('/resource-allocations') || p.includes('/resource-pool'))).toEqual([]);
+      expect(gets.filter((p) => p.includes('/agents'))).toEqual([]);
+    },
+  );
+
+  it.each(['member', 'viewer'] as const)('%s finds Limits in the menu, and no other Agent settings', async (role) => {
+    await openAs(role);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
+    expect(menuLink('Limits')).toHaveAttribute('aria-current', 'page');
+    const menu = within(screen.getByRole('navigation', { name: 'Project menu' }));
+    expect(menu.queryByRole('link', { name: 'Agents' })).toBeNull();
+    expect(menu.queryByRole('link', { name: 'Repository connection' })).toBeNull();
+    expect(menu.queryByRole('link', { name: 'Delete project' })).toBeNull();
+  });
+
+  it.each([
+    ['member', agentPage],
+    ['member', `${agentPage}?tab=github`],
+    ['member', `${agentPage}?tab=danger`],
+    ['viewer', agentPage],
+    ['viewer', `${agentPage}?tab=github`],
+    ['viewer', `${agentPage}?tab=danger`],
+  ] as const)('%s cannot open %s', async (role, path) => {
+    const gets = logGets();
+    await openAs(role, path);
+    expect(await screen.findByRole('heading', { name: "You don't have access" })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Limits' })).toBeNull();
+    expect(gets.filter((p) => p.includes('/agents'))).toEqual([]);
+  });
+
+  it('a user without project read gets the no-access state and no usage is requested', async () => {
+    const gets = logGets();
+    await renderRoute(limitsPage, { scenario: asNoRole });
+    expect(await screen.findByRole('heading', { name: "You don't have access" })).toBeInTheDocument();
+    expect(gets).not.toContain(usagePath);
+  });
+
+  it('usage is read for the project in the address only, and another project is not found', async () => {
+    const gets = logGets();
+    await openAs('member');
+    await screen.findByText('Based on reserved size, not live usage.');
+    expect(gets.filter((p) => p.endsWith('/resources') && p.startsWith('/api/projects/'))).toEqual([usagePath]);
+  });
+
+  it('a project admin of one project gets nothing for another project', async () => {
+    const gets = logGets();
+    const other = ids.project.invoicerWeb;
+    await openAs('projectAdmin', `/o/alice/p/${other}/desk/agent?tab=limits`);
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 1, name: 'Limits' })).toBeNull());
+    expect(screen.queryByText('Based on reserved size, not live usage.')).toBeNull();
+    expect(gets).not.toContain(`/api/projects/${other}/resources`);
+  });
+
+  it('an admin keeps the full page: editable runner size, save and the other tabs', async () => {
+    await openAs('admin', limitsPage);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Limits' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save limits' })).toBeInTheDocument();
+    expect(screen.getByLabelText('CPU (cores)')).not.toHaveAttribute('readonly');
+    expect(menuLink('Agents')).toBeInTheDocument();
+    expect(menuLink('Repository connection')).toBeInTheDocument();
+  });
+});

@@ -236,10 +236,24 @@ describe('projectMenuModel', () => {
     expect(linksOf(m)).toEqual(projectLinks);
   });
 
-  it.each(['member', 'viewer', 'noRole'] as const)('gives a %s Runs only', (role) => {
-    const m = menu(tenantAccessFixtures[role]);
+  it('gives a noRole user Runs only', () => {
+    const m = menu(tenantAccessFixtures.noRole);
     expect(linksOf(m)).toEqual({ Runs: allLinks.Runs });
     expect(headings(m.groups)).toEqual([undefined]);
+  });
+
+  it.each(['member', 'viewer'] as const)(
+    'gives a %s Runs and the read-only Limits page, nothing else (BR-5)',
+    (role) => {
+      const m = menu(tenantAccessFixtures[role]);
+      expect(linksOf(m)).toEqual({ Runs: allLinks.Runs, Limits: projectLinks.Limits });
+      expect(headings(m.groups)).toEqual([undefined, 'Configure']);
+    },
+  );
+
+  it('gives a P1 project:read grant alone Limits on P1 and nothing on P2', () => {
+    expect(labels(menu(onP1('project:read')).groups)).toEqual(['Runs', 'Limits']);
+    expect(labels(menu(onP1('project:read'), P2).groups)).toEqual(['Runs']);
   });
 
   const onP1 = (...permissions: PermissionLineDto['permission'][]): AccessDto => ({
@@ -296,7 +310,8 @@ describe('projectMenuModel', () => {
     const admin = tenantAccessFixtures.projectAdmin;
     const dto: AccessDto = { ...viewer, assignments: [...viewer.assignments, ...admin.assignments] };
     expect(linksOf(menu(dto, P1))).toEqual(projectLinks);
-    expect(Object.keys(linksOf(menu(dto, P2)))).toEqual(['Runs']);
+    // The org viewer reads P2 too, so P2 gets the read-only Limits page and nothing else gated.
+    expect(Object.keys(linksOf(menu(dto, P2)))).toEqual(['Runs', 'Limits']);
   });
 
   it('shows the badge only above zero', () => {
