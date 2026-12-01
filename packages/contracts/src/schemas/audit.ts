@@ -18,6 +18,8 @@ export const AuditAction = z.enum([
   'org.reactivated',
   'project_member.role_changed',
   'project_member.removed',
+  'resource_allocation.updated',
+  'project.runner_size.updated',
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

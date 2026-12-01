@@ -13,6 +13,7 @@ const project = {
   triggerMode: 'webhook',
   pollIntervalSeconds: 300,
   maxConcurrentRuns: 2,
+  runnerSize: null,
   maxRunsPerTicket: 10,
   timeoutSeconds: 86400,
   pausedKeepSeconds: 604800,
@@ -38,6 +39,43 @@ describe('ProjectDto repository link', () => {
   it('requires the skill file prefix to be an absolute URL or null', () => {
     expect(ProjectDto.safeParse({ ...project, skillFileBaseUrl: 'not a url' }).success).toBe(false);
     expect(ProjectDto.safeParse({ ...project, skillFileBaseUrl: undefined }).success).toBe(false);
+  });
+});
+
+describe('ProjectDto runner size and derived concurrency', () => {
+  it('carries a runner size or null, and a derived concurrency that may be null (unlimited)', () => {
+    expect(ProjectDto.safeParse({ ...project, codeProvider: null, runnerSize: null }).success).toBe(true);
+    expect(
+      ProjectDto.safeParse({
+        ...project,
+        codeProvider: null,
+        runnerSize: { cpuMillicores: 500, memoryMiB: 1024 },
+        maxConcurrentRuns: null,
+      }).success,
+    ).toBe(true);
+    expect(ProjectDto.safeParse({ ...project, codeProvider: null, runnerSize: undefined }).success).toBe(false);
+    expect(
+      ProjectDto.safeParse({ ...project, codeProvider: null, runnerSize: { cpuMillicores: 500, memoryMiB: 1.5 } })
+        .success,
+    ).toBe(false);
+  });
+});
+
+describe('UpdateProjectRequest runner size', () => {
+  it('update project request no longer accepts maxConcurrentRuns', () => {
+    const r = UpdateProjectRequest.safeParse({ maxConcurrentRuns: 3, name: 'x' });
+    expect(r.success).toBe(true);
+    expect(r.success && 'maxConcurrentRuns' in r.data).toBe(false);
+  });
+
+  it('takes an optional runner size of at least 1 millicore and 1 MiB', () => {
+    const ok = (cpuMillicores: number, memoryMiB: number) =>
+      UpdateProjectRequest.safeParse({ runnerSize: { cpuMillicores, memoryMiB } }).success;
+    expect(ok(1, 1)).toBe(true);
+    expect(ok(0, 512)).toBe(false);
+    expect(ok(500, 0)).toBe(false);
+    expect(ok(500.5, 512)).toBe(false);
+    expect(UpdateProjectRequest.safeParse({}).success).toBe(true);
   });
 });
 

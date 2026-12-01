@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AuditAction,
+  FailureCode,
+  RunDto,
+  WaitReasonSchema,
   AGENT_TIMEOUT_SECONDS_DEFAULT,
   AGENT_TIMEOUT_SECONDS_MAX,
   AGENT_TIMEOUT_SECONDS_MIN,
@@ -14,6 +18,39 @@ import {
   flattenRoutes,
   routes,
 } from './index';
+
+describe('resource allocation routes', () => {
+  const flat = flattenRoutes(routes);
+  const want = {
+    'resources.platformResourceAllocationsList': ['GET', '/api/platform/resource-allocations'],
+    'resources.platformResourceAllocationsUpdate': ['PUT', '/api/platform/resource-allocations'],
+    'resources.platformResourcePool': ['GET', '/api/platform/resource-pool'],
+    'resources.orgResources': ['GET', '/api/orgs/:orgId/resources'],
+    'resources.orgResourceAllocationsList': ['GET', '/api/orgs/:orgId/resource-allocations'],
+    'resources.orgResourceAllocationsUpdate': ['PUT', '/api/orgs/:orgId/resource-allocations'],
+    'resources.projectResources': ['GET', '/api/projects/:projectId/resources'],
+  } as const;
+
+  it('exposes the seven routes with the spec methods and paths', () => {
+    for (const [key, [method, path]] of Object.entries(want)) {
+      expect([flat[key]?.method, flat[key]?.path], key).toEqual([method, path]);
+    }
+  });
+
+  it('a run can fail with run_exceeds_allocation and carries its wait reason and queue position', () => {
+    expect(FailureCode.safeParse('run_exceeds_allocation').success).toBe(true);
+    expect(WaitReasonSchema.safeParse('project_full').success).toBe(true);
+    expect(RunDto.shape.waitReason.safeParse(null).success).toBe(true);
+    expect(RunDto.shape.waitReason.safeParse('pool_unset').success).toBe(true);
+    expect(RunDto.shape.queuePosition.safeParse(2).success).toBe(true);
+    expect(RunDto.shape.queuePosition.safeParse(undefined).success).toBe(false);
+  });
+
+  it('the audit log knows the allocation and runner size actions', () => {
+    expect(AuditAction.safeParse('resource_allocation.updated').success).toBe(true);
+    expect(AuditAction.safeParse('project.runner_size.updated').success).toBe(true);
+  });
+});
 
 const validRule = {
   command: 'review',
@@ -81,7 +118,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(108);
+    expect(Object.keys(flat)).toHaveLength(115);
     expect(flat['assignments.remove']).toMatchObject({
       method: 'DELETE',
       path: '/api/orgs/:orgId/assignments/:assignmentId',

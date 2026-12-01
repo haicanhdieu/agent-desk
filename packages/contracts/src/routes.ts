@@ -60,6 +60,15 @@ import {
   UpdateProjectRequest,
 } from './schemas/projects';
 import { CreateRuleRequest, PromptPreviewDto, RuleDto, UpdateRuleRequest } from './schemas/rules';
+import {
+  OrgResourceAllocationsResponse,
+  OrgResourcesSchema,
+  PlatformResourceAllocationsResponse,
+  PlatformResourcePoolSchema,
+  ProjectResourcesSchema,
+  PutOrgResourceAllocationsRequest,
+  PutPlatformResourceAllocationsRequest,
+} from './schemas/resources';
 import { PrStatesQuery, PrStatesResponse } from './schemas/tickets';
 import { PageQuery, pageOf } from './schemas/page';
 import {
@@ -751,6 +760,54 @@ export const routes = {
       path: '/api/platform/admins/:adminId',
       params: z.object({ adminId: z.uuid() }),
       response: empty,
+    },
+  },
+  /**
+   * CPU and RAM allocation. The 409 problem codes are RESOURCE_CONFLICT_CODES; a bulk save is all-or-nothing.
+   * Platform routes need a platform admin; org routes are org-level (owner, admin); project resources need project read.
+   */
+  resources: {
+    platformResourceAllocationsList: {
+      method: 'GET',
+      path: '/api/platform/resource-allocations',
+      query: PageQuery,
+      response: PlatformResourceAllocationsResponse,
+    },
+    platformResourceAllocationsUpdate: {
+      method: 'PUT',
+      path: '/api/platform/resource-allocations',
+      body: PutPlatformResourceAllocationsRequest,
+      response: PlatformResourceAllocationsResponse,
+    },
+    platformResourcePool: {
+      method: 'GET',
+      path: '/api/platform/resource-pool',
+      response: PlatformResourcePoolSchema,
+    },
+    orgResources: {
+      method: 'GET',
+      path: '/api/orgs/:orgId/resources',
+      params: orgParams,
+      response: OrgResourcesSchema,
+    },
+    orgResourceAllocationsList: {
+      method: 'GET',
+      path: '/api/orgs/:orgId/resource-allocations',
+      params: orgParams,
+      response: OrgResourceAllocationsResponse,
+    },
+    orgResourceAllocationsUpdate: {
+      method: 'PUT',
+      path: '/api/orgs/:orgId/resource-allocations',
+      params: orgParams,
+      body: PutOrgResourceAllocationsRequest,
+      response: OrgResourceAllocationsResponse,
+    },
+    projectResources: {
+      method: 'GET',
+      path: '/api/projects/:projectId/resources',
+      params: projectParams,
+      response: ProjectResourcesSchema,
     },
   },
 } as const satisfies Record<string, Record<string, RouteDef>>;

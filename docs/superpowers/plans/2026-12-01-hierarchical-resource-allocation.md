@@ -190,11 +190,11 @@ graph LR
 - Produces: routes `platformResourceAllocations{List,Update}`, `platformResourcePool`, `orgResources`, `orgResourceAllocations{List,Update}`, `projectResources` (paths and methods exactly as the spec's API table), each with a `routeAccess` entry: `platform-resource:read|update`, `resource-allocation:read|update` (ORG_LEVEL), project read.
 - Produces: audit action `resource_allocation.updated` and `project.runner_size.updated`.
 
-- [ ] **Step 1: Write failing tests** in `resources.test.ts`: `rejects negative or fractional values`, `bulk request needs at least one row`, `update project request no longer accepts maxConcurrentRuns` (in `projects.test.ts`), role matrix: `resource-allocation:read and :update belong to owner and admin only and a project grant never yields them`, `every new route has a routeAccess entry`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test` and confirm the new tests fail.
-- [ ] **Step 3: Implement** the schemas, routes, `routeAccess` entries and permissions above; follow the naming of neighbouring schemas and routes.
-- [ ] **Step 4: Run** the same command; expect PASS, then `pnpm --filter @agentdesk/contracts typecheck`. Other packages break on the removed `maxConcurrentRuns`; those tasks fix them.
-- [ ] **Step 5: Commit** `feat(contracts): add resource allocation contracts and permissions`.
+- [x] **Step 1: Write failing tests** in `resources.test.ts`: `rejects negative or fractional values`, `bulk request needs at least one row`, `update project request no longer accepts maxConcurrentRuns` (in `projects.test.ts`), role matrix: `resource-allocation:read and :update belong to owner and admin only and a project grant never yields them`, `every new route has a routeAccess entry`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test` and confirm the new tests fail.
+- [x] **Step 3: Implement** the schemas, routes, `routeAccess` entries and permissions above; follow the naming of neighbouring schemas and routes.
+- [x] **Step 4: Run** the same command; expect PASS, then `pnpm --filter @agentdesk/contracts typecheck`. Other packages break on the removed `maxConcurrentRuns`; those tasks fix them.
+- [x] **Step 5: Commit** `feat(contracts): add resource allocation contracts and permissions`.
 
 ### Task 2: Migrations, Drizzle schema and RLS
 

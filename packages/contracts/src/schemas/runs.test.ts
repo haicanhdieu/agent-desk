@@ -45,6 +45,8 @@ const run = {
   pauseReason: null,
   reopenedAt: null,
   usage: null,
+  waitReason: null,
+  queuePosition: null,
 };
 
 const event = {
