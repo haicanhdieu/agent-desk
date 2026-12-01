@@ -13,6 +13,7 @@ import {
   terminalArea,
   terminalConnection,
   toRunDetail,
+  waitingOf,
   type RunDetailLinks,
   withDetailPrStates,
   type TerminalArea,
@@ -1192,5 +1193,37 @@ describe('toRunDetail, usage', () => {
 
   it('maps no usage to the none state', () => {
     expect(detail(run({ usage: null })).usage).toEqual({ state: 'none' });
+  });
+});
+
+describe('toRunDetail, capacity (#367)', () => {
+  it('an idle run in a project without a limit holds a slot without naming a count', () => {
+    const d = toRunDetail(
+      run({ status: 'idle', idleSince: local(14, 3, 58) }),
+      [],
+      { ...project, maxConcurrentRuns: null },
+      [],
+      now,
+      links,
+    );
+    expect(d.idle?.slotNote).toBe(
+      'It holds one of your slots. It ends on its own after 30 minutes with nobody attached.',
+    );
+  });
+
+  it('a queued run with a reason gives the notice its reason and place; a blocked run gets no place', () => {
+    expect(waitingOf(run({ status: 'queued', waitReason: 'org_full', queuePosition: 3 }))).toEqual({
+      reason: 'org_full',
+      position: 3,
+    });
+    expect(waitingOf(run({ status: 'queued', waitReason: 'pool_unset', queuePosition: 1 }))).toEqual({
+      reason: 'pool_unset',
+      position: null,
+    });
+  });
+
+  it('a run that is not waiting for capacity has no notice', () => {
+    expect(waitingOf(run({ status: 'queued', waitReason: null }))).toBeUndefined();
+    expect(waitingOf(run({ status: 'running', waitReason: 'org_full', queuePosition: 1 }))).toBeUndefined();
   });
 });

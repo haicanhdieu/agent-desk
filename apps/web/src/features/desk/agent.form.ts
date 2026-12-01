@@ -5,6 +5,8 @@ import {
   type AgentDto,
   type CredentialType,
   type ProjectDto,
+  type ProjectResources,
+  type RunnerSize,
   type UpdateProjectRequest,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
@@ -14,10 +16,12 @@ import type { z } from 'zod';
 import type { AgentPaneField, AgentPaneValues } from '@/components';
 import type { AgentPaneAgent, AgentSettings } from '@/mocks/types';
 import type { AgentLimits, LimitField } from '@/screens';
+import type { LimitsCapacity } from '@/screens/DeskAgentPanels';
 import { api } from '../api';
 import { checklistKey } from '../onboarding/checklist';
 import { projectsListKey, projectsQueries } from '../projects/queries';
 import { relativeTime } from '../relativeTime';
+import { resourcesKeys } from '../resources/queries';
 import { fieldErrorsFromProblem, GENERIC_FORM_ERROR } from './problem';
 import { agentsKey, deskQueries, rulesKey } from './queries';
 
@@ -46,7 +50,8 @@ export function limitsOf(project: ProjectDto): AgentLimits {
     pausedKeepMinutes: Math.round(project.pausedKeepSeconds / 60),
     doneKeepMinutes: Math.round(project.doneKeepSeconds / 60),
     idleEndMinutes: Math.round(project.idleEndSeconds / 60),
-    maxConcurrent: project.maxConcurrentRuns,
+    // Derived from the runner size and the project maximum, never edited; null (unlimited) reads as 0.
+    maxConcurrent: project.maxConcurrentRuns ?? 0,
     maxRunsPerTicket: project.maxRunsPerTicket,
     autoResumeMax: project.autoResumeMax,
   };
@@ -55,7 +60,7 @@ export function limitsOf(project: ProjectDto): AgentLimits {
 /** The limit fields of `UpdateProjectRequest`: every limit is project-wide and one request writes them. */
 export type LimitsRequests = Pick<
   UpdateProjectRequest,
-  | 'maxConcurrentRuns'
+  | 'runnerSize'
   | 'maxRunsPerTicket'
   | 'timeoutSeconds'
   | 'pausedKeepSeconds'
@@ -71,7 +76,6 @@ export type LimitsRequests = Pick<
 export function limitsRequests(base: AgentLimits, next: AgentLimits): LimitsRequests {
   const changed = (k: LimitField) => !Object.is(base[k], next[k]);
   return {
-    ...(changed('maxConcurrent') && { maxConcurrentRuns: next.maxConcurrent }),
     ...(changed('maxRunsPerTicket') && { maxRunsPerTicket: next.maxRunsPerTicket }),
     ...(changed('timeoutMinutes') && { timeoutSeconds: Math.round(next.timeoutMinutes * 60) }),
     ...(changed('pausedKeepMinutes') && { pausedKeepSeconds: Math.round(next.pausedKeepMinutes * 60) }),
@@ -87,7 +91,6 @@ export const LIMIT_POINTERS: Record<string, LimitField> = {
   '/pausedKeepSeconds': 'pausedKeepMinutes',
   '/doneKeepSeconds': 'doneKeepMinutes',
   '/idleEndSeconds': 'idleEndMinutes',
-  '/maxConcurrentRuns': 'maxConcurrent',
   '/maxRunsPerTicket': 'maxRunsPerTicket',
   '/autoResumeMax': 'autoResumeMax',
 };
@@ -102,42 +105,138 @@ export const hasLimitChanges = (req: LimitsRequests): boolean => Object.keys(req
  * Saves the project-wide limits with one `projects.update` (they apply to every agent). Field messages come from the
  * problem pointers; one save at a time.
  */
-export function useSaveLimits(org: string, projectId: string, initial: AgentLimits, { onSaved }: { onSaved(): void }) {
+export type RunnerErrors = { cpu?: string; memory?: string };
+
+/** The size a project without a saved runner size shows: 1 core and 2 GB, the same prefill as the screens. */
+export const DEFAULT_RUNNER: RunnerSize = { cpuMillicores: 1000, memoryMiB: 2048 };
+
+const RUNNER_ZERO = 'Enter a size above 0';
+const RUNNER_OVER_MAXIMUM = "Runner size is larger than this project's maximum";
+const RUNNER_FIELD: Record<string, keyof RunnerErrors> = {
+  '/runnerSize/cpuMillicores': 'cpu',
+  '/runnerSize/memoryMiB': 'memory',
+};
+
+/** The messages of a refused runner size, by field. The 409's detail is a code; any other detail is the API's own text. */
+export function runnerErrorsOf(error: ApiError): RunnerErrors {
+  const found: RunnerErrors = {};
+  for (const e of error.errors ?? []) {
+    const field = RUNNER_FIELD[e.pointer];
+    if (field !== undefined) found[field] ??= runnerMessage(e.detail);
+  }
+  return found;
+}
+
+/** The words for one refused runner size detail: the API sends a code for a 409 and its own text for a 400. */
+export function runnerMessage(detail: string): string {
+  const code = detail.split(':').at(-1) ?? detail;
+  return code === 'runner_over_maximum' ? RUNNER_OVER_MAXIMUM : code === 'runner_zero' ? RUNNER_ZERO : detail;
+}
+
+/** The runner size to send: the whole size when either number changed, nothing otherwise. */
+export function runnerRequest(base: RunnerSize, next: RunnerSize): Pick<UpdateProjectRequest, 'runnerSize'> {
+  const same = base.cpuMillicores === next.cpuMillicores && base.memoryMiB === next.memoryMiB;
+  return same ? {} : { runnerSize: { cpuMillicores: next.cpuMillicores, memoryMiB: next.memoryMiB } };
+}
+
+/** The Limits tab's capacity block: the project's figures and read state, and the runner size against its maximum. */
+export function capacityOf(args: {
+  /** The runner size as saved. */
+  runner: RunnerSize;
+  resources: { status: 'pending' | 'error' | 'success'; data?: ProjectResources };
+  runnerErrors: RunnerErrors;
+  onRetry(): void;
+}): LimitsCapacity {
+  const { runner, resources, runnerErrors, onRetry } = args;
+  const data = resources.status === 'success' ? resources.data : undefined;
+  const runnerBlock = (maximum: RunnerSize) => ({ value: runner, maximum, errors: runnerErrors });
+  if (data === undefined) {
+    return {
+      summary: { figures: null, state: resources.status === 'error' ? 'error' : 'loading', onRetry },
+      runner: runnerBlock({ cpuMillicores: 0, memoryMiB: 0 }),
+    };
+  }
+  const { platformUnset, ...figures } = data;
+  const noLimits =
+    figures.cpu.guaranteed === 0 &&
+    figures.cpu.maximum === 0 &&
+    figures.memory.guaranteed === 0 &&
+    figures.memory.maximum === 0;
+  return {
+    summary: platformUnset
+      ? { figures: null, state: 'unset', onRetry }
+      : noLimits
+        ? { figures: null, state: 'empty', onRetry }
+        : { figures, state: 'ready', onRetry },
+    runner: runnerBlock({ cpuMillicores: figures.cpu.maximum, memoryMiB: figures.memory.maximum }),
+    ...(platformUnset && { platformUnset: true }),
+  };
+}
+
+export function useSaveLimits(
+  org: string,
+  projectId: string,
+  initial: AgentLimits,
+  { onSaved, runner = DEFAULT_RUNNER }: { onSaved(): void; runner?: RunnerSize },
+) {
   const qc = useQueryClient();
   const base = useRef(initial);
+  const baseRunner = useRef(runner);
   const inFlight = useRef(false);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<LimitField, string>>>({});
+  const [runnerErrors, setRunnerErrors] = useState<RunnerErrors>({});
   const [formError, setFormError] = useState<string>();
 
-  const save = async (next: AgentLimits) => {
+  const save = async (next: AgentLimits, nextRunner: RunnerSize = baseRunner.current) => {
     if (inFlight.current) return;
-    const body = limitsRequests(base.current, next);
+    // A size below 1 millicore or 1 MiB is refused here, with the entry kept.
+    const tooSmall: RunnerErrors = {
+      ...(nextRunner.cpuMillicores < 1 && { cpu: RUNNER_ZERO }),
+      ...(nextRunner.memoryMiB < 1 && { memory: RUNNER_ZERO }),
+    };
+    if (Object.keys(tooSmall).length > 0) {
+      setRunnerErrors(tooSmall);
+      return;
+    }
+    const body: LimitsRequests = {
+      ...limitsRequests(base.current, next),
+      ...runnerRequest(baseRunner.current, nextRunner),
+    };
     // Nothing changed since the last save: nothing to send and nothing to confirm.
     if (!hasLimitChanges(body)) return;
     inFlight.current = true;
     setSaving(true);
     setErrors({});
+    setRunnerErrors({});
     setFormError(undefined);
     try {
       const saved = await api.projects.update({ params: { projectId }, body });
       qc.setQueryData(projectsQueries.detail(org, projectId).queryKey, saved);
       base.current = limitsOf(saved);
+      baseRunner.current = saved.runnerSize ?? DEFAULT_RUNNER;
       void qc.invalidateQueries({ queryKey: projectsListKey(org) });
+      // The runner size changes what the project's figures and the gate decide on.
+      void qc.invalidateQueries({ queryKey: resourcesKeys.org(org) });
       onSaved();
     } catch (e) {
-      const problem = fieldErrorsFromProblem(e, LIMIT_POINTERS);
-      // The problem's fields are keyed by the map's values, i.e. limit fields.
-      const fields: Partial<Record<LimitField, string>> = {};
-      for (const [k, v] of Object.entries(problem.fields)) if (isLimitField(k)) fields[k] = v;
-      setErrors(fields);
-      setFormError(problem.form);
+      const runnerProblems = e instanceof ApiError ? runnerErrorsOf(e) : {};
+      const others = e instanceof ApiError ? (e.errors ?? []).filter((p) => !p.pointer.startsWith('/runnerSize')) : [];
+      setRunnerErrors(runnerProblems);
+      if (Object.keys(runnerProblems).length === 0 || others.length > 0) {
+        const problem = fieldErrorsFromProblem(e, LIMIT_POINTERS);
+        // The problem's fields are keyed by the map's values, i.e. limit fields.
+        const fields: Partial<Record<LimitField, string>> = {};
+        for (const [k, v] of Object.entries(problem.fields)) if (isLimitField(k)) fields[k] = v;
+        setErrors(fields);
+        setFormError(problem.form);
+      }
     } finally {
       inFlight.current = false;
       setSaving(false);
     }
   };
-  return { save, saving, errors, formError };
+  return { save, saving, errors, runnerErrors, formError };
 }
 
 /** problem+json pointers of the create and update requests → the pane's fields. */

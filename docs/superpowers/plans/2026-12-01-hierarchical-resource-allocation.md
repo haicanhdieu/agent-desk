@@ -668,11 +668,11 @@ graph LR
 
 - Produces: the Limits tab saves the runner size via `PATCH /api/projects/:projectId` and shows "Runs at once" recalculated live from the typed values (BR-9); inline error "Runner size is larger than this project's maximum" from 409; editable only with the project-level update permission; Setup2 sends `runnerSize` and no `maxConcurrentRuns`; run list and detail map `waitReason`, `queuePosition` and `failureCode` to the copy in the spec; `maxConcurrentRuns` readers use the derived value (null = unlimited).
 
-- [ ] **Step 1: Write failing tests**: `runs at once recalculates live and cannot be typed` (floor tables from TC-9.1 to 9.4), `runner size error keeps the entry`, `member and viewer see read-only fields`, `Setup2 payload has runnerSize and no maxConcurrentRuns`, `blocked reason order platform, org, project and Waiting for capacity names the level`, `failed run shows run_exceeds_allocation copy`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test`; confirm failure.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): wire runner size, derived concurrency and queue reasons`.
+- [x] **Step 1: Write failing tests**: `runs at once recalculates live and cannot be typed` (floor tables from TC-9.1 to 9.4), `runner size error keeps the entry`, `member and viewer see read-only fields`, `Setup2 payload has runnerSize and no maxConcurrentRuns`, `blocked reason order platform, org, project and Waiting for capacity names the level`, `failed run shows run_exceeds_allocation copy`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test`; confirm failure.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): wire runner size, derived concurrency and queue reasons`.
 
 ### Task 20: Mock e2e specs
 

@@ -67,8 +67,8 @@ export function lastEvent(dto: ProjectConnectionDto, now: Date): { mode: 'webhoo
 }
 
 /** SetupReady agent row, e.g. "Claude, opus, 30 min limit, 2 at a time". */
-export const agentSummary = (agent: AgentDto, maxConcurrentRuns: number): string =>
-  `${agent.name}, ${agent.model}, ${formatLimit(agent.timeoutSeconds)} limit, ${maxConcurrentRuns} at a time`;
+export const agentSummary = (agent: AgentDto, maxConcurrentRuns: number | null): string =>
+  `${agent.name}, ${agent.model}, ${formatLimit(agent.timeoutSeconds)} limit, ${maxConcurrentRuns ?? 'any number'} at a time`;
 
 const WHERE = { issue: 'on issues', pr: 'on pull requests', any: 'on issues and pull requests' } as const;
 

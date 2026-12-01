@@ -8,6 +8,7 @@ import {
   type RunStatsDto,
 } from '@agentdesk/contracts';
 import type { TicketKind } from '@/ds/TicketRef';
+import { waitNote } from '@/screens/RunDetail';
 import { connectionCopy } from '@/mocks/connection';
 import type {
   ConnectionStatus,
@@ -88,7 +89,7 @@ const idleEndMinutes = (idleEndSeconds: number): number => Math.round(idleEndSec
 function statusNote(dto: RunCore, now: Date): string | undefined {
   switch (dto.status) {
     case 'queued':
-      return 'Waiting for a slot';
+      return dto.waitReason === null ? 'Waiting for a slot' : waitNote(dto.waitReason, dto.queuePosition);
     case 'idle': {
       if (!dto.idleSince) return undefined;
       const waited = Math.max(0, Math.floor((now.getTime() - Date.parse(dto.idleSince)) / MIN));
@@ -102,6 +103,8 @@ function statusNote(dto: RunCore, now: Date): string | undefined {
       return `Done ${ago}m ago. Auto-finish after ${idleEndMinutes(dto.idleEndSeconds)}m unattended`;
     }
     case 'failed':
+      if (dto.failureCode === 'run_exceeds_allocation') return "Failed: run size is larger than this project's maximum";
+      return dto.failureReason ?? undefined;
     case 'timed_out':
       return dto.failureReason ?? undefined;
     case 'paused':
@@ -278,8 +281,23 @@ export function todaySummary(today: RunStatsDto['today']): string {
 }
 
 /** The pinned banner's slot sentence for an idle run. */
-export function idleSlotNote(maxConcurrentRuns: number, waiting: number | undefined, idleEndSeconds: number): string {
-  const holds = maxConcurrentRuns === 1 ? 'It holds your only slot' : `It holds one of your ${maxConcurrentRuns} slots`;
+/** "Slots n of m": the live runs against the derived total. `null` is unlimited, which is never shown as full. */
+export function slotsOf(used: number, total: number | null): { used: number; total: number } {
+  return { used, total: total ?? used };
+}
+
+export function idleSlotNote(
+  maxConcurrentRuns: number | null,
+  waiting: number | undefined,
+  idleEndSeconds: number,
+): string {
+  // `null` is unlimited (no effective maximum): there is no count to name.
+  const holds =
+    maxConcurrentRuns === null
+      ? 'It holds one of your slots'
+      : maxConcurrentRuns === 1
+        ? 'It holds your only slot'
+        : `It holds one of your ${maxConcurrentRuns} slots`;
   const queue = waiting === undefined ? '' : `, so Run ${waiting} is waiting`;
   return `${holds}${queue}. It ends on its own after ${idleEndMinutes(idleEndSeconds)} minutes with nobody attached.`;
 }

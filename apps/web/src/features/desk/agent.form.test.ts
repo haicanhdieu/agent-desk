@@ -13,9 +13,11 @@ import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import {
+  capacityOf,
   hasLimitChanges,
   limitsOf,
   limitsRequests,
+  runnerRequest,
   REFRESH_ERROR,
   toAgentSettings,
   useDeleteAgent,
@@ -47,6 +49,11 @@ describe('limitsOf', () => {
     expect(limitsOf({ ...project, autoResumeMax: 2 }).autoResumeMax).toBe(2);
     expect(limitsOf({ ...project, timeoutSeconds: 7200 }).timeoutMinutes).toBe(120);
     expect(limitsOf(project).timeoutMinutes).toBe(Math.round(project.timeoutSeconds / 60));
+  });
+
+  it('reads runs at once from the derived value; unlimited (null) reads as 0 and is never edited', () => {
+    expect(limitsOf({ ...project, maxConcurrentRuns: 4 }).maxConcurrent).toBe(4);
+    expect(limitsOf({ ...project, maxConcurrentRuns: null }).maxConcurrent).toBe(0);
   });
 });
 
@@ -105,10 +112,19 @@ describe('limitsRequests', () => {
   });
 
   it('a changed timeout is sent in seconds', () => {
-    expect(limitsRequests(base, { ...base, timeoutMinutes: 60, maxConcurrent: 3 })).toEqual({
-      maxConcurrentRuns: 3,
-      timeoutSeconds: 3600,
+    expect(limitsRequests(base, { ...base, timeoutMinutes: 60 })).toEqual({ timeoutSeconds: 3600 });
+  });
+
+  it('runs at once is derived: a changed value is never sent', () => {
+    expect(limitsRequests(base, { ...base, maxConcurrent: 3 })).toEqual({});
+  });
+
+  it('a changed runner size is sent whole; an unchanged one sends nothing', () => {
+    const was = { cpuMillicores: 1000, memoryMiB: 2048 };
+    expect(runnerRequest(was, { cpuMillicores: 2000, memoryMiB: 2048 })).toEqual({
+      runnerSize: { cpuMillicores: 2000, memoryMiB: 2048 },
     });
+    expect(runnerRequest(was, { ...was })).toEqual({});
   });
 });
 
@@ -753,11 +769,11 @@ describe('useSaveLimits (project-wide)', () => {
     const { result } = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved }), { wrapper });
     await act(() => result.current.save({ ...base, timeoutMinutes: 60, maxConcurrent: 3, autoResumeMax: 2 }));
     await vi.waitFor(() => expect(sent.length).toBe(1));
-    expect(sent).toEqual([{ timeoutSeconds: 3600, maxConcurrentRuns: 3, autoResumeMax: 2 }]);
+    // Runs at once is derived: it is never part of the request.
+    expect(sent).toEqual([{ timeoutSeconds: 3600, autoResumeMax: 2 }]);
     expect(onSaved).toHaveBeenCalledOnce();
     expect(qc.getQueryData(projectsQueries.detail('alice', projectId).queryKey)).toMatchObject({
       timeoutSeconds: 3600,
-      maxConcurrentRuns: 3,
     });
   });
 
@@ -768,5 +784,120 @@ describe('useSaveLimits (project-wide)', () => {
     await act(() => result.current.save({ ...base, timeoutMinutes: 8 * 1440 }));
     expect(result.current.errors.timeoutMinutes).toMatch(/7 days/);
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  describe('runner size (#367)', () => {
+    const was = { cpuMillicores: 1000, memoryMiB: 2048 };
+    const open = (onSaved = vi.fn()) => {
+      const { wrapper } = withClient();
+      const hook = renderHook(() => useSaveLimits('alice', projectId, base, { onSaved, runner: was }), { wrapper });
+      return { ...hook, onSaved };
+    };
+
+    it('sends a changed runner size with the run limits and saves it', async () => {
+      const sent = bodies();
+      const { result, onSaved } = open();
+      await act(() => result.current.save({ ...base }, { cpuMillicores: 2000, memoryMiB: 4096 }));
+      await vi.waitFor(() => expect(sent.length).toBe(1));
+      expect(sent).toEqual([{ runnerSize: { cpuMillicores: 2000, memoryMiB: 4096 } }]);
+      expect(onSaved).toHaveBeenCalledOnce();
+      expect(mockDb.state.projects.find((p) => p.id === projectId)?.runnerSize).toEqual({
+        cpuMillicores: 2000,
+        memoryMiB: 4096,
+      });
+    });
+
+    it('an unchanged runner size sends nothing', async () => {
+      const sent = bodies();
+      const { result, onSaved } = open();
+      await act(() => result.current.save({ ...base }, { ...was }));
+      expect(sent).toEqual([]);
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    it('a runner size above the project maximum shows the inline error and keeps the entry', async () => {
+      const { result, onSaved } = open();
+      await act(() => result.current.save({ ...base }, { cpuMillicores: 9000, memoryMiB: 2048 }));
+      expect(result.current.runnerErrors).toEqual({ cpu: "Runner size is larger than this project's maximum" });
+      expect(result.current.formError).toBeUndefined();
+      expect(onSaved).not.toHaveBeenCalled();
+      // The retry with a fitting size goes through and clears the error.
+      await act(() => result.current.save({ ...base }, { cpuMillicores: 8000, memoryMiB: 2048 }));
+      expect(result.current.runnerErrors).toEqual({});
+      expect(onSaved).toHaveBeenCalledOnce();
+    });
+
+    it('a memory above the maximum is shown on the memory field', async () => {
+      const { result } = open();
+      await act(() => result.current.save({ ...base }, { cpuMillicores: 1000, memoryMiB: 33 * 1024 }));
+      expect(result.current.runnerErrors).toEqual({ memory: "Runner size is larger than this project's maximum" });
+    });
+
+    it('a size of 0 is refused on its field before any request', async () => {
+      const sent = bodies();
+      const { result, onSaved } = open();
+      await act(() => result.current.save({ ...base }, { cpuMillicores: 0, memoryMiB: 2048 }));
+      expect(result.current.runnerErrors.cpu).toBeTruthy();
+      expect(sent).toEqual([]);
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('capacityOf (#367)', () => {
+  const saved = { cpuMillicores: 1000, memoryMiB: 2048 };
+  const dim = (guaranteed: number, maximum: number) => ({
+    guaranteed,
+    maximum,
+    reserved: 0,
+    borrowed: 0,
+    available: maximum,
+  });
+  const ready = {
+    cpu: dim(2000, 8000),
+    memory: dim(8192, 32768),
+    platformUnset: false,
+  };
+  const retry = vi.fn();
+  const of = (resources: Parameters<typeof capacityOf>[0]['resources'], errors = {}) =>
+    capacityOf({ runner: saved, resources, runnerErrors: errors, onRetry: retry });
+
+  it('ready: the summary shows the figures and the runner size is measured against the project maximum', () => {
+    const c = of({ status: 'success', data: ready });
+    expect(c.summary).toMatchObject({ state: 'ready', figures: { cpu: { maximum: 8000 } } });
+    expect(c.runner.value).toEqual(saved);
+    expect(c.runner.maximum).toEqual({ cpuMillicores: 8000, memoryMiB: 32768 });
+    expect(c.platformUnset).toBeFalsy();
+  });
+
+  it('a project that inherits its org maximum shows that maximum (TC-27.1)', () => {
+    const c = of({ status: 'success', data: { ...ready, cpu: dim(0, 8000), memory: dim(0, 32768) } });
+    expect(c.summary.state).toBe('ready');
+    expect(c.runner.maximum).toEqual({ cpuMillicores: 8000, memoryMiB: 32768 });
+  });
+
+  it('no limits set (0 and 0): the empty state and a maximum of 0 so Runs at once is 0', () => {
+    const c = of({ status: 'success', data: { ...ready, cpu: dim(0, 0), memory: dim(0, 0) } });
+    expect(c.summary.state).toBe('empty');
+    expect(c.runner.maximum).toEqual({ cpuMillicores: 0, memoryMiB: 0 });
+  });
+
+  it('platform total unset: the unset state and the banner flag (from projectResources.platformUnset)', () => {
+    const c = of({ status: 'success', data: { ...ready, platformUnset: true } });
+    expect(c.summary.state).toBe('unset');
+    expect(c.platformUnset).toBe(true);
+  });
+
+  it('loading and error states, with the retry', () => {
+    expect(of({ status: 'pending' }).summary.state).toBe('loading');
+    const failed = of({ status: 'error' });
+    expect(failed.summary.state).toBe('error');
+    failed.summary.onRetry();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('carries the refused save messages to the runner fields', () => {
+    const c = of({ status: 'success', data: ready }, { cpu: 'too big' });
+    expect(c.runner.errors).toEqual({ cpu: 'too big' });
   });
 });

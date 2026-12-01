@@ -1613,7 +1613,7 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
         await result.current.save(project, {
           kind,
           model: '',
-          maxConcurrentRuns: 1,
+          runnerSize: { cpuMillicores: 1000, memoryMiB: 2048 },
           credentialType: null,
           credential: '',
           baseUrl: '',
@@ -1622,6 +1622,57 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
       rec.stop();
       expect(rec.writes()).not.toContain('PATCH /api/agents/:id');
       expect(target.model).toBe(before);
+    });
+  });
+
+  describe('runner size in place of Concurrent runs (#367)', () => {
+    const cpuBox = () => screen.getByLabelText('CPU (cores)');
+    const memoryBox = () => screen.getByLabelText('Memory (GB)');
+
+    it('shows the prefilled runner size and a read-only Runs at once, with no Concurrent runs field (TC-9.5)', async () => {
+      const id = seedPlaceholder();
+      // A new project has no runner size yet: the defaults show.
+      projectRow(id).runnerSize = null;
+      const { user } = await renderRoute(`${base}/agent?project=${id}`);
+      await pick(user, 'Claude Code');
+      expect(await screen.findByLabelText('CPU (cores)')).toHaveValue('1');
+      expect(memoryBox()).toHaveValue('2');
+      expect(screen.queryByLabelText('Concurrent runs')).toBeNull();
+      // Against the project maximum of 8 cores and 32 GB: floor(8 / 1) and floor(32 / 2).
+      await waitFor(() => expect(screen.getByRole('status', { name: 'Runs at once' })).toHaveTextContent('8'));
+      expect(screen.queryByRole('textbox', { name: 'Runs at once' })).toBeNull();
+    });
+
+    it('Continue sends runnerSize with the step and never maxConcurrentRuns', async () => {
+      const id = seedPlaceholder();
+      projectRow(id).runnerSize = null;
+      const rec = record();
+      const { router, user } = await renderRoute(`${base}/agent?project=${id}`);
+      await pick(user, 'Claude Code');
+      await user.type(token(), TOKEN);
+      await user.clear(cpuBox());
+      await user.type(cpuBox(), '2');
+      await next(user, router);
+      rec.stop();
+
+      const body = rec.body(finish);
+      expect(body).toEqual({ runnerSize: { cpuMillicores: 2000, memoryMiB: 2048 }, setupStep: 'setup' });
+      expect(body).not.toHaveProperty('maxConcurrentRuns');
+      expect(projectRow(id).runnerSize).toEqual({ cpuMillicores: 2000, memoryMiB: 2048 });
+    });
+
+    it('a size above the project maximum shows the inline error, keeps the entry and stays on the step', async () => {
+      const id = seedPlaceholder();
+      const { router, user } = await renderRoute(`${base}/agent?project=${id}`);
+      await pick(user, 'Claude Code');
+      await user.type(token(), TOKEN);
+      await user.clear(cpuBox());
+      await user.type(cpuBox(), '9');
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+      expect(await screen.findByText("Runner size is larger than this project's maximum")).toBeInTheDocument();
+      expect(cpuBox()).toHaveValue('9');
+      expect(router.state.location.pathname).toBe(`${base}/agent`);
     });
   });
 
@@ -1638,7 +1689,14 @@ describe('wizard Agent step: pick and set up any runnable agent (BR-53, BR-63 to
     await act(async () => {
       await result.current.save(
         { ...project, setupStep: 'setup' },
-        { kind: 'opencode', model: '', maxConcurrentRuns: 1, credentialType: null, credential: '', baseUrl: '' },
+        {
+          kind: 'opencode',
+          model: '',
+          runnerSize: { cpuMillicores: 1000, memoryMiB: 2048 },
+          credentialType: null,
+          credential: '',
+          baseUrl: '',
+        },
       );
     });
     rec.stop();

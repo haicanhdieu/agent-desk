@@ -5,6 +5,7 @@ import {
   type ConnectionDto,
   type CreateRuleRequest,
   type ProjectDto,
+  type RunnerSize,
 } from '@agentdesk/contracts';
 import { useQuery, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound, redirect, useLocation, useNavigate } from '@tanstack/react-router';
@@ -17,10 +18,10 @@ import { toModelList, type ModelList } from '@/components/ModelPicker';
 import { CommandChip, useToast } from '@/ds';
 import { pollIntervalLabel } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
-import { REFRESH_ERROR } from '@/features/desk/agent.form';
+import { DEFAULT_RUNNER, REFRESH_ERROR, runnerMessage } from '@/features/desk/agent.form';
 import { requirePermission, useCan } from '@/features/access/guards';
 import { projectPaths } from '@/features/desk/frame';
-import { deskQueries } from '@/features/desk/queries';
+import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
 import { usePromptPreview } from '@/features/desk/promptPreview';
 import { setupQueries as scriptQueries } from '@/features/setup-script/queries';
 import { useSetupWarning } from '@/features/setup-script/useSetupWarning';
@@ -342,7 +343,8 @@ const AGENT_POINTERS = {
   '/type': 'credential',
   '/model': 'model',
   '/baseUrl': 'baseUrl',
-  '/maxConcurrentRuns': 'maxConcurrent',
+  '/runnerSize/cpuMillicores': 'runnerCpu',
+  '/runnerSize/memoryMiB': 'runnerMemory',
 } as const;
 
 const AGENT_KIND_VIEWS: AgentKindView[] = AgentKind.options.map((kind) => ({
@@ -376,7 +378,20 @@ function builtinList(kind: AgentKind): ModelList {
   };
 }
 
-type AgentStepErrors = StepErrors<'credential' | 'model' | 'maxConcurrent' | 'baseUrl'>;
+type AgentStepErrors = StepErrors<'credential' | 'model' | 'baseUrl' | 'runnerCpu' | 'runnerMemory'>;
+
+/** A refused save's field messages: the runner size ones arrive as API codes and are put into words. */
+function withRunnerWords(errors: AgentStepErrors): AgentStepErrors {
+  const { runnerCpu, runnerMemory } = errors.fields;
+  return {
+    ...errors,
+    fields: {
+      ...errors.fields,
+      ...(runnerCpu !== undefined && { runnerCpu: runnerMessage(runnerCpu) }),
+      ...(runnerMemory !== undefined && { runnerMemory: runnerMessage(runnerMemory) }),
+    },
+  };
+}
 
 function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   const now = useNow();
@@ -390,14 +405,17 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
   const mayChangeAgents = mayUpdateAgents && maySetSecrets;
   const [errors, setErrors] = useState<AgentStepErrors>(noErrors);
   const [testFailed, setTestFailed] = useState<AgentTestFailure>();
-  const [maxConcurrent, setMaxConcurrent] = useState(project.maxConcurrentRuns);
+  // The size one run reserves: prefilled with the default, or what the project has saved when the step is revisited.
+  const [runnerSize, setRunnerSize] = useState<RunnerSize>(project.runnerSize ?? DEFAULT_RUNNER);
+  // Runs at once is measured against the project maximum (the org's, until the project has its own).
+  const resources = useQuery(projectResourcesQuery(org, projectId));
   const models = useQuery(deskQueries.agentModels(org, agent.id));
   // BR-65: coming back once setup has moved past this step, the provider is read-only, credential or not. A retry in
   // the same visit keeps the project at `agent` and reuses the created agent.
   const resumed = stepIndex(project.setupStep) > stepIndex('agent');
 
   const onContinue = async (d: Setup2Draft) => {
-    const max = /^\d+$/.test(d.maxConcurrent.trim()) ? Number(d.maxConcurrent.trim()) : NaN;
+    const size = d.runnerSize ?? DEFAULT_RUNNER;
     const fields: AgentStepErrors['fields'] = {};
     const kind = AgentKind.safeParse(d.provider);
     if (!kind.success) return;
@@ -412,7 +430,8 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
     ) {
       fields.baseUrl = 'Paste the token again to change the API address.';
     }
-    if (!(max >= 1 && max <= 10)) fields.maxConcurrent = 'Enter a whole number from 1 to 10.';
+    if (size.cpuMillicores < 1) fields.runnerCpu = runnerMessage('runner_zero');
+    if (size.memoryMiB < 1) fields.runnerMemory = runnerMessage('runner_zero');
     setErrors({ fields });
     setTestFailed(undefined);
     if (Object.keys(fields).length > 0) return;
@@ -420,14 +439,14 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
       const done = await save(project, {
         kind: kind.data,
         model: d.model,
-        maxConcurrentRuns: max,
+        runnerSize: size,
         credentialType: d.credentialType,
         credential: d.credential,
         baseUrl: d.baseUrl,
       });
       if (!done) return;
       if ('testFailed' in done) {
-        setMaxConcurrent(max);
+        setRunnerSize(size);
         setTestFailed(done.testFailed);
         return;
       }
@@ -436,15 +455,15 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
       if (e instanceof CredentialRefreshError) {
         const written = e.writeError === undefined ? { fields: {} } : stepErrors(e.writeError, AGENT_POINTERS);
         setErrors({ fields: written.fields, form: [written.form, REFRESH_ERROR].filter(Boolean).join(' ') });
-      } else setErrors(stepErrors(e, AGENT_POINTERS));
+      } else setErrors(withRunnerWords(stepErrors(e, AGENT_POINTERS)));
     }
   };
 
   const onContinueAnyway = async () => {
     try {
-      await goTo('setup', await continueAnyway(project, maxConcurrent));
+      await goTo('setup', await continueAnyway(project, runnerSize));
     } catch (e) {
-      setErrors(stepErrors(e, AGENT_POINTERS));
+      setErrors(withRunnerWords(stepErrors(e, AGENT_POINTERS)));
     }
   };
 
@@ -477,7 +496,15 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
       modelLists={{ ...BUILTIN_MODEL_LISTS, [agent.provider]: own }}
       baseUrl={agent.baseUrl ?? ''}
       model={agent.model}
-      maxConcurrent={project.maxConcurrentRuns}
+      maxConcurrent={project.maxConcurrentRuns ?? 0}
+      runner={{
+        value: runnerSize,
+        maximum: {
+          cpuMillicores: resources.data?.cpu.maximum ?? 0,
+          memoryMiB: resources.data?.memory.maximum ?? 0,
+        },
+        errors: { cpu: errors.fields.runnerCpu, memory: errors.fields.runnerMemory },
+      }}
       backHref={stepHref(org, 'repo', projectId)}
       onContinue={(d) => void onContinue(d)}
       saving={pending}

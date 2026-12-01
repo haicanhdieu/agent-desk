@@ -483,6 +483,20 @@ function assertUniqueCommand(projectId: string, command: string, exceptId?: stri
   }
 }
 
+/** As the API refuses a runner size above the project maximum: one error per field, the code as its detail. */
+function assertRunnerFits(size: { cpuMillicores: number; memoryMiB: number }) {
+  const max = projectResourceFixtures.ready;
+  const errors = [
+    ...(size.cpuMillicores > max.cpu.maximum
+      ? [{ pointer: '/runnerSize/cpuMillicores', detail: 'runner_over_maximum' }]
+      : []),
+    ...(size.memoryMiB > max.memory.maximum
+      ? [{ pointer: '/runnerSize/memoryMiB', detail: 'runner_over_maximum' }]
+      : []),
+  ];
+  if (errors.length > 0) throw conflict('Resource allocation rejected', errors);
+}
+
 /** As the API: a list item carries the usage totals only, without the per-model split, dates or source. */
 const usageSummary = (detail: RunUsageDetail): RunUsageSummary => ({
   inputTokens: detail.inputTokens,
@@ -794,6 +808,7 @@ const impl: Impl = {
       triggerMode: body.triggerMode,
       pollIntervalSeconds: body.pollIntervalSeconds ?? 300,
       maxConcurrentRuns: 2,
+      runnerSize: null,
       maxRunsPerTicket: 10,
       timeoutSeconds: 86400,
       pausedKeepSeconds: 604800,
@@ -855,6 +870,7 @@ const impl: Impl = {
   },
   'projects.update': ({ params, body }) => {
     const row = projectRow(params.projectId);
+    if (body.runnerSize) assertRunnerFits(body.runnerSize);
     Object.assign(row, Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     if (row.triggerMode === 'polling' && trig.polling.lastCheckedAt === null) {
