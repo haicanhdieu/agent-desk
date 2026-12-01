@@ -139,9 +139,12 @@ function labelOf(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer): s
   return null;
 }
 
-/** Invitation rows only: the listed projects that still exist and the viewer may see, by name then id. */
+/** Actions whose rows name the projects they belong to: invitations and the resource limit and runner size changes. */
+const PROJECT_LEVEL_ACTIONS = ['invitation.', 'resource_allocation.', 'project.runner_size.'] as const;
+
+/** Rows of those actions only: the listed projects that still exist and the viewer may see, by name then id. */
 function projectsOf(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer): AuditEntryDto['projects'] {
-  if (!row.action.startsWith('invitation.')) return [];
+  if (!PROJECT_LEVEL_ACTIONS.some((prefix) => row.action.startsWith(prefix))) return [];
   return [...new Set(row.projectIds)]
     .flatMap((id) => {
       const name = lookups.projectNames.get(id);

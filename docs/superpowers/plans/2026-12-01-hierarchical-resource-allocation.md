@@ -467,11 +467,11 @@ graph LR
 
 - Produces: `GET /api/orgs/:orgId/resources`, `GET`/`PUT /api/orgs/:orgId/resource-allocations`, `GET /api/projects/:projectId/resources`. Org `reserved` comes from the `gateTotals` read per orgId (null when unreadable), org limits from the session org's `platform_org_allocations` row (missing = 0/0); project rows use `SUM(runs.reserved_*) GROUP BY project_id` under `withOrg` with the `org_id` filter. `PUT` writes one `audit_log` row per changed project (`resource_allocation.updated`); `audit-view.ts` maps the new actions if its mapping needs it.
 
-- [ ] **Step 1: Write failing tests**: allowed for owner and admin (BR-2, 29); 403 for member, viewer and a project-scoped admin before any id lookup (BR-5); another org 404 (BR-19); project admin of P1 gets 404 for P2 and no org totals (BR-20); `own`-scope not applicable; `PUT` rejects over-parent maximum, over-parent guarantee, guaranteed above maximum with 409 and writes nothing (BR-6, 7); platform admin `PUT` of project rows gets 403; no row means project inherits org maximum (BR-27); a new org reads 0/0 (BR-24); borrowed per row; audit rows (BR-22); unreadable gate gives null reserved with 200; no lender identity in aggregates; `expectContract` on every response.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- org-resources`; confirm failure.
-- [ ] **Step 3: Implement** controller and service; module edit only registers them.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): add org and project resource routes`.
+- [x] **Step 1: Write failing tests**: allowed for owner and admin (BR-2, 29); 403 for member, viewer and a project-scoped admin before any id lookup (BR-5); another org 404 (BR-19); project admin of P1 gets 404 for P2 and no org totals (BR-20); `own`-scope not applicable; `PUT` rejects over-parent maximum, over-parent guarantee, guaranteed above maximum with 409 and writes nothing (BR-6, 7); platform admin `PUT` of project rows gets 403; no row means project inherits org maximum (BR-27); a new org reads 0/0 (BR-24); borrowed per row; audit rows (BR-22); unreadable gate gives null reserved with 200; no lender identity in aggregates; `expectContract` on every response.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- org-resources`; confirm failure.
+- [x] **Step 3: Implement** controller and service; module edit only registers them.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(api): add org and project resource routes`.
 
 ### Task 13: API project runner size and derived concurrency
 

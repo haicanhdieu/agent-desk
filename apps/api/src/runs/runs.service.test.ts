@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
 import { UPDATE, runWorkflowId } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
-import { RunsService } from './runs.service';
+import { RunsService, waitReasonOf } from './runs.service';
 
 const withOrg = vi.hoisted(() => vi.fn());
 vi.mock('@agentdesk/db', async (orig) => ({ ...(await orig<typeof import('@agentdesk/db')>()), withOrg }));
@@ -80,5 +80,18 @@ describe('a reopened session of a succeeded run (ADR 0032)', () => {
       executeUpdate.mockRejectedValue(boom);
       await expect(service.closeSession(org, 'run1')).rejects.toBe(boom);
     });
+  });
+});
+
+describe('waitReasonOf', () => {
+  it.each(['project_full', 'org_full', 'platform_full', 'no_allocation_project', 'no_allocation_org', 'pool_unset'])(
+    'passes the stored code %s through',
+    (code) => {
+      expect(waitReasonOf(code)).toBe(code);
+    },
+  );
+
+  it.each([null, '', 'bogus', 'PROJECT_FULL'])('reads %j as no reason', (raw) => {
+    expect(waitReasonOf(raw)).toBeNull();
   });
 });
