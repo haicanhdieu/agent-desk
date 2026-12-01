@@ -218,11 +218,11 @@ graph LR
 - Produces tables exactly as the spec's Data model: `platform_org_allocations` (no RLS; grants SELECT/INSERT/UPDATE to `agentdesk_app`), `resource_allocations` (RLS forced by `org_id`, leak test), columns `runs.reserved_cpu_millicores`, `runs.reserved_memory_mib`, `runs.wait_reason` (text, null), `projects.runner_cpu_millicores`, `projects.runner_memory_mib` (check > 0). Drizzle exports `platformOrgAllocations`, `resourceAllocations`.
 - 0052 backfills a 0/0 row per dimension for every existing org (idempotent). 0053 seeds the two permissions into owner and admin role templates and existing orgs' roles, following the 0035/0036 pattern.
 
-- [ ] **Step 1: Write failing tests** `resource-allocation.int.test.ts`: `backfills a 0/0 row per dimension for every pre-existing org and re-apply changes nothing` (seed orgs, projects and a running run before migrating), `existing runs and projects are untouched`, `owner and admin roles hold the new permissions and member and viewer do not`; in `rls.int.test.ts`: `resource_allocations rows of org A are invisible to org B as agentdesk_app`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test` (real Postgres) and confirm failure.
-- [ ] **Step 3: Write** the migrations by the repo migration procedure (generate then hand-edit SQL for backfill, RLS, grants, checks), update the Drizzle schema, journal, snapshots and the applied-migrations hash file per its convention.
-- [ ] **Step 4: Run** the db tests, including the existing role/permission sync check; expect PASS.
-- [ ] **Step 5: Commit** `feat(db): add resource allocation tables and role seed`.
+- [x] **Step 1: Write failing tests** `resource-allocation.int.test.ts`: `backfills a 0/0 row per dimension for every pre-existing org and re-apply changes nothing` (seed orgs, projects and a running run before migrating), `existing runs and projects are untouched`, `owner and admin roles hold the new permissions and member and viewer do not`; in `rls.int.test.ts`: `resource_allocations rows of org A are invisible to org B as agentdesk_app`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test` (real Postgres) and confirm failure.
+- [x] **Step 3: Write** the migrations by the repo migration procedure (generate then hand-edit SQL for backfill, RLS, grants, checks), update the Drizzle schema, journal, snapshots and the applied-migrations hash file per its convention.
+- [x] **Step 4: Run** the db tests, including the existing role/permission sync check; expect PASS.
+- [x] **Step 5: Commit** `feat(db): add resource allocation tables and role seed`.
 
 ### Task 3: Core foundation (types, placeholders, config, names)
 

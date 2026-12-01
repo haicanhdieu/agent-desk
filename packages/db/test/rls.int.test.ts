@@ -393,6 +393,46 @@ describe('withOrg', () => {
   });
 });
 
+describe('resource_allocations', () => {
+  const insertLimit = (orgId: string, projectId: string) =>
+    withOrg(db, orgId, (tx) =>
+      tx.execute(sql`insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+        values (${orgId}, ${projectId}, 'cpu', 1000, 2000)`),
+    );
+
+  it('resource_allocations rows of org A are invisible to org B as agentdesk_app', async () => {
+    await insertLimit(ORG_A, a.projectId);
+    const own = await withOrg(db, ORG_A, (tx) => tx.execute(sql`select 1 from resource_allocations`));
+    expect(own.rows).toHaveLength(1);
+    const other = await withOrg(db, ORG_B, (tx) => tx.execute(sql`select 1 from resource_allocations`));
+    expect(other.rows).toHaveLength(0);
+    const bare = await db.pool.query('select 1 from resource_allocations');
+    expect(bare.rows).toHaveLength(0);
+  });
+
+  it('org B cannot insert, update or delete rows of org A', async () => {
+    const insertError = await insertLimit(ORG_A, a.projectId).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(pgCode(insertError)).toBe('23505');
+    const asB = await withOrg(db, ORG_B, (tx) =>
+      tx.execute(sql`insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+        values (${ORG_A}, ${a.projectId}, 'memory', 1, 2)`),
+    ).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(pgCode(asB)).toBe('42501');
+    const updated = await withOrg(db, ORG_B, (tx) =>
+      tx.execute(sql`update resource_allocations set maximum = 9999 returning 1`),
+    );
+    expect(updated.rows).toHaveLength(0);
+    const deleted = await withOrg(db, ORG_B, (tx) => tx.execute(sql`delete from resource_allocations returning 1`));
+    expect(deleted.rows).toHaveLength(0);
+  });
+});
+
 describe('project_env_vars constraints', () => {
   type Row = { name?: string; kind?: string; value?: string | null; size?: number; project?: string };
   const insertRow = (r: Row = {}) =>
