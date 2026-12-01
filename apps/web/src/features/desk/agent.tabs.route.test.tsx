@@ -38,7 +38,7 @@ const currentItems = () =>
     .map((a) => a.textContent);
 const search = (router: { state: { location: { search: unknown } } }) =>
   router.state.location.search as Record<string, unknown>;
-/** The one scrolling panel of a destination (BR-365: the page header names the destination, not a section heading). */
+/** The one scrolling panel of a destination (#365: the page header names the destination, not a section heading). */
 const panel = (name: string) => screen.getByRole('region', { name: name === 'Agents' ? 'Agents list' : name });
 
 async function open(path = agentPage, scenario?: () => void, title = 'Agents') {

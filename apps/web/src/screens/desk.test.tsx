@@ -485,9 +485,9 @@ describe('DeskAgent', () => {
     expect(screen.queryByRole('heading', { level: 2, name: 'Limits' })).toBeNull();
   });
 
-  // BR-365: the standard Desk page header (Routing rules, Workspace setup): the page title first, the destination's
+  // #365: the standard Desk page header (Routing rules, Workspace setup): the page title first, the destination's
   // supporting line as one full-width row under it, then the content. No destination draws an intro column any more.
-  it('BR-365: GitHub keeps its description in the page header and draws no section heading', () => {
+  it('#365: GitHub keeps its description in the page header and draws no section heading', () => {
     render(<DeskAgent {...base} tab="github" />);
     const header = screen.getByRole('heading', { level: 1, name: 'Repository connection' }).closest('header')!;
     expect(header).toContainElement(screen.getByText('Where commands come from and where agents write.'));
@@ -497,7 +497,7 @@ describe('DeskAgent', () => {
     expect(area).toContainElement(screen.getByText('Repository'));
   });
 
-  it('BR-365: Limits keeps its description in the page header, without the Project-wide badge or a section heading', () => {
+  it('#365: Limits keeps its description in the page header, without the Project-wide badge or a section heading', () => {
     render(<DeskAgent {...base} tab="limits" />);
     const header = screen.getByRole('heading', { level: 1, name: 'Limits' }).closest('header')!;
     expect(header).toContainElement(screen.getByText('Applies to every agent in this project.'));
@@ -506,7 +506,7 @@ describe('DeskAgent', () => {
     expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
   });
 
-  it('BR-365: Agents is the one heading named Agents and the list keeps its two copy lines', () => {
+  it('#365: Agents is the one heading named Agents and the list keeps its two copy lines', () => {
     render(<DeskAgent {...base} />);
     const headings = screen.getAllByRole('heading', { name: 'Agents' });
     expect(headings).toHaveLength(1);
@@ -519,7 +519,7 @@ describe('DeskAgent', () => {
     ).toBeInTheDocument();
   });
 
-  /** Each destination's one scrolling region; the page header names the destination (BR-365 dropped the section headings). */
+  /** Each destination's one scrolling region; the page header names the destination (#365 dropped the section headings). */
   const regionOf = (name: string) => (name === 'Agents' ? 'Agents list' : name);
 
   it.each(panels)('shows only the %s panel when that destination is selected', (name) => {

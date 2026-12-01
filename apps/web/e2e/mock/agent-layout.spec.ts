@@ -168,7 +168,7 @@ test('TC-314: at a narrow width the supporting row stays above the form and Save
   await page.goto(AGENT);
   await expect(heading(page)).toBeVisible();
   await openAgentDestination(page, 'Limits');
-  // BR-365: the description is the page header's row, above the fields, at every width.
+  // #365: the description is the page header's row, above the fields, at every width.
   const copy = box(page.getByText('Applies to every agent in this project.', { exact: true }));
   const label = box(page.getByText('Run time limit', { exact: true }));
   const save = box(page.getByRole('button', { name: 'Save limits' }));

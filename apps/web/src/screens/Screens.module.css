@@ -889,7 +889,7 @@
   padding: 0 40px 24px;
 }
 /* One destination's content under the page header: one column at the width the settings body had, with no intro
-   column beside it — the supporting line is the header's meta row now (BR-365). */
+   column beside it — the supporting line is the header's meta row now (#365). */
 .agentPanelBody {
   display: flex;
   flex-direction: column;
@@ -928,7 +928,7 @@
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
-/* The Limits bar: its contents start where the fields start (there is no intro column to step over, BR-365). */
+/* The Limits bar: its contents start where the fields start (there is no intro column to step over, #365). */
 .agentSaveBarSettings {
   justify-content: flex-start;
 }

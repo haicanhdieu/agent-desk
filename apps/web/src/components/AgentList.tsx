@@ -52,7 +52,7 @@ export function AgentList({
     </Button>
   );
   return (
-    // No heading here: the page header owns the destination's title, a second "Agents" would duplicate it (BR-365).
+    // No heading here: the page header owns the destination's title, a second "Agents" would duplicate it (#365).
     <section className={styles.list}>
       <header className={styles.head}>
         <div className={styles.headText}>

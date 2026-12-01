@@ -93,7 +93,7 @@ export interface GitHubPanelProps {
   lead?: ReactNode;
 }
 
-/** The GitHub connection tab: the connection details; its description is the page header's meta row (BR-365). */
+/** The GitHub connection tab: the connection details; its description is the page header's meta row (#365). */
 export function GitHubPanel({
   state = 'ready',
   error,
@@ -115,7 +115,7 @@ export function GitHubPanel({
   };
   const at = items.findIndex((g) => g.term === 'Repository') + 1 || items.length;
   const rows = [...items.slice(0, at), triggerRow, ...items.slice(at)];
-  // No intro column: the description is the page header's meta row (BR-365), so only the details are left here.
+  // No intro column: the description is the page header's meta row (#365), so only the details are left here.
   return (
     <PanelScroll label="Repository connection" lead={lead}>
       <div className={styles.agentPanelBody}>
@@ -218,7 +218,7 @@ export function LimitsPanel({
   lead,
 }: LimitsPanelProps) {
   const { values, units, set, setUnit } = form;
-  // No intro column: the description is the page header's meta row (BR-365), so only the fields are left here.
+  // No intro column: the description is the page header's meta row (#365), so only the fields are left here.
   return (
     <>
       <PanelScroll label="Limits" lead={lead}>

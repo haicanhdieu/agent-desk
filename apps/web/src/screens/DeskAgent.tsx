@@ -74,11 +74,13 @@ export interface DeskAgentProps {
 
 /**
  * The supporting line of a destination: one full-width row under the page title and above the content, the layout
- * Routing rules and Workspace setup already use (BR-365). The destinations no longer draw their own intro column.
+ * Routing rules and Workspace setup already use (#365). The destinations no longer draw their own intro column.
  */
+const destinationMeta = (copy: string): ReactNode => <span className={`muted ${styles.helpLine13}`}>{copy}</span>;
+
 const DESTINATION_META: Partial<Record<DeskAgentTab, ReactNode>> = {
-  github: 'Where commands come from and where agents write.',
-  limits: 'Applies to every agent in this project.',
+  github: destinationMeta('Where commands come from and where agents write.'),
+  limits: destinationMeta('Applies to every agent in this project.'),
 };
 
 const NO_LIST: AgentListProps = {

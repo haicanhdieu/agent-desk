@@ -38,7 +38,7 @@ describe('AgentList', () => {
     expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(agentRowViews.length);
   });
 
-  // BR-365: the page header owns the destination's title; the list draws no heading of its own (it would be a second
+  // #365: the page header owns the destination's title; the list draws no heading of its own (it would be a second
   // "Agents" on the page), but keeps the copy that explains the rows and the default agent.
   it('shows no heading of its own, only both description lines and Add agent', () => {
     setup();
