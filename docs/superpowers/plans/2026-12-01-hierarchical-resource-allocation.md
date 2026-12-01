@@ -270,11 +270,11 @@ graph LR
 
 - Consumes: Task 3 signatures for `admit` and `orderQueue`. Replaces those placeholders.
 
-- [ ] **Step 1: Write failing table-driven tests**: `grants when the vector fits project, org and pool` (BR-10, boundary exactly full), `waits with the full level named` (`project_full`, `org_full`, `platform_full`), `blocked reasons in order platform, org, project` (`pool_unset`, `no_allocation_org`, `no_allocation_project`; BR-21, 24, 27, 28), `fails with run_exceeds_allocation when larger than a maximum above 0, including after a maximum is lowered below the runner size` (BR-17, BR-31), `a maximum of 0 waits and does not fail`, `borrowing is allowed only up to maximum and withinGuarantee is false when borrowed` (BR-14), `no borrowed grant while a lender waits inside its guarantee` (BR-15), `restart and reopen kinds are exempt from waiting; resume and new are not` (BR-18), `unset pool treats capacity as 0`, `disk is not part of the vector`. Ordering: `a run inside its guarantee beats an older borrowed run`, `ties go oldest by seq`, `permutations across many tenants give a stable order` (BR-13).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- resources` and confirm failure.
-- [ ] **Step 3: Implement** `admit` and `orderQueue` as pure functions, no Temporal imports, no clock.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): add resource admission and queue ordering`.
+- [x] **Step 1: Write failing table-driven tests**: `grants when the vector fits project, org and pool` (BR-10, boundary exactly full), `waits with the full level named` (`project_full`, `org_full`, `platform_full`), `blocked reasons in order platform, org, project` (`pool_unset`, `no_allocation_org`, `no_allocation_project`; BR-21, 24, 27, 28), `fails with run_exceeds_allocation when larger than a maximum above 0, including after a maximum is lowered below the runner size` (BR-17, BR-31), `a maximum of 0 waits and does not fail`, `borrowing is allowed only up to maximum and withinGuarantee is false when borrowed` (BR-14), `no borrowed grant while a lender waits inside its guarantee` (BR-15), `restart and reopen kinds are exempt from waiting; resume and new are not` (BR-18), `unset pool treats capacity as 0`, `disk is not part of the vector`. Ordering: `a run inside its guarantee beats an older borrowed run`, `ties go oldest by seq`, `permutations across many tenants give a stable order` (BR-13).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- resources` and confirm failure.
+- [x] **Step 3: Implement** `admit` and `orderQueue` as pure functions, no Temporal imports, no clock.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(core): add resource admission and queue ordering`.
 
 ### Task 5: Core derived concurrency, accounting and bulk-save validation
 
