@@ -20,8 +20,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 501 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(501);
+  it('lists exactly the 532 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(532);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -56,9 +56,30 @@ describe('storybook coverage of prototype boards', () => {
   });
 });
 
+describe('resource allocation boards', () => {
+  const resourceBoards = order.filter((b) => /^(OrgResources|PlatformCapacity)/.test(b));
+
+  it('registers the 15 OrgResources and 16 PlatformCapacity boards of the prototype together', () => {
+    expect(resourceBoards.filter((b) => b.startsWith('OrgResources'))).toHaveLength(15);
+    expect(resourceBoards.filter((b) => b.startsWith('PlatformCapacity'))).toHaveLength(16);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of resourceBoards) {
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`${board}: ['Screens/Resources', '${board}']`);
+    }
+  });
+
+  it('keeps the two states that have no board of their own in the state list', () => {
+    expect(stateStories.PlatformCapacityReadOnly.board).toBe('PlatformCapacity');
+    expect(stateStories.PlatformCapacityNoLimits.board).toBe('PlatformCapacity');
+  });
+});
+
 describe('screens layout', () => {
   it('every Screens stories file sets parameters.layout to fullscreen', () => {
-    expect(modules).toHaveLength(11);
+    expect(modules).toHaveLength(12);
     for (const m of modules) {
       const meta = m.default as { title: string; parameters?: { layout?: string } };
       expect(meta.parameters?.layout, meta.title).toBe('fullscreen');

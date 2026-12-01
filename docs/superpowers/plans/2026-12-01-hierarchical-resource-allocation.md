@@ -544,11 +544,11 @@ graph LR
 
 **Blocker from the spec: Storybook first.** Tasks 17, 18 and 19 depend on this task (and Task 16); that is a requirement, not an ordering preference.
 
-- [ ] **Step 1: Write failing tests**: `mocks.test.ts`-style check that every fixture parses with its contracts schema, and the parity script run lists the new boards.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- mocks` and `pnpm --filter @agentdesk/web parity`; confirm failure.
-- [ ] **Step 3: Implement** screens, fixtures, scenarios, stories and the three registrations.
-- [ ] **Step 4: Run** tests, storybook build and parity; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add Capacity and Resources screens with stories`.
+- [x] **Step 1: Write failing tests**: `mocks.test.ts`-style check that every fixture parses with its contracts schema, and the parity script run lists the new boards.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- mocks` and `pnpm --filter @agentdesk/web parity`; confirm failure.
+- [x] **Step 3: Implement** screens, fixtures, scenarios, stories and the three registrations.
+- [x] **Step 4: Run** tests, storybook build and parity; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add Capacity and Resources screens with stories`.
 
 ### Task 16: Web changed screens stories (Limits, Setup2, Runs, audit labels)
 

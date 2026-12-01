@@ -78,6 +78,13 @@ import {
   type RouteCtx,
   type RouteKey,
 } from './http';
+import { orgResourceFixtures, projectResourceFixtures, resourcePoolFixtures } from '../dto/resources';
+import {
+  listPlatformAllocations,
+  listProjectAllocations,
+  saveProjectAllocations,
+  savePlatformAllocations,
+} from './resourcesScenarios';
 import { grantPlatformAdmin, listPlatformAdmins, revokePlatformAdmin } from './platformAdmins';
 import { listPlatformAudit } from './platformAudit';
 import {
@@ -1432,6 +1439,26 @@ const impl: Impl = {
   'platform.listAudit': ({ query }) => listPlatformAudit(query),
   'platform.grantAdmin': ({ body }) => grantPlatformAdmin(body),
   'platform.revokeAdmin': ({ params }) => revokePlatformAdmin(params.adminId),
+  // Allocation: the figures are fixtures (resourcesScenarios.ts); a save is kept in memory until the store resets.
+  'resources.platformResourceAllocationsList': ({ query }) => listPlatformAllocations(query),
+  'resources.platformResourceAllocationsUpdate': ({ body }) => savePlatformAllocations(body),
+  'resources.platformResourcePool': () => resourcePoolFixtures.ready,
+  'resources.orgResources': ({ params }) => {
+    requireActiveOrg(params.orgId, session().orgId);
+    return orgResourceFixtures.ready;
+  },
+  'resources.orgResourceAllocationsList': ({ params }) => {
+    requireActiveOrg(params.orgId, session().orgId);
+    return listProjectAllocations();
+  },
+  'resources.orgResourceAllocationsUpdate': ({ params, body }) => {
+    requireActiveOrg(params.orgId, session().orgId);
+    return saveProjectAllocations(body);
+  },
+  'resources.projectResources': ({ params }) => {
+    projectRow(params.projectId);
+    return projectResourceFixtures.ready;
+  },
 };
 
 // As the API answers (Nest: 201 for a POST without @HttpCode).
