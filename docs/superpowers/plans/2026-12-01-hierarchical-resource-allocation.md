@@ -631,11 +631,11 @@ graph LR
 - Consumes: Task 15 screens and fixtures, contracts routes.
 - Produces: query keys `['org', slug, 'resources']`, `['platform','resources']`; mutations invalidate resources, project and runs keys (no optimistic update); client-side review step from the GET data (changed rows only, before and after, budget over all orgs, Save disabled with no changes, cancel keeps entries); org tab saves project rows with no review; stale 409 shows the stale-edit banner; run SSE invalidates `['org', slug, 'resources']`.
 
-- [ ] **Step 1: Write failing route tests**: `review lists only changed rows and the budget counts every org` (BR-23), `save disabled with no edits`, `cancel keeps entries and saves nothing`, `inline errors map from 409 codes` (BR-6, 7, 26), `over-allocated blocks any change that raises a guarantee` (BR-25), `member sees the no-access state on Resources`, `project rows disabled with hint when platform unset or org at 0/0`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- resources`; confirm failure.
-- [ ] **Step 3: Implement** routes, queries, mutations and mapping; regenerate the route tree with the repo's command.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): wire Capacity and Resources pages`.
+- [x] **Step 1: Write failing route tests**: `review lists only changed rows and the budget counts every org` (BR-23), `save disabled with no edits`, `cancel keeps entries and saves nothing`, `inline errors map from 409 codes` (BR-6, 7, 26), `over-allocated blocks any change that raises a guarantee` (BR-25), `member sees the no-access state on Resources`, `project rows disabled with hint when platform unset or org at 0/0`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- resources`; confirm failure.
+- [x] **Step 3: Implement** routes, queries, mutations and mapping; regenerate the route tree with the repo's command.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(web): wire Capacity and Resources pages`.
 
 ### Task 19: Web Limits, Setup2 and Runs wiring
 

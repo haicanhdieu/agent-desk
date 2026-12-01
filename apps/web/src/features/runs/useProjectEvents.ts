@@ -4,6 +4,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { resyncOrgAfterStreamError, urlOrgId } from '../auth/orgResync';
 import { projectsQueries } from '../projects/queries';
+import { resourcesKeys } from '../resources/queries';
 import { applyRunStatus, isStreaming } from './applyEvents';
 import { runsKey, runsQueries } from './queries';
 import { parseMessage, STREAM_MAX_ATTEMPTS, streamRetryDelay } from './sse';
@@ -15,6 +16,7 @@ export const PROJECT_STREAM_HIDDEN_MS = 60_000;
 function catchUp(qc: QueryClient, org: string, projectId: string) {
   void qc.invalidateQueries({ queryKey: runsKey(org, projectId) });
   void qc.invalidateQueries({ queryKey: projectsQueries.detail(org, projectId).queryKey, exact: true });
+  void qc.invalidateQueries({ queryKey: resourcesKeys.org(org) });
 }
 
 /**
@@ -78,6 +80,8 @@ export function useProjectEvents(org: string, projectId: string): void {
         const e = parseMessage(ProjectRunEvent, ev);
         if (!e) return;
         applyRunStatus(qc, org, projectId, e);
+        // A run starting, waiting or ending moves the org's Running now, Borrowed and Available.
+        void qc.invalidateQueries({ queryKey: resourcesKeys.org(org) });
         const detail = runsQueries.detail(org, projectId, e.number).queryKey;
         if (!isStreaming(qc, e.runId) && qc.getQueryData(detail) !== undefined) {
           // Prefix: the detail and its log.
