@@ -1,0 +1,113 @@
+import { useState } from 'react';
+import { Banner, Field, Icon, TextInput } from '@/ds';
+import { formatCores, formatGb, parseCores, parseGb } from '@/features/resources/format';
+import styles from './RunnerSizeFields.module.css';
+
+export interface QuantityInputProps {
+  id?: string;
+  /** Millicores for `cores`, MiB for `gb`. */
+  value: number;
+  unit: 'cores' | 'gb';
+  readOnly?: boolean;
+  disabled?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
+  'aria-label'?: string;
+  onCommit: (value: number) => void;
+}
+
+/** A number box that shows cores or GB and reports millicores or MiB. Text that is not a number is kept but not reported. */
+export function QuantityInput({ value, unit, onCommit, invalid, describedBy, ...rest }: QuantityInputProps) {
+  const show = unit === 'cores' ? formatCores : formatGb;
+  const parse = unit === 'cores' ? parseCores : parseGb;
+  const [draft, setDraft] = useState(() => show(value));
+  const [seen, setSeen] = useState(value);
+  // A value changed from outside (not by this box's own typing) replaces the draft.
+  if (seen !== value) {
+    setSeen(value);
+    if (parse(draft) !== value) setDraft(show(value));
+  }
+  return (
+    <TextInput
+      numeric
+      inputMode="decimal"
+      autoComplete="off"
+      value={draft}
+      aria-invalid={invalid ? true : undefined}
+      aria-describedby={describedBy}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const next = parse(e.target.value);
+        if (next !== null) onCommit(next);
+      }}
+      {...rest}
+    />
+  );
+}
+
+export interface RunnerSizeFieldsProps {
+  /** Millicores and MiB reserved for each run. */
+  value: { cpuMillicores: number; memoryMiB: number };
+  /** The project Maximum in the same units; 0 means no limits are set. */
+  maximum: { cpuMillicores: number; memoryMiB: number };
+  readOnly: boolean;
+  errors: { cpu?: string; memory?: string };
+  onChange: (value: { cpuMillicores: number; memoryMiB: number }) => void;
+}
+
+function runsAtOnce(size: RunnerSizeFieldsProps['value'], max: RunnerSizeFieldsProps['maximum']): number {
+  if (size.cpuMillicores <= 0 || size.memoryMiB <= 0) return 0;
+  return Math.min(Math.floor(max.cpuMillicores / size.cpuMillicores), Math.floor(max.memoryMiB / size.memoryMiB));
+}
+
+export function RunnerSizeFields({ value, maximum, readOnly, errors, onChange }: RunnerSizeFieldsProps) {
+  const noLimits = maximum.cpuMillicores === 0 && maximum.memoryMiB === 0;
+  const over = !noLimits && (value.cpuMillicores > maximum.cpuMillicores || value.memoryMiB > maximum.memoryMiB);
+  return (
+    <div className={styles.fields}>
+      <p className={styles.help}>
+        CPU and memory reserved for each run. Runs at once is worked out from your project&apos;s maximum.
+      </p>
+      {over && (
+        <Banner tone="warn" icon={<Icon name="warning" size={16} />}>
+          Runner size is above the project maximum. New runs will fail until you lower it.
+        </Banner>
+      )}
+      <div className={styles.row}>
+        <Field label="CPU (cores)" error={errors.cpu}>
+          {({ id, describedBy, invalid }) => (
+            <QuantityInput
+              id={id}
+              unit="cores"
+              value={value.cpuMillicores}
+              readOnly={readOnly}
+              invalid={invalid}
+              describedBy={describedBy}
+              onCommit={(cpuMillicores) => onChange({ ...value, cpuMillicores })}
+            />
+          )}
+        </Field>
+        <Field label="Memory (GB)" error={errors.memory}>
+          {({ id, describedBy, invalid }) => (
+            <QuantityInput
+              id={id}
+              unit="gb"
+              value={value.memoryMiB}
+              readOnly={readOnly}
+              invalid={invalid}
+              describedBy={describedBy}
+              onCommit={(memoryMiB) => onChange({ ...value, memoryMiB })}
+            />
+          )}
+        </Field>
+        <Field label="Runs at once" help={noLimits ? 'No limits set yet.' : undefined}>
+          {({ id, describedBy }) => (
+            <output id={id} aria-describedby={describedBy} className={styles.runs}>
+              {runsAtOnce(value, maximum)}
+            </output>
+          )}
+        </Field>
+      </div>
+    </div>
+  );
+}

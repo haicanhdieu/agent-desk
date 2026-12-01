@@ -515,11 +515,11 @@ graph LR
 
 - Produces (props typed with contracts DTOs): `ResourceMeter({ figures: DimensionFigures; label: 'CPU'|'Memory'; unavailable?: boolean })` with `role="meter"`, aria-valuenow/max and the text equivalent "Memory: 6 of 8 GB running now, 2 GB borrowed, 2 GB available"; `ResourceSummary({ figures: ResourceFigures | null; state: 'loading'|'ready'|'empty'|'error'|'unset'; onRetry })`; `AllocationTable({ rows; editable; staged; errors; footer; onChange })`; `AllocationForm`, `RunnerSizeFields({ value; maximum; readOnly; errors; onChange })`, `ReviewChangesDialog({ changes; budget; onConfirm; onCancel })` (traps focus, returns it to "Review changes"), `CapacityNote`. `format.ts`: `formatCores(millicores)`, `formatGb(mib)`, `parseCores`, `parseGb`. Built on Meter styles; no new ds primitive or tokens. Chart text per spec: Running now, Borrowed, Available as text; Guaranteed and Maximum on the bar only.
 
-- [ ] **Step 1: Write failing tests** per component: meter text equivalent and aria values, segments within guarantee/borrowed/available, summary states (Skeleton, "No limits set yet", "Not set", Banner and Retry), table staged-row marking and budget footer "Budget: <used> of <total> guaranteed", dialog focus return, unit conversions.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- components` (use the repo's web test filter) and confirm failure.
-- [ ] **Step 3: Implement** the components and a story per state the spec lists for each.
-- [ ] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add resource meter, summary and allocation components`.
+- [x] **Step 1: Write failing tests** per component: meter text equivalent and aria values, segments within guarantee/borrowed/available, summary states (Skeleton, "No limits set yet", "Not set", Banner and Retry), table staged-row marking and budget footer "Budget: <used> of <total> guaranteed", dialog focus return, unit conversions.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- components` (use the repo's web test filter) and confirm failure.
+- [x] **Step 3: Implement** the components and a story per state the spec lists for each.
+- [x] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add resource meter, summary and allocation components`.
 
 ### Task 15: Web Capacity and Resources screens, fixtures and stories
 
