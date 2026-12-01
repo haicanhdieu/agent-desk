@@ -714,11 +714,11 @@ graph LR
 
 - Covers: TC-1.2, 1.3, TC-3.2 (runner size and pod-spec marker), TC-3.3, TC-4.3 to 4.5, TC-5.4, 5.5, TC-7.5, 7.6, TC-19.1 to 19.3, TC-22.1 to 22.4, TC-23.6, 23.7, TC-25.4, TC-26.3, TC-28.2, 28.3 (own stack), TC-29.5, TC-30.5. Role-based cases follow `rbac-*.spec.ts` and `rbac-cast.ts`. Over-allocated and unset-total cases use their own stack or seed (spec Testing).
 
-- [ ] **Step 1: Write the specs** with the seeds from Task 7.
-- [ ] **Step 2: Run** only these specs on the local stack (`devbox run e2e-local` per the runbook, targeted files). If the stack cannot start, say so and list them as written but not run.
-- [ ] **Step 3: Fix** spec bugs; report product bugs.
-- [ ] **Step 4: Re-run** the same specs; expect PASS.
-- [ ] **Step 5: Commit** `test(web): add local e2e for resource allocation and access`.
+- [x] **Step 1: Write the specs** with the seeds from Task 7.
+- [x] **Step 2: Run** only these specs on the local stack (`devbox run e2e-local` per the runbook, targeted files). If the stack cannot start, say so and list them as written but not run.
+- [x] **Step 3: Fix** spec bugs; report product bugs.
+- [x] **Step 4: Re-run** the same specs; expect PASS.
+- [x] **Step 5: Commit** `test(web): add local e2e for resource allocation and access`.
 
 ### Task 22: Local e2e: admission, queueing, borrowing and compatibility
 
