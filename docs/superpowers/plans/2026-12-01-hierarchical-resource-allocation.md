@@ -490,11 +490,11 @@ graph LR
 
 - Produces: `PATCH /api/projects/:projectId` accepts `runnerSize`, returns `ProjectDto` with `runnerSize` and derived `maxConcurrentRuns` (BR-9); rejects a runner size above the project's maximum with 409 `runner_over_maximum`, never clamped (BR-8); lowering a project maximum below a set runner size is saved (BR-31); a runner-size change writes an `audit_log` row (`project.runner_size.updated`) with before and after numbers only; `setLimit` and its schedule signal are removed; `maxConcurrentRuns` is no longer written or read as an input.
 
-- [ ] **Step 1: Write failing tests**: `project admin sets the runner size and the DTO derives maxConcurrentRuns` , `runner size above the project maximum is 409 and nothing is saved`, `zero runner size rejected`, `project admin of P1 gets 404 for P2`, `member gets 403`, `audit row has before and after numbers`, `a project without limits derives 0`, `request with maxConcurrentRuns is rejected by the schema`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- projects`; confirm failure.
-- [ ] **Step 3: Implement** and remove the per-project gate setLimit path.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): set the runner size and derive concurrent runs`.
+- [x] **Step 1: Write failing tests**: `project admin sets the runner size and the DTO derives maxConcurrentRuns` , `runner size above the project maximum is 409 and nothing is saved`, `zero runner size rejected`, `project admin of P1 gets 404 for P2`, `member gets 403`, `audit row has before and after numbers`, `a project without limits derives 0`, `request with maxConcurrentRuns is rejected by the schema`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- projects`; confirm failure.
+- [x] **Step 3: Implement** and remove the per-project gate setLimit path.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(api): set the runner size and derive concurrent runs`.
 
 ### Task 14: Web resource components and stories
 

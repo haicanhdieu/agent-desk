@@ -7,7 +7,7 @@ import {
   type Client,
   type ScheduleOptions,
 } from '@temporalio/client';
-import { SIGNAL, TASK_QUEUE, WORKFLOW, gateWorkflowId, pollScheduleId } from '@agentdesk/core';
+import { TASK_QUEUE, WORKFLOW, gateWorkflowId, pollScheduleId } from '@agentdesk/core';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 
 export interface ScheduledProject {
@@ -96,14 +96,4 @@ export class ProjectSchedules {
   }
 
   /** Sets the project's concurrency limit; `signalWithStart` so it works before the gate workflow exists. */
-  async setLimit(projectId: string, limit: number): Promise<void> {
-    const workflowId = gateWorkflowId(projectId);
-    await this.client.workflow.signalWithStart(WORKFLOW.projectGate, {
-      workflowId,
-      taskQueue: TASK_QUEUE,
-      args: [{ projectId, limit }],
-      signal: SIGNAL.setLimit,
-      signalArgs: [limit],
-    });
-  }
 }
