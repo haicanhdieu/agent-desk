@@ -42,7 +42,7 @@
     <select id="pc-fail" class="input">${FAILS.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>
     </div>
   <div class="proto-row"><button class="btn sm" id="pc-reset">Reset</button><button class="btn sm" id="pc-signout">Logout</button><button class="btn sm" id="pc-map">Screen map</button><button class="btn sm" id="pc-copy">Copy link</button></div>
-  <details class="proto-sec" open><summary>Proposals to review</summary>
+  <details class="proto-sec" hidden><summary>Proposals to review (retired with the top-bar tabs)</summary>
     <label class="proto-check"><input type="checkbox" id="pc-p-btn"> <span>Keep a Settings button on the Projects page header (besides the Org settings tab in the top bar).</span></label>
     <label class="proto-check"><input type="checkbox" id="pc-p-needs"> <span>Show the org-wide "needs you" count on the Projects tab.</span></label></details>
   <div class="proto-hint" id="pc-route"></div>

@@ -127,7 +127,7 @@
 
   /* Page crumbs per screen: [{label, href?, loading?}]. A screen may set out.crumbs itself (the platform screens do). */
   const DESK_LABEL = { skills: 'Skills', rules: 'Routing rules', setup: 'Workspace setup', agent: 'Agent & settings', members: 'Members', audit: 'Audit log' };
-  const SETTINGS_LABEL = { general: 'General', members: 'Members', invitations: 'Invitations', audit: 'Audit log' };
+  const SETTINGS_LABEL = { general: 'General', members: 'Members', invitations: 'Invitations', audit: 'Audit log', resources: 'Resources' };
   chrome.pageCrumbs = function (out) {
     if (out && out.crumbs) return out.crumbs;
     const c = AD.cur || {};
@@ -142,13 +142,14 @@
       case 'legacyinvites': return [orgSettings, { label: 'Invitations' }];
       case 'runs': return [{ label: 'Runs' }];
       case 'run': return [{ label: 'Runs', href: AD.href(o + '/p/' + pr.project + '/runs') }, { label: 'Run ' + pr.n }];
-      case 'desk': return [{ label: 'Project settings', href: AD.href(o + '/p/' + pr.project + '/desk/skills') }, { label: DESK_LABEL[pr.tab] || 'Project settings' }];
+      case 'desk': return [{ label: 'Project settings', href: AD.href(o + '/p/' + pr.project + '/desk/skills') }, { label: pr.tab === 'agent' ? ({ github: 'Repository connection', limits: 'Limits', danger: 'Danger zone' }[(c.q || {}).tab] || 'Agents') : (DESK_LABEL[pr.tab] || 'Project settings') }];
       case 'myinvites': return [{ label: 'Invitations' }];
       case 'accept': return [{ label: 'Invitation' }];
       case 'createorg': return [{ label: 'Organizations', href: AD.href('/platform/orgs') }, { label: 'Create organization' }];
       case 'platform.orgs': return [{ label: 'Organizations' }];
       case 'platform.admins': return [{ label: 'Platform admins' }];
       case 'platform.audit': return [{ label: 'Audit log' }];
+      case 'platform.capacity': return [{ label: 'Capacity' }];
       default:
         if (/^settings\./.test(c.screen || '')) return [orgSettings, { label: SETTINGS_LABEL[pr.tab] || 'Org settings' }];
         return [];
@@ -169,28 +170,12 @@
   /* ---------- tabs: the sections of the scope (each with its own landmark name) ---------- */
   const tab = (href, on, icon, label, extra) => `<a href="${href}" class="${on ? 'on' : ''}"${on ? ' aria-current="page"' : ''}>${icon}${label}${extra || ''}</a>`;
   const orgTabFor = (screen) => (/^(projects|setup)$/.test(screen) ? 'projects' : /^(settingsindex|legacyinvites|settings\.)/.test(screen) ? 'settings' : null);
-  chrome.orgTabs = function () {
-    const u = AD.user();
-    const slug = AD.curOrg();
-    const p = AD.perm(u.id, slug);
-    const on = orgTabFor((AD.cur && AD.cur.screen) || '');
-    const n = AD.proposals.needsCount ? chrome.orgNeeds(u.id, slug) : 0;
-    const count = n ? `<span class="count-idle" title="${n} run${n > 1 ? 's' : ''} need${n > 1 ? '' : 's'} you in this organization">${n} needs you</span>` : '';
-    return `<nav class="tabs" aria-label="Organization sections">${tab(AD.href('/o/' + slug + '/projects'), on === 'projects', I.grid, 'Projects', count)}${p.settings ? tab(AD.href('/o/' + slug + '/settings'), on === 'settings', I.sliders, 'Org settings') : ''}</nav>`;
-  };
-  chrome.projTabs = function (which) {
-    const slug = AD.curOrg();
-    const proj = AD.curProject();
-    const sample = (AD.state.projects[slug] || []).find((p) => p.id === proj);
-    const needs = sample ? sample.needs : 0;
-    const base = '/o/' + slug + '/p/' + proj;
-    return `<nav class="tabs" aria-label="Project sections">${tab(AD.href(base + '/runs'), which === 'runs', I.runs, 'Runs', needs ? `<span class="count-idle" title="${needs} run needs you">${needs} needs you</span>` : '')}${tab(AD.href(base + '/desk/skills'), which === 'desk', I.sliders, 'Project settings')}</nav>`;
-  };
-  chrome.platformTabs = function () {
-    const screen = (AD.cur && AD.cur.screen) || '';
-    const on = screen === 'platform.admins' ? 'admins' : screen === 'platform.audit' ? 'audit' : 'orgs';
-    return `<nav class="tabs" aria-label="Platform sections">${tab(AD.href('/platform/orgs'), on === 'orgs', I.grid, 'Organizations')}${tab(AD.href('/platform/admins'), on === 'admins', I.lock15, 'Platform admins')}${tab(AD.href('/platform/audit'), on === 'audit', I.clock, 'Audit log')}</nav>`;
-  };
+  // The top bar has no tab strip any more: navigation goes through the side menu only.
+  chrome.orgTabs = function () { return ''; };
+  // The top bar has no tab strip any more: navigation goes through the side menu only.
+  chrome.projTabs = function (which) { return ''; };
+  // The top bar has no tab strip any more: navigation goes through the side menu only.
+  chrome.platformTabs = function () { return ''; };
 
   /* ---------- the bar ---------- */
   chrome.bar = function (out) {

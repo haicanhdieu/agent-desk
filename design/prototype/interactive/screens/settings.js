@@ -9,7 +9,7 @@
   AD.MAIN = MAIN;
 
   /* ---------- layout ---------- */
-  const TABS = [['general', 'General', I.sliders], ['members', 'Members', I.people], ['invitations', 'Invitations', I.envelope15], ['audit', 'Audit log', I.clock]];
+  const TABS = [['general', 'General', I.sliders], ['members', 'Members', I.people], ['invitations', 'Invitations', I.envelope15], ['audit', 'Audit log', I.clock], ['resources', 'Resources', I.gauge]];
   AD.settingsLayout = function (ctx, tab, mainHtml, overlay) {
     const p = ctx.perm;
     const links = TABS.filter(([id]) => AD.settingsTabAllowed(p, id)).map(([id, label, icon]) => `<a href="${AD.href('/o/' + ctx.orgSlug + '/settings/' + id)}" class="${id === tab ? 'on' : ''}"${id === tab ? ' aria-current="page"' : ''}>${icon}${label}</a>`).join('');

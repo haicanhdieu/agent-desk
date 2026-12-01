@@ -211,21 +211,14 @@
   const note = (t) => `<div class="banner off" role="note" style="align-items:center;padding:10px 14px"><span class="b-ico">${IC.info16}</span><span class="muted" style="font-size:13px">${esc(t)}</span></div>`;
   const retryBtn = (o) => `<button class="btn"${L(o, 'data-act="ag-retry"')}>${IC.refresh}Retry</button>`;
 
-  /* ---------- tab strip ---------- */
-  const TABS = [['agents', 'Agents'], ['github', 'GitHub connection'], ['limits', 'Limits'], ['danger', 'Danger zone']];
-  V.tabs = function (on, o) {
-    const list = TABS.filter(([id]) => id !== 'danger' || o.canDanger !== false);
-    return list.map(([id, label]) => {
-      const href = o.href ? o.href(id) : '#';
-      const live = o.live ? ` data-tab="${id}"` : '';
-      return `<a href="${esc(href)}" class="${on === id ? 'on' : ''}" role="tab" id="agent-settings-tab-${id}" aria-selected="${on === id}" aria-controls="agent-settings-panel-${id}"${on === id ? '' : ' tabindex="-1"'}${live}>${label}</a>`;
-    }).join('');
-  };
+  /* ---------- the four destinations of the Agent page: the project side menu opens each one, no tab strip ---------- */
+  const DEST = { agents: ['Agents', ''], github: ['Repository connection', 'Where commands come from and where agents write.'], limits: ['Limits', 'Applies to every agent in this project.'], danger: ['Danger zone', ''] };
+  V.DEST = DEST;
   V.main = function (o) {
-    return `<main style="flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden">
-<div style="padding:24px 40px 0"><h1>Agent &amp; settings</h1></div>
-<div class="tabs" role="tablist" aria-label="Agent and project settings" style="height:40px;flex:0 0 40px;padding:0 32px;margin-top:14px;border-bottom:1px solid var(--line)">${V.tabs(o.tab, o)}</div>
-<div id="agent-settings-panel-${o.tab}" role="tabpanel" aria-labelledby="agent-settings-tab-${o.tab}" style="flex:1;min-height:0;display:flex;overflow:hidden">${o.body}</div>
+    const d = DEST[o.tab] || DEST.agents;
+    return `<main data-agent-page="${esc(o.tab)}" style="flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden">
+<div class="s-ph"><div class="s-ph-title"><div class="row" style="gap:10px;flex-wrap:wrap"><h1 tabindex="-1">${d[0]}</h1></div>${d[1] ? `<div class="s-ph-meta"><span class="muted" style="font-size:13px">${d[1]}</span></div>` : ''}</div></div>
+<div id="agent-settings-panel-${o.tab}" role="region" aria-label="${d[0]}" style="flex:1;min-height:0;display:flex;overflow:hidden">${o.body}</div>
 </main>`;
   };
   const section = (title, desc, body, chip) => `<section style="display:grid;grid-template-columns:260px minmax(0,1fr);gap:32px;padding:22px 0;border-bottom:1px solid var(--line)">
@@ -449,9 +442,9 @@ ${fields}
         addr = f.returning ? '' : addressField(Object.assign({}, f, { auth: curAuth, readOnly: false, step: f.step, errors: E }), kd, oo, false).replace(/data-on="ag"/g, `data-on="${on}"`);
       }
       const mf = modelField(Object.assign({}, f, { auth: curAuth, readOnly: !!f.returning, errors: E, modelState: f.returning ? 'ready' : (f.modelState || 'standard') }), kd, oo);
-      const conc = fld({ id: 'w-conc', label: 'Concurrent runs', help: 'Idle runs hold a slot until you finish them.', error: E.concurrent }, inp({ id: 'w-conc', num: true, value: f.concurrent, help: true, error: E.concurrent, style: 'width:90px', disabled: busy, live: o.live, on, f: 'concurrent' }));
+      const conc = root.ADR.runnerSetup({ cpu: f.runnerCpu, mem: f.runnerMem, maxCpu: f.maxCpu, maxMem: f.maxMem, err: { cpu: E.runnerCpu, mem: E.runnerMem } }, { live: o.live, on });
       // an endpoint goes before its key
-      fields = `${credType}${kd.addrAuth ? addr + secret + result : secret + result + addr}<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start">${mf}${conc}</div>`;
+      fields = `${credType}${kd.addrAuth ? addr + secret + result : secret + result + addr}<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start">${mf}</div>${conc}`;
     }
     const status = busy ? `<p class="help" role="status">${esc(stepText)}</p>` : '';
     const banr = f.banner ? banner('err', IC.warn, f.banner.title, f.banner.detail, f.banner.reqId, null, 'alert') : '';
@@ -554,10 +547,10 @@ ${status}${view || f.mode === 'gone' ? '' : '<p class="faint" style="font-size:1
     // g: {state:'ready'|'loading'|'error', mode:'webhook'|'polling', interval, checking, refused, triggerError, lastText}
     if (g.state === 'loading') {
       const bar = (w) => `<span aria-hidden="true" style="display:block;height:30px;width:${w};background:var(--raised);border-radius:6px"></span>`;
-      return panelPad(section('GitHub connection', 'Where commands come from and where agents write.', `<div role="status" aria-busy="true" style="display:flex;flex-direction:column;gap:8px">${SR('Loading the connection')}<span aria-hidden="true" style="display:flex;flex-direction:column;gap:8px">${bar('100%')}${bar('100%')}${bar('60%')}</span></div>`));
+      return panelPad(section('Repository connection', 'Where commands come from and where agents write.', `<div role="status" aria-busy="true" style="display:flex;flex-direction:column;gap:8px">${SR('Loading the connection')}<span aria-hidden="true" style="display:flex;flex-direction:column;gap:8px">${bar('100%')}${bar('100%')}${bar('60%')}</span></div>`));
     }
     if (g.state === 'error') {
-      return panelPad(section('GitHub connection', 'Where commands come from and where agents write.', banner('err', IC.warn, 'Could not load the connection. Try again.', '', 'req_01JDE7Q3M9KT', retryBtn(o))));
+      return panelPad(section('Repository connection', 'Where commands come from and where agents write.', banner('err', IC.warn, 'Could not load the connection. Try again.', '', 'req_01JDE7Q3M9KT', retryBtn(o))));
     }
     const polling = g.mode === 'polling';
     const trig = `<div style="display:flex;flex-direction:column;gap:6px"><div class="seg" role="group" aria-label="Trigger mode"${g.triggerError ? ' aria-invalid="true" aria-describedby="trig-e"' : ''}><button type="button" class="${polling ? '' : 'on'}" aria-pressed="${!polling}"${L(o, 'data-act="gh-mode" data-id="webhook"')}>Webhook</button><button type="button" class="${polling ? 'on' : ''}" aria-pressed="${polling}"${L(o, 'data-act="gh-mode" data-id="polling"')}>Polling</button></div>${polling ? `<div class="seg" role="group" aria-label="Check every">${['5 min', '10 min', '15 min', '30 min'].map((i) => `<button type="button" class="${g.interval === i ? 'on' : ''}" aria-pressed="${g.interval === i}"${L(o, `data-act="gh-interval" data-id="${i}"`)}>${i}</button>`).join('')}</div>` : ''}<span class="faint" style="font-size:12.5px">Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.</span>${g.triggerError ? `<span id="trig-e" class="ferr" role="alert">${esc(g.triggerError)}</span>` : ''}</div>`;
@@ -572,7 +565,7 @@ ${status}${view || f.mode === 'gone' ? '' : '<p class="faint" style="font-size:1
       ? `<button class="btn ghost sm"${g.checking ? ' disabled aria-busy="true"' : ''}${L(o, 'data-act="gh-check"')}>${IC.refresh13}${g.checking ? 'Checking…' : 'Check now'}</button>`
       : `<button class="btn ghost sm"${L(o, 'data-act="gh-ping"')}>${IC.refresh13}Send test ping</button>`;
     const body = `${kv(rows)}<div class="row" style="gap:8px"><a href="https://github.com/" class="btn sm"${o.live ? ' target="_blank" rel="noopener"' : ''}>${IC.ext}Manage installation on GitHub</a>${act}</div>${g.refused ? banner('err', IC.warn, 'Polling is paused: the connection’s token was revoked. Reconnect it, then check again.') : ''}`;
-    return panelPad(section('GitHub connection', 'Where commands come from and where agents write.', body));
+    return panelPad(section('Repository connection', 'Where commands come from and where agents write.', body));
   };
 
   /* ---------- Limits tab ---------- */
@@ -587,15 +580,14 @@ ${dur('l1', 'timeout', 'Run time limit', 'From 1 minute to 7 days. The repo toke
 ${dur('l2', 'pausedKeep', 'Keep a paused run for', 'After this, a paused run expires and its saved session is deleted.')}
 ${dur('l3', 'doneKeep', 'Keep a finished run’s session for', 'How long a finished run can be reopened. 0 turns this off.')}
 ${num('l4', 'idle', 'End idle runs after', 'Only counts while no terminal is open.', 'minutes unattended')}
-${num('l5', 'concurrent', 'Concurrent runs', 'Idle runs count. Extra runs wait in the queue.')}
 ${num('l6', 'perTicket', 'Runs per ticket', 'Stops runaway chains. Further commands are ignored.')}
 ${num('l7', 'autoResume', 'Automatic resumes after a crash', 'How many times in a row a run resumes by itself after its pod is killed or the agent crashes. Typing in the terminal or pressing Resume starts the count again. 0 turns it off.')}
 </div>`;
     const save = l.readOnly ? '' : `<button class="btn primary"${l.saving ? ' disabled aria-busy="true"' : ''}${L(o, 'data-act="lim-save"')}>${l.saving ? 'Saving…' : 'Save limits'}</button>`;
     const top = (l.readOnly ? note('You can see these but not change them.') : '') + (l.banner ? banner('err', IC.warn, l.banner.title, l.banner.detail, l.banner.reqId) : '');
-    return panelPad(section('Limits', 'Applies to every agent in this project.', top + fields, 'Project-wide'), save);
+    return panelPad((l.extra || '') + section('Limits', 'Applies to every agent in this project.', top + fields, 'Project-wide'), save);
   };
-  V.limitsSeed = () => ({ timeout: '30', timeoutUnit: 'minutes', pausedKeep: '24', pausedKeepUnit: 'hours', doneKeep: '2', doneKeepUnit: 'hours', idle: '10', concurrent: '2', perTicket: '10', autoResume: '5' });
+  V.limitsSeed = () => ({ timeout: '30', timeoutUnit: 'minutes', pausedKeep: '24', pausedKeepUnit: 'hours', doneKeep: '2', doneKeepUnit: 'hours', idle: '10', perTicket: '10', autoResume: '5' });
 
   /* ---------- Danger zone tab (the existing delete-project flow, unchanged) ---------- */
   V.danger = function (o) {
