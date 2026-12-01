@@ -111,3 +111,13 @@ test('an idle run screen shows the End idle runs after the agent was saved with,
   await expect(page.getByText(/Auto-finish after 10m unattended/)).toHaveCount(total);
   await expect(page.getByText(/Auto-finish after 30m unattended/)).toHaveCount(0);
 });
+
+test('Limits holds the runner size and a calculated Runs at once, and no max-concurrent field (#367)', async ({
+  page,
+}) => {
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
+  await expect(page.getByLabel('CPU (cores)', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Memory (GB)', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Runs at once', { exact: true })).toHaveJSProperty('tagName', 'OUTPUT');
+  await expect(page.getByLabel(/concurrent/i)).toHaveCount(0);
+});

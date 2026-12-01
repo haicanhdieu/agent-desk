@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { AUDIT_MOCK_NOW } from '../../src/mocks/dto/audit';
+import { AUDIT_MOCK_NOW, resourceAuditFixtures } from '../../src/mocks/dto/audit';
 import type { TenantAdminScenario } from '../../src/mocks/msw/tenantAdminScenarios';
-import { ORG, seedTenantAdmin } from './mock';
+import { answerJson, ORG, seedTenantAdmin } from './mock';
 
 /*
  * The org Audit log page: paging, deleted and platform-admin actors, text-only rendering, the raw key of a generic
@@ -143,6 +143,26 @@ test('TC-43.1: platform suspend and reactivate entries show each tagged "Platfor
     await expect(row).not.toContainText(/reason/i);
   }
   await expect(page.getByText('Platform admin', { exact: true })).toHaveCount(2);
+});
+
+test('TC-22.5: a resource limits entry names who changed the limits and the projects they changed', async ({
+  page,
+}) => {
+  // The allocation events of #367 (src/mocks/dto/audit.ts `resourceAuditFixtures`); the default entries have none.
+  await answerJson(page, [
+    {
+      path: '^/api/orgs/[^/]+/audit$',
+      body: { items: resourceAuditFixtures(), page: 1, pageSize: 20, total: 2 },
+    },
+  ]);
+  await open(page, 'twoOwners');
+  await loaded(page);
+
+  await expect(page.locator('tbody tr')).toHaveCount(2);
+  const row = rowOf(page, 'updated resource limits');
+  await expect(row).toHaveCount(1);
+  await expect(row.getByRole('cell').nth(1)).toHaveText('Alice Doe');
+  await expect(row).toContainText(/updated resource limits for invoicer-api.*docs-site/);
 });
 
 test('TC-27.6: an invitation listing 4 projects reads "... to p1, p2, p3 and 1 more" and the cell title lists all four', async ({

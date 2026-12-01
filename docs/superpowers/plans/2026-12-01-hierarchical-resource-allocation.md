@@ -693,11 +693,11 @@ graph LR
 
 - Covers (grouped by screen): capacity page TC-1.1, TC-6.4, 6.5, TC-7.4, TC-23.1 to 23.5, TC-25.1 to 25.3, TC-26.1, 26.2, TC-30.1 to 30.3; Resources tab TC-2.1 to 2.3, TC-4.1, TC-5.3, TC-6.1 to 6.3, TC-7.1 to 7.3, TC-29.1 to 29.3; Limits tab and Setup2 TC-3.1, TC-4.2, TC-5.1, 5.2, TC-8.1 to 8.4, TC-9.1 to 9.5, TC-27.1, 27.3; run list and detail TC-11.3, 11.4, TC-28.1; audit TC-22.5. Rules BR-12, BR-17, BR-20, BR-31 are not e2e (proved by the tests named in the spec's "Not provable by e2e").
 
-- [ ] **Step 1: Write the specs** with the Given/Steps/Expected of each case, using MSW scenarios from Task 15.
-- [ ] **Step 2: Run** the new and changed specs only, per `docs/runbooks/tests-and-e2e.md` §3a (mock Playwright, targeted files).
-- [ ] **Step 3: Fix** failures in the specs or the wiring tasks' files only when the failure is a spec bug; report product bugs instead of weakening a case.
-- [ ] **Step 4: Re-run** the same specs; expect PASS.
-- [ ] **Step 5: Commit** `test(web): add mock e2e for resource allocation`.
+- [x] **Step 1: Write the specs** with the Given/Steps/Expected of each case, using MSW scenarios from Task 15.
+- [x] **Step 2: Run** the new and changed specs only, per `docs/runbooks/tests-and-e2e.md` §3a (mock Playwright, targeted files).
+- [x] **Step 3: Fix** failures in the specs or the wiring tasks' files only when the failure is a spec bug; report product bugs instead of weakening a case.
+- [x] **Step 4: Re-run** the same specs; expect PASS.
+- [x] **Step 5: Commit** `test(web): add mock e2e for resource allocation`.
 
 ### Task 21: Local e2e: allocation setting, permissions and audit
 

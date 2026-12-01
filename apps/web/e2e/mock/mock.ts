@@ -4,7 +4,9 @@ import { AGENT_SCENARIO_KEY, type AgentScenario } from '../../src/mocks/msw/agen
 import { SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
 import { GITHUB_SYNC_SCENARIO_KEY, type GithubSyncScenario } from '../../src/mocks/msw/githubSync';
 import { PR_STATES_SCENARIO_KEY, type PrStatesScenario } from '../../src/mocks/msw/prStates';
+import type { WaitReason } from '@agentdesk/contracts';
 import { ids } from '../../src/mocks/dto/ids';
+import { queuedRunFixtures } from '../../src/mocks/dto/runs';
 import { HOLD_KEY, type HeldRead, type HoldConfig, type ReadMode } from '../../src/mocks/msw/holdScenarios';
 import { MOCK_LISTS_KEY, type MockLists } from '../../src/mocks/msw/e2eLists';
 import { ONBOARDING_SCENARIO_KEY, type OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios';
@@ -367,6 +369,108 @@ export async function setRead(page: Page, read: HeldRead, mode?: ReadMode): Prom
     },
     [read, mode] as const,
   );
+}
+
+/** A JSON answer the page gives itself, in front of the mock API (the resource allocation figures of #367). */
+export interface JsonAnswer {
+  method?: 'GET' | 'PUT' | 'PATCH' | 'POST';
+  /** Matched against the request path (a RegExp source). */
+  path: string;
+  body: unknown;
+  /** Default 200; 400 and above answer as a problem. */
+  status?: number;
+}
+
+/**
+ * Answers the matching requests with the given JSON, every time, for this test. The mock API's resource routes serve
+ * fixed figures and the browser mock has no scenario switch for them, so a case that needs other figures (a total of
+ * 16 CPU, an unset total, a queued run) states them here. A save still goes to the mock API unless it is answered too.
+ * Call before the first `page.goto`.
+ */
+export async function answerJson(page: Page, answers: JsonAnswer[]): Promise<void> {
+  await page.addInitScript((list) => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : undefined;
+      const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+      const url = new URL(req ? req.url : String(input), window.location.href);
+      const hit = list.find((a) => (a.method ?? 'GET') === method && new RegExp(a.path).test(url.pathname));
+      if (!hit) return original(input, init);
+      const status = hit.status ?? 200;
+      return new Response(JSON.stringify(hit.body), {
+        status,
+        headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json' },
+      });
+    };
+  }, answers);
+}
+
+/** Millicores and MiB of whole cores and GB, as the resource routes send them. */
+export const cores = (n: number): number => n * 1000;
+export const gb = (n: number): number => n * 1024;
+
+/** The figures of one dimension of the org and project resource routes (cores and GB in, millicores and MiB out). */
+export function figureOf(
+  unit: (n: number) => number,
+  guaranteed: number,
+  maximum: number,
+  reserved: number | null,
+): { guaranteed: number; maximum: number; reserved: number | null; borrowed: number | null; available: number | null } {
+  const g = unit(guaranteed);
+  const m = unit(maximum);
+  const r = reserved === null ? null : unit(reserved);
+  return {
+    guaranteed: g,
+    maximum: m,
+    reserved: r,
+    borrowed: r === null ? null : Math.max(0, r - g),
+    available: r === null ? null : Math.max(0, m - r),
+  };
+}
+
+/** An org or project resources answer: CPU and memory as `[guaranteed, maximum, running]` in cores and GB. */
+export function resourcesOf(
+  cpu: [number, number, number | null],
+  memory: [number, number, number | null],
+  platformUnset = false,
+): { cpu: ReturnType<typeof figureOf>; memory: ReturnType<typeof figureOf>; platformUnset: boolean } {
+  return { cpu: figureOf(cores, ...cpu), memory: figureOf(gb, ...memory), platformUnset };
+}
+
+/** A queued run of invoicer-api (#367): the fixture of its wait reason with its own number, ticket and place in the queue. */
+export function queuedRun(number: number, reason: WaitReason, position: number) {
+  const base = queuedRunFixtures[reason];
+  return {
+    ...base,
+    id: ids.run(1, number),
+    number,
+    queuePosition: position,
+    // A ticket of its own: runs of one ticket are grouped in the Run List.
+    ticket: { ...base.ticket, ref: `q${number}`, number, title: `Queued run ${number}` },
+  };
+}
+
+/**
+ * The Run List and each run's detail of these runs, for `answerJson`: the browser mock has no run in a waiting state.
+ * The list answers every filter with all of them.
+ */
+export function queuedRunsOf(runs: ReturnType<typeof queuedRun>[]): JsonAnswer[] {
+  const items = runs.map((run) => ({
+    ...run,
+    prompt: undefined,
+    finalPrompt: undefined,
+    usage: null,
+    ticketRunCount: 1,
+    linkedTickets: [],
+  }));
+  return [
+    { path: '^/api/projects/[^/]+/runs$', body: { items, page: 1, pageSize: 20, total: items.length } },
+    ...runs.flatMap((run) => [
+      { path: `^/api/projects/[^/]+/runs/${run.number}$`, body: run },
+      { path: `^/api/runs/${run.id}$`, body: run },
+      { path: `^/api/runs/${run.id}/log$`, body: { items: [] } },
+    ]),
+  ];
 }
 
 /** The side menu by its landmark name: the organization, project and platform menus and the wizard's stepper. */

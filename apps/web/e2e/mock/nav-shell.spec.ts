@@ -92,7 +92,14 @@ test.describe('tab names', () => {
     await seedOnboarding(page, 'owner');
     await page.goto('/o/acme/projects');
     const orgMenu = page.getByRole('navigation', { name: 'Organization menu' });
-    await expect(orgMenu.getByRole('link')).toHaveText(['Projects', 'Members', 'Invitations', 'Audit log', 'General']);
+    await expect(orgMenu.getByRole('link')).toHaveText([
+      'Projects',
+      'Members',
+      'Invitations',
+      'Audit log',
+      'General',
+      'Resources',
+    ]);
     await expect(orgMenu.getByRole('link', { name: 'Org settings', exact: true })).toHaveCount(0);
     await expect(orgMenu.getByRole('link', { name: 'Settings', exact: true })).toHaveCount(0);
 
