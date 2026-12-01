@@ -150,10 +150,10 @@ export async function allPlatformAdmins(pa: APIRequestContext): Promise<Platform
 }
 
 /** Creates an org through `POST /api/platform/orgs` (its built-in roles are copied in). */
-/** Limits no e2e run reaches: guaranteed 0, so nothing is reserved for the org, and a very high maximum. */
+/** Limits no e2e run reaches: guaranteed 0, so nothing is reserved for the org, and a maximum equal to the whole example pool (.env.example). */
 export const AMPLE_LIMITS: AllocationLimits = {
-  cpu: { guaranteed: 0, maximum: 1_000_000 },
-  memory: { guaranteed: 0, maximum: 1_000_000 },
+  cpu: { guaranteed: 0, maximum: 64_000 },
+  memory: { guaranteed: 0, maximum: 131_072 },
 };
 
 /** Sets an org's platform limits through the platform route (as a platform admin), reading its current version first. */

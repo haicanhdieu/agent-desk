@@ -86,8 +86,8 @@ test.describe('BR-22: a change of limits is in the audit', () => {
       orgId,
       version: list.items.find((r) => r.orgId === orgId)?.version ?? 0,
       limits: {
-        cpu: { guaranteed: 0, maximum: 900_000 + i },
-        memory: { guaranteed: 0, maximum: 900_000 + i },
+        cpu: { guaranteed: 0, maximum: 60_000 + i },
+        memory: { guaranteed: 0, maximum: 120_000 + i },
       },
     }));
     await ok(await cast.pa.put('/api/platform/resource-allocations', { data: { rows } }), 200, 'save both orgs');
