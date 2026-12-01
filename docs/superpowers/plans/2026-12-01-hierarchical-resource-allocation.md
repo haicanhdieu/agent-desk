@@ -419,11 +419,11 @@ graph LR
 - Consumes: Task 8 signals and `requestSlot` result, Task 9 activity shapes.
 - Produces: under `patched('resource-gate')` the run workflow requests and releases slots on `resource-gate` (`releaseSlot` in finalize, pause and expire paths, idempotent) with kind `new`/`resume` queuing and `restart`/`reopen` exempt; pre-patch runs keep releasing to `gate-{projectId}`. A returned `failCode` fails the run at once; a `reason` sets the queued reason. No placeholder remains.
 
-- [ ] **Step 1: Write failing tests**: `queued run with a reason stays queued then starts after a release`, `restart after a pod crash never waits` (BR-18), `resume of a paused run waits when full`, `a run bigger than a maximum fails at once with the code`, `release on done, failed, cancelled, timed out, paused and expired`, replay: `a pre-patch history still releases to gate-{projectId}`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.workflow`; confirm failure.
-- [ ] **Step 3: Implement** the patched branch; keep the old branch for replay.
-- [ ] **Step 4: Run** the new and the touched run-workflow tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(worker): admit runs through the resource gate`.
+- [x] **Step 1: Write failing tests**: `queued run with a reason stays queued then starts after a release`, `restart after a pod crash never waits` (BR-18), `resume of a paused run waits when full`, `a run bigger than a maximum fails at once with the code`, `release on done, failed, cancelled, timed out, paused and expired`, replay: `a pre-patch history still releases to gate-{projectId}`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.workflow`; confirm failure.
+- [x] **Step 3: Implement** the patched branch; keep the old branch for replay.
+- [x] **Step 4: Run** the new and the touched run-workflow tests; expect PASS.
+- [x] **Step 5: Commit** `feat(worker): admit runs through the resource gate`.
 
 ### Task 11: API platform allocation routes
 

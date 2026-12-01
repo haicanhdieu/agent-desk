@@ -21,6 +21,7 @@ import {
   waitFor,
   waitPhase,
   gateForgot,
+  projectFits,
   skipUntil,
   waitParked,
   startHarness,
@@ -160,9 +161,10 @@ describe('RunWorkflow', () => {
 
     it('Review Focus 3: the keep time runs out while the resume waits for a slot; the resume still wins', async () => {
       const projectId = randomUUID();
-      const { s, h } = await parked('needs_input', { projectId, maxConcurrentRuns: 1 }, 2);
+      const orgId = randomUUID();
+      const { s, h } = await parked('needs_input', { orgId, projectId, allocation: projectFits(1) }, 2);
       // Another run takes the only slot, so the resume has to queue.
-      const other = newRun({ projectId, maxConcurrentRuns: 1 });
+      const other = newRun({ orgId, projectId, allocation: projectFits(1) });
       const ho = await start(other);
       await other.logsStarted.promise;
       expect(await h.executeUpdate(signals.resumeRun)).toEqual({ accepted: true });

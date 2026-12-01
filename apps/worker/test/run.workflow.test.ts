@@ -5,7 +5,7 @@ import { Worker } from '@temporalio/worker';
 import { historyToJSON } from '@temporalio/common/lib/proto-utils';
 import { ApplicationFailure } from '@temporalio/activity';
 import { WorkflowNotFoundError, type WorkflowHandle } from '@temporalio/client';
-import { ENDING_DEADLINE_SECONDS, IDLE_END_SECONDS, QUERY, gateWorkflowId } from '@agentdesk/core';
+import { ENDING_DEADLINE_SECONDS, IDLE_END_SECONDS, QUERY, resourceGateWorkflowId } from '@agentdesk/core';
 import * as signals from '../src/workflows/signals';
 import { ENDING_DEADLINE_SECONDS_DEFAULT, IDLE_END_SECONDS_DEFAULT } from '../src/workflows/run.workflow';
 import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
@@ -26,6 +26,7 @@ import {
   waitFor,
   waitPhase,
   gateForgot,
+  projectFits,
   expectFinishOnce,
   firstAttemptCompletedTasks,
   waitParked,
@@ -273,8 +274,8 @@ describe('RunWorkflow', () => {
   });
 
   it('a history near the limit ends the run as failed with a plain reason, and cleanup runs', async () => {
-    // 61: the startup history grew by the `reopen-keeps-result` and then the `ticket-reply` patch marker (60 was too low, 61 passes); the limit must stay just above it.
-    const s = newRun({ historyEventLimit: 61 });
+    // 64: the startup history grew by the `reopen-keeps-result`, `ticket-reply` and then the `resource-gate` patch marker (62 was too low, 64 passes); the limit must stay just above it.
+    const s = newRun({ historyEventLimit: 64 });
     const h = await start(s);
     await s.logsStarted.promise;
     await waitPhase(h, 'running');
@@ -317,31 +318,40 @@ describe('RunWorkflow', () => {
   });
 
   it('cancel while waiting for a slot → cancelled, no Job, slot released, late grant ignored', async () => {
-    const s = newRun({ maxConcurrentRuns: 0 });
+    const s = newRun({ allocation: projectFits(0) });
     const h = await start(s);
     await waitPhase(h, 'waiting_slot');
     await h.signal(signals.cancel);
     const out = await h.result();
     expect(out.status).toBe('cancelled');
-    expect(statuses(s)).toEqual(['cancelled']);
+    // The queued run recorded why it waited before it was cancelled.
+    expect(statuses(s)).toEqual(['queued', 'cancelled']);
+    expect(s.statuses[0]?.waitReason).toBe('no_allocation_project');
     expect(count(s, 'createRunSecretAndJob')).toBe(0);
     expect(count(s, 'deleteJob')).toBe(0);
     expect(count(s, 'ensureJobGone')).toBe(0);
     expectFinishOnce(s);
     await gateForgot(s);
     // A slot opening up later must not grant (or start) anything for this run.
-    await env.client.workflow.getHandle(gateWorkflowId(s.ctx.projectId)).signal(signals.setLimit, 1);
+    await env.client.workflow
+      .getHandle(resourceGateWorkflowId)
+      .signal(signals.setAllocation, {
+        orgId: s.ctx.orgId,
+        projectId: s.ctx.projectId,
+        limits: projectFits(1).project,
+      });
     await gateForgot(s);
     expect(count(s, 'createRunSecretAndJob')).toBe(0);
   });
 
   it('a run that finds the project gate full posts the queued comment while it waits, then starts when a slot frees', async () => {
     const projectId = randomUUID();
-    const first = newRun({ projectId, maxConcurrentRuns: 1 });
+    const orgId = randomUUID();
+    const first = newRun({ orgId, projectId, allocation: projectFits(1) });
     const h1 = await start(first);
     await first.logsStarted.promise;
 
-    const second = newRun({ projectId, maxConcurrentRuns: 1 });
+    const second = newRun({ orgId, projectId, allocation: projectFits(1) });
     const h2 = await start(second);
     await waitFor(() => count(second, 'postComment:queued') === 1, 'queued comment');
     expect((await state(h2)).phase).toBe('waiting_slot');
