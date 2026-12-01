@@ -445,11 +445,11 @@ graph LR
 - Consumes: contracts and `routeAccess` (Task 1), tables (Task 2), validators (Task 5), `QUERY.gateTotals` (Task 3), seed helpers (Task 7).
 - Produces: `GET`/`PUT /api/platform/resource-allocations` and `GET /api/platform/resource-pool` per the spec table. `PUT` is atomic in one transaction, per-row version check, all-orgs budget sum, one `platform_audit_log` row per changed org, nothing on a rejected save. `GateTotalsClient.read(): Promise<GateTotals | null>` (null on any failure, never 5xx). The module registers an empty org controller slot for Task 12 only by Task 12 editing `resources.module.ts` (Task 12 depends on this task). Logs one warning at start when a pool key is unset (no secrets).
 
-- [ ] **Step 1: Write failing tests** (real guard, `withOrg`, as `agentdesk_app`): platform admin allowed; org owner and member get 403; bulk save all-or-nothing with a mixed-validity request; stale version rejected on two sequential saves (BR-7, 23); `pool_unset` 409 for guarantee > 0 but 0/0 saves (BR-26); reduce-only while over-allocated (BR-25); one audit row per changed org and none on rejection (BR-22); pool figures with `reserved` null and status 200 when the gate is unreadable (BR-30); response passes `expectContract`; a non-platform-admin org admin sending a bulk request gets 403 and nothing written.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- platform-resources`; confirm failure.
-- [ ] **Step 3: Implement** controller, service and module; every route through `checkTenantAccess`.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): add platform resource allocation routes`.
+- [x] **Step 1: Write failing tests** (real guard, `withOrg`, as `agentdesk_app`): platform admin allowed; org owner and member get 403; bulk save all-or-nothing with a mixed-validity request; stale version rejected on two sequential saves (BR-7, 23); `pool_unset` 409 for guarantee > 0 but 0/0 saves (BR-26); reduce-only while over-allocated (BR-25); one audit row per changed org and none on rejection (BR-22); pool figures with `reserved` null and status 200 when the gate is unreadable (BR-30); response passes `expectContract`; a non-platform-admin org admin sending a bulk request gets 403 and nothing written.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- platform-resources`; confirm failure.
+- [x] **Step 3: Implement** controller, service and module; every route through `checkTenantAccess`.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(api): add platform resource allocation routes`.
 
 ### Task 12: API org and project accounting and allocation routes
 
