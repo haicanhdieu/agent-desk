@@ -11,6 +11,8 @@ import { startLocalPg } from './local-pg';
 import { runMigrations } from './migrate';
 import { readTestPgConfig } from './test-pg-config';
 
+export { ensurePool, seedAllocations } from './testing-resources';
+
 export const TEST_PASSWORDS = { owner: 'owner-pw', app: 'app-pw', temporal: 'temporal-pw' } as const;
 
 export function urlFor(adminUrl: string, user: string, password: string, database: string): string {

@@ -341,11 +341,11 @@ graph LR
 
 - Produces `seedAllocations(db, { orgId, projectIds, ample?: boolean }): Promise<void>` (test only; gives ample org and project limits) and `ensurePool(env): void` (sets `RESOURCE_POOL_*` for tests). Produces local e2e helpers `seedOrgLimits(orgId, limits)`, `seedProjectLimits(projectId, limits)`, `setRunnerSize(projectId, size)`. Never a production default. `.env.example`, devbox env, e2e/fake stack and chart values set explicit pool values.
 
-- [ ] **Step 1: Write failing test** `seedAllocations gives each org and project ample limits and re-running changes nothing` in `packages/db/test/testing-resources.int.test.ts`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test`; confirm failure.
-- [ ] **Step 3: Implement** the helpers; wire the api, worker and e2e helpers; set the env values (confirm the chart path with `ls deploy` and adjust).
-- [ ] **Step 4: Run** the db tests; expect PASS. Run `pnpm typecheck` for touched packages.
-- [ ] **Step 5: Commit** `test(db): add allocation seed helpers and pool env values`.
+- [x] **Step 1: Write failing test** `seedAllocations gives each org and project ample limits and re-running changes nothing` in `packages/db/test/testing-resources.int.test.ts`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test`; confirm failure.
+- [x] **Step 3: Implement** the helpers; wire the api, worker and e2e helpers; set the env values (confirm the chart path with `ls deploy` and adjust).
+- [x] **Step 4: Run** the db tests; expect PASS. Run `pnpm typecheck` for touched packages.
+- [x] **Step 5: Commit** `test(db): add allocation seed helpers and pool env values`.
 
 ### Task 8: Worker resource gate workflow
 
