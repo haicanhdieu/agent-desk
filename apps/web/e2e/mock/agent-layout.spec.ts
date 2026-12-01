@@ -149,7 +149,7 @@ test('TC-61.3: Save limits stays pinned while the Limits panel scrolls', async (
   await expectColumnFits(page);
 });
 
-test('TC-314: Save limits aligns with the settings grid, not the page edge', async ({ page }) => {
+test('TC-314: Save limits aligns with the form fields', async ({ page }) => {
   await open(page, 900);
   await openAgentDestination(page, 'Limits');
   const label = box(page.getByText('Run time limit', { exact: true }));
@@ -160,16 +160,19 @@ test('TC-314: Save limits aligns with the settings grid, not the page edge', asy
   await expectPageFits(page);
 });
 
-test('TC-314: at a narrow width the intro stacks and Save limits aligns with the form', async ({ page }) => {
+test('TC-314: at a narrow width the supporting row stays above the form and Save limits aligns with it', async ({
+  page,
+}) => {
   await seedAgents(page, 'manyAgents');
   await page.setViewportSize({ width: 640, height: 900 });
   await page.goto(AGENT);
   await expect(heading(page)).toBeVisible();
   await openAgentDestination(page, 'Limits');
-  const intro = box(page.getByRole('heading', { level: 2, name: 'Limits' }));
+  // BR-365: the description is the page header's row, above the fields, at every width.
+  const copy = box(page.getByText('Applies to every agent in this project.', { exact: true }));
   const label = box(page.getByText('Run time limit', { exact: true }));
   const save = box(page.getByRole('button', { name: 'Save limits' }));
-  expect((await intro).y + (await intro).height).toBeLessThanOrEqual((await label).y);
+  expect((await copy).y + (await copy).height).toBeLessThanOrEqual((await label).y);
   expect((await save).x).toBeCloseTo((await label).x, 0);
   await expectPageFits(page);
 });

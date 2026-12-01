@@ -31,7 +31,8 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
 const projectBase = `/o/${ORG}/p/${INVOICER_API}`;
 
-const agentsHeading = (page: Page) => page.getByRole('heading', { level: 2, name: 'Agents', exact: true });
+/** The page heading of the Agents destination; the destinations each title the page (BR-365). */
+const agentsHeading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents', exact: true });
 const limitsField = (page: Page) => page.getByLabel('Run time limit', { exact: true });
 const webhook = (page: Page) => page.getByRole('radio', { name: 'Webhook' });
 const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });

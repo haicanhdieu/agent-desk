@@ -72,6 +72,15 @@ export interface DeskAgentProps {
   onDeleteProject?(): void;
 }
 
+/**
+ * The supporting line of a destination: one full-width row under the page title and above the content, the layout
+ * Routing rules and Workspace setup already use (BR-365). The destinations no longer draw their own intro column.
+ */
+const DESTINATION_META: Partial<Record<DeskAgentTab, ReactNode>> = {
+  github: 'Where commands come from and where agents write.',
+  limits: 'Applies to every agent in this project.',
+};
+
 const NO_LIST: AgentListProps = {
   rows: [],
   state: 'loading',
@@ -136,7 +145,7 @@ export function DeskAgent({
   return (
     <main className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
       <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
-        <PageHeader title={agentDestinationTitle(active)} />
+        <PageHeader title={agentDestinationTitle(active)} meta={DESTINATION_META[active]} />
         <div className={styles.agentPanel}>
           {active === 'agents' && <AgentsPanel list={agents} deleteDialog={deleteDialog} lead={lead} />}
           {active === 'github' && (

@@ -39,7 +39,9 @@ test.describe('BR-1: the Agents destination', () => {
   }) => {
     await open(page);
     await expect(currentProjectItem(page)).toHaveText('Agents');
-    await expect(page.getByRole('heading', { level: 2, name: 'Agents', exact: true })).toBeVisible();
+    // BR-365: the page header owns the title; the list draws no heading of its own, but keeps its copy.
+    await expect(page.getByRole('heading', { level: 1, name: 'Agents', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toHaveCount(1);
     await expect(
       page.getByText('Configure the agent runtimes and accounts available to this project.', { exact: true }),
     ).toBeVisible();

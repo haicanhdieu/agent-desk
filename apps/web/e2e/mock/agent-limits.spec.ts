@@ -1,14 +1,29 @@
 import { expect, test } from '@playwright/test';
 import { INVOICER_API, ORG, openAgentDestination } from './mock';
 
-// BR-43: Limits is its own destination, labelled Project-wide, apart from Agents.
-test('TC-43.1: Limits shows Project-wide, the every-agent line and the limits, not the Agents rows', async ({
+// BR-43: Limits is its own destination, apart from Agents. BR-365: its copy is one full-width row directly below the
+// page header, not an intro column in the panel.
+test('TC-43.1: Limits shows the every-agent line under the page title, and the limits, not the Agents rows', async ({
   page,
 }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
   await openAgentDestination(page, 'Limits');
-  await expect(page.getByText('Project-wide', { exact: true })).toBeVisible();
-  await expect(page.getByText('Applies to every agent in this project.')).toBeVisible();
+  const title = page.getByRole('heading', { level: 1, name: 'Limits', exact: true });
+  const copy = page.getByText('Applies to every agent in this project.', { exact: true });
+  // The copy sits in the page header, above the panel that holds the fields.
+  await expect(title.locator('xpath=ancestor::header[1]')).toContainText('Applies to every agent in this project.');
+  await expect(page.getByRole('region', { name: 'Limits' })).not.toContainText(
+    'Applies to every agent in this project.',
+  );
+  // ...and no intro column is left: no section heading, no badge.
+  await expect(page.getByRole('heading', { level: 2, name: 'Limits' })).toHaveCount(0);
+  await expect(page.getByText('Project-wide', { exact: true })).toHaveCount(0);
+  // Title first, the supporting row under it, the content under that.
+  const titleBox = await title.boundingBox();
+  const copyBox = await copy.boundingBox();
+  const fieldBox = await page.getByLabel('Run time limit', { exact: true }).boundingBox();
+  expect(copyBox && titleBox && copyBox.y >= titleBox.y + titleBox.height).toBe(true);
+  expect(fieldBox && copyBox && fieldBox.y >= copyBox.y + copyBox.height).toBe(true);
   for (const label of [
     'Run time limit',
     'Keep a paused run for',
@@ -24,7 +39,9 @@ test('TC-43.1: Limits shows Project-wide, the every-agent line and the limits, n
 
 test('TC-43.2: the Agents destination shows no limit field', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
-  await expect(page.getByRole('heading', { level: 2, name: 'Agents', exact: true })).toBeVisible();
+  // BR-365: the page header is the one and only heading named Agents.
+  await expect(page.getByRole('heading', { level: 1, name: 'Agents', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Agents', exact: true })).toHaveCount(1);
   for (const label of [
     'Run time limit',
     'Keep a paused run for',

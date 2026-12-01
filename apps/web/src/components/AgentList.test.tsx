@@ -26,9 +26,8 @@ function setup(props: Partial<AgentListProps> = {}) {
 }
 
 describe('AgentList', () => {
-  it('shows the heading, both description lines, Add agent and one row per agent', () => {
+  it('shows both description lines, Add agent and one row per agent', () => {
     setup();
-    expect(screen.getByRole('heading', { name: 'Agents' })).toBeInTheDocument();
     expect(
       screen.getByText('Configure the agent runtimes and accounts available to this project.'),
     ).toBeInTheDocument();
@@ -37,6 +36,20 @@ describe('AgentList', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add agent' })).toBeInTheDocument();
     expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(agentRowViews.length);
+  });
+
+  // BR-365: the page header owns the destination's title; the list draws no heading of its own (it would be a second
+  // "Agents" on the page), but keeps the copy that explains the rows and the default agent.
+  it('shows no heading of its own, only both description lines and Add agent', () => {
+    setup();
+    expect(screen.queryAllByRole('heading')).toHaveLength(0);
+    expect(
+      screen.getByText('Configure the agent runtimes and accounts available to this project.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('The default agent runs a command when its routing rule does not pick an agent.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add agent' })).toBeInTheDocument();
   });
 
   it('shows exactly one Default and Set as default on every other row but not that one', async () => {
