@@ -1,0 +1,108 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { AllocationTable, type AllocationTableProps, type AllocationTableRow } from './AllocationTable';
+
+const rows: AllocationTableRow[] = [
+  {
+    id: 'a',
+    name: 'Org A',
+    limits: { cpu: { guaranteed: 2000, maximum: 4000 }, memory: { guaranteed: 4096, maximum: 8192 } },
+    reserved: { cpu: 1000, memory: 2048 },
+    borrowed: { cpu: 0, memory: 0 },
+  },
+  {
+    id: 'b',
+    name: 'Org B',
+    limits: { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } },
+    reserved: null,
+    borrowed: null,
+  },
+];
+
+function setup(over: Partial<AllocationTableProps> = {}) {
+  const onChange = vi.fn();
+  render(<AllocationTable rows={rows} editable staged={{}} errors={{}} footer={null} onChange={onChange} {...over} />);
+  return { onChange };
+}
+
+const rowOf = (name: string) => {
+  const row = screen.getByRole('row', { name: new RegExp(name) });
+  return row;
+};
+
+describe('AllocationTable', () => {
+  it('shows a row per entity with editable cores and GB', () => {
+    setup();
+    expect(screen.getByLabelText('Org A Guaranteed CPU (cores)')).toHaveValue('2');
+    expect(screen.getByLabelText('Org A Maximum Memory (GB)')).toHaveValue('8');
+  });
+
+  it('reports an edited cell as the whole row of limits', async () => {
+    const { onChange } = setup();
+    const input = screen.getByLabelText('Org A Guaranteed CPU (cores)');
+    await userEvent.clear(input);
+    await userEvent.type(input, '3');
+    expect(onChange).toHaveBeenLastCalledWith('a', {
+      cpu: { guaranteed: 3000, maximum: 4000 },
+      memory: { guaranteed: 4096, maximum: 8192 },
+    });
+  });
+
+  it('marks staged rows and leaves the others unmarked', () => {
+    setup({
+      staged: { a: { cpu: { guaranteed: 3000, maximum: 4000 }, memory: { guaranteed: 4096, maximum: 8192 } } },
+    });
+    expect(rowOf('Org A')).toHaveAttribute('data-staged', 'true');
+    expect(within(rowOf('Org A')).getByText('Changed')).toBeInTheDocument();
+    expect(rowOf('Org B')).not.toHaveAttribute('data-staged');
+  });
+
+  it('shows the staged value instead of the saved one', () => {
+    setup({
+      staged: { a: { cpu: { guaranteed: 3000, maximum: 4000 }, memory: { guaranteed: 4096, maximum: 8192 } } },
+    });
+    expect(screen.getByLabelText('Org A Guaranteed CPU (cores)')).toHaveValue('3');
+  });
+
+  it('says "No limits set yet" for a row at 0 and 0', () => {
+    setup();
+    expect(within(rowOf('Org B')).getByText('No limits set yet')).toBeInTheDocument();
+  });
+
+  it('shows running and borrowed figures, and a dash when the gate cannot be read', () => {
+    setup();
+    expect(within(rowOf('Org A')).getByText('1 CPU · 2 GB')).toBeInTheDocument();
+    expect(within(rowOf('Org B')).getAllByText('Unavailable').length).toBe(2);
+  });
+
+  it('shows field errors on the matching input', () => {
+    setup({ errors: { a: { memoryMaximum: 'Maximum is larger than the platform capacity' } } });
+    expect(screen.getByLabelText('Org A Maximum Memory (GB)')).toHaveAccessibleDescription(
+      'Maximum is larger than the platform capacity',
+    );
+    expect(screen.getByLabelText('Org A Maximum Memory (GB)')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('renders the budget footer', () => {
+    setup({ footer: { used: '10 CPU · 40 GB', total: '16 CPU · 64 GB' } });
+    expect(screen.getByText('Budget: 10 CPU · 40 GB of 16 CPU · 64 GB guaranteed')).toBeInTheDocument();
+  });
+
+  it('has no inputs when not editable', () => {
+    setup({ editable: false });
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(within(rowOf('Org A')).getAllByText('2 CPU').length).toBeGreaterThan(0);
+  });
+
+  it('shows an empty state with no rows', () => {
+    setup({ rows: [] });
+    expect(screen.getByText('Nothing to allocate yet')).toBeInTheDocument();
+  });
+
+  it('shows a hint instead of inputs when rows are disabled', () => {
+    setup({ disabledHint: 'Set limits for this organization first' });
+    expect(screen.getByText('Set limits for this organization first')).toBeInTheDocument();
+    for (const box of screen.getAllByRole('textbox')) expect(box).toBeDisabled();
+  });
+});

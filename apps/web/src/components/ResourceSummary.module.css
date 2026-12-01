@@ -1,0 +1,71 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-8);
+  background: var(--panel);
+}
+.rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px 24px;
+}
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.name {
+  font-size: var(--fs-13);
+  font-weight: 500;
+  color: var(--text);
+}
+.value {
+  font-size: var(--fs-13);
+  color: var(--text);
+}
+.muted {
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.key {
+  display: inline-block;
+  width: 12px;
+  height: 8px;
+  margin-right: 6px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-3);
+  vertical-align: middle;
+}
+.keyWithin {
+  background: var(--run);
+  border-color: var(--run);
+}
+.keyBorrowed {
+  background: repeating-linear-gradient(135deg, var(--run) 0 2px, var(--panel) 2px 4px);
+  border-color: var(--run);
+}
+.skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
