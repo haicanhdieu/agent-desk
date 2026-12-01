@@ -29,7 +29,7 @@ export interface AgentListProps {
 
 const SKELETON_ROWS = 3;
 
-/** The Agents tab: heading, the default explained, Add agent, then the rows or their loading, empty and error state. */
+/** The Agents tab: the default explained and Add agent, then the rows or their loading, empty and error state. */
 export function AgentList({
   rows,
   state,
@@ -52,12 +52,10 @@ export function AgentList({
     </Button>
   );
   return (
-    <section className={styles.list} aria-labelledby="agent-list-heading">
+    // No heading here: the page header owns the destination's title, a second "Agents" would duplicate it (#365).
+    <section className={styles.list}>
       <header className={styles.head}>
         <div className={styles.headText}>
-          <h2 id="agent-list-heading" className={styles.title}>
-            Agents
-          </h2>
           <p className={styles.text}>Configure the agent runtimes and accounts available to this project.</p>
           <p className={styles.text}>The default agent runs a command when its routing rule does not pick an agent.</p>
         </div>
@@ -91,6 +89,7 @@ export function AgentList({
         {state === 'empty' && (
           <EmptyState
             title="No agents yet"
+            headingLevel={2}
             body="Add an agent so a routing rule has something to run. The first one you add becomes the project default."
             action={readOnly ? undefined : addAgent}
           />

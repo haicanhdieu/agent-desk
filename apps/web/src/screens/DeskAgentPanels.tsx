@@ -6,7 +6,6 @@ import {
   DurationInput,
   Field,
   Icon,
-  LabelChip,
   Skeleton,
   TextInput,
   UnitInput,
@@ -19,7 +18,6 @@ import {
   DangerZone,
   DeleteAgentDialog,
   KeyValue,
-  SettingsSection,
   TriggerModeSetting,
   type AgentListProps,
   type AgentPaneProps,
@@ -95,7 +93,7 @@ export interface GitHubPanelProps {
   lead?: ReactNode;
 }
 
-/** The GitHub connection tab: where commands come from and where agents write. */
+/** The GitHub connection tab: the connection details; its description is the page header's meta row (#365). */
 export function GitHubPanel({
   state = 'ready',
   error,
@@ -117,13 +115,10 @@ export function GitHubPanel({
   };
   const at = items.findIndex((g) => g.term === 'Repository') + 1 || items.length;
   const rows = [...items.slice(0, at), triggerRow, ...items.slice(at)];
+  // No intro column: the description is the page header's meta row (#365), so only the details are left here.
   return (
     <PanelScroll label="Repository connection" lead={lead}>
-      <SettingsSection
-        nested
-        title="Repository connection"
-        description="Where commands come from and where agents write."
-      >
+      <div className={styles.agentPanelBody}>
         {state === 'loading' && (
           <div role="status" aria-label="Loading the connection" aria-busy="true" className={styles.agentLoading}>
             <Skeleton variant="text" lines={4} width="70%" />
@@ -157,7 +152,7 @@ export function GitHubPanel({
             )}
           </>
         )}
-      </SettingsSection>
+      </div>
     </PanelScroll>
   );
 }
@@ -223,15 +218,11 @@ export function LimitsPanel({
   lead,
 }: LimitsPanelProps) {
   const { values, units, set, setUnit } = form;
+  // No intro column: the description is the page header's meta row (#365), so only the fields are left here.
   return (
     <>
       <PanelScroll label="Limits" lead={lead}>
-        <SettingsSection
-          nested
-          title="Limits"
-          description="Applies to every agent in this project."
-          badge={<LabelChip name="Project-wide" />}
-        >
+        <div className={styles.agentPanelBody}>
           <fieldset disabled={readOnly} className={styles.limitsFields}>
             <div className={`${styles.grid2Gap16} ${styles.limitsGrid}`}>
               <Field
@@ -360,7 +351,7 @@ export function LimitsPanel({
               </Field>
             </div>
           </fieldset>
-        </SettingsSection>
+        </div>
       </PanelScroll>
       {/* The bar is pinned under the scrolling panel; a refused save shows its banner in it, next to the button. */}
       {(error || !readOnly) && (

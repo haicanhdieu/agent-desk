@@ -31,7 +31,8 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 const agentPage = `/o/${ORG}/p/${INVOICER_API}/desk/agent`;
 const projectBase = `/o/${ORG}/p/${INVOICER_API}`;
 
-const agentsHeading = (page: Page) => page.getByRole('heading', { level: 2, name: 'Agents', exact: true });
+/** The page heading of the Agents destination; the destinations each title the page (#365). */
+const agentsHeading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents', exact: true });
 const limitsField = (page: Page) => page.getByLabel('Run time limit', { exact: true });
 const webhook = (page: Page) => page.getByRole('radio', { name: 'Webhook' });
 const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });
@@ -63,6 +64,12 @@ test.describe('BR-55: the Project menu destinations', () => {
     await openAgentPage(page);
     await openAgentDestination(page, 'Repository connection');
     await expect(currentProjectItem(page)).toHaveText('Repository connection');
+    // #365: the supporting copy is the page header's row, above the details, and the panel draws no heading of its own.
+    const connectionTitle = page.getByRole('heading', { level: 1, name: 'Repository connection', exact: true });
+    await expect(connectionTitle.locator('xpath=ancestor::header[1]')).toContainText(
+      'Where commands come from and where agents write.',
+    );
+    await expect(page.getByRole('heading', { level: 2, name: 'Repository connection' })).toHaveCount(0);
     await expect(webhook(page)).toBeVisible();
     await expect(agentsHeading(page)).toHaveCount(0);
     await expect(limitsField(page)).toHaveCount(0);

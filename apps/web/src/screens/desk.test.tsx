@@ -482,9 +482,45 @@ describe('DeskAgent', () => {
     expect(screen.getAllByRole('main')).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).toBeNull();
-    expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: 'Limits' })).toBeNull();
   });
+
+  // #365: the standard Desk page header (Routing rules, Workspace setup): the page title first, the destination's
+  // supporting line as one full-width row under it, then the content. No destination draws an intro column any more.
+  it('#365: GitHub keeps its description in the page header and draws no section heading', () => {
+    render(<DeskAgent {...base} tab="github" />);
+    const header = screen.getByRole('heading', { level: 1, name: 'Repository connection' }).closest('header')!;
+    expect(header).toContainElement(screen.getByText('Where commands come from and where agents write.'));
+    expect(screen.queryByRole('heading', { level: 2, name: 'Repository connection' })).toBeNull();
+    // The connection details still follow it, inside the destination's scroll area.
+    const area = screen.getByRole('region', { name: 'Repository connection' });
+    expect(area).toContainElement(screen.getByText('Repository'));
+  });
+
+  it('#365: Limits keeps its description in the page header, without the Project-wide badge or a section heading', () => {
+    render(<DeskAgent {...base} tab="limits" />);
+    const header = screen.getByRole('heading', { level: 1, name: 'Limits' }).closest('header')!;
+    expect(header).toContainElement(screen.getByText('Applies to every agent in this project.'));
+    expect(screen.queryByText('Project-wide')).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Limits' })).toBeNull();
+    expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
+  });
+
+  it('#365: Agents is the one heading named Agents and the list keeps its two copy lines', () => {
+    render(<DeskAgent {...base} />);
+    const headings = screen.getAllByRole('heading', { name: 'Agents' });
+    expect(headings).toHaveLength(1);
+    expect(headings[0].tagName).toBe('H1');
+    expect(
+      screen.getByText('Configure the agent runtimes and accounts available to this project.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('The default agent runs a command when its routing rule does not pick an agent.'),
+    ).toBeInTheDocument();
+  });
+
+  /** Each destination's one scrolling region; the page header names the destination (#365 dropped the section headings). */
+  const regionOf = (name: string) => (name === 'Agents' ? 'Agents list' : name);
 
   it.each(panels)('shows only the %s panel when that destination is selected', (name) => {
     const tab = { Agents: 'agents', 'Repository connection': 'github', Limits: 'limits', 'Danger zone': 'danger' }[
@@ -492,21 +528,16 @@ describe('DeskAgent', () => {
     ];
     render(<DeskAgent {...base} tab={tab as 'agents' | 'github' | 'limits' | 'danger'} onDeleteProject={vi.fn()} />);
     expect(screen.getByRole('heading', { level: 1, name })).toBeInTheDocument();
-    if (name === 'Danger zone') {
-      expect(screen.queryByRole('heading', { level: 2, name })).toBeNull();
-      expect(screen.getByRole('region', { name })).toBeInTheDocument();
-    } else {
-      expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
-    }
+    expect(screen.getByRole('region', { name: regionOf(name) })).toBeInTheDocument();
     for (const other of panels) {
-      if (other !== name) expect(screen.queryByRole('heading', { level: 2, name: other })).toBeNull();
+      if (other !== name) expect(screen.queryByRole('region', { name: regionOf(other) })).toBeNull();
     }
   });
 
   it('has no Danger zone panel without onDeleteProject, even when asked for', () => {
     render(<DeskAgent {...base} tab="danger" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Agents' })).toBeNull();
     expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     expect(screen.queryByRole('tablist')).toBeNull();
@@ -585,10 +616,9 @@ describe('DeskAgent', () => {
     const open = (extra: Partial<React.ComponentProps<typeof DeskAgent>> = {}) =>
       render(<DeskAgent {...base} tab="github" {...extra} />);
 
-    it('is a named focusable region with the section heading', () => {
+    it('is a named focusable region', () => {
       open();
       expect(screen.getByRole('region', { name: 'Repository connection' })).toHaveAttribute('tabindex', '0');
-      expect(screen.getByRole('heading', { level: 2, name: 'Repository connection' })).toBeInTheDocument();
     });
 
     it('adds a Trigger mode row after Repository, webhook by default', () => {
@@ -664,11 +694,9 @@ describe('DeskAgent', () => {
     const open = (extra: Partial<React.ComponentProps<typeof DeskAgent>> = {}) =>
       render(<DeskAgent {...base} tab="limits" {...extra} />);
 
-    it('says the limits are project-wide, with the seven fields', () => {
+    it('has the seven limit fields in its scrolling region', () => {
       open();
       expect(screen.getByRole('region', { name: 'Limits' })).toHaveAttribute('tabindex', '0');
-      expect(screen.getByText('Project-wide')).toBeInTheDocument();
-      expect(screen.getByText('Applies to every agent in this project.')).toBeInTheDocument();
       expect(screen.getByLabelText('Run time limit')).toHaveValue('30');
       expect(screen.getByLabelText('Runs per ticket')).toHaveValue('10');
     });
@@ -780,7 +808,7 @@ describe('DeskAgent', () => {
     it('a Danger zone address asked for without the right falls back to Agents', () => {
       render(<DeskAgent {...base} tab="danger" />);
       expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
+      expect(screen.getAllByRole('heading', { name: 'Agents' })).toHaveLength(1);
       expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
     });
   });
@@ -953,7 +981,7 @@ describe('DeskAgent and DeskRules in the shell', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 2, name: 'Danger zone' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
-    expect(screen.getByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { name: 'Agents' })).toHaveLength(1);
   });
 
   it('BR-44: the GitHub tab has no Send test ping, Manage installation or empty action row', () => {

@@ -38,8 +38,8 @@ const currentItems = () =>
     .map((a) => a.textContent);
 const search = (router: { state: { location: { search: unknown } } }) =>
   router.state.location.search as Record<string, unknown>;
-const panel = (name: string) =>
-  name === 'Danger zone' ? screen.getByRole('region', { name }) : screen.getByRole('heading', { level: 2, name });
+/** The one scrolling panel of a destination (#365: the page header names the destination, not a section heading). */
+const panel = (name: string) => screen.getByRole('region', { name: name === 'Agents' ? 'Agents list' : name });
 
 async function open(path = agentPage, scenario?: () => void, title = 'Agents') {
   const rendered = await renderRoute(path, scenario ? { scenario } : {});
@@ -61,7 +61,7 @@ describe('Agent & settings destinations (BR-55, BR-56)', () => {
       expect(link(name)).toBeInTheDocument();
     }
     expect(currentItems()).toEqual(['Agents']);
-    expect(await screen.findByRole('heading', { level: 2, name: 'Agents' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Agents list' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Run time limit')).not.toBeInTheDocument();
   });
 
