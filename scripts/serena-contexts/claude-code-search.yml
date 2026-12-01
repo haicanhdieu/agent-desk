@@ -1,6 +1,6 @@
 # Agent Desk runner pod: Serena's stock `claude-code` context (serena-agent 2.1.0) with ONE change: `search_for_pattern`
 # is no longer excluded, so builders get a text search from Serena instead of a denied shell grep
-# (scripts/serena-search-guard.mjs). Everything else is a verbatim copy; when SERENA_VERSION in scripts/runner-serena.sh
+# (scripts/serena-search-guard.mjs). Everything else is a verbatim copy except the reworded `description:` line; when SERENA_VERSION in scripts/runner-serena.sh
 # is bumped, re-copy the stock file and remove only that exclusion. runner-serena.sh installs this file as
 # ${SERENA_HOME:-~/.serena}/contexts/claude-code-search.yml and registers `--context claude-code-search`.
 description: Claude Code with search_for_pattern (CLI agent where file operations, basic edits, etc. are already covered; single project mode)

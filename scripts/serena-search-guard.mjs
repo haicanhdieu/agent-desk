@@ -4,7 +4,7 @@
 // own (split on ; && || | & newline, subshells and $( ) or backticks). Denied: cat/head/tail/sed/awk/grep/rg/perl/... on
 // a .ts/.tsx file (stdin redirects included), a recursive grep/rg over a code folder, `git grep` over code,
 // `xargs <reader>` and `find -exec <reader>` over code, and the Grep tool over TypeScript. Allowed: output redirects
-// (`2>/dev/null`, `> file`) are not reads, sed -i, anything outside this checkout (a run worktree, /tmp), docs and
+// (`2>/dev/null`, `> file`) are not reads, sed -i and perl -i, anything outside this checkout (a run worktree, /tmp), docs and
 // config, a recursive search that excludes *.ts and *.tsx or covers no TypeScript, git diff/show/log and `git grep` of another named ref (code-tools.md reads refs with git), the Read tool (Edit needs it), and any command that
 // contains the shell comment `# serena-fallback: <what failed>` (a real comment with a non-empty reason; a bare word,
 // an echo, a quoted string or a heredoc body does not count; use it only after a Serena call failed, never in advance). Unparseable
