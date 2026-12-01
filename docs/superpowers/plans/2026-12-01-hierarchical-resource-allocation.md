@@ -314,11 +314,11 @@ graph LR
 - Consumes: `runnerSizeOrDefault` (Task 3).
 - Produces: `JobSpecInput` gains `runnerSize: ResourceVector | null`; pod cpu/memory limits = `runnerSizeOrDefault(...)`, requests = min(env request, size). `FakeKubeGateway` accepts an optional `capacity: ResourceVector` and fails a create beyond it with a clear error (no new dependency).
 
-- [ ] **Step 1: Write failing tests**: `limits equal the runner size and requests are min(env request, size)`, `null runner size uses RUN_POD_* defaults`, `the gate reservation equals the pod limits (one function)`, `fake gateway rejects a job beyond its capacity`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- kube`; confirm failure.
-- [ ] **Step 3: Implement** both; numbers only reach the spec.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): size the run pod from the project runner size`.
+- [x] **Step 1: Write failing tests**: `limits equal the runner size and requests are min(env request, size)`, `null runner size uses RUN_POD_* defaults`, `the gate reservation equals the pod limits (one function)`, `fake gateway rejects a job beyond its capacity`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- kube`; confirm failure.
+- [x] **Step 3: Implement** both; numbers only reach the spec.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(core): size the run pod from the project runner size`.
 
 ### Task 7: Test seed helpers and pool env values
 

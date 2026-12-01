@@ -6,6 +6,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { z } from 'zod';
+import type { ResourceVector } from '../resources/types';
 import { assertSecretName } from '../secrets/secret-store';
 import {
   CONNECTION_ID_RE,
@@ -25,6 +26,7 @@ import {
   type SetupTestSecretRef,
   type V1Job,
 } from './gateway';
+import { cpuQuantityToMillicores, memoryQuantityToMiB } from './job-spec';
 
 const FAKE_POD = fileURLToPath(new URL('./fake-pod.mjs', import.meta.url));
 const FAKE_POD_FILE = 'fake-pod.mjs';
@@ -38,7 +40,12 @@ const OUTAGE_FILE = '.outage';
 /** What a pod saved on its volume (session marker, conversation), one directory per claim. */
 const VOLUME_DATA_DIR = '.volume-data';
 
-const JobFile = z.object({ labels: z.record(z.string(), z.string()), createdAt: z.string() });
+const JobFile = z.object({
+  labels: z.record(z.string(), z.string()),
+  createdAt: z.string(),
+  /** The Job's cpu and memory limits, kept for the capacity check. */
+  limits: z.object({ cpuMillicores: z.number(), memoryMiB: z.number() }).optional(),
+});
 const SecretFile = z.object({ labels: z.record(z.string(), z.string()), data: z.record(z.string(), z.string()) });
 const VolumeFile = z.object({ labels: z.record(z.string(), z.string()), size: z.string() });
 const execFileAsync = promisify(execFile);
@@ -46,6 +53,8 @@ const execFileAsync = promisify(execFile);
 export interface FakeKubeOptions {
   /** FAKE_TURN_MS for spawned pods (the pod's default is 2000). */
   turnMs?: number;
+  /** Total cpu and memory the fake cluster can hold; a Job whose limits do not fit fails to create. Absent: unlimited. */
+  capacity?: ResourceVector;
 }
 
 function assertJobName(name: string): void {
@@ -262,6 +271,27 @@ export class FakeKubeGateway implements KubeGateway {
     return out;
   }
 
+  /** cpu and memory limits of every other Job in the fake cluster (its own dir holds no job.json yet). */
+  private async usedLimits(except: string): Promise<ResourceVector> {
+    const used = { cpuMillicores: 0, memoryMiB: 0 };
+    let names: string[];
+    try {
+      names = await readdir(this.dir);
+    } catch {
+      return used;
+    }
+    for (const n of names) {
+      if (n === except || !JOB_NAME.test(n)) continue;
+      const raw = await readOrNull(join(this.dir, n, 'job.json'));
+      if (raw === null) continue;
+      const parsed = JobFile.safeParse(JSON.parse(raw));
+      if (!parsed.success || !parsed.data.limits) continue;
+      used.cpuMillicores += parsed.data.limits.cpuMillicores;
+      used.memoryMiB += parsed.data.limits.memoryMiB;
+    }
+    return used;
+  }
+
   async ensureJob(spec: V1Job): Promise<void> {
     this.assertReachable();
     const name = spec.metadata?.name ?? '';
@@ -273,12 +303,29 @@ export class FakeKubeGateway implements KubeGateway {
       if (err instanceof Error && 'code' in err && err.code === 'EEXIST') return;
       throw err;
     }
+    const container = spec.spec?.template.spec?.containers[0];
+    const limits = {
+      cpuMillicores: cpuQuantityToMillicores(String(container?.resources?.limits?.cpu ?? '0')),
+      memoryMiB: memoryQuantityToMiB(String(container?.resources?.limits?.memory ?? '0')),
+    };
+    if (this.opts.capacity) {
+      const used = await this.usedLimits(name);
+      if (
+        used.cpuMillicores + limits.cpuMillicores > this.opts.capacity.cpuMillicores ||
+        used.memoryMiB + limits.memoryMiB > this.opts.capacity.memoryMiB
+      ) {
+        await rm(dir, { recursive: true, force: true });
+        throw new Error(
+          `Job ${name} exceeds the cluster capacity: needs ${limits.cpuMillicores}m cpu and ${limits.memoryMiB}Mi memory, ` +
+            `${used.cpuMillicores}m and ${used.memoryMiB}Mi of ${this.opts.capacity.cpuMillicores}m and ${this.opts.capacity.memoryMiB}Mi in use`,
+        );
+      }
+    }
     await writeFile(
       join(dir, 'job.json'),
-      JSON.stringify({ labels: spec.metadata?.labels ?? {}, createdAt: new Date().toISOString() }),
+      JSON.stringify({ labels: spec.metadata?.labels ?? {}, createdAt: new Date().toISOString(), limits }),
     );
 
-    const container = spec.spec?.template.spec?.containers[0];
     const env: Record<string, string> = {};
     // Like the cluster: env comes from literal values and explicit secretKeyRefs only, so the workspace token key (a
     // mounted file) never becomes an env var.
