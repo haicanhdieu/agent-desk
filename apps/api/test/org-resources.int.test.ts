@@ -20,7 +20,9 @@ import {
   withOrg,
 } from '@agentdesk/db';
 import { FORBIDDEN_DETAIL } from '../src/access/authorize';
+import { GateAllocationClient } from '../src/resources/gate-allocation.client';
 import { GateTotalsClient } from '../src/resources/gate-totals.client';
+import { TEMPORAL_CLIENT } from '../src/temporal/temporal-client.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { asPlatformAdmin, createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -531,5 +533,62 @@ describe('run wait reason and queue position', () => {
       items: { id: string; queuePosition: number | null; waitReason: string | null }[];
     };
     expect(res.items.find((r) => r.id === mine)).toMatchObject({ queuePosition: 1, waitReason: 'org_full' });
+  });
+});
+
+describe('setAllocation signal to the resource gate', () => {
+  it('sends one signal per changed project with the session org id, even when the body names another org', async () => {
+    const w = await world('sig');
+    const other = await world('sigother');
+    await setOrgLimits(w.orgId, limits(4000, 8000, 4000, 8000));
+    const send = vi.spyOn(t.app.get(GateAllocationClient), 'send').mockResolvedValue();
+    const res = await put(w.owner, orgUrl(w, 'resource-allocations'), {
+      orgId: other.orgId,
+      rows: [
+        { projectId: w.p1, limits: limits(1000, 4000, 1000, 4000) },
+        { projectId: w.p2, limits: limits(0, 8000, 0, 8000) },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(send.mock.calls.map(([p]) => p)).toEqual([
+      { orgId: w.orgId, projectId: w.p1, limits: limits(1000, 4000, 1000, 4000) },
+      { orgId: w.orgId, projectId: w.p2, limits: limits(0, 8000, 0, 8000) },
+    ]);
+  });
+
+  it('sends a project that had no row (it inherited) with the limits now stored, and nothing for an unchanged one', async () => {
+    const w = await world('sig-inh');
+    await setOrgLimits(w.orgId, limits(4000, 8000, 4000, 8000));
+    const inherited = limits(0, 8000, 0, 8000);
+    const send = vi.spyOn(t.app.get(GateAllocationClient), 'send').mockResolvedValue();
+    const body = { rows: [{ projectId: w.p1, limits: inherited }] };
+    expect((await put(w.owner, orgUrl(w, 'resource-allocations'), body)).statusCode).toBe(200);
+    expect(send.mock.calls.map(([p]) => p)).toEqual([{ orgId: w.orgId, projectId: w.p1, limits: inherited }]);
+    send.mockClear();
+    expect((await put(w.owner, orgUrl(w, 'resource-allocations'), body)).statusCode).toBe(200);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the save is refused', async () => {
+    const w = await world('sig-refused');
+    await setOrgLimits(w.orgId, limits(1000, 4000, 1000, 4000));
+    const send = vi.spyOn(t.app.get(GateAllocationClient), 'send').mockResolvedValue();
+    const res = await put(w.owner, orgUrl(w, 'resource-allocations'), {
+      rows: [{ projectId: w.p1, limits: limits(0, 4001, 0, 1000) }],
+    });
+    expect(res.statusCode).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps the save when the signal cannot be sent', async () => {
+    const w = await world('sig-down');
+    await setOrgLimits(w.orgId, limits(4000, 8000, 4000, 8000));
+    const temporal = t.app.get<{ workflow: { signalWithStart: () => Promise<unknown> } }>(TEMPORAL_CLIENT);
+    vi.spyOn(temporal.workflow, 'signalWithStart').mockRejectedValue(new Error('temporal down'));
+    const res = await put(w.owner, orgUrl(w, 'resource-allocations'), {
+      rows: [{ projectId: w.p1, limits: limits(0, 1000, 0, 1000) }],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(await savedRows(w.orgId, w.p1)).toHaveLength(2);
   });
 });

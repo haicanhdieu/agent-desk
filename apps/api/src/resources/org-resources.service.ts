@@ -19,6 +19,7 @@ import type {
 import { writeAuditEntry } from '../audit/audit-entry';
 import { ValidationProblemException } from '../common/zod-validation';
 import { DB } from '../db/db.module';
+import { GateAllocationClient, type SetAllocationInput } from './gate-allocation.client';
 import { GateTotalsClient } from './gate-totals.client';
 import { ResourceConflictException } from './platform-resources.service';
 
@@ -54,6 +55,7 @@ export class OrgResourcesService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(GateTotalsClient) private readonly gate: GateTotalsClient,
+    @Inject(GateAllocationClient) private readonly allocations: GateAllocationClient,
   ) {}
 
   /** The org's limits from the platform table (a missing row reads 0/0). Only ever the session org's rows. */
@@ -175,6 +177,7 @@ export class OrgResourcesService {
     });
     if (duplicates.length > 0) throw new ValidationProblemException(duplicates);
 
+    const sent: SetAllocationInput[] = [];
     const changed = await withOrg(this.db, orgId, async (tx) => {
       // One save per org at a time: the guarantee check sums every project, so two saves must not interleave.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`resource_allocations:${orgId}`}))`);
@@ -234,11 +237,14 @@ export class OrgResourcesService {
           projectIds: [r.projectId],
         });
         written.push(r.projectId);
+        sent.push({ orgId, projectId: r.projectId, limits: r.limits });
       }
       const after = await this.projectInfo(tx, orgId);
       return after.filter((p) => written.includes(p.id)).map((p) => this.rowOf(p, org));
     });
 
+    // After the commit; a failed send is logged by the client and never fails the save.
+    for (const s of sent) await this.allocations.send(s);
     return changed;
   }
 }

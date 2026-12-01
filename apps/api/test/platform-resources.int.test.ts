@@ -7,7 +7,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { AllocationLimits, PlatformResourceAllocationsResponse, PlatformResourcePool } from '@agentdesk/contracts';
 import { connections, platformAuditLog, platformOrgAllocations, projects, withOrg } from '@agentdesk/db';
 import { FORBIDDEN_DETAIL } from '../src/access/authorize';
+import { GateAllocationClient } from '../src/resources/gate-allocation.client';
 import { GateTotalsClient } from '../src/resources/gate-totals.client';
+import { TEMPORAL_CLIENT } from '../src/temporal/temporal-client.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { asPlatformAdmin, createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -337,5 +339,41 @@ describe('pool', () => {
       available: 6500,
     });
     expect(body.figures.memory.borrowed).toBe(0);
+  });
+});
+
+describe('setAllocation signal to the resource gate', () => {
+  it('sends one signal per changed org, with the stored org id and no project', async () => {
+    const a = await createOrg(t, 'Res Sig A', 'res-sig-a');
+    const b = await createOrg(t, 'Res Sig B', 'res-sig-b');
+    const c = await createOrg(t, 'Res Sig C', 'res-sig-c');
+    const send = vi.spyOn(t.app.get(GateAllocationClient), 'send').mockResolvedValue();
+    const res = await put(t, admin, [
+      { orgId: a.id, version: 0, limits: limits(1000, 3000, 1000, 3000) },
+      { orgId: b.id, version: 0, limits: limits(0, 2000, 0, 2000) },
+      { orgId: c.id, version: 0, limits: limits(0, 0) },
+    ]);
+    expect(res.statusCode).toBe(200);
+    expect(send.mock.calls.map(([p]) => p)).toEqual([
+      { orgId: a.id, projectId: null, limits: limits(1000, 3000, 1000, 3000) },
+      { orgId: b.id, projectId: null, limits: limits(0, 2000, 0, 2000) },
+    ]);
+  });
+
+  it('sends nothing when the save is refused', async () => {
+    const a = await createOrg(t, 'Res Sig Refused', 'res-sig-refused');
+    const send = vi.spyOn(t.app.get(GateAllocationClient), 'send').mockResolvedValue();
+    const res = await put(t, admin, [{ orgId: a.id, version: 0, limits: limits(5000, 1000, 0, 0) }]);
+    expect(res.statusCode).toBe(409);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps the save when the signal cannot be sent', async () => {
+    const a = await createOrg(t, 'Res Sig Down', 'res-sig-down');
+    const temporal = t.app.get<{ workflow: { signalWithStart: () => Promise<unknown> } }>(TEMPORAL_CLIENT);
+    vi.spyOn(temporal.workflow, 'signalWithStart').mockRejectedValue(new Error('temporal down'));
+    const res = await put(t, admin, [{ orgId: a.id, version: 0, limits: limits(0, 2000, 0, 2000) }]);
+    expect(res.statusCode).toBe(200);
+    expect((await rowOf(a.id)).limits).toEqual(limits(0, 2000, 0, 2000));
   });
 });

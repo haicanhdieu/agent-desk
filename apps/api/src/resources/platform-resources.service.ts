@@ -25,6 +25,7 @@ import { requestContext } from '../common/request-context';
 import { ConflictProblemException, ValidationProblemException } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { GateAllocationClient } from './gate-allocation.client';
 import { GateTotalsClient } from './gate-totals.client';
 
 const ZERO: AllocationLimits = { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } };
@@ -79,6 +80,7 @@ export class PlatformResourcesService implements OnModuleInit {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(LOGGER) private readonly logger: Logger,
     @Inject(GateTotalsClient) private readonly gate: GateTotalsClient,
+    @Inject(GateAllocationClient) private readonly allocations: GateAllocationClient,
   ) {}
 
   onModuleInit(): void {
@@ -215,6 +217,8 @@ export class PlatformResourcesService implements OnModuleInit {
       { requestId: requestContext.get()?.requestId, actorUserId, orgIds: changed.map((c) => c.orgId) },
       'platform resource allocations saved',
     );
+    // After the commit; a failed send is logged by the client and never fails the save.
+    for (const c of changed) await this.allocations.send({ orgId: c.orgId, projectId: null, limits: c.after });
     const names = await this.db.orm
       .select({ id: organization.id, name: organization.name })
       .from(organization)
