@@ -129,11 +129,12 @@
   const memberEmail = (m, slug) => (AD.USERS[m.uid] && AD.USERS[m.uid].email) || EMAIL_OVERRIDE[m.handle] || m.handle.replace(/-/g, '.') + '@' + (slug === 'harbor-labs' ? 'harborlabs.dev' : slug + '.example');
 
   /* ---------- platform audit ---------- */
-  const ACTIONS = [['admin-added', 'Platform admin added'], ['admin-revoked', 'Platform admin revoked'], ['created', 'Organization created'], ['updated', 'Organization updated'], ['suspended', 'Organization suspended'], ['reactivated', 'Organization reactivated'], ['assign-added', 'Assignment added'], ['assign-removed', 'Assignment removed'], ['inv-created', 'Invitation created'], ['inv-resent', 'Invitation resent'], ['inv-revoked', 'Invitation revoked']];
+  const ACTIONS = [['admin-added', 'Platform admin added'], ['admin-revoked', 'Platform admin revoked'], ['created', 'Organization created'], ['updated', 'Organization updated'], ['suspended', 'Organization suspended'], ['reactivated', 'Organization reactivated'], ['assign-added', 'Assignment added'], ['assign-removed', 'Assignment removed'], ['inv-created', 'Invitation created'], ['inv-resent', 'Invitation resent'], ['inv-revoked', 'Invitation revoked'], ['resource-updated', 'Resource limits updated']];
   function paudit(k, x) {
     const u = AD.user();
     PS().audit.unshift(Object.assign({ id: 'pa' + Date.now() + Math.random(), time: now(), actor: { name: u ? u.name : 'Someone' }, k }, x));
   }
+  AD.paudit = paudit;
   function paudText(e) {
     const b = (x) => `<b style="font-weight:500">${esc(x)}</b>`;
     const who = b(e.actor.name);
@@ -151,6 +152,7 @@
       'inv-created': () => `${who} invited ${b(e.email)} to ${b(e.orgName)} as ${esc(e.role)}`,
       'inv-resent': () => `${who} resent the invitation for ${b(e.email)} to ${b(e.orgName)}`,
       'inv-revoked': () => `${who} revoked the invitation for ${b(e.email)} to ${b(e.orgName)}`,
+      'resource-updated': () => `${who} updated resource limits of ${b(e.orgName)}`,
     }[e.k]();
     return { html, title: html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'") };
   }

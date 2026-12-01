@@ -37,6 +37,7 @@
     logout15: s(15, '<path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="M16 8l4 4-4 4M20 12H9"/>'),
     envelope15: s(15, '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5 12 13l8.5-6.5"/>'),
     clock: s(15, '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+    gauge: s(15, '<path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/>'),
     copy: s(14, '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>'),
     stQueued: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
     stOk: '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.2l2.2 2.2 4.2-4.6" fill="none" stroke="#0F1A13" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
@@ -241,7 +242,7 @@
     const hasContent = !!a.role || a.projectNames.length > 0;
     return Object.assign({}, a, {
       isOwner: a.role === 'owner', orgAdmin, projectAdmin, hasContent,
-      general: orgAdmin, members: orgAdmin, audit: orgAdmin,
+      general: orgAdmin, members: orgAdmin, audit: orgAdmin, resources: orgAdmin,
       invitations: orgAdmin || projectAdmin,
       settings: orgAdmin || projectAdmin,
       createProject: orgAdmin,
@@ -255,7 +256,7 @@
     return all.filter((p) => a.projectNames.includes(p.id));
   };
   AD.settingsFirstTab = (p) => (p.general ? 'general' : p.invitations ? 'invitations' : null);
-  AD.settingsTabAllowed = (p, tab) => ({ general: p.general, members: p.members, audit: p.audit, invitations: p.invitations }[tab]);
+  AD.settingsTabAllowed = (p, tab) => ({ general: p.general, members: p.members, audit: p.audit, invitations: p.invitations, resources: p.resources }[tab]);
 
   /* ---------- dates, paging ---------- */
   AD.pageSize = () => AD.ui.pageSize || 20;
@@ -418,6 +419,7 @@
       case 'resent': html = `${b(who)} resent the invitation for ${b(ev.email)}`; break;
       case 'accepted': html = `${b(who)} accepted an invitation as ${AD.esc(ev.role)}`; break;
       case 'declined': html = `${b(who)} declined an invitation`; break;
+      case 'resource': html = `${b(who)} updated resource limits of ${b(ev.target)} (${AD.esc(ev.level)})`; break;
       default: html = `<span class="mono" style="color:var(--text)">${AD.esc(ev.key)}</span>`;
     }
     return { html, title: plain(html.replace(/<b[^>]*>/g, '').replace(/<\/b>/g, '')) };

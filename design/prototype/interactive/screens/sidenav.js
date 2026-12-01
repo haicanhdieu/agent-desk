@@ -37,6 +37,9 @@
     DeskAgentAddPhone DeskAgentEditPhone DeskAgentRowMenuPhone DeskAgentDeletePhone DeskAgentGitHubPhone DeskAgentLimitsPhone
     Setup2AgentPickedPhone Setup2AgentRejectedPhone`);
   const NEW = new Set(DESKTOP.concat(PHONE));
+  // Hierarchical resource allocation (2026-12-01 spec): its boards are drawn in the side menu shell too.
+  const RESOURCE_BOARDS = /^(PlatformCapacity|OrgResources|DeskAgentLimits(Runner|NoLimits|PlatformUnset|Usage)|Setup2AgentCodexRunner|RunsWaiting|RunsBlocked|RunWaiting|RunBlocked|RunFailedTooBig)/;
+  Object.keys(AD.B || {}).filter((n) => RESOURCE_BOARDS.test(n)).forEach((n) => NEW.add(n));
   SN.boards = Array.from(NEW);
   const boardWidth = (n) => (PHONE.includes(n) ? 390 : n === 'RunIdle1024' ? 1024 : 1440);
 
@@ -47,7 +50,13 @@
   const inSide = () => /^#\/side(\/|\?|$)/.test(location.hash);
   const parse = AD.parseHash;
   AD.parseHash = function () {
-    const r = parse();
+    let r = parse();
+    // The side menu is the only navigation: a plain address is opened in the side menu shell.
+    if (r.parts[0] !== 'side' && !noSide(r.path)) {
+      const h = location.hash.replace(/^#/, '');
+      history.replaceState(null, '', location.pathname + location.search + '#/side' + (h.charAt(0) === '/' ? h : '/' + h));
+      r = parse();
+    }
     r.side = r.parts[0] === 'side';
     if (r.side) { r.parts = r.parts.slice(1); r.path = '/' + r.path.split('/').slice(2).join('/'); }
     return r;
@@ -94,6 +103,8 @@
     const p = o + '/p/' + proj;
     let m;
     if (/^SignIn/.test(name)) return '/signin';
+    if (/^PlatformCapacity/.test(name)) return '/platform/capacity';
+    if (/^OrgResources/.test(name)) return o + '/settings/resources';
     if (/^RouteLoading|^RouteError/.test(name)) return o + '/projects';
     if (/^CreateOrg/.test(name)) return '/platform/orgs/new';
     if (/^MyInvitations/.test(name)) return '/invitations';
@@ -128,7 +139,7 @@
   function icon(label) {
     if (!iconMap) {
       iconMap = {};
-      ['RunsSideMenu', 'OrgMembersSideMenu', 'PlatformOrgsSideMenu', 'PlatformOrgProjectsSideMenu', 'ProjectsSideMenuPlatformAdmin'].forEach((b) => {
+      ['RunsSideMenu', 'OrgMembersSideMenu', 'PlatformOrgsSideMenu', 'PlatformOrgProjectsSideMenu', 'ProjectsSideMenuPlatformAdmin', 'OrgResources', 'PlatformCapacity'].forEach((b) => {
         frag(b).querySelectorAll('nav.s-menu li a').forEach((a) => {
           const c = a.cloneNode(true);
           c.querySelectorAll('.count-idle, svg').forEach((x) => x.remove());
@@ -169,7 +180,7 @@
       m.bar = 'platform';
       m.scope = { kind: 'platform' };
       m.crumbs = state ? [] : crumbs();
-      m.menu = platformMenu(screen === 'platform.admins' ? 'admins' : screen === 'platform.audit' ? 'audit' : 'orgs');
+      m.menu = platformMenu(screen === 'platform.admins' ? 'admins' : screen === 'platform.audit' ? 'audit' : screen === 'platform.capacity' ? 'capacity' : 'orgs');
       if (screen === 'platform.org') {
         const slug = AD.state.orgs.concat((AD.state.platform || {}).extraOrgs || []).map((o) => o.slug).find((s) => platformId(s) === pr.orgId);
         if (slug && ['overview', 'projects', 'members', 'invitations'].includes(pr.tab)) m.menu = platformOrgMenu(slug, pr.tab);
@@ -196,7 +207,7 @@
         m.project = pr.project;
         let active = null;
         if (screen === 'runs' || screen === 'run') active = 'runs';
-        if (screen === 'desk' && !state) active = pr.tab;
+        if (screen === 'desk' && !state) active = pr.tab === 'agent' ? ({ github: 'agentGithub', limits: 'agentLimits', danger: 'agentDanger' }[ctx.q.tab] || 'agent') : pr.tab;
         m.menu = projectMenu(pr.org, pr.project, active, screen === 'run' ? 'true' : 'page');
         if (screen === 'run' && !state) m.crumbs = [{ label: 'Runs', href: H('/o/' + pr.org + '/p/' + pr.project + '/runs') }, { label: 'Run ' + pr.n }];
         return m;
@@ -254,6 +265,7 @@
       p.invitations && item('invitations', 'Invitations', base + '/settings/invitations', active),
       p.audit && item('audit', 'Audit log', base + '/settings/audit', active),
       p.general && item('general', 'General', base + '/settings/general', active),
+      p.resources && item('resources', 'Resources', base + '/settings/resources', active),
     ].filter(Boolean);
     if (live && set.length) groups.push({ h: 'Settings', items: set });
     const foot = live && u.platform ? `<ul class="s-list"><li><a href="${H('/platform/orgs/' + platformId(slug))}" data-act="sn-pick">${I.ext}Manage in Platform</a></li></ul>` : '';
@@ -279,13 +291,15 @@
     const live = SN.ui.menu === 'live';
     const groups = [{ items: [item('runs', 'Runs', base + '/runs', active, { current, badge: live && sample ? sample.needs : 0 })] }];
     if (full && live) {
-      groups.push({ h: 'Configure', items: [['rules', 'Routing rules'], ['skills', 'Skills'], ['setup', 'Workspace setup'], ['agent', 'Agent & settings']].map(([k, l]) => item(k, l, base + '/desk/' + k, active)) });
+      const agent = (k, l, q) => item(k, l, base + '/desk/agent' + q, active);
+      groups.push({ h: 'Configure', items: [['rules', 'Routing rules'], ['skills', 'Skills'], ['setup', 'Workspace setup']].map(([k, l]) => item(k, l, base + '/desk/' + k, active)).concat([agent('agent', 'Agents', ''), agent('agentGithub', 'Repository connection', '?tab=github'), agent('agentLimits', 'Limits', '?tab=limits')]) });
       groups.push({ h: 'Access', items: [['members', 'Members'], ['audit', 'Audit log']].map(([k, l]) => item(k, l, base + '/desk/' + k, active)) });
+      if (p.orgAdmin) groups.push({ h: 'Danger zone', items: [item('agentDanger', 'Delete project', base + '/desk/agent?tab=danger', active)] });
     }
     return { label: 'Project menu', back: { label: 'All projects', href: H('/o/' + slug + '/projects') }, groups, foot: live ? repoFoot(slug, project) : '', state: SN.ui.menu };
   }
   function platformMenu(active) {
-    return { label: 'Platform menu', state: SN.ui.menu, groups: [{ items: [item('orgs', 'Organizations', '/platform/orgs', active), item('admins', 'Platform admins', '/platform/admins', active), item('audit', 'Audit log', '/platform/audit', active)] }] };
+    return { label: 'Platform menu', state: SN.ui.menu, groups: [{ items: [item('orgs', 'Organizations', '/platform/orgs', active), item('admins', 'Platform admins', '/platform/admins', active), item('capacity', 'Capacity', '/platform/capacity', active), item('audit', 'Audit log', '/platform/audit', active)] }] };
   }
   function platformOrgMenu(slug, tab) {
     const id = platformId(slug);
@@ -704,7 +718,7 @@
      screens/deskagent*.js and the multi-agent boards pin their own header, bars and scroll areas, so they are moved into
      the shell as they are, not rearranged like the other pages. */
   function multiAgentKind(host, ctx) {
-    if (ctx.screen === 'desk' && ctx.params.tab === 'agent' && host.querySelector('main > [role="tablist"][aria-label="Agent and project settings"]')) return 'agent';
+    if (ctx.screen === 'desk' && ctx.params.tab === 'agent' && host.querySelector('main[data-agent-page]')) return 'agent';
     if (ctx.screen === 'desk' && ctx.params.tab === 'rules' && host.querySelector('main [data-sc="list"]')) return 'rules';
     return null;
   }
@@ -746,13 +760,12 @@
   }
   function agentPage(host, w) {
     const main = host.querySelector('main');
-    const [headBox, tabs, panel] = Array.from(main.children);
-    const head = pageHeader(headBox.querySelector('h1'), [], []);
-    head.style.cssText = 'padding:' + (w === 'phone' ? '12px 16px 0' : '24px 32px 0') + ';border-bottom:0';
-    headBox.replaceWith(head);
+    const [headBox, panel] = Array.from(main.children);
+    host.querySelector('main').removeAttribute('data-agent-page');
+    // the page header is already drawn in the shared header layout; only the phone padding differs
+    if (w === 'phone') headBox.style.cssText = 'padding:12px 16px 0';
     setMain(main, 's-fill');
     host.firstElementChild.replaceWith(main);
-    tabs.style.padding = w === 'phone' ? '0 4px' : '0 20px';
     sidePadding(panel, w);
     if (w === 'wide') return;
     const kids = Array.from(panel.children);
@@ -760,11 +773,6 @@
     if (aside) paneInPlace(kids[0], aside);
     oneColumn(panel);
     if (w !== 'phone') return;
-    // One row of tabs that scrolls sideways inside itself.
-    tabs.style.overflowX = 'auto';
-    tabs.style.overflowY = 'hidden';
-    tabs.style.gap = '0';
-    Array.from(tabs.children).forEach((t) => { t.style.flex = '0 0 auto'; t.style.whiteSpace = 'nowrap'; });
     stackAgentRows(panel);
   }
   function rulesAgentPage(host, ctx, w) {

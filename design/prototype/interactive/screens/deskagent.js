@@ -1,4 +1,4 @@
-/* Desk > Agent & settings, live: several agents per project, as a tab strip (Agents, GitHub connection, Limits, Danger zone).
+/* Desk > Agent & settings, live: several agents per project, as four destinations opened from the project side menu (Agents, Repository connection, Limits, Delete project).
    Markup comes from screens/deskagent-view.js (the same functions draw the DeskAgent* boards). State is in memory and resets
    with the prototype. Spec: docs/superpowers/specs/2026-11-24-multi-agent-configs-design.md (BR-1 to BR-60).
    Also here: the live default of Routing rules (agent names, the agent picker) and of setup step 2 (one copy line), which
@@ -164,7 +164,7 @@
       body = V.github(Object.assign({ state }, st.gh, u.gh), o);
     } else if (tab === 'limits') {
       if (!u.lim.values) u.lim.values = Object.assign({}, st.limits);
-      body = V.limits({ values: u.lim.values, errors: u.lim.errors, saving: u.lim.saving, banner: u.lim.banner, readOnly: !a.write }, o);
+      body = V.limits({ values: u.lim.values, errors: u.lim.errors, saving: u.lim.saving, banner: u.lim.banner, readOnly: !a.write, extra: limitsExtra(ctx, u.lim, a) }, o);
     } else {
       body = V.danger(o);
     }
@@ -394,7 +394,7 @@
     }, 700);
   };
 
-  /* GitHub connection tab */
+  /* Repository connection destination */
   A['gh-mode'] = (el) => {
     const st = curStore(); const u = AD.ui.ag; const id = el.dataset.id;
     if (st.gh.mode === id) return;
@@ -420,9 +420,36 @@
   };
   A['gh-ping'] = () => { const fail = AD.takeFail(); if (fail) { AD.toast('err', 'Internal server error', 'Request ID: ' + AD.reqId()); return; } AD.toast('ok', 'Test ping sent', 'GitHub answered with 200.'); };
 
+  /* Runner size (hierarchical resource allocation spec): CPU in cores and memory in GB, each above 0 and not above the project maximum (BR-8).
+     A project maximum of 0 means no limits are set yet: the size is accepted and no run fits until an admin sets limits. */
+  const DEC = /^\d+(\.\d{1,3})?$/;
+  function runnerErrors(cpu, mem, max) {
+    const e = {};
+    const chk = (v, key, m) => {
+      const s = String(v).trim();
+      if (!DEC.test(s) || Number(s) <= 0) e[key] = 'Enter a size above 0.';
+      else if (m > 0 && Number(s) > m) e[key] = "Runner size is larger than this project's maximum";
+    };
+    chk(cpu, 'runnerCpu', max.cpu); chk(mem, 'runnerMem', max.mem);
+    return e;
+  }
+  const setupMax = () => { const o = (AD.resStore().orgs || []).find((x) => x.slug === AD.curOrg()); return o ? { cpu: o.cpu.m, mem: o.mem.m } : { cpu: 0, mem: 0 }; };
+  /* Capacity and Runner size sections of the Limits tab */
+  function limitsExtra(ctx, l, a) {
+    const rp = AD.resProject(ctx.orgSlug, ctx.params.project);
+    const v = l.values;
+    if (v.runnerCpu == null) { v.runnerCpu = rp.p ? rp.p.runner.cpu : '2'; v.runnerMem = rp.p ? rp.p.runner.mem : '4'; }
+    const saved = rp.p ? rp.p.runner : { cpu: '0', mem: '0' };
+    const above = (rp.cap.max.cpu > 0 && Number(saved.cpu) > rp.cap.max.cpu) || (rp.cap.max.mem > 0 && Number(saved.mem) > rp.cap.max.mem);
+    const noLimits = rp.cap.max.cpu === 0 || rp.cap.max.mem === 0;
+    const cap = Object.assign({ state: 'default', noLimits, platformUnset: rp.unset }, rp.cap);
+    const run = { cpu: v.runnerCpu, mem: v.runnerMem, maxCpu: rp.cap.max.cpu, maxMem: rp.cap.max.mem, readOnly: !a.write, saving: l.saving, noLimits, above, err: { cpu: (l.errors || {}).runnerCpu, mem: (l.errors || {}).runnerMem } };
+    return window.ADR.projectCapacity(cap, { live: true }) + window.ADR.runnerSize(run, { live: true });
+  }
+
   /* Limits tab */
   const DUR = { minutes: 1, hours: 60, days: 1440 };
-  const NUM_RULES = { idle: [1, 1440, 'minutes'], concurrent: [1, 20], perTicket: [1, 200], autoResume: [0, 10] };
+  const NUM_RULES = { idle: [1, 1440, 'minutes'], perTicket: [1, 200], autoResume: [0, 10] };
   A['lim-save'] = () => {
     const u = AD.ui.ag; const l = u.lim; if (l.saving) return;
     const v = l.values; const e = {};
@@ -436,14 +463,18 @@
       if (!whole(v[k])) e[k] = 'Enter a whole number.';
       else if (Number(v[k]) < lo || Number(v[k]) > hi) e[k] = k === 'autoResume' ? 'Automatic resumes must be between 0 and 10' : 'Use a value from ' + lo + ' to ' + hi + '.';
     });
+    const rp = AD.resProject(AD.cur.params.org, AD.cur.params.project);
+    Object.assign(e, runnerErrors(v.runnerCpu, v.runnerMem, rp.cap.max));
     l.errors = e; l.banner = null;
-    if (Object.keys(e).length) { u.focus = '#' + ({ timeout: 'l1', pausedKeep: 'l2', doneKeep: 'l3', idle: 'l4', concurrent: 'l5', perTicket: 'l6', autoResume: 'l7' }[Object.keys(e)[0]]); AD.render(); return; }
+    if (Object.keys(e).length) { u.focus = '#' + ({ timeout: 'l1', pausedKeep: 'l2', doneKeep: 'l3', idle: 'l4', perTicket: 'l6', autoResume: 'l7', runnerCpu: 'rs1', runnerMem: 'rs2' }[Object.keys(e)[0]]); AD.render(); return; }
     const fail = AD.takeFail();
     l.saving = true; AD.render();
     lag(() => {
       l.saving = false;
       if (fail === '403' || fail === '500') { l.banner = fail === '403' ? NO_ACCESS() : problem(500, 'Internal server error', 'Your values are still here. Try saving again.'); AD.render(); return; }
-      Object.assign(curStore().limits, v);
+      const keep = Object.assign({}, v); delete keep.runnerCpu; delete keep.runnerMem;
+      Object.assign(curStore().limits, keep);
+      if (rp.p) { const was = rp.p.runner; rp.p.runner = { cpu: String(v.runnerCpu).trim(), mem: String(v.runnerMem).trim() }; if (was.cpu !== rp.p.runner.cpu || was.mem !== rp.p.runner.mem) AD.addAudit(AD.cur.params.org, { k: 'resource', target: AD.cur.params.project, level: 'runner size, ' + was.cpu + ' CPU, ' + was.mem + ' GB to ' + rp.p.runner.cpu + ' CPU, ' + rp.p.runner.mem + ' GB' }); }
       AD.render(); AD.toast('ok', 'Limits saved', 'They apply to runs of every agent in this project.');
     }, 650);
   };
@@ -517,7 +548,7 @@
      Continue = create or choose the agent, save the credential, test it (the order in architecture 4a); a rejected or unreachable
      test stays on the step with "Continue anyway". A credential that contains "reject" gives Credential rejected, "unreach" Can't
      reach address, "odd" Can't verify; an OpenCode credentials file answers Not checkable (it cannot be probed). Scenarios w2-* seed the states of the story list. */
-  const newW2 = () => ({ kind: null, auth: null, token: '', baseUrl: '', model: null, typedModel: null, concurrent: '2', errors: {}, banner: null, step: null, result: null, modelState: 'standard', showSecret: false, seeded: null, returning: false, touched: false });
+  const newW2 = () => ({ kind: null, auth: null, token: '', baseUrl: '', model: null, typedModel: null, runnerCpu: '2', runnerMem: '4', errors: {}, banner: null, step: null, result: null, modelState: 'standard', showSecret: false, seeded: null, returning: false, touched: false });
   const w2form = () => { if (!AD.ui.w2) AD.ui.w2 = newW2(); return AD.ui.w2; };
   const W2_SNAPS = [['w2-none', 'Nothing picked, Continue pressed (error under the cards)'], ['w2-claude', 'Claude Code picked (address field shown)'], ['w2-codex', 'OpenAI Codex picked (sign-in file or API key, no address)'],
     ['w2-opencode', 'OpenCode picked (API endpoint and key chosen, model required)'], ['w2-saving', 'Saving the credential'], ['w2-errors', 'Field errors'], ['w2-rejected', 'Test failed: Credential rejected, Continue anyway'],
@@ -529,7 +560,7 @@
     if (scen === 'w2-codex') chooseKind(f, 'codex');
     if (scen === 'w2-opencode') { chooseKind(f, 'opencode'); setAuth(f, 'api_key'); f.baseUrl = 'https://llm.harbor-labs.dev/v1'; f.token = 'sk-xxxxxxxxxxxxxxxx'; }
     if (scen === 'w2-saving') { f.token = 'sk-ant-oat01-xxxxxxxxxxxx'; f.step = 'credential'; }
-    if (scen === 'w2-errors') { f.model = '_other'; f.typedModel = ''; f.concurrent = '25'; f.errors = { token: 'Paste the token to continue.', model: 'Enter a model name.', concurrent: 'Use a value from 1 to 20.' }; }
+    if (scen === 'w2-errors') { f.model = '_other'; f.typedModel = ''; f.runnerCpu = '30'; f.runnerMem = '0'; f.errors = { token: 'Paste the token to continue.', model: 'Enter a model name.', runnerCpu: "Runner size is larger than this project's maximum", runnerMem: 'Enter a size above 0.' }; }
     if (scen === 'w2-rejected') { f.auth = 'api_key'; f.token = 'sk-ant-api03-reject-xxxx'; f.result = { status: 'rejected' }; }
     if (scen === 'w2-returning') { const w = AD.state.wiz || { kind: 'claude', model: 'opus' }; Object.assign(f, { kind: w.kind, auth: w.auth !== undefined ? w.auth : (V.authsOf(w.kind)[0] || {}).id, model: w.model, returning: true }); }
     AD.ui.w2 = f; return f;
@@ -542,6 +573,7 @@
       if (f.seeded) f = AD.ui.w2 = newW2();
       if (AD.state.wiz && !f.touched && !f.kind) { f.returning = true; f.kind = AD.state.wiz.kind; f.auth = AD.state.wiz.auth !== undefined ? AD.state.wiz.auth : (V.authsOf(f.kind)[0] || {}).id; f.model = AD.state.wiz.model; }
     }
+    const mx = setupMax(); f.maxCpu = mx.cpu; f.maxMem = mx.mem;
     const b = AD.B.Setup2DefaultAgent;
     const html = AD.fixLinks(b.body).replace(/<main[\s\S]*<\/main>/, () => V.setupAgent(f, { live: true, on: 'w2', can: { write: true, secret: true } }));
     const focus = f.focus; f.focus = null;
@@ -586,8 +618,8 @@
     Object.assign(f.errors, checkWiz(f, kd));
     const ae = validateAddress(kd, (f.baseUrl || '').trim(), f.auth); if (ae) f.errors.baseUrl = ae;
     if (!kd.modelOptional && (f.model === '_other' || f.typedModel != null) && !(f.typedModel || '').trim()) f.errors.model = 'Enter a model name.';
-    if (!/^\d+$/.test(String(f.concurrent).trim()) || Number(f.concurrent) < 1 || Number(f.concurrent) > 20) f.errors.concurrent = 'Use a value from 1 to 20.';
-    if (Object.keys(f.errors).length) { f.focus = f.errors.baseUrl && f.errors.token ? '#ag-addr' : f.errors.token ? '#w-token' : f.errors.baseUrl ? '#ag-addr' : f.errors.model ? '#ag-model-typed' : '#w-conc'; AD.render(); return; }
+    Object.assign(f.errors, runnerErrors(f.runnerCpu, f.runnerMem, setupMax()));
+    if (Object.keys(f.errors).length) { f.focus = f.errors.baseUrl && f.errors.token ? '#ag-addr' : f.errors.token ? '#w-token' : f.errors.baseUrl ? '#ag-addr' : f.errors.model ? '#ag-model-typed' : f.errors.runnerCpu ? '#w-rs-cpu' : '#w-rs-mem'; AD.render(); return; }
     const fail = AD.takeFail();
     f.step = 'agent'; AD.render();
     lag(() => {
@@ -611,6 +643,7 @@
       f.model = t.value === 'OpenCode default' ? '' : t.value; f.typedModel = null; f.errors.model = null; return;
     }
     f[key] = t.value;
+    if (key === 'runnerCpu' || key === 'runnerMem') AD.resRuns();
     const ek = key === 'typedModel' ? 'model' : key;
     if (f.errors[ek]) { f.errors[ek] = null; const e = document.getElementById(t.id + 'e'); if (e) e.remove(); t.classList.remove('bad'); t.removeAttribute('aria-invalid'); }
   };
