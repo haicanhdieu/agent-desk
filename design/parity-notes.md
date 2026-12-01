@@ -854,3 +854,19 @@ What was checked without a browser:
 - `canvas.json` `order`, the `boardStories` keys in `storyIds.ts` and the length pinned in `coverage.test.ts` agree: 501 boards, no duplicates, same names in the same order.
 - All 117 boards of the spec's board list are in `order`. The nine `*.dc.html` files outside `order` (`DeskSkillsShell`, `OrgMembersShell`, `PlatformOrgMembersShell`, `PlatformOrgOverviewShell`, `ProjectsShell`, `ProjectsShellScopeMenu`, `ProjectsShellScopeMenuPlatformError`, `ProjectsShellSkipLink`, `RunsShell`) are on `main` already and predate this work.
 - `src/test/coverage.test.ts` passes (590 tests).
+
+## Agent & settings: destination title and supporting line in the page header (#365)
+
+The boards `DeskAgentGitHub*` (7 states) and `DeskAgentLimits*` (6 states) still draw the section heading and, on Limits,
+the "Project-wide" chip and the 260px intro column beside the fields
+(`design/prototype/project/DeskAgentLimits.dc.html`, the `<section>` at the panel's top). The app now draws one page header
+per destination, with the supporting sentence as its meta row under the title, the fields in one column (`agentPanelBody`)
+and no chip or section heading. The same change moves the Agents list's heading into the page header.
+
+- Recorded as intended drift, not fixed here: #365 asks for the standard Desk page header on every destination, and the
+  boards are the approved design for the multi-agent step; re-drawing them means updating `canvas.json`,
+  `storyIds.ts`, `scripts/parity.mjs` and regenerating `design/prototype/interactive`, which belongs to a design change.
+  A later parity run will show the two headings, the chip and the intro column as drift until the boards are updated.
+- No pair reviewed and no before/after screenshots: there is no Chromium in the runner pod, so `parity.mjs` and the
+  Storybook build were not run (the same reason earlier entries give). The look of the supporting row (13px, muted) is
+  asserted in `apps/web/e2e/mock/agent-limits.spec.ts` TC-43.1 instead.

@@ -10,7 +10,7 @@ Issue #360 is a later accepted change to this design. Wherever this document cal
 
 - The side menu's Configure items are Agents, Repository connection and Limits; the Danger zone group holds one item, Delete project. Icons are `bot`, `branch`, `sliders`, and `warning` for Delete project (Audit log uses `clock`).
 - The page header, breadcrumb and document title name the destination: Agents, Repository connection, Limits or Danger zone. A `?tab=danger` address without org-level `project:delete` falls back to Agents in the page, the menu and the title. Panes (`?agent=`) do not change the title.
-- The connection panel's region and heading are "Repository connection"; the Danger panel's region stays "Danger zone" but its duplicate visible `Danger zone` section heading is removed. The delete card, button and dialog are named "Delete project".
+- The connection panel's region is "Repository connection" and its heading is the page header's; the Danger panel's region stays "Danger zone" but its duplicate visible `Danger zone` section heading is removed. The delete card, button and dialog are named "Delete project".
 - The projects-list row action and the help copy that say "Agent & settings" keep that wording; only the destination labels and titles above changed.
 
 ## Summary
