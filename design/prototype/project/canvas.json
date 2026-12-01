@@ -4265,6 +4265,158 @@
    "h": 900,
    "title": "Capacity, guarantee refused while the platform total is not set",
    "expand": "fill"
+  },
+  "DeskAgentLimitsRunner.dc.html": {
+   "x": 0,
+   "y": 124360,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab with runner size",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsRunnerAboveMax.dc.html": {
+   "x": 1520,
+   "y": 124360,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, runner size above the maximum",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsRunnerFieldErrors.dc.html": {
+   "x": 3040,
+   "y": 124360,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, runner size field errors",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsRunnerReadOnly.dc.html": {
+   "x": 4560,
+   "y": 124360,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, runner size read only",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsRunnerSaving.dc.html": {
+   "x": 0,
+   "y": 125640,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, saving the runner size",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsNoLimits.dc.html": {
+   "x": 1520,
+   "y": 125640,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, no limits set yet",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsPlatformUnset.dc.html": {
+   "x": 3040,
+   "y": 125640,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, platform total not set",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsUsageLoading.dc.html": {
+   "x": 4560,
+   "y": 125640,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, loading usage",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsUsageError.dc.html": {
+   "x": 0,
+   "y": 126920,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, usage could not load",
+   "expand": "fill"
+  },
+  "Setup2AgentCodexRunner.dc.html": {
+   "x": 1520,
+   "y": 126920,
+   "w": 1440,
+   "h": 900,
+   "title": "Setup step 2, runner size",
+   "expand": "fill"
+  },
+  "Setup2AgentCodexRunnerFieldErrors.dc.html": {
+   "x": 3040,
+   "y": 126920,
+   "w": 1440,
+   "h": 900,
+   "title": "Setup step 2, runner size field errors",
+   "expand": "fill"
+  },
+  "RunsWaiting.dc.html": {
+   "x": 4560,
+   "y": 126920,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs, waiting for capacity",
+   "expand": "fill"
+  },
+  "RunsBlockedNoLimits.dc.html": {
+   "x": 0,
+   "y": 128200,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs, blocked: no capacity for the organization",
+   "expand": "fill"
+  },
+  "RunsBlockedPlatformUnset.dc.html": {
+   "x": 1520,
+   "y": 128200,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs, blocked: platform capacity not set",
+   "expand": "fill"
+  },
+  "RunWaiting.dc.html": {
+   "x": 3040,
+   "y": 128200,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 63, waiting for capacity",
+   "expand": "fill"
+  },
+  "RunBlockedNoLimits.dc.html": {
+   "x": 4560,
+   "y": 128200,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 63, blocked: no capacity for the organization",
+   "expand": "fill"
+  },
+  "RunBlockedNoProjectLimits.dc.html": {
+   "x": 0,
+   "y": 129480,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 63, blocked: no capacity for the project",
+   "expand": "fill"
+  },
+  "RunBlockedPlatformUnset.dc.html": {
+   "x": 1520,
+   "y": 129480,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 63, blocked: platform capacity not set",
+   "expand": "fill"
+  },
+  "RunFailedTooBig.dc.html": {
+   "x": 3040,
+   "y": 129480,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 64, failed: run size larger than the project maximum",
+   "expand": "fill"
   }
  },
  "order": [
@@ -4799,7 +4951,26 @@
   "PlatformCapacityStaged.dc.html",
   "PlatformCapacityStale.dc.html",
   "PlatformCapacityUnset.dc.html",
-  "PlatformCapacityUnsetFieldErrors.dc.html"
+  "PlatformCapacityUnsetFieldErrors.dc.html",
+  "DeskAgentLimitsRunner.dc.html",
+  "DeskAgentLimitsRunnerAboveMax.dc.html",
+  "DeskAgentLimitsRunnerFieldErrors.dc.html",
+  "DeskAgentLimitsRunnerReadOnly.dc.html",
+  "DeskAgentLimitsRunnerSaving.dc.html",
+  "DeskAgentLimitsNoLimits.dc.html",
+  "DeskAgentLimitsPlatformUnset.dc.html",
+  "DeskAgentLimitsUsageLoading.dc.html",
+  "DeskAgentLimitsUsageError.dc.html",
+  "Setup2AgentCodexRunner.dc.html",
+  "Setup2AgentCodexRunnerFieldErrors.dc.html",
+  "RunsWaiting.dc.html",
+  "RunsBlockedNoLimits.dc.html",
+  "RunsBlockedPlatformUnset.dc.html",
+  "RunWaiting.dc.html",
+  "RunBlockedNoLimits.dc.html",
+  "RunBlockedNoProjectLimits.dc.html",
+  "RunBlockedPlatformUnset.dc.html",
+  "RunFailedTooBig.dc.html"
  ],
  "notes": {
   "t-intro": {
@@ -4869,6 +5040,13 @@
    "x": 0,
    "y": 118760,
    "text": "Platform capacity",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "t-limits-runs": {
+   "x": 0,
+   "y": 124120,
+   "text": "Limits, runner size and queued runs",
    "kind": "title1",
    "maxW": 6000
   }

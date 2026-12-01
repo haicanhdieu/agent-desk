@@ -168,6 +168,10 @@ export const platformAuditFixtures: PlatformAuditEntryDto[] = [
     org: null,
     target: { type: 'invitation', id: auditId(109), label: 'new@example.com' },
   }),
+  // Numbers stay out of the entry: it names the organization whose limits changed.
+  entry(12, '2026-11-19T10:55:00.000Z', 'resource_allocation.updated', {
+    target: { type: 'org', id: acme.id, label: 'Acme' },
+  }),
 ];
 
 // The org detail tabs. Every directory org serves these until a scenario seeds others (a new org starts with none).

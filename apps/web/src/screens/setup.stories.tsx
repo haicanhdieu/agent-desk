@@ -17,7 +17,7 @@ import {
   user,
 } from '@/mocks';
 import { Setup1 as Setup1Screen } from './Setup1';
-import { Setup2 as Setup2Screen } from './Setup2';
+import { Setup2 as Setup2Screen, type Setup2Props } from './Setup2';
 import { Setup3 as Setup3Screen } from './Setup3';
 import { toModelList } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
@@ -224,6 +224,39 @@ export const Setup2AgentClaude: Story = {
 export const Setup2AgentCodex: Story = {
   name: 'Setup 2, add agent, OpenAI Codex picked',
   render: () => <Setup2Screen {...setup2Props} />,
+  play: async ({ canvasElement }) => {
+    await pickRadio(within(canvasElement), 'OpenAI Codex');
+  },
+};
+
+/** Codex picked, with the runner size (defaults prefilled) and a read-only Runs at once in place of Concurrent runs. */
+const runnerOf = (over: Partial<NonNullable<Setup2Props['runner']>> = {}): NonNullable<Setup2Props['runner']> => ({
+  value: { cpuMillicores: 1000, memoryMiB: 2048 },
+  maximum: { cpuMillicores: 12000, memoryMiB: 48 * 1024 },
+  ...over,
+});
+export const Setup2AgentCodexRunner: Story = {
+  name: 'Setup 2, add agent, runner size',
+  ...tall,
+  render: () => <Setup2Screen {...setup2Props} runner={runnerOf()} />,
+  play: async ({ canvasElement }) => {
+    await pickRadio(within(canvasElement), 'OpenAI Codex');
+  },
+};
+
+/** The runner size was refused: the messages sit under the fields and the typed entry stays. */
+export const Setup2AgentCodexRunnerFieldErrors: Story = {
+  name: 'Setup 2, add agent, runner size field errors',
+  ...tall,
+  render: () => (
+    <Setup2Screen
+      {...setup2Props}
+      runner={runnerOf({
+        value: { cpuMillicores: 16000, memoryMiB: 0 },
+        errors: { cpu: "Runner size is larger than this project's maximum", memory: 'Enter a size above 0.' },
+      })}
+    />
+  ),
   play: async ({ canvasElement }) => {
     await pickRadio(within(canvasElement), 'OpenAI Codex');
   },

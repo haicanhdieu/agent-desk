@@ -582,11 +582,11 @@ graph LR
 
 **Blocker from the spec: Storybook first** for Tasks 17 to 19 (see Task 15).
 
-- [ ] **Step 1: Write failing tests**: component tests for the changed screens' new states (Limits read-only and warn note, Setup2 read-only runs-at-once, blocked reason text order platform, org, project, audit label and filter option) and the fixtures-parse test.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test`; confirm failure.
-- [ ] **Step 3: Implement** the presentational changes, stories and registrations.
-- [ ] **Step 4: Run** tests, storybook build and parity; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): show runner size, queue reasons and audit labels in stories`.
+- [x] **Step 1: Write failing tests**: component tests for the changed screens' new states (Limits read-only and warn note, Setup2 read-only runs-at-once, blocked reason text order platform, org, project, audit label and filter option) and the fixtures-parse test.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test`; confirm failure.
+- [x] **Step 3: Implement** the presentational changes, stories and registrations.
+- [x] **Step 4: Run** tests, storybook build and parity; expect PASS.
+- [x] **Step 5: Commit** `feat(web): show runner size, queue reasons and audit labels in stories`.
 
 ### Task 17: Web navigation (side menus and Resources gate)
 

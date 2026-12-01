@@ -13,6 +13,7 @@ import {
   projectRoleCards,
   roleCards,
 } from '@/mocks';
+import { resourceAuditRows } from '@/mocks/audit';
 import type { MemberRowView, ProjectGrantView } from '@/mocks/types';
 import { OrgAudit as OrgAuditScreen, type OrgAuditProps } from './OrgAudit';
 import { OrgGeneral as OrgGeneralScreen, type OrgGeneralProps } from './OrgGeneral';
@@ -396,6 +397,12 @@ export const OrgAuditForbidden: Story = {
 export const OrgAuditPlatformSuspend: Story = {
   name: 'Audit log after reactivation: a platform admin suspended and reactivated the organization, no reason',
   render: () => audit({ kind: 'ready', rows: platformSuspendAuditRows }),
+};
+
+/** The allocation events worded as sentences: resource limits updated for two projects, a runner size changed. */
+export const OrgAuditResourceLimits: Story = {
+  name: 'Audit log, resource limits updated and runner size changed',
+  render: () => audit({ kind: 'ready', rows: resourceAuditRows }),
 };
 
 export const OrgAuditPlatformEdit: Story = {

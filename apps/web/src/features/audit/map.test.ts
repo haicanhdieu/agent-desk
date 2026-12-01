@@ -265,6 +265,40 @@ describe('toAuditRow: platform suspend and reactivate (BR-43)', () => {
   });
 });
 
+describe('toAuditRow: resource allocation (#367)', () => {
+  const ADA = { userId: 'u-ada', name: 'Ada Admin', handle: 'ada' };
+  it('words an allocation change of the organization with no project named', () => {
+    const row = toAuditRow(entry({ action: 'resource_allocation.updated', actor: ADA }), NOW, TZ);
+    expect(sentence(row).title).toBe('Ada Admin updated resource limits');
+  });
+  it('names the projects whose limits changed, as the invitation rows do', () => {
+    const row = toAuditRow(
+      entry({
+        action: 'resource_allocation.updated',
+        actor: ADA,
+        projects: [proj('invoicer-api'), proj('docs-site', 2)],
+      }),
+      NOW,
+      TZ,
+      'project',
+    );
+    expect(sentence(row).title).toBe('Ada Admin updated resource limits for invoicer-api, docs-site');
+  });
+  it('words a runner size change', () => {
+    const row = toAuditRow(
+      entry({ action: 'project.runner_size.updated', actor: ADA, projects: [proj('invoicer-api')] }),
+      NOW,
+      TZ,
+    );
+    expect(sentence(row).title).toBe('Ada Admin changed the runner size for invoicer-api');
+  });
+  it('shows no raw key for either', () => {
+    for (const action of ['resource_allocation.updated', 'project.runner_size.updated']) {
+      expect(toAuditRow(entry({ action, actor: ADA }), NOW, TZ).what.kind).toBe('sentence');
+    }
+  });
+});
+
 const proj = (name: string, n = 1) => ({ id: `b6000000-0000-4000-8000-${String(n).padStart(12, '0')}`, name });
 const named = (...names: string[]) => names.map((name, i) => proj(name, i + 1));
 const text = (row: ReturnType<typeof toAuditRow>) =>

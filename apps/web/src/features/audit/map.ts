@@ -28,6 +28,11 @@ const projectsTail = (dto: AuditEntryDto): AuditTextPart[] => {
   return phrase ? [plain(' to '), strong(phrase.text)] : [];
 };
 
+const projectsFor = (dto: AuditEntryDto): AuditTextPart[] => {
+  const phrase = projectsPhrase(dto.projects);
+  return phrase ? [plain(' for '), strong(phrase.text)] : [];
+};
+
 /** The whole sentence of an expired invitation: the Who column carries the actor, so no actor leads it. */
 function expiredParts(dto: AuditEntryDto): AuditTextPart[] {
   const label = dto.target.label;
@@ -122,6 +127,11 @@ function tail(dto: AuditEntryDto, scope: 'org' | 'project'): AuditTextPart[] | n
       return [plain(` accepted an invitation${role?.to ? ` as ${role.to}` : ''}`), ...projectsTail(dto)];
     case 'invitation.declined':
       return [plain(' declined an invitation'), ...projectsTail(dto)];
+    // Limits and runner size carry numbers only; the sentence names the projects they apply to.
+    case 'resource_allocation.updated':
+      return [plain(' updated resource limits'), ...projectsFor(dto)];
+    case 'project.runner_size.updated':
+      return [plain(' changed the runner size'), ...projectsFor(dto)];
     default:
       return null;
   }

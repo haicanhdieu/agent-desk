@@ -41,6 +41,7 @@ import {
   type PlatformMemberRowView,
   type PlatformProjectRowView,
 } from '@/mocks';
+import { platformAuditResourceRows } from '@/mocks/platform/audit';
 import { PlatformAudit as PlatformAuditScreen, type PlatformAuditProps } from './PlatformAudit';
 import { PlatformAdmins as PlatformAdminsScreen, type PlatformAdminsProps } from './PlatformAdmins';
 import { PlatformOrgDetail as PlatformOrgDetailScreen, type PlatformOrgDetailProps } from './PlatformOrgDetail';
@@ -464,6 +465,12 @@ export const PlatformAuditPaged: Story = {
         pagination: { ...pagination, page: 2, total: 25 },
       },
     }),
+};
+
+/** A resource limits change on top of the first page; its Action select option reads "Resource limits updated". */
+export const PlatformAuditResourceLimits: Story = {
+  name: 'Platform audit log, resource limits updated',
+  render: () => audit({ view: { kind: 'ready', rows: platformAuditResourceRows, pagination } }),
 };
 export const PlatformAuditOrgChip: Story = {
   name: 'Platform audit log, from "View audit log": filtered to one org, removable chip',

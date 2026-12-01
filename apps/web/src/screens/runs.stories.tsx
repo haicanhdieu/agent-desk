@@ -19,6 +19,7 @@ import {
 } from '@/mocks';
 import type { TicketGroup } from '@/mocks/types';
 import { Runs as RunsScreen } from './Runs';
+import { waitNote } from './RunDetail';
 import { RunsProblems as RunsProblemsScreen, type RunsProblemsWarning } from './RunsProblems';
 import { RunsPage, type RunsFilter } from './RunsPage';
 import { OrgShellFrame } from './orgShellFrame';
@@ -84,6 +85,43 @@ export const RunsQueuedOnly: Story = {
     <RunsScreen search={search} {...common} filter="all" counts={counts} groups={ticketGroups} waitingRun={63} />
   ),
 };
+
+// A queued run says why it waits in its status note (#367); the page counts its slots from the derived total.
+const waitingGroups = (note: string): TicketGroup[] =>
+  linkedTicketGroups.map((g) => ({
+    ...g,
+    runs: g.runs.map((r) => (r.id === 63 ? { ...r, statusNote: note } : r)),
+  }));
+const waitingBoard = (
+  name: string,
+  slots: { used: number; total: number },
+  reason: Parameters<typeof waitNote>[0],
+  position: number,
+): Story => ({
+  name,
+  decorators: artboard(1000),
+  globals: viewport(1440, 1000),
+  render: () => (
+    <RunsScreen search={search} {...linkedCommon} slots={slots} groups={waitingGroups(waitNote(reason, position))} />
+  ),
+});
+
+/** Run 63 waits for room: the level that is full and its place in the queue. */
+export const RunsWaiting: Story = waitingBoard('Runs, waiting for capacity', { used: 2, total: 2 }, 'project_full', 1);
+/** The organization has no limits yet: nothing fits, so the slot total is 0. */
+export const RunsBlockedNoLimits: Story = waitingBoard(
+  'Runs, blocked: no capacity for the organization',
+  { used: 0, total: 0 },
+  'no_allocation_org',
+  1,
+);
+/** The platform total is not set. */
+export const RunsBlockedPlatformUnset: Story = waitingBoard(
+  'Runs, blocked: platform capacity not set',
+  { used: 0, total: 0 },
+  'pool_unset',
+  1,
+);
 
 /** A search that matches nothing: the query in the title and a Clear search action. */
 export const RunsSearchEmpty: Story = {

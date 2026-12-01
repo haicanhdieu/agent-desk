@@ -14,11 +14,14 @@ const base = {
   idleEndSeconds: 1800,
   autoResumeMax: 5,
   setupStep: 'ready',
+  // The size of one run; null until a project admin sets it (the default applies). `maxConcurrentRuns` above is derived.
+  runnerSize: null,
 } as const;
 
 export const projectFixtures: ProjectDto[] = [
   {
     ...base,
+    runnerSize: { cpuMillicores: 4000, memoryMiB: 16384 },
     id: ids.project.invoicerApi,
     name: 'invoicer-api',
     repoPath: 'harbor-labs/invoicer-api',

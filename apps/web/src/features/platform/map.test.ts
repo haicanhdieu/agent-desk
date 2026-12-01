@@ -208,6 +208,7 @@ describe('PLATFORM_AUDIT_ACTION_LABELS', () => {
       'Platform admin revoked',
       'Organization created',
       'Organization updated',
+      'Resource limits updated',
       'Organization suspended',
       'Organization reactivated',
       'Assignment added',
@@ -224,6 +225,7 @@ describe('toPlatformAuditRow', () => {
     const t = (action: PlatformAuditEntryDto['action'], over: Partial<PlatformAuditEntryDto>) =>
       text(audit({ action, ...over }));
     expect(t('org.created', {})).toBe('Dev Admin created Acme');
+    expect(t('resource_allocation.updated', {})).toBe('Dev Admin updated the resource limits of Acme');
     expect(t('org.suspended', { reason: 'r' })).toBe('Dev Admin suspended Acme');
     expect(t('org.reactivated', { reason: 'r' })).toBe('Dev Admin reactivated Acme');
     expect(t('platform_admin.granted', { org: null, target: adminTarget })).toBe(
