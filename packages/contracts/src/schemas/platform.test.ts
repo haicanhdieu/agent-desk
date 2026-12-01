@@ -227,10 +227,16 @@ describe('OrgStatusChangeRequest (BR-33)', () => {
 });
 
 describe('PlatformAuditAction (BR-53)', () => {
-  it('has the eleven actions, including org.updated', () => {
-    expect(PlatformAuditAction.options).toHaveLength(11);
+  it('has the twelve actions, including org.updated and resource_allocation.updated', () => {
+    expect(PlatformAuditAction.options).toHaveLength(12);
     expect(PlatformAuditAction.options).toEqual(
-      expect.arrayContaining(['org.suspended', 'org.reactivated', 'org.updated', 'platform_admin.granted']),
+      expect.arrayContaining([
+        'org.suspended',
+        'org.reactivated',
+        'org.updated',
+        'resource_allocation.updated',
+        'platform_admin.granted',
+      ]),
     );
   });
 });

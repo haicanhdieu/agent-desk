@@ -40,7 +40,7 @@ beforeEach(async () => {
   await owner.connect();
   try {
     await owner.query('delete from platform_org_allocations');
-    await owner.query('delete from platform_audit_log where action = $1', ['org.updated']);
+    await owner.query('delete from platform_audit_log where action = $1', ['resource_allocation.updated']);
   } finally {
     await owner.end();
   }
@@ -91,7 +91,7 @@ async function rowOf(orgId: string) {
 
 async function auditRows(orgId: string) {
   const rows = await t.db.orm.select().from(platformAuditLog).where(eq(platformAuditLog.targetOrgId, orgId));
-  return rows.filter((r) => r.action === 'org.updated');
+  return rows.filter((r) => r.action === 'resource_allocation.updated');
 }
 
 const conflictCodes = (res: { json: () => unknown }): string[] =>

@@ -197,10 +197,10 @@ export class PlatformResourcesService implements OnModuleInit {
               set: { guaranteed, maximum, version, updatedAt: new Date(), updatedBy: actorUserId },
             });
         }
-        // Ids, levels and numbers only. 'org.updated' is the platform audit action the list already renders.
+        // Ids, levels and numbers only. 'resource_allocation.updated' is the platform audit action for allocation changes.
         await writePlatformAuditEntry(tx, {
           actorUserId,
-          action: 'org.updated',
+          action: 'resource_allocation.updated',
           targetType: 'org',
           targetId: r.orgId,
           targetOrgId: r.orgId,

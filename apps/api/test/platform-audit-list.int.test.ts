@@ -364,6 +364,20 @@ describe('the list (BR-45)', () => {
     expect(gone.items[0]?.changes).toEqual([{ field: 'name', from: 'A', to: 'B' }]);
   });
 
+  it('lists a resource_allocation.updated row, filterable by action, with no changes', async () => {
+    const orgId = randomUUID();
+    await t.db.orm.insert(platformAuditLog).values({
+      action: 'resource_allocation.updated',
+      targetType: 'org',
+      targetId: orgId,
+      targetOrgId: orgId,
+      payload: { change: 'resource_allocation', before: { cpu: 1 }, after: { cpu: 2 }, version: 2 },
+    });
+    const page = await listAs(admin, { orgId, action: 'resource_allocation.updated' });
+    expect(page.items).toHaveLength(1);
+    expect(page.items[0]).toMatchObject({ action: 'resource_allocation.updated', changes: [] });
+  });
+
   it('rejects a malformed org id or an unknown action with 400 for the platform admin, and lists nothing for an unknown org', async () => {
     expect((await listRoute(admin, { orgId: 'not-a-uuid' })).statusCode).toBe(400);
     expect((await listRoute(admin, { action: 'org.deleted' })).statusCode).toBe(400);
