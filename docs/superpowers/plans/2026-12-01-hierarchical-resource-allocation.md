@@ -292,11 +292,11 @@ graph LR
 
 - Consumes: Task 3 signatures; replaces the placeholders in `accounting.ts` and `validation.ts`.
 
-- [ ] **Step 1: Write failing tests**: derived (BR-9): `lower of floor(max/runner) for CPU and RAM`, `0, less than one run, CPU-bound, RAM-bound`, `null when no effective maximum is unlimited`, `effective maximum is min(project, org, pool)`. Project with no row inherits org maximum and guaranteed 0 (BR-27). Accounting (BR-14, 29, 30): `borrowed = max(0, reserved - guaranteed)`, `available = max(0, maximum - reserved)`, edges (nothing reserved, over-reserved after a lowered limit, unset pool). Validation: `guaranteed above maximum`, `child maximum above parent maximum` (BR-6), `children guarantees sum above parent guarantee counting all orgs, not only edited rows` (BR-7), `runner size above project maximum rejected, zero rejected, lowering a maximum below a runner size accepted` (BR-8, BR-31), `pool unset rejects a guarantee above 0 but accepts 0 and 0` (BR-26), `over-allocated pool accepts a save that raises no guarantee, rejects one that raises any` (BR-25), `stale version rejected`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- resources`; confirm failure.
-- [ ] **Step 3: Implement** the functions; validators return a list of `{ rowId, field, code }` errors, never throw, nothing partial.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): add derived concurrency, accounting and allocation validation`.
+- [x] **Step 1: Write failing tests**: derived (BR-9): `lower of floor(max/runner) for CPU and RAM`, `0, less than one run, CPU-bound, RAM-bound`, `null when no effective maximum is unlimited`, `effective maximum is min(project, org, pool)`. Project with no row inherits org maximum and guaranteed 0 (BR-27). Accounting (BR-14, 29, 30): `borrowed = max(0, reserved - guaranteed)`, `available = max(0, maximum - reserved)`, edges (nothing reserved, over-reserved after a lowered limit, unset pool). Validation: `guaranteed above maximum`, `child maximum above parent maximum` (BR-6), `children guarantees sum above parent guarantee counting all orgs, not only edited rows` (BR-7), `runner size above project maximum rejected, zero rejected, lowering a maximum below a runner size accepted` (BR-8, BR-31), `pool unset rejects a guarantee above 0 but accepts 0 and 0` (BR-26), `over-allocated pool accepts a save that raises no guarantee, rejects one that raises any` (BR-25), `stale version rejected`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- resources`; confirm failure.
+- [x] **Step 3: Implement** the functions; validators return a list of `{ rowId, field, code }` errors, never throw, nothing partial.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(core): add derived concurrency, accounting and allocation validation`.
 
 ### Task 6: Job spec runner size and fake cluster capacity
 
