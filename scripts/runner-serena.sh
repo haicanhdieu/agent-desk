@@ -96,7 +96,15 @@ step "register with Claude Code ($serena_bin, project from the working directory
 # worktree pointing at the original checkout. User scope, so a worktree (another project path to Claude Code) sees it too.
 # `claude mcp get` prints "  Scope: <scope>", "  Command: <exe>" and "  Args: <args>"; all must match, so a stale
 # entry (bare `serena`, a pinned --project, local scope) is replaced.
-want_args="start-mcp-server --context claude-code --agent-interface tools --project-from-cwd"
+# The stock claude-code context excludes search_for_pattern; scripts/serena-contexts/claude-code-search.yml is that
+# context minus that one exclusion. Serena finds a custom context by name in ${SERENA_HOME:-~/.serena}/contexts.
+# Always copied, so a changed file reaches the pod on the next setup; the registration below names it, so an entry that
+# still says `--context claude-code` is replaced.
+context_name=claude-code-search
+context_dir="${SERENA_HOME:-$HOME/.serena}/contexts"
+mkdir -p "$context_dir"
+cp "$(dirname "${BASH_SOURCE[0]}")/serena-contexts/$context_name.yml" "$context_dir/$context_name.yml"
+want_args="start-mcp-server --context $context_name --agent-interface tools --project-from-cwd"
 registered=0
 if got="$(claude mcp get serena 2>/dev/null)"; then
   if printf '%s\n' "$got" | grep -qxF "  Command: $serena_bin" &&

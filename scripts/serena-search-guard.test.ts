@@ -137,6 +137,13 @@ describe('serena-search-guard.mjs', () => {
     "sed -i 's/a/b/' packages/core/src/a.ts",
     'echo ok > packages/core/src/a.ts',
     'cat package.json',
+    // An edit script (heredoc body cut) followed by a test run or git command that names a .ts file is not a read.
+    "python3 - <<'E'\nprint(1)\nE\npnpm exec vitest run packages/core/src/a.test.ts",
+    "python3 - <<'E'\nprint(1)\nE\ngit diff --stat packages/core/src/a.ts",
+    // perl -i edits in place, the same as sed -i.
+    "perl -pi -e 's/a/b/' packages/core/src/a.ts",
+    'f=packages/core/src/a.ts; perl -0pi -e "s/a/b/" $f',
+    "perl -i.bak -pe 's/a/b/' packages/core/src/a.ts",
     'cat packages/core/src/a.ts # serena-fallback: find_symbol returned []',
     'grep -rn "\\.skip" packages # serena-fallback: no text-search tool offered',
   ])('allows %j', (command) => {
@@ -155,6 +162,20 @@ describe('serena-search-guard.mjs', () => {
     "cat apps/api/src/x.ts <<'EOF'\n# serena-fallback: x\nEOF",
   ])('denies %j, the marker is not a comment with a reason', (command) => {
     expect(denied(bash(command))).toBe(true);
+  });
+
+  it('names the search and edit tools and says the whole line was blocked', () => {
+    const reason: string = JSON.parse(bash('cat apps/api/src/x.ts').out).hookSpecificOutput.permissionDecisionReason;
+    for (const tool of [
+      'mcp__serena__search_for_pattern',
+      'mcp__serena__replace_content',
+      'mcp__serena__replace_symbol_body',
+      'mcp__serena__insert_after_symbol',
+      'mcp__serena__insert_before_symbol',
+    ]) {
+      expect(reason).toContain(tool);
+    }
+    expect(reason).toContain('nothing in it ran');
   });
 
   it('tells the agent a resume or earlier disconnect is not a failure', () => {
