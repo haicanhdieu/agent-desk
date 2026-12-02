@@ -735,11 +735,11 @@ graph LR
 
 - Covers: TC-9.6, TC-10.1, 10.2, TC-11.1, 11.2, TC-13.1, 13.2, TC-14.1 to 14.3, TC-15.1, 15.2, TC-16.1 to 16.3, TC-18.1 to 18.5, TC-19.4, TC-21.1 to 21.3 (seeded pre-existing 0/0 org), TC-24.1, 24.2, TC-27.2, TC-28.4, TC-29.4, TC-30.4. Fake-pod controls hold a run until released; waits use `waitFor` on fake-pod markers, no sleeps.
 
-- [ ] **Step 1: Write the specs** with the two-org seed and held fake pods from Task 7.
-- [ ] **Step 2: Run** only these specs on the local stack, same rule as Task 21.
-- [ ] **Step 3: Fix** spec bugs; report product bugs.
-- [ ] **Step 4: Re-run** the same specs; expect PASS.
-- [ ] **Step 5: Commit** `test(web): add local e2e for admission, borrowing and compatibility`.
+- [x] **Step 1: Write the specs** with the two-org seed and held fake pods from Task 7.
+- [x] **Step 2: Run** only these specs on the local stack, same rule as Task 21.
+- [x] **Step 3: Fix** spec bugs; report product bugs.
+- [x] **Step 4: Re-run** the same specs; expect PASS.
+- [x] **Step 5: Commit** `test(web): add local e2e for admission, borrowing and compatibility`.
 
 ### Task 23: ADRs, database doc and rollout runbook
 
