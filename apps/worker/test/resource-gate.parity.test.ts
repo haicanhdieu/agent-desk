@@ -43,6 +43,23 @@ table.push({ name: 'run larger than the pool maximum', input: { ...base, vector:
 table.push({ name: 'project full', input: { ...base, project: node([0, 0], [2000, 2048], [1800, 0]) } });
 table.push({ name: 'org full', input: { ...base, org: node([0, 0], [4000, 4096], [3800, 0]) } });
 table.push({ name: 'platform full', input: { ...base, pool: node([0, 0], [8000, 8192], [7800, 0]) } });
+table.push({
+  name: 'project and org full',
+  input: { ...base, project: node([0, 0], [2000, 2048], [1800, 0]), org: node([0, 0], [4000, 4096], [3800, 0]) },
+});
+table.push({
+  name: 'org and platform full',
+  input: { ...base, org: node([0, 0], [4000, 4096], [3800, 0]), pool: node([0, 0], [8000, 8192], [7800, 0]) },
+});
+table.push({
+  name: 'every level full',
+  input: {
+    ...base,
+    project: node([0, 0], [2000, 2048], [1800, 0]),
+    org: node([0, 0], [4000, 4096], [3800, 0]),
+    pool: node([0, 0], [8000, 8192], [7800, 0]),
+  },
+});
 table.push({ name: 'memory is the full dimension', input: { ...base, pool: node([0, 0], [8000, 8192], [0, 8000]) } });
 table.push({
   name: 'borrowing held back while a lender waits',
@@ -81,6 +98,16 @@ table.push({
 describe('resource gate algorithm parity with core', () => {
   it.each(table)('the algorithm file gives the same verdict as core admit: $name', ({ input }) => {
     expect(admit(input)).toEqual(coreAdmit(input));
+  });
+
+  it('keeps the old smallest-level-first reason for a gate recorded before the order changed', () => {
+    const both = {
+      ...base,
+      project: node([0, 0], [2000, 2048], [1800, 0]),
+      org: node([0, 0], [4000, 4096], [3800, 0]),
+    };
+    expect(admit({ ...both, legacyReasonOrder: true })).toEqual({ kind: 'wait', reason: 'project_full' });
+    expect(admit(both)).toEqual({ kind: 'wait', reason: 'org_full' });
   });
 
   it('orders the queue the same way as core orderQueue', () => {

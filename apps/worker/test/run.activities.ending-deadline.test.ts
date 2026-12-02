@@ -17,6 +17,7 @@ const CTX: RunContext = {
   status: 'running',
   timeoutSeconds: 900,
   maxConcurrentRuns: 3,
+  allocation: { project: null, org: null, pool: null, runner: { cpuMillicores: 500, memoryMiB: 512 } },
   idleEndSeconds: 600,
   endingDeadlineSeconds: 90,
 };

@@ -43,6 +43,8 @@ const act = proxyActivities<Pick<Activities, 'readPlatformPool'>>({
 const GATE_READS_POOL_PATCH = 'gate-reads-pool';
 /** Gates telling a queued run its reason changed: an execution recorded before it replays without the signal. */
 const GATE_SIGNALS_REASON_PATCH = 'gate-signals-reason';
+/** Gates naming the largest full level first: an execution recorded before it keeps naming the smallest. */
+const GATE_REASON_ORDER_PATCH = 'gate-reason-order';
 const POOL_POLL_INTERVAL = '30 seconds';
 
 /** Mirrors GATE_CONTINUE_AS_NEW_AFTER in @agentdesk/core (workflow code cannot import core). */
@@ -155,7 +157,14 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       await condition(wake);
     }
     dirty = false;
-    const snapshot: GateSnapshot = { pool, orgLimits, projectLimits, leases, queue };
+    const snapshot: GateSnapshot = {
+      pool,
+      orgLimits,
+      projectLimits,
+      leases,
+      queue,
+      legacyReasonOrder: !patched(GATE_REASON_ORDER_PATCH),
+    };
     const pass = runPass(snapshot);
     for (const runId of pass.granted) {
       const w = queue.find((x) => x.runId === runId);

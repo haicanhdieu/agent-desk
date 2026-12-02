@@ -333,13 +333,11 @@ describe('RunWorkflow', () => {
     expectFinishOnce(s);
     await gateForgot(s);
     // A slot opening up later must not grant (or start) anything for this run.
-    await env.client.workflow
-      .getHandle(resourceGateWorkflowId)
-      .signal(signals.setAllocation, {
-        orgId: s.ctx.orgId,
-        projectId: s.ctx.projectId,
-        limits: projectFits(1).project,
-      });
+    await env.client.workflow.getHandle(resourceGateWorkflowId).signal(signals.setAllocation, {
+      orgId: s.ctx.orgId,
+      projectId: s.ctx.projectId,
+      limits: { cpu: { guaranteed: 0, maximum: 500 }, memory: { guaranteed: 0, maximum: 1024 } },
+    });
     await gateForgot(s);
     expect(count(s, 'createRunSecretAndJob')).toBe(0);
   });

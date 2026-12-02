@@ -26,6 +26,8 @@ export interface AdmitInput {
   org: TenantNode;
   pool: TenantNode | null;
   lenderWaiting: boolean;
+  /** True for a gate recorded before the reason order changed: the smallest full level is named first. */
+  legacyReasonOrder?: boolean;
 }
 
 export interface QueueEntry {
@@ -72,9 +74,15 @@ export function admit(input: AdmitInput): AdmissionVerdict {
     return { kind: 'fail', code: 'run_exceeds_allocation' };
   }
 
-  if (!fitsWithin(add(project.reserved, vector), project.maximum)) return { kind: 'wait', reason: 'project_full' };
-  if (!fitsWithin(add(org.reserved, vector), org.maximum)) return { kind: 'wait', reason: 'org_full' };
+  if (input.legacyReasonOrder === true) {
+    if (!fitsWithin(add(project.reserved, vector), project.maximum)) return { kind: 'wait', reason: 'project_full' };
+    if (!fitsWithin(add(org.reserved, vector), org.maximum)) return { kind: 'wait', reason: 'org_full' };
+    if (!fitsWithin(add(pool.reserved, vector), pool.maximum)) return { kind: 'wait', reason: 'platform_full' };
+  }
+  // When several levels are full, the largest one is named: platform, then organization, then project.
   if (!fitsWithin(add(pool.reserved, vector), pool.maximum)) return { kind: 'wait', reason: 'platform_full' };
+  if (!fitsWithin(add(org.reserved, vector), org.maximum)) return { kind: 'wait', reason: 'org_full' };
+  if (!fitsWithin(add(project.reserved, vector), project.maximum)) return { kind: 'wait', reason: 'project_full' };
 
   if (!within && lenderWaiting) {
     return { kind: 'wait', reason: withinGuaranteeOf(org, vector) ? 'org_full' : 'platform_full' };
@@ -140,6 +148,8 @@ export interface GateSnapshot {
   projectLimits: Record<string, AllocationLimits>;
   leases: Lease[];
   queue: Waiter[];
+  /** True while replaying a gate recorded before the reason order changed (see `admit`). */
+  legacyReasonOrder?: boolean;
 }
 
 export interface PassResult {
@@ -230,7 +240,13 @@ export function runPass(snap: GateSnapshot): PassResult {
         (o) =>
           o.runId !== entry.runId && o.withinGuarantee && (o.orgId !== entry.orgId || o.projectId !== entry.projectId),
       );
-      const verdict = admit({ vector: w.vector, kind: w.kind, ...n, lenderWaiting });
+      const verdict = admit({
+        vector: w.vector,
+        kind: w.kind,
+        ...n,
+        lenderWaiting,
+        legacyReasonOrder: snap.legacyReasonOrder,
+      });
       if (verdict.kind === 'grant') {
         leases.push({ runId: w.runId, orgId: w.orgId, projectId: w.projectId, vector: w.vector });
         granted.push(w.runId);

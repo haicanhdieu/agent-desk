@@ -20,7 +20,7 @@ const withinGuaranteeOf = (node: TenantNode, vector: ResourceVector): boolean =>
 
 /**
  * Decide what the gate does with one request. Pure: no clock, no I/O.
- * Order: exempt kinds, blocked (platform, org, project), too large, full level, lender protection.
+ * Order: exempt kinds, blocked (platform, org, project), too large, full level (largest first), lender protection.
  * Disk is not part of the vector.
  */
 export function admit(input: AdmitInput): AdmissionVerdict {
@@ -41,9 +41,10 @@ export function admit(input: AdmitInput): AdmissionVerdict {
     return { kind: 'fail', code: 'run_exceeds_allocation' };
   }
 
-  if (!fitsWithin(add(project.reserved, vector), project.maximum)) return { kind: 'wait', reason: 'project_full' };
-  if (!fitsWithin(add(org.reserved, vector), org.maximum)) return { kind: 'wait', reason: 'org_full' };
+  // When several levels are full, the largest one is named: platform, then organization, then project.
   if (!fitsWithin(add(pool.reserved, vector), pool.maximum)) return { kind: 'wait', reason: 'platform_full' };
+  if (!fitsWithin(add(org.reserved, vector), org.maximum)) return { kind: 'wait', reason: 'org_full' };
+  if (!fitsWithin(add(project.reserved, vector), project.maximum)) return { kind: 'wait', reason: 'project_full' };
 
   if (!within && lenderWaiting) {
     // The level that would lend is the one named: other orgs when the org borrows, sibling projects otherwise.

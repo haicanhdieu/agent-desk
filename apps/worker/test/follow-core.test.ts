@@ -124,6 +124,7 @@ describe('run followPodLogs pending limit', () => {
         status: 'starting' as const,
         timeoutSeconds: 60,
         maxConcurrentRuns: 1,
+        allocation: { project: null, org: null, pool: null, runner: { cpuMillicores: 500, memoryMiB: 512 } },
       };
       const err = await new MockActivityEnvironment().run(acts.followPodLogs, ctx).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ApplicationFailure);

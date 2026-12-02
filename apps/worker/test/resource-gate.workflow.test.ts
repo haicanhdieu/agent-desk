@@ -272,27 +272,54 @@ describe('ResourceGateWorkflow', () => {
   });
 
   it('tells a queued run when its reason changes from project_full to org_full, and only then (BR-10)', async () => {
-    const c = await startGate(4, ['r1', 'r2', 'r3']);
-    await allocate(c, null, limits(0, 2));
+    const c = await startGate(4, ['r1', 'r2', 'r3', 'r4']);
+    await allocate(c, null, limits(0, 3));
     await allocate(c, 'p1', limits(0, 1));
-    await allocate(c, 'p2', limits(0, 1));
+    await allocate(c, 'p2', limits(0, 2));
     await request(c, 'r1');
     await request(c, 'r3', { project: 'p2' });
     await request(c, 'r2');
     let st = await settle(c.gate);
+    // The project is full; the org still has room, so the project is the level named.
     expect(st.queue).toEqual([{ runId: c.ids('r2')[0], reason: 'project_full' }]);
     // The first reason comes back from the request, so nothing is signalled for it.
     expect(await reasonSignals(c, 'r2')).toEqual([]);
-    // The project may now take a second pod, but the org is full of its other project's run.
-    await allocate(c, 'p1', limits(0, 2));
+    // The org's other project takes the last org slot: the org is now full as well, and the larger level is named.
+    await request(c, 'r4', { project: 'p2' });
     st = await settle(c.gate);
     expect(st.queue).toEqual([{ runId: c.ids('r2')[0], reason: 'org_full' }]);
     expect(await reasonSignals(c, 'r2')).toEqual(['org_full']);
     // Another pass with the same reason sends nothing again.
-    await allocate(c, 'p1', limits(0, 2));
+    await allocate(c, 'p1', limits(0, 1));
     await settle(c.gate);
     expect(await reasonSignals(c, 'r2')).toEqual(['org_full']);
-    expect([await reasonSignals(c, 'r1'), await reasonSignals(c, 'r3')]).toEqual([[], []]);
+    expect([await reasonSignals(c, 'r1'), await reasonSignals(c, 'r3'), await reasonSignals(c, 'r4')]).toEqual([
+      [],
+      [],
+      [],
+    ]);
+    await c.gate.terminate();
+  });
+
+  it('names the largest full level when the project and its org are both full (TC-16.3)', async () => {
+    const c = await startGate(4, ['r1', 'r2']);
+    await allocate(c, null, limits(0, 1));
+    await allocate(c, 'p1', limits(0, 1));
+    await request(c, 'r1');
+    await request(c, 'r2');
+    const st = await settle(c.gate);
+    expect(st.queue).toEqual([{ runId: c.ids('r2')[0], reason: 'org_full' }]);
+    await c.gate.terminate();
+  });
+
+  it('names the platform when the platform, the org and the project are all full', async () => {
+    const c = await startGate(1, ['r1', 'r2']);
+    await allocate(c, null, limits(0, 1));
+    await allocate(c, 'p1', limits(0, 1));
+    await request(c, 'r1');
+    await request(c, 'r2');
+    const st = await settle(c.gate);
+    expect(st.queue).toEqual([{ runId: c.ids('r2')[0], reason: 'platform_full' }]);
     await c.gate.terminate();
   });
 

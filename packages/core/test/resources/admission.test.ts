@@ -45,6 +45,19 @@ describe('admit', () => {
     expect(admit(base(over))).toEqual({ kind: 'wait', reason });
   });
 
+  const projectFull = node([2000, 4096], [4000, 8192], [3500, 4096]);
+  const orgFull = node([4000, 8192], [8000, 16384], [7500, 8192]);
+  const poolFull = node([0, 0], [16000, 32768], [15500, 1000]);
+
+  it.each([
+    ['project and org are full', { project: projectFull, org: orgFull }, 'org_full'],
+    ['project and platform are full', { project: projectFull, pool: poolFull }, 'platform_full'],
+    ['org and platform are full', { org: orgFull, pool: poolFull }, 'platform_full'],
+    ['every level is full', { project: projectFull, org: orgFull, pool: poolFull }, 'platform_full'],
+  ] as const)('names the largest full level first when %s', (_name, over, reason) => {
+    expect(admit(base(over))).toEqual({ kind: 'wait', reason });
+  });
+
   it('waits on memory alone when cpu fits', () => {
     expect(admit(base({ project: node([2000, 4096], [4000, 8192], [0, 7000]) }))).toEqual({
       kind: 'wait',
