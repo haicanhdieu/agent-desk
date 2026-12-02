@@ -44,6 +44,9 @@ export interface RunContext {
     pool: ResourceVector | null;
     /** What one run reserves and its pod limits: the project's runner size, or the env default. */
     runner: ResourceVector;
+    /** Newest `updated_at` (epoch ms) of the rows behind `org` / `project`; absent when there are none. */
+    orgVersion?: number;
+    projectVersion?: number;
   };
   /** Idle end, seconds. The project's idle-end setting (default `IDLE_END_SECONDS`, 1800); a field so the policy is not baked into workflow code. */
   idleEndSeconds?: number;

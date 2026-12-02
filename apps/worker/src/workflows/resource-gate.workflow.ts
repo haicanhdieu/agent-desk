@@ -18,7 +18,16 @@ import {
   setAllocation,
   waitReasonChanged,
 } from './signals';
-import { projectKey, runPass, sumVectors, type GateSnapshot, type Lease, type Waiter } from './resource-gate-algo';
+import {
+  projectKey,
+  runPass,
+  seedReplaces,
+  signalReplaces,
+  sumVectors,
+  type GateSnapshot,
+  type Lease,
+  type Waiter,
+} from './resource-gate-algo';
 
 export interface ResourceGateInput {
   /** The platform total; null or absent means unset (every run waits as `pool_unset`). */
@@ -32,6 +41,8 @@ export interface ResourceGateInput {
   reasons?: Record<string, WaitReason>;
   /** Next queue sequence number; carried so queue order survives continue-as-new. */
   seq?: number;
+  /** Version of the limits held per tenant (`org:{orgId}` or the project key), where one is known. */
+  versions?: Record<string, number>;
 }
 
 const act = proxyActivities<Pick<Activities, 'readPlatformPool'>>({
@@ -65,6 +76,12 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   const failed: Record<string, 'run_exceeds_allocation'> = { ...(input.failed ?? {}) };
   const reasons: Record<string, WaitReason> = { ...(input.reasons ?? {}) };
   let seq = input.seq ?? 0;
+  // Version (newest `updated_at`, epoch ms) of the limits held per tenant key, where one is known.
+  const versions: Record<string, number> = { ...(input.versions ?? {}) };
+  const setVersion = (key: string, version: number | undefined): void => {
+    if (version === undefined) delete versions[key];
+    else versions[key] = version;
+  };
   // Runs that need a (re)sent `granted`: newly granted, or a holder that asked again.
   const toGrant: string[] = [];
   // Queued runs whose reason changed and who have not been told yet.
@@ -104,12 +121,19 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     handled += 1;
     dirty = true;
     if (seed) {
-      // The environment is the truth for the platform total; limits are only filled in where the gate has none, so a
-      // stale seed never overwrites a `setAllocation`.
+      // The environment is the truth for the platform total. Limits fill a gap or replace older ones (by version), so a
+      // stale seed never overwrites a newer `setAllocation`, and a `setAllocation` that was lost is healed here.
       pool = seed.pool;
-      if (seed.org && orgLimits[payload.orgId] === undefined) orgLimits[payload.orgId] = seed.org;
+      const orgKey = `org:${payload.orgId}`;
+      if (seed.org && seedReplaces(orgLimits[payload.orgId], versions[orgKey], seed.orgVersion)) {
+        orgLimits[payload.orgId] = seed.org;
+        setVersion(orgKey, seed.orgVersion);
+      }
       const key = projectKey(payload.orgId, payload.projectId);
-      if (seed.project && projectLimits[key] === undefined) projectLimits[key] = seed.project;
+      if (seed.project && seedReplaces(projectLimits[key], versions[key], seed.projectVersion)) {
+        projectLimits[key] = seed.project;
+        setVersion(key, seed.projectVersion);
+      }
     }
     if (leases.some((l) => l.runId === payload.runId)) {
       if (!toGrant.includes(payload.runId)) toGrant.push(payload.runId);
@@ -136,8 +160,11 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   setHandler(setAllocation, (p) => {
     handled += 1;
     dirty = true;
+    const key = p.projectId === null ? `org:${p.orgId}` : projectKey(p.orgId, p.projectId);
+    if (!signalReplaces(versions[key], p.version)) return;
     if (p.projectId === null) orgLimits[p.orgId] = p.limits;
-    else projectLimits[projectKey(p.orgId, p.projectId)] = p.limits;
+    else projectLimits[key] = p.limits;
+    setVersion(key, p.version);
   });
 
   for (;;) {
@@ -227,6 +254,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         failed: { ...failed },
         reasons: { ...reasons },
         seq,
+        versions: { ...versions },
       });
     }
   }

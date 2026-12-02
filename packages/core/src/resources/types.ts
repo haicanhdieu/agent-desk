@@ -58,6 +58,8 @@ export interface SetAllocationPayload {
   orgId: string;
   projectId: string | null;
   limits: AllocationLimits;
+  /** The saved rows' newest `updated_at` (epoch ms); the gate drops a signal older than the limits it holds. */
+  version?: number;
 }
 
 export interface GateTotals {

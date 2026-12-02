@@ -340,6 +340,11 @@ function limitsFrom(rows: readonly { dimension: string; guaranteed: number; maxi
   return { cpu: of('cpu'), memory: of('memory') };
 }
 
+/** The newest `updated_at` of limit rows (epoch ms); undefined for no rows. */
+function newestUpdate(rows: readonly { updatedAt: Date }[]): number | undefined {
+  return rows.length === 0 ? undefined : Math.max(...rows.map((r) => r.updatedAt.getTime()));
+}
+
 function credentialSecretKeys(
   adapter: { credentialEnv(type: CredentialType): string | null },
   stored: { type: CredentialType; value: string } | null,
@@ -533,6 +538,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           dimension: resourceAllocations.dimension,
           guaranteed: resourceAllocations.guaranteed,
           maximum: resourceAllocations.maximum,
+          updatedAt: resourceAllocations.updatedAt,
         })
         .from(resourceAllocations)
         .where(and(eq(resourceAllocations.orgId, orgId), eq(resourceAllocations.projectId, r.projectId)));
@@ -542,6 +548,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           dimension: platformOrgAllocations.dimension,
           guaranteed: platformOrgAllocations.guaranteed,
           maximum: platformOrgAllocations.maximum,
+          updatedAt: platformOrgAllocations.updatedAt,
         })
         .from(platformOrgAllocations)
         .where(eq(platformOrgAllocations.targetOrgId, orgId));
@@ -552,6 +559,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       runnerSize: runnerSizeOf(row),
       pod: runPodConfigFrom(deps.config),
     });
+    const orgVersion = newestUpdate(row.orgRows);
+    const projectVersion = newestUpdate(row.projectRows);
     return {
       orgId,
       runId,
@@ -572,6 +581,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         org: limitsFrom(row.orgRows),
         pool: poolFromConfig(deps.config),
         runner,
+        ...(orgVersion === undefined ? {} : { orgVersion }),
+        ...(projectVersion === undefined ? {} : { projectVersion }),
       },
     };
   }

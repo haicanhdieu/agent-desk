@@ -184,19 +184,35 @@ export class PlatformResourcesService implements OnModuleInit {
         );
       }
 
-      const written: { orgId: string; before: AllocationLimits; after: AllocationLimits; version: number }[] = [];
+      const written: {
+        orgId: string;
+        before: AllocationLimits;
+        after: AllocationLimits;
+        version: number;
+        updatedAt: Date;
+      }[] = [];
       for (const r of body.rows) {
         const before = currentOf(r.orgId);
         if (sameLimits(before.limits, r.limits)) continue;
         const version = before.version + 1;
+        // One timestamp for both dimensions: it is the version the gate compares (epoch ms, as the worker reads it).
+        const updatedAt = new Date();
         for (const dimension of ['cpu', 'memory'] as const) {
           const { guaranteed, maximum } = r.limits[dimension];
           await tx
             .insert(platformOrgAllocations)
-            .values({ targetOrgId: r.orgId, dimension, guaranteed, maximum, version, updatedBy: actorUserId })
+            .values({
+              targetOrgId: r.orgId,
+              dimension,
+              guaranteed,
+              maximum,
+              version,
+              updatedAt,
+              updatedBy: actorUserId,
+            })
             .onConflictDoUpdate({
               target: [platformOrgAllocations.targetOrgId, platformOrgAllocations.dimension],
-              set: { guaranteed, maximum, version, updatedAt: new Date(), updatedBy: actorUserId },
+              set: { guaranteed, maximum, version, updatedAt, updatedBy: actorUserId },
             });
         }
         // Ids, levels and numbers only. 'resource_allocation.updated' is the platform audit action for allocation changes.
@@ -208,7 +224,7 @@ export class PlatformResourcesService implements OnModuleInit {
           targetOrgId: r.orgId,
           payload: { change: 'resource_allocation', before: before.limits, after: r.limits, version },
         });
-        written.push({ orgId: r.orgId, before: before.limits, after: r.limits, version });
+        written.push({ orgId: r.orgId, before: before.limits, after: r.limits, version, updatedAt });
       }
       return written;
     });
@@ -218,7 +234,14 @@ export class PlatformResourcesService implements OnModuleInit {
       'platform resource allocations saved',
     );
     // After the commit; a failed send is logged by the client and never fails the save.
-    for (const c of changed) await this.allocations.send({ orgId: c.orgId, projectId: null, limits: c.after });
+    for (const c of changed) {
+      await this.allocations.send({
+        orgId: c.orgId,
+        projectId: null,
+        limits: c.after,
+        version: c.updatedAt.getTime(),
+      });
+    }
     const names = await this.db.orm
       .select({ id: organization.id, name: organization.name })
       .from(organization)

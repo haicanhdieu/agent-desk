@@ -277,13 +277,17 @@ export interface RequestSlotPayload {
 }
 
 /**
- * Limits the requesting activity read from the database. The gate adopts the pool as given and a tenant's limits only
- * when it has none yet, so a stale seed never overwrites a `setAllocation` the API sent.
+ * Limits the requesting activity read from the database. The gate adopts the pool as given and a tenant's limits when it
+ * has none yet or when the seed's version (the newest `updated_at`, epoch ms) is newer than the one it holds, so a
+ * stale seed never overwrites a newer `setAllocation` and a lost `setAllocation` is healed by the next request.
  */
 export interface GateSeed {
   pool: ResourceVector | null;
   org: AllocationLimits | null;
   project: AllocationLimits | null;
+  /** Version of `org` / `project`; absent means unknown (the limits only fill a gap). */
+  orgVersion?: number;
+  projectVersion?: number;
 }
 
 /** Payload of the `setAllocation` signal (mirrors `SetAllocationPayload` in core). */
@@ -291,6 +295,19 @@ export interface SetAllocationPayload {
   orgId: string;
   projectId: string | null;
   limits: AllocationLimits;
+  /** The saved rows' newest `updated_at` (epoch ms); a signal older than the limits the gate holds is dropped. */
+  version?: number;
+}
+
+/** Whether seeded limits replace what the gate holds: only a gap, or a strictly newer known version. */
+export function seedReplaces(held: AllocationLimits | undefined, heldVersion: number | undefined, version?: number) {
+  if (held === undefined) return true;
+  return version !== undefined && (heldVersion === undefined || version > heldVersion);
+}
+
+/** Whether a `setAllocation` replaces what the gate holds: unless it is known to be older. */
+export function signalReplaces(heldVersion: number | undefined, version?: number): boolean {
+  return heldVersion === undefined || version === undefined || version >= heldVersion;
 }
 
 export interface GateTotals {

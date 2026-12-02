@@ -98,8 +98,13 @@ const request = (
     ...(opts.seed ? [opts.seed] : []),
   );
 
-const allocate = (c: Ctx, projectId: string | null, l: AllocationLimits, org = ORG) =>
-  c.gate.signal(signals.setAllocation, { orgId: org, projectId, limits: l });
+const allocate = (c: Ctx, projectId: string | null, l: AllocationLimits, org = ORG, version?: number) =>
+  c.gate.signal(signals.setAllocation, {
+    orgId: org,
+    projectId,
+    limits: l,
+    ...(version === undefined ? {} : { version }),
+  });
 
 const grants = (c: Ctx, name: string) => c.stubs[name]!.query<number>(grantsQuery);
 
@@ -457,5 +462,59 @@ describe('ResourceGateWorkflow', () => {
     expect(queued(after)).toEqual(c.ids('r3'));
     expect(await grants(c, 'r2')).toBe(1);
     await latest.terminate();
+  });
+});
+
+describe('limit versions (R1-2)', () => {
+  it('a newer seed replaces limits whose setAllocation was lost, and the queued run is admitted', async () => {
+    const c = await startGate(3, ['r1', 'r2']);
+    await allocate(c, null, limits(0, 1), ORG, 100);
+    await allocate(c, 'p1', limits(0, 1), ORG, 100);
+    await request(c, 'r1');
+    await request(c, 'r2');
+    expect(queued(await settle(c.gate))).toEqual(c.ids('r2'));
+
+    // The raise was saved at version 200 but its signal never arrived; the next request carries it as a seed.
+    await request(c, 'r2', {
+      seed: { pool: pods(3), org: limits(0, 3), project: limits(0, 3), orgVersion: 200, projectVersion: 200 },
+    });
+    const st = await settle(c.gate);
+    expect(st.leases.sort()).toEqual(c.ids('r1', 'r2').sort());
+    await c.gate.terminate();
+  });
+
+  it('an older seed never overwrites newer limits', async () => {
+    const c = await startGate(3, ['r1', 'r2']);
+    await allocate(c, null, limits(0, 1), ORG, 200);
+    await allocate(c, 'p1', limits(0, 1), ORG, 200);
+    await request(c, 'r1');
+    await request(c, 'r2', {
+      seed: { pool: pods(3), org: limits(0, 3), project: limits(0, 3), orgVersion: 100, projectVersion: 100 },
+    });
+    const st = await settle(c.gate);
+    expect(st.leases).toEqual(c.ids('r1'));
+    expect(queued(st)).toEqual(c.ids('r2'));
+    await c.gate.terminate();
+  });
+
+  it('an unversioned seed only fills a gap', async () => {
+    const c = await startGate(3, ['r1', 'r2']);
+    await allocate(c, null, limits(0, 1), ORG, 200);
+    await allocate(c, 'p1', limits(0, 1), ORG, 200);
+    await request(c, 'r1');
+    await request(c, 'r2', { seed: { pool: pods(3), org: limits(0, 3), project: limits(0, 3) } });
+    expect(queued(await settle(c.gate))).toEqual(c.ids('r2'));
+    await c.gate.terminate();
+  });
+
+  it('a setAllocation older than the limits the gate holds is dropped', async () => {
+    const c = await startGate(3, ['r1', 'r2']);
+    await allocate(c, null, limits(0, 3), ORG, 200);
+    await allocate(c, 'p1', limits(0, 3), ORG, 200);
+    await allocate(c, 'p1', limits(0, 1), ORG, 100);
+    await request(c, 'r1');
+    await request(c, 'r2');
+    expect((await settle(c.gate)).leases.sort()).toEqual(c.ids('r1', 'r2').sort());
+    await c.gate.terminate();
   });
 });

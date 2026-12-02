@@ -225,14 +225,24 @@ export class OrgResourcesService {
       for (const r of body.rows) {
         const before = byId.get(r.projectId)?.saved ?? null;
         if (before !== null && sameLimits(before, r.limits)) continue;
+        // One timestamp for both dimensions: it is the version the gate compares (epoch ms, as the worker reads it).
+        const updatedAt = new Date();
         for (const dimension of ['cpu', 'memory'] as const) {
           const { guaranteed, maximum } = r.limits[dimension];
           await tx
             .insert(resourceAllocations)
-            .values({ orgId, projectId: r.projectId, dimension, guaranteed, maximum, updatedBy: actorUserId })
+            .values({
+              orgId,
+              projectId: r.projectId,
+              dimension,
+              guaranteed,
+              maximum,
+              updatedAt,
+              updatedBy: actorUserId,
+            })
             .onConflictDoUpdate({
               target: [resourceAllocations.orgId, resourceAllocations.projectId, resourceAllocations.dimension],
-              set: { guaranteed, maximum, updatedAt: new Date(), updatedBy: actorUserId },
+              set: { guaranteed, maximum, updatedAt, updatedBy: actorUserId },
             });
         }
         // Ids, levels and numbers only.
@@ -247,7 +257,7 @@ export class OrgResourcesService {
           projectIds: [r.projectId],
         });
         written.push(r.projectId);
-        sent.push({ orgId, projectId: r.projectId, limits: r.limits });
+        sent.push({ orgId, projectId: r.projectId, limits: r.limits, version: updatedAt.getTime() });
       }
       const after = await this.projectInfo(tx, orgId);
       return after.filter((p) => written.includes(p.id)).map((p) => this.rowOf(p, org));
