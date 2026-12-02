@@ -48,7 +48,7 @@ const REASON =
   'mcp__serena__insert_after_symbol or mcp__serena__insert_before_symbol (the Write tool is for new files). The whole command line was blocked and nothing in it ran: ' +
   'rerun the parts that are not the TypeScript read or search. ' +
   'A resume or an earlier disconnect is not a failure: call a Serena tool now. ' +
-  `Only if that call fails or returns nothing, or Serena has no tool for the job (for example text search), retry the same command with the shell comment "# ${FALLBACK}: <what failed>" appended; never add it in advance.`;
+  `Only if that call fails or returns nothing, or Serena has no tool for the job (for example creating a file), retry the same command with the shell comment "# ${FALLBACK}: <what failed>" appended; never add it in advance.`;
 
 const under = (p) => p === ROOT || p.startsWith(`${ROOT}/`);
 const unquote = (t) => t.replace(/^['"]|['"]$/g, '');
@@ -57,8 +57,34 @@ const codeDir = (p) => {
   const rel = posix.relative(ROOT, p);
   return rel === '' || CODE_DIRS.has(rel.split('/')[0]);
 };
-/** In-place Perl (`-i`, `-pi`, `-0pi`, `-i.bak`): a write, like `sed -i`. */
-const perlInPlace = (tokens) => tokens.includes('perl') && tokens.some((t) => /^-[0-9pnlaswW]*i/.test(t));
+const stripQuotes = (t) => t.replace(/^['"]+|['"]+$/g, '');
+const INTERPRETER = /(^|\/)(python[\d.]*|perl|ruby)$/;
+const SHELL = /(^|\/)(ba|z|da)?sh$/;
+
+/**
+ * The command a segment runs, after env assignments and wrappers and through one `sh -c` / `bash -c` wrapper:
+ * `{ name, rest }` with the name's quotes stripped, or null.
+ */
+function commandOf(tokens) {
+  let i = 0;
+  while (i < tokens.length && (/^\w+=/.test(tokens[i]) || WRAPPERS.has(tokens[i]) || /^\d+$/.test(tokens[i]))) i++;
+  if (i < tokens.length && SHELL.test(stripQuotes(tokens[i]))) {
+    const c = tokens.findIndex((t, j) => j > i && /^-\w*c$/.test(t));
+    if (c >= 0) i = c + 1;
+  }
+  return i < tokens.length ? { name: stripQuotes(tokens[i]), rest: tokens.slice(i + 1) } : null;
+}
+
+/** In-place Perl (`-i`, `-pi`, `-0pi`, `-i.bak`): a write, like `sed -i`. Only perl's own flags count, up to the first non-flag or `--`. */
+function perlInPlace(tokens) {
+  const call = commandOf(tokens);
+  if (call === null || !/(^|\/)perl$/.test(call.name)) return false;
+  for (const t of call.rest) {
+    if (t === '--' || !t.startsWith('-')) return false;
+    if (/^-[0-9pnlaswW]*i/.test(t)) return true;
+  }
+  return false;
+}
 const tsWord = (w, cwd) => TS_FILE.test(w) && under(posix.resolve(cwd, w));
 const limitsToOtherTypes = (args) =>
   args.some((t) => /^--include=|^--glob=|^-g$|^--type=|^-t$/.test(t)) && !/(^|[=*.,{ ])tsx?\b/.test(args.join(' '));
@@ -267,7 +293,7 @@ function hasFallbackComment(command) {
 
 /** A scripting one-liner opens the file inside its own quotes: a .ts path in THAT command counts as a read. */
 function scriptReadsCode(tokens, segment, cwd) {
-  if (!tokens.some((t) => /^(python3?|perl|ruby)$/.test(t)) || perlInPlace(tokens)) return false;
+  if (!tokens.some((t) => INTERPRETER.test(stripQuotes(t))) || perlInPlace(tokens)) return false;
   return (segment.match(/[\w./@-]+\.(?:ts|tsx|mts|cts)\b/g) ?? []).some((w) => tsWord(w, cwd));
 }
 

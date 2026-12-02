@@ -145,8 +145,28 @@ describe('serena-search-guard.mjs', () => {
     'f=packages/core/src/a.ts; perl -0pi -e "s/a/b/" $f',
     "perl -i.bak -pe 's/a/b/' packages/core/src/a.ts",
     'cat packages/core/src/a.ts # serena-fallback: find_symbol returned []',
-    'grep -rn "\\.skip" packages # serena-fallback: no text-search tool offered',
+    'grep -rn "\\.skip" packages # serena-fallback: Serena cannot create a file',
   ])('allows %j', (command) => {
+    expect(bash(command)).toEqual({ status: 0, out: '' });
+  });
+
+  // A scripting interpreter is matched by basename and version, also inside a shell -c wrapper; a stray `-i` or the
+  // word perl elsewhere on the line does not make a read a write.
+  it.each([
+    `python3.12 -c "print(open('packages/core/src/a.ts').read())"`,
+    `/usr/bin/python3 -c "print(open('packages/core/src/a.ts').read())"`,
+    `bash -c "python3 -c 'print(open(1))' packages/core/src/a.ts"`,
+    `python3 -c "print(open('packages/core/src/a.ts').read())" perl -i`,
+    `perl -e 'print' -- -i packages/core/src/a.ts`,
+    `/usr/bin/perl -ne 'print' packages/core/src/a.ts`,
+  ])('denies %j, a scripting read of TypeScript', (command) => {
+    expect(denied(bash(command))).toBe(true);
+  });
+
+  it.each([
+    `bash -c "perl -pi -e 's/a/b/' packages/core/src/a.ts"`,
+    `/usr/bin/perl -pi -e 's/a/b/' packages/core/src/a.ts`,
+  ])('allows %j, an in-place edit', (command) => {
     expect(bash(command)).toEqual({ status: 0, out: '' });
   });
 
