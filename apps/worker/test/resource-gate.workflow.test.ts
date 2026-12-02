@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
+import { defaultPayloadConverter } from '@temporalio/common';
 import { Worker } from '@temporalio/worker';
 import type { WorkflowHandle, WorkflowHandleWithFirstExecutionRunId } from '@temporalio/client';
 import {
@@ -118,6 +119,19 @@ async function untilNewRun(h: WorkflowHandle, oldRunId: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 25));
   }
   throw new Error('gate did not continue as new');
+}
+
+/** The reasons the gate signalled to a run (`waitReasonChanged`), read from the run's history, oldest first. */
+async function reasonSignals(c: Ctx, name: string): Promise<unknown[]> {
+  const history = await c.stubs[name]!.fetchHistory();
+  const out: unknown[] = [];
+  for (const e of history.events ?? []) {
+    const a = e.workflowExecutionSignaledEventAttributes;
+    if (a?.signalName !== 'waitReasonChanged') continue;
+    const payload = a.input?.payloads?.[0];
+    if (payload) out.push(defaultPayloadConverter.fromPayload(payload));
+  }
+  return out;
 }
 
 const queued = (st: ResourceGateState) => st.queue.map((q) => q.runId);
@@ -254,6 +268,31 @@ describe('ResourceGateWorkflow', () => {
     // The running borrowed jobs were not touched.
     expect(await c.stubs['b1']!.describe().then((d) => d.status.name)).toBe('RUNNING');
     expect(await grants(c, 'b1')).toBe(1);
+    await c.gate.terminate();
+  });
+
+  it('tells a queued run when its reason changes from project_full to org_full, and only then (BR-10)', async () => {
+    const c = await startGate(4, ['r1', 'r2', 'r3']);
+    await allocate(c, null, limits(0, 2));
+    await allocate(c, 'p1', limits(0, 1));
+    await allocate(c, 'p2', limits(0, 1));
+    await request(c, 'r1');
+    await request(c, 'r3', { project: 'p2' });
+    await request(c, 'r2');
+    let st = await settle(c.gate);
+    expect(st.queue).toEqual([{ runId: c.ids('r2')[0], reason: 'project_full' }]);
+    // The first reason comes back from the request, so nothing is signalled for it.
+    expect(await reasonSignals(c, 'r2')).toEqual([]);
+    // The project may now take a second pod, but the org is full of its other project's run.
+    await allocate(c, 'p1', limits(0, 2));
+    st = await settle(c.gate);
+    expect(st.queue).toEqual([{ runId: c.ids('r2')[0], reason: 'org_full' }]);
+    expect(await reasonSignals(c, 'r2')).toEqual(['org_full']);
+    // Another pass with the same reason sends nothing again.
+    await allocate(c, 'p1', limits(0, 2));
+    await settle(c.gate);
+    expect(await reasonSignals(c, 'r2')).toEqual(['org_full']);
+    expect([await reasonSignals(c, 'r1'), await reasonSignals(c, 'r3')]).toEqual([[], []]);
     await c.gate.terminate();
   });
 

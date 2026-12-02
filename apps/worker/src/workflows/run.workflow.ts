@@ -29,6 +29,7 @@ import {
   finish,
   finishRun,
   granted,
+  waitReasonChanged,
   personInput,
   releaseSlot,
   replyRun,
@@ -137,6 +138,8 @@ const QUEUED_COMMENT_PATCH = 'queued-comment';
  * keeps asking the per-project `gate-{projectId}`: its history and the allocation it never loaded replay unchanged.
  */
 const RESOURCE_GATE_PATCH = 'resource-gate';
+/** Gates rewriting a queued run's wait reason when the gate signals a change; a run recorded before it keeps the first one. */
+const WAIT_REASON_FOLLOWS_GATE_PATCH = 'wait-reason-follows-gate';
 /** Workflow id of the platform resource gate (workflow code cannot import `resourceGateWorkflowId` from core). */
 const RESOURCE_GATE_ID = 'resource-gate';
 /** The error type of a run that can never fit its allocation; `failureCode` is derived from it. */
@@ -301,6 +304,14 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let ticketReply = false;
   /** `patched('resource-gate')`, read once right after `ticketReply`; false keeps the per-project gate for runs that started before. */
   let resourceGate = false;
+  /** `patched('wait-reason-follows-gate')`, read only when a run really queues (a run that starts at once records no marker); false keeps the reason written once. */
+  let waitReasonFollowsGate = false;
+  /** Set while the run waits for `granted`; a reason signal at any other time is ignored. */
+  let awaitingGrant = false;
+  /** The newest reason the gate sent that the run has not written yet. */
+  let pendingWaitReason: WaitReason | undefined;
+  /** The reason `runs.wait_reason` holds now. */
+  let shownWaitReason: WaitReason | undefined;
   /** The answer from the ticket the next resume carries as its note; cleared once the resume ends, either way. */
   let pendingReply: RunReplyArg | undefined;
   /** The run entered Needs you and the ticket has not been told yet; the main loop posts the question comment. */
@@ -421,6 +432,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   // A `granted` that arrives after the run stopped waiting (cancelled, or already granted) changes nothing.
   setHandler(granted, () => {
     isGranted = true;
+  });
+  // A reason that arrives when the run is not waiting for a grant (granted, cancelled, running) changes nothing.
+  setHandler(waitReasonChanged, (reason) => {
+    if (waitReasonFollowsGate && awaitingGrant && !isGranted) pendingWaitReason = reason;
   });
   // The decisions live in ./agent-phase (pure, unit-tested); this only applies the result and restarts the idle timer.
   const onTurn = (event: TurnEvent): void => {
@@ -643,7 +658,36 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     if (slot.failCode !== null) {
       throw ApplicationFailure.nonRetryable('The run needs more than its allocation allows', EXCEEDS_ALLOCATION);
     }
-    if (slot.queued && slot.reason !== null) await status('queued', { ...extra, waitReason: slot.reason });
+    if (slot.queued && slot.reason !== null) {
+      await status('queued', { ...extra, waitReason: slot.reason });
+      shownWaitReason = slot.reason;
+    }
+  }
+
+  /** Waits for `granted`; while it waits, a queued run's reason follows the gate (BR-10, BR-11). */
+  async function waitForGrant(
+    slot: RequestSlotResult | undefined,
+    extra: { keepAgentNote?: boolean } = {},
+  ): Promise<void> {
+    waitReasonFollowsGate = slot?.queued === true && resourceGate && patched(WAIT_REASON_FOLLOWS_GATE_PATCH);
+    if (!waitReasonFollowsGate) {
+      await condition(() => isGranted);
+      return;
+    }
+    awaitingGrant = true;
+    try {
+      while (!isGranted) {
+        await condition(() => isGranted || pendingWaitReason !== undefined);
+        const next = pendingWaitReason;
+        pendingWaitReason = undefined;
+        if (isGranted || next === undefined || next === shownWaitReason) continue;
+        await status('queued', { ...extra, waitReason: next });
+        shownWaitReason = next;
+      }
+    } finally {
+      awaitingGrant = false;
+      pendingWaitReason = undefined;
+    }
   }
 
   /** Lets go of the run's slot (the gate drops a run it does not hold, so repeating is harmless). */
@@ -680,7 +724,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     if (patched(QUEUED_COMMENT_PATCH) && slot?.queued === true) {
       await attempt('postComment(queued)', () => settled.postComment(c, 'queued'));
     }
-    await condition(() => isGranted);
+    await waitForGrant(slot);
 
     // 2-3. Start. The hard timer covers everything from here on (up to 7 days; the token is refreshed meanwhile).
     phase = 'starting';
@@ -1192,10 +1236,11 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         await status('queued', { reopen: true, keepAgentNote: true, ...(reopened ? { reopened: true } : {}) });
         slotRequested = true;
         isGranted = false;
+        shownWaitReason = undefined;
         // A person's Resume waits for capacity; a crash restart and a reopened session never do (BR-18).
         const slot = await requestGate(c, resumeIsAutomatic ? 'restart' : kind === 'done' ? 'reopen' : 'resume');
         await showQueueReason(slot, { keepAgentNote: true });
-        await condition(() => isGranted);
+        await waitForGrant(slot, { keepAgentNote: true });
         // A resume keeps the agent's last note until the agent says something new (#322).
         await status('starting', { keepAgentNote: true, ...reservation(c) });
         const allowance = sessionAllowanceSeconds(c.timeoutSeconds, usedSeconds, true, c.resumeMinSeconds);

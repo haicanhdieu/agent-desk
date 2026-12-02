@@ -12,6 +12,8 @@ export const setLimit = defineSignal<[number]>('setLimit');
 
 // Run signals
 export const granted = defineSignal<[]>('granted');
+/** The gate's latest reason a queued run still waits (BR-10); the run rewrites `runs.wait_reason` with it. Sent only when the reason changed. */
+export const waitReasonChanged = defineSignal<[WaitReason]>('waitReasonChanged');
 /** The agent declared its state (agentdesk protocol); mapped to the run phase by RunWorkflow. */
 export const agentState = defineSignal<[AgentState]>('agentState');
 // Legacy: kept registered so histories recorded before `agentState` still replay.

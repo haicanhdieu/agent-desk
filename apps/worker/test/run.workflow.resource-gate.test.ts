@@ -24,6 +24,7 @@ import {
   resumeRun,
   runState,
   sessionStarted,
+  waitReasonChanged,
   type RunState,
 } from '../src/workflows/signals';
 import type { RequestSlotInput, RequestSlotResult, RunContext } from '../src/activities/run.activities';
@@ -171,6 +172,69 @@ describe('the run asks the resource gate for its runner size', () => {
     sendSignal(granted);
     await toRunning(h);
     expect(statusNames(h)).toEqual(['queued', 'starting']);
+  });
+
+  it('rewrites the queued reason when the gate says it changed, and starts after the grant (BR-10)', async () => {
+    const h = start();
+    h.answer = { queued: true, reason: 'project_full', failCode: null };
+    await waitFor('queued reason written', () => h.statuses.some((s) => s.waitReason === 'project_full'));
+
+    sendSignal(waitReasonChanged, 'org_full');
+    await waitFor('new reason written', () => h.statuses.some((s) => s.waitReason === 'org_full'));
+    expect(h.statuses.map((s) => [s.status, s.waitReason])).toEqual([
+      ['queued', 'project_full'],
+      ['queued', 'org_full'],
+    ]);
+
+    sendSignal(granted);
+    await toRunning(h);
+    expect(statusNames(h)).toEqual(['queued', 'queued', 'starting']);
+  });
+
+  it('writes nothing for a reason the run already shows', async () => {
+    const h = start();
+    h.answer = { queued: true, reason: 'project_full', failCode: null };
+    await waitFor('queued reason written', () => h.statuses.length === 1);
+
+    sendSignal(waitReasonChanged, 'project_full');
+    await settle();
+    expect(h.statuses).toHaveLength(1);
+    sendSignal(waitReasonChanged, 'org_full');
+    sendSignal(waitReasonChanged, 'org_full');
+    await waitFor('new reason written', () => h.statuses.length === 2);
+    await settle();
+    expect(h.statuses).toHaveLength(2);
+  });
+
+  it('ignores a reason that arrives after the run was granted', async () => {
+    const h = start();
+    h.answer = { queued: true, reason: 'project_full', failCode: null };
+    await waitFor('queued reason written', () => h.statuses.length === 1);
+    sendSignal(granted);
+    sendSignal(waitReasonChanged, 'org_full');
+    await toRunning(h);
+    expect(h.statuses.map((s) => s.waitReason ?? null)).toEqual(['project_full', null]);
+  });
+
+  it('rewrites the queued reason of a resume too', async () => {
+    const h = start();
+    await toParked(h);
+    h.answer = { queued: true, reason: 'project_full', failCode: null };
+    await sendUpdate(resumeRun);
+    await waitFor('resume queued', () => h.statuses.some((s) => s.waitReason === 'project_full'));
+    sendSignal(waitReasonChanged, 'org_full');
+    await waitFor('new reason written', () => h.statuses.some((s) => s.waitReason === 'org_full'));
+    expect(h.statuses.find((s) => s.waitReason === 'org_full')?.keepAgentNote).toBe(true);
+  });
+
+  it('keeps the write-once reason for a run recorded before the signal existed', async () => {
+    runtime.unpatched.add('wait-reason-follows-gate');
+    const h = start();
+    h.answer = { queued: true, reason: 'project_full', failCode: null };
+    await waitFor('queued reason written', () => h.statuses.length === 1);
+    sendSignal(waitReasonChanged, 'org_full');
+    await settle();
+    expect(h.statuses).toHaveLength(1);
   });
 
   it('a run bigger than a maximum fails at once with the code and starts nothing', async () => {

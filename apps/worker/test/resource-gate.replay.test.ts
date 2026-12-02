@@ -13,4 +13,12 @@ describe('ResourceGateWorkflow replay', () => {
     const json: unknown = JSON.parse(await readFile(fixture('resource-gate-pool-unset'), 'utf8'));
     await Worker.runReplayHistory({ workflowsPath }, json, 'fixture-resource-gate-pool-unset');
   });
+
+  it('a history recorded before the gate signalled reason changes replays without nondeterminism', async () => {
+    // `resource-gate-reason-change` was recorded from the gate before `gate-signals-reason`: a run queued as
+    // `project_full` whose reason became `org_full` after a limit change, with no signal sent to it. Sending one on
+    // replay is a non-determinism error.
+    const json: unknown = JSON.parse(await readFile(fixture('resource-gate-reason-change'), 'utf8'));
+    await Worker.runReplayHistory({ workflowsPath }, json, 'fixture-resource-gate-reason-change');
+  });
 });

@@ -9,7 +9,15 @@ import {
 import type { Activities } from '../activities/types';
 import { ACTIVITY_RETRY } from './retry';
 import type { AllocationLimits, ResourceVector, WaitReason } from '@agentdesk/contracts';
-import { gateTotals, granted, releaseSlot, requestResourceSlot, resourceGateState, setAllocation } from './signals';
+import {
+  gateTotals,
+  granted,
+  releaseSlot,
+  requestResourceSlot,
+  resourceGateState,
+  setAllocation,
+  waitReasonChanged,
+} from './signals';
 import { projectKey, runPass, sumVectors, type GateSnapshot, type Lease, type Waiter } from './resource-gate-algo';
 
 export interface ResourceGateInput {
@@ -20,6 +28,8 @@ export interface ResourceGateInput {
   leases?: Lease[];
   queue?: Waiter[];
   failed?: Record<string, 'run_exceeds_allocation'>;
+  /** Why each queued run waits, so a reason that changes across continue-as-new is still seen as a change. */
+  reasons?: Record<string, WaitReason>;
   /** Next queue sequence number; carried so queue order survives continue-as-new. */
   seq?: number;
 }
@@ -31,6 +41,8 @@ const act = proxyActivities<Pick<Activities, 'readPlatformPool'>>({
 
 /** Gates the platform-total poll: an execution recorded before it replays without one. */
 const GATE_READS_POOL_PATCH = 'gate-reads-pool';
+/** Gates telling a queued run its reason changed: an execution recorded before it replays without the signal. */
+const GATE_SIGNALS_REASON_PATCH = 'gate-signals-reason';
 const POOL_POLL_INTERVAL = '30 seconds';
 
 /** Mirrors GATE_CONTINUE_AS_NEW_AFTER in @agentdesk/core (workflow code cannot import core). */
@@ -49,10 +61,12 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   const leases: Lease[] = [...(input.leases ?? [])];
   let queue: Waiter[] = [...(input.queue ?? [])];
   const failed: Record<string, 'run_exceeds_allocation'> = { ...(input.failed ?? {}) };
-  const reasons: Record<string, WaitReason> = {};
+  const reasons: Record<string, WaitReason> = { ...(input.reasons ?? {}) };
   let seq = input.seq ?? 0;
   // Runs that need a (re)sent `granted`: newly granted, or a holder that asked again.
   const toGrant: string[] = [];
+  // Queued runs whose reason changed and who have not been told yet.
+  const toTell: { runId: string; reason: WaitReason }[] = [];
   let handled = 0;
   // Grants issued but not yet delivered; `settled` must not report true before they land.
   let granting = 0;
@@ -66,13 +80,15 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     delete reasons[runId];
     const g = toGrant.indexOf(runId);
     if (g >= 0) toGrant.splice(g, 1);
+    const t = toTell.findIndex((x) => x.runId === runId);
+    if (t >= 0) toTell.splice(t, 1);
   };
 
   setHandler(resourceGateState, () => ({
     queue: queue.map((w) => ({ runId: w.runId, reason: reasons[w.runId] ?? null })),
     leases: leases.map((l) => l.runId),
     failed: { ...failed },
-    settled: !dirty && toGrant.length === 0 && granting === 0 && handled < CONTINUE_AS_NEW_AFTER,
+    settled: !dirty && toGrant.length === 0 && toTell.length === 0 && granting === 0 && handled < CONTINUE_AS_NEW_AFTER,
   }));
   setHandler(gateTotals, () => {
     const byOrg: Record<string, ResourceVector> = {};
@@ -154,7 +170,14 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       failed[f.runId] = f.code;
       delete reasons[f.runId];
     }
-    for (const w of pass.waiting) reasons[w.runId] = w.reason;
+    for (const w of pass.waiting) {
+      const before = reasons[w.runId];
+      reasons[w.runId] = w.reason;
+      // The first reason came back with the run's request; only a change is news to the run.
+      if (before !== undefined && before !== w.reason && patched(GATE_SIGNALS_REASON_PATCH)) {
+        toTell.push({ runId: w.runId, reason: w.reason });
+      }
+    }
 
     while (toGrant.length > 0) {
       const runId = toGrant.shift();
@@ -173,6 +196,18 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         granting -= 1;
       }
     }
+    while (toTell.length > 0) {
+      const next = toTell.shift();
+      if (next === undefined) break;
+      granting += 1;
+      try {
+        await getExternalWorkflowHandle(`run-${next.runId}`).signal(waitReasonChanged, next.reason);
+      } catch {
+        // The run workflow is gone: nothing to tell.
+      } finally {
+        granting -= 1;
+      }
+    }
     if (handled >= CONTINUE_AS_NEW_AFTER && !dirty) {
       await continueAsNew<typeof ResourceGateWorkflow>({
         pool,
@@ -181,6 +216,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         leases: [...leases],
         queue: [...queue],
         failed: { ...failed },
+        reasons: { ...reasons },
         seq,
       });
     }
