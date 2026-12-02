@@ -22,7 +22,7 @@ import {
   systemClock,
 } from '@agentdesk/core';
 import { createDb, runEvents, runs, withOrg, type Db } from '@agentdesk/db';
-import { startPg, type TestPg } from '@agentdesk/db/testing';
+import { ensurePool, seedAllocations, startPg, type TestPg } from '@agentdesk/db/testing';
 import { createActivities } from '../src/activities';
 import { reconcile } from '../src/activities/reconcile.activity';
 import { pollScheduleOps } from '../src/activities/poll-ops';
@@ -90,7 +90,8 @@ afterAll(async () => {
 
 describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
   it('queued → starting → running → idle → finish → succeeded, with start and finish comments', async () => {
-    const config = parseConfig({
+    // The platform pool is unset by default and then runs wait: give this run an ample pool.
+    const rawConfig: Record<string, string | undefined> = {
       NODE_ENV: 'test',
       PUBLIC_ORIGIN: 'http://localhost:5173',
       DATABASE_APP_URL: 'x',
@@ -102,7 +103,10 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
       RUNNER_IMAGE: 'runner:test',
       ENABLE_FAKE_PROVIDER: 'true',
       FAKE_STATE_DIR: join(dir, 'fake'),
-    });
+    };
+    ensurePool(rawConfig);
+    const config = parseConfig(rawConfig);
+    await seedAllocations(db, { orgId: ORG, projectIds: [projectId] });
     const secrets = new MemorySecretStore();
     await secrets.put(`org-${ORG}-agent-${AGENT}`, { type: 'api_key', value: 'sk-ant-api03-e2e-secret-value' });
     const ops = temporalOps(env.client);

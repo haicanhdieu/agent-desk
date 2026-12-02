@@ -228,15 +228,18 @@ describe('the project pages in the app shell', () => {
     ]);
   });
 
-  it.each(['member', 'viewer'] as const)('a %s on Runs sees Runs and the repository block only', async (role) => {
-    track();
-    await openAs('runs', role);
-    await screen.findByRole('navigation', { name: 'Project menu' });
-    expect(links()).toEqual(['All projects', 'Runs', 'Open repository']);
-    expect(within(menu()).getByRole('region', { name: 'Repository' })).toBeInTheDocument();
-    await waitFor(() => expect(seen.length).toBeGreaterThan(0));
-    expect(deskCalls()).toEqual([]);
-  });
+  it.each(['member', 'viewer'] as const)(
+    'a %s on Runs sees Runs, Limits and the repository block only',
+    async (role) => {
+      track();
+      await openAs('runs', role);
+      await screen.findByRole('navigation', { name: 'Project menu' });
+      expect(links()).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
+      expect(within(menu()).getByRole('region', { name: 'Repository' })).toBeInTheDocument();
+      await waitFor(() => expect(seen.length).toBeGreaterThan(0));
+      expect(deskCalls()).toEqual([]);
+    },
+  );
 
   it('adminP1ViewerP2 sees the configuration items on P1 and Runs only on P2', async () => {
     await renderRoute(`/o/alice/p/${P1}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
@@ -246,7 +249,7 @@ describe('the project pages in the app shell', () => {
     track();
     await renderRoute(`/o/alice/p/${P2}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(links()).toEqual(['All projects', 'Runs', 'Open repository']));
+    await waitFor(() => expect(links()).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']));
     expect(deskCalls()).toEqual([]);
   });
 
@@ -254,7 +257,7 @@ describe('the project pages in the app shell', () => {
     await openAs(`desk/${tab}`, 'member');
     expect(await screen.findByRole('heading', FORBIDDEN)).toBeInTheDocument();
     expect(screen.getAllByRole('navigation', { name: 'Project menu' })).toHaveLength(1);
-    expect(links()).toEqual(['All projects', 'Runs', 'Open repository']);
+    expect(links()).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
   });
 
   it('All projects goes to the projects of the org', async () => {
