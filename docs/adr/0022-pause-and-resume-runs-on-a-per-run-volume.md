@@ -1,6 +1,7 @@
 # 0022. Pause idle runs and resume them on a per-run volume
 
 - Status: Accepted
+- Partially superseded by [0043](0043-hierarchical-resource-gate.md): `/resume` re-queues through the platform-wide resource gate, not the project gate; the rest of this decision stands
 - Amended by [0023](0023-runner-entrypoint-owns-the-end-of-a-run-pod.md) (the entrypoint owns the end of the pod)
 - Amended by issue #105: the idle end is an agent setting, `idleEndSeconds` (default 30 min, 5 min to 7 days), read by the run workflow in place of the fixed `IDLE_END_SECONDS`
 - Amended by [0032](0032-reopened-session-keeps-the-result.md) (issue #203): a reopened session of a succeeded run keeps the run succeeded

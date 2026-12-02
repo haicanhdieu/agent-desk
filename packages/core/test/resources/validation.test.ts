@@ -42,12 +42,11 @@ describe('validateRunnerSize (BR-8, BR-31)', () => {
 
 describe('validateProjectAllocations (BR-6, BR-7, BR-31)', () => {
   const org = limits(4000, 8000, 8192, 16384);
-  const input = (rows: AllocationRowInput[], current: AllocationRowInput[], runnerByProject = {}) => ({
+  const input = (rows: AllocationRowInput[], current: AllocationRowInput[]) => ({
     orgId: 'o1',
     org,
     rows,
     current,
-    runnerByProject,
   });
 
   it('rejects guaranteed above its own maximum', () => {
@@ -83,7 +82,7 @@ describe('validateProjectAllocations (BR-6, BR-7, BR-31)', () => {
   it('accepts lowering a maximum below a runner size already set', () => {
     const before = row('p1', 'o1', limits(0, 8000, 0, 8192));
     const edited = row('p1', 'o1', limits(0, 500, 0, 512));
-    expect(validateProjectAllocations(input([edited], [before], { p1: v(1000, 2048) }))).toEqual([]);
+    expect(validateProjectAllocations(input([edited], [before]))).toEqual([]);
   });
 
   it('rejects a row whose parent is another org and never counts it', () => {

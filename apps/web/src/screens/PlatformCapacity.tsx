@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ResourceFigures } from '@agentdesk/contracts';
 import { Banner, Button, Icon, Skeleton, Toast, ToastRegion } from '@/ds';
 import {
@@ -73,6 +73,8 @@ export function PlatformCapacity({
   onConfirm,
   onCancelReview,
 }: PlatformCapacityProps) {
+  // A cell holds text that is not a number: Review waits until it is fixed, so it never reviews the old number.
+  const [badText, setBadText] = useState(false);
   if (state.kind === 'forbidden') {
     return (
       <main className={styles.emptyNotice}>
@@ -194,6 +196,7 @@ export function PlatformCapacity({
               errors={errors}
               footer={footer}
               onChange={onChange}
+              onInvalidChange={setBadText}
             />
           )}
           {!readOnly && rows.length > 0 && (
@@ -210,7 +213,7 @@ export function PlatformCapacity({
                 )}
                 <Button
                   variant="primary"
-                  disabled={edited === 0 || saving}
+                  disabled={edited === 0 || saving || badText}
                   aria-busy={saving || undefined}
                   onClick={onReview}
                 >

@@ -699,13 +699,13 @@ describe('toRunSummary, capacity reasons (#367)', () => {
 
   it('a queued run names the full level and its place in the queue', () => {
     expect(toRunSummary(queued({ waitReason: 'org_full', queuePosition: 2 }), now).statusNote).toBe(
-      'Waiting for capacity: organization is full. Position 2 in the queue',
+      'Waiting for capacity: organization is full. Queue position: 2',
     );
     expect(toRunSummary(queued({ waitReason: 'project_full', queuePosition: null }), now).statusNote).toBe(
       'Waiting for capacity: project is full',
     );
     expect(toRunSummary(queued({ waitReason: 'platform_full', queuePosition: 1 }), now).statusNote).toBe(
-      'Waiting for capacity: platform is full. Position 1 in the queue',
+      'Waiting for capacity: platform is full. Queue position: 1',
     );
   });
 

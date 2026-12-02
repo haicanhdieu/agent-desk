@@ -285,8 +285,9 @@ test.describe('BR-18: a resumed run waits for room, a crash restart does not', (
 
   test('TC-18.1: a paused run resumed while the org is full shows queued with "Waiting for capacity"', async () => {
     await ok(await org.owner.api.post(`/api/runs/${r1}/resume`), 204, 'resume');
-    await waitQueued(org, r1, 'project_full');
-    await expect(await listRow(org, project, r1)).toContainText('Waiting for capacity');
+    // The project has no limits of its own, so the org is full too, and the largest full level is named first.
+    await waitQueued(org, r1, 'org_full');
+    await expect(await listRow(org, project, r1)).toContainText('Waiting for capacity: organization is full');
   });
 
   test('TC-18.2: when a running run ends, the resumed run starts', async () => {
@@ -340,7 +341,8 @@ test.describe('BR-18: a finished run reopens while the org is full', () => {
       .not.toBeNull();
 
     const queued = await startRun(org, live);
-    await waitQueued(org, queued, 'project_full');
+    // The org's one unit is held, so the org is full as well as the project: the largest full level is named first.
+    await waitQueued(org, queued, 'org_full');
     await ok(await org.owner.api.post(`/api/runs/${done}/resume`), 204, 'reopen');
     const seen: (WaitReason | null)[] = [];
     // The reopened run is `done` with its session open (ADR 0032); it shows no wait reason on the way.

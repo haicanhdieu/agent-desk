@@ -136,6 +136,8 @@ export function Setup2({
   const [address, setAddress] = useState(baseUrl);
   const [concurrent, setConcurrent] = useState(String(maxConcurrent));
   const [size, setSize] = useState<RunnerSize | undefined>(runner?.value);
+  // A runner size box holds text that is not a number: Continue waits, so it never sends the old number.
+  const [sizeBad, setSizeBad] = useState(false);
   const [noneChosen, setNoneChosen] = useState(false);
   const [local, setLocal] = useState<{ credential?: string; baseUrl?: string; model?: string }>({});
   // The secret stays in a ref (never rendered) and goes out only with Continue.
@@ -207,7 +209,7 @@ export function Setup2({
     setLocal(found);
     // The message sits on the entry, which a saved row hides: open it.
     if (found.credential && showSaved) setReplacing(true);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0 || (runner && size && sizeBad)) return;
     onContinue?.({
       provider: cap.kind,
       credentialType: type,
@@ -350,6 +352,7 @@ export function Setup2({
                   readOnly={false}
                   errors={runner.errors ?? {}}
                   onChange={setSize}
+                  onInvalidChange={setSizeBad}
                 />
               </div>
             ) : (

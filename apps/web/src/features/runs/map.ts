@@ -280,12 +280,12 @@ export function todaySummary(today: RunStatsDto['today']): string {
   return `Today: ${total} ${total === 1 ? 'run' : 'runs'}${failed > 0 ? `, ${failed} failed` : ''}`;
 }
 
-/** The pinned banner's slot sentence for an idle run. */
 /** "Slots n of m": the live runs against the derived total. `null` is unlimited, which is never shown as full. */
 export function slotsOf(used: number, total: number | null): { used: number; total: number } {
   return { used, total: total ?? used };
 }
 
+/** The pinned banner's slot sentence for an idle run. */
 export function idleSlotNote(
   maxConcurrentRuns: number | null,
   waiting: number | undefined,

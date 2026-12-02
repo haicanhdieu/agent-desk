@@ -2527,6 +2527,8 @@ describe('reconcile', () => {
     const temporal: ReconcileTemporal = {
       isWorkflowOpen: async (id) => id === `run-${liveRun}`,
       listOpenGateProjectIds: async () => [projectId],
+      resourceGateRuns: async () => [],
+      releaseResourceSlot: async () => undefined,
       gateRuns: async () => [liveRun, closedRun],
       releaseSlot: async (p, r) => void released.push({ projectId: p, runId: r }),
     };
@@ -2565,6 +2567,8 @@ describe('reconcile: run Secrets without a Job', () => {
       temporal: {
         isWorkflowOpen: async (id) => open.has(id),
         listOpenGateProjectIds: async () => [],
+        resourceGateRuns: async () => [],
+        releaseResourceSlot: async () => undefined,
         gateRuns: async () => [],
         releaseSlot: async () => undefined,
       },

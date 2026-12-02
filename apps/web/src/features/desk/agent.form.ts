@@ -101,10 +101,7 @@ const isLimitField = (k: string): k is LimitField => LIMIT_FIELDS.has(k);
 /** True when a limits save has something to send. */
 export const hasLimitChanges = (req: LimitsRequests): boolean => Object.keys(req).length > 0;
 
-/**
- * Saves the project-wide limits with one `projects.update` (they apply to every agent). Field messages come from the
- * problem pointers; one save at a time.
- */
+/** The messages of a refused runner size, by field. */
 export type RunnerErrors = { cpu?: string; memory?: string };
 
 /** The size a project without a saved runner size shows: 1 core and 2 GB, the same prefill as the screens. */
@@ -173,6 +170,10 @@ export function capacityOf(args: {
   };
 }
 
+/**
+ * Saves the project-wide limits with one `projects.update` (they apply to every agent). Field messages come from the
+ * problem pointers; one save at a time.
+ */
 export function useSaveLimits(
   org: string,
   projectId: string,

@@ -1,7 +1,7 @@
 import { Field } from '@/ds';
 import { formatCores, formatGb } from '@/features/resources/format';
 import styles from './AllocationForm.module.css';
-import { QuantityInput } from './RunnerSizeFields';
+import { NOT_A_NUMBER, QuantityInput, useInvalidText } from './RunnerSizeFields';
 
 /** Millicores for CPU, MiB for memory. */
 export interface AllocationValue {
@@ -17,17 +17,23 @@ export interface AllocationFormProps {
   readOnly: boolean;
   errors: AllocationErrors;
   onChange: (value: AllocationValue) => void;
+  /** Tells the screen whether a box holds text that is not a number, so it can hold Save back. */
+  onInvalidChange?: (invalid: boolean) => void;
 }
 
-export function AllocationForm({ value, readOnly, errors, onChange }: AllocationFormProps) {
+export function AllocationForm({ value, readOnly, errors, onChange, onInvalidChange }: AllocationFormProps) {
   const { cpu, memory } = value;
+  const { bad, mark } = useInvalidText(onInvalidChange);
+  const err = (field: AllocationField) => errors[field] ?? (bad.has(field) ? NOT_A_NUMBER : undefined);
   return (
     <div className={styles.form}>
       <div className={styles.group}>
-        <Field label="Guaranteed CPU (cores)" error={errors.cpuGuaranteed}>
+        <Field label="Guaranteed CPU (cores)" error={err('cpuGuaranteed')}>
           {({ id, describedBy, invalid }) => (
             <QuantityInput
               id={id}
+              fieldKey="cpuGuaranteed"
+              onTextInvalid={mark}
               unit="cores"
               value={cpu.guaranteed}
               readOnly={readOnly}
@@ -37,10 +43,12 @@ export function AllocationForm({ value, readOnly, errors, onChange }: Allocation
             />
           )}
         </Field>
-        <Field label="Maximum CPU (cores)" error={errors.cpuMaximum}>
+        <Field label="Maximum CPU (cores)" error={err('cpuMaximum')}>
           {({ id, describedBy, invalid }) => (
             <QuantityInput
               id={id}
+              fieldKey="cpuMaximum"
+              onTextInvalid={mark}
               unit="cores"
               value={cpu.maximum}
               readOnly={readOnly}
@@ -55,10 +63,12 @@ export function AllocationForm({ value, readOnly, errors, onChange }: Allocation
         className={styles.derived}
       >{`Borrowable CPU: ${formatCores(Math.max(0, cpu.maximum - cpu.guaranteed))} cores`}</p>
       <div className={styles.group}>
-        <Field label="Guaranteed Memory (GB)" error={errors.memoryGuaranteed}>
+        <Field label="Guaranteed Memory (GB)" error={err('memoryGuaranteed')}>
           {({ id, describedBy, invalid }) => (
             <QuantityInput
               id={id}
+              fieldKey="memoryGuaranteed"
+              onTextInvalid={mark}
               unit="gb"
               value={memory.guaranteed}
               readOnly={readOnly}
@@ -68,10 +78,12 @@ export function AllocationForm({ value, readOnly, errors, onChange }: Allocation
             />
           )}
         </Field>
-        <Field label="Maximum Memory (GB)" error={errors.memoryMaximum}>
+        <Field label="Maximum Memory (GB)" error={err('memoryMaximum')}>
           {({ id, describedBy, invalid }) => (
             <QuantityInput
               id={id}
+              fieldKey="memoryMaximum"
+              onTextInvalid={mark}
               unit="gb"
               value={memory.maximum}
               readOnly={readOnly}

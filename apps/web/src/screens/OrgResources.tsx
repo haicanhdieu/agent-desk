@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ResourceFigures } from '@agentdesk/contracts';
 import { Banner, Button, Icon, Skeleton, Toast, ToastRegion } from '@/ds';
 import {
@@ -62,6 +62,8 @@ const PAGE = 'Resources';
 
 /** The org's Resources page: its own figures, and the limits of each project, saved with no review step. Values are text, never HTML. */
 export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResourcesProps) {
+  // A cell holds text that is not a number: Save waits until it is fixed, so it never saves the old number.
+  const [badText, setBadText] = useState(false);
   if (state.kind === 'forbidden') {
     return (
       <main className={styles.emptyNotice}>
@@ -204,6 +206,7 @@ export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResource
               footer={footer}
               {...(disabledHint && { disabledHint })}
               onChange={onChange}
+              onInvalidChange={setBadText}
             />
           )}
           {!readOnly && rows.length > 0 && (
@@ -215,7 +218,7 @@ export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResource
               )}
               <Button
                 variant="primary"
-                disabled={edited === 0 || saving || Boolean(disabledHint)}
+                disabled={edited === 0 || saving || Boolean(disabledHint) || badText}
                 aria-busy={saving || undefined}
                 onClick={onSave}
               >

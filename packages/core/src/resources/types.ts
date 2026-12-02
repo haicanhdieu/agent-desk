@@ -1,4 +1,11 @@
-import type { AllocationLimits, ResourceFigures, ResourceVector, RunnerSize, WaitReason } from '@agentdesk/contracts';
+import type {
+  AllocationLimits,
+  ResourceConflictCode,
+  ResourceFigures,
+  ResourceVector,
+  RunnerSize,
+  WaitReason,
+} from '@agentdesk/contracts';
 
 export type { ResourceVector, ResourceFigures, WaitReason };
 
@@ -83,7 +90,8 @@ export interface AllocationRowInput {
 export interface AllocationValidationError {
   rowId: string;
   field: string;
-  code: string;
+  /** A contract conflict code, or one of the two the API maps itself: a zero runner size and a row of another parent. */
+  code: ResourceConflictCode | 'runner_zero' | 'unknown_parent';
 }
 
 export interface ValidateOrgAllocationsInput {
@@ -100,7 +108,6 @@ export interface ValidateProjectAllocationsInput {
   rows: AllocationRowInput[];
   /** Every project of the org, edited or not. */
   current: AllocationRowInput[];
-  runnerByProject: Record<string, RunnerSize | null>;
 }
 
 export interface ValidateRunnerSizeInput {

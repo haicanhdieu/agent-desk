@@ -191,6 +191,28 @@ describe('the run asks the resource gate for its runner size', () => {
     expect(statusNames(h)).toEqual(['queued', 'queued', 'starting']);
   });
 
+  it('applies a reason that arrives while the first one is still being written', async () => {
+    const h = start();
+    const a = runtime.activities;
+    let finishFirst: () => void = () => undefined;
+    let first = true;
+    a.setRunStatus = (input: SetRunStatusInput) => {
+      h.statuses.push(input);
+      if (!first) return Promise.resolve({});
+      first = false;
+      return new Promise((resolve) => {
+        finishFirst = () => resolve({});
+      });
+    };
+    h.answer = { queued: true, reason: 'project_full', failCode: null };
+    await waitFor('first write started', () => h.statuses.length === 1);
+
+    sendSignal(waitReasonChanged, 'org_full');
+    finishFirst();
+    await waitFor('new reason written', () => h.statuses.some((s) => s.waitReason === 'org_full'));
+    expect(h.statuses.map((s) => s.waitReason)).toEqual(['project_full', 'org_full']);
+  });
+
   it('writes nothing for a reason the run already shows', async () => {
     const h = start();
     h.answer = { queued: true, reason: 'project_full', failCode: null };

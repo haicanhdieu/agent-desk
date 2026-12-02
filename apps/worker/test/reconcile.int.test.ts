@@ -112,6 +112,8 @@ const exists = async (name: string): Promise<{ job: boolean; secret: boolean }> 
 const noTemporal = (open: Set<string> = new Set()): ReconcileTemporal => ({
   isWorkflowOpen: async (id) => open.has(id),
   listOpenGateProjectIds: async () => [],
+  resourceGateRuns: async () => [],
+  releaseResourceSlot: async () => undefined,
   gateRuns: async () => [],
   releaseSlot: async () => undefined,
 });

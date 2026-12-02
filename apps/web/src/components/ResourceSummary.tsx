@@ -29,6 +29,9 @@ function Legend() {
   );
 }
 
+/** Shown instead of a figure the gate could not give: never a confident number. */
+const DASH = '–';
+
 export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProps) {
   if (state === 'loading') {
     return (
@@ -80,7 +83,7 @@ export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProp
           <div className={styles.head}>
             <span className={styles.name}>CPU</span>
             <span className={styles.value}>
-              {formatCores(cpu.reserved ?? 0)} of {formatCores(cpu.maximum)} CPU
+              {cpu.reserved === null ? DASH : `${formatCores(cpu.reserved)} of ${formatCores(cpu.maximum)} CPU`}
             </span>
           </div>
           <ResourceMeter label="CPU" figures={cpu} />
@@ -89,7 +92,7 @@ export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProp
           <div className={styles.head}>
             <span className={styles.name}>Memory</span>
             <span className={styles.value}>
-              {formatGb(memory.reserved ?? 0)} of {formatGb(memory.maximum)} GB
+              {memory.reserved === null ? DASH : `${formatGb(memory.reserved)} of ${formatGb(memory.maximum)} GB`}
             </span>
           </div>
           <ResourceMeter label="Memory" figures={memory} />

@@ -287,9 +287,12 @@ async function fillPlatform(browser: Browser, leave: ResourceVector): Promise<Or
   return filler;
 }
 
-/** The unit-sized caps of the borrowing org: guarantee 3, maximum 3; P1 guarantee 1, maximum 3; P2 guarantee 2, maximum 2. */
-async function newBorrowingOrg(browser: Browser): Promise<{ org: Org; p1: Project; p2: Project }> {
-  const org = await newOrg(browser, limitsOf(times(3), times(3)));
+/**
+ * The unit-sized caps of the borrowing org: guarantee 3, maximum `orgRuns` (3 unless told); P1 guarantee 1, maximum 3;
+ * P2 guarantee 2, maximum 2. An org maximum above P1's leaves room in the org, so P1 at its maximum is the only full level.
+ */
+async function newBorrowingOrg(browser: Browser, orgRuns = 3): Promise<{ org: Org; p1: Project; p2: Project }> {
+  const org = await newOrg(browser, limitsOf(times(3), times(orgRuns)));
   const p1 = await newProject(org, UNIT, limitsOf(times(1), times(3)));
   const p2 = await newProject(org, UNIT, limitsOf(times(2), times(2)));
   return { org, p1, p2 };
@@ -311,7 +314,8 @@ test.describe('BR-14: a project borrows its idle sibling capacity', () => {
 
   test.beforeAll(async ({ browser }) => {
     test.skip(!(await guaranteeRoom(times(3))), 'needs 3 runs of free platform guarantee');
-    setup = await newBorrowingOrg(browser);
+    // The org maximum is 4 runs, one above P1's, so only the project is full when P1 holds its 3.
+    setup = await newBorrowingOrg(browser, 4);
   });
   test.afterAll(async () => teardown(setup?.org));
 
@@ -388,8 +392,9 @@ test.describe('BR-15: a lender that needs its guarantee back gets it', () => {
     lenderRun = await startRun(org, p2);
     await waitQueued(org, lenderRun, 'org_full');
     further = await startRun(org, p1);
-    await waitQueued(org, further, 'project_full');
-    await expect(await listRow(org, p1, further)).toContainText('Waiting for capacity');
+    // The org is full as well as P1: the largest full level is named first.
+    await waitQueued(org, further, 'org_full');
+    await expect(await listRow(org, p1, further)).toContainText('Waiting for capacity: organization is full');
     for (const runId of held)
       expect((await runOf(org.owner.page, runId)).status, 'a running run is untouched').toBe('idle');
   });

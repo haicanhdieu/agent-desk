@@ -70,6 +70,8 @@ function build(warnings?: string[], rec: Recorded = { gate: [], schedules: [] })
     temporal: {
       isWorkflowOpen: async () => false,
       listOpenGateProjectIds: async () => [],
+      resourceGateRuns: async () => [],
+      releaseResourceSlot: async () => undefined,
       gateRuns: async () => [],
       releaseSlot: async () => undefined,
     },

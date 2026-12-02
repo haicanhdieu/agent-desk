@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { formatCores, formatGb } from '@/features/resources/format';
 import type { AllocationErrors, AllocationField, AllocationValue } from './AllocationForm';
-import { QuantityInput } from './RunnerSizeFields';
+import { NOT_A_NUMBER, QuantityInput, useInvalidText } from './RunnerSizeFields';
 import styles from './AllocationTable.module.css';
 
 export interface AllocationTableRow {
@@ -25,6 +25,8 @@ export interface AllocationTableProps {
   /** Inputs are disabled and this hint shows once above the table. */
   disabledHint?: string;
   onChange: (id: string, limits: AllocationValue) => void;
+  /** Tells the screen whether a cell holds text that is not a number, so it can hold Save back. */
+  onInvalidChange?: (invalid: boolean) => void;
 }
 
 const figure = (v: { cpu: number; memory: number }) => `${formatCores(v.cpu)} CPU · ${formatGb(v.memory)} GB`;
@@ -37,6 +39,8 @@ function Cell({
   editable,
   disabled,
   error,
+  bad,
+  onTextInvalid,
   onChange,
 }: {
   row: AllocationTableRow;
@@ -45,6 +49,8 @@ function Cell({
   editable: boolean;
   disabled: boolean;
   error?: string;
+  bad: boolean;
+  onTextInvalid: (key: string, invalid: boolean) => void;
   onChange: AllocationTableProps['onChange'];
 }) {
   const errorId = useId();
@@ -52,6 +58,7 @@ function Cell({
   const key = field.endsWith('Guaranteed') ? 'guaranteed' : 'maximum';
   const value = cpu ? limits.cpu[key] : limits.memory[key];
   if (!editable) return <span>{cpu ? `${formatCores(value)} CPU` : `${formatGb(value)} GB`}</span>;
+  const shown = error ?? (bad ? NOT_A_NUMBER : undefined);
   const label = `${row.name} ${key === 'guaranteed' ? 'Guaranteed' : 'Maximum'} ${cpu ? 'CPU (cores)' : 'Memory (GB)'}`;
   return (
     <div className={styles.cell}>
@@ -59,8 +66,10 @@ function Cell({
         unit={cpu ? 'cores' : 'gb'}
         value={value}
         disabled={disabled}
-        invalid={Boolean(error)}
-        describedBy={error ? errorId : undefined}
+        invalid={Boolean(shown)}
+        describedBy={shown ? errorId : undefined}
+        fieldKey={`${row.id}:${field}`}
+        onTextInvalid={onTextInvalid}
         aria-label={label}
         onCommit={(next) =>
           onChange(
@@ -71,9 +80,9 @@ function Cell({
           )
         }
       />
-      {error && (
+      {shown && (
         <span id={errorId} className={styles.err}>
-          {error}
+          {shown}
         </span>
       )}
     </div>
@@ -88,7 +97,9 @@ export function AllocationTable({
   footer,
   disabledHint,
   onChange,
+  onInvalidChange,
 }: AllocationTableProps) {
+  const { bad, mark } = useInvalidText(onInvalidChange);
   if (rows.length === 0) return <div className={styles.empty}>Nothing to allocate yet</div>;
   return (
     <div className={styles.wrap}>
@@ -116,6 +127,8 @@ export function AllocationTable({
                 editable={editable}
                 disabled={Boolean(disabledHint)}
                 error={rowErrors[field]}
+                bad={bad.has(`${row.id}:${field}`)}
+                onTextInvalid={mark}
                 onChange={onChange}
               />
             );

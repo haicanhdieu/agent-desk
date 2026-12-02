@@ -73,6 +73,23 @@ describe('RunnerSizeFields', () => {
     expect(cpu).toHaveAccessibleDescription(/Runner size is larger than this project's maximum/);
   });
 
+  it('says so next to a field whose text is not a number, and tells the screen', async () => {
+    const onInvalidChange = vi.fn();
+    const { onChange } = setup({ onInvalidChange });
+    const cpu = screen.getByLabelText('CPU (cores)');
+    await userEvent.clear(cpu);
+    await userEvent.type(cpu, 'abc');
+    expect(cpu).toHaveAttribute('aria-invalid', 'true');
+    expect(cpu).toHaveAccessibleDescription(/Enter a number/);
+    expect(onInvalidChange).toHaveBeenLastCalledWith(true);
+    expect(onChange).not.toHaveBeenCalled();
+
+    await userEvent.clear(cpu);
+    await userEvent.type(cpu, '2');
+    expect(screen.queryByText('Enter a number')).not.toBeInTheDocument();
+    expect(onInvalidChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('disables the inputs when read-only', () => {
     setup({ readOnly: true });
     expect(screen.getByLabelText('CPU (cores)')).toHaveAttribute('readonly');

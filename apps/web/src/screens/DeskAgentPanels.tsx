@@ -244,6 +244,8 @@ export function LimitsPanel({
   capacity,
 }: LimitsPanelProps) {
   const { values, units, set, setUnit } = form;
+  // A runner size box holds text that is not a number: Save waits, so it never saves the old number.
+  const [sizeBad, setSizeBad] = useState(false);
   // No intro column: the description is the page header's meta row (#365), so only the fields are left here.
   return (
     <>
@@ -271,6 +273,7 @@ export function LimitsPanel({
                   readOnly={readOnly}
                   errors={capacity.runner.errors ?? {}}
                   onChange={form.setRunner}
+                  onInvalidChange={setSizeBad}
                 />
                 <CapacityNote kind="applies" />
               </SettingsSection>
@@ -399,7 +402,7 @@ export function LimitsPanel({
             {!readOnly && (
               <Button
                 variant="primary"
-                disabled={saving}
+                disabled={saving || (capacity !== undefined && sizeBad)}
                 aria-busy={saving || undefined}
                 onClick={() => (capacity ? onSave?.(form.toLimits(), form.runner) : onSave?.(form.toLimits()))}
               >

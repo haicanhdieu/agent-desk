@@ -1,6 +1,6 @@
 import { WorkflowNotFoundError, type Client } from '@temporalio/client';
-import { QUERY, SIGNAL, WORKFLOW, gateWorkflowId, runWorkflowId } from '@agentdesk/core';
-import type { GateState } from '../workflows/signals';
+import { QUERY, SIGNAL, WORKFLOW, gateWorkflowId, resourceGateWorkflowId, runWorkflowId } from '@agentdesk/core';
+import type { GateState, ResourceGateState } from '../workflows/signals';
 import type { ReconcileTemporal } from './reconcile.activity';
 import type { RunSignaller } from './run.activities.impl';
 
@@ -40,6 +40,19 @@ export function temporalOps(client: Client): RunSignaller & ReconcileTemporal {
     },
     async releaseSlot(projectId, runId) {
       await client.workflow.getHandle(gateWorkflowId(projectId)).signal(SIGNAL.releaseSlot, runId);
+    },
+    async resourceGateRuns() {
+      try {
+        const s = await client.workflow.getHandle(resourceGateWorkflowId).query<ResourceGateState>(QUERY.gateState);
+        return [...s.leases, ...s.queue.map((w) => w.runId)];
+      } catch (err) {
+        // No resource gate running (never started, or this deployment does not use it): nothing to reconcile.
+        if (err instanceof WorkflowNotFoundError) return [];
+        throw err;
+      }
+    },
+    async releaseResourceSlot(runId) {
+      await client.workflow.getHandle(resourceGateWorkflowId).signal(SIGNAL.releaseSlot, runId);
     },
   };
 }

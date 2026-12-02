@@ -18,6 +18,16 @@ describe('ResourceSummary', () => {
     expect(screen.getByText('Based on reserved size, not live usage.')).toBeInTheDocument();
   });
 
+  it('shows a dash, not a number or the maximum, when the reserved figure cannot be read', () => {
+    const unread: ResourceFigures = {
+      cpu: { ...figures.cpu, reserved: null },
+      memory: { ...figures.memory, reserved: null },
+    };
+    render(<ResourceSummary state="ready" figures={unread} onRetry={vi.fn()} />);
+    expect(screen.getAllByText('–')).toHaveLength(2);
+    expect(screen.queryByText(/ of /)).not.toBeInTheDocument();
+  });
+
   it('shows a busy skeleton while loading', () => {
     const { container } = render(<ResourceSummary state="loading" figures={null} onRetry={vi.fn()} />);
     expect(screen.getByLabelText('Loading resources')).toHaveAttribute('aria-busy', 'true');

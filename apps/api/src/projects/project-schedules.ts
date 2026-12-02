@@ -94,6 +94,4 @@ export class ProjectSchedules {
   async trigger(projectId: string): Promise<void> {
     await this.client.schedule.getHandle(pollScheduleId(projectId)).trigger(ScheduleOverlapPolicy.SKIP);
   }
-
-  /** Sets the project's concurrency limit; `signalWithStart` so it works before the gate workflow exists. */
 }

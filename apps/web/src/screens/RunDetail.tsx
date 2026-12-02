@@ -56,7 +56,7 @@ const BLOCKED = {
 export function waitNote(reason: WaitReason, position: number | null): string {
   if (reason in BLOCKED) return BLOCKED[reason as keyof typeof BLOCKED].note;
   const text = `Waiting for capacity: ${FULL_LEVEL[reason as keyof typeof FULL_LEVEL]} is full`;
-  return position === null ? text : `${text}. Position ${position} in the queue`;
+  return position === null ? text : `${text}. Queue position: ${position}`;
 }
 
 function WaitingNotice({ reason, position, runSize }: RunWaiting) {

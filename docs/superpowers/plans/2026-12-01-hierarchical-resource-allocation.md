@@ -715,9 +715,9 @@ graph LR
 - Covers: TC-1.2, 1.3, TC-3.2 (runner size and pod-spec marker), TC-3.3, TC-4.3 to 4.5, TC-5.4, 5.5, TC-7.5, 7.6, TC-19.1 to 19.3, TC-22.1 to 22.4, TC-23.6, 23.7, TC-25.4, TC-26.3, TC-28.2, 28.3 (own stack), TC-29.5, TC-30.5. Role-based cases follow `rbac-*.spec.ts` and `rbac-cast.ts`. Over-allocated and unset-total cases use their own stack or seed (spec Testing).
 
 - [x] **Step 1: Write the specs** with the seeds from Task 7.
-- [x] **Step 2: Run** only these specs on the local stack (`devbox run e2e-local` per the runbook, targeted files). If the stack cannot start, say so and list them as written but not run.
+- [ ] **Step 2: Run** only these specs on the local stack (`devbox run e2e-local` per the runbook, targeted files). If the stack cannot start, say so and list them as written but not run. Not run: the operator chose to skip local e2e.
 - [x] **Step 3: Fix** spec bugs; report product bugs.
-- [x] **Step 4: Re-run** the same specs; expect PASS.
+- [ ] **Step 4: Re-run** the same specs; expect PASS.
 - [x] **Step 5: Commit** `test(web): add local e2e for resource allocation and access`.
 
 ### Task 22: Local e2e: admission, queueing, borrowing and compatibility
@@ -736,9 +736,9 @@ graph LR
 - Covers: TC-9.6, TC-10.1, 10.2, TC-11.1, 11.2, TC-13.1, 13.2, TC-14.1 to 14.3, TC-15.1, 15.2, TC-16.1 to 16.3, TC-18.1 to 18.5, TC-19.4, TC-21.1 to 21.3 (seeded pre-existing 0/0 org), TC-24.1, 24.2, TC-27.2, TC-28.4, TC-29.4, TC-30.4. Fake-pod controls hold a run until released; waits use `waitFor` on fake-pod markers, no sleeps.
 
 - [x] **Step 1: Write the specs** with the two-org seed and held fake pods from Task 7.
-- [x] **Step 2: Run** only these specs on the local stack, same rule as Task 21.
+- [ ] **Step 2: Run** only these specs on the local stack, same rule as Task 21. Not run: the operator chose to skip local e2e.
 - [x] **Step 3: Fix** spec bugs; report product bugs.
-- [x] **Step 4: Re-run** the same specs; expect PASS.
+- [ ] **Step 4: Re-run** the same specs; expect PASS.
 - [x] **Step 5: Commit** `test(web): add local e2e for admission, borrowing and compatibility`.
 
 ### Task 23: ADRs, database doc and rollout runbook

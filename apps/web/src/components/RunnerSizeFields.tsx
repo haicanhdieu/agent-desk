@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Banner, Field, Icon, TextInput } from '@/ds';
 import { formatCores, formatGb, parseCores, parseGb } from '@/features/resources/format';
 import styles from './RunnerSizeFields.module.css';
@@ -14,10 +14,45 @@ export interface QuantityInputProps {
   describedBy?: string;
   'aria-label'?: string;
   onCommit: (value: number) => void;
+  /** Tells whether the text in the box is not a number (`key` names this box). Pass a stable function. */
+  onTextInvalid?: (key: string, invalid: boolean) => void;
+  /** Names this box in `onTextInvalid`. */
+  fieldKey?: string;
 }
 
-/** A number box that shows cores or GB and reports millicores or MiB. Text that is not a number is kept but not reported. */
-export function QuantityInput({ value, unit, onCommit, invalid, describedBy, ...rest }: QuantityInputProps) {
+/** The message shown next to a box whose text is not a number. */
+export const NOT_A_NUMBER = 'Enter a number';
+
+/** Keeps the names of the boxes whose text is not a number, and tells the screen when any is. */
+export function useInvalidText(onInvalidChange?: (invalid: boolean) => void) {
+  const [bad, setBad] = useState<ReadonlySet<string>>(() => new Set());
+  const mark = useCallback((key: string, isBad: boolean) => {
+    setBad((prev) => {
+      if (prev.has(key) === isBad) return prev;
+      const next = new Set(prev);
+      if (isBad) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+  const any = bad.size > 0;
+  useEffect(() => {
+    onInvalidChange?.(any);
+  }, [any, onInvalidChange]);
+  return { bad, mark };
+}
+
+/** A number box that shows cores or GB and reports millicores or MiB. Text that is not a number is kept, not reported as a value, and flagged through `onTextInvalid`. */
+export function QuantityInput({
+  value,
+  unit,
+  onCommit,
+  invalid,
+  describedBy,
+  onTextInvalid,
+  fieldKey = '',
+  ...rest
+}: QuantityInputProps) {
   const show = unit === 'cores' ? formatCores : formatGb;
   const parse = unit === 'cores' ? parseCores : parseGb;
   const [draft, setDraft] = useState(() => show(value));
@@ -27,13 +62,18 @@ export function QuantityInput({ value, unit, onCommit, invalid, describedBy, ...
     setSeen(value);
     if (parse(draft) !== value) setDraft(show(value));
   }
+  const unparsed = parse(draft) === null;
+  useEffect(() => {
+    onTextInvalid?.(fieldKey, unparsed);
+    return () => onTextInvalid?.(fieldKey, false);
+  }, [unparsed, fieldKey, onTextInvalid]);
   return (
     <TextInput
       numeric
       inputMode="decimal"
       autoComplete="off"
       value={draft}
-      aria-invalid={invalid ? true : undefined}
+      aria-invalid={invalid || unparsed ? true : undefined}
       aria-describedby={describedBy}
       onChange={(e) => {
         setDraft(e.target.value);
@@ -53,6 +93,8 @@ export interface RunnerSizeFieldsProps {
   readOnly: boolean;
   errors: { cpu?: string; memory?: string };
   onChange: (value: { cpuMillicores: number; memoryMiB: number }) => void;
+  /** Tells the screen whether a box holds text that is not a number, so it can hold Save back. */
+  onInvalidChange?: (invalid: boolean) => void;
 }
 
 function runsAtOnce(size: RunnerSizeFieldsProps['value'], max: RunnerSizeFieldsProps['maximum']): number {
@@ -60,7 +102,15 @@ function runsAtOnce(size: RunnerSizeFieldsProps['value'], max: RunnerSizeFieldsP
   return Math.min(Math.floor(max.cpuMillicores / size.cpuMillicores), Math.floor(max.memoryMiB / size.memoryMiB));
 }
 
-export function RunnerSizeFields({ value, maximum, readOnly, errors, onChange }: RunnerSizeFieldsProps) {
+export function RunnerSizeFields({
+  value,
+  maximum,
+  readOnly,
+  errors,
+  onChange,
+  onInvalidChange,
+}: RunnerSizeFieldsProps) {
+  const { bad, mark } = useInvalidText(onInvalidChange);
   const noLimits = maximum.cpuMillicores === 0 && maximum.memoryMiB === 0;
   const over = !noLimits && (value.cpuMillicores > maximum.cpuMillicores || value.memoryMiB > maximum.memoryMiB);
   return (
@@ -74,10 +124,12 @@ export function RunnerSizeFields({ value, maximum, readOnly, errors, onChange }:
         </Banner>
       )}
       <div className={styles.row}>
-        <Field label="CPU (cores)" error={errors.cpu}>
+        <Field label="CPU (cores)" error={errors.cpu ?? (bad.has('cpu') ? NOT_A_NUMBER : undefined)}>
           {({ id, describedBy, invalid }) => (
             <QuantityInput
               id={id}
+              fieldKey="cpu"
+              onTextInvalid={mark}
               unit="cores"
               value={value.cpuMillicores}
               readOnly={readOnly}
@@ -87,10 +139,12 @@ export function RunnerSizeFields({ value, maximum, readOnly, errors, onChange }:
             />
           )}
         </Field>
-        <Field label="Memory (GB)" error={errors.memory}>
+        <Field label="Memory (GB)" error={errors.memory ?? (bad.has('memory') ? NOT_A_NUMBER : undefined)}>
           {({ id, describedBy, invalid }) => (
             <QuantityInput
               id={id}
+              fieldKey="memory"
+              onTextInvalid={mark}
               unit="gb"
               value={value.memoryMiB}
               readOnly={readOnly}

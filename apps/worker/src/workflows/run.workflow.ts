@@ -306,9 +306,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let resourceGate = false;
   /** `patched('wait-reason-follows-gate')`, read only when a run really queues (a run that starts at once records no marker); false keeps the reason written once. */
   let waitReasonFollowsGate = false;
-  /** Set while the run waits for `granted`; a reason signal at any other time is ignored. */
-  let awaitingGrant = false;
-  /** The newest reason the gate sent that the run has not written yet. */
+  /** The newest reason the gate sent that the run has not written yet (kept from a signal that lands before the wait starts). */
   let pendingWaitReason: WaitReason | undefined;
   /** The reason `runs.wait_reason` holds now. */
   let shownWaitReason: WaitReason | undefined;
@@ -433,9 +431,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   setHandler(granted, () => {
     isGranted = true;
   });
-  // A reason that arrives when the run is not waiting for a grant (granted, cancelled, running) changes nothing.
+  // A reason that arrives once the run is granted changes nothing. One that lands before the wait starts (the run is
+  // still writing its first reason) is kept and applied when the wait begins.
   setHandler(waitReasonChanged, (reason) => {
-    if (waitReasonFollowsGate && awaitingGrant && !isGranted) pendingWaitReason = reason;
+    if (!isGranted) pendingWaitReason = reason;
   });
   // The decisions live in ./agent-phase (pure, unit-tested); this only applies the result and restarts the idle timer.
   const onTurn = (event: TurnEvent): void => {
@@ -671,10 +670,10 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   ): Promise<void> {
     waitReasonFollowsGate = slot?.queued === true && resourceGate && patched(WAIT_REASON_FOLLOWS_GATE_PATCH);
     if (!waitReasonFollowsGate) {
+      pendingWaitReason = undefined;
       await condition(() => isGranted);
       return;
     }
-    awaitingGrant = true;
     try {
       while (!isGranted) {
         await condition(() => isGranted || pendingWaitReason !== undefined);
@@ -685,7 +684,6 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         shownWaitReason = next;
       }
     } finally {
-      awaitingGrant = false;
       pendingWaitReason = undefined;
     }
   }

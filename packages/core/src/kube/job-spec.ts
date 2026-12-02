@@ -12,7 +12,6 @@ import {
   setupTestJobName,
 } from './gateway';
 
-/** Run pod settings from `RUN_POD_*` config (the infra chart supplies the values). */
 const CPU_QUANTITY = /^(\d+(?:\.\d+)?)(m?)$/;
 const MEMORY_QUANTITY = /^(\d+(?:\.\d+)?)(Ki|Mi|Gi|Ti|k|K|M|G|T)?$/;
 const MEMORY_BYTES: Record<string, number> = {
@@ -181,6 +180,7 @@ export function runLabels(input: { runId: string; orgId: string; projectId: stri
   };
 }
 
+/** Run pod settings from `RUN_POD_*` config (the infra chart supplies the values). */
 export function runPodConfigFrom(
   c: Pick<
     Config,

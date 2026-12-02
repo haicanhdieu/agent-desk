@@ -38,6 +38,21 @@ describe('AllocationTable', () => {
     expect(screen.getByLabelText('Org A Maximum Memory (GB)')).toHaveValue('8');
   });
 
+  it('says so next to a cell whose text is not a number, and tells the screen', async () => {
+    const onInvalidChange = vi.fn();
+    setup({ onInvalidChange });
+    const input = screen.getByLabelText('Org A Guaranteed CPU (cores)');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'abc');
+    expect(input).toHaveAccessibleDescription(/Enter a number/);
+    expect(onInvalidChange).toHaveBeenLastCalledWith(true);
+
+    await userEvent.clear(input);
+    await userEvent.type(input, '3');
+    expect(screen.queryByText('Enter a number')).not.toBeInTheDocument();
+    expect(onInvalidChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('reports an edited cell as the whole row of limits', async () => {
     const { onChange } = setup();
     const input = screen.getByLabelText('Org A Guaranteed CPU (cores)');

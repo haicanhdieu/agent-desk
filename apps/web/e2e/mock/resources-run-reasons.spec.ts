@@ -35,8 +35,7 @@ test.describe('BR-11 and BR-28: waiting for capacity', () => {
     await runLink(page, 202).click();
     await expect(page.getByRole('heading', { name: /Run 202/ }).first()).toBeVisible();
     await expect(waiting(page)).toContainText('Waiting for capacity: organization is full');
-    // Position 2 in the queue (the case words it "Queue position: 2"; the screen says "Position 2 in the queue").
-    await expect(waiting(page)).toContainText(/Queue position: 2|Position 2 in the queue/);
+    await expect(waiting(page)).toContainText('Queue position: 2');
   });
 
   test('TC-11.4: queued runs whose full level is the project and the platform say so on the list', async ({ page }) => {

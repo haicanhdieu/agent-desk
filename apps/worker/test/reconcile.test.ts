@@ -40,6 +40,8 @@ const temporal = (over: Partial<ReconcileTemporal> = {}): ReconcileTemporal => (
   listOpenGateProjectIds: async () => [],
   gateRuns: async () => [],
   releaseSlot: async () => undefined,
+  resourceGateRuns: async () => [],
+  releaseResourceSlot: async () => undefined,
   ...over,
 });
 
@@ -81,6 +83,41 @@ describe('reconcile with malformed labels', () => {
       'secret:st-job',
       'secret:st-orphan',
     ]);
+  });
+});
+
+describe('reconcile of the resource gate', () => {
+  it('releases leases and queued entries whose run workflow is closed, and keeps open ones', async () => {
+    const released: string[] = [];
+    const out = await reconcile({
+      db,
+      setupTest,
+      temporal: temporal({
+        isWorkflowOpen: async (id) => id === 'run-live',
+        resourceGateRuns: async () => ['live', 'dead-lease', 'dead-queued'],
+        releaseResourceSlot: async (runId) => void released.push(runId),
+      }),
+      kube: kubeWith({}),
+    });
+    expect(released).toEqual(['dead-lease', 'dead-queued']);
+    expect(out.releasedSlots).toBe(2);
+  });
+
+  it('warns and keeps going when the resource gate cannot be read', async () => {
+    const warnings: string[] = [];
+    const out = await reconcile({
+      db,
+      setupTest,
+      log: { warn: (msg) => void warnings.push(msg) },
+      temporal: temporal({
+        resourceGateRuns: async () => {
+          throw new Error('down');
+        },
+      }),
+      kube: kubeWith({}),
+    });
+    expect(out.releasedSlots).toBe(0);
+    expect(warnings).toEqual(['reconcile: resource gate cleanup failed']);
   });
 });
 

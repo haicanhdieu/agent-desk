@@ -213,7 +213,6 @@ export class OrgResourcesService {
         org,
         rows,
         current,
-        runnerByProject: Object.fromEntries(infos.map((p) => [p.id, p.runner])),
       });
       if (errors.length > 0) {
         const indexOf = new Map(body.rows.map((r, i) => [r.projectId, i]));

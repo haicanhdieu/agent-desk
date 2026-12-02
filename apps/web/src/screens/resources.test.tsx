@@ -320,6 +320,21 @@ describe('OrgResources', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('holds Save changes back while a cell holds text that is not a number', async () => {
+    const onSave = vi.fn();
+    render(<OrgResources {...orgProps({ staged: { p2: limits(4, 12, 16, 48) } }, { onSave })} />);
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    expect(save).toBeEnabled();
+    const cell = screen.getAllByRole('textbox')[0]!;
+    await userEvent.clear(cell);
+    await userEvent.type(cell, 'abc');
+    expect(save).toBeDisabled();
+    expect(screen.getByText('Enter a number')).toBeInTheDocument();
+    await userEvent.clear(cell);
+    await userEvent.type(cell, '2');
+    expect(save).toBeEnabled();
+  });
+
   it('reports a typed value with the project id', async () => {
     const onChange = vi.fn();
     render(<OrgResources {...orgProps({}, { onChange })} />);

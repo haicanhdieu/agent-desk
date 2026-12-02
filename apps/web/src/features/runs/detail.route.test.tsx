@@ -96,7 +96,7 @@ describe('run detail route', () => {
     queued.queuePosition = 2;
     await renderRoute(`${base}/runs/62`);
     const notice = await screen.findByRole('status', { name: 'Waiting for capacity' });
-    expect(notice).toHaveTextContent('Waiting for capacity: organization is full. Position 2 in the queue');
+    expect(notice).toHaveTextContent('Waiting for capacity: organization is full. Queue position: 2');
   });
 
   describe('Pull request section', () => {
