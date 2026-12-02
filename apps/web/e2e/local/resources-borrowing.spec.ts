@@ -203,17 +203,6 @@ async function waitQueued(org: Org, runId: string, reason: WaitReason): Promise<
   expect((await runOf(org.owner.page, runId)).status).toBe('queued');
 }
 
-/** The run is still queued and waits for room at some level (which level names the wait is not what the case checks). */
-async function waitQueuedFull(org: Org, runId: string): Promise<void> {
-  await expect
-    .poll(async () => (await runOf(org.owner.page, runId)).waitReason, {
-      timeout: 60_000,
-      message: `run ${runId} should wait for room`,
-    })
-    .toMatch(/^(project|org|platform)_full$/);
-  expect((await runOf(org.owner.page, runId)).status).toBe('queued');
-}
-
 /** Cancels a run (its reservation is released with it). */
 async function release(org: Org, runId: string): Promise<void> {
   await ok(await org.owner.api.post(`/api/runs/${runId}/cancel`), 202, 'cancel');
@@ -410,7 +399,7 @@ test.describe('BR-15: a lender that needs its guarantee back gets it', () => {
     await release(org, ended ?? '');
     await waitHeld(org, lenderRun);
     expect((await runOf(org.owner.page, remaining ?? '')).status, 'the remaining P1 run keeps running').toBe('idle');
-    await waitQueuedFull(org, further);
+    await waitQueued(org, further, 'org_full');
   });
 });
 
@@ -554,7 +543,7 @@ test.describe('BR-16: lowering a limit below what is reserved', () => {
       const project = org.projects[0];
       expect(project, 'the org has a project').toBeTruthy();
       const next = await startRun(org, project as Project);
-      await waitQueuedFull(org, next);
+      await waitQueued(org, next, 'org_full');
     });
   });
 });
