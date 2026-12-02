@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
+import type { V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -11,8 +12,10 @@ import {
   FakeStore,
   FileSecretStore,
   MemorySecretStore,
+  cpuQuantityToMillicores,
   createAdapterRegistry,
   gateWorkflowId,
+  memoryQuantityToMiB,
   parseConfig,
   projectEnvSecretName,
   type Clock,
@@ -484,6 +487,39 @@ describe('run volume', () => {
     expect(jobs.some((j) => j.runId === runId)).toBe(true);
     await acts.deleteJob(ctx);
     await acts.deleteRunVolume(ctx);
+  });
+
+  it('the Job limits are the runner size the run reserved, even when the project size changed after it loaded (R1-1)', async () => {
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const reserved = ctx.allocation.runner;
+    await asOwner((c) =>
+      c.query(`update projects set runner_cpu_millicores = 750, runner_memory_mib = 1536 where id = $1`, [projectId]),
+    );
+    try {
+      const jobs: V1Job[] = [];
+      const sizing = wrapKube({
+        ensureJob: async (spec) => {
+          jobs.push(spec);
+          await kube.ensureJob(spec);
+        },
+      });
+      const acts = createRunActivities(deps({ adapters: rotatingAdapters().adapters, kube: sizing }));
+      await acts.createRunSecretAndJob(ctx);
+      const limits = jobs[0]?.spec?.template.spec?.containers[0]?.resources?.limits;
+      expect({
+        cpuMillicores: cpuQuantityToMillicores(String(limits?.cpu)),
+        memoryMiB: memoryQuantityToMiB(String(limits?.memory)),
+      }).toEqual(reserved);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    } finally {
+      await asOwner((c) =>
+        c.query(`update projects set runner_cpu_millicores = null, runner_memory_mib = null where id = $1`, [
+          projectId,
+        ]),
+      );
+    }
   });
 
   it('deleteJob keeps the claim; deleteRunVolume removes it, twice is fine', async () => {

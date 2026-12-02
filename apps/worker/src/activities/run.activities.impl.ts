@@ -326,6 +326,11 @@ function runnerSizeOf(p: {
     : { cpuMillicores: p.runnerCpuMillicores, memoryMiB: p.runnerMemoryMib };
 }
 
+/** The runner size a context reserved; undefined for a context recorded before the resource gate (no allocation). */
+function reservedRunnerSize(allocation: RunContext['allocation'] | undefined): ResourceVector | undefined {
+  return allocation?.runner;
+}
+
 /** Allocation rows to limits; a dimension with no row reads as 0/0. */
 function limitsFrom(rows: readonly { dimension: string; guaranteed: number; maximum: number }[]): AllocationLimits {
   const of = (dimension: string) => {
@@ -784,7 +789,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         setupScript,
         pod: runPodConfigFrom(deps.config),
-        runnerSize: d.runnerSize,
+        // The size the run reserved at the gate (read when it loaded), so the pod never outgrows its reservation. A
+        // context recorded before the resource gate has none: it uses the project's current size.
+        runnerSize: reservedRunnerSize(ctx.allocation) ?? d.runnerSize,
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
       });
       // The per-run volume holds the workspace and the agent's home; it outlives the pod.
