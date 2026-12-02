@@ -372,6 +372,21 @@ describe('Setup2 (FR-3, BR-53)', () => {
         expect.objectContaining({ runnerSize: { cpuMillicores: 1000, memoryMiB: 4 * GB } }),
       );
     });
+    it('Continue sends nothing while a runner size box holds text that is not a number', async () => {
+      const onContinue = vi.fn();
+      render(s2({ runner: runner(), onContinue }));
+      await pick('OpenAI Codex');
+      await userEvent.type(secretBox('auth.json contents'), 'auth-file-text');
+      const cpu = screen.getByLabelText('CPU (cores)');
+      await userEvent.clear(cpu);
+      await userEvent.type(cpu, 'abc');
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(onContinue).not.toHaveBeenCalled();
+      await userEvent.clear(cpu);
+      await userEvent.type(cpu, '2');
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(onContinue).toHaveBeenCalledTimes(1);
+    });
     it('shows a refused runner size under its fields and keeps the entry', async () => {
       render(
         s2({

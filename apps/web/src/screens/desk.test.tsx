@@ -836,6 +836,20 @@ describe('DeskAgent', () => {
         });
       });
 
+      it('Save limits is disabled while a runner size box holds text that is not a number', async () => {
+        const onSaveLimits = vi.fn();
+        open({ capacity: capacity(), onSaveLimits });
+        const save = screen.getByRole('button', { name: 'Save limits' });
+        expect(save).toBeEnabled();
+        const cpu = screen.getByLabelText('CPU (cores)');
+        await userEvent.clear(cpu);
+        await userEvent.type(cpu, 'abc');
+        expect(save).toBeDisabled();
+        await userEvent.clear(cpu);
+        await userEvent.type(cpu, '2');
+        expect(save).toBeEnabled();
+      });
+
       it('warns when the runner size is above the project maximum', () => {
         open({
           capacity: capacity({ runner: { ...capacity().runner, value: { cpuMillicores: 16000, memoryMiB: 16 * GB } } }),

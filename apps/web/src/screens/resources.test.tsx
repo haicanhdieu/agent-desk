@@ -121,6 +121,20 @@ describe('PlatformCapacity', () => {
     expect(onChange).toHaveBeenLastCalledWith('o2', limits(4, 0, 0, 0));
   });
 
+  it('holds Review changes back while a cell holds text that is not a number', async () => {
+    const onReview = vi.fn();
+    render(<PlatformCapacity {...platformProps({ staged: { o2: limits(4, 8, 16, 32) } }, { onReview })} />);
+    const review = screen.getByRole('button', { name: 'Review changes' });
+    expect(review).toBeEnabled();
+    const cell = screen.getAllByRole('textbox')[0]!;
+    await userEvent.clear(cell);
+    await userEvent.type(cell, 'abc');
+    expect(review).toBeDisabled();
+    await userEvent.clear(cell);
+    await userEvent.type(cell, '2');
+    expect(review).toBeEnabled();
+  });
+
   it('Discard changes calls onDiscard', async () => {
     const onDiscard = vi.fn();
     render(<PlatformCapacity {...platformProps({ staged: { o2: limits(4, 8, 16, 32) } }, { onDiscard })} />);
