@@ -74,6 +74,8 @@ test('#381: Run lifecycle has a subject column and its two-column field grid sit
   const narrowTime = await page.getByLabel('Run time limit', { exact: true }).boundingBox();
   if (!narrowSubject || !narrowTime) throw new Error('missing box');
   expect(narrowTime.y).toBeGreaterThan(narrowSubject.y);
+  // Stacked, not side by side: the field starts under the subject column, not 260px to its right.
+  expect(narrowTime.x).toBeLessThan(narrowSubject.x + 260);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

@@ -511,7 +511,8 @@ describe('DeskAgent', () => {
   it('#381: the run-lifecycle fields sit in a section with a subject column', () => {
     render(<DeskAgent {...base} tab="limits" />);
     const subject = screen.getByRole('heading', { level: 2, name: 'Run lifecycle' });
-    const section = subject.closest('section')!;
+    const section = subject.closest('section');
+    if (!section) throw new Error('the Run lifecycle heading is not inside a section');
     expect(section).toContainElement(screen.getByText('How long a run and its sessions last.'));
     for (const label of ['Run time limit', 'Keep a paused run for', 'Automatic resumes after a crash']) {
       expect(section).toContainElement(screen.getByLabelText(label));
