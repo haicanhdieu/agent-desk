@@ -36,9 +36,9 @@ describe('validateAllocations: a total below the guarantees (BR-25, BR-6)', () =
   });
 
   it('refuses a maximum above the total once the save brings the sum within it (BR-6)', () => {
-    expect(
-      validateAllocations(rows, { a: value(6, 15), b: value(6, 12) }, parent, PLATFORM_ERROR_COPY),
-    ).toEqual({ a: { cpuMaximum: PLATFORM_ERROR_COPY.overMaximum } });
+    expect(validateAllocations(rows, { a: value(6, 15), b: value(6, 12) }, parent, PLATFORM_ERROR_COPY)).toEqual({
+      a: { cpuMaximum: PLATFORM_ERROR_COPY.overMaximum },
+    });
   });
 
   it('still refuses a maximum above the total when nothing is over-allocated (TC-6.4)', () => {

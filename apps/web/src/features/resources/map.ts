@@ -174,8 +174,7 @@ export function validateAllocations(
   // against the lowered parent maximum, so a save that only lowers a row is accepted. Once the save brings the sum
   // within the budget, BR-6 applies to every maximum. A raised maximum is always refused (BR-6).
   const stillOver = (d: Dimension) =>
-    parent !== null &&
-    rows.reduce((n, r) => n + (staged[r.id] ?? r.limits)[d].guaranteed, 0) > parent[d].guaranteed;
+    parent !== null && rows.reduce((n, r) => n + (staged[r.id] ?? r.limits)[d].guaranteed, 0) > parent[d].guaranteed;
 
   for (const row of edited) {
     const entry = staged[row.id];
