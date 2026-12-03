@@ -44,7 +44,9 @@ describe('RunUsage', () => {
     expect(icon?.querySelector('circle')).toHaveAttribute('cy', '12');
     expect(icon?.querySelector('circle')).toHaveAttribute('r', '9');
     expect(icon?.querySelector('path')).toHaveAttribute('d', 'M12 11v5M12 8h.01');
-    expect(label.lastElementChild).toBe(icon);
+    const trigger = label.lastElementChild;
+    expect(trigger).toHaveAttribute('aria-label', 'About estimated cost');
+    expect(trigger?.querySelector('svg')).toBe(icon);
   });
 
   it('hovering the info icon reveals the complete cost explanation in a tooltip', async () => {
@@ -59,6 +61,33 @@ describe('RunUsage', () => {
 
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip.textContent).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
+  });
+
+  it('keyboard focus on the info trigger reveals the tooltip and associates it with the trigger', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    await user.tab();
+    await user.tab();
+
+    const trigger = screen.getByRole('button', { name: 'About estimated cost' });
+    expect(trigger).toHaveFocus();
+    const tooltip = await screen.findByRole('tooltip');
+    expect(trigger).toHaveAttribute('aria-describedby', tooltip.id);
+    expect(tooltip.textContent).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
+  });
+
+  it('moving keyboard focus away from the info trigger hides the tooltip', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    await user.tab();
+    await user.tab();
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    await user.tab();
+
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
   it('MultiModel: lists each model with tokens and cost', () => {

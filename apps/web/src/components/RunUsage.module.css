@@ -42,6 +42,19 @@
 .cost dt {
   position: relative;
 }
+.info {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-4);
+  background: none;
+  color: inherit;
+  cursor: help;
+  vertical-align: -2px;
+}
 .tooltip {
   position: absolute;
   left: 0;

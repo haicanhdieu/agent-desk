@@ -88,7 +88,17 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
           </div>
           <div className={styles.cost}>
             <dt onMouseEnter={() => setTipOpen(true)} onMouseLeave={() => setTipOpen(false)}>
-              Est. cost <Icon name="info" size={13} />
+              Est. cost
+              <button
+                type="button"
+                className={styles.info}
+                aria-label="About estimated cost"
+                aria-describedby={tipOpen ? tipId : undefined}
+                onFocus={() => setTipOpen(true)}
+                onBlur={() => setTipOpen(false)}
+              >
+                <Icon name="info" size={13} />
+              </button>
               {tipOpen && (
                 <div role="tooltip" id={tipId} className={styles.tooltip}>
                   {note}
