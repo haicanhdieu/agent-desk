@@ -28,8 +28,8 @@ export const Ready: Story = {};
 export const UsageUnavailable: Story = {
   args: {
     figures: {
-      cpu: { guaranteed: 4000, maximum: 4000, reserved: null },
-      memory: { guaranteed: 8192, maximum: 8192, reserved: null },
+      cpu: { guaranteed: 4000, maximum: 4000, reserved: null, borrowed: null, available: null },
+      memory: { guaranteed: 8192, maximum: 8192, reserved: null, borrowed: null, available: null },
     },
   },
 };
