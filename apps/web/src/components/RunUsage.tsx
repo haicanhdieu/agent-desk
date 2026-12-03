@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Icon } from '@/ds';
 import type { RunUsageView } from '@/mocks/types';
 import { Note } from './RunFacts';
@@ -42,6 +42,26 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
   const bodyId = useId();
   const tableId = useId();
   const tipId = useId();
+  const labelRef = useRef<HTMLElement>(null);
+  // True between a touch pointerdown and its click, so the emulated mouseenter/focus do not undo the tap's toggle.
+  const touching = useRef(false);
+
+  useEffect(() => {
+    if (!tipOpen) return undefined;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Node && labelRef.current?.contains(e.target)) return;
+      setTipOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTipOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [tipOpen]);
 
   if (usage.state === 'none') {
     return (
@@ -87,14 +107,25 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
             )}
           </div>
           <div className={styles.cost}>
-            <dt onMouseEnter={() => setTipOpen(true)} onMouseLeave={() => setTipOpen(false)}>
+            <dt
+              ref={labelRef}
+              onMouseEnter={() => !touching.current && setTipOpen(true)}
+              onMouseLeave={() => setTipOpen(false)}
+            >
               Est. cost
               <button
                 type="button"
                 className={styles.info}
                 aria-label="About estimated cost"
                 aria-describedby={tipOpen ? tipId : undefined}
-                onFocus={() => setTipOpen(true)}
+                onPointerDown={(e) => {
+                  touching.current = e.pointerType === 'touch';
+                  if (touching.current) setTipOpen((o) => !o);
+                }}
+                onClick={() => {
+                  touching.current = false;
+                }}
+                onFocus={() => !touching.current && setTipOpen(true)}
                 onBlur={() => setTipOpen(false)}
               >
                 <Icon name="info" size={13} />

@@ -90,6 +90,43 @@ describe('RunUsage', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
+  describe('touch', () => {
+    const trigger = () => screen.getByRole('button', { name: 'About estimated cost' });
+
+    it('tapping the info trigger shows the tooltip and tapping it again hides it', async () => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('tapping outside the tooltip closes it', async () => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      await user.pointer({ keys: '[TouchA]', target: screen.getByText('Total tokens', { selector: 'dt' }) });
+
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('pressing Escape dismisses the tooltip', async () => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+  });
+
   it('MultiModel: lists each model with tokens and cost', () => {
     renderUsage(runUsageViews.MultiModel);
     expect(row('Total tokens')).toHaveTextContent('58,087');
