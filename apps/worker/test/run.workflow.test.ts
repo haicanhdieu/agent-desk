@@ -321,6 +321,9 @@ describe('RunWorkflow', () => {
     const s = newRun({ allocation: projectFits(0) });
     const h = await start(s);
     await waitPhase(h, 'waiting_slot');
+    // The phase is set before the request goes out; a fresh gate rebuilds its leases first, so the run is only waiting
+    // once it has recorded why. A cancel that lands during the request skips that record.
+    await waitFor(() => statuses(s).includes('queued'), 'queued status recorded');
     await h.signal(signals.cancel);
     const out = await h.result();
     expect(out.status).toBe('cancelled');
