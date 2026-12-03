@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Drives scripts/runner-serena.sh with a controlled PATH (stub uname/curl/sha256sum/claude, a fake uv inside a fake
 // release tarball) and a tmp HOME. No network and no real uv, serena or claude are used.
 const script = resolve(__dirname, 'runner-serena.sh');
-const ARGS = 'start-mcp-server --context claude-code --agent-interface tools --project-from-cwd';
+const ARGS = 'start-mcp-server --context claude-code-search --agent-interface tools --project-from-cwd';
 
 // Each test runs the real script with many stub processes; the 5 s default times out on a loaded machine.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
@@ -222,6 +222,30 @@ describe('runner-serena.sh', () => {
     );
     run();
     expect(calls()).toContain('claude mcp remove --scope local serena');
+    expect(calls()).toContain('claude mcp remove --scope user serena');
+    expect(count('claude mcp add')).toBe(1);
+    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(`${serenaBin} ${ARGS}`);
+  });
+
+  it('installs the custom context that offers search_for_pattern', () => {
+    run();
+    const installed = readFileSync(join(dir, '.serena', 'contexts', 'claude-code-search.yml'), 'utf8');
+    expect(installed).toBe(readFileSync(resolve(__dirname, 'serena-contexts', 'claude-code-search.yml'), 'utf8'));
+    expect(installed).not.toMatch(/^ {2}- search_for_pattern$/m);
+    expect(installed).toMatch(/^ {2}- read_file$/m);
+  });
+
+  it('puts the context under SERENA_HOME when it is set', () => {
+    run({ RUNNER_ENABLE_SERENA: '1', SERENA_HOME: join(dir, 'sh') });
+    expect(existsSync(join(dir, 'sh', 'contexts', 'claude-code-search.yml'))).toBe(true);
+  });
+
+  it('re-registers an entry that still uses the stock claude-code context', () => {
+    writeFileSync(
+      join(state, 'registered'),
+      `${serenaBin} start-mcp-server --context claude-code --agent-interface tools --project-from-cwd\n`,
+    );
+    run();
     expect(calls()).toContain('claude mcp remove --scope user serena');
     expect(count('claude mcp add')).toBe(1);
     expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(`${serenaBin} ${ARGS}`);

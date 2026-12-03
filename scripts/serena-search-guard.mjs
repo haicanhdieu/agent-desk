@@ -4,7 +4,7 @@
 // own (split on ; && || | & newline, subshells and $( ) or backticks). Denied: cat/head/tail/sed/awk/grep/rg/perl/... on
 // a .ts/.tsx file (stdin redirects included), a recursive grep/rg over a code folder, `git grep` over code,
 // `xargs <reader>` and `find -exec <reader>` over code, and the Grep tool over TypeScript. Allowed: output redirects
-// (`2>/dev/null`, `> file`) are not reads, sed -i, anything outside this checkout (a run worktree, /tmp), docs and
+// (`2>/dev/null`, `> file`) are not reads, sed -i and perl -i, anything outside this checkout (a run worktree, /tmp), docs and
 // config, a recursive search that excludes *.ts and *.tsx or covers no TypeScript, git diff/show/log and `git grep` of another named ref (code-tools.md reads refs with git), the Read tool (Edit needs it), and any command that
 // contains the shell comment `# serena-fallback: <what failed>` (a real comment with a non-empty reason; a bare word,
 // an echo, a quoted string or a heredoc body does not count; use it only after a Serena call failed, never in advance). Unparseable
@@ -43,9 +43,12 @@ const REASON =
   'Serena is on for this checkout: read and search TypeScript with its tools, not the shell. ' +
   'mcp__serena__get_symbols_overview (relative_path=<file>) lists a file; mcp__serena__find_symbol ' +
   '(name_path_pattern, relative_path=<file or folder>, include_body=true) reads one symbol; ' +
-  'mcp__serena__find_referencing_symbols finds callers. ' +
+  'mcp__serena__find_referencing_symbols finds callers; mcp__serena__search_for_pattern (relative_path=<file or folder>) ' +
+  'is the text search. Edit with mcp__serena__replace_content, mcp__serena__replace_symbol_body, ' +
+  'mcp__serena__insert_after_symbol or mcp__serena__insert_before_symbol (the Write tool is for new files). The whole command line was blocked and nothing in it ran: ' +
+  'rerun the parts that are not the TypeScript read or search. ' +
   'A resume or an earlier disconnect is not a failure: call a Serena tool now. ' +
-  `Only if that call fails or returns nothing, or Serena has no tool for the job (for example text search), retry the same command with the shell comment "# ${FALLBACK}: <what failed>" appended; never add it in advance.`;
+  `Only if that call fails or returns nothing, or Serena has no tool for the job (for example creating a file), retry the same command with the shell comment "# ${FALLBACK}: <what failed>" appended; never add it in advance.`;
 
 const under = (p) => p === ROOT || p.startsWith(`${ROOT}/`);
 const unquote = (t) => t.replace(/^['"]|['"]$/g, '');
@@ -54,6 +57,34 @@ const codeDir = (p) => {
   const rel = posix.relative(ROOT, p);
   return rel === '' || CODE_DIRS.has(rel.split('/')[0]);
 };
+const stripQuotes = (t) => t.replace(/^['"]+|['"]+$/g, '');
+const INTERPRETER = /(^|\/)(python[\d.]*|perl|ruby)$/;
+const SHELL = /(^|\/)(ba|z|da)?sh$/;
+
+/**
+ * The command a segment runs, after env assignments and wrappers and through one `sh -c` / `bash -c` wrapper:
+ * `{ name, rest }` with the name's quotes stripped, or null.
+ */
+function commandOf(tokens) {
+  let i = 0;
+  while (i < tokens.length && (/^\w+=/.test(tokens[i]) || WRAPPERS.has(tokens[i]) || /^\d+$/.test(tokens[i]))) i++;
+  if (i < tokens.length && SHELL.test(stripQuotes(tokens[i]))) {
+    const c = tokens.findIndex((t, j) => j > i && /^-\w*c$/.test(t));
+    if (c >= 0) i = c + 1;
+  }
+  return i < tokens.length ? { name: stripQuotes(tokens[i]), rest: tokens.slice(i + 1) } : null;
+}
+
+/** In-place Perl (`-i`, `-pi`, `-0pi`, `-i.bak`): a write, like `sed -i`. Only perl's own flags count, up to the first non-flag or `--`. */
+function perlInPlace(tokens) {
+  const call = commandOf(tokens);
+  if (call === null || !/(^|\/)perl$/.test(call.name)) return false;
+  for (const t of call.rest) {
+    if (t === '--' || !t.startsWith('-')) return false;
+    if (/^-[0-9pnlaswW]*i/.test(t)) return true;
+  }
+  return false;
+}
 const tsWord = (w, cwd) => TS_FILE.test(w) && under(posix.resolve(cwd, w));
 const limitsToOtherTypes = (args) =>
   args.some((t) => /^--include=|^--glob=|^-g$|^--type=|^-t$/.test(t)) && !/(^|[=*.,{ ])tsx?\b/.test(args.join(' '));
@@ -155,6 +186,7 @@ function readsCode(tokensIn, cwd, whole, raw) {
     return specs.some((s) => tsWord(s, cwd) || codeDir(posix.resolve(cwd, s)) || /\*\.tsx?$/.test(s));
   }
   const cmd = tokens[0];
+  if (cmd === 'perl' && perlInPlace(tokens)) return false; // a write
   if (!READERS.has(cmd)) return false;
   const args = tokens.slice(1);
   if (cmd === 'sed' && args.some((t) => t === '--in-place' || /^-[a-zA-Z]*i/.test(t))) return false; // a write
@@ -259,19 +291,21 @@ function hasFallbackComment(command) {
   return false;
 }
 
+/** A scripting one-liner opens the file inside its own quotes: a .ts path in THAT command counts as a read. */
+function scriptReadsCode(tokens, segment, cwd) {
+  if (!tokens.some((t) => INTERPRETER.test(stripQuotes(t))) || perlInPlace(tokens)) return false;
+  return (segment.match(/[\w./@-]+\.(?:ts|tsx|mts|cts)\b/g) ?? []).some((w) => tsWord(w, cwd));
+}
+
 function bashDenied(commandIn, cwdIn) {
   const command = withoutHeredocs(commandIn);
   if (hasFallbackComment(command)) return false;
   let cwd = typeof cwdIn === 'string' && cwdIn !== '' ? posix.resolve(cwdIn) : ROOT;
-  // A scripting one-liner opens the file inside its own quotes: any .ts path on such a line counts as a read.
-  if (/\b(python3?|perl|ruby)\b/.test(command)) {
-    const ts = command.match(/[\w./@-]+\.(?:ts|tsx|mts|cts)\b/g) ?? [];
-    if (ts.some((w) => tsWord(w, cwd))) return true;
-  }
   for (const segment of splitCommands(command)) {
     const tokens = segment.trim().split(/\s+/).filter(Boolean);
     if (tokens[0] === 'cd' && tokens[1] !== undefined) cwd = posix.resolve(cwd, unquote(tokens[1]));
-    else if (tokens.length > 0 && readsCode(tokens, cwd, command, segment)) return true;
+    else if (tokens.length > 0 && (scriptReadsCode(tokens, segment, cwd) || readsCode(tokens, cwd, command, segment)))
+      return true;
   }
   return false;
 }
