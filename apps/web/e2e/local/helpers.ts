@@ -16,6 +16,7 @@ import {
   type AllocationLimits,
   AgentDto,
   PlatformResourceAllocationsResponse,
+  PlatformResourcePoolSchema,
   type RunnerSize,
   type AgentKind,
   AssignmentDto,
@@ -169,6 +170,59 @@ export async function seedOrgLimits(pa: APIRequestContext, orgId: string, limits
     200,
     `set org limits ${orgId}`,
   );
+}
+
+/**
+ * Makes the platform have `need` of guarantee left to give out, so a spec that hands a guarantee to an org proves its case
+ * instead of skipping. Guarantees stay on the platform until an admin lowers them, so leftovers of earlier e2e runs fill it:
+ * when it is short, the guarantee (not the maximum) of every `e2e-` org that holds nothing right now is set to 0. It throws
+ * when that is not enough (a total that is too small, or a real org holding the rest) and when the total is not set.
+ */
+export async function ensureGuaranteeRoom(
+  pa: APIRequestContext,
+  need: { cpuMillicores: number; memoryMiB: number },
+): Promise<void> {
+  const room = async () => {
+    const { cpu, memory } = PlatformResourcePoolSchema.parse(
+      await ok(await pa.get('/api/platform/resource-pool'), 200, 'resource pool'),
+    ).figures;
+    if (cpu.maximum === null || memory.maximum === null) {
+      throw new Error('the stack has no platform total: start it with both RESOURCE_POOL_* keys set');
+    }
+    return { cpu: cpu.maximum - cpu.guaranteed, memory: memory.maximum - memory.guaranteed };
+  };
+  const enough = (r: { cpu: number; memory: number }) => r.cpu >= need.cpuMillicores && r.memory >= need.memoryMiB;
+  if (enough(await room())) return;
+
+  const list = PlatformResourceAllocationsResponse.parse(
+    await ok(await pa.get('/api/platform/resource-allocations?pageSize=100'), 200, 'platform resource allocations'),
+  );
+  const idle = (r: { cpu: number; memory: number } | null) => r !== null && r.cpu === 0 && r.memory === 0;
+  const rows = list.items
+    .filter(
+      (r) =>
+        r.orgName.startsWith('e2e-') &&
+        (r.limits.cpu.guaranteed > 0 || r.limits.memory.guaranteed > 0) &&
+        idle(r.reserved) &&
+        idle(r.borrowed),
+    )
+    .map((r) => ({
+      orgId: r.orgId,
+      version: r.version,
+      limits: {
+        cpu: { guaranteed: 0, maximum: r.limits.cpu.maximum },
+        memory: { guaranteed: 0, maximum: r.limits.memory.maximum },
+      },
+    }));
+  if (rows.length > 0) {
+    await ok(await pa.put('/api/platform/resource-allocations', { data: { rows } }), 200, 'reclaim e2e guarantees');
+  }
+  const after = await room();
+  if (!enough(after)) {
+    throw new Error(
+      `the platform has ${after.cpu} millicores and ${after.memory} MiB of guarantee left; the spec needs ${need.cpuMillicores} and ${need.memoryMiB}, and no idle e2e org holds more to give back`,
+    );
+  }
 }
 
 /** Sets a project's limits through the org route; `api` is an org owner's or admin's client. */

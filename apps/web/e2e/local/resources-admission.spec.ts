@@ -492,7 +492,9 @@ test.describe('BR-19: a waiting run names the full level only', () => {
     browser,
   }) => {
     const free = await platformFree();
-    test.skip(free === null || free.cpuMillicores < 1 || free.memoryMiB < 1, 'needs a platform total with room');
+    test.skip(free === null, 'needs a platform total');
+    expect(free?.cpuMillicores, 'the platform has cpu room').toBeGreaterThan(0);
+    expect(free?.memoryMiB, 'the platform has memory room').toBeGreaterThan(0);
     const size = free ?? times(0);
 
     // Org B fills what the platform has left with one held run.

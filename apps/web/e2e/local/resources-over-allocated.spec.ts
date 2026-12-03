@@ -19,6 +19,7 @@ import {
   REPO,
   asPlatformAdmin,
   createOrg,
+  ensureGuaranteeRoom,
   inviteAndSignIn,
   ok,
   platformAdminContext,
@@ -35,12 +36,15 @@ import {
  *
  * The total comes from the stack's environment, and orgs hold guarantees in the database, so the state needs two phases
  * like TC-28.4 of resources-compat.spec.ts:
- *   phase 1, a stack with a total: an org is given every free whole core as its guarantee and one run is left running; a
- *     state file records them. Run it first.
- *   phase 2, the same stack restarted with the total below what is guaranteed, for example
- *     RESOURCE_POOL_CPU_MILLICORES=<half of the total> scripts/runner-stack.sh up
+ *   phase 1, a stack with a total: the free guarantee is made room for (ensureGuaranteeRoom), a holder org takes 2 cores
+ *     of it and the org under test takes every other free whole core, and one run is left running in the org under test.
+ *     A state file records them and the total phase 2 must run on. Run it first.
+ *   phase 2, the same stack restarted with the total 2 cores below what is guaranteed (the state file's
+ *     `restartTotalMillicores`), for example RESOURCE_POOL_CPU_MILLICORES=<that number> scripts/runner-stack.sh up
  *     (the keys keep their other value): the warning shows, a raise is rejected, a lowering saves, the run keeps running.
- *     Phase 2 gives the org's limits back at its end, so run it to the end.
+ *     The total must stay at or above the org's own guarantee: its maximum equals it, and a maximum above the total is
+ *     refused inline (BR-6), which would block any save of that row. The holder org carries the rest of the overage.
+ *     Phase 2 gives both orgs' limits back at its end, so run it to the end.
  * Each phase skips on the other kind of stack.
  */
 test.describe.configure({ timeout: 300_000, mode: 'serial' });
@@ -51,6 +55,8 @@ const BANNER =
   'Platform capacity is below what organizations are guaranteed. Running runs keep going. You can save only changes that do not raise any guarantee.';
 const RAISE_ERROR =
   'Platform capacity is below what organizations are guaranteed. Lower a guarantee instead of raising it.';
+/** The guarantee the holder org keeps, so the restart total can sit under the sum and above the org's own guarantee. */
+const HOLDER_MILLICORES = 2_000;
 const NO_LIMITS: AllocationLimits = { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } };
 
 interface Saved {
@@ -59,6 +65,8 @@ interface Saved {
   handle: string;
   runId: string;
   guaranteedMillicores: number;
+  holderOrgId: string;
+  restartTotalMillicores: number;
 }
 
 let pa: APIRequestContext;
@@ -104,9 +112,16 @@ test.describe('BR-25: the total is below the guarantees', () => {
       await overAllocated(),
       'phase 1 needs a stack that is not over-allocated; phase 2 runs on the restarted one',
     );
-    const free = cpu.maximum === null ? 0 : cpu.maximum - cpu.guaranteed;
-    test.skip(cpu.maximum === null || free < 2_000, 'needs a platform total with 2 free cores');
-    const guaranteedMillicores = Math.floor(free / 1000) * 1000;
+    test.skip(cpu.maximum === null, 'needs a platform total');
+    await ensureGuaranteeRoom(pa, { cpuMillicores: HOLDER_MILLICORES + 1_000, memoryMiB: 0 });
+    const room = await cpuFigures();
+    const free = (room.maximum ?? 0) - room.guaranteed;
+    const guaranteedMillicores = Math.floor((free - HOLDER_MILLICORES) / 1000) * 1000;
+    const holder = await createOrg(pa, `e2e-over-hold-${tag()}`, `e2e-over-hold-${tag()}`);
+    await seedOrgLimits(pa, holder.id, {
+      cpu: { guaranteed: HOLDER_MILLICORES, maximum: HOLDER_MILLICORES },
+      memory: { guaranteed: 0, maximum: 16_384 },
+    });
 
     const name = `e2e-over-${tag()}`;
     const handle = `${name}-own`;
@@ -190,7 +205,19 @@ test.describe('BR-25: the total is below the guarantees', () => {
       expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
       const runId = comment.runId ?? '';
       await waitForStatus(page, runId, 'idle', 120_000);
-      const saved: Saved = { orgId: org.id, name, handle, runId, guaranteedMillicores };
+      const restartTotalMillicores = (await cpuFigures()).guaranteed - HOLDER_MILLICORES;
+      expect(restartTotalMillicores, 'the restart total keeps the org own guarantee under it').toBeGreaterThanOrEqual(
+        guaranteedMillicores,
+      );
+      const saved: Saved = {
+        orgId: org.id,
+        name,
+        handle,
+        runId,
+        guaranteedMillicores,
+        holderOrgId: holder.id,
+        restartTotalMillicores,
+      };
       await writeFile(STATE, JSON.stringify(saved));
     } finally {
       await ctx.close().catch(() => null);
@@ -263,6 +290,7 @@ test.describe('BR-25: the total is below the guarantees', () => {
       const ownerApi = ownerCtx.request;
       await ownerApi.post(`/api/runs/${saved.runId}/cancel`).catch(() => null);
       await seedOrgLimits(pa, saved.orgId, NO_LIMITS).catch(() => null);
+      await seedOrgLimits(pa, saved.holderOrgId, NO_LIMITS).catch(() => null);
       await ctx.close().catch(() => null);
       await ownerCtx.close().catch(() => null);
     }

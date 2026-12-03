@@ -6,7 +6,15 @@ import {
   PlatformResourcePoolSchema,
   type AllocationLimits,
 } from '@agentdesk/contracts';
-import { API, asPlatformAdmin, createOrg, inviteAndSignIn, ok, platformAdminContext } from './helpers';
+import {
+  API,
+  asPlatformAdmin,
+  createOrg,
+  inviteAndSignIn,
+  ok,
+  platformAdminContext,
+  ensureGuaranteeRoom,
+} from './helpers';
 
 /*
  * Local end-to-end for the platform Capacity save (spec 2026-12-01-hierarchical-resource-allocation-design.md
@@ -61,8 +69,8 @@ async function newOrg(): Promise<{ id: string; name: string }> {
 
 test.describe('BR-1: an org gets limits from the platform admin', () => {
   test('TC-1.2: limits set on the Capacity page show on the org Resources tab, after a reload', async ({ browser }) => {
-    const free = await freeCpu();
-    test.skip(free === null || free < 4_000, 'needs a platform total with 4 free cores');
+    test.skip((await freeCpu()) === null, 'needs a platform total');
+    await ensureGuaranteeRoom(pa, { cpuMillicores: 4_000, memoryMiB: 16_384 });
     const org = await newOrg();
     const ctx = await platformAdminContext(browser);
     const owner = await browser.newContext();
