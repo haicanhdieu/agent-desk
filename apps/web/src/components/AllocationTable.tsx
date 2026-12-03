@@ -29,7 +29,22 @@ export interface AllocationTableProps {
   onInvalidChange?: (invalid: boolean) => void;
 }
 
-const figure = (v: { cpu: number; memory: number }) => `${formatCores(v.cpu)} CPU · ${formatGb(v.memory)} GB`;
+const GROUPS = ['Guaranteed', 'Maximum', 'Running now', 'Borrowed'] as const;
+
+/** One CPU or Memory reading of the gate, with its unit; Unavailable when the gate cannot be read. */
+const reading = (v: { cpu: number; memory: number } | null, dim: 'cpu' | 'memory') => (
+  <td>
+    {v ? (
+      dim === 'cpu' ? (
+        `${formatCores(v.cpu)} CPU`
+      ) : (
+        `${formatGb(v.memory)} GB`
+      )
+    ) : (
+      <span className={styles.muted}>Unavailable</span>
+    )}
+  </td>
+);
 const isZero = (l: AllocationValue) => l.cpu.guaranteed + l.cpu.maximum + l.memory.guaranteed + l.memory.maximum === 0;
 
 function Cell({
@@ -107,11 +122,24 @@ export function AllocationTable({
       <table className={styles.table}>
         <thead>
           <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Guaranteed</th>
-            <th scope="col">Maximum</th>
-            <th scope="col">Running now</th>
-            <th scope="col">Borrowed</th>
+            <th scope="col" rowSpan={2}>
+              Name
+            </th>
+            {GROUPS.map((group) => (
+              <th key={group} scope="colgroup" colSpan={2} className={styles.group}>
+                {group}
+              </th>
+            ))}
+          </tr>
+          <tr>
+            {GROUPS.flatMap((group) => [
+              <th key={`${group}-cpu`} scope="col">
+                CPU (cores)
+              </th>,
+              <th key={`${group}-memory`} scope="col">
+                Memory (GB)
+              </th>,
+            ])}
           </tr>
         </thead>
         <tbody>
@@ -141,20 +169,14 @@ export function AllocationTable({
                     {isZero(limits) && <span className={styles.muted}>No limits set yet</span>}
                   </span>
                 </th>
-                <td>
-                  <div className={styles.pair}>
-                    {cell('cpuGuaranteed')}
-                    {cell('memoryGuaranteed')}
-                  </div>
-                </td>
-                <td>
-                  <div className={styles.pair}>
-                    {cell('cpuMaximum')}
-                    {cell('memoryMaximum')}
-                  </div>
-                </td>
-                <td>{row.reserved ? figure(row.reserved) : <span className={styles.muted}>Unavailable</span>}</td>
-                <td>{row.borrowed ? figure(row.borrowed) : <span className={styles.muted}>Unavailable</span>}</td>
+                <td>{cell('cpuGuaranteed')}</td>
+                <td>{cell('memoryGuaranteed')}</td>
+                <td>{cell('cpuMaximum')}</td>
+                <td>{cell('memoryMaximum')}</td>
+                {reading(row.reserved, 'cpu')}
+                {reading(row.reserved, 'memory')}
+                {reading(row.borrowed, 'cpu')}
+                {reading(row.borrowed, 'memory')}
               </tr>
             );
           })}

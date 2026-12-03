@@ -303,13 +303,16 @@ test.describe('BR-29: the org figures', () => {
 
     // invoicer-web runs 8 CPU and 32 GB, of which 6 CPU and 24 GB are borrowed; invoicer-api borrows nothing.
     const web = page.getByRole('row').filter({ hasText: 'invoicer-web' });
-    // The name is the row header; the cells are Guaranteed, Maximum, Running now and Borrowed.
-    await expect(web.getByRole('cell').nth(2)).toHaveText('8 CPU · 32 GB');
-    await expect(web.getByRole('cell').nth(3)).toHaveText('6 CPU · 24 GB');
+    // The name is the row header; the cells are Guaranteed and Maximum (CPU, Memory each), then Running now and
+    // Borrowed (CPU, Memory each).
+    const readings = (row: Locator) => row.getByRole('cell').allTextContents();
+    expect((await readings(web)).slice(4)).toEqual(['8 CPU', '32 GB', '6 CPU', '24 GB']);
     const api = page.getByRole('row').filter({ hasText: 'invoicer-api' });
-    await expect(api.getByRole('cell').nth(2)).toHaveText('8 CPU · 32 GB');
-    await expect(api.getByRole('cell').nth(3)).toHaveText('0 CPU · 0 GB');
-    await expect(page.getByRole('columnheader', { name: 'Running now' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Borrowed' })).toBeVisible();
+    expect((await readings(api)).slice(4)).toEqual(['8 CPU', '32 GB', '0 CPU', '0 GB']);
+    for (const group of ['Guaranteed', 'Maximum', 'Running now', 'Borrowed']) {
+      await expect(page.getByRole('columnheader', { name: group, exact: true })).toHaveAttribute('colspan', '2');
+    }
+    await expect(page.getByRole('columnheader', { name: CPU, exact: true })).toHaveCount(4);
+    await expect(page.getByRole('columnheader', { name: MEM, exact: true })).toHaveCount(4);
   });
 });
