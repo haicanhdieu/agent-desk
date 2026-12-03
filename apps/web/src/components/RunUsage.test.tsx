@@ -198,6 +198,18 @@ describe('RunUsage', () => {
     expect(screen.getByText(PARTIAL)).toBeInTheDocument();
   });
 
+  it('Partial: the partial warning stays visible beside the totals, outside the tooltip, with the tooltip open or closed', async () => {
+    renderUsage(runUsageViews.Partial);
+    expect(screen.getByText(PARTIAL)).toBeVisible();
+
+    const tip = await noteText();
+
+    const warning = screen.getByText(PARTIAL);
+    expect(warning).toBeVisible();
+    expect(screen.getByRole('tooltip')).not.toContainElement(warning);
+    expect(tip).not.toContain(PARTIAL);
+  });
+
   it('a run without partial has no partial note', () => {
     renderUsage(runUsageViews.SingleModel);
     expect(screen.queryByText(PARTIAL)).toBeNull();
