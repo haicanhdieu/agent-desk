@@ -120,7 +120,7 @@ async function dropLeftover(browser: Browser): Promise<void> {
 }
 
 test.describe('BR-25: the total is below the guarantees', () => {
-  test('TC-25.4 phase 1 (a stack with a total): an org takes the free guarantee and one run is left running', async ({
+  test('over-allocated setup, phase 1 (a stack with a total): an org takes the free guarantee and one run is left running', async ({
     browser,
   }) => {
     const cpu = await cpuFigures();

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,13 +59,14 @@ export const FAKE_STATE_DIR =
  * Running now) or fill it (a filler run holds all that is free). Two of them at the same time starve or skew each
  * other, so each resource spec file calls this once at its top, after setting its top-level mode to `default` or `serial` (the file's
  * tests run in order in one worker), and the file holds a lock on the stack (a directory in the temp folder, keyed by the stack's address and fake state) from its
- * first `beforeAll` to its last `afterAll`. A lock whose owner process is gone is taken over. The lock only orders the
+ * first `beforeAll` to its last `afterAll`. A lock whose owner process is gone (or that never got an owner file) is taken over by an atomic rename. The lock only orders the
  * resource spec files among themselves; start no other spec that holds runs while they run.
  */
 export function exclusivePlatform(): void {
   const key = createHash('sha1').update(`${API}|${FAKE_STATE_DIR}`).digest('hex').slice(0, 12);
   const dir = join(tmpdir(), `agentdesk-e2e-platform-${key}`);
   const owner = join(dir, 'owner');
+  const ABANDONED_AFTER_MS = 5_000;
   const alive = (pid: number): boolean => {
     try {
       process.kill(pid, 0);
@@ -74,6 +75,53 @@ export function exclusivePlatform(): void {
       return false;
     }
   };
+  /** The owner file's text (`''` when it is missing). */
+  const ownerText = async (): Promise<string> => (await readFile(owner, 'utf8').catch(() => '')).trim();
+  /** The lock is abandoned when its owner process is gone, or when it has no owner file (a crash before it was written) and is older than a few seconds. */
+  const abandoned = async (text: string): Promise<boolean> => {
+    if (text === '') {
+      const info = await stat(dir).catch(() => null);
+      return info !== null && Date.now() - info.mtimeMs > ABANDONED_AFTER_MS;
+    }
+    const pid = Number(text);
+    return Number.isInteger(pid) && pid > 0 && !alive(pid);
+  };
+  /**
+   * Take the lock: build a private directory that already holds the owner file, then rename it to the lock path. A
+   * rename onto an existing non-empty directory fails, so only one waiter wins and the lock never exists without an owner.
+   */
+  const acquire = async (): Promise<boolean> => {
+    const mine = `${dir}.new-${process.pid}-${randomBytes(4).toString('hex')}`;
+    await mkdir(mine);
+    await writeFile(join(mine, 'owner'), String(process.pid));
+    try {
+      await rename(mine, dir);
+      return true;
+    } catch {
+      await rm(mine, { recursive: true, force: true });
+      return false;
+    }
+  };
+  /**
+   * Take over an abandoned lock by renaming its directory away (only one waiter can win the rename), then remove it.
+   * If the directory that was renamed turns out to be a live holder's (another waiter took over first and a new owner
+   * arrived), it is put back.
+   */
+  const takeOver = async (seen: string): Promise<void> => {
+    if ((await ownerText()) !== seen) return;
+    const grave = `${dir}.stale-${process.pid}-${randomBytes(4).toString('hex')}`;
+    try {
+      await rename(dir, grave);
+    } catch {
+      return;
+    }
+    const moved = (await readFile(join(grave, 'owner'), 'utf8').catch(() => '')).trim();
+    if (moved !== seen) {
+      await rename(grave, dir).catch(() => rm(grave, { recursive: true, force: true }));
+      return;
+    }
+    await rm(grave, { recursive: true, force: true });
+  };
   let held = false;
   test.beforeAll(async () => {
     // Waiting for the other resource spec files can take as long as they run.
@@ -81,15 +129,10 @@ export function exclusivePlatform(): void {
     await expect
       .poll(
         async () => {
-          try {
-            await mkdir(dir);
-          } catch {
-            const pid = Number((await readFile(owner, 'utf8').catch(() => '')).trim());
-            if (Number.isInteger(pid) && pid > 0 && !alive(pid)) await rm(dir, { recursive: true, force: true });
-            return false;
-          }
-          await writeFile(owner, String(process.pid));
-          return true;
+          if (await acquire()) return true;
+          const seen = await ownerText();
+          if (await abandoned(seen)) await takeOver(seen);
+          return false;
         },
         {
           timeout: 29 * 60_000,
@@ -101,7 +144,7 @@ export function exclusivePlatform(): void {
     held = true;
   });
   test.afterAll(async () => {
-    if (held) await rm(dir, { recursive: true, force: true });
+    if (held && (await ownerText()) === String(process.pid)) await rm(dir, { recursive: true, force: true });
     held = false;
   });
 }
