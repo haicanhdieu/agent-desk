@@ -461,7 +461,11 @@ test.describe('BR-29: the org figures hold only the org own runs', () => {
     expect(before.cpu.reserved).toBe(0);
 
     await waitHeld(orgB, await startRun(orgB, projectB));
-    await expect.poll(async () => (await orgFigures(orgB)).cpu.reserved, { timeout: 60_000 }).toBe(UNIT.cpuMillicores);
+    const runOrg = orgB;
+    if (!runOrg) throw new Error('org B was not created');
+    await expect
+      .poll(async () => (await orgFigures(runOrg)).cpu.reserved, { timeout: 60_000 })
+      .toBe(UNIT.cpuMillicores);
 
     const during = await orgFigures(orgA);
     expect(during.cpu.reserved).toBe(0);

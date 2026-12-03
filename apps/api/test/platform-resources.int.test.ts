@@ -355,8 +355,8 @@ describe('setAllocation signal to the resource gate', () => {
     ]);
     expect(res.statusCode).toBe(200);
     expect(send.mock.calls.map(([p]) => p)).toEqual([
-      { orgId: a.id, projectId: null, limits: limits(1000, 3000, 1000, 3000) },
-      { orgId: b.id, projectId: null, limits: limits(0, 2000, 0, 2000) },
+      { orgId: a.id, projectId: null, limits: limits(1000, 3000, 1000, 3000), version: expect.any(Number) },
+      { orgId: b.id, projectId: null, limits: limits(0, 2000, 0, 2000), version: expect.any(Number) },
     ]);
   });
 

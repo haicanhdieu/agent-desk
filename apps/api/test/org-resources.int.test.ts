@@ -586,8 +586,8 @@ describe('setAllocation signal to the resource gate', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(send.mock.calls.map(([p]) => p)).toEqual([
-      { orgId: w.orgId, projectId: w.p1, limits: limits(1000, 4000, 1000, 4000) },
-      { orgId: w.orgId, projectId: w.p2, limits: limits(0, 8000, 0, 8000) },
+      { orgId: w.orgId, projectId: w.p1, limits: limits(1000, 4000, 1000, 4000), version: expect.any(Number) },
+      { orgId: w.orgId, projectId: w.p2, limits: limits(0, 8000, 0, 8000), version: expect.any(Number) },
     ]);
   });
 
@@ -598,7 +598,9 @@ describe('setAllocation signal to the resource gate', () => {
     const send = vi.spyOn(t.app.get(GateAllocationClient), 'send').mockResolvedValue();
     const body = { rows: [{ projectId: w.p1, limits: inherited }] };
     expect((await put(w.owner, orgUrl(w, 'resource-allocations'), body)).statusCode).toBe(200);
-    expect(send.mock.calls.map(([p]) => p)).toEqual([{ orgId: w.orgId, projectId: w.p1, limits: inherited }]);
+    expect(send.mock.calls.map(([p]) => p)).toEqual([
+      { orgId: w.orgId, projectId: w.p1, limits: inherited, version: expect.any(Number) },
+    ]);
     send.mockClear();
     expect((await put(w.owner, orgUrl(w, 'resource-allocations'), body)).statusCode).toBe(200);
     expect(send).not.toHaveBeenCalled();
