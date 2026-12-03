@@ -1,6 +1,12 @@
 import type { AgentState, WaitReason } from '@agentdesk/contracts';
 import { defineQuery, defineSignal, defineUpdate } from '@temporalio/workflow';
-import type { GateSeed, GateTotals, RequestSlotPayload, SetAllocationPayload } from './resource-gate-algo';
+import type {
+  GateSeed,
+  GateTotals,
+  RequestSlotPayload,
+  RestoreLeasesPayload,
+  SetAllocationPayload,
+} from './resource-gate-algo';
 
 // Signal names are the literals shared with the api via @agentdesk/core's SIGNAL (workflow code must not import
 // core: it pulls in node-only modules). A test asserts the two stay equal.
@@ -80,6 +86,7 @@ export const gateState = defineQuery<GateState>('gateState');
 // shared: both gates take a run id.
 export const requestResourceSlot = defineSignal<[RequestSlotPayload, GateSeed?]>('requestSlot');
 export const setAllocation = defineSignal<[SetAllocationPayload]>('setAllocation');
+export const restoreLeases = defineSignal<[RestoreLeasesPayload]>('restoreLeases');
 export interface ResourceGateState {
   /** Runs waiting for capacity, oldest first, with why (null before the first pass). */
   queue: { runId: string; reason: WaitReason | null }[];

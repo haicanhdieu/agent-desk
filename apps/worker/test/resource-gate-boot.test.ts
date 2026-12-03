@@ -18,7 +18,7 @@ beforeAll(async () => {
     connection: env.nativeConnection,
     taskQueue: 'agentdesk',
     workflowsPath: fileURLToPath(new URL('./stub-workflows.ts', import.meta.url)),
-    activities: { readPlatformPool: async () => null },
+    activities: { readPlatformPool: async () => null, restoreGateState: async () => undefined },
   });
   running = worker.run();
 }, 240_000);

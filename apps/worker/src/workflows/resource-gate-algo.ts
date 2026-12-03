@@ -299,6 +299,11 @@ export interface SetAllocationPayload {
   version?: number;
 }
 
+/** Leases of runs that still hold capacity, sent to a gate that started empty. Never triggers a `granted`. */
+export interface RestoreLeasesPayload {
+  leases: Lease[];
+}
+
 /** Whether seeded limits replace what the gate holds: only a gap, or a strictly newer known version. */
 export function seedReplaces(held: AllocationLimits | undefined, heldVersion: number | undefined, version?: number) {
   if (held === undefined) return true;

@@ -8,7 +8,7 @@ import {
   workflowInfo,
 } from '@temporalio/workflow';
 import type { Activities } from '../activities/types';
-import { ACTIVITY_RETRY } from './retry';
+import { ACTIVITY_RETRY, CLUSTER_RETRY } from './retry';
 import type { AllocationLimits, ResourceVector, WaitReason } from '@agentdesk/contracts';
 import {
   gateTotals,
@@ -16,6 +16,7 @@ import {
   releaseSlot,
   requestResourceSlot,
   resourceGateState,
+  restoreLeases,
   setAllocation,
   waitReasonChanged,
 } from './signals';
@@ -44,11 +45,19 @@ export interface ResourceGateInput {
   seq?: number;
   /** Version of the limits held per tenant (`org:{orgId}` or the project key), where one is known. */
   versions?: Record<string, number>;
+  /** Set on continue-as-new: this gate carries its state over, so it must not rebuild its leases again. */
+  rebuilt?: boolean;
 }
 
 const act = proxyActivities<Pick<Activities, 'readPlatformPool'>>({
   startToCloseTimeout: '30 seconds',
   retry: ACTIVITY_RETRY,
+});
+
+// The rebuild has no catch: the gate admits nothing until it has succeeded, so it retries until it does.
+const rebuildAct = proxyActivities<Pick<Activities, 'restoreGateState'>>({
+  startToCloseTimeout: '30 seconds',
+  retry: CLUSTER_RETRY,
 });
 
 /** Gates the platform-total poll: an execution recorded before it replays without one. */
@@ -57,6 +66,8 @@ const GATE_READS_POOL_PATCH = 'gate-reads-pool';
 const GATE_SIGNALS_REASON_PATCH = 'gate-signals-reason';
 /** Gates naming the largest full level first: an execution recorded before it keeps naming the smallest. */
 const GATE_REASON_ORDER_PATCH = 'gate-reason-order';
+/** Gates the lease rebuild of a fresh gate: an execution recorded before it replays without the activity. */
+const GATE_REBUILDS_LEASES_PATCH = 'gate-rebuilds-leases';
 const POOL_POLL_INTERVAL = '30 seconds';
 
 /** Mirrors GATE_CONTINUE_AS_NEW_AFTER in @agentdesk/core (workflow code cannot import core). */
@@ -94,6 +105,10 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   // Roll over on the signal budget, or when Temporal says the history is long (activities and external signals grow it
   // too, and the budget counts only handled signals).
   const rolloverDue = (): boolean => handled >= CONTINUE_AS_NEW_AFTER || workflowInfo().continueAsNewSuggested;
+
+  // Runs released while the lease rebuild is pending (null when none is): the rebuild read the database before they
+  // ended, so its restore must not bring them back.
+  let releasedDuringRebuild: Set<string> | null = null;
 
   const forget = (runId: string): void => {
     const l = leases.findIndex((x) => x.runId === runId);
@@ -159,6 +174,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   setHandler(releaseSlot, (runId) => {
     handled += 1;
     dirty = true;
+    releasedDuringRebuild?.add(runId);
     forget(runId);
   });
   setHandler(setAllocation, (p) => {
@@ -170,6 +186,35 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     else projectLimits[key] = p.limits;
     setVersion(key, p.version);
   });
+  // Rebuilds leases of runs that still hold capacity. A restored holder was granted before the reset, so it is not told
+  // again, unless it is queued here (it asked after the reset). A lease already held is left alone (no double count).
+  setHandler(restoreLeases, (p) => {
+    handled += 1;
+    dirty = true;
+    for (const lease of p.leases) {
+      // Released after the database read: the holder is gone, a lease for it would never be freed.
+      if (releasedDuringRebuild?.has(lease.runId)) continue;
+      if (leases.some((l) => l.runId === lease.runId)) continue;
+      const waiting = queue.some((w) => w.runId === lease.runId);
+      forget(lease.runId);
+      leases.push(lease);
+      // A queued run asked after the reset (a reopened or resumed run) and waits for `granted`: it never asks again.
+      // A repeated grant is harmless.
+      if (waiting) toGrant.push(lease.runId);
+    }
+  });
+
+  // A gate that starts fresh (not continued) has lost the leases of runs that still hold capacity, and the limits.
+  // The activity reads them from the database and signals them in; nothing is admitted until it has succeeded (no
+  // catch: the activity retries), or an empty lease list would be over-admitted against.
+  if (input.rebuilt !== true && patched(GATE_REBUILDS_LEASES_PATCH)) {
+    // Not settled until the rebuild is done, so a reader never takes the empty lease list for the truth.
+    dirty = true;
+    releasedDuringRebuild = new Set();
+    await rebuildAct.restoreGateState();
+    // The restore signal is in the history before the activity result, so it has been handled by now.
+    releasedDuringRebuild = null;
+  }
 
   for (;;) {
     const wake = () => dirty || rolloverDue();
@@ -259,6 +304,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         reasons: { ...reasons },
         seq,
         versions: { ...versions },
+        rebuilt: true,
       });
     }
   }
