@@ -35,6 +35,18 @@ describe('RunUsage', () => {
     expect(screen.getAllByRole('row')).toHaveLength(2);
   });
 
+  it('shows the info icon immediately after the Est. cost label', () => {
+    renderUsage(runUsageViews.SingleModel);
+    const label = screen.getByText('Est. cost', { selector: 'dt' });
+    const icon = label.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon?.querySelector('circle')).toHaveAttribute('cx', '12');
+    expect(icon?.querySelector('circle')).toHaveAttribute('cy', '12');
+    expect(icon?.querySelector('circle')).toHaveAttribute('r', '9');
+    expect(icon?.querySelector('path')).toHaveAttribute('d', 'M12 11v5M12 8h.01');
+    expect(label.lastElementChild).toBe(icon);
+  });
+
   it('MultiModel: lists each model with tokens and cost', () => {
     renderUsage(runUsageViews.MultiModel);
     expect(row('Total tokens')).toHaveTextContent('58,087');

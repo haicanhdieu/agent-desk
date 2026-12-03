@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Button } from '@/ds';
+import { Button, Icon } from '@/ds';
 import type { RunUsageView } from '@/mocks/types';
 import { Note } from './RunFacts';
 import { Section } from './Section';
@@ -85,7 +85,9 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
             )}
           </div>
           <div className={styles.cost}>
-            <dt>Est. cost</dt>
+            <dt>
+              Est. cost <Icon name="info" size={13} />
+            </dt>
             <dd className="num">
               {usage.atLeast && <span className={styles.atLeast}>at least </span>}
               {usage.cost}
