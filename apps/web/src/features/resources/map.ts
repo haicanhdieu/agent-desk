@@ -170,6 +170,10 @@ export function validateAllocations(
     row[field] ??= message;
   };
   const edited = rows.filter((r) => changedIds(rows, staged).includes(r.id));
+  // BR-25: while the saved guarantees already exceed the budget, a maximum left as it was is not re-checked against the
+  // lowered parent maximum, so a save that only lowers a row is accepted. A raised maximum is still refused (BR-6).
+  const wasOver = (d: Dimension) =>
+    parent !== null && rows.reduce((n, r) => n + r.limits[d].guaranteed, 0) > parent[d].guaranteed;
 
   for (const row of edited) {
     const entry = staged[row.id];
@@ -177,7 +181,7 @@ export function validateAllocations(
     for (const d of DIMENSIONS) {
       if (parent === null) {
         if (entry[d].guaranteed > 0) put(row.id, fieldOf(d, 'guaranteed'), POOL_UNSET);
-      } else if (entry[d].maximum > parent[d].maximum) {
+      } else if (entry[d].maximum > parent[d].maximum && !(wasOver(d) && entry[d].maximum <= row.limits[d].maximum)) {
         put(row.id, fieldOf(d, 'maximum'), copy.overMaximum);
       }
     }

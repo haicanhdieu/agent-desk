@@ -152,6 +152,29 @@ describe('validateOrgAllocations (BR-6, BR-7, BR-25, BR-26)', () => {
       ]);
     });
 
+    describe('a maximum that already sits above the lowered total', () => {
+      const big1 = row('o1', null, limits(10000, 15000, 0, 1024));
+
+      it('accepts a lowering that leaves that maximum as it was (BR-25, TC-25.3)', () => {
+        const lowered = row('o1', null, limits(9000, 15000, 0, 1024));
+        expect(validateOrgAllocations({ rows: [lowered], current: [big1, o2], pool: lowerPool })).toEqual([]);
+      });
+
+      it('still rejects raising a maximum above the total (BR-6)', () => {
+        const raised = row('o1', null, limits(9000, 16000, 0, 1024));
+        expect(validateOrgAllocations({ rows: [raised], current: [big1, o2], pool: lowerPool })).toEqual([
+          { rowId: 'o1', field: 'cpu.maximum', code: 'over_parent_maximum' },
+        ]);
+      });
+
+      it('still rejects a raise of the guarantee on that row', () => {
+        const raised = row('o1', null, limits(10500, 15000, 0, 1024));
+        expect(validateOrgAllocations({ rows: [raised], current: [big1, o2], pool: lowerPool })).toEqual([
+          { rowId: 'o1', field: 'cpu.guaranteed', code: 'not_reducing' },
+        ]);
+      });
+    });
+
     it('accepts a save that brings the sum within the total', () => {
       const a = row('o1', null, limits(6000, 12000, 0, 1024));
       const b = row('o2', null, limits(6000, 12000, 0, 1024));
