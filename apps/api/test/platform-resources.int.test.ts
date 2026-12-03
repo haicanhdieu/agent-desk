@@ -263,6 +263,51 @@ describe('save', () => {
     expect(reduce.statusCode).toBe(200);
   });
 
+  describe('a maximum above the lowered total (BR-25, BR-6)', () => {
+    async function seedOver(prefix: string) {
+      const a = await createOrg(t, `${prefix} A`, `${prefix.toLowerCase().replace(/ /g, '-')}-a`);
+      const b = await createOrg(t, `${prefix} B`, `${prefix.toLowerCase().replace(/ /g, '-')}-b`);
+      // Over the pool (10000 cpu, 20000 memory) in both dimensions; a's maximums are above the pool.
+      await t.db.orm.insert(platformOrgAllocations).values([
+        { targetOrgId: a.id, dimension: 'cpu', guaranteed: 8000, maximum: 12000, version: 1 },
+        { targetOrgId: a.id, dimension: 'memory', guaranteed: 15000, maximum: 25000, version: 1 },
+        { targetOrgId: b.id, dimension: 'cpu', guaranteed: 6000, maximum: 6000, version: 1 },
+        { targetOrgId: b.id, dimension: 'memory', guaranteed: 10000, maximum: 10000, version: 1 },
+      ]);
+      return a;
+    }
+
+    it('accepts a lowering that leaves the maximum as it was while the sum stays over (200)', async () => {
+      const a = await seedOver('Res Max Keep');
+      const res = await put(t, admin, [{ orgId: a.id, version: 1, limits: limits(7000, 12000, 14000, 25000) }]);
+      expect(res.statusCode).toBe(200);
+      expect((await rowOf(a.id)).limits).toEqual(limits(7000, 12000, 14000, 25000));
+    });
+
+    it('refuses that maximum once the cpu sum fits (409 over_parent_maximum)', async () => {
+      const a = await seedOver('Res Max Cpu');
+      const res = await put(t, admin, [{ orgId: a.id, version: 1, limits: limits(4000, 12000, 15000, 25000) }]);
+      expect(res.statusCode).toBe(409);
+      expect(conflictCodes(res)).toEqual(['over_parent_maximum']);
+      expect((await rowOf(a.id)).limits).toEqual(limits(8000, 12000, 15000, 25000));
+    });
+
+    it('refuses that maximum once the memory sum fits (409 over_parent_maximum)', async () => {
+      const a = await seedOver('Res Max Mem');
+      const res = await put(t, admin, [{ orgId: a.id, version: 1, limits: limits(8000, 12000, 10000, 25000) }]);
+      expect(res.statusCode).toBe(409);
+      expect(conflictCodes(res)).toEqual(['over_parent_maximum']);
+      expect((await rowOf(a.id)).limits).toEqual(limits(8000, 12000, 15000, 25000));
+    });
+
+    it('refuses a raised guarantee with the maximum left as it was (409 not_reducing)', async () => {
+      const a = await seedOver('Res Max Raise');
+      const res = await put(t, admin, [{ orgId: a.id, version: 1, limits: limits(8500, 12000, 15000, 25000) }]);
+      expect(res.statusCode).toBe(409);
+      expect(conflictCodes(res)).toEqual(['not_reducing']);
+    });
+  });
+
   it('answers 404 for an unknown org and writes nothing for the others in the request', async () => {
     const a = await createOrg(t, 'Res Unknown', 'res-unknown');
     const res = await put(t, admin, [

@@ -429,6 +429,44 @@ describe('PUT /api/orgs/:orgId/resource-allocations (BR-2, BR-6, BR-7, BR-22)', 
     expect(await savedRows(w.orgId, w.p1)).toHaveLength(0);
   });
 
+  describe('a project maximum above the lowered org maximum (BR-25, BR-6)', () => {
+    async function overWorld(name: string, p1Limits = limits(800, 5000, 800, 5000)) {
+      const w = await world(name);
+      // The org was lowered after these were saved: p1's maximum sits above the org maximum (4000) and the guarantees
+      // add up to 1600 against an org guarantee of 1000 (cpu).
+      await setOrgLimits(w.orgId, limits(1000, 4000, 1000, 4000));
+      await seedAllocation(w.orgId, w.p1, p1Limits);
+      await seedAllocation(w.orgId, w.p2, limits(800, 1000, 0, 1000));
+      return w;
+    }
+
+    it('accepts a lowering that leaves the maximum as it was while the sum stays over (200)', async () => {
+      const w = await overWorld('keep-max');
+      const res = await put(w.owner, orgUrl(w, 'resource-allocations'), {
+        rows: [{ projectId: w.p1, limits: limits(700, 5000, 800, 5000) }],
+      });
+      expect(res.statusCode).toBe(200);
+    });
+
+    it('refuses that maximum once the cpu sum fits (409 over_parent_maximum)', async () => {
+      const w = await overWorld('fit-cpu');
+      const res = await put(w.owner, orgUrl(w, 'resource-allocations'), {
+        rows: [{ projectId: w.p1, limits: limits(100, 5000, 800, 5000) }],
+      });
+      expect(res.statusCode).toBe(409);
+      expect(conflictCodes(res)).toEqual(['over_parent_maximum']);
+    });
+
+    it('refuses that maximum once the memory sum fits (409 over_parent_maximum)', async () => {
+      const w = await overWorld('fit-mem', limits(800, 5000, 1500, 5000));
+      const res = await put(w.owner, orgUrl(w, 'resource-allocations'), {
+        rows: [{ projectId: w.p1, limits: limits(800, 5000, 100, 5000) }],
+      });
+      expect(res.statusCode).toBe(409);
+      expect(conflictCodes(res)).toEqual(['over_parent_maximum']);
+    });
+  });
+
   it('refuses a guarantee above the maximum with 409 and writes nothing (BR-7)', async () => {
     const w = await world('g-gt-m');
     await setOrgLimits(w.orgId, limits(4000, 8000, 4000, 8000));
