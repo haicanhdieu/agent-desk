@@ -49,6 +49,34 @@ test('TC-43.1: Limits shows the every-agent line under the page title, and the l
   await expect(page.getByRole('button', { name: 'Add agent' })).toHaveCount(0);
 });
 
+// #381: the run-lifecycle fields have a subject column on the left, and their two-column grid starts in the content column.
+test('#381: Run lifecycle has a subject column and its two-column field grid sits in the content column', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
+  const subject = page.getByRole('heading', { level: 2, name: 'Run lifecycle', exact: true });
+  await expect(subject).toBeVisible();
+  const subjectBox = await subject.boundingBox();
+  const timeBox = await page.getByLabel('Run time limit', { exact: true }).boundingBox();
+  const pausedBox = await page.getByLabel('Keep a paused run for', { exact: true }).boundingBox();
+  const idleBox = await page.getByLabel('End idle runs after', { exact: true }).boundingBox();
+  if (!subjectBox || !timeBox || !pausedBox || !idleBox) throw new Error('missing box');
+  // The field starts to the right of the subject column, not at the panel's left edge.
+  expect(timeBox.x).toBeGreaterThanOrEqual(subjectBox.x + 260);
+  // Two columns: the second field sits beside the first, the third starts a new row under it.
+  expect(pausedBox.x).toBeGreaterThan(timeBox.x);
+  expect(Math.abs(pausedBox.y - timeBox.y)).toBeLessThan(8);
+  expect(idleBox.y).toBeGreaterThan(timeBox.y);
+  // Narrow: the subject stacks above the content, with no horizontal overflow.
+  await page.setViewportSize({ width: 600, height: 900 });
+  const narrowSubject = await subject.boundingBox();
+  const narrowTime = await page.getByLabel('Run time limit', { exact: true }).boundingBox();
+  if (!narrowSubject || !narrowTime) throw new Error('missing box');
+  expect(narrowTime.y).toBeGreaterThan(narrowSubject.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test('TC-43.2: the Agents destination shows no limit field', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
   // #365: the page header is the one and only heading named Agents.
