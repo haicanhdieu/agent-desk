@@ -10,6 +10,7 @@ import {
   type RunnerSize,
 } from '@agentdesk/contracts';
 import {
+  exclusivePlatform,
   API,
   CommentResult,
   FAKE_STATE_DIR,
@@ -25,6 +26,8 @@ import {
   setRunnerSize,
   waitForStatus,
 } from './helpers';
+
+exclusivePlatform();
 
 /*
  * Local end-to-end for the runner size a project admin saves (spec 2026-12-01-hierarchical-resource-allocation-design.md

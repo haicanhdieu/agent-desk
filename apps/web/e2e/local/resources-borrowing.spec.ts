@@ -15,6 +15,7 @@ import {
   type WaitReason,
 } from '@agentdesk/contracts';
 import {
+  exclusivePlatform,
   AMPLE_LIMITS,
   API,
   CommentResult,
@@ -33,6 +34,8 @@ import {
   ensureGuaranteeRoom,
 } from './helpers';
 
+exclusivePlatform();
+
 /*
  * Local end-to-end for borrowing, waiting order and lowered limits (spec 2026-12-01-hierarchical-resource-allocation-design.md
  * "E2E requirements": TC-13.1, TC-13.2, TC-14.1 to TC-14.3, TC-15.1, TC-15.2, TC-16.1 to TC-16.3).
@@ -43,7 +46,7 @@ import {
  * sleeps). The teardown cancels the runs and gives the limits back, so a spec run does not use up the platform's
  * guarantees. A describe that needs a guarantee the platform no longer has free skips itself.
  */
-test.describe.configure({ timeout: 300_000 });
+test.describe.configure({ timeout: 300_000, mode: 'default' });
 
 /** One run's reservation. */
 const UNIT: RunnerSize = { cpuMillicores: 500, memoryMiB: 512 };

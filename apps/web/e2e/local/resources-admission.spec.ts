@@ -15,6 +15,7 @@ import {
   type WaitReason,
 } from '@agentdesk/contracts';
 import {
+  exclusivePlatform,
   AMPLE_LIMITS,
   API,
   CommentResult,
@@ -32,6 +33,8 @@ import {
   waitForStatus,
 } from './helpers';
 
+exclusivePlatform();
+
 /*
  * Local end-to-end for admission (spec 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements":
  * TC-9.6, TC-10.1, TC-10.2, TC-11.1, TC-11.2, TC-19.4, TC-27.2, TC-29.4, TC-30.4).
@@ -41,7 +44,7 @@ import {
  * cancelled, so the fake pod needs no other hold: cancelling a run is the "release". Every wait polls the run through
  * the API (no sleeps). The teardown cancels the runs and gives the org's limits back.
  */
-test.describe.configure({ timeout: 300_000 });
+test.describe.configure({ timeout: 300_000, mode: 'default' });
 
 /** One run's reservation. */
 const UNIT: RunnerSize = { cpuMillicores: 500, memoryMiB: 512 };

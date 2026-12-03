@@ -1,8 +1,8 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Browser } from '@playwright/test';
 import {
   AgentDto,
   InstallResponse,
@@ -14,6 +14,7 @@ import {
   type RunnerSize,
 } from '@agentdesk/contracts';
 import {
+  exclusivePlatform,
   API,
   CommentResult,
   REPO,
@@ -30,6 +31,8 @@ import {
   waitForStatus,
 } from './helpers';
 
+exclusivePlatform();
+
 /*
  * Local end-to-end for a platform total that is below the org guarantees (spec
  * 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements": TC-25.4).
@@ -37,7 +40,7 @@ import {
  * The total comes from the stack's environment, and orgs hold guarantees in the database, so the state needs two phases
  * like TC-28.4 of resources-compat.spec.ts:
  *   phase 1, a stack with a total: the free guarantee is made room for (ensureGuaranteeRoom), the org under test is given
- *     every free whole core as its guarantee and one run is left running; a state file records them and the total
+ *     two cores as its guarantee and one run is left running; a state file records them and the total
  *     phase 2 must run on (`restartTotalMillicores`, half of what is guaranteed). Run it first.
  *   phase 2, the same stack restarted with the total below what is guaranteed, for example
  *     RESOURCE_POOL_CPU_MILLICORES=<that number> scripts/runner-stack.sh up
@@ -98,6 +101,24 @@ async function allocationRow(orgId: string) {
   return found as NonNullable<typeof found>;
 }
 
+/**
+ * Gives back what an earlier phase 1 left (its run and its guarantee) when no phase 2 ever consumed it: a stack that is
+ * never restarted with a lower total would otherwise keep one more run and guarantee for every spec run.
+ */
+async function dropLeftover(browser: Browser): Promise<void> {
+  const left = JSON.parse(await readFile(STATE, 'utf8').catch(() => 'null')) as Saved | null;
+  if (left === null) return;
+  const ctx = await browser.newContext();
+  try {
+    await signInAs(ctx, left.handle).then((p) => p.close());
+    await ctx.request.post(`/api/runs/${left.runId}/cancel`).catch(() => null);
+    await seedOrgLimits(pa, left.orgId, NO_LIMITS).catch(() => null);
+  } finally {
+    await ctx.close().catch(() => null);
+  }
+  await rm(STATE, { force: true });
+}
+
 test.describe('BR-25: the total is below the guarantees', () => {
   test('TC-25.4 phase 1 (a stack with a total): an org takes the free guarantee and one run is left running', async ({
     browser,
@@ -108,10 +129,11 @@ test.describe('BR-25: the total is below the guarantees', () => {
       'phase 1 needs a stack that is not over-allocated; phase 2 runs on the restarted one',
     );
     test.skip(cpu.maximum === null, 'needs a platform total');
+    await dropLeftover(browser);
     await ensureGuaranteeRoom(pa, { cpuMillicores: 2_000, memoryMiB: 0 });
-    const room = await cpuFigures();
-    const free = (room.maximum ?? 0) - room.guaranteed;
-    const guaranteedMillicores = Math.floor(free / 1000) * 1000;
+    // Two cores are enough to raise and lower; taking every free core would leave the other specs without a guarantee
+    // for as long as the state waits for phase 2.
+    const guaranteedMillicores = 2_000;
 
     const name = `e2e-over-${tag()}`;
     const handle = `${name}-own`;
@@ -278,6 +300,7 @@ test.describe('BR-25: the total is below the guarantees', () => {
       await seedOrgLimits(pa, saved.orgId, NO_LIMITS).catch(() => null);
       await ctx.close().catch(() => null);
       await ownerCtx.close().catch(() => null);
+      await rm(STATE, { force: true });
     }
   });
 });

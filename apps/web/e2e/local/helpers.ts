@@ -1,9 +1,12 @@
-import { randomBytes, randomInt } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   expect,
   request,
+  test,
   type APIRequestContext,
   type APIResponse,
   type Browser,
@@ -50,6 +53,58 @@ const REPO_RADIO = new RegExp(`^${REPO}(?![\\w-])`);
 /** Where the stack keeps the fake cluster's state (E2E_FAKE_STATE_DIR when it is not the default); a run's pod dir is `<dir>/kube/run-<runId>`. */
 export const FAKE_STATE_DIR =
   process.env['E2E_FAKE_STATE_DIR'] ?? fileURLToPath(new URL('../../../../.agentdesk/fake', import.meta.url));
+
+/**
+ * The platform has one resource pool that every org shares, and the resource specs measure it (what a run adds to
+ * Running now) or fill it (a filler run holds all that is free). Two of them at the same time starve or skew each
+ * other, so each resource spec file calls this once at its top, after setting its top-level mode to `default` or `serial` (the file's
+ * tests run in order in one worker), and the file holds a lock on the stack (a directory in the temp folder, keyed by the stack's address and fake state) from its
+ * first `beforeAll` to its last `afterAll`. A lock whose owner process is gone is taken over. The lock only orders the
+ * resource spec files among themselves; start no other spec that holds runs while they run.
+ */
+export function exclusivePlatform(): void {
+  const key = createHash('sha1').update(`${API}|${FAKE_STATE_DIR}`).digest('hex').slice(0, 12);
+  const dir = join(tmpdir(), `agentdesk-e2e-platform-${key}`);
+  const owner = join(dir, 'owner');
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let held = false;
+  test.beforeAll(async () => {
+    // Waiting for the other resource spec files can take as long as they run.
+    test.setTimeout(30 * 60_000);
+    await expect
+      .poll(
+        async () => {
+          try {
+            await mkdir(dir);
+          } catch {
+            const pid = Number((await readFile(owner, 'utf8').catch(() => '')).trim());
+            if (Number.isInteger(pid) && pid > 0 && !alive(pid)) await rm(dir, { recursive: true, force: true });
+            return false;
+          }
+          await writeFile(owner, String(process.pid));
+          return true;
+        },
+        {
+          timeout: 29 * 60_000,
+          intervals: [1_000, 2_000, 5_000],
+          message: 'waiting for the other resource specs to end',
+        },
+      )
+      .toBe(true);
+    held = true;
+  });
+  test.afterAll(async () => {
+    if (held) await rm(dir, { recursive: true, force: true });
+    held = false;
+  });
+}
 
 /** `POST /dev/fake/comments` answer (dev route, not in the contracts; apps/api/src/dev/fake.controller.ts). */
 export const CommentResult = z.object({ commentId: z.string(), outcome: z.string(), runId: z.string().optional() });

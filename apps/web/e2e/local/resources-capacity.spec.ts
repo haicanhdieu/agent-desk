@@ -7,6 +7,7 @@ import {
   type AllocationLimits,
 } from '@agentdesk/contracts';
 import {
+  exclusivePlatform,
   API,
   asPlatformAdmin,
   createOrg,
@@ -15,6 +16,8 @@ import {
   platformAdminContext,
   ensureGuaranteeRoom,
 } from './helpers';
+
+exclusivePlatform();
 
 /*
  * Local end-to-end for the platform Capacity save (spec 2026-12-01-hierarchical-resource-allocation-design.md
