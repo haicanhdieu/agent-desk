@@ -30,12 +30,12 @@ function validateRows(
   const merged = new Map(before);
   for (const r of rows) merged.set(r.rowId, r);
 
-  // BR-25: while a dimension's guarantees already exceed the parent's budget, a maximum that is left as it was is not
-  // re-checked against the (lowered) parent maximum, so a save that only lowers a row is accepted. BR-6 still holds for
-  // every maximum that is raised.
-  const overBefore = (d: Dim) =>
+  // BR-25: while a dimension's guarantees are still over the parent's budget after the save, a maximum that is left as
+  // it was is not re-checked against the (lowered) parent maximum, so a save that only lowers a row is accepted. Once
+  // the save brings the sum within the budget, BR-6 applies to every maximum. BR-6 always holds for a raised maximum.
+  const stillOver = (d: Dim) =>
     parent !== null &&
-    [...before.values()].reduce((total, c) => total + c.limits[d].guaranteed, 0) > parent.guaranteed[key(d)];
+    [...merged.values()].reduce((total, c) => total + c.limits[d].guaranteed, 0) > parent.guaranteed[key(d)];
 
   for (const r of rows) {
     if (r.version !== undefined && r.currentVersion !== undefined && r.version !== r.currentVersion) {
@@ -50,7 +50,7 @@ function validateRows(
         if (guaranteed > 0) errors.push({ rowId: r.rowId, field: `${d}.guaranteed`, code: 'pool_unset' });
       } else if (
         maximum > parent.maximum[key(d)] &&
-        !(overBefore(d) && maximum <= (before.get(r.rowId)?.limits[d].maximum ?? 0))
+        !(stillOver(d) && maximum <= (before.get(r.rowId)?.limits[d].maximum ?? 0))
       ) {
         errors.push({ rowId: r.rowId, field: `${d}.maximum`, code: 'over_parent_maximum' });
       }

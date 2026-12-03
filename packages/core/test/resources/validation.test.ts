@@ -107,6 +107,25 @@ describe('validateProjectAllocations (BR-6, BR-7, BR-31)', () => {
   });
 });
 
+describe('validateProjectAllocations: an org total below the project guarantees (BR-25, BR-6)', () => {
+  const org = limits(10000, 12000, 8192, 16384);
+  const p1 = row('p1', 'o1', limits(8000, 15000, 0, 1024));
+  const p2 = row('p2', 'o1', limits(8000, 12000, 0, 1024));
+  const input = (rows: AllocationRowInput[]) => ({ orgId: 'o1', org, rows, current: [p1, p2] });
+
+  it('accepts a lowering that leaves the maximum as it was while the sum stays over', () => {
+    expect(validateProjectAllocations(input([row('p1', 'o1', limits(7000, 15000, 0, 1024))]))).toEqual([]);
+  });
+
+  it('rejects that maximum once the sum fits', () => {
+    const a = row('p1', 'o1', limits(5000, 15000, 0, 1024));
+    const b = row('p2', 'o1', limits(5000, 12000, 0, 1024));
+    expect(validateProjectAllocations(input([a, b]))).toEqual([
+      { rowId: 'p1', field: 'cpu.maximum', code: 'over_parent_maximum' },
+    ]);
+  });
+});
+
 describe('validateOrgAllocations (BR-6, BR-7, BR-25, BR-26)', () => {
   const pool = v(16000, 32768);
 
@@ -171,6 +190,34 @@ describe('validateOrgAllocations (BR-6, BR-7, BR-25, BR-26)', () => {
         const raised = row('o1', null, limits(10500, 15000, 0, 1024));
         expect(validateOrgAllocations({ rows: [raised], current: [big1, o2], pool: lowerPool })).toEqual([
           { rowId: 'o1', field: 'cpu.guaranteed', code: 'not_reducing' },
+        ]);
+      });
+    });
+
+    it('rejects a maximum above the total once the save brings the sum within it (BR-6, R1-1)', () => {
+      const big1 = row('o1', null, limits(10000, 15000, 0, 1024));
+      const a = row('o1', null, limits(6000, 15000, 0, 1024));
+      const b = row('o2', null, limits(6000, 12000, 0, 1024));
+      expect(validateOrgAllocations({ rows: [a, b], current: [big1, o2], pool: lowerPool })).toEqual([
+        { rowId: 'o1', field: 'cpu.maximum', code: 'over_parent_maximum' },
+      ]);
+    });
+
+    describe('memory dimension', () => {
+      const memPool = v(16000, 12000);
+      const m1 = row('o1', null, limits(0, 1000, 10000, 15000));
+      const m2 = row('o2', null, limits(0, 1000, 10000, 12000));
+
+      it('accepts a lowering that leaves the maximum as it was while the sum stays over', () => {
+        const lowered = row('o1', null, limits(0, 1000, 9000, 15000));
+        expect(validateOrgAllocations({ rows: [lowered], current: [m1, m2], pool: memPool })).toEqual([]);
+      });
+
+      it('rejects that maximum once the sum fits', () => {
+        const a = row('o1', null, limits(0, 1000, 6000, 15000));
+        const b = row('o2', null, limits(0, 1000, 6000, 12000));
+        expect(validateOrgAllocations({ rows: [a, b], current: [m1, m2], pool: memPool })).toEqual([
+          { rowId: 'o1', field: 'memory.maximum', code: 'over_parent_maximum' },
         ]);
       });
     });
