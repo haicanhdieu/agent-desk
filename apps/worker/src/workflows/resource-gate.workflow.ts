@@ -186,8 +186,8 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     else projectLimits[key] = p.limits;
     setVersion(key, p.version);
   });
-  // Rebuilds leases of runs that still hold capacity. It only changes state: a restored holder was granted before the
-  // reset, so no `granted` is sent. A lease already held is left alone (no double count).
+  // Rebuilds leases of runs that still hold capacity. A restored holder was granted before the reset, so it is not told
+  // again, unless it is queued here (it asked after the reset). A lease already held is left alone (no double count).
   setHandler(restoreLeases, (p) => {
     handled += 1;
     dirty = true;
@@ -195,8 +195,12 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
       // Released after the database read: the holder is gone, a lease for it would never be freed.
       if (releasedDuringRebuild?.has(lease.runId)) continue;
       if (leases.some((l) => l.runId === lease.runId)) continue;
+      const waiting = queue.some((w) => w.runId === lease.runId);
       forget(lease.runId);
       leases.push(lease);
+      // A queued run asked after the reset (a reopened or resumed run) and waits for `granted`: it never asks again.
+      // A repeated grant is harmless.
+      if (waiting) toGrant.push(lease.runId);
     }
   });
 

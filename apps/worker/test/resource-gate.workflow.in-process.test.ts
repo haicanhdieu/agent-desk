@@ -64,7 +64,8 @@ describe('ResourceGateWorkflow lease rebuild', () => {
     await settle();
 
     expect(state()).toMatchObject({ leases: ['a', 'b'], queue: [] });
-    expect(runtime.externalSignals).toEqual([]);
+    // `b` asked and is waiting for a grant (a reopened or resumed run), so it is told; `a` is not.
+    expect(runtime.externalSignals).toEqual(['run-b:granted']);
   });
 
   it('does not rebuild a gate that continued as new', async () => {

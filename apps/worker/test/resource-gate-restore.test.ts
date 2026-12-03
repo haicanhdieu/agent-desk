@@ -3,10 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
 import type { WorkflowHandle, WorkflowHandleWithFirstExecutionRunId } from '@temporalio/client';
-import { WORKFLOW, resourceGateWorkflowId } from '@agentdesk/core';
+import { WORKFLOW, resourceGateWorkflowId, runWorkflowId } from '@agentdesk/core';
 import type { AllocationLimits, ResourceVector } from '@agentdesk/contracts';
 import { createTimeSkippingTestEnv } from './helpers/temporal-env';
 import * as signals from '../src/workflows/signals';
+import { grantsQuery, stopSignal } from './stub-workflows';
 import { gateTotals, resourceGateState, type ResourceGateState } from '../src/workflows/signals';
 import type { GateTotals, Lease } from '../src/workflows/resource-gate-algo';
 
@@ -81,7 +82,12 @@ describe('restoreLeases', () => {
     expect(st.leases).toHaveLength(2);
   });
 
-  it('moves a queued run to a lease', async () => {
+  it('moves a queued run to a lease and tells it granted, once', async () => {
+    // A live run workflow, as a reopened or resumed run that asked after the reset (a gone run's lease is dropped).
+    const stub = await env.client.workflow.start('RunStub', {
+      taskQueue: TQ,
+      workflowId: runWorkflowId(leaseA.runId),
+    });
     const gate = await startEmptyGate();
     await gate.signal(signals.requestResourceSlot, {
       runId: 'run-a',
@@ -98,6 +104,8 @@ describe('restoreLeases', () => {
     expect(st.leases).toEqual(['run-a']);
     const totals = await gate.query<GateTotals>(gateTotals);
     expect(totals.poolReserved).toEqual(vec(1));
+    expect(await stub.query<number>(grantsQuery)).toBe(1);
+    await stub.signal(stopSignal);
   });
 
   it('clears a failed mark', async () => {
