@@ -38,8 +38,10 @@ function Toggle({ open, controls, onToggle }: { open: boolean; controls: string;
 export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }: RunUsageProps) {
   const [open, setOpen] = useState(initialOpen);
   const [modelsOpen, setModelsOpen] = useState(initialModelsOpen);
+  const [tipOpen, setTipOpen] = useState(false);
   const bodyId = useId();
   const tableId = useId();
+  const tipId = useId();
 
   if (usage.state === 'none') {
     return (
@@ -85,8 +87,13 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
             )}
           </div>
           <div className={styles.cost}>
-            <dt>
+            <dt onMouseEnter={() => setTipOpen(true)} onMouseLeave={() => setTipOpen(false)}>
               Est. cost <Icon name="info" size={13} />
+              {tipOpen && (
+                <div role="tooltip" id={tipId} className={styles.tooltip}>
+                  {note}
+                </div>
+              )}
             </dt>
             <dd className="num">
               {usage.atLeast && <span className={styles.atLeast}>at least </span>}

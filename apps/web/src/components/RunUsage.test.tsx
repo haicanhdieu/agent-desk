@@ -47,6 +47,20 @@ describe('RunUsage', () => {
     expect(label.lastElementChild).toBe(icon);
   });
 
+  it('hovering the info icon reveals the complete cost explanation in a tooltip', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    const label = screen.getByText('Est. cost', { selector: 'dt' });
+    const icon = label.querySelector('svg');
+    if (!(icon instanceof SVGElement)) throw new Error('the Est. cost label has no info icon');
+    await user.hover(icon);
+
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.textContent).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
+  });
+
   it('MultiModel: lists each model with tokens and cost', () => {
     renderUsage(runUsageViews.MultiModel);
     expect(row('Total tokens')).toHaveTextContent('58,087');
