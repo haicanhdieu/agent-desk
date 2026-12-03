@@ -21,7 +21,10 @@ const row = (term: string) => {
   const dt = screen.getByText(term, { selector: 'dt' });
   return dt.nextElementSibling as HTMLElement;
 };
-const noteText = () => screen.getByText(new RegExp(ESTIMATE)).textContent ?? '';
+const noteText = async () => {
+  await userEvent.setup().hover(screen.getByRole('button', { name: 'About estimated cost' }));
+  return screen.getByRole('tooltip').textContent ?? '';
+};
 
 describe('RunUsage', () => {
   it('SingleModel: split rows, total and one model row', () => {
@@ -159,22 +162,27 @@ describe('RunUsage', () => {
     expect(within(table).getByText('~$0.03')).toBeInTheDocument();
   });
 
-  it('the note appears once with the exact order and the bill sentence last', () => {
+  it('does not render the cost explanation below the totals while the tooltip is closed', () => {
     renderUsage(runUsageViews.SinglePriceDate);
-    expect(screen.getAllByText(new RegExp(ESTIMATE))).toHaveLength(1);
-    expect(noteText()).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
+    expect(screen.queryByText(new RegExp(ESTIMATE))).toBeNull();
+    expect(screen.queryByText(BILL, { exact: false })).toBeNull();
   });
 
-  it('PriceDateRange: the date sentence names both dates', () => {
+  it('the note appears once with the exact order and the bill sentence last', async () => {
+    renderUsage(runUsageViews.SinglePriceDate);
+    expect(await noteText()).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
+  });
+
+  it('PriceDateRange: the date sentence names both dates', async () => {
     renderUsage(runUsageViews.PriceDateRange);
-    expect(noteText()).toContain('Prices as of 18 Nov 2026 to 21 Nov 2026.');
+    expect(await noteText()).toContain('Prices as of 18 Nov 2026 to 21 Nov 2026.');
   });
 
-  it('without a price date there is no date sentence', () => {
+  it('without a price date there is no date sentence', async () => {
     const view = runUsageViews.SingleModel;
     renderUsage({ ...view, priceDate: undefined });
     expect(screen.queryByText(/Prices as of/)).toBeNull();
-    expect(noteText()).toBe(`${ESTIMATE} ${FIXED} ${BILL}`);
+    expect(await noteText()).toBe(`${ESTIMATE} ${FIXED} ${BILL}`);
   });
 
   it('Partial: at least before the cost and the partial note', () => {
@@ -207,12 +215,12 @@ describe('RunUsage', () => {
     expect(screen.getByText('No usage data for this run.')).toBeInTheDocument();
   });
 
-  it('Zero: shows 0 rows and ~$0.00 with the dated note', () => {
+  it('Zero: shows 0 rows and ~$0.00 with the dated note', async () => {
     renderUsage(runUsageViews.Zero);
     expect(row('Total tokens')).toHaveTextContent(/^0/);
     expect(row('Output')).toHaveTextContent('0');
     expect(row('Est. cost')).toHaveTextContent('~$0.00');
-    expect(noteText()).toContain('Prices as of 21 Nov 2026.');
+    expect(await noteText()).toContain('Prices as of 21 Nov 2026.');
   });
 
   it('LongModelName: the name is truncated with a title', () => {
@@ -279,7 +287,7 @@ describe('RunUsage', () => {
     expect(screen.getByRole('button', { name: 'Show' })).toHaveAttribute('aria-expanded', 'false');
     expect(row('Total tokens')).toBeVisible();
     expect(row('Est. cost')).toBeVisible();
-    expect(noteText()).toContain(BILL);
+    expect(await noteText()).toContain(BILL);
   });
 
   it('initialModelsOpen false starts with the table hidden', () => {

@@ -142,7 +142,6 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
             </dd>
           </div>
         </dl>
-        <Note>{note}</Note>
         {usage.partial && <Note>{PARTIAL}</Note>}
         <div className={`${sideStyles['sec-h']} ${styles['models-h']}`}>
           <span>Models</span>
