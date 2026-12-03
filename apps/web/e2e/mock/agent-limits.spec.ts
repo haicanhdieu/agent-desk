@@ -74,9 +74,17 @@ test('#381: Run lifecycle has a subject column and its two-column field grid sit
   expect(timeBox.y).toBeLessThan(pausedBox.y + pausedBox.height);
   // The third field starts a new row under the first two.
   expect(doneBox.y).toBeGreaterThanOrEqual(pausedBox.y + pausedBox.height);
+  // The panel's scroll areas use overflow: hidden, so overflow never widens the document: ask the clipping ancestor of the last field.
+  const limitsClips = () =>
+    page.getByLabel('Automatic resumes after a crash', { exact: true }).evaluate((el) => {
+      for (let node = el.parentElement; node; node = node.parentElement) {
+        if (getComputedStyle(node).overflowX !== 'visible') return node.scrollWidth > node.clientWidth;
+      }
+      return document.documentElement.scrollWidth > window.innerWidth;
+    });
   // Mid width (section side by side, grid still two columns): no horizontal overflow.
   await page.setViewportSize({ width: 800, height: 900 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await limitsClips()).toBe(false);
   // Narrow: the subject stacks above the content, with no horizontal overflow.
   await page.setViewportSize({ width: 600, height: 900 });
   const narrowSubject = await subject.boundingBox();
@@ -85,7 +93,7 @@ test('#381: Run lifecycle has a subject column and its two-column field grid sit
   expect(narrowTime.y).toBeGreaterThan(narrowSubject.y);
   // Stacked, not side by side: the field starts under the subject column, not 260px to its right.
   expect(narrowTime.x).toBeLessThan(narrowSubject.x + 260);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await limitsClips()).toBe(false);
 });
 
 test('TC-43.2: the Agents destination shows no limit field', async ({ page }) => {

@@ -531,6 +531,8 @@ describe('DeskAgent', () => {
     for (const label of [
       'Run time limit',
       'Keep a paused run for',
+      "Keep a finished run's session for",
+      'End idle runs after',
       'Runs per ticket',
       'Automatic resumes after a crash',
     ]) {
