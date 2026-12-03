@@ -250,7 +250,7 @@ export function LimitsPanel({
   return (
     <>
       <PanelScroll label="Limits" lead={lead}>
-        <div className={styles.agentPanelBody}>
+        <div className={`${styles.agentPanelBody} ${styles.agentPanelBodyUncapped}`}>
           {capacity && (
             <>
               <SettingsSection

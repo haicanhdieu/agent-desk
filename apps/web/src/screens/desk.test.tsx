@@ -514,8 +514,27 @@ describe('DeskAgent', () => {
     const section = subject.closest('section');
     if (!section) throw new Error('the Run lifecycle heading is not inside a section');
     expect(section).toContainElement(screen.getByText('How long a run and its sessions last.'));
-    for (const label of ['Run time limit', 'Keep a paused run for', 'Automatic resumes after a crash']) {
+    for (const label of [
+      'Run time limit',
+      'Keep a paused run for',
+      "Keep a finished run's session for",
+      'End idle runs after',
+      'Runs per ticket',
+      'Automatic resumes after a crash',
+    ]) {
       expect(section).toContainElement(screen.getByLabelText(label));
+    }
+  });
+
+  it('#381: the run-lifecycle fields are read-only when the limits are read-only', () => {
+    render(<DeskAgent {...base} tab="limits" limitsReadOnly />);
+    for (const label of [
+      'Run time limit',
+      'Keep a paused run for',
+      'Runs per ticket',
+      'Automatic resumes after a crash',
+    ]) {
+      expect(screen.getByLabelText(label)).toBeDisabled();
     }
   });
 

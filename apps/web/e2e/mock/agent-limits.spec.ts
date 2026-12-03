@@ -60,16 +60,23 @@ test('#381: Run lifecycle has a subject column and its two-column field grid sit
   const subjectBox = await subject.boundingBox();
   const timeBox = await page.getByLabel('Run time limit', { exact: true }).boundingBox();
   const pausedBox = await page.getByLabel('Keep a paused run for', { exact: true }).boundingBox();
-  const idleBox = await page.getByLabel('End idle runs after', { exact: true }).boundingBox();
-  if (!subjectBox || !timeBox || !pausedBox || !idleBox) throw new Error('missing box');
+  const doneBox = await page.getByLabel("Keep a finished run's session for", { exact: true }).boundingBox();
+  const cpuBox = await page.getByLabel('CPU (cores)', { exact: true }).boundingBox();
+  if (!subjectBox || !timeBox || !pausedBox || !doneBox || !cpuBox) throw new Error('missing box');
   // The field starts to the right of the subject column, not at the panel's left edge.
   expect(timeBox.x).toBeGreaterThanOrEqual(subjectBox.x + 260);
-  // Two columns: the second field sits beside the first, the third starts a new row under it.
-  expect(pausedBox.x).toBeGreaterThan(timeBox.x);
-  // Same row: the two inputs' vertical ranges overlap (a longer label may push one input lower).
+  // Aligned with the Runner size content column.
+  expect(Math.abs(timeBox.x - cpuBox.x)).toBeLessThanOrEqual(1);
+  // Two columns: the second field sits beside the first, not under it...
+  expect(pausedBox.x).toBeGreaterThanOrEqual(timeBox.x + timeBox.width);
+  // ...in the same row (a longer label may push one input lower).
   expect(pausedBox.y).toBeLessThan(timeBox.y + timeBox.height);
   expect(timeBox.y).toBeLessThan(pausedBox.y + pausedBox.height);
-  expect(idleBox.y).toBeGreaterThan(timeBox.y);
+  // The third field starts a new row under the first two.
+  expect(doneBox.y).toBeGreaterThanOrEqual(pausedBox.y + pausedBox.height);
+  // Mid width (section side by side, grid still two columns): no horizontal overflow.
+  await page.setViewportSize({ width: 800, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   // Narrow: the subject stacks above the content, with no horizontal overflow.
   await page.setViewportSize({ width: 600, height: 900 });
   const narrowSubject = await subject.boundingBox();
