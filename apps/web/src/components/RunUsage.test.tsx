@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -124,6 +126,26 @@ describe('RunUsage', () => {
       await user.keyboard('{Escape}');
 
       expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+  });
+
+  describe('tooltip placement (layout is CSS; jsdom cannot measure it)', () => {
+    const css = readFileSync(resolve(__dirname, 'RunUsage.module.css'), 'utf8');
+    const rule = (selector: string) => {
+      const m = css.match(new RegExp(`(?:^|\\})\\s*${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`));
+      return m?.[1] ?? '';
+    };
+
+    it('sizes the tooltip by the Usage panel width, not the viewport, so a narrow panel never clips it', () => {
+      expect(rule('.split')).toMatch(/container-type:\s*inline-size/);
+      const tooltip = rule('.tooltip');
+      expect(tooltip).toMatch(/width:\s*min\(\s*280px\s*,\s*100cqw\s*\)/);
+      expect(tooltip).toMatch(/max-width:\s*100cqw/);
+      expect(tooltip).not.toMatch(/vw/);
+    });
+
+    it('lets the tooltip wrap long words instead of overflowing the panel', () => {
+      expect(rule('.tooltip')).toMatch(/overflow-wrap:\s*(anywhere|break-word)/);
     });
   });
 
