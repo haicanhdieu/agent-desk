@@ -83,7 +83,7 @@ export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProp
           <div className={styles.head}>
             <span className={styles.name}>CPU</span>
             <span className={styles.value}>
-              {cpu.reserved === null ? DASH : `${formatCores(cpu.reserved)} of ${formatCores(cpu.maximum)} CPU`}
+              {`${cpu.reserved === null ? DASH : formatCores(cpu.reserved)} of ${formatCores(cpu.maximum)} CPU`}
             </span>
           </div>
           <ResourceMeter label="CPU" figures={cpu} />
@@ -92,7 +92,7 @@ export function ResourceSummary({ figures, state, onRetry }: ResourceSummaryProp
           <div className={styles.head}>
             <span className={styles.name}>Memory</span>
             <span className={styles.value}>
-              {memory.reserved === null ? DASH : `${formatGb(memory.reserved)} of ${formatGb(memory.maximum)} GB`}
+              {`${memory.reserved === null ? DASH : formatGb(memory.reserved)} of ${formatGb(memory.maximum)} GB`}
             </span>
           </div>
           <ResourceMeter label="Memory" figures={memory} />

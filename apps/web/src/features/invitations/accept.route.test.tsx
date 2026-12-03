@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { myInvitationFixtures as fx } from '@/mocks/dto/invitations';
 import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
@@ -27,6 +27,21 @@ const noButtons = () => {
   expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
 };
 
+// The expiry text is the viewer's local time and CI runs in UTC; a worker cannot change its zone at run time, so the
+// formatter defaults to UTC here and a run in another zone agrees with CI.
+beforeAll(() => {
+  const Native = Intl.DateTimeFormat;
+  class UtcDateTimeFormat extends Native {
+    constructor(locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
+      super(locales, { timeZone: 'UTC', ...options });
+    }
+  }
+  // Intl's members are non-enumerable, so a spread would drop them; inherit from the real Intl and override one.
+  vi.stubGlobal('Intl', Object.create(Intl, { DateTimeFormat: { value: UtcDateTimeFormat } }));
+});
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 // The mock invitations expire on a fixed date; pin the clock before it so the pending ones stay pending.
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
