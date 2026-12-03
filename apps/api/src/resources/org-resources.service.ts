@@ -226,7 +226,11 @@ export class OrgResourcesService {
         const before = byId.get(r.projectId)?.saved ?? null;
         if (before !== null && sameLimits(before, r.limits)) continue;
         // One timestamp for both dimensions: it is the version the gate compares (epoch ms, as the worker reads it).
-        const updatedAt = new Date();
+        // From the database clock, like the 0052 backfill rows, so replicas with skewed clocks cannot disagree.
+        const clock = await tx.execute<{ ms: string }>(
+          sql`select floor(extract(epoch from clock_timestamp()) * 1000) as ms`,
+        );
+        const updatedAt = new Date(Number(clock.rows[0]?.ms));
         for (const dimension of ['cpu', 'memory'] as const) {
           const { guaranteed, maximum } = r.limits[dimension];
           await tx
@@ -264,7 +268,7 @@ export class OrgResourcesService {
     });
 
     // After the commit; a failed send is logged by the client and never fails the save.
-    for (const s of sent) await this.allocations.send(s);
+    await Promise.all(sent.map((s) => this.allocations.send(s)));
     return changed;
   }
 }

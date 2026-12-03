@@ -591,6 +591,20 @@ describe('setAllocation signal to the resource gate', () => {
     ]);
   });
 
+  it('sends a version equal to the updated_at the worker reads back for the saved rows (R2-1)', async () => {
+    const w = await world('sig-ver');
+    await setOrgLimits(w.orgId, limits(4000, 8000, 4000, 8000));
+    const send = vi.spyOn(t.app.get(GateAllocationClient), 'send').mockResolvedValue();
+    const res = await put(w.owner, orgUrl(w, 'resource-allocations'), {
+      rows: [{ projectId: w.p1, limits: limits(1000, 4000, 1000, 4000) }],
+    });
+    expect(res.statusCode).toBe(200);
+    const rows = await savedRows(w.orgId, w.p1);
+    // The worker's loadRun takes the newest updated_at (epoch ms) of the project's rows.
+    const readBack = Math.max(...rows.map((r) => r.updatedAt.getTime()));
+    expect(send.mock.calls.map(([p]) => p.version)).toEqual([readBack]);
+  });
+
   it('sends a project that had no row (it inherited) with the limits now stored, and nothing for an unchanged one', async () => {
     const w = await world('sig-inh');
     await setOrgLimits(w.orgId, limits(4000, 8000, 4000, 8000));

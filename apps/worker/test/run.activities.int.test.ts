@@ -339,6 +339,32 @@ describe('loadRun', () => {
       const { allocation } = await ctxFor(runId);
       expect(allocation.project?.cpu.maximum).toBeLessThan(allocation.runner.cpuMillicores);
     });
+
+    it('carries the newest updated_at (epoch ms) of the org and project rows as the limit versions (R2-1)', async () => {
+      await setOrg([0, 8000], [0, 16384]);
+      await setProjectLimits([0, 1000], [0, 8192]);
+      await asOwner(async (c) => {
+        await c.query(
+          `update platform_org_allocations set updated_at = case dimension when 'cpu' then $2::timestamptz else $3::timestamptz end where target_org_id = $1`,
+          [ORG, '2026-12-01T10:00:00.123Z', '2026-12-01T10:00:05.456Z'],
+        );
+        await c.query(
+          `update resource_allocations set updated_at = case dimension when 'cpu' then $2::timestamptz else $3::timestamptz end where project_id = $1`,
+          [projectId, '2026-12-02T11:00:00.789Z', '2026-12-02T11:00:09.012Z'],
+        );
+      });
+      const runId = await seedRun('x', 'queued');
+      const { allocation } = await ctxFor(runId);
+      expect(allocation.orgVersion).toBe(Date.parse('2026-12-01T10:00:05.456Z'));
+      expect(allocation.projectVersion).toBe(Date.parse('2026-12-02T11:00:09.012Z'));
+    });
+
+    it('has no limit versions when the org and project have no rows', async () => {
+      const runId = await seedRun('x', 'queued');
+      const { allocation } = await ctxFor(runId);
+      expect(allocation.orgVersion).toBeUndefined();
+      expect(allocation.projectVersion).toBeUndefined();
+    });
   });
 
   it('takes the attach lease time from config (RUN_LEASE_TTL_SECONDS), so a test can expire leases quickly', async () => {

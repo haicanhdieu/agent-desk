@@ -517,4 +517,28 @@ describe('limit versions (R1-2)', () => {
     expect((await settle(c.gate)).leases.sort()).toEqual(c.ids('r1', 'r2').sort());
     await c.gate.terminate();
   });
+
+  it('limit versions survive continue-as-new: an older seed after the rollover never overwrites newer limits', async () => {
+    const c = await startGate(3, ['r1', 'r2']);
+    await allocate(c, null, limits(0, 1), ORG, 200);
+    await allocate(c, 'p1', limits(0, 1), ORG, 200);
+    await request(c, 'r1');
+    await settle(c.gate);
+    // Noise: releasing unknown runs counts as handled signals. The gate rolls over once the budget is reached.
+    const noise = Array.from({ length: GATE_CONTINUE_AS_NEW_AFTER - 3 }, (_, i) => `noise-${i}`);
+    for (let i = 0; i < noise.length; i += 50) {
+      await Promise.all(noise.slice(i, i + 50).map((id) => c.gate.signal(signals.releaseSlot, id)));
+    }
+    const latest = env.client.workflow.getHandle(c.gate.workflowId);
+    await untilNewRun(latest, c.gate.firstExecutionRunId);
+    await latest.signal(
+      signals.requestResourceSlot,
+      { runId: c.ids('r2')[0]!, orgId: ORG, projectId: 'p1', vector: pods(1), kind: 'new' },
+      { pool: pods(3), org: limits(0, 3), project: limits(0, 3), orgVersion: 100, projectVersion: 100 },
+    );
+    const st = await settle(latest);
+    expect(st.leases).toEqual(c.ids('r1'));
+    expect(queued(st)).toEqual(c.ids('r2'));
+    await latest.terminate();
+  });
 });

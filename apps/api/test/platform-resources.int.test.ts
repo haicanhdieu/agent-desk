@@ -358,6 +358,15 @@ describe('setAllocation signal to the resource gate', () => {
       { orgId: a.id, projectId: null, limits: limits(1000, 3000, 1000, 3000), version: expect.any(Number) },
       { orgId: b.id, projectId: null, limits: limits(0, 2000, 0, 2000), version: expect.any(Number) },
     ]);
+    // The worker's loadRun takes the newest updated_at (epoch ms) of the org's rows: the sent version must equal it.
+    for (const org of [a, b]) {
+      const stored = await t.db.orm
+        .select({ updatedAt: platformOrgAllocations.updatedAt })
+        .from(platformOrgAllocations)
+        .where(eq(platformOrgAllocations.targetOrgId, org.id));
+      const readBack = Math.max(...stored.map((r) => r.updatedAt.getTime()));
+      expect(send.mock.calls.find(([p]) => p.orgId === org.id)?.[0].version).toBe(readBack);
+    }
   });
 
   it('sends nothing when the save is refused', async () => {
