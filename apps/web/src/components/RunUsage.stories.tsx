@@ -33,3 +33,30 @@ export const Collapsed: Story = { args: { usage: runUsageViews.Collapsed, initia
 export const ModelsCollapsed: Story = { args: { usage: runUsageViews.ModelsCollapsed, initialModelsOpen: false } };
 export const SinglePriceDate: Story = { args: { usage: runUsageViews.SinglePriceDate } };
 export const PriceDateRange: Story = { args: { usage: runUsageViews.PriceDateRange } };
+
+const infoTrigger = (canvasElement: HTMLElement) =>
+  canvasElement.querySelector<HTMLButtonElement>('button[aria-label="About estimated cost"]');
+
+/** Keyboard focus on the info icon reveals the cost explanation; Esc, blur or pointer-out hides it. */
+export const CostTooltipOpen: Story = {
+  args: { usage: runUsageViews.SingleModel },
+  play: async ({ canvasElement }) => {
+    infoTrigger(canvasElement)?.focus();
+  },
+};
+
+/** The tooltip beside the partial-usage warning, which stays visible on its own. */
+export const CostTooltipOpenPartial: Story = {
+  args: { usage: runUsageViews.Partial },
+  play: async ({ canvasElement }) => {
+    infoTrigger(canvasElement)?.focus();
+  },
+};
+
+/** Touch: tapping the info icon toggles the tooltip (a touch pointerdown, as on a phone). */
+export const CostTooltipTouchTap: Story = {
+  args: { usage: runUsageViews.SinglePriceDate },
+  play: async ({ canvasElement }) => {
+    infoTrigger(canvasElement)?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+  },
+};

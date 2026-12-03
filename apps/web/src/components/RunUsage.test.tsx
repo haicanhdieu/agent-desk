@@ -1,6 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runDetails } from '@/mocks';
 import { RunSidePanel } from '@/screens/RunSidePanel';
 import { hostileModelName, longModelName, runUsageViews } from '@/mocks/runUsage';
@@ -19,7 +21,10 @@ const row = (term: string) => {
   const dt = screen.getByText(term, { selector: 'dt' });
   return dt.nextElementSibling as HTMLElement;
 };
-const noteText = () => screen.getByText(new RegExp(ESTIMATE)).textContent ?? '';
+const noteText = async () => {
+  await userEvent.setup().hover(screen.getByRole('button', { name: 'About estimated cost' }));
+  return screen.getByRole('tooltip').textContent ?? '';
+};
 
 describe('RunUsage', () => {
   it('SingleModel: split rows, total and one model row', () => {
@@ -35,6 +40,191 @@ describe('RunUsage', () => {
     expect(screen.getAllByRole('row')).toHaveLength(2);
   });
 
+  it('shows the info icon immediately after the Est. cost label', () => {
+    renderUsage(runUsageViews.SingleModel);
+    const label = screen.getByText('Est. cost', { selector: 'dt' });
+    const icon = label.querySelector('svg');
+    expect(icon).not.toBeNull();
+    expect(icon?.querySelector('circle')).toHaveAttribute('cx', '12');
+    expect(icon?.querySelector('circle')).toHaveAttribute('cy', '12');
+    expect(icon?.querySelector('circle')).toHaveAttribute('r', '9');
+    expect(icon?.querySelector('path')).toHaveAttribute('d', 'M12 11v5M12 8h.01');
+    const trigger = label.lastElementChild;
+    expect(trigger).toHaveAttribute('aria-label', 'About estimated cost');
+    expect(trigger?.querySelector('svg')).toBe(icon);
+  });
+
+  it('hovering the info icon reveals the complete cost explanation in a tooltip', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    const label = screen.getByText('Est. cost', { selector: 'dt' });
+    const icon = label.querySelector('svg');
+    if (!(icon instanceof SVGElement)) throw new Error('the Est. cost label has no info icon');
+    await user.hover(icon);
+
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.textContent).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
+  });
+
+  it('keyboard focus on the info trigger reveals the tooltip and associates it with the trigger', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    await user.tab();
+    await user.tab();
+
+    const trigger = screen.getByRole('button', { name: 'About estimated cost' });
+    expect(trigger).toHaveFocus();
+    const tooltip = await screen.findByRole('tooltip');
+    expect(trigger).toHaveAttribute('aria-describedby', tooltip.id);
+    expect(tooltip.textContent).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
+  });
+
+  it('moving keyboard focus away from the info trigger hides the tooltip', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    await user.tab();
+    await user.tab();
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    await user.tab();
+
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('moving the pointer out of the cost label hides the tooltip', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    await user.hover(screen.getByRole('button', { name: 'About estimated cost' }));
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    await user.unhover(screen.getByRole('button', { name: 'About estimated cost' }));
+
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('moving the pointer from the info icon into the tooltip keeps it open', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    await user.hover(screen.getByRole('button', { name: 'About estimated cost' }));
+
+    const icon = screen.getByRole('button', { name: 'About estimated cost' });
+    const tooltip = screen.getByRole('tooltip');
+    // user-event sends no relatedTarget, so React would read a move into the tooltip as leaving the page; send it as a browser does.
+    fireEvent.mouseOut(icon, { relatedTarget: tooltip });
+    fireEvent.mouseOver(tooltip, { relatedTarget: icon });
+
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+  });
+
+  describe('touch', () => {
+    const trigger = () => screen.getByRole('button', { name: 'About estimated cost' });
+
+    it('a cancelled touch (a scroll fires no click) does not stop a later keyboard focus from opening the tooltip', async () => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+      fireEvent.pointerDown(trigger(), { pointerType: 'touch' });
+      fireEvent.pointerCancel(trigger(), { pointerType: 'touch' });
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      await user.tab();
+      await user.tab();
+
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
+
+    it('tapping the info trigger shows the tooltip and tapping it again hides it', async () => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('tapping outside the tooltip closes it', async () => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      await user.pointer({ keys: '[TouchA]', target: screen.getByText('Total tokens', { selector: 'dt' }) });
+
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('pressing Escape dismisses the tooltip', async () => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+      await user.pointer({ keys: '[TouchA]', target: trigger() });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('Escape that closes the tooltip does not reach a drawer or dialog around the panel', async () => {
+      const user = userEvent.setup();
+      const outer = vi.fn();
+      document.addEventListener('keydown', outer);
+      try {
+        renderUsage(runUsageViews.SinglePriceDate);
+        await user.pointer({ keys: '[TouchA]', target: trigger() });
+
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        expect(outer).not.toHaveBeenCalled();
+
+        await user.keyboard('{Escape}');
+        expect(outer).toHaveBeenCalledTimes(1);
+      } finally {
+        document.removeEventListener('keydown', outer);
+      }
+    });
+  });
+
+  describe('tooltip placement (layout is CSS; jsdom cannot measure it)', () => {
+    const css = readFileSync(resolve(__dirname, 'RunUsage.module.css'), 'utf8');
+    const rule = (selector: string) => {
+      const m = css.match(new RegExp(`(?:^|\\})\\s*${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`));
+      return m?.[1] ?? '';
+    };
+
+    it('gives the info trigger a touch target of at least 24px', () => {
+      const info = rule('.info');
+      expect(info).toMatch(/min-width:\s*24px/);
+      expect(info).toMatch(/min-height:\s*24px/);
+    });
+
+    it('sizes the tooltip by the Usage panel width, not the viewport, so a narrow panel never clips it', () => {
+      expect(rule('.split')).toMatch(/container-type:\s*inline-size/);
+      const tooltip = rule('.tooltip');
+      expect(tooltip).toMatch(/width:\s*min\(\s*280px\s*,\s*100cqw\s*\)/);
+      expect(tooltip).toMatch(/max-width:\s*100cqw/);
+      expect(tooltip).not.toMatch(/vw/);
+    });
+
+    it('bridges the gap between the label and the tooltip so the pointer can cross into it', () => {
+      expect(rule('.tooltip')).toMatch(/top:\s*calc\(100%\s*\+\s*6px\)/);
+      const bridge = rule('.tooltip::before');
+      expect(bridge).toMatch(/content:\s*''/);
+      expect(bridge).toMatch(/position:\s*absolute/);
+      expect(bridge).toMatch(/bottom:\s*100%/);
+      expect(bridge).toMatch(/height:\s*6px/);
+    });
+
+    it('lets the tooltip wrap long words instead of overflowing the panel', () => {
+      expect(rule('.tooltip')).toMatch(/overflow-wrap:\s*(anywhere|break-word)/);
+    });
+  });
+
   it('MultiModel: lists each model with tokens and cost', () => {
     renderUsage(runUsageViews.MultiModel);
     expect(row('Total tokens')).toHaveTextContent('58,087');
@@ -45,28 +235,52 @@ describe('RunUsage', () => {
     expect(within(table).getByText('~$0.03')).toBeInTheDocument();
   });
 
-  it('the note appears once with the exact order and the bill sentence last', () => {
+  it('does not render the cost explanation below the totals while the tooltip is closed', () => {
     renderUsage(runUsageViews.SinglePriceDate);
-    expect(screen.getAllByText(new RegExp(ESTIMATE))).toHaveLength(1);
-    expect(noteText()).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
+    expect(screen.queryByText(new RegExp(ESTIMATE))).toBeNull();
+    expect(screen.queryByText(BILL, { exact: false })).toBeNull();
   });
 
-  it('PriceDateRange: the date sentence names both dates', () => {
+  it('the note appears once with the exact order and the bill sentence last', async () => {
+    renderUsage(runUsageViews.SinglePriceDate);
+    expect(await noteText()).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
+  });
+
+  it('the price date comes from the data, not from a fixed date, and keeps its place in the sentence order', async () => {
+    renderUsage({ ...runUsageViews.SinglePriceDate, priceDate: '1 Dec 2026' });
+    const text = await noteText();
+    expect(text).toBe(`${ESTIMATE} ${FIXED} Prices as of 1 Dec 2026. ${BILL}`);
+    expect(text).not.toContain('21 Nov 2026');
+  });
+
+  it('PriceDateRange: the date sentence names both dates', async () => {
     renderUsage(runUsageViews.PriceDateRange);
-    expect(noteText()).toContain('Prices as of 18 Nov 2026 to 21 Nov 2026.');
+    expect(await noteText()).toContain('Prices as of 18 Nov 2026 to 21 Nov 2026.');
   });
 
-  it('without a price date there is no date sentence', () => {
+  it('without a price date there is no date sentence', async () => {
     const view = runUsageViews.SingleModel;
     renderUsage({ ...view, priceDate: undefined });
     expect(screen.queryByText(/Prices as of/)).toBeNull();
-    expect(noteText()).toBe(`${ESTIMATE} ${FIXED} ${BILL}`);
+    expect(await noteText()).toBe(`${ESTIMATE} ${FIXED} ${BILL}`);
   });
 
   it('Partial: at least before the cost and the partial note', () => {
     renderUsage(runUsageViews.Partial);
     expect(row('Est. cost')).toHaveTextContent('at least ~$42.89');
     expect(screen.getByText(PARTIAL)).toBeInTheDocument();
+  });
+
+  it('Partial: the partial warning stays visible beside the totals, outside the tooltip, with the tooltip open or closed', async () => {
+    renderUsage(runUsageViews.Partial);
+    expect(screen.getByText(PARTIAL)).toBeVisible();
+
+    const tip = await noteText();
+
+    const warning = screen.getByText(PARTIAL);
+    expect(warning).toBeVisible();
+    expect(screen.getByRole('tooltip')).not.toContainElement(warning);
+    expect(tip).not.toContain(PARTIAL);
   });
 
   it('a run without partial has no partial note', () => {
@@ -93,12 +307,29 @@ describe('RunUsage', () => {
     expect(screen.getByText('No usage data for this run.')).toBeInTheDocument();
   });
 
-  it('Zero: shows 0 rows and ~$0.00 with the dated note', () => {
+  it('Zero: shows 0 rows and ~$0.00 with the dated note', async () => {
     renderUsage(runUsageViews.Zero);
     expect(row('Total tokens')).toHaveTextContent(/^0/);
     expect(row('Output')).toHaveTextContent('0');
     expect(row('Est. cost')).toHaveTextContent('~$0.00');
-    expect(noteText()).toContain('Prices as of 21 Nov 2026.');
+    expect(await noteText()).toContain('Prices as of 21 Nov 2026.');
+  });
+
+  describe.each(Object.entries(runUsageViews))('state %s', (_name, view: RunUsageView) => {
+    it('renders the existing usage layout, and the tooltip trigger only when there is usage', () => {
+      renderUsage(view);
+      if (view.state === 'none') {
+        expect(screen.getByText('No usage data for this run.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'About estimated cost' })).toBeNull();
+        return;
+      }
+      expect(row('Total tokens')).toHaveTextContent(view.total);
+      expect(row('Est. cost')).toHaveTextContent(`${view.atLeast ? 'at least ' : ''}${view.cost}`);
+      expect(screen.getByRole('button', { name: 'About estimated cost' })).toBeInTheDocument();
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(screen.queryByText(PARTIAL) !== null).toBe(view.partial === true);
+      expect(screen.queryByText(new RegExp(ESTIMATE))).toBeNull();
+    });
   });
 
   it('LongModelName: the name is truncated with a title', () => {
@@ -165,7 +396,7 @@ describe('RunUsage', () => {
     expect(screen.getByRole('button', { name: 'Show' })).toHaveAttribute('aria-expanded', 'false');
     expect(row('Total tokens')).toBeVisible();
     expect(row('Est. cost')).toBeVisible();
-    expect(noteText()).toContain(BILL);
+    expect(await noteText()).toContain(BILL);
   });
 
   it('initialModelsOpen false starts with the table hidden', () => {

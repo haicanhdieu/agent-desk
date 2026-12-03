@@ -33,8 +33,13 @@ async function rowValue(page: Page, label: string): Promise<string> {
 const totalTokens = async (page: Page): Promise<string> =>
   ((await usageSection(page).locator('dl > div').first().locator('dd').first().textContent()) ?? '').trim();
 
-/** The section's estimate note: the paragraph that starts with the estimate sentence. */
-const note = (page: Page) => usageSection(page).getByText(/^Estimate at public API rates/);
+/** The estimate note lives in the tooltip behind the info icon: hover the icon, then return the tooltip. */
+async function note(page: Page) {
+  await usageSection(page).getByRole('button', { name: 'About estimated cost' }).hover();
+  const tip = usageSection(page).getByRole('tooltip');
+  await expect(tip).toBeVisible();
+  return tip;
+}
 
 const NOTE =
   'Estimate at public API rates, whatever credential the run used. Costs are fixed when recorded, so later price changes do not change them.';
@@ -43,11 +48,12 @@ const priceNote = (date: string) => `${NOTE} Prices as of ${date}. ${BILL}`;
 
 /** What the section shows for one run: the headline cost, the per-model costs and the note. */
 async function snapshot(page: Page) {
-  return {
-    cost: await rowValue(page, 'Est. cost'),
-    models: await modelsTable(page).locator('tbody tr').allInnerTexts(),
-    note: ((await note(page).textContent()) ?? '').trim(),
-  };
+  const cost = await rowValue(page, 'Est. cost');
+  const models = await modelsTable(page).locator('tbody tr').allInnerTexts();
+  const text = ((await (await note(page)).textContent()) ?? '').trim();
+  // Move the pointer off the icon so the tooltip does not reopen over the label after a reload.
+  await page.mouse.move(0, 0);
+  return { cost, models, note: text };
 }
 
 /** The Usage cell of a run's row on the Runs list: its first text node and its hover title. */
@@ -117,22 +123,22 @@ test('TC-19.1: a run priced on two dates shows one cost and a date range', async
   await openDetail(page, USAGE_RUNS.mixedPriceDates);
   expect(await rowValue(page, 'Est. cost')).toBe('~$0.45');
   expect(count(await totalTokens(page))).toBe(58_087);
-  await expect(note(page)).toHaveText(priceNote('18 Nov 2026 to 21 Nov 2026'));
+  await expect(await note(page)).toHaveText(priceNote('18 Nov 2026 to 21 Nov 2026'));
 });
 
 test('TC-20.1: identical earliest and latest price instants show one "Prices as of" date', async ({ page }) => {
   await openDetail(page, USAGE_RUNS.oneModel);
-  await expect(note(page)).toHaveText(priceNote('21 Nov 2026'));
+  await expect(await note(page)).toHaveText(priceNote('21 Nov 2026'));
 });
 
 test('TC-20.3: price instants on 18 and 21 Nov 2026 show the range "18 Nov 2026 to 21 Nov 2026"', async ({ page }) => {
   await openDetail(page, USAGE_RUNS.mixedPriceDates);
-  await expect(note(page)).toHaveText(priceNote('18 Nov 2026 to 21 Nov 2026'));
+  await expect(await note(page)).toHaveText(priceNote('18 Nov 2026 to 21 Nov 2026'));
 });
 
 test('TC-20.2: two price instants on the same local day show one date, not a range', async ({ page }) => {
   await openDetail(page, USAGE_RUNS.sameDay);
-  await expect(note(page)).toHaveText(priceNote('21 Nov 2026'));
+  await expect(await note(page)).toHaveText(priceNote('21 Nov 2026'));
   await expect(usageSection(page).getByText(/ to /)).toHaveCount(0);
 });
 
@@ -151,12 +157,12 @@ test('TC-20.4: a run with no usage and a run with no priced model show no "Price
 test('TC-20.5: a zero-usage run shows ~$0.00 and the price date', async ({ page }) => {
   await openDetail(page, USAGE_RUNS.zeroUsage);
   expect(await rowValue(page, 'Est. cost')).toBe('~$0.00');
-  await expect(note(page)).toHaveText(priceNote('21 Nov 2026'));
+  await expect(await note(page)).toHaveText(priceNote('21 Nov 2026'));
 });
 
 test('TC-20.6: a price instant just after midnight UTC shows the local day before in Los Angeles', async ({ page }) => {
   await openDetail(page, USAGE_RUNS.nearMidnight);
-  await expect(note(page)).toHaveText(priceNote('20 Nov 2026'));
+  await expect(await note(page)).toHaveText(priceNote('20 Nov 2026'));
 });
 
 test('TC-20.7: the list cell and its title carry no date; the detail note puts the date before the bill sentence', async ({
@@ -168,7 +174,7 @@ test('TC-20.7: the list cell and its title carry no date; the detail note puts t
   expect(title).not.toMatch(/Prices as of|2026|Nov/);
 
   await openDetail(page, USAGE_RUNS.oneModel);
-  const full = ((await note(page).textContent()) ?? '').trim();
+  const full = ((await (await note(page)).textContent()) ?? '').trim();
   expect(full).toBe(priceNote('21 Nov 2026'));
   expect(full.indexOf('Prices as of 21 Nov 2026.')).toBeLessThan(full.indexOf(BILL));
   expect(full.endsWith(BILL)).toBe(true);

@@ -510,6 +510,10 @@ async function expectSplitAddsUp(page: Page): Promise<void> {
   expect(parts.map(count).reduce((a, b) => a + b, 0)).toBe(total);
 }
 
+/** The info icon beside Est. cost, and the tooltip it opens. */
+const costInfo = (page: Page) => usageSection(page).getByRole('button', { name: 'About estimated cost' });
+const costTip = (page: Page) => usageSection(page).getByRole('tooltip');
+
 const NOTE =
   'Estimate at public API rates, whatever credential the run used. Costs are fixed when recorded, so later price changes do not change them.';
 const PARTIAL = 'Some usage is missing or had no price when recorded, so tokens or cost may be low.';
@@ -579,7 +583,7 @@ test.describe('run detail Usage section', () => {
     const show = usageToggle(page, 'Show');
     await expect(show).toHaveAttribute('aria-expanded', 'false');
     await expect(section.getByText('Usage', { exact: true })).toBeVisible();
-    for (const text of ['Total tokens', 'Est. cost', 'Models', 'Estimate at public API rates']) {
+    for (const text of ['Total tokens', 'Est. cost', 'Models']) {
       await expect(section.getByText(text).first()).toBeHidden();
     }
     await expect(modelsTable(page)).toBeHidden();
@@ -638,7 +642,7 @@ test.describe('run detail Usage section', () => {
     await expect(modelsTable(page)).toBeHidden();
     await expect(modelsToggle(page, 'Show')).toHaveAttribute('aria-expanded', 'false');
     await expect(modelsToggle(page, 'Show')).toHaveText('Show');
-    for (const text of ['Total tokens', 'Input (uncached)', 'Est. cost', 'Estimate at public API rates']) {
+    for (const text of ['Total tokens', 'Input (uncached)', 'Est. cost']) {
       await expect(section.getByText(text).first()).toBeVisible();
     }
 
@@ -659,10 +663,107 @@ test.describe('run detail Usage section', () => {
     const section = usageSection(page);
     expect(await rowValue(page, 'Est. cost')).toBe('~$0.40');
     await expect(modelsTable(page).locator('tbody tr td:last-child')).toHaveText(['~$0.30', '~$0.10']);
+    await expect(section.getByText(/Prices as of/)).toHaveCount(0);
+    await costInfo(page).hover();
     const full = `${NOTE} Prices as of 21 Nov 2026. Your provider bill may differ.`;
+    await expect(section.getByRole('tooltip')).toHaveText(full);
     await expect(section.getByText(full, { exact: true })).toHaveCount(1);
     await expect(section.getByText('Your provider bill may differ.')).toHaveCount(1);
     await expect(section.getByText(/Prices as of/)).toHaveCount(1);
+  });
+
+  test('cost tooltip: hidden by default, opens on hover and on keyboard focus, and Escape closes it', async ({
+    page,
+  }) => {
+    await openDetail(page, USAGE_RUNS.oneModel);
+    await expect(costInfo(page)).toBeVisible();
+    await expect(costTip(page)).toHaveCount(0);
+
+    await costInfo(page).hover();
+    await expect(costTip(page)).toContainText('Estimate at public API rates');
+    await page.mouse.move(0, 0);
+    await expect(costTip(page)).toHaveCount(0);
+
+    await costInfo(page).focus();
+    await expect(costTip(page)).toBeVisible();
+    await expect(costInfo(page)).toHaveAttribute('aria-describedby', (await costTip(page).getAttribute('id')) ?? '');
+    await page.keyboard.press('Escape');
+    await expect(costTip(page)).toHaveCount(0);
+  });
+
+  test('cost tooltip: the info trigger has a touch target of at least 24px', async ({ page }) => {
+    await openDetail(page, USAGE_RUNS.oneModel);
+    const box = await costInfo(page).boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+    expect(box.width).toBeGreaterThanOrEqual(24);
+    expect(box.height).toBeGreaterThanOrEqual(24);
+  });
+
+  for (const [name, width] of [
+    ['desktop panel width', 1024],
+    ['390px phone width', 390],
+  ] as const) {
+    test(`cost tooltip: stays inside the Usage panel at ${name}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openDetail(page, USAGE_RUNS.mixedPriceDates);
+      await costInfo(page).hover();
+      await expect(costTip(page)).toBeVisible();
+      const tip = await costTip(page).boundingBox();
+      const box = await panel(page).boundingBox();
+      expect(tip).not.toBeNull();
+      expect(box).not.toBeNull();
+      if (!tip || !box) return;
+      expect(tip.x).toBeGreaterThanOrEqual(box.x);
+      expect(tip.x + tip.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(tip.y).toBeGreaterThanOrEqual(box.y);
+    });
+  }
+
+  test('cost tooltip: is not cut off at the top when the scrolled panel puts the row near its top edge', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 420 });
+    await openDetail(page, USAGE_RUNS.mixedPriceDates);
+    const info = costInfo(page);
+    await info.scrollIntoViewIfNeeded();
+    // Scroll the panel so the icon sits as close to the top edge as the content allows.
+    await info.evaluate((icon) => {
+      let scroller: HTMLElement | null = icon.parentElement;
+      while (scroller && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
+      if (!scroller) return;
+      scroller.scrollTop += icon.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 4;
+    });
+    await info.hover();
+    await expect(costTip(page)).toBeVisible();
+    const tip = await costTip(page).boundingBox();
+    const box = await panel(page).boundingBox();
+    const icon = await info.boundingBox();
+    expect(tip).not.toBeNull();
+    expect(box).not.toBeNull();
+    expect(icon).not.toBeNull();
+    if (!tip || !box || !icon) return;
+    expect(tip.y).toBeGreaterThanOrEqual(box.y);
+    expect(tip.y).toBeGreaterThanOrEqual(icon.y + icon.height);
+  });
+
+  test.describe('touch', () => {
+    test.use({ hasTouch: true });
+
+    test('cost tooltip: a tap opens it, a tap outside closes it, and a second tap on the icon closes it', async ({
+      page,
+    }) => {
+      await openDetail(page, USAGE_RUNS.oneModel);
+      await costInfo(page).tap();
+      await expect(costTip(page)).toBeVisible();
+      await usageSection(page).getByText('Total tokens').tap();
+      await expect(costTip(page)).toHaveCount(0);
+
+      await costInfo(page).tap();
+      await expect(costTip(page)).toBeVisible();
+      await costInfo(page).tap();
+      await expect(costTip(page)).toHaveCount(0);
+    });
   });
 
   test('TC-5.2: a run with no recorded usage reads No usage data and shows no numbers, cost, note or Models', async ({
@@ -711,9 +812,12 @@ test.describe('run detail Usage section', () => {
     await expect(cost.getByTitle('No price when this was recorded')).toBeVisible();
     expect(await rowValue(page, 'Est. cost')).toMatch(/^at least\s*~\$0\.42$/);
     await expect(section.getByText(PARTIAL)).toBeVisible();
-    const text = await section.innerText();
-    expect(text.indexOf('Estimate at public API rates')).toBeGreaterThan(-1);
-    expect(text.indexOf('Estimate at public API rates')).toBeLessThan(text.indexOf(PARTIAL));
+    // The partial warning is not part of the tooltip: it shows with the tooltip closed and open.
+    await expect(section.getByRole('tooltip')).toHaveCount(0);
+    await costInfo(page).hover();
+    await expect(section.getByRole('tooltip')).toContainText('Estimate at public API rates');
+    await expect(section.getByRole('tooltip')).not.toContainText(PARTIAL);
+    await expect(section.getByText(PARTIAL)).toBeVisible();
   });
 
   test('TC-6.2: when no model is priced the cost is a dash, tokens still show, the partial note shows and no price date', async ({
