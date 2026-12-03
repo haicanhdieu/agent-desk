@@ -838,11 +838,13 @@ describe('PR state colours on Run detail', () => {
 });
 
 describe('RunDetail usage boards', () => {
-  it('shows the Usage section before the chain, with the note once', () => {
+  it('shows the Usage section before the chain, with the cost explanation only in the tooltip', async () => {
     render(<RunDetail data={runUsageDetails.RunSucceededUsage} lines={terminalByRun[60]} />);
     const usage = screen.getByText('Usage', { selector: 'span, div, h2, h3' });
     const chain = screen.getByText('Chain on this ticket');
     expect(usage.compareDocumentPosition(chain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByText(/Estimate at public API rates/)).not.toBeInTheDocument();
+    await userEvent.hover(screen.getByRole('button', { name: 'About estimated cost' }));
     expect(screen.getAllByText(/Estimate at public API rates/)).toHaveLength(1);
   });
 
