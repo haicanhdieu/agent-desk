@@ -18,14 +18,15 @@ describe('ResourceSummary', () => {
     expect(screen.getByText('Based on reserved size, not live usage.')).toBeInTheDocument();
   });
 
-  it('shows a dash, not a number or the maximum, when the reserved figure cannot be read', () => {
+  it('shows a dash for usage but still the pool size when the reserved figure cannot be read', () => {
     const unread: ResourceFigures = {
       cpu: { ...figures.cpu, reserved: null },
       memory: { ...figures.memory, reserved: null },
     };
     render(<ResourceSummary state="ready" figures={unread} onRetry={vi.fn()} />);
-    expect(screen.getAllByText('–')).toHaveLength(2);
-    expect(screen.queryByText(/ of /)).not.toBeInTheDocument();
+    expect(screen.getByText('– of 8 CPU')).toBeInTheDocument();
+    expect(screen.getByText('– of 8 GB')).toBeInTheDocument();
+    expect(screen.getAllByText('Usage unavailable')).toHaveLength(2);
   });
 
   it('shows a busy skeleton while loading', () => {

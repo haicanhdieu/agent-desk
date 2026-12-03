@@ -25,6 +25,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Ready: Story = {};
+export const UsageUnavailable: Story = {
+  args: {
+    figures: {
+      cpu: { guaranteed: 4000, maximum: 4000, reserved: null },
+      memory: { guaranteed: 8192, maximum: 8192, reserved: null },
+    },
+  },
+};
 export const Loading: Story = { args: { state: 'loading', figures: null } };
 export const Empty: Story = { args: { state: 'empty', figures: null } };
 export const Unset: Story = { args: { state: 'unset', figures: null } };
