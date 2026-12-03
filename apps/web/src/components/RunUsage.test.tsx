@@ -242,6 +242,23 @@ describe('RunUsage', () => {
     expect(await noteText()).toContain('Prices as of 21 Nov 2026.');
   });
 
+  describe.each(Object.entries(runUsageViews))('state %s', (_name, view: RunUsageView) => {
+    it('renders the existing usage layout, and the tooltip trigger only when there is usage', () => {
+      renderUsage(view);
+      if (view.state === 'none') {
+        expect(screen.getByText('No usage data for this run.')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'About estimated cost' })).toBeNull();
+        return;
+      }
+      expect(row('Total tokens')).toHaveTextContent(view.total);
+      expect(row('Est. cost')).toHaveTextContent(`${view.atLeast ? 'at least ' : ''}${view.cost}`);
+      expect(screen.getByRole('button', { name: 'About estimated cost' })).toBeInTheDocument();
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(screen.queryByText(PARTIAL) !== null).toBe(view.partial === true);
+      expect(screen.queryByText(new RegExp(ESTIMATE))).toBeNull();
+    });
+  });
+
   it('LongModelName: the name is truncated with a title', () => {
     expect(longModelName).toHaveLength(128);
     renderUsage(runUsageViews.LongModelName);
