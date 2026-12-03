@@ -52,14 +52,17 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
       if (e.target instanceof Node && labelRef.current?.contains(e.target)) return;
       setTipOpen(false);
     };
+    // Capture phase, so this Escape closes only the tooltip and never also a drawer or dialog that holds the panel.
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTipOpen(false);
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setTipOpen(false);
     };
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
   }, [tipOpen]);
 

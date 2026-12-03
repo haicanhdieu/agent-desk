@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runDetails } from '@/mocks';
 import { RunSidePanel } from '@/screens/RunSidePanel';
 import { hostileModelName, longModelName, runUsageViews } from '@/mocks/runUsage';
@@ -169,6 +169,25 @@ describe('RunUsage', () => {
 
       expect(screen.queryByRole('tooltip')).toBeNull();
     });
+
+    it('Escape that closes the tooltip does not reach a drawer or dialog around the panel', async () => {
+      const user = userEvent.setup();
+      const outer = vi.fn();
+      document.addEventListener('keydown', outer);
+      try {
+        renderUsage(runUsageViews.SinglePriceDate);
+        await user.pointer({ keys: '[TouchA]', target: trigger() });
+
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        expect(outer).not.toHaveBeenCalled();
+
+        await user.keyboard('{Escape}');
+        expect(outer).toHaveBeenCalledTimes(1);
+      } finally {
+        document.removeEventListener('keydown', outer);
+      }
+    });
   });
 
   describe('tooltip placement (layout is CSS; jsdom cannot measure it)', () => {
@@ -177,6 +196,12 @@ describe('RunUsage', () => {
       const m = css.match(new RegExp(`(?:^|\\})\\s*${selector.replace('.', '\\.')}\\s*\\{([^}]*)\\}`));
       return m?.[1] ?? '';
     };
+
+    it('gives the info trigger a touch target of at least 24px', () => {
+      const info = rule('.info');
+      expect(info).toMatch(/min-width:\s*24px/);
+      expect(info).toMatch(/min-height:\s*24px/);
+    });
 
     it('sizes the tooltip by the Usage panel width, not the viewport, so a narrow panel never clips it', () => {
       expect(rule('.split')).toMatch(/container-type:\s*inline-size/);

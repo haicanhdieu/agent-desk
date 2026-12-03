@@ -47,7 +47,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-left: 2px;
+  /* A 24px hit area around the 13px icon; the negative margin keeps the row height unchanged. */
+  min-width: 24px;
+  min-height: 24px;
+  margin: -6px -4px -6px -4px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-4);
