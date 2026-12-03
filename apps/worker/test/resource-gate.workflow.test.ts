@@ -37,6 +37,8 @@ beforeAll(async () => {
     // The gate re-reads the platform total through this activity while it is unset.
     activities: {
       readPlatformPool: async (): Promise<ResourceVector | null> => platformPool,
+      // No database here: nothing to rebuild (the restore itself is tested in resource-gate-reset.int.test.ts).
+      restoreGateState: async (): Promise<void> => undefined,
     },
   });
   running = worker.run();

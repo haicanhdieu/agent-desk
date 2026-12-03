@@ -10,5 +10,7 @@ export interface Activities extends RunActivities, PollActivities, SetupTestActi
   reconcile(): Promise<void>;
   /** Worker-internal: the platform total from this worker's environment, or null while unset (the resource gate polls it). */
   readPlatformPool(): Promise<ResourceVector | null>;
+  /** Worker-internal: a gate that starts fresh asks for its leases and limits to be rebuilt from the database (#374). */
+  restoreGateState(): Promise<void>;
   syncModelPrices(): Promise<SyncModelPricesResult>;
 }

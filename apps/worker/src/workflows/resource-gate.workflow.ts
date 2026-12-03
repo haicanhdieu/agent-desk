@@ -45,9 +45,11 @@ export interface ResourceGateInput {
   seq?: number;
   /** Version of the limits held per tenant (`org:{orgId}` or the project key), where one is known. */
   versions?: Record<string, number>;
+  /** Set on continue-as-new: this gate carries its state over, so it must not rebuild its leases again. */
+  rebuilt?: boolean;
 }
 
-const act = proxyActivities<Pick<Activities, 'readPlatformPool'>>({
+const act = proxyActivities<Pick<Activities, 'readPlatformPool' | 'restoreGateState'>>({
   startToCloseTimeout: '30 seconds',
   retry: ACTIVITY_RETRY,
 });
@@ -58,6 +60,8 @@ const GATE_READS_POOL_PATCH = 'gate-reads-pool';
 const GATE_SIGNALS_REASON_PATCH = 'gate-signals-reason';
 /** Gates naming the largest full level first: an execution recorded before it keeps naming the smallest. */
 const GATE_REASON_ORDER_PATCH = 'gate-reason-order';
+/** Gates the lease rebuild of a fresh gate: an execution recorded before it replays without the activity. */
+const GATE_REBUILDS_LEASES_PATCH = 'gate-rebuilds-leases';
 const POOL_POLL_INTERVAL = '30 seconds';
 
 /** Mirrors GATE_CONTINUE_AS_NEW_AFTER in @agentdesk/core (workflow code cannot import core). */
@@ -183,6 +187,15 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     }
   });
 
+  // A gate that starts fresh (not continued) has lost the leases of runs that still hold capacity, and the limits.
+  // The activity reads them from the database and signals them in; nothing is admitted until it has succeeded (no
+  // catch: the activity retries), or an empty lease list would be over-admitted against.
+  if (input.rebuilt !== true && patched(GATE_REBUILDS_LEASES_PATCH)) {
+    // Not settled until the rebuild is done, so a reader never takes the empty lease list for the truth.
+    dirty = true;
+    await act.restoreGateState();
+  }
+
   for (;;) {
     const wake = () => dirty || rolloverDue();
     // A restart with the platform total set never signals this long-lived gate, so while runs wait on an unset total it
@@ -271,6 +284,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         reasons: { ...reasons },
         seq,
         versions: { ...versions },
+        rebuilt: true,
       });
     }
   }

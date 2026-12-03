@@ -498,7 +498,8 @@ export async function startHarness(): Promise<void> {
     connection: env.nativeConnection,
     taskQueue: TASK_QUEUE,
     workflowsPath,
-    activities: activities(),
+    // The real gate runs here; a fresh one asks to rebuild its leases, and this harness has no database.
+    activities: { ...activities(), restoreGateState: async (): Promise<void> => undefined },
     // Heartbeats are throttled to 0.8 × heartbeatTimeout (48 s) by default; cancellation rides on them.
     maxHeartbeatThrottleInterval: 200,
     defaultHeartbeatThrottleInterval: 200,

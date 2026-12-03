@@ -1,5 +1,6 @@
 import {
   poolFromConfig,
+  resourceGateWorkflowId,
   sweepOutbox,
   type Config,
   type PriceSourceRegistry,
@@ -7,6 +8,7 @@ import {
   type WorkflowStarter,
 } from '@agentdesk/core';
 import type { Db } from '@agentdesk/db';
+import { restoreGate } from './gate-restore.activity';
 import { pausePollSchedule, pollOnce, resumePollSchedule, type PollDeps, type PollScheduleOps } from './poll.activity';
 import { syncModelPrices } from './price-sync.activity';
 import { reconcile, type ReconcileLogger, type ReconcileTemporal } from './reconcile.activity';
@@ -70,6 +72,11 @@ export function createActivities(deps: ActivityDeps): Activities {
         },
       }),
     readPlatformPool: async () => poolFromConfig(deps.config),
+    restoreGateState: () =>
+      restoreGate({
+        db: deps.db,
+        gate: { signal: (name, ...args) => deps.gate.getHandle(resourceGateWorkflowId).signal(name, ...args) },
+      }),
     reconcile: async (): Promise<void> => {
       await reconcile({
         db: deps.db,

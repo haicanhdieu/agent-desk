@@ -22,7 +22,10 @@ beforeAll(async () => {
     connection: env.nativeConnection,
     taskQueue: TQ,
     workflowsPath: fileURLToPath(new URL('./stub-workflows.ts', import.meta.url)),
-    activities: { readPlatformPool: async (): Promise<ResourceVector | null> => null },
+    activities: {
+      readPlatformPool: async (): Promise<ResourceVector | null> => null,
+      restoreGateState: async (): Promise<void> => undefined,
+    },
   });
   running = worker.run();
 }, 240_000);
