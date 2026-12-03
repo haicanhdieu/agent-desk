@@ -1,89 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createAdapterRegistry, parseConfig, type KubeGateway } from '@agentdesk/core';
-import { createDb } from '@agentdesk/db';
-import { createActivities } from '../src/activities';
 import type { RunContext } from '../src/activities/run.activities';
-
-const unused = async (): Promise<never> => {
-  throw new Error('unused');
-};
-
-const kube: KubeGateway = {
-  ensureSecret: unused,
-  replaceSecretData: unused,
-  readSecret: async () => null,
-  deleteSecret: unused,
-  ensureJob: unused,
-  getRunPod: async () => null,
-  streamLogs: () => ({ [Symbol.asyncIterator]: () => ({ next: unused }) }),
-  exec: unused,
-  deleteJob: unused,
-  listRunJobs: async () => [],
-  listSetupTestJobs: async () => [],
-  listRunSecrets: async () => [],
-  listSetupTestSecrets: async () => [],
-  ensureVolumeClaim: unused,
-  deleteVolumeClaim: unused,
-  listRunVolumeClaims: async () => [],
-};
-
-interface Recorded {
-  gate: unknown[][];
-  schedules: string[];
-}
-
-function build(warnings?: string[], rec: Recorded = { gate: [], schedules: [] }) {
-  const config = parseConfig({
-    NODE_ENV: 'test',
-    PUBLIC_ORIGIN: 'http://localhost:5173',
-    DATABASE_APP_URL: 'x',
-    DATABASE_OWNER_URL: 'x',
-    DATABASE_ADMIN_URL: 'x',
-    TEMPORAL_ADDRESS: 'x',
-    TEMPORAL_NAMESPACE: 'default',
-    BETTER_AUTH_SECRET: 'x'.repeat(32),
-    RUNNER_IMAGE: 'img',
-    ENABLE_FAKE_PROVIDER: 'true',
-    FAKE_STATE_DIR: 'unused',
-  });
-  const clock = { now: () => new Date('2026-01-01T00:00:00Z') };
-  return createActivities({
-    // The pool is lazy: nothing here reads the database.
-    db: createDb('postgres://nobody@127.0.0.1:1/none'),
-    kube,
-    adapters: createAdapterRegistry(config, clock),
-    secrets: { get: async () => null, put: async () => undefined, delete: async () => undefined },
-    signaller: { signalRun: async () => undefined },
-    clock,
-    priceSources: { source: () => undefined },
-    config,
-    starter: { start: unused, getHandle: () => ({ executeUpdate: unused }) },
-    gate: {
-      signalWithStart: async (...args: unknown[]) => {
-        rec.gate.push(args);
-        // requestSlot ignores the returned handle (it queries `getHandle`); there is no real one to build here.
-        return undefined as never;
-      },
-      // requestSlot reads the gate's state after signalling; an empty settled gate says the run is not queued.
-      getHandle: () => ({ query: async () => ({ queue: [], failed: {}, settled: true }) }) as never,
-    },
-    temporal: {
-      isWorkflowOpen: async () => false,
-      listOpenGateProjectIds: async () => [],
-      resourceGateRuns: async () => [],
-      releaseResourceSlot: async () => undefined,
-      gateRuns: async () => [],
-      releaseSlot: async () => undefined,
-    },
-    pollSchedules: {
-      pause: async (projectId, note) => void rec.schedules.push(`pause:${projectId}:${note}`),
-      unpause: async () => undefined,
-      remove: async () => undefined,
-      startResume: async (input) => void rec.schedules.push(`resume:${input.projectId}:${input.until}`),
-    },
-    ...(warnings ? { log: { warn: (msg: string) => void warnings.push(msg), error: () => undefined } } : {}),
-  });
-}
+import { build, newRecorded, type Recorded } from './helpers/activity-deps';
 
 describe('createActivities', () => {
   it('registers every activity the workflows call', () => {
@@ -109,7 +26,7 @@ describe('createActivities', () => {
   });
 
   it('requestSlot signals the platform resource gate with the run vector and kind', async () => {
-    const rec: Recorded = { gate: [], schedules: [] };
+    const rec: Recorded = newRecorded();
     const vector = { cpuMillicores: 500, memoryMiB: 512 };
     await build(undefined, rec).requestSlot({ orgId: 'o1', projectId: 'p1', runId: 'r1', vector, kind: 'new' });
     expect(rec.gate).toEqual([
@@ -124,7 +41,7 @@ describe('createActivities', () => {
   });
 
   it('pausePollSchedule pauses the schedule and, for a rate limit, starts the resume timer', async () => {
-    const rec: Recorded = { gate: [], schedules: [] };
+    const rec: Recorded = newRecorded();
     const acts = build(undefined, rec);
     await acts.pausePollSchedule({ orgId: 'o1', projectId: 'p1', note: 'manual' });
     await acts.pausePollSchedule({
