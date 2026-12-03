@@ -71,8 +71,9 @@ export function exclusivePlatform(): void {
     try {
       process.kill(pid, 0);
       return true;
-    } catch {
-      return false;
+    } catch (err) {
+      // Only ESRCH says the process is gone; EPERM is a live process of another user.
+      return (err as NodeJS.ErrnoException).code !== 'ESRCH';
     }
   };
   /** The owner file's text (`''` when it is missing). */
@@ -105,7 +106,8 @@ export function exclusivePlatform(): void {
   /**
    * Take over an abandoned lock by renaming its directory away (only one waiter can win the rename), then remove it.
    * If the directory that was renamed turns out to be a live holder's (another waiter took over first and a new owner
-   * arrived), it is put back.
+   * arrived), it is put back. A put-back never replaces a lock that exists: when the path is taken again, the moved
+   * directory is left where it is (a stray temp directory) and is not deleted.
    */
   const takeOver = async (seen: string): Promise<void> => {
     if ((await ownerText()) !== seen) return;
@@ -117,7 +119,7 @@ export function exclusivePlatform(): void {
     }
     const moved = (await readFile(join(grave, 'owner'), 'utf8').catch(() => '')).trim();
     if (moved !== seen) {
-      await rename(grave, dir).catch(() => rm(grave, { recursive: true, force: true }));
+      await rename(grave, dir).catch(() => null);
       return;
     }
     await rm(grave, { recursive: true, force: true });
@@ -125,7 +127,7 @@ export function exclusivePlatform(): void {
   let held = false;
   test.beforeAll(async () => {
     // Waiting for the other resource spec files can take as long as they run.
-    test.setTimeout(30 * 60_000);
+    test.setTimeout(35 * 60_000);
     await expect
       .poll(
         async () => {
@@ -273,7 +275,8 @@ export async function seedOrgLimits(pa: APIRequestContext, orgId: string, limits
 /**
  * Makes the platform have `need` of guarantee left to give out, so a spec that hands a guarantee to an org proves its case
  * instead of skipping. Guarantees stay on the platform until an admin lowers them, so leftovers of earlier e2e runs fill it:
- * when it is short, the guarantee (not the maximum) of every `e2e-` org that holds nothing right now is set to 0. It throws
+ * when it is short, the guarantee (not the maximum) of every `e2e-` org that holds nothing right now is set to 0, whoever
+ * created it, so no other spec may run alongside the specs that call this (they hold `exclusivePlatform`). It throws
  * when that is not enough (a total that is too small, or a real org holding the rest) and when the total is not set.
  */
 export async function ensureGuaranteeRoom(

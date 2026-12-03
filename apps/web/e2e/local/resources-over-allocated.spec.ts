@@ -2,6 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { expect, test, type APIRequestContext, type Browser } from '@playwright/test';
 import {
   AgentDto,
@@ -41,12 +42,15 @@ exclusivePlatform();
  * like TC-28.4 of resources-compat.spec.ts:
  *   phase 1, a stack with a total: the free guarantee is made room for (ensureGuaranteeRoom), the org under test is given
  *     two cores as its guarantee and one run is left running; a state file records them and the total
- *     phase 2 must run on (`restartTotalMillicores`, half of what is guaranteed). Run it first.
+ *     phase 2 must run on (`restartTotalMillicores`, half of what is guaranteed; phase 1 prints it). Run it first.
  *   phase 2, the same stack restarted with the total below what is guaranteed, for example
  *     RESOURCE_POOL_CPU_MILLICORES=<that number> scripts/runner-stack.sh up
  *     (the keys keep their other value): the warning shows, a raise is rejected, a lowering saves, the run keeps running.
  *     Phase 2 gives the org's limits back at its end, so run it to the end.
- * Each phase skips on the other kind of stack.
+ * Each phase skips on the other kind of stack, so a plain run of this file never reaches phase 2. To prove TC-25.4, run
+ * phase 1, restart the stack with the printed total, and run phase 2 with `E2E_REQUIRE_OVER_ALLOCATED=1`: then phase 2
+ * fails instead of skipping when the stack is not over-allocated or phase 1 left no state
+ * (docs/runbooks/tests-and-e2e.md §3a).
  */
 test.describe.configure({ timeout: 300_000, mode: 'serial' });
 
@@ -58,14 +62,30 @@ const RAISE_ERROR =
   'Platform capacity is below what organizations are guaranteed. Lower a guarantee instead of raising it.';
 const NO_LIMITS: AllocationLimits = { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } };
 
-interface Saved {
-  orgId: string;
-  name: string;
-  handle: string;
-  runId: string;
-  guaranteedMillicores: number;
-  restartTotalMillicores: number;
+const SavedSchema = z.object({
+  orgId: z.string().uuid(),
+  name: z.string().min(1),
+  handle: z.string().min(1),
+  runId: z.string().uuid(),
+  guaranteedMillicores: z.number().int().positive(),
+  restartTotalMillicores: z.number().int().positive(),
+});
+type Saved = z.infer<typeof SavedSchema>;
+
+/** The state phase 1 left (`null` when there is none or it is not what phase 1 writes). */
+async function readState(): Promise<Saved | null> {
+  const text = await readFile(STATE, 'utf8').catch(() => null);
+  if (text === null) return null;
+  try {
+    const parsed = SavedSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
+
+/** Phase 2 must run (not skip) when `E2E_REQUIRE_OVER_ALLOCATED` is set. */
+const REQUIRE_PHASE_2 = process.env['E2E_REQUIRE_OVER_ALLOCATED'] === '1';
 
 let pa: APIRequestContext;
 
@@ -106,7 +126,7 @@ async function allocationRow(orgId: string) {
  * never restarted with a lower total would otherwise keep one more run and guarantee for every spec run.
  */
 async function dropLeftover(browser: Browser): Promise<void> {
-  const left = JSON.parse(await readFile(STATE, 'utf8').catch(() => 'null')) as Saved | null;
+  const left = await readState();
   if (left === null) return;
   const ctx = await browser.newContext();
   try {
@@ -139,7 +159,8 @@ test.describe('BR-25: the total is below the guarantees', () => {
     const handle = `${name}-own`;
     const org = await createOrg(pa, name, name);
     await seedOrgLimits(pa, org.id, {
-      cpu: { guaranteed: guaranteedMillicores, maximum: guaranteedMillicores },
+      // One core of Maximum above the guarantee, so phase 2 can raise the guarantee without touching the Maximum.
+      cpu: { guaranteed: guaranteedMillicores, maximum: guaranteedMillicores + 1_000 },
       memory: { guaranteed: 0, maximum: 16_384 },
     });
     const ctx = await browser.newContext();
@@ -227,6 +248,9 @@ test.describe('BR-25: the total is below the guarantees', () => {
         restartTotalMillicores,
       };
       await writeFile(STATE, JSON.stringify(saved));
+      console.log(
+        `TC-25.4 phase 2: restart the stack with RESOURCE_POOL_CPU_MILLICORES=${restartTotalMillicores}, then run phase 2 with E2E_REQUIRE_OVER_ALLOCATED=1`,
+      );
     } finally {
       await ctx.close().catch(() => null);
     }
@@ -235,8 +259,15 @@ test.describe('BR-25: the total is below the guarantees', () => {
   test('TC-25.4 phase 2 (the restarted stack with the total below the guarantees): a raise is rejected, a lowering saves, the run keeps running', async ({
     browser,
   }) => {
-    test.skip(!(await overAllocated()), 'phase 2 needs a stack whose total is below the guarantees');
-    const saved = JSON.parse(await readFile(STATE, 'utf8').catch(() => 'null')) as Saved | null;
+    const over = await overAllocated();
+    const saved = await readState();
+    if (REQUIRE_PHASE_2) {
+      expect(over, 'phase 2 needs a stack whose total is below the guarantees: restart it with the lower total').toBe(
+        true,
+      );
+      expect(saved, 'phase 2 needs the state file that phase 1 writes: run phase 1 first').not.toBeNull();
+    }
+    test.skip(!over, 'phase 2 needs a stack whose total is below the guarantees');
     test.skip(saved === null, 'needs the state file that phase 1 writes');
     if (saved === null) return;
     const cores = saved.guaranteedMillicores / 1000;
@@ -249,14 +280,16 @@ test.describe('BR-25: the total is below the guarantees', () => {
     const ctx = await platformAdminContext(browser);
     const ownerCtx = await browser.newContext();
     try {
+      // Signed in first, so the clean-up below can cancel the run whatever fails after this.
+      const ownerPage = await signInAs(ownerCtx, saved.handle);
       const page = await ctx.newPage();
       await page.goto('/platform/capacity');
       await expect(page.getByRole('heading', { name: 'Capacity', level: 1 })).toBeVisible();
       await expect(page.getByText(BANNER, { exact: true })).toBeVisible();
 
-      // A raise: the review shows the error, Save all is blocked, and the route refuses the same change.
+      // A raise of the guarantee only (the Maximum is left within the total's reach): the review shows the error, Save
+      // all is blocked, and the route refuses the same change with 409 not_reducing.
       await field(page, 'Guaranteed').fill(String(cores + 1));
-      await field(page, 'Maximum').fill(String(cores + 1));
       await review(page).click();
       await expect(page.getByText(RAISE_ERROR, { exact: true })).toBeVisible();
       await expect(dialog(page).getByRole('button', { name: 'Save all', exact: true })).toBeDisabled();
@@ -268,14 +301,15 @@ test.describe('BR-25: the total is below the guarantees', () => {
               orgId: saved.orgId,
               version: before.version,
               limits: {
-                cpu: { guaranteed: saved.guaranteedMillicores + 1_000, maximum: saved.guaranteedMillicores + 1_000 },
+                cpu: { guaranteed: saved.guaranteedMillicores + 1_000, maximum: before.limits.cpu.maximum },
                 memory: before.limits.memory,
               },
             },
           ],
         },
       });
-      expect(raised.ok(), `the raise is refused: ${raised.status()}`).toBe(false);
+      expect(raised.status(), `the raise is refused: ${await raised.text()}`).toBe(409);
+      expect(await raised.text(), 'the raise is refused as not reducing').toContain('not_reducing');
       expect((await allocationRow(saved.orgId)).limits.cpu.guaranteed, 'the guarantee did not change').toBe(
         saved.guaranteedMillicores,
       );
@@ -290,7 +324,6 @@ test.describe('BR-25: the total is below the guarantees', () => {
       expect((await allocationRow(saved.orgId)).limits.cpu.guaranteed).toBe(saved.guaranteedMillicores - 1_000);
 
       // The run that was running when the total was lowered is still running.
-      const ownerPage = await signInAs(ownerCtx, saved.handle);
       const run = await runOf(ownerPage, saved.runId);
       expect(run.status, 'the running run was not stopped').toBe('idle');
       expect(run.waitReason, 'the running run shows no wait reason').toBeNull();
