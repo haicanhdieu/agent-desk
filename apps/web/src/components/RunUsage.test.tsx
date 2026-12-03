@@ -173,6 +173,13 @@ describe('RunUsage', () => {
     expect(await noteText()).toBe(`${ESTIMATE} ${FIXED} Prices as of 21 Nov 2026. ${BILL}`);
   });
 
+  it('the price date comes from the data, not from a fixed date, and keeps its place in the sentence order', async () => {
+    renderUsage({ ...runUsageViews.SinglePriceDate, priceDate: '1 Dec 2026' });
+    const text = await noteText();
+    expect(text).toBe(`${ESTIMATE} ${FIXED} Prices as of 1 Dec 2026. ${BILL}`);
+    expect(text).not.toContain('21 Nov 2026');
+  });
+
   it('PriceDateRange: the date sentence names both dates', async () => {
     renderUsage(runUsageViews.PriceDateRange);
     expect(await noteText()).toContain('Prices as of 18 Nov 2026 to 21 Nov 2026.');
