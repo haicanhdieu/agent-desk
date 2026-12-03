@@ -332,7 +332,9 @@ function reservedRunnerSize(allocation: RunContext['allocation'] | undefined): R
 }
 
 /** Allocation rows to limits; a dimension with no row reads as 0/0. */
-function limitsFrom(rows: readonly { dimension: string; guaranteed: number; maximum: number }[]): AllocationLimits {
+export function limitsFrom(
+  rows: readonly { dimension: string; guaranteed: number; maximum: number }[],
+): AllocationLimits {
   const of = (dimension: string) => {
     const r = rows.find((x) => x.dimension === dimension);
     return { guaranteed: r?.guaranteed ?? 0, maximum: r?.maximum ?? 0 };
@@ -341,7 +343,7 @@ function limitsFrom(rows: readonly { dimension: string; guaranteed: number; maxi
 }
 
 /** The newest `updated_at` of limit rows (epoch ms); undefined for no rows. */
-function newestUpdate(rows: readonly { updatedAt: Date }[]): number | undefined {
+export function newestUpdate(rows: readonly { updatedAt: Date }[]): number | undefined {
   return rows.length === 0 ? undefined : Math.max(...rows.map((r) => r.updatedAt.getTime()));
 }
 
