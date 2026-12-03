@@ -15,6 +15,7 @@ import {
   type WaitReason,
 } from '@agentdesk/contracts';
 import {
+  exclusivePlatform,
   AMPLE_LIMITS,
   API,
   CommentResult,
@@ -30,7 +31,10 @@ import {
   seedProjectLimits,
   setRunnerSize,
   waitForStatus,
+  ensureGuaranteeRoom,
 } from './helpers';
+
+exclusivePlatform();
 
 /*
  * Local end-to-end for borrowing, waiting order and lowered limits (spec 2026-12-01-hierarchical-resource-allocation-design.md
@@ -42,7 +46,7 @@ import {
  * sleeps). The teardown cancels the runs and gives the limits back, so a spec run does not use up the platform's
  * guarantees. A describe that needs a guarantee the platform no longer has free skips itself.
  */
-test.describe.configure({ timeout: 300_000 });
+test.describe.configure({ timeout: 300_000, mode: 'default' });
 
 /** One run's reservation. */
 const UNIT: RunnerSize = { cpuMillicores: 500, memoryMiB: 512 };
@@ -257,13 +261,6 @@ async function platformFree(): Promise<ResourceVector | null> {
   return { cpuMillicores: cpu.maximum - (cpu.reserved ?? 0), memoryMiB: memory.maximum - (memory.reserved ?? 0) };
 }
 
-/** True when the platform still has `need` of guarantee to give out (every org's guarantee stays on the platform for good). */
-async function guaranteeRoom(need: ResourceVector): Promise<boolean> {
-  const { cpu, memory } = (await pool()).figures;
-  if (cpu.maximum === null || memory.maximum === null) return false;
-  return cpu.maximum - cpu.guaranteed >= need.cpuMillicores && memory.maximum - memory.guaranteed >= need.memoryMiB;
-}
-
 /** An org owner's (or a project's) own meter and counters. */
 async function projectFigures(org: Org, project: Project) {
   return ProjectResourcesSchema.parse(
@@ -313,7 +310,7 @@ test.describe('BR-14: a project borrows its idle sibling capacity', () => {
   let setup: Awaited<ReturnType<typeof newBorrowingOrg>>;
 
   test.beforeAll(async ({ browser }) => {
-    test.skip(!(await guaranteeRoom(times(3))), 'needs 3 runs of free platform guarantee');
+    await ensureGuaranteeRoom(pa, times(3));
     // The org maximum is 4 runs, one above P1's, so only the project is full when P1 holds its 3.
     setup = await newBorrowingOrg(browser, 4);
   });
@@ -352,7 +349,7 @@ test.describe('BR-14: a project does not borrow capacity that is in use', () => 
   let setup: Awaited<ReturnType<typeof newBorrowingOrg>>;
 
   test.beforeAll(async ({ browser }) => {
-    test.skip(!(await guaranteeRoom(times(3))), 'needs 3 runs of free platform guarantee');
+    await ensureGuaranteeRoom(pa, times(3));
     setup = await newBorrowingOrg(browser);
   });
   test.afterAll(async () => teardown(setup?.org));
@@ -379,7 +376,7 @@ test.describe('BR-15: a lender that needs its guarantee back gets it', () => {
   let further = '';
 
   test.beforeAll(async ({ browser }) => {
-    test.skip(!(await guaranteeRoom(times(2))), 'needs 2 runs of free platform guarantee');
+    await ensureGuaranteeRoom(pa, times(2));
     org = await newOrg(browser, limitsOf(times(2), times(2)));
     p1 = await newProject(org, UNIT, limitsOf(times(1), times(2)));
     p2 = await newProject(org, UNIT, limitsOf(times(1), times(1)));
@@ -419,11 +416,10 @@ test.describe('BR-13: who starts first when capacity frees', () => {
 
   test.beforeAll(async ({ browser }) => {
     const free = await platformFree();
-    test.skip(
-      free === null || free.cpuMillicores <= UNIT.cpuMillicores || free.memoryMiB <= UNIT.memoryMiB,
-      'needs a platform total with more than one run of room',
-    );
-    test.skip(!(await guaranteeRoom(times(1))), 'needs 1 run of free platform guarantee');
+    test.skip(free === null, 'needs a platform total');
+    expect(free?.cpuMillicores, 'the platform has more than one run of cpu room').toBeGreaterThan(UNIT.cpuMillicores);
+    expect(free?.memoryMiB, 'the platform has more than one run of memory room').toBeGreaterThan(UNIT.memoryMiB);
+    await ensureGuaranteeRoom(pa, times(1));
     // The platform keeps one run of room, which org B's first run takes: the platform is full.
     filler = await fillPlatform(browser, times(1));
     orgA = await newOrg(browser, limitsOf(times(1), times(2)));

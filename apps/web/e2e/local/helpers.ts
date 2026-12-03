@@ -1,9 +1,12 @@
-import { randomBytes, randomInt } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   expect,
   request,
+  test,
   type APIRequestContext,
   type APIResponse,
   type Browser,
@@ -16,6 +19,7 @@ import {
   type AllocationLimits,
   AgentDto,
   PlatformResourceAllocationsResponse,
+  PlatformResourcePoolSchema,
   type RunnerSize,
   type AgentKind,
   AssignmentDto,
@@ -49,6 +53,103 @@ const REPO_RADIO = new RegExp(`^${REPO}(?![\\w-])`);
 /** Where the stack keeps the fake cluster's state (E2E_FAKE_STATE_DIR when it is not the default); a run's pod dir is `<dir>/kube/run-<runId>`. */
 export const FAKE_STATE_DIR =
   process.env['E2E_FAKE_STATE_DIR'] ?? fileURLToPath(new URL('../../../../.agentdesk/fake', import.meta.url));
+
+/**
+ * The platform has one resource pool that every org shares, and the resource specs measure it (what a run adds to
+ * Running now) or fill it (a filler run holds all that is free). Two of them at the same time starve or skew each
+ * other, so each resource spec file calls this once at its top, after setting its top-level mode to `default` or `serial` (the file's
+ * tests run in order in one worker), and the file holds a lock on the stack (a directory in the temp folder, keyed by the stack's address and fake state) from its
+ * first `beforeAll` to its last `afterAll`. A lock whose owner process is gone (or that never got an owner file) is taken over by an atomic rename. The lock only orders the
+ * resource spec files among themselves; start no other spec that holds runs while they run.
+ */
+export function exclusivePlatform(): void {
+  const key = createHash('sha1').update(`${API}|${FAKE_STATE_DIR}`).digest('hex').slice(0, 12);
+  const dir = join(tmpdir(), `agentdesk-e2e-platform-${key}`);
+  const owner = join(dir, 'owner');
+  const ABANDONED_AFTER_MS = 5_000;
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (err) {
+      // Only ESRCH says the process is gone; EPERM is a live process of another user.
+      return (err as NodeJS.ErrnoException).code !== 'ESRCH';
+    }
+  };
+  /** The owner file's text (`''` when it is missing). */
+  const ownerText = async (): Promise<string> => (await readFile(owner, 'utf8').catch(() => '')).trim();
+  /** The lock is abandoned when its owner process is gone, or when it has no owner file (a crash before it was written) and is older than a few seconds. */
+  const abandoned = async (text: string): Promise<boolean> => {
+    if (text === '') {
+      const info = await stat(dir).catch(() => null);
+      return info !== null && Date.now() - info.mtimeMs > ABANDONED_AFTER_MS;
+    }
+    const pid = Number(text);
+    return Number.isInteger(pid) && pid > 0 && !alive(pid);
+  };
+  /**
+   * Take the lock: build a private directory that already holds the owner file, then rename it to the lock path. A
+   * rename onto an existing non-empty directory fails, so only one waiter wins and the lock never exists without an owner.
+   */
+  const acquire = async (): Promise<boolean> => {
+    const mine = `${dir}.new-${process.pid}-${randomBytes(4).toString('hex')}`;
+    await mkdir(mine);
+    await writeFile(join(mine, 'owner'), String(process.pid));
+    try {
+      await rename(mine, dir);
+      return true;
+    } catch {
+      await rm(mine, { recursive: true, force: true });
+      return false;
+    }
+  };
+  /**
+   * Take over an abandoned lock by renaming its directory away (only one waiter can win the rename), then remove it.
+   * If the directory that was renamed turns out to be a live holder's (another waiter took over first and a new owner
+   * arrived), it is put back. A put-back never replaces a lock that exists: when the path is taken again, the moved
+   * directory is left where it is (a stray temp directory) and is not deleted.
+   */
+  const takeOver = async (seen: string): Promise<void> => {
+    if ((await ownerText()) !== seen) return;
+    const grave = `${dir}.stale-${process.pid}-${randomBytes(4).toString('hex')}`;
+    try {
+      await rename(dir, grave);
+    } catch {
+      return;
+    }
+    const moved = (await readFile(join(grave, 'owner'), 'utf8').catch(() => '')).trim();
+    if (moved !== seen) {
+      await rename(grave, dir).catch(() => null);
+      return;
+    }
+    await rm(grave, { recursive: true, force: true });
+  };
+  let held = false;
+  test.beforeAll(async () => {
+    // Waiting for the other resource spec files can take as long as they run.
+    test.setTimeout(35 * 60_000);
+    await expect
+      .poll(
+        async () => {
+          if (await acquire()) return true;
+          const seen = await ownerText();
+          if (await abandoned(seen)) await takeOver(seen);
+          return false;
+        },
+        {
+          timeout: 29 * 60_000,
+          intervals: [1_000, 2_000, 5_000],
+          message: 'waiting for the other resource specs to end',
+        },
+      )
+      .toBe(true);
+    held = true;
+  });
+  test.afterAll(async () => {
+    if (held && (await ownerText()) === String(process.pid)) await rm(dir, { recursive: true, force: true });
+    held = false;
+  });
+}
 
 /** `POST /dev/fake/comments` answer (dev route, not in the contracts; apps/api/src/dev/fake.controller.ts). */
 export const CommentResult = z.object({ commentId: z.string(), outcome: z.string(), runId: z.string().optional() });
@@ -169,6 +270,60 @@ export async function seedOrgLimits(pa: APIRequestContext, orgId: string, limits
     200,
     `set org limits ${orgId}`,
   );
+}
+
+/**
+ * Makes the platform have `need` of guarantee left to give out, so a spec that hands a guarantee to an org proves its case
+ * instead of skipping. Guarantees stay on the platform until an admin lowers them, so leftovers of earlier e2e runs fill it:
+ * when it is short, the guarantee (not the maximum) of every `e2e-` org that holds nothing right now is set to 0, whoever
+ * created it, so no other spec may run alongside the specs that call this (they hold `exclusivePlatform`). It throws
+ * when that is not enough (a total that is too small, or a real org holding the rest) and when the total is not set.
+ */
+export async function ensureGuaranteeRoom(
+  pa: APIRequestContext,
+  need: { cpuMillicores: number; memoryMiB: number },
+): Promise<void> {
+  const room = async () => {
+    const { cpu, memory } = PlatformResourcePoolSchema.parse(
+      await ok(await pa.get('/api/platform/resource-pool'), 200, 'resource pool'),
+    ).figures;
+    if (cpu.maximum === null || memory.maximum === null) {
+      throw new Error('the stack has no platform total: start it with both RESOURCE_POOL_* keys set');
+    }
+    return { cpu: cpu.maximum - cpu.guaranteed, memory: memory.maximum - memory.guaranteed };
+  };
+  const enough = (r: { cpu: number; memory: number }) => r.cpu >= need.cpuMillicores && r.memory >= need.memoryMiB;
+  if (enough(await room())) return;
+
+  const list = PlatformResourceAllocationsResponse.parse(
+    await ok(await pa.get('/api/platform/resource-allocations?pageSize=100'), 200, 'platform resource allocations'),
+  );
+  const idle = (r: { cpu: number; memory: number } | null) => r !== null && r.cpu === 0 && r.memory === 0;
+  const rows = list.items
+    .filter(
+      (r) =>
+        r.orgName.startsWith('e2e-') &&
+        (r.limits.cpu.guaranteed > 0 || r.limits.memory.guaranteed > 0) &&
+        idle(r.reserved) &&
+        idle(r.borrowed),
+    )
+    .map((r) => ({
+      orgId: r.orgId,
+      version: r.version,
+      limits: {
+        cpu: { guaranteed: 0, maximum: r.limits.cpu.maximum },
+        memory: { guaranteed: 0, maximum: r.limits.memory.maximum },
+      },
+    }));
+  if (rows.length > 0) {
+    await ok(await pa.put('/api/platform/resource-allocations', { data: { rows } }), 200, 'reclaim e2e guarantees');
+  }
+  const after = await room();
+  if (!enough(after)) {
+    throw new Error(
+      `the platform has ${after.cpu} millicores and ${after.memory} MiB of guarantee left; the spec needs ${need.cpuMillicores} and ${need.memoryMiB}, and no idle e2e org holds more to give back`,
+    );
+  }
 }
 
 /** Sets a project's limits through the org route; `api` is an org owner's or admin's client. */

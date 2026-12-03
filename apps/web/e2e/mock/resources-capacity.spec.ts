@@ -281,6 +281,45 @@ test.describe('BR-25: the total is below the guarantees', () => {
   });
 });
 
+test.describe('BR-25 with BR-6: a lowering that fits the total still checks every Maximum', () => {
+  const MAX_ERROR = 'Maximum is larger than the platform capacity';
+  const openOver = async (page: Page, a: [number, number], b: [number, number], dim: 'cpu' | 'memory') => {
+    const none: [number, number] = [0, 0];
+    const rows = (x: [number, number], y: [number, number]) =>
+      dim === 'cpu'
+        ? [orgRow(4, 'Org A', x, none), orgRow(5, 'Org B', y, none)]
+        : [orgRow(4, 'Org A', none, x), orgRow(5, 'Org B', none, y)];
+    // The total was lowered to 12: the guarantees add up to 20 and Org A's Maximum (15) sits above it.
+    await answerJson(page, [
+      { path: '^/api/platform/resource-pool$', body: pool(dim === 'cpu' ? [12, 64] : [16, 12], [20, 20]) },
+      { path: '^/api/platform/resource-allocations$', body: wholeList(rows(a, b)) },
+    ]);
+    await seedPlatform(page, 'platformAdminOrgs');
+    await page.goto(CAPACITY);
+    await expect(field(page, 'Org A', 'Maximum', dim === 'cpu' ? CPU : MEM)).toBeVisible();
+  };
+
+  for (const dim of ['cpu', 'memory'] as const) {
+    const label = dim === 'cpu' ? CPU : MEM;
+
+    test(`${dim}: lowering while the sum stays over is saved with the Maximum left as it was`, async ({ page }) => {
+      await openOver(page, [10, 15], [10, 12], dim);
+      await fill(field(page, 'Org A', 'Guaranteed', label), '9');
+      await review(page).click();
+      await expect(saveAll(page)).toBeEnabled();
+    });
+
+    test(`${dim}: lowering until the sum fits shows the Maximum error and Save all is blocked`, async ({ page }) => {
+      await openOver(page, [10, 15], [10, 12], dim);
+      await fill(field(page, 'Org A', 'Guaranteed', label), '6');
+      await fill(field(page, 'Org B', 'Guaranteed', label), '6');
+      await review(page).click();
+      await expect(page.getByText(MAX_ERROR, { exact: true })).toBeVisible();
+      await expect(saveAll(page)).toBeDisabled();
+    });
+  }
+});
+
 test.describe('BR-26: the platform total is not set', () => {
   const unset = (page: Page) =>
     answerJson(page, [{ path: '^/api/platform/resource-pool$', body: resourcePoolFixtures.unset }]);

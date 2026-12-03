@@ -30,6 +30,13 @@ function validateRows(
   const merged = new Map(before);
   for (const r of rows) merged.set(r.rowId, r);
 
+  // BR-25: while a dimension's guarantees are still over the parent's budget after the save, a maximum that is left as
+  // it was is not re-checked against the (lowered) parent maximum, so a save that only lowers a row is accepted. Once
+  // the save brings the sum within the budget, BR-6 applies to every maximum. BR-6 always holds for a raised maximum.
+  const stillOver = (d: Dim) =>
+    parent !== null &&
+    [...merged.values()].reduce((total, c) => total + c.limits[d].guaranteed, 0) > parent.guaranteed[key(d)];
+
   for (const r of rows) {
     if (r.version !== undefined && r.currentVersion !== undefined && r.version !== r.currentVersion) {
       errors.push({ rowId: r.rowId, field: 'version', code: 'stale_version' });
@@ -41,7 +48,10 @@ function validateRows(
       }
       if (parent === null) {
         if (guaranteed > 0) errors.push({ rowId: r.rowId, field: `${d}.guaranteed`, code: 'pool_unset' });
-      } else if (maximum > parent.maximum[key(d)]) {
+      } else if (
+        maximum > parent.maximum[key(d)] &&
+        !(stillOver(d) && maximum <= (before.get(r.rowId)?.limits[d].maximum ?? 0))
+      ) {
         errors.push({ rowId: r.rowId, field: `${d}.maximum`, code: 'over_parent_maximum' });
       }
     }
@@ -56,14 +66,14 @@ function validateRows(
       [...map.values()].reduce((total, r) => total + r.limits[d].guaranteed, 0);
     if (sum(merged) <= budget) continue;
     // BR-25: when already over, a save that raises no guarantee is accepted.
-    const overBefore = sum(before) > budget;
+    const wasOver = sum(before) > budget;
     for (const r of rows) {
       const previous = before.get(r.rowId)?.limits[d].guaranteed ?? 0;
       if (r.limits[d].guaranteed > previous) {
         errors.push({
           rowId: r.rowId,
           field: `${d}.guaranteed`,
-          code: overBefore ? 'not_reducing' : 'over_parent_guarantee',
+          code: wasOver ? 'not_reducing' : 'over_parent_guarantee',
         });
       }
     }
