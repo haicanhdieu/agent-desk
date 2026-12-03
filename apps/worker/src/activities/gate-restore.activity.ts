@@ -3,9 +3,7 @@ import { SIGNAL } from '@agentdesk/core';
 import { organization, platformOrgAllocations, resourceAllocations, runs, withOrg, type Db } from '@agentdesk/db';
 import type { Lease, RestoreLeasesPayload, SetAllocationPayload } from '../workflows/resource-gate-algo';
 import { limitsFrom, newestUpdate } from './run.activities.impl';
-
-/** Statuses in which a run holds its resources at the gate (the same list as HOLDING_STATUSES in run-status.activity). */
-const HOLDING_STATUSES = ['starting', 'running', 'idle', 'done'];
+import { HOLDING_STATUSES } from './run-status.activity';
 
 /** What the gate needs from its workflow handle: send one signal. */
 export interface GateSignaller {

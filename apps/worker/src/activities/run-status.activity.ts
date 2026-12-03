@@ -13,7 +13,7 @@ import { appendRunEvent, currentSeq } from './run-events';
 
 const isFinal = (s: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(s);
 /** Statuses in which a run holds its resources at the gate. */
-const HOLDING_STATUSES: readonly string[] = ['starting', 'running', 'idle', 'done'];
+export const HOLDING_STATUSES: readonly string[] = ['starting', 'running', 'idle', 'done'];
 
 export interface SetRunStatusInput {
   orgId: string;

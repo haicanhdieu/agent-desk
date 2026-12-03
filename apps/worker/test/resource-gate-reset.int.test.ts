@@ -3,14 +3,20 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { Worker } from '@temporalio/worker';
-import { TASK_QUEUE, WORKFLOW, resourceGateWorkflowId, runWorkflowId } from '@agentdesk/core';
+import { SIGNAL, TASK_QUEUE, WORKFLOW, resourceGateWorkflowId, runWorkflowId } from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import type { ResourceVector } from '@agentdesk/contracts';
 import { createTimeSkippingTestEnv } from './helpers/temporal-env';
 import { restoreGate } from '../src/activities/gate-restore.activity';
 import { ensureResourceGate } from '../src/resource-gate-boot';
-import { gateTotals, requestResourceSlot, resourceGateState, type ResourceGateState } from '../src/workflows/signals';
+import {
+  gateTotals,
+  releaseSlot,
+  requestResourceSlot,
+  resourceGateState,
+  type ResourceGateState,
+} from '../src/workflows/signals';
 import type { GateTotals } from '../src/workflows/resource-gate-algo';
 import { grantsQuery } from './stub-workflows';
 
@@ -25,6 +31,9 @@ let pgx: TestPg;
 let db: Db;
 let restoreFailures = 0;
 let restoreCalls = 0;
+// A run id to release in the window between the database read and the restoreLeases signal.
+let releaseBeforeRestore: string | null = null;
+let heldA = '';
 const conn: Record<string, string> = {};
 const project: Record<string, string> = {};
 
@@ -92,7 +101,7 @@ beforeAll(async () => {
       [ORG_A, project[ORG_A]],
     );
   });
-  await seedRun(ORG_A, project[ORG_A] ?? '', 'running', 1000, 512);
+  heldA = await seedRun(ORG_A, project[ORG_A] ?? '', 'running', 1000, 512);
   // Org B: a running run of its own, with no saved limits.
   await seedRun(ORG_B, project[ORG_B] ?? '', 'running', 2000, 1024);
 
@@ -113,7 +122,14 @@ beforeAll(async () => {
         await restoreGate({
           db,
           gate: {
-            signal: (name, ...args) => env.client.workflow.getHandle(resourceGateWorkflowId).signal(name, ...args),
+            signal: async (name, ...args) => {
+              const h = env.client.workflow.getHandle(resourceGateWorkflowId);
+              if (name === SIGNAL.restoreLeases && releaseBeforeRestore !== null) {
+                // The run ended after the read and told the gate before the restore arrived.
+                await h.signal(releaseSlot, releaseBeforeRestore);
+              }
+              await h.signal(name, ...args);
+            },
           },
         });
       },
@@ -133,6 +149,7 @@ afterAll(async () => {
 beforeEach(async () => {
   restoreFailures = 0;
   restoreCalls = 0;
+  releaseBeforeRestore = null;
   try {
     await env.client.workflow.getHandle(resourceGateWorkflowId).terminate('test reset');
   } catch {
@@ -212,6 +229,26 @@ describe('a resource gate that starts fresh rebuilds itself', () => {
     expect(st.queue).toEqual([{ runId: 'run-early', reason: 'project_full' }]);
     const totals = await gate().query<GateTotals>(gateTotals);
     expect(totals.poolReserved).toEqual({ cpuMillicores: 3000, memoryMiB: 1536 });
+  });
+
+  it('keeps retrying past the usual attempt cap until the database is back', async () => {
+    // Five failures use up the usual attempt cap; the backoff is real time (1+2+4+8+16 s) and the test waits for it.
+    restoreFailures = 5;
+    await ensureResourceGate(env.client, POOL);
+    for (let i = 0; i < 800 && restoreCalls < 6; i += 1) await new Promise((r) => setTimeout(r, 100));
+    const st = await settled();
+    expect(restoreCalls).toBe(6);
+    expect(st.leases).toContain(heldA);
+  }, 90_000);
+
+  it('does not restore a lease for a run that released while the rebuild was pending', async () => {
+    releaseBeforeRestore = heldA;
+    await ensureResourceGate(env.client, POOL);
+    const st = await settled();
+    expect(st.leases).not.toContain(heldA);
+    const totals = await gate().query<GateTotals>(gateTotals);
+    expect(totals.poolReserved).toEqual({ cpuMillicores: 2000, memoryMiB: 1024 });
+    expect(totals.byOrg[ORG_A]).toBeUndefined();
   });
 
   it("counts another org's held run under that org only", async () => {

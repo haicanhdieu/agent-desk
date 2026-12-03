@@ -8,7 +8,7 @@ import {
   workflowInfo,
 } from '@temporalio/workflow';
 import type { Activities } from '../activities/types';
-import { ACTIVITY_RETRY } from './retry';
+import { ACTIVITY_RETRY, CLUSTER_RETRY } from './retry';
 import type { AllocationLimits, ResourceVector, WaitReason } from '@agentdesk/contracts';
 import {
   gateTotals,
@@ -49,9 +49,15 @@ export interface ResourceGateInput {
   rebuilt?: boolean;
 }
 
-const act = proxyActivities<Pick<Activities, 'readPlatformPool' | 'restoreGateState'>>({
+const act = proxyActivities<Pick<Activities, 'readPlatformPool'>>({
   startToCloseTimeout: '30 seconds',
   retry: ACTIVITY_RETRY,
+});
+
+// The rebuild has no catch: the gate admits nothing until it has succeeded, so it retries until it does.
+const rebuildAct = proxyActivities<Pick<Activities, 'restoreGateState'>>({
+  startToCloseTimeout: '30 seconds',
+  retry: CLUSTER_RETRY,
 });
 
 /** Gates the platform-total poll: an execution recorded before it replays without one. */
@@ -99,6 +105,10 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   // Roll over on the signal budget, or when Temporal says the history is long (activities and external signals grow it
   // too, and the budget counts only handled signals).
   const rolloverDue = (): boolean => handled >= CONTINUE_AS_NEW_AFTER || workflowInfo().continueAsNewSuggested;
+
+  // Runs released while the lease rebuild is pending (null when none is): the rebuild read the database before they
+  // ended, so its restore must not bring them back.
+  let releasedDuringRebuild: Set<string> | null = null;
 
   const forget = (runId: string): void => {
     const l = leases.findIndex((x) => x.runId === runId);
@@ -164,6 +174,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   setHandler(releaseSlot, (runId) => {
     handled += 1;
     dirty = true;
+    releasedDuringRebuild?.add(runId);
     forget(runId);
   });
   setHandler(setAllocation, (p) => {
@@ -181,6 +192,8 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     handled += 1;
     dirty = true;
     for (const lease of p.leases) {
+      // Released after the database read: the holder is gone, a lease for it would never be freed.
+      if (releasedDuringRebuild?.has(lease.runId)) continue;
       if (leases.some((l) => l.runId === lease.runId)) continue;
       forget(lease.runId);
       leases.push(lease);
@@ -193,7 +206,10 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   if (input.rebuilt !== true && patched(GATE_REBUILDS_LEASES_PATCH)) {
     // Not settled until the rebuild is done, so a reader never takes the empty lease list for the truth.
     dirty = true;
-    await act.restoreGateState();
+    releasedDuringRebuild = new Set();
+    await rebuildAct.restoreGateState();
+    // The restore signal is in the history before the activity result, so it has been handled by now.
+    releasedDuringRebuild = null;
   }
 
   for (;;) {
