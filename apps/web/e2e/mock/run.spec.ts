@@ -691,6 +691,15 @@ test.describe('run detail Usage section', () => {
     await expect(costTip(page)).toHaveCount(0);
   });
 
+  test('cost tooltip: the info trigger has a touch target of at least 24px', async ({ page }) => {
+    await openDetail(page, USAGE_RUNS.oneModel);
+    const box = await costInfo(page).boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+    expect(box.width).toBeGreaterThanOrEqual(24);
+    expect(box.height).toBeGreaterThanOrEqual(24);
+  });
+
   test('cost tooltip: stays inside the Usage panel at a narrow width', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 800 });
     await openDetail(page, USAGE_RUNS.mixedPriceDates);
