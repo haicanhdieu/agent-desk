@@ -12,9 +12,9 @@ import { syncModelPrices } from './price-sync.activity';
 import { reconcile, type ReconcileLogger, type ReconcileTemporal } from './reconcile.activity';
 import { setRunStatus, type SetRunStatusInput } from './run-status.activity';
 import { createRunActivities, type RunActivityDeps } from './run.activities.impl';
-import type { RequestSlotInput } from './run.activities';
+import type { ProjectSlotInput, RequestSlotInput } from './run.activities';
 import { createSetupTestActivities } from './setup-test.activities.impl';
-import { requestSlot, type GateSignaller } from './slot.activity';
+import { requestProjectSlot, requestSlot, type GateSignaller } from './slot.activity';
 import type { Activities } from './types';
 
 export interface ActivityDeps extends Omit<RunActivityDeps, 'db' | 'config'> {
@@ -51,7 +51,10 @@ export function createActivities(deps: ActivityDeps): Activities {
       ...(deps.timing ? { timing: deps.timing } : {}),
     }),
     setRunStatus: (input: SetRunStatusInput) => setRunStatus(deps.db, input),
-    requestSlot: (input: RequestSlotInput) => requestSlot(deps.gate, input, deps.log),
+    // One activity name for both gates: a run whose history started before the resource gate recorded `requestSlot`
+    // with a `limit` (and no `vector`), and replays and later calls must keep that type. It asks its own project gate.
+    requestSlot: (input: RequestSlotInput | ProjectSlotInput) =>
+      'vector' in input ? requestSlot(deps.gate, input, deps.log) : requestProjectSlot(deps.gate, input, deps.log),
     pollOnce: (input) => pollOnce(pollDeps, input),
     pausePollSchedule: (input) => pausePollSchedule(pollDeps, input),
     resumePollSchedule: (input) => resumePollSchedule(pollDeps, input),

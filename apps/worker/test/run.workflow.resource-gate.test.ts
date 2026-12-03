@@ -27,7 +27,12 @@ import {
   waitReasonChanged,
   type RunState,
 } from '../src/workflows/signals';
-import type { RequestSlotInput, RequestSlotResult, RunContext } from '../src/activities/run.activities';
+import type {
+  ProjectSlotInput,
+  RequestSlotInput,
+  RequestSlotResult,
+  RunContext,
+} from '../src/activities/run.activities';
 import type { SetRunStatusInput } from '../src/activities/run-status.activity';
 import type { FollowPodLogsResult } from '../src/activities/run.activities';
 
@@ -39,6 +44,8 @@ const POOL = { cpuMillicores: 8000, memoryMiB: 16384 };
 
 interface Harness {
   requests: RequestSlotInput[];
+  /** What a run from before the resource gate sends: its own project gate's request (no vector). */
+  projectRequests: ProjectSlotInput[];
   statuses: SetRunStatusInput[];
   calls: string[];
   pods: { exit: (r: FollowPodLogsResult) => void }[];
@@ -51,6 +58,7 @@ interface Harness {
 function start(over: Partial<RunContext> = {}, legacy = false): Harness {
   const h: Harness = {
     requests: [],
+    projectRequests: [],
     statuses: [],
     calls: [],
     pods: [],
@@ -78,8 +86,9 @@ function start(over: Partial<RunContext> = {}, legacy = false): Harness {
   runtime.manualTime = true;
   const a = runtime.activities;
   a.loadRun = () => Promise.resolve(ctx);
-  a.requestSlot = (input: RequestSlotInput) => {
-    h.requests.push(input);
+  a.requestSlot = (input: RequestSlotInput | ProjectSlotInput) => {
+    if ('vector' in input) h.requests.push(input);
+    else h.projectRequests.push(input);
     if (!h.answer.queued && h.answer.failCode === null) queueMicrotask(() => sendSignal(granted));
     return Promise.resolve(h.answer);
   };
@@ -334,5 +343,19 @@ describe('a run that started before the resource gate', () => {
 
     expect(released('gate-p1')).toHaveLength(1);
     expect(released('resource-gate')).toHaveLength(0);
+  });
+
+  it('asks its own project gate for a slot on start and on resume, never the platform gate (R1-3)', async () => {
+    runtime.unpatched.add('resource-gate');
+    const h = start({}, true);
+    await toParked(h);
+    await expect(sendUpdate(resumeRun)).resolves.toEqual({ accepted: true });
+    await waitFor('resumed pod', () => h.pods.length === 2);
+
+    expect(h.requests).toEqual([]);
+    expect(h.projectRequests).toEqual([
+      { projectId: 'p1', runId: RUN, limit: 2 },
+      { projectId: 'p1', runId: RUN, limit: 2 },
+    ]);
   });
 });

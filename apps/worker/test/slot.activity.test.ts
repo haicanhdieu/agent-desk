@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { QUERY, SIGNAL, TASK_QUEUE, WORKFLOW, resourceGateWorkflowId } from '@agentdesk/core';
 import type { ResourceGateState } from '../src/workflows/signals';
-import { requestSlot, type GateSignaller, type SlotRequest } from '../src/activities/slot.activity';
+import { requestProjectSlot, requestSlot, type GateSignaller, type SlotRequest } from '../src/activities/slot.activity';
 
 const v = (cpuMillicores: number, memoryMiB: number) => ({ cpuMillicores, memoryMiB });
 const input: SlotRequest = {
@@ -122,5 +122,43 @@ describe('requestSlot', () => {
     const warnings: string[] = [];
     await requestSlot(client, input, { warn: (msg) => void warnings.push(msg) });
     expect(warnings).toEqual([]);
+  });
+});
+
+describe('requestProjectSlot', () => {
+  const legacy = { projectId: 'p1', runId: 'r1', limit: 2 };
+  const projectState = (over: { queue?: string[]; settled?: boolean }) => ({
+    limit: 2,
+    queue: [],
+    active: [],
+    settled: true,
+    ...over,
+  });
+
+  it('signals the run own project gate, not the platform gate (R1-3)', async () => {
+    const { client, rec } = fakeGate([projectState({}) as never]);
+    await requestProjectSlot(client, legacy);
+    expect(rec.signalWithStart).toEqual([
+      [
+        WORKFLOW.projectGate,
+        {
+          workflowId: 'gate-p1',
+          taskQueue: TASK_QUEUE,
+          args: [{ projectId: 'p1', limit: 2 }],
+          signal: SIGNAL.requestSlot,
+          signalArgs: ['r1'],
+        },
+      ],
+    ]);
+  });
+
+  it('reports a run in the project gate queue as queued, with no reason', async () => {
+    const { client } = fakeGate([projectState({ queue: ['r1'] }) as never]);
+    expect(await requestProjectSlot(client, legacy)).toEqual({ queued: true, reason: null, failCode: null });
+  });
+
+  it('errs towards not queued when the gate cannot be read', async () => {
+    const { client } = fakeGate([new Error('boom')]);
+    expect(await requestProjectSlot(client, legacy)).toEqual({ queued: false, reason: null, failCode: null });
   });
 });

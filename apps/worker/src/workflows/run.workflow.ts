@@ -144,8 +144,6 @@ const WAIT_REASON_FOLLOWS_GATE_PATCH = 'wait-reason-follows-gate';
 const RESOURCE_GATE_ID = 'resource-gate';
 /** The error type of a run that can never fit its allocation; `failureCode` is derived from it. */
 const EXCEEDS_ALLOCATION = 'RunExceedsAllocation';
-/** What a run reserves on the pre-patch path, which has no allocation to read. */
-const NO_VECTOR: ResourceVector = { cpuMillicores: 0, memoryMiB: 0 };
 /** Marks runs where a Finish after a done Re-open re-parks the kept session; read once, right after `autoResume`. */
 const FINISH_REPARKS_PATCH = 'finish-reparks';
 /**
@@ -644,8 +642,9 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   /** Asks the gate for a slot of the project's runner size. A run from before the resource gate asks its own gate. */
   async function requestGate(c: RunContext, kind: RunKind): Promise<RequestSlotResult | undefined> {
     if (!resourceGate) {
-      // Replay of an older history: the load result has no allocation, and the zero vector reserves nothing.
-      return settled.requestSlot({ orgId, projectId: c.projectId, runId, vector: NO_VECTOR, kind });
+      // A run from before the resource gate keeps asking its own project gate (ADR 0043, rollout): its load result has
+      // no allocation, so the platform gate would know no limits for it. Same activity name as its recorded calls.
+      return settled.requestSlot({ projectId: c.projectId, runId, limit: c.maxConcurrentRuns });
     }
     const { runner, ...seed } = c.allocation;
     return settled.requestSlot({ orgId, projectId: c.projectId, runId, vector: runner, kind, seed });

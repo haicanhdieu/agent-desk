@@ -76,6 +76,14 @@ export interface RequestSlotInput {
   seed?: GateSeed;
 }
 
+/** What a run that started before the resource gate sends: it asks its own `gate-{projectId}` (no vector, no seed). */
+export interface ProjectSlotInput {
+  projectId: string;
+  runId: string;
+  /** The project's concurrent-run limit. */
+  limit: number;
+}
+
 export type CommentKind = 'queued' | 'start' | 'finish' | 'paused' | 'question' | 'reply_failed';
 
 /** What `requestSlot` knows about the gate once it has seen the request. */
@@ -158,7 +166,7 @@ export interface RunActivities {
    * `signalWithStart` on `gate-{projectId}` with `requestSlot(runId)`; idempotent (the gate de-duplicates). Says whether the
    * run is queued; a result recorded before it reported that is `undefined`.
    */
-  requestSlot(input: RequestSlotInput): Promise<RequestSlotResult | undefined>;
+  requestSlot(input: RequestSlotInput | ProjectSlotInput): Promise<RequestSlotResult | undefined>;
   /** The only writer of `runs.status` (Task 12). */
   setRunStatus(input: SetRunStatusInput): Promise<SetRunStatusResult>;
   /**

@@ -1,8 +1,9 @@
 import type { WorkflowClient } from '@temporalio/client';
 import type { ResourceVector, WaitReason } from '@agentdesk/contracts';
-import { QUERY, SIGNAL, TASK_QUEUE, WORKFLOW, resourceGateWorkflowId } from '@agentdesk/core';
-import type { ResourceGateState } from '../workflows/signals';
+import { QUERY, SIGNAL, TASK_QUEUE, WORKFLOW, gateWorkflowId, resourceGateWorkflowId } from '@agentdesk/core';
+import type { GateState, ResourceGateState } from '../workflows/signals';
 import type { GateSeed, RunKind } from '../workflows/resource-gate-algo';
+import type { ProjectSlotInput } from './run.activities';
 import type { ReconcileLogger } from './reconcile.activity';
 
 /** The slice of the Temporal workflow client `requestSlot` needs (`client.workflow` satisfies it). */
@@ -80,5 +81,40 @@ export async function requestSlot(
       err: err instanceof Error ? err.name : 'unknown',
     });
     throw err;
+  }
+}
+
+/**
+ * The pre-resource-gate request, kept for runs whose history started before the gate: `signalWithStart` on
+ * `gate-{projectId}` with `requestSlot(runId)`. Idempotent (the gate de-duplicates). The answer is informational and
+ * errs towards `queued: false`; an unreadable gate is logged (run id and error kind only) and never fails the request.
+ */
+export async function requestProjectSlot(
+  client: GateSignaller,
+  input: ProjectSlotInput,
+  log?: ReconcileLogger,
+): Promise<SlotResult> {
+  const workflowId = gateWorkflowId(input.projectId);
+  await client.signalWithStart(WORKFLOW.projectGate, {
+    workflowId,
+    taskQueue: TASK_QUEUE,
+    args: [{ projectId: input.projectId, limit: input.limit }],
+    signal: SIGNAL.requestSlot,
+    signalArgs: [input.runId],
+  });
+  try {
+    const gate = client.getHandle(workflowId);
+    let state = await gate.query<GateState>(QUERY.gateState);
+    for (let i = 0; !state.settled && i < GATE_SETTLE_POLLS; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, GATE_SETTLE_POLL_MS));
+      state = await gate.query<GateState>(QUERY.gateState);
+    }
+    return { queued: state.settled && state.queue.includes(input.runId), reason: null, failCode: null };
+  } catch (err) {
+    log?.warn('requestSlot could not read the project gate', {
+      runId: input.runId,
+      err: err instanceof Error ? err.name : 'unknown',
+    });
+    return { queued: false, reason: null, failCode: null };
   }
 }

@@ -25,7 +25,7 @@ import {
   type RunContext,
 } from '../../src/activities/run.activities';
 import type { SetRunStatusInput } from '../../src/activities/run-status.activity';
-import { requestSlot } from '../../src/activities/slot.activity';
+import { requestProjectSlot, requestSlot } from '../../src/activities/slot.activity';
 
 // Time-skipping cannot skip while an activity is in flight, and `followPodLogs` is in flight for most of a run. The
 // timer tests therefore run on real time with short `timeoutSeconds` / `idleEndSeconds` supplied by `loadRun`.
@@ -193,7 +193,10 @@ export function activities(): RunActivities {
     },
     async requestSlot(input) {
       script(input.runId).calls.push('requestSlot');
-      return requestSlot(env.client.workflow, input);
+      // Like the real activity: a request with a `vector` goes to the resource gate, an older one to its project gate.
+      return 'vector' in input
+        ? requestSlot(env.client.workflow, input)
+        : requestProjectSlot(env.client.workflow, input);
     },
     async setRunStatus(input) {
       const s = script(input.runId);
