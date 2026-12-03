@@ -66,7 +66,9 @@ test('#381: Run lifecycle has a subject column and its two-column field grid sit
   expect(timeBox.x).toBeGreaterThanOrEqual(subjectBox.x + 260);
   // Two columns: the second field sits beside the first, the third starts a new row under it.
   expect(pausedBox.x).toBeGreaterThan(timeBox.x);
-  expect(Math.abs(pausedBox.y - timeBox.y)).toBeLessThan(8);
+  // Same row: the two inputs' vertical ranges overlap (a longer label may push one input lower).
+  expect(pausedBox.y).toBeLessThan(timeBox.y + timeBox.height);
+  expect(timeBox.y).toBeLessThan(pausedBox.y + pausedBox.height);
   expect(idleBox.y).toBeGreaterThan(timeBox.y);
   // Narrow: the subject stacks above the content, with no horizontal overflow.
   await page.setViewportSize({ width: 600, height: 900 });
