@@ -5,6 +5,7 @@ import {
   patched,
   proxyActivities,
   setHandler,
+  workflowInfo,
 } from '@temporalio/workflow';
 import type { Activities } from '../activities/types';
 import { ACTIVITY_RETRY } from './retry';
@@ -90,6 +91,9 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   // Grants issued but not yet delivered; `settled` must not report true before they land.
   let granting = 0;
   let dirty = queue.length > 0 || leases.length > 0;
+  // Roll over on the signal budget, or when Temporal says the history is long (activities and external signals grow it
+  // too, and the budget counts only handled signals).
+  const rolloverDue = (): boolean => handled >= CONTINUE_AS_NEW_AFTER || workflowInfo().continueAsNewSuggested;
 
   const forget = (runId: string): void => {
     const l = leases.findIndex((x) => x.runId === runId);
@@ -107,7 +111,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     queue: queue.map((w) => ({ runId: w.runId, reason: reasons[w.runId] ?? null })),
     leases: leases.map((l) => l.runId),
     failed: { ...failed },
-    settled: !dirty && toGrant.length === 0 && toTell.length === 0 && granting === 0 && handled < CONTINUE_AS_NEW_AFTER,
+    settled: !dirty && toGrant.length === 0 && toTell.length === 0 && granting === 0 && !rolloverDue(),
   }));
   setHandler(gateTotals, () => {
     const byOrg: Record<string, ResourceVector> = {};
@@ -168,7 +172,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
   });
 
   for (;;) {
-    const wake = () => dirty || handled >= CONTINUE_AS_NEW_AFTER;
+    const wake = () => dirty || rolloverDue();
     // A restart with the platform total set never signals this long-lived gate, so while runs wait on an unset total it
     // re-reads the total itself, on a timer, until it sees one. Each poll counts toward the continue-as-new budget.
     if (pool === null && queue.length > 0 && patched(GATE_READS_POOL_PATCH)) {
@@ -244,7 +248,7 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
         granting -= 1;
       }
     }
-    if (handled >= CONTINUE_AS_NEW_AFTER && !dirty) {
+    if (rolloverDue() && !dirty) {
       await continueAsNew<typeof ResourceGateWorkflow>({
         pool,
         orgLimits,

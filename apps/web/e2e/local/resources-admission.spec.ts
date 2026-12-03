@@ -445,6 +445,37 @@ test.describe('BR-29 and BR-30: the figures follow a run', () => {
   });
 });
 
+test.describe('BR-29: the org figures hold only the org own runs', () => {
+  let orgA: Org | undefined;
+  let orgB: Org | undefined;
+  test.afterAll(async () => {
+    await teardown(orgA);
+    await teardown(orgB);
+  });
+
+  test("TC-29.6: org A's figures exclude org B's run", async ({ browser }) => {
+    orgA = await newOrg(browser, limitsOf(NONE, times(4)));
+    orgB = await newOrg(browser, limitsOf(NONE, times(4)));
+    const projectB = await newProject(orgB, UNIT);
+    const before = await orgFigures(orgA);
+    expect(before.cpu.reserved).toBe(0);
+
+    await waitHeld(orgB, await startRun(orgB, projectB));
+    await expect.poll(async () => (await orgFigures(orgB)).cpu.reserved, { timeout: 60_000 }).toBe(UNIT.cpuMillicores);
+
+    const during = await orgFigures(orgA);
+    expect(during.cpu.reserved).toBe(0);
+    expect(during.memory.reserved).toBe(0);
+    expect(during.cpu.available).toBe(before.cpu.available);
+    expect(during.memory.available).toBe(before.memory.available);
+
+    const { page } = orgA.owner;
+    await page.goto(`/o/${orgA.name}/settings/resources`);
+    await expect(page.getByRole('meter', { name: meterName('CPU', during.cpu) }).first()).toBeVisible();
+    expect(await page.locator('body').innerText(), "no trace of org B's name").not.toContain(orgB.name);
+  });
+});
+
 test.describe('BR-19: a waiting run names the full level only', () => {
   let filler: Org | undefined;
   let org: Org | undefined;
