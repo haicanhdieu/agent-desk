@@ -212,11 +212,11 @@ describe('RunUsage', () => {
     });
 
     it('bridges the gap between the label and the tooltip so the pointer can cross into it', () => {
-      expect(rule('.tooltip')).toMatch(/bottom:\s*calc\(100%\s*\+\s*6px\)/);
+      expect(rule('.tooltip')).toMatch(/top:\s*calc\(100%\s*\+\s*6px\)/);
       const bridge = rule('.tooltip::before');
       expect(bridge).toMatch(/content:\s*''/);
       expect(bridge).toMatch(/position:\s*absolute/);
-      expect(bridge).toMatch(/top:\s*100%/);
+      expect(bridge).toMatch(/bottom:\s*100%/);
       expect(bridge).toMatch(/height:\s*6px/);
     });
 

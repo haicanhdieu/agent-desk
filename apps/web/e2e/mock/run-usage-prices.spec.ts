@@ -48,11 +48,12 @@ const priceNote = (date: string) => `${NOTE} Prices as of ${date}. ${BILL}`;
 
 /** What the section shows for one run: the headline cost, the per-model costs and the note. */
 async function snapshot(page: Page) {
-  return {
-    cost: await rowValue(page, 'Est. cost'),
-    models: await modelsTable(page).locator('tbody tr').allInnerTexts(),
-    note: ((await (await note(page)).textContent()) ?? '').trim(),
-  };
+  const cost = await rowValue(page, 'Est. cost');
+  const models = await modelsTable(page).locator('tbody tr').allInnerTexts();
+  const text = ((await (await note(page)).textContent()) ?? '').trim();
+  // Move the pointer off the icon so the tooltip does not reopen over the label after a reload.
+  await page.mouse.move(0, 0);
+  return { cost, models, note: text };
 }
 
 /** The Usage cell of a run's row on the Runs list: its first text node and its hover title. */

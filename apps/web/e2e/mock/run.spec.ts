@@ -700,19 +700,51 @@ test.describe('run detail Usage section', () => {
     expect(box.height).toBeGreaterThanOrEqual(24);
   });
 
-  test('cost tooltip: stays inside the Usage panel at a narrow width', async ({ page }) => {
-    await page.setViewportSize({ width: 1024, height: 800 });
+  for (const [name, width] of [
+    ['desktop panel width', 1024],
+    ['390px phone width', 390],
+  ] as const) {
+    test(`cost tooltip: stays inside the Usage panel at ${name}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await openDetail(page, USAGE_RUNS.mixedPriceDates);
+      await costInfo(page).hover();
+      await expect(costTip(page)).toBeVisible();
+      const tip = await costTip(page).boundingBox();
+      const box = await panel(page).boundingBox();
+      expect(tip).not.toBeNull();
+      expect(box).not.toBeNull();
+      if (!tip || !box) return;
+      expect(tip.x).toBeGreaterThanOrEqual(box.x);
+      expect(tip.x + tip.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(tip.y).toBeGreaterThanOrEqual(box.y);
+    });
+  }
+
+  test('cost tooltip: is not cut off at the top when the scrolled panel puts the row near its top edge', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 420 });
     await openDetail(page, USAGE_RUNS.mixedPriceDates);
-    await costInfo(page).hover();
+    const info = costInfo(page);
+    await info.scrollIntoViewIfNeeded();
+    // Scroll the panel so the icon sits as close to the top edge as the content allows.
+    await info.evaluate((icon) => {
+      let scroller: HTMLElement | null = icon.parentElement;
+      while (scroller && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
+      if (!scroller) return;
+      scroller.scrollTop += icon.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 4;
+    });
+    await info.hover();
     await expect(costTip(page)).toBeVisible();
     const tip = await costTip(page).boundingBox();
     const box = await panel(page).boundingBox();
+    const icon = await info.boundingBox();
     expect(tip).not.toBeNull();
     expect(box).not.toBeNull();
-    if (!tip || !box) return;
-    expect(tip.x).toBeGreaterThanOrEqual(box.x);
-    expect(tip.x + tip.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(icon).not.toBeNull();
+    if (!tip || !box || !icon) return;
     expect(tip.y).toBeGreaterThanOrEqual(box.y);
+    expect(tip.y).toBeGreaterThanOrEqual(icon.y + icon.height);
   });
 
   test.describe('touch', () => {
