@@ -24,6 +24,8 @@ export const SIGNAL = {
   releaseSlot: 'releaseSlot',
   /** ResourceGateWorkflow: a tenant's allocation changed. Args: [SetAllocationPayload]. */
   setAllocation: 'setAllocation',
+  /** ResourceGateWorkflow: rebuild leases of runs that still hold capacity. Args: [RestoreLeasesPayload]. */
+  restoreLeases: 'restoreLeases',
   /** RunWorkflow: the gate granted a slot. */
   granted: 'granted',
   /** RunWorkflow: the agent declared its state. Args: ['working' | 'waiting' | 'needs_input' | 'done']. */

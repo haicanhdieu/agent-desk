@@ -16,6 +16,7 @@ import {
   releaseSlot,
   requestResourceSlot,
   resourceGateState,
+  restoreLeases,
   setAllocation,
   waitReasonChanged,
 } from './signals';
@@ -169,6 +170,17 @@ export async function ResourceGateWorkflow(input: ResourceGateInput = {}): Promi
     if (p.projectId === null) orgLimits[p.orgId] = p.limits;
     else projectLimits[key] = p.limits;
     setVersion(key, p.version);
+  });
+  // Rebuilds leases of runs that still hold capacity. It only changes state: a restored holder was granted before the
+  // reset, so no `granted` is sent. A lease already held is left alone (no double count).
+  setHandler(restoreLeases, (p) => {
+    handled += 1;
+    dirty = true;
+    for (const lease of p.leases) {
+      if (leases.some((l) => l.runId === lease.runId)) continue;
+      forget(lease.runId);
+      leases.push(lease);
+    }
   });
 
   for (;;) {
