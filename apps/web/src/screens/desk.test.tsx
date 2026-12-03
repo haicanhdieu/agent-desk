@@ -507,6 +507,39 @@ describe('DeskAgent', () => {
     expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
   });
 
+  // #381: the run-lifecycle fields sit in a section with its own subject column, like Runner size, not a bare grid.
+  it('#381: the run-lifecycle fields sit in a section with a subject column', () => {
+    render(<DeskAgent {...base} tab="limits" />);
+    const subject = screen.getByRole('heading', { level: 2, name: 'Run lifecycle' });
+    const section = subject.closest('section');
+    if (!section) throw new Error('the Run lifecycle heading is not inside a section');
+    expect(section).toContainElement(screen.getByText('How long a run and its sessions last.'));
+    for (const label of [
+      'Run time limit',
+      'Keep a paused run for',
+      "Keep a finished run's session for",
+      'End idle runs after',
+      'Runs per ticket',
+      'Automatic resumes after a crash',
+    ]) {
+      expect(section).toContainElement(screen.getByLabelText(label));
+    }
+  });
+
+  it('#381: the run-lifecycle fields are read-only when the limits are read-only', () => {
+    render(<DeskAgent {...base} tab="limits" limitsReadOnly />);
+    for (const label of [
+      'Run time limit',
+      'Keep a paused run for',
+      "Keep a finished run's session for",
+      'End idle runs after',
+      'Runs per ticket',
+      'Automatic resumes after a crash',
+    ]) {
+      expect(screen.getByLabelText(label)).toBeDisabled();
+    }
+  });
+
   it('#365: Agents is the one heading named Agents and the list keeps its two copy lines', () => {
     render(<DeskAgent {...base} />);
     const headings = screen.getAllByRole('heading', { name: 'Agents' });

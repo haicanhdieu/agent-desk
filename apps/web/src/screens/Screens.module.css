@@ -896,6 +896,11 @@
   gap: 14px;
   max-width: 620px;
 }
+/* Limits only: no cap on the whole panel. Each section's content keeps its own 620px cap (the prototype caps the
+   content body, not the panel), so the 260px subject column does not squeeze the fields (#381). */
+.agentPanelBodyUncapped {
+  max-width: none;
+}
 .agentsRow {
   flex: 1 1 auto;
   min-height: 0;

@@ -250,7 +250,7 @@ export function LimitsPanel({
   return (
     <>
       <PanelScroll label="Limits" lead={lead}>
-        <div className={styles.agentPanelBody}>
+        <div className={`${styles.agentPanelBody} ${styles.agentPanelBodyUncapped}`}>
           {capacity && (
             <>
               <SettingsSection
@@ -279,116 +279,118 @@ export function LimitsPanel({
               </SettingsSection>
             </>
           )}
-          <fieldset disabled={readOnly} className={styles.limitsFields}>
-            <div className={`${styles.grid2Gap16} ${styles.limitsGrid}`}>
-              <Field
-                label="Run time limit"
-                help="From 1 minute to 7 days. The repo token is renewed while the run lasts."
-                error={errors.timeoutMinutes}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <DurationInput
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    unitLabel="Run time limit unit"
-                    unit={units.timeout}
-                    onUnitChange={setUnit('timeout')}
-                    value={values.timeout}
-                    onChange={set('timeout')}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Keep a paused run for"
-                help="After this, a paused run expires and its saved session is deleted."
-                error={errors.pausedKeepMinutes}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <DurationInput
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    unitLabel="Keep a paused run for unit"
-                    unit={units.pausedKeep}
-                    onUnitChange={setUnit('pausedKeep')}
-                    value={values.pausedKeep}
-                    onChange={set('pausedKeep')}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Keep a finished run's session for"
-                help="How long a finished run can be reopened. 0 turns this off."
-                error={errors.doneKeepMinutes}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <DurationInput
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    unitLabel="Keep a finished run's session for unit"
-                    unit={units.doneKeep}
-                    onUnitChange={setUnit('doneKeep')}
-                    value={values.doneKeep}
-                    onChange={set('doneKeep')}
-                  />
-                )}
-              </Field>
-              <Field
-                label="End idle runs after"
-                help="Only counts while no terminal is open."
-                error={errors.idleEndMinutes}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <UnitInput
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    unit="minutes unattended"
-                    value={values.idle}
-                    onChange={set('idle')}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Runs per ticket"
-                help="Stops runaway chains. Further commands are ignored. 0 or empty means unlimited."
-                error={errors.maxRunsPerTicket}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <TextInput
-                    numeric
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    inputMode="numeric"
-                    style={narrow}
-                    value={values.perTicket}
-                    onChange={set('perTicket')}
-                  />
-                )}
-              </Field>
-              <Field
-                label="Automatic resumes after a crash"
-                help="How many times in a row a run resumes by itself after its pod is killed or the agent crashes. Typing in the terminal or pressing Resume starts the count again. 0 turns it off."
-                error={errors.autoResumeMax}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <TextInput
-                    numeric
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    inputMode="numeric"
-                    style={narrow}
-                    value={values.autoResume}
-                    onChange={set('autoResume')}
-                  />
-                )}
-              </Field>
-            </div>
-          </fieldset>
+          <SettingsSection nested title="Run lifecycle" description="How long a run and its sessions last.">
+            <fieldset disabled={readOnly} className={styles.limitsFields}>
+              <div className={`${styles.grid2Gap16} ${styles.limitsGrid}`}>
+                <Field
+                  label="Run time limit"
+                  help="From 1 minute to 7 days. The repo token is renewed while the run lasts."
+                  error={errors.timeoutMinutes}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <DurationInput
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      unitLabel="Run time limit unit"
+                      unit={units.timeout}
+                      onUnitChange={setUnit('timeout')}
+                      value={values.timeout}
+                      onChange={set('timeout')}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Keep a paused run for"
+                  help="After this, a paused run expires and its saved session is deleted."
+                  error={errors.pausedKeepMinutes}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <DurationInput
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      unitLabel="Keep a paused run for unit"
+                      unit={units.pausedKeep}
+                      onUnitChange={setUnit('pausedKeep')}
+                      value={values.pausedKeep}
+                      onChange={set('pausedKeep')}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Keep a finished run's session for"
+                  help="How long a finished run can be reopened. 0 turns this off."
+                  error={errors.doneKeepMinutes}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <DurationInput
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      unitLabel="Keep a finished run's session for unit"
+                      unit={units.doneKeep}
+                      onUnitChange={setUnit('doneKeep')}
+                      value={values.doneKeep}
+                      onChange={set('doneKeep')}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="End idle runs after"
+                  help="Only counts while no terminal is open."
+                  error={errors.idleEndMinutes}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <UnitInput
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      unit="minutes unattended"
+                      value={values.idle}
+                      onChange={set('idle')}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Runs per ticket"
+                  help="Stops runaway chains. Further commands are ignored. 0 or empty means unlimited."
+                  error={errors.maxRunsPerTicket}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <TextInput
+                      numeric
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      inputMode="numeric"
+                      style={narrow}
+                      value={values.perTicket}
+                      onChange={set('perTicket')}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Automatic resumes after a crash"
+                  help="How many times in a row a run resumes by itself after its pod is killed or the agent crashes. Typing in the terminal or pressing Resume starts the count again. 0 turns it off."
+                  error={errors.autoResumeMax}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <TextInput
+                      numeric
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      inputMode="numeric"
+                      style={narrow}
+                      value={values.autoResume}
+                      onChange={set('autoResume')}
+                    />
+                  )}
+                </Field>
+              </div>
+            </fieldset>
+          </SettingsSection>
         </div>
       </PanelScroll>
       {/* The bar is pinned under the scrolling panel; a refused save shows its banner in it, next to the button. */}

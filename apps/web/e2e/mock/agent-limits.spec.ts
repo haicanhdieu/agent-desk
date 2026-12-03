@@ -49,6 +49,53 @@ test('TC-43.1: Limits shows the every-agent line under the page title, and the l
   await expect(page.getByRole('button', { name: 'Add agent' })).toHaveCount(0);
 });
 
+// #381: the run-lifecycle fields have a subject column on the left, and their two-column grid starts in the content column.
+test('#381: Run lifecycle has a subject column and its two-column field grid sits in the content column', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=limits`);
+  const subject = page.getByRole('heading', { level: 2, name: 'Run lifecycle', exact: true });
+  await expect(subject).toBeVisible();
+  const subjectBox = await subject.boundingBox();
+  const timeBox = await page.getByLabel('Run time limit', { exact: true }).boundingBox();
+  const pausedBox = await page.getByLabel('Keep a paused run for', { exact: true }).boundingBox();
+  const doneBox = await page.getByLabel("Keep a finished run's session for", { exact: true }).boundingBox();
+  const cpuBox = await page.getByLabel('CPU (cores)', { exact: true }).boundingBox();
+  if (!subjectBox || !timeBox || !pausedBox || !doneBox || !cpuBox) throw new Error('missing box');
+  // The field starts to the right of the subject column, not at the panel's left edge.
+  expect(timeBox.x).toBeGreaterThanOrEqual(subjectBox.x + 260);
+  // Aligned with the Runner size content column.
+  expect(Math.abs(timeBox.x - cpuBox.x)).toBeLessThanOrEqual(1);
+  // Two columns: the second field sits beside the first, not under it...
+  expect(pausedBox.x).toBeGreaterThanOrEqual(timeBox.x + timeBox.width);
+  // ...in the same row (a longer label may push one input lower).
+  expect(pausedBox.y).toBeLessThan(timeBox.y + timeBox.height);
+  expect(timeBox.y).toBeLessThan(pausedBox.y + pausedBox.height);
+  // The third field starts a new row under the first two.
+  expect(doneBox.y).toBeGreaterThanOrEqual(pausedBox.y + pausedBox.height);
+  // The panel's scroll areas use overflow: hidden, so overflow never widens the document: ask the clipping ancestor of the last field.
+  const limitsClips = () =>
+    page.getByLabel('Automatic resumes after a crash', { exact: true }).evaluate((el) => {
+      for (let node = el.parentElement; node; node = node.parentElement) {
+        if (getComputedStyle(node).overflowX !== 'visible') return node.scrollWidth > node.clientWidth;
+      }
+      return document.documentElement.scrollWidth > window.innerWidth;
+    });
+  // Mid width (section side by side, grid still two columns): no horizontal overflow.
+  await page.setViewportSize({ width: 800, height: 900 });
+  expect(await limitsClips()).toBe(false);
+  // Narrow: the subject stacks above the content, with no horizontal overflow.
+  await page.setViewportSize({ width: 600, height: 900 });
+  const narrowSubject = await subject.boundingBox();
+  const narrowTime = await page.getByLabel('Run time limit', { exact: true }).boundingBox();
+  if (!narrowSubject || !narrowTime) throw new Error('missing box');
+  expect(narrowTime.y).toBeGreaterThan(narrowSubject.y);
+  // Stacked, not side by side: the field starts under the subject column, not 260px to its right.
+  expect(narrowTime.x).toBeLessThan(narrowSubject.x + 260);
+  expect(await limitsClips()).toBe(false);
+});
+
 test('TC-43.2: the Agents destination shows no limit field', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent`);
   // #365: the page header is the one and only heading named Agents.
