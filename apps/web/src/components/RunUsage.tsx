@@ -43,7 +43,7 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
   const tableId = useId();
   const tipId = useId();
   const labelRef = useRef<HTMLElement>(null);
-  // True between a touch pointerdown and its click, so the emulated mouseenter/focus do not undo the tap's toggle.
+  // True between a touch pointerdown and its click or pointercancel (a scroll sends no click), so the emulated mouseenter/focus do not undo the tap's toggle.
   const touching = useRef(false);
 
   useEffect(() => {
@@ -122,11 +122,17 @@ export function RunUsage({ usage, initialOpen = true, initialModelsOpen = true }
                   touching.current = e.pointerType === 'touch';
                   if (touching.current) setTipOpen((o) => !o);
                 }}
+                onPointerCancel={() => {
+                  touching.current = false;
+                }}
                 onClick={() => {
                   touching.current = false;
                 }}
                 onFocus={() => !touching.current && setTipOpen(true)}
-                onBlur={() => setTipOpen(false)}
+                onBlur={() => {
+                  touching.current = false;
+                  setTipOpen(false);
+                }}
               >
                 <Icon name="info" size={13} />
               </button>

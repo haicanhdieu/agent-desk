@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { runDetails } from '@/mocks';
@@ -95,8 +95,47 @@ describe('RunUsage', () => {
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
+  it('moving the pointer out of the cost label hides the tooltip', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    await user.hover(screen.getByRole('button', { name: 'About estimated cost' }));
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    await user.unhover(screen.getByRole('button', { name: 'About estimated cost' }));
+
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('moving the pointer from the info icon into the tooltip keeps it open', async () => {
+    const user = userEvent.setup();
+    renderUsage(runUsageViews.SinglePriceDate);
+    await user.hover(screen.getByRole('button', { name: 'About estimated cost' }));
+
+    const icon = screen.getByRole('button', { name: 'About estimated cost' });
+    const tooltip = screen.getByRole('tooltip');
+    // user-event sends no relatedTarget, so React would read a move into the tooltip as leaving the page; send it as a browser does.
+    fireEvent.mouseOut(icon, { relatedTarget: tooltip });
+    fireEvent.mouseOver(tooltip, { relatedTarget: icon });
+
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+  });
+
   describe('touch', () => {
     const trigger = () => screen.getByRole('button', { name: 'About estimated cost' });
+
+    it('a cancelled touch (a scroll fires no click) does not stop a later keyboard focus from opening the tooltip', async () => {
+      const user = userEvent.setup();
+      renderUsage(runUsageViews.SinglePriceDate);
+      fireEvent.pointerDown(trigger(), { pointerType: 'touch' });
+      fireEvent.pointerCancel(trigger(), { pointerType: 'touch' });
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      await user.tab();
+      await user.tab();
+
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    });
 
     it('tapping the info trigger shows the tooltip and tapping it again hides it', async () => {
       const user = userEvent.setup();
@@ -145,6 +184,15 @@ describe('RunUsage', () => {
       expect(tooltip).toMatch(/width:\s*min\(\s*280px\s*,\s*100cqw\s*\)/);
       expect(tooltip).toMatch(/max-width:\s*100cqw/);
       expect(tooltip).not.toMatch(/vw/);
+    });
+
+    it('bridges the gap between the label and the tooltip so the pointer can cross into it', () => {
+      expect(rule('.tooltip')).toMatch(/bottom:\s*calc\(100%\s*\+\s*6px\)/);
+      const bridge = rule('.tooltip::before');
+      expect(bridge).toMatch(/content:\s*''/);
+      expect(bridge).toMatch(/position:\s*absolute/);
+      expect(bridge).toMatch(/top:\s*100%/);
+      expect(bridge).toMatch(/height:\s*6px/);
     });
 
     it('lets the tooltip wrap long words instead of overflowing the panel', () => {
