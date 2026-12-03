@@ -13,8 +13,15 @@ import {
   sleep,
   workflowInfo,
 } from '@temporalio/workflow';
-import type { RunStatus, SessionClosedHow } from '@agentdesk/contracts';
-import type { FinishDetails, FollowPodLogsResult, RunActivities, RunContext } from '../activities/run.activities';
+import type { ResourceVector, RunStatus, SessionClosedHow, WaitReason } from '@agentdesk/contracts';
+import type { RunKind } from '@agentdesk/core';
+import type {
+  FinishDetails,
+  FollowPodLogsResult,
+  RequestSlotResult,
+  RunActivities,
+  RunContext,
+} from '../activities/run.activities';
 import {
   agentState,
   cancel,
@@ -22,6 +29,7 @@ import {
   finish,
   finishRun,
   granted,
+  waitReasonChanged,
   personInput,
   releaseSlot,
   replyRun,
@@ -125,6 +133,17 @@ const AUTO_RESUME_PATCH = 'auto-resume';
 const TICKET_REPLY_PATCH = 'ticket-reply';
 /** Marks runs that tell the ticket when they wait for a slot, so a run already waiting at deploy time replays unchanged. */
 const QUEUED_COMMENT_PATCH = 'queued-comment';
+/**
+ * Marks runs that ask the platform resource gate (`resource-gate`) for their runner size. A run that started before
+ * keeps asking the per-project `gate-{projectId}`: its history and the allocation it never loaded replay unchanged.
+ */
+const RESOURCE_GATE_PATCH = 'resource-gate';
+/** Gates rewriting a queued run's wait reason when the gate signals a change; a run recorded before it keeps the first one. */
+const WAIT_REASON_FOLLOWS_GATE_PATCH = 'wait-reason-follows-gate';
+/** Workflow id of the platform resource gate (workflow code cannot import `resourceGateWorkflowId` from core). */
+const RESOURCE_GATE_ID = 'resource-gate';
+/** The error type of a run that can never fit its allocation; `failureCode` is derived from it. */
+const EXCEEDS_ALLOCATION = 'RunExceedsAllocation';
 /** Marks runs where a Finish after a done Re-open re-parks the kept session; read once, right after `autoResume`. */
 const FINISH_REPARKS_PATCH = 'finish-reparks';
 /**
@@ -173,7 +192,7 @@ interface Outcome extends RunOutcome {
   settled?: true;
   scrollbackTail?: string;
   failureStage?: 'setup' | 'agent';
-  failureCode?: 'no_credential';
+  failureCode?: 'no_credential' | 'run_exceeds_allocation';
 }
 
 const act = proxyActivities<RunActivities>({ startToCloseTimeout: '2 minutes', retry: RETRY });
@@ -224,6 +243,10 @@ function isNoCredential(err: unknown): boolean {
   return (
     err instanceof ActivityFailure && err.cause instanceof ApplicationFailure && err.cause.type === NO_AGENT_CREDENTIAL
   );
+}
+
+function isExceedsAllocation(err: unknown): boolean {
+  return err instanceof ApplicationFailure && err.type === EXCEEDS_ALLOCATION;
 }
 
 function failureReason(err: unknown): string {
@@ -277,6 +300,14 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   let reopenKeeps = false;
   /** `patched('ticket-reply')`, read once right after `reopenKeeps`; false refuses `replyRun`. */
   let ticketReply = false;
+  /** `patched('resource-gate')`, read once right after `ticketReply`; false keeps the per-project gate for runs that started before. */
+  let resourceGate = false;
+  /** `patched('wait-reason-follows-gate')`, read only when a run really queues (a run that starts at once records no marker); false keeps the reason written once. */
+  let waitReasonFollowsGate = false;
+  /** The newest reason the gate sent that the run has not written yet (kept from a signal that lands before the wait starts). */
+  let pendingWaitReason: WaitReason | undefined;
+  /** The reason `runs.wait_reason` holds now. */
+  let shownWaitReason: WaitReason | undefined;
   /** The answer from the ticket the next resume carries as its note; cleared once the resume ends, either way. */
   let pendingReply: RunReplyArg | undefined;
   /** The run entered Needs you and the ticket has not been told yet; the main loop posts the question comment. */
@@ -397,6 +428,11 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   // A `granted` that arrives after the run stopped waiting (cancelled, or already granted) changes nothing.
   setHandler(granted, () => {
     isGranted = true;
+  });
+  // A reason that arrives once the run is granted changes nothing. One that lands before the wait starts (the run is
+  // still writing its first reason) is kept and applied when the wait begins.
+  setHandler(waitReasonChanged, (reason) => {
+    if (!isGranted) pendingWaitReason = reason;
   });
   // The decisions live in ./agent-phase (pure, unit-tested); this only applies the result and restarts the idle timer.
   const onTurn = (event: TurnEvent): void => {
@@ -589,13 +625,71 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       exitCode?: number;
       failureReason?: string;
       failureStage?: 'setup' | 'agent';
-      failureCode?: 'no_credential';
+      failureCode?: 'no_credential' | 'run_exceeds_allocation';
+      reserved?: ResourceVector;
+      waitReason?: WaitReason | null;
       session?: null;
       keepAgentNote?: boolean;
       reopen?: boolean;
       reopened?: boolean;
     } = {},
   ) => act.setRunStatus({ orgId, runId, status: s, ...extra, at: new Date().toISOString() });
+
+  /** What the run holds once granted: its runner size, written with `starting`. Nothing before the resource gate. */
+  const reservation = (c: RunContext): { reserved?: ResourceVector } =>
+    resourceGate ? { reserved: c.allocation.runner } : {};
+
+  /** Asks the gate for a slot of the project's runner size. A run from before the resource gate asks its own gate. */
+  async function requestGate(c: RunContext, kind: RunKind): Promise<RequestSlotResult | undefined> {
+    if (!resourceGate) {
+      // A run from before the resource gate keeps asking its own project gate (ADR 0043, rollout): its load result has
+      // no allocation, so the platform gate would know no limits for it. Same activity name as its recorded calls.
+      return settled.requestSlot({ projectId: c.projectId, runId, limit: c.maxConcurrentRuns });
+    }
+    const { runner, ...seed } = c.allocation;
+    return settled.requestSlot({ orgId, projectId: c.projectId, runId, vector: runner, kind, seed });
+  }
+
+  /** A run too big for any maximum fails at once; a queued run records why it waits. */
+  async function showQueueReason(slot: RequestSlotResult | undefined, extra: { keepAgentNote?: boolean } = {}) {
+    if (!resourceGate || slot === undefined) return;
+    if (slot.failCode !== null) {
+      throw ApplicationFailure.nonRetryable('The run needs more than its allocation allows', EXCEEDS_ALLOCATION);
+    }
+    if (slot.queued && slot.reason !== null) {
+      await status('queued', { ...extra, waitReason: slot.reason });
+      shownWaitReason = slot.reason;
+    }
+  }
+
+  /** Waits for `granted`; while it waits, a queued run's reason follows the gate (BR-10, BR-11). */
+  async function waitForGrant(
+    slot: RequestSlotResult | undefined,
+    extra: { keepAgentNote?: boolean } = {},
+  ): Promise<void> {
+    waitReasonFollowsGate = slot?.queued === true && resourceGate && patched(WAIT_REASON_FOLLOWS_GATE_PATCH);
+    if (!waitReasonFollowsGate) {
+      pendingWaitReason = undefined;
+      await condition(() => isGranted);
+      return;
+    }
+    try {
+      while (!isGranted) {
+        await condition(() => isGranted || pendingWaitReason !== undefined);
+        const next = pendingWaitReason;
+        pendingWaitReason = undefined;
+        if (isGranted || next === undefined || next === shownWaitReason) continue;
+        await status('queued', { ...extra, waitReason: next });
+        shownWaitReason = next;
+      }
+    } finally {
+      pendingWaitReason = undefined;
+    }
+  }
+
+  /** Lets go of the run's slot (the gate drops a run it does not hold, so repeating is harmless). */
+  const releaseGate = (c: RunContext) =>
+    getExternalWorkflowHandle(resourceGate ? RESOURCE_GATE_ID : `gate-${c.projectId}`).signal(releaseSlot, runId);
 
   async function run(): Promise<Outcome | typeof ALREADY_FINAL> {
     ctx = await act.loadRun(orgId, runId);
@@ -612,6 +706,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     finishReparks = patched(FINISH_REPARKS_PATCH);
     reopenKeeps = patched(REOPEN_KEEPS_RESULT_PATCH);
     ticketReply = patched(TICKET_REPLY_PATCH);
+    resourceGate = patched(RESOURCE_GATE_PATCH);
     if (c.leaseTtlSeconds !== undefined) leaseTtlMs = c.leaseTtlSeconds * 1000;
 
     // 1. Acquire a slot.
@@ -620,18 +715,19 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     // Race note: a cancel here waits for the request to land (WAIT_CANCELLATION_COMPLETED), so finalize's releaseSlot
     // is always signalled after requestSlot and the gate drops the run. A `granted` the gate sent before it saw the
     // release only flips `isGranted`, which nobody reads any more.
-    const slot = await settled.requestSlot({ projectId: c.projectId, runId, limit: c.maxConcurrentRuns });
+    const slot = await requestGate(c, 'new');
+    await showQueueReason(slot);
     // Best effort: a ticket comment that cannot be posted must not hold up or fail the run.
     if (patched(QUEUED_COMMENT_PATCH) && slot?.queued === true) {
       await attempt('postComment(queued)', () => settled.postComment(c, 'queued'));
     }
-    await condition(() => isGranted);
+    await waitForGrant(slot);
 
     // 2-3. Start. The hard timer covers everything from here on (up to 7 days; the token is refreshed meanwhile).
     phase = 'starting';
     const timeoutSeconds = c.timeoutSeconds;
     startHardTimer(timeoutSeconds, false);
-    await status('starting');
+    await status('starting', reservation(c));
     // The workspace token is minted inside this activity and never enters workflow history (ruling R19).
     jobMayExist = true;
     podStartedMs = Date.now();
@@ -1006,7 +1102,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     log.info('run parked', { usedSeconds });
     await kubeAct().deleteJob(c);
     slotRequested = false;
-    await attempt('releaseSlot', () => getExternalWorkflowHandle(`gate-${c.projectId}`).signal(releaseSlot, runId));
+    await attempt('releaseSlot', () => releaseGate(c));
     // `resumeAccepted` here is a Resume queued behind the ending: the activity records it if nothing is kept to resume from.
     resumedKeep = undefined;
     const parked = await act.parkRun(c, {
@@ -1137,10 +1233,13 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         await status('queued', { reopen: true, keepAgentNote: true, ...(reopened ? { reopened: true } : {}) });
         slotRequested = true;
         isGranted = false;
-        await settled.requestSlot({ projectId: c.projectId, runId, limit: c.maxConcurrentRuns });
-        await condition(() => isGranted);
+        shownWaitReason = undefined;
+        // A person's Resume waits for capacity; a crash restart and a reopened session never do (BR-18).
+        const slot = await requestGate(c, resumeIsAutomatic ? 'restart' : kind === 'done' ? 'reopen' : 'resume');
+        await showQueueReason(slot, { keepAgentNote: true });
+        await waitForGrant(slot, { keepAgentNote: true });
         // A resume keeps the agent's last note until the agent says something new (#322).
-        await status('starting', { keepAgentNote: true });
+        await status('starting', { keepAgentNote: true, ...reservation(c) });
         const allowance = sessionAllowanceSeconds(c.timeoutSeconds, usedSeconds, true, c.resumeMinSeconds);
         podStartedMs = Date.now();
         jobMayExist = true;
@@ -1170,6 +1269,8 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     } catch (err) {
       // A cancellation that is not the resume's own (a run-level stop) belongs to finalize.
       if (isCancellation(err) && resumeAbortReason === undefined) throw err;
+      // A run too big for its allocation never fits: it fails now, and finalize frees the slot.
+      if (isExceedsAllocation(err)) throw err;
       if (
         resumeAbortReason === undefined &&
         err instanceof ActivityFailure &&
@@ -1220,7 +1321,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       await kubeAct().deleteJob(c);
       if (slotRequested) {
         slotRequested = false;
-        await attempt('releaseSlot', () => getExternalWorkflowHandle(`gate-${c.projectId}`).signal(releaseSlot, runId));
+        await attempt('releaseSlot', () => releaseGate(c));
       }
       await act.restoreParked(c, {
         kind,
@@ -1268,6 +1369,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         status: 'failed',
         failureReason: failureReason(err),
         ...(isNoCredential(err) ? { failureCode: 'no_credential' as const } : {}),
+        ...(isExceedsAllocation(err) ? { failureCode: 'run_exceeds_allocation' as const } : {}),
         podExited: false,
       };
     }
@@ -1340,7 +1442,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       }
       if (c && slotRequested) {
         slotRequested = false;
-        await attempt('releaseSlot', () => getExternalWorkflowHandle(`gate-${c.projectId}`).signal(releaseSlot, runId));
+        await attempt('releaseSlot', () => releaseGate(c));
       }
     });
     phase = 'done';

@@ -351,23 +351,170 @@ describe('projects', () => {
     expect((back.json() as ProjectDto).setupStep).toBe('skills');
   });
 
-  it('maxConcurrentRuns change signals the gate via signalWithStart', async () => {
-    const p = (await createProject({})).json() as ProjectDto;
-    t.temporal.reset();
-    await patch(p.id, { name: 'renamed' });
-    expect(t.temporal.callsOfKind('signalWithStart')).toHaveLength(0);
-    const res = await patch(p.id, { maxConcurrentRuns: 2 });
-    expect(res.statusCode).toBe(200);
-    const calls = t.temporal.callsOfKind('signalWithStart');
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.workflowId).toBe(`gate-${p.id}`);
-    expect(calls[0]?.args[0]).toBe('ProjectGateWorkflow');
-    expect(calls[0]?.args[1]).toMatchObject({
-      workflowId: `gate-${p.id}`,
-      taskQueue: 'agentdesk',
-      signal: 'setLimit',
-      signalArgs: [2],
-      args: [{ projectId: p.id, limit: 2 }],
+  describe('runner size and derived concurrency (BR-8, BR-9, BR-31)', () => {
+    const runner = { cpuMillicores: 1000, memoryMiB: 2048 };
+
+    async function setOrgLimits(orgId: string, cpuMax: number, memMax: number): Promise<void> {
+      for (const [dimension, maximum] of [
+        ['cpu', cpuMax],
+        ['memory', memMax],
+      ] as const) {
+        await t.db.pool.query(
+          `insert into platform_org_allocations (target_org_id, dimension, guaranteed, maximum)
+           values ($1, $2, 0, $3)
+           on conflict (target_org_id, dimension) do update set maximum = excluded.maximum`,
+          [orgId, dimension, maximum],
+        );
+      }
+    }
+    async function setProjectLimits(projectId: string, cpuMax: number, memMax: number): Promise<void> {
+      for (const [dimension, maximum] of [
+        ['cpu', cpuMax],
+        ['memory', memMax],
+      ] as const) {
+        await asOrg(
+          aliceOrg,
+          `insert into resource_allocations (org_id, project_id, dimension, guaranteed, maximum)
+           values ($1, $2, $3, 0, $4)
+           on conflict (org_id, project_id, dimension) do update set maximum = excluded.maximum`,
+          [aliceOrg, projectId, dimension, maximum],
+        );
+      }
+    }
+    const auditRows = (projectId: string) =>
+      asOrg(
+        aliceOrg,
+        `select action, payload, project_ids from audit_log where action = 'project.runner_size.updated' and $1 = any(project_ids)`,
+        [projectId],
+      );
+
+    it('a project admin sets the runner size and the DTO derives maxConcurrentRuns from it', async () => {
+      await setOrgLimits(aliceOrg, 16000, 65536);
+      const p = (await createProject({})).json() as ProjectDto;
+      await setProjectLimits(p.id, 4000, 4096);
+      const res = await patch(p.id, { runnerSize: runner });
+      expect(res.statusCode).toBe(200);
+      // CPU allows 4, memory allows 2: the lower wins.
+      expect(expectContract('projects.update', res)).toMatchObject({ runnerSize: runner, maxConcurrentRuns: 2 });
+      const got = await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie: alice } });
+      expect(expectContract('projects.get', got)).toMatchObject({ runnerSize: runner, maxConcurrentRuns: 2 });
+      const list = await t.app.inject({ method: 'GET', url: '/api/projects', headers: { cookie: alice } });
+      const row = (expectContract('projects.list', list) as Page<ProjectDto>).items.find((x) => x.id === p.id);
+      expect(row).toMatchObject({ runnerSize: runner, maxConcurrentRuns: 2 });
+      // The signal path is gone: saving a runner size starts or signals no gate.
+      expect(t.temporal.callsOfKind('signalWithStart')).toHaveLength(0);
+    });
+
+    it('a runner size above the project maximum is 409 runner_over_maximum and nothing is saved', async () => {
+      await setOrgLimits(aliceOrg, 16000, 65536);
+      const p = (await createProject({})).json() as ProjectDto;
+      await setProjectLimits(p.id, 4000, 4096);
+      const res = await patch(p.id, { runnerSize: { cpuMillicores: 5000, memoryMiB: 2048 } });
+      expect(res.statusCode).toBe(409);
+      const body = res.json() as { type: string; errors: { pointer: string }[] };
+      expect(body.type).toBe('runner_over_maximum');
+      expect(body.errors.map((e) => e.pointer)).toEqual(['/runnerSize/cpuMillicores']);
+      const after = await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie: alice } });
+      expect((after.json() as ProjectDto).runnerSize).toBeNull();
+      expect((await auditRows(p.id)).rows).toEqual([]);
+    });
+
+    it('a runner size of zero is refused', async () => {
+      const p = (await createProject({})).json() as ProjectDto;
+      for (const runnerSize of [
+        { cpuMillicores: 0, memoryMiB: 2048 },
+        { cpuMillicores: 1000, memoryMiB: 0 },
+      ]) {
+        expect((await patch(p.id, { runnerSize })).statusCode).toBe(400);
+      }
+    });
+
+    it('a project with no limits derives 0 runs at once', async () => {
+      await setOrgLimits(aliceOrg, 0, 0);
+      const p = (await createProject({})).json() as ProjectDto;
+      const res = await patch(p.id, { runnerSize: runner });
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as ProjectDto).maxConcurrentRuns).toBe(0);
+      expect(
+        (
+          (
+            await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie: alice } })
+          ).json() as ProjectDto
+        ).maxConcurrentRuns,
+      ).toBe(0);
+    });
+
+    it('BR-31: lowering the project maximum below a set runner size is saved by the limits and keeps the runner size', async () => {
+      await setOrgLimits(aliceOrg, 16000, 65536);
+      const p = (await createProject({})).json() as ProjectDto;
+      await setProjectLimits(p.id, 4000, 4096);
+      expect((await patch(p.id, { runnerSize: runner })).statusCode).toBe(200);
+      await setProjectLimits(p.id, 500, 4096);
+      const got = await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie: alice } });
+      expect(expectContract('projects.get', got)).toMatchObject({ runnerSize: runner, maxConcurrentRuns: 0 });
+    });
+
+    it('a request with maxConcurrentRuns is not stored and signals nothing', async () => {
+      await setOrgLimits(aliceOrg, 16000, 65536);
+      const p = (await createProject({})).json() as ProjectDto;
+      await setProjectLimits(p.id, 4000, 4096);
+      await patch(p.id, { runnerSize: runner });
+      t.temporal.reset();
+      const res = await patch(p.id, { maxConcurrentRuns: 9 });
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as ProjectDto).maxConcurrentRuns).toBe(2);
+      expect(t.temporal.callsOfKind('signalWithStart')).toHaveLength(0);
+      const row = await asOrg(aliceOrg, 'select max_concurrent_runs from projects where id = $1', [p.id]);
+      expect(row.rows[0]?.['max_concurrent_runs']).not.toBe(9);
+    });
+
+    it('writes an audit row with the before and after numbers only', async () => {
+      await setOrgLimits(aliceOrg, 16000, 65536);
+      const p = (await createProject({})).json() as ProjectDto;
+      await setProjectLimits(p.id, 4000, 8192);
+      await patch(p.id, { runnerSize: runner });
+      await patch(p.id, { runnerSize: { cpuMillicores: 2000, memoryMiB: 4096 } });
+      const rows = (await auditRows(p.id)).rows;
+      expect(rows).toHaveLength(2);
+      expect(rows.map((r) => r['payload'])).toEqual(
+        expect.arrayContaining([
+          { actorKind: 'member', projectId: p.id, before: null, after: runner },
+          {
+            actorKind: 'member',
+            projectId: p.id,
+            before: runner,
+            after: { cpuMillicores: 2000, memoryMiB: 4096 },
+          },
+        ]),
+      );
+    });
+
+    it('an unchanged runner size writes no audit row', async () => {
+      await setOrgLimits(aliceOrg, 16000, 65536);
+      const p = (await createProject({})).json() as ProjectDto;
+      await setProjectLimits(p.id, 4000, 8192);
+      await patch(p.id, { runnerSize: runner });
+      await patch(p.id, { runnerSize: runner });
+      expect((await auditRows(p.id)).rows).toHaveLength(1);
+    });
+
+    it('roles: a member gets 403, an admin of P1 gets 404 for P2, and an admin of P1 can set P1', async () => {
+      await setOrgLimits(aliceOrg, 16000, 65536);
+      const p1 = (await createProject({})).json() as ProjectDto;
+      const p2 = (await createProject({})).json() as ProjectDto;
+      await setProjectLimits(p1.id, 4000, 8192);
+      const member = await inviteAndLogin(t, aliceOrg, 'rs-member', 'member', { type: 'org' });
+      const admin = await inviteAndLogin(t, aliceOrg, 'rs-admin', 'admin', { type: 'project', projectIds: [p1.id] });
+      expect((await patch(p1.id, { runnerSize: runner }, member)).statusCode).toBe(403);
+      expect((await patch(p2.id, { runnerSize: runner }, admin)).statusCode).toBe(404);
+      expect((await patch(p1.id, { runnerSize: runner }, admin)).statusCode).toBe(200);
+      const p2After = await t.app.inject({ method: 'GET', url: `/api/projects/${p2.id}`, headers: { cookie: alice } });
+      expect((p2After.json() as ProjectDto).runnerSize).toBeNull();
+    });
+
+    it('another org gets 404 and changes nothing', async () => {
+      const p = (await createProject({})).json() as ProjectDto;
+      expect((await patch(p.id, { runnerSize: runner }, bob)).statusCode).toBe(404);
     });
   });
 
@@ -660,7 +807,7 @@ describe('projects', () => {
     });
     expect(bad.statusCode).toBe(400);
     const p = (await createProject({})).json() as ProjectDto;
-    expect((await patch(p.id, { maxConcurrentRuns: 0 })).statusCode).toBe(400);
+    expect((await patch(p.id, { runnerSize: { cpuMillicores: 0, memoryMiB: 1024 } })).statusCode).toBe(400);
     // The caller may read projects, so a malformed id is a target that does not exist (the guard looks the target up
     // before the pipe parses the param).
     const badId = await t.app.inject({ method: 'GET', url: '/api/projects/not-a-uuid', headers: { cookie: alice } });
@@ -691,7 +838,7 @@ describe('projects', () => {
     const created = await createProject({ triggerMode: 'polling' });
     expect(created.statusCode).toBe(201);
     const p = created.json() as ProjectDto;
-    expect((await patch(p.id, { pollIntervalSeconds: 600, maxConcurrentRuns: 3 })).statusCode).toBe(200);
+    expect((await patch(p.id, { pollIntervalSeconds: 600 })).statusCode).toBe(200);
     expect((await patch(p.id, { triggerMode: 'webhook' })).statusCode).toBe(200);
     const del = await t.app.inject({ method: 'DELETE', url: `/api/projects/${p.id}`, headers: { cookie: alice } });
     expect(del.statusCode).toBe(204);

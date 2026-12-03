@@ -1,0 +1,396 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { platformAllocationFixtures, resourcePoolFixtures } from '../../src/mocks/dto/resources';
+import { answerJson, answerRequest, cores, gb, seedPlatform } from './mock';
+
+/*
+ * The platform admin's Capacity page (spec 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements":
+ * TC-1.1, TC-6.4, TC-6.5, TC-7.4, TC-23.1 to TC-23.5, TC-25.1 to TC-25.3, TC-26.1, TC-26.2, TC-30.1 to TC-30.3).
+ *
+ * The mock store (src/mocks/dto/resources.ts) holds five orgs and a pool of 64 CPU and 256 GB: Harbor Labs, Northwind
+ * Analytics and Riverside (with limits), Acme Rockets and Bluefin Health (0 and 0, the "Org A" and "Org B" of the cases).
+ * The default answers keep a save in memory, but a page load reseeds the store, so "after a reload" is read after
+ * leaving the page by its side menu and coming back (client-side navigation, no second goto). A case that needs other
+ * figures than the fixtures (a total of 16 CPU) states them with `answerJson`; that case saves nothing.
+ */
+test.describe.configure({ timeout: 60_000 });
+
+const CAPACITY = '/platform/capacity';
+const ACME = 'Acme Rockets';
+const BLUEFIN = 'Bluefin Health';
+const HARBOR = 'Harbor Labs';
+const NORTHWIND = 'Northwind Analytics';
+const CPU = 'CPU (cores)';
+const MEM = 'Memory (GB)';
+
+async function open(page: Page): Promise<void> {
+  await seedPlatform(page, 'platformAdminOrgs');
+  await page.goto(CAPACITY);
+  await expect(page.getByRole('heading', { name: 'Capacity', level: 1 })).toBeVisible();
+  await expect(field(page, ACME, 'Maximum', CPU)).toBeVisible();
+}
+
+const field = (page: Page, org: string, kind: 'Guaranteed' | 'Maximum', dim: typeof CPU | typeof MEM): Locator =>
+  page.getByRole('textbox', { name: `${org} ${kind} ${dim}`, exact: true });
+const review = (page: Page): Locator => page.getByRole('button', { name: 'Review changes', exact: true });
+const dialog = (page: Page): Locator => page.getByRole('dialog', { name: 'Review changes' });
+const saveAll = (page: Page): Locator => dialog(page).getByRole('button', { name: 'Save all', exact: true });
+const platformMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Platform menu' });
+const saved = (page: Page): Locator => page.getByText('Capacity saved', { exact: true });
+
+/** Leaves the page by its side menu and comes back: what the server holds is read again, edits not saved are gone. */
+async function leaveAndReturn(page: Page): Promise<void> {
+  await platformMenu(page).getByRole('link', { name: 'Platform admins', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Platform admins', level: 1 })).toBeVisible();
+  await platformMenu(page).getByRole('link', { name: 'Capacity', exact: true }).click();
+  await expect(field(page, ACME, 'Maximum', CPU)).toBeVisible();
+}
+
+async function fill(locator: Locator, value: string): Promise<void> {
+  await locator.fill(value);
+}
+
+/** An org row of the allocation list: limits as cores and GB, nothing running. */
+function orgRow(n: number, orgName: string, cpu: [number, number], memory: [number, number]) {
+  return {
+    orgId: `b9000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    orgName,
+    version: n,
+    limits: {
+      cpu: { guaranteed: cores(cpu[0]), maximum: cores(cpu[1]) },
+      memory: { guaranteed: gb(memory[0]), maximum: gb(memory[1]) },
+    },
+    reserved: { cpu: 0, memory: 0 },
+    borrowed: { cpu: 0, memory: 0 },
+  };
+}
+
+/** A pool with the given totals and the guarantees given out (cores and GB); nothing runs. */
+function pool(total: [number, number] | null, given: [number, number]) {
+  const dim = (unit: (n: number) => number, max: number | null, g: number) => ({
+    guaranteed: unit(g),
+    maximum: max === null ? null : unit(max),
+    reserved: 0,
+    borrowed: 0,
+    available: max === null ? null : unit(max),
+  });
+  return {
+    figures: { cpu: dim(cores, total?.[0] ?? null, given[0]), memory: dim(gb, total?.[1] ?? null, given[1]) },
+    overAllocated: false,
+  };
+}
+
+const wholeList = (items: unknown[]) => ({ items, page: 1, pageSize: Math.max(items.length, 1), total: items.length });
+
+test.describe('BR-1: a platform bulk save', () => {
+  test('TC-1.1: two orgs are given limits in one review, and the table shows them after leaving and returning', async ({
+    page,
+  }) => {
+    await open(page);
+    await fill(field(page, ACME, 'Guaranteed', CPU), '4');
+    await fill(field(page, ACME, 'Guaranteed', MEM), '16');
+    await fill(field(page, ACME, 'Maximum', CPU), '8');
+    await fill(field(page, ACME, 'Maximum', MEM), '32');
+    await fill(field(page, BLUEFIN, 'Guaranteed', CPU), '2');
+    await fill(field(page, BLUEFIN, 'Guaranteed', MEM), '8');
+    await fill(field(page, BLUEFIN, 'Maximum', CPU), '6');
+    await fill(field(page, BLUEFIN, 'Maximum', MEM), '24');
+    await review(page).click();
+    await saveAll(page).click();
+
+    await expect(saved(page)).toBeVisible();
+    await leaveAndReturn(page);
+    for (const [org, values] of [
+      [ACME, ['4', '16', '8', '32']],
+      [BLUEFIN, ['2', '8', '6', '24']],
+    ] as const) {
+      await expect(field(page, org, 'Guaranteed', CPU)).toHaveValue(values[0]);
+      await expect(field(page, org, 'Guaranteed', MEM)).toHaveValue(values[1]);
+      await expect(field(page, org, 'Maximum', CPU)).toHaveValue(values[2]);
+      await expect(field(page, org, 'Maximum', MEM)).toHaveValue(values[3]);
+    }
+  });
+});
+
+test.describe('BR-6: a Maximum above the platform total', () => {
+  test('TC-6.4: a Maximum above the total shows an inline error at review and Save all cannot apply it', async ({
+    page,
+  }) => {
+    // Total 16 CPU and 64 GB; Org A and Org B at 0 and 0.
+    await answerJson(page, [
+      { path: '^/api/platform/resource-pool$', body: pool([16, 64], [0, 0]) },
+      {
+        path: '^/api/platform/resource-allocations$',
+        body: wholeList([orgRow(4, 'Org A', [0, 0], [0, 0]), orgRow(5, 'Org B', [0, 0], [0, 0])]),
+      },
+    ]);
+    await seedPlatform(page, 'platformAdminOrgs');
+    await page.goto(CAPACITY);
+    await expect(field(page, 'Org A', 'Maximum', CPU)).toBeVisible();
+
+    await fill(field(page, 'Org A', 'Maximum', CPU), '17');
+    await review(page).click();
+
+    await expect(page.getByText('Maximum is larger than the platform capacity', { exact: true })).toBeVisible();
+    await expect(saveAll(page)).toBeDisabled();
+    await expect(saved(page)).toHaveCount(0);
+  });
+
+  test('TC-6.5: a Maximum equal to the total is saved', async ({ page }) => {
+    await open(page);
+    await fill(field(page, ACME, 'Maximum', CPU), '64');
+    await review(page).click();
+    await saveAll(page).click();
+
+    await expect(saved(page)).toBeVisible();
+  });
+});
+
+test.describe('BR-7: the budget counts every org', () => {
+  test('TC-7.4: editing one org still checks every guarantee against the total, and the footer says so', async ({
+    page,
+  }) => {
+    // Total 16 CPU. Org A guarantees 10 and Org C 4, both saved; Org B has a Maximum of 4 and no guarantee.
+    await answerJson(page, [
+      { path: '^/api/platform/resource-pool$', body: pool([16, 64], [14, 0]) },
+      {
+        path: '^/api/platform/resource-allocations$',
+        body: wholeList([
+          orgRow(4, 'Org A', [10, 10], [0, 0]),
+          orgRow(5, 'Org B', [0, 4], [0, 0]),
+          orgRow(6, 'Org C', [4, 4], [0, 0]),
+        ]),
+      },
+    ]);
+    await seedPlatform(page, 'platformAdminOrgs');
+    await page.goto(CAPACITY);
+    await expect(field(page, 'Org B', 'Guaranteed', CPU)).toBeVisible();
+
+    await fill(field(page, 'Org B', 'Guaranteed', CPU), '3');
+    await review(page).click();
+
+    await expect(page.getByText('Guarantees add up to more than the platform capacity', { exact: true })).toBeVisible();
+    await expect(saveAll(page)).toBeDisabled();
+    await expect(dialog(page)).toContainText('Budget: 17 CPU');
+    await expect(dialog(page)).toContainText('of 16 CPU');
+    await expect(dialog(page)).toContainText('guaranteed');
+  });
+});
+
+test.describe('BR-23: review before saving', () => {
+  test('TC-23.1: the review lists the two edited orgs with before and after, and not the third', async ({ page }) => {
+    await open(page);
+    await fill(field(page, HARBOR, 'Guaranteed', CPU), '15');
+    await fill(field(page, NORTHWIND, 'Guaranteed', CPU), '11');
+    await review(page).click();
+
+    await expect(dialog(page).getByText(HARBOR, { exact: true })).toBeVisible();
+    await expect(dialog(page).getByText(NORTHWIND, { exact: true })).toBeVisible();
+    await expect(dialog(page).getByText(/^Riverside/)).toHaveCount(0);
+    await expect(dialog(page).getByText('Guaranteed CPU: 16 → 15 cores', { exact: true })).toBeVisible();
+    await expect(dialog(page).getByText('Guaranteed CPU: 12 → 11 cores', { exact: true })).toBeVisible();
+  });
+
+  test('TC-23.2: one edited org shows that row only, and the budget footer counts every org', async ({ page }) => {
+    await open(page);
+    await fill(field(page, HARBOR, 'Guaranteed', CPU), '15');
+    await review(page).click();
+
+    await expect(dialog(page).getByText(HARBOR, { exact: true })).toBeVisible();
+    await expect(dialog(page).getByText(NORTHWIND, { exact: true })).toHaveCount(0);
+    // 36 CPU given out less the 1 lowered; the 144 GB of the other orgs are in the count too.
+    await expect(dialog(page)).toContainText('Budget: 35 CPU · 144 GB of 64 CPU · 256 GB guaranteed');
+  });
+
+  test('TC-23.3: Save all saves both changes together, and they show after leaving and returning', async ({ page }) => {
+    await open(page);
+    await fill(field(page, HARBOR, 'Guaranteed', CPU), '15');
+    await fill(field(page, NORTHWIND, 'Guaranteed', CPU), '11');
+    await review(page).click();
+    await saveAll(page).click();
+
+    await expect(saved(page)).toBeVisible();
+    await leaveAndReturn(page);
+    await expect(field(page, HARBOR, 'Guaranteed', CPU)).toHaveValue('15');
+    await expect(field(page, NORTHWIND, 'Guaranteed', CPU)).toHaveValue('11');
+  });
+
+  test('TC-23.4: Cancel closes the review, keeps the entries in the table and saves nothing', async ({ page }) => {
+    await open(page);
+    await fill(field(page, HARBOR, 'Guaranteed', CPU), '15');
+    await fill(field(page, NORTHWIND, 'Guaranteed', CPU), '11');
+    await review(page).click();
+    await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(field(page, HARBOR, 'Guaranteed', CPU)).toHaveValue('15');
+    await expect(field(page, NORTHWIND, 'Guaranteed', CPU)).toHaveValue('11');
+    await expect(saved(page)).toHaveCount(0);
+
+    await leaveAndReturn(page);
+    await expect(field(page, HARBOR, 'Guaranteed', CPU)).toHaveValue('16');
+    await expect(field(page, NORTHWIND, 'Guaranteed', CPU)).toHaveValue('12');
+  });
+
+  test('TC-23.5: with no edit made, Review changes is disabled', async ({ page }) => {
+    await open(page);
+
+    await expect(review(page)).toBeDisabled();
+  });
+});
+
+test.describe('BR-25: the total is below the guarantees', () => {
+  const overAllocated = (page: Page) =>
+    answerJson(page, [{ path: '^/api/platform/resource-pool$', body: resourcePoolFixtures.overAllocated }]);
+
+  test('TC-25.1: a red banner says the capacity is below the guarantees', async ({ page }) => {
+    await overAllocated(page);
+    await open(page);
+
+    await expect(
+      page.getByText(
+        'Platform capacity is below what organizations are guaranteed. Running runs keep going. You can save only changes that do not raise any guarantee.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+  });
+
+  test('TC-25.2: raising a guarantee shows an error at review and Save all is blocked', async ({ page }) => {
+    await overAllocated(page);
+    await open(page);
+    await fill(field(page, NORTHWIND, 'Guaranteed', CPU), '13');
+    await review(page).click();
+
+    await expect(
+      page.getByText(
+        'Platform capacity is below what organizations are guaranteed. Lower a guarantee instead of raising it.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(saveAll(page)).toBeDisabled();
+  });
+
+  test('TC-25.3: lowering a guarantee while the total stays over is accepted', async ({ page }) => {
+    await overAllocated(page);
+    await open(page);
+    await fill(field(page, HARBOR, 'Guaranteed', CPU), '15');
+    await review(page).click();
+    await expect(saveAll(page)).toBeEnabled();
+    await saveAll(page).click();
+
+    await expect(saved(page)).toBeVisible();
+  });
+});
+
+test.describe('BR-26: the platform total is not set', () => {
+  const unset = (page: Page) =>
+    answerJson(page, [{ path: '^/api/platform/resource-pool$', body: resourcePoolFixtures.unset }]);
+
+  test('TC-26.1: the total shows Not set and a guarantee above 0 is refused with an inline error', async ({ page }) => {
+    await unset(page);
+    await open(page);
+
+    await expect(page.getByText('Not set', { exact: true }).first()).toBeVisible();
+    await expect(
+      page.getByText(
+        'Platform capacity is not set. Set it in the environment before giving any organization a guarantee.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await fill(field(page, ACME, 'Guaranteed', CPU), '1');
+    await review(page).click();
+
+    await expect(page.getByText('Set the platform capacity first', { exact: true })).toBeVisible();
+    await expect(saveAll(page)).toBeDisabled();
+    await expect(saved(page)).toHaveCount(0);
+  });
+
+  test('TC-26.2: an org set to 0 and 0 is saved while the total is not set', async ({ page }) => {
+    await unset(page);
+    await open(page);
+    // Harbor Labs has limits; setting all four to 0 is the change (an entry equal to the saved values is no edit).
+    for (const dim of [CPU, MEM] as const) {
+      await fill(field(page, HARBOR, 'Guaranteed', dim), '0');
+      await fill(field(page, HARBOR, 'Maximum', dim), '0');
+    }
+    await review(page).click();
+    await expect(saveAll(page)).toBeEnabled();
+    await saveAll(page).click();
+
+    await expect(saved(page)).toBeVisible();
+  });
+});
+
+test.describe('BR-30: the platform pool figures', () => {
+  test('TC-30.1: the summary shows Running now, Borrowed and Available as text and Guaranteed and Maximum on the bar', async ({
+    page,
+  }) => {
+    await open(page);
+
+    // The pool: 64 CPU and 256 GB; 28 and 112 running, 2 and 8 of it borrowed, 36 and 144 guaranteed to the orgs.
+    const cpu = page.getByRole('meter', { name: /^CPU:/ }).first();
+    await expect(cpu).toHaveAccessibleName('CPU: 28 of 64 cores running now, 2 cores borrowed, 36 cores available');
+    await expect(cpu).toHaveAttribute('aria-valuemax', '64');
+    await expect(cpu.locator('[data-marker="guaranteed"]')).toHaveAttribute('style', /left: 56\.25%/);
+    const memory = page.getByRole('meter', { name: /^Memory:/ }).first();
+    await expect(memory).toHaveAccessibleName('Memory: 112 of 256 GB running now, 8 GB borrowed, 144 GB available');
+    await expect(memory).toHaveAttribute('aria-valuemax', '256');
+    await expect(memory.locator('[data-marker="guaranteed"]')).toHaveAttribute('style', /left: 56\.25%/);
+    const card = cpu.locator('xpath=ancestor::div[contains(@class, "card")][1]');
+    await expect(card).toContainText('28 of 64 CPU');
+    await expect(card).toContainText('112 of 256 GB');
+    await expect(card).toContainText('Running now');
+    await expect(card).toContainText('Borrowed');
+    await expect(card).toContainText('Available');
+  });
+
+  test('TC-30.2: a pending page shows a skeleton until the list arrives', async ({ page }) => {
+    // Loading: the allocation list is held until released.
+    await answerRequest(page, { method: 'GET', path: '^/api/platform/resource-allocations$', times: 1, hold: true });
+    await seedPlatform(page, 'platformAdminOrgs');
+    await page.goto(CAPACITY);
+    await expect(page.getByRole('group', { name: 'Loading resources' })).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+    await expect(field(page, ACME, 'Maximum', CPU)).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Loading resources' })).toHaveCount(0);
+  });
+
+  test('TC-30.2: an unset total shows Not set in the summary', async ({ page }) => {
+    await answerJson(page, [{ path: '^/api/platform/resource-pool$', body: resourcePoolFixtures.unset }]);
+    await open(page);
+
+    await expect(page.getByText('Not set', { exact: true })).toHaveCount(2);
+  });
+
+  test('TC-30.2: a failing page shows the error Banner, and Retry shows the page', async ({ page }) => {
+    // Three failures cover the first load and its two retries; the next request succeeds.
+    await answerRequest(page, {
+      method: 'GET',
+      path: '^/api/platform/resource-allocations$',
+      times: 3,
+      problem: { status: 500, title: 'Internal server error' },
+    });
+    await seedPlatform(page, 'platformAdminOrgs');
+    await page.goto(CAPACITY);
+
+    await expect(page.getByText("Couldn't load capacity", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+
+    await expect(field(page, ACME, 'Maximum', CPU)).toBeVisible();
+  });
+
+  test('TC-30.3: an org whose running figures cannot be read shows Unavailable and the page does not error', async ({
+    page,
+  }) => {
+    await answerJson(page, [
+      {
+        path: '^/api/platform/resource-allocations$',
+        body: wholeList(platformAllocationFixtures.nullReserved),
+      },
+    ]);
+    await open(page);
+
+    const row = page.getByRole('row').filter({ hasText: HARBOR });
+    await expect(row.getByText('Unavailable', { exact: true })).toHaveCount(2);
+    await expect(page.getByText("Couldn't load capacity")).toHaveCount(0);
+  });
+});

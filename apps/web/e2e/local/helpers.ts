@@ -13,7 +13,10 @@ import {
 } from '@playwright/test';
 import {
   AccessDto,
+  type AllocationLimits,
   AgentDto,
+  PlatformResourceAllocationsResponse,
+  type RunnerSize,
   type AgentKind,
   AssignmentDto,
   type CreateAgentRequest,
@@ -147,6 +150,50 @@ export async function allPlatformAdmins(pa: APIRequestContext): Promise<Platform
 }
 
 /** Creates an org through `POST /api/platform/orgs` (its built-in roles are copied in). */
+/** Limits no e2e run reaches: guaranteed 0, so nothing is reserved for the org, and a maximum equal to the whole example pool (.env.example). */
+export const AMPLE_LIMITS: AllocationLimits = {
+  cpu: { guaranteed: 0, maximum: 64_000 },
+  memory: { guaranteed: 0, maximum: 131_072 },
+};
+
+/** Sets an org's platform limits through the platform route (as a platform admin), reading its current version first. */
+export async function seedOrgLimits(pa: APIRequestContext, orgId: string, limits: AllocationLimits): Promise<void> {
+  const list = PlatformResourceAllocationsResponse.parse(
+    await ok(await pa.get('/api/platform/resource-allocations?pageSize=100'), 200, 'platform resource allocations'),
+  );
+  const row = list.items.find((r) => r.orgId === orgId);
+  await ok(
+    await pa.put('/api/platform/resource-allocations', {
+      data: { rows: [{ orgId, version: row?.version ?? 0, limits }] },
+    }),
+    200,
+    `set org limits ${orgId}`,
+  );
+}
+
+/** Sets a project's limits through the org route; `api` is an org owner's or admin's client. */
+export async function seedProjectLimits(
+  api: APIRequestContext,
+  orgId: string,
+  projectId: string,
+  limits: AllocationLimits,
+): Promise<void> {
+  await ok(
+    await api.put(`/api/orgs/${orgId}/resource-allocations`, { data: { rows: [{ projectId, limits }] } }),
+    200,
+    `set project limits ${projectId}`,
+  );
+}
+
+/** Sets a project's runner size (what one run reserves) through the project route. */
+export async function setRunnerSize(api: APIRequestContext, projectId: string, size: RunnerSize): Promise<void> {
+  await ok(
+    await api.patch(`/api/projects/${projectId}`, { data: { runnerSize: size } }),
+    200,
+    `set runner size ${projectId}`,
+  );
+}
+
 export async function createOrg(pa: APIRequestContext, name: string, slug: string): Promise<CreateOrgResponse> {
   return CreateOrgResponse.parse(
     await ok(await pa.post('/api/platform/orgs', { data: { name, slug } }), 201, `create org ${slug}`),

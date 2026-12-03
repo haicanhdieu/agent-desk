@@ -10,6 +10,7 @@ import {
   type CreateRuleRequest,
   type CredentialType,
   type ProjectDto,
+  type RunnerSize,
   type SetupScriptDto,
   type SetupStep,
 } from '@agentdesk/contracts';
@@ -61,7 +62,7 @@ async function finishStep(
   org: string,
   project: ProjectDto,
   to: SetupStep,
-  extra: { maxConcurrentRuns?: number } = {},
+  extra: { runnerSize?: RunnerSize } = {},
 ): Promise<ProjectDto> {
   const setupStep = advance(project.setupStep, to);
   const body = { ...extra, ...(setupStep && { setupStep }) };
@@ -104,7 +105,8 @@ export interface AgentStepInput {
   kind: AgentKind;
   /** The default model; '' only for a kind whose model is optional. */
   model: string;
-  maxConcurrentRuns: number;
+  /** What one run reserves; runs at once is derived from it and the project maximum. */
+  runnerSize: RunnerSize;
   /** null = the kind needs no choice (nothing typed for a kind whose credential is optional). */
   credentialType: CredentialType | null;
   /** The typed secret; empty writes no credential. */
@@ -172,7 +174,7 @@ export function useSaveAgentStep(org: string) {
       if (tested === 'rejected' || tested === 'unreachable') {
         return { testFailed: { status: tested, message: AGENT_TEST_MESSAGES[tested] } };
       }
-      return { project: await finishStep(qc, org, project, 'setup', { maxConcurrentRuns: input.maxConcurrentRuns }) };
+      return { project: await finishStep(qc, org, project, 'setup', { runnerSize: input.runnerSize }) };
     } finally {
       running.current = false;
       setPending(false);
@@ -181,10 +183,10 @@ export function useSaveAgentStep(org: string) {
   };
 
   /** "Continue anyway" after a failed test: the agent and credential are saved, so only the project moves on. */
-  const continueAnyway = async (project: ProjectDto, maxConcurrentRuns: number): Promise<ProjectDto> => {
+  const continueAnyway = async (project: ProjectDto, runnerSize: RunnerSize): Promise<ProjectDto> => {
     setPending(true);
     try {
-      return await finishStep(qc, org, project, 'setup', { maxConcurrentRuns });
+      return await finishStep(qc, org, project, 'setup', { runnerSize });
     } finally {
       setPending(false);
     }

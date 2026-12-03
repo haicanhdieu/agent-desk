@@ -94,6 +94,7 @@ export const PLATFORM_AUDIT_ACTION_LABELS: Record<PlatformAuditAction, string> =
   'platform_admin.revoked': 'Platform admin revoked',
   'org.created': 'Organization created',
   'org.updated': 'Organization updated',
+  'resource_allocation.updated': 'Resource limits updated',
   'org.suspended': 'Organization suspended',
   'org.reactivated': 'Organization reactivated',
   'assignment.granted': 'Assignment added',
@@ -136,6 +137,8 @@ function platformAuditTail(dto: PlatformAuditEntryDto): AuditTextPart[] {
       if (slug) return [plain(' changed the URL of '), org, ...slugClause];
       return [plain(' updated '), org];
     }
+    case 'resource_allocation.updated':
+      return [plain(' updated the resource limits of '), org];
     case 'platform_admin.granted':
       return [plain(' added '), strong(target), plain(' as a platform admin')];
     case 'platform_admin.revoked':

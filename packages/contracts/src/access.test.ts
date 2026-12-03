@@ -179,12 +179,14 @@ describe('PERMISSION_LEVEL', () => {
         'org:update',
         'org:delete',
         'audit:read',
+        'resource-allocation:read',
+        'resource-allocation:update',
       ].sort(),
     );
   });
-  it('has 35 tenant and 17 platform permissions', () => {
-    expect(TENANT).toHaveLength(35);
-    expect(Permission.options).toHaveLength(52);
+  it('has 37 tenant and 19 platform permissions', () => {
+    expect(TENANT).toHaveLength(37);
+    expect(Permission.options).toHaveLength(56);
   });
   it('platform-audit:read is a platform permission the owner never holds (BR-45)', () => {
     expect(PERMISSION_LEVEL['platform-audit:read']).toBe('platform');

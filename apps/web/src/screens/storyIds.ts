@@ -14,6 +14,7 @@ const desk = 'Screens/Desk';
 const invitations = 'Screens/Invitations';
 const orgSettings = 'Screens/OrgSettings';
 const platform = 'Screens/Platform';
+const resources = 'Screens/Resources';
 
 /** The boards of design/prototype/project/canvas.json, in canvas order. */
 export const boardStories = {
@@ -521,6 +522,56 @@ export const boardStories = {
   PlatformOrgProjectsPhone: { title: platform, exportName: 'PlatformOrgProjectsPhone' },
   PlatformOrgMembersPhone: { title: platform, exportName: 'PlatformOrgMembersPhone' },
   PlatformOrgInvitationsPhone: { title: platform, exportName: 'PlatformOrgInvitationsPhone' },
+  OrgResources: { title: resources, exportName: 'OrgResources' },
+  OrgResourcesAtCapacity: { title: resources, exportName: 'OrgResourcesAtCapacity' },
+  OrgResourcesEmpty: { title: resources, exportName: 'OrgResourcesEmpty' },
+  OrgResourcesError: { title: resources, exportName: 'OrgResourcesError' },
+  OrgResourcesFieldErrors: { title: resources, exportName: 'OrgResourcesFieldErrors' },
+  OrgResourcesForbidden: { title: resources, exportName: 'OrgResourcesForbidden' },
+  OrgResourcesLoading: { title: resources, exportName: 'OrgResourcesLoading' },
+  OrgResourcesNoLimits: { title: resources, exportName: 'OrgResourcesNoLimits' },
+  OrgResourcesOverReserved: { title: resources, exportName: 'OrgResourcesOverReserved' },
+  OrgResourcesPlatformUnset: { title: resources, exportName: 'OrgResourcesPlatformUnset' },
+  OrgResourcesReadOnly: { title: resources, exportName: 'OrgResourcesReadOnly' },
+  OrgResourcesSaved: { title: resources, exportName: 'OrgResourcesSaved' },
+  OrgResourcesSaving: { title: resources, exportName: 'OrgResourcesSaving' },
+  OrgResourcesStaged: { title: resources, exportName: 'OrgResourcesStaged' },
+  OrgResourcesStale: { title: resources, exportName: 'OrgResourcesStale' },
+  PlatformCapacity: { title: resources, exportName: 'PlatformCapacity' },
+  PlatformCapacityEmpty: { title: resources, exportName: 'PlatformCapacityEmpty' },
+  PlatformCapacityError: { title: resources, exportName: 'PlatformCapacityError' },
+  PlatformCapacityFieldErrors: { title: resources, exportName: 'PlatformCapacityFieldErrors' },
+  PlatformCapacityForbidden: { title: resources, exportName: 'PlatformCapacityForbidden' },
+  PlatformCapacityLoading: { title: resources, exportName: 'PlatformCapacityLoading' },
+  PlatformCapacityOverAllocated: { title: resources, exportName: 'PlatformCapacityOverAllocated' },
+  PlatformCapacityReview: { title: resources, exportName: 'PlatformCapacityReview' },
+  PlatformCapacityReviewOne: { title: resources, exportName: 'PlatformCapacityReviewOne' },
+  PlatformCapacitySaved: { title: resources, exportName: 'PlatformCapacitySaved' },
+  PlatformCapacitySaveFailed: { title: resources, exportName: 'PlatformCapacitySaveFailed' },
+  PlatformCapacitySaving: { title: resources, exportName: 'PlatformCapacitySaving' },
+  PlatformCapacityStaged: { title: resources, exportName: 'PlatformCapacityStaged' },
+  PlatformCapacityStale: { title: resources, exportName: 'PlatformCapacityStale' },
+  PlatformCapacityUnset: { title: resources, exportName: 'PlatformCapacityUnset' },
+  PlatformCapacityUnsetFieldErrors: { title: resources, exportName: 'PlatformCapacityUnsetFieldErrors' },
+  DeskAgentLimitsRunner: { title: desk, exportName: 'DeskAgentLimitsRunner' },
+  DeskAgentLimitsRunnerAboveMax: { title: desk, exportName: 'DeskAgentLimitsRunnerAboveMax' },
+  DeskAgentLimitsRunnerFieldErrors: { title: desk, exportName: 'DeskAgentLimitsRunnerFieldErrors' },
+  DeskAgentLimitsRunnerReadOnly: { title: desk, exportName: 'DeskAgentLimitsRunnerReadOnly' },
+  DeskAgentLimitsRunnerSaving: { title: desk, exportName: 'DeskAgentLimitsRunnerSaving' },
+  DeskAgentLimitsNoLimits: { title: desk, exportName: 'DeskAgentLimitsNoLimits' },
+  DeskAgentLimitsPlatformUnset: { title: desk, exportName: 'DeskAgentLimitsPlatformUnset' },
+  DeskAgentLimitsUsageLoading: { title: desk, exportName: 'DeskAgentLimitsUsageLoading' },
+  DeskAgentLimitsUsageError: { title: desk, exportName: 'DeskAgentLimitsUsageError' },
+  Setup2AgentCodexRunner: { title: setup, exportName: 'Setup2AgentCodexRunner' },
+  Setup2AgentCodexRunnerFieldErrors: { title: setup, exportName: 'Setup2AgentCodexRunnerFieldErrors' },
+  RunsWaiting: { title: runs, exportName: 'RunsWaiting' },
+  RunsBlockedNoLimits: { title: runs, exportName: 'RunsBlockedNoLimits' },
+  RunsBlockedPlatformUnset: { title: runs, exportName: 'RunsBlockedPlatformUnset' },
+  RunWaiting: { title: detail, exportName: 'RunWaiting' },
+  RunBlockedNoLimits: { title: detail, exportName: 'RunBlockedNoLimits' },
+  RunBlockedNoProjectLimits: { title: detail, exportName: 'RunBlockedNoProjectLimits' },
+  RunBlockedPlatformUnset: { title: detail, exportName: 'RunBlockedPlatformUnset' },
+  RunFailedTooBig: { title: detail, exportName: 'RunFailedTooBig' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;
@@ -644,6 +695,11 @@ export const stateStories = {
   SetupWorkspaceStart: { title: setup, exportName: 'SetupWorkspaceStart', board: 'SetupWorkspace' },
   SetupWorkspaceRunning: { title: setup, exportName: 'SetupWorkspaceRunning', board: 'SetupWorkspace' },
   SetupWorkspaceFailed: { title: setup, exportName: 'SetupWorkspaceFailed', board: 'SetupWorkspace' },
+  PlatformCapacityReadOnly: { title: resources, exportName: 'PlatformCapacityReadOnly', board: 'PlatformCapacity' },
+  PlatformCapacityNoLimits: { title: resources, exportName: 'PlatformCapacityNoLimits', board: 'PlatformCapacity' },
+  PlatformAuditResourceLimits: { title: platform, exportName: 'PlatformAuditResourceLimits', board: 'PlatformAudit' },
+  OrgAuditResourceLimits: { title: orgSettings, exportName: 'OrgAuditResourceLimits', board: 'OrgAudit' },
+  DeskAuditResourceLimits: { title: desk, exportName: 'DeskAuditResourceLimits', board: 'DeskAudit' },
 } as const satisfies Record<string, BoardStory & { board: BoardName }>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

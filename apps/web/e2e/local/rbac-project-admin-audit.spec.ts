@@ -267,7 +267,7 @@ test.describe('BR-18: project changes are audited', () => {
     await patchProject(a, p1, POLLING, 'trigger mode');
     await patchProject(a, p1, { name: `Audit ${hex()}` }, 'name');
     await patchProject(a, p1, { pollIntervalSeconds: 900 }, 'poll interval');
-    await patchProject(a, p1, { maxConcurrentRuns: 4 }, 'a limit');
+    await patchProject(a, p1, { maxRunsPerTicket: 4 }, 'a limit');
     // The owner's own PATCH of the cast is another actor's; A made these four.
     await openLog(a.page, auditUrl(cast, p1));
     await expectRaw(a.page, 'PATCH projects.update', 4);
@@ -394,7 +394,7 @@ test.describe('BR-19: P1 Audit never shows other projects or orgs', () => {
       "P2's own log has the change",
     ).toHaveLength(p2Before + 1);
     // A newer entry of P1, so the log is read after the P2 change and its newest entry is P1's.
-    await patchProject(a, p1, { maxConcurrentRuns: 4 }, 'P1 limit as A');
+    await patchProject(a, p1, { maxRunsPerTicket: 4 }, 'P1 limit as A');
 
     await openLog(a.page, auditUrl(cast, p1));
     await expect(rawEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);
@@ -417,7 +417,7 @@ test.describe('BR-19: P1 Audit never shows other projects or orgs', () => {
       'the org Audit log has the org.updated entry',
     ).toBe(true);
     // A newer entry of P1, so the log is read after the org change and its newest entry is P1's.
-    await patchProject(a, p1, { maxConcurrentRuns: 4 }, 'P1 limit as A');
+    await patchProject(a, p1, { maxRunsPerTicket: 4 }, 'P1 limit as A');
 
     await openLog(a.page, auditUrl(cast, p1));
     await expect(rawEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);
@@ -456,7 +456,7 @@ test.describe('BR-19: P1 Audit never shows other projects or orgs', () => {
         'the second org project has the name of P1',
       ).toBe(name);
       // A newer entry of P1, so the log is read after the second org's activity and its newest entry is P1's.
-      await patchProject(a, p1, { maxConcurrentRuns: 4 }, 'P1 limit as A');
+      await patchProject(a, p1, { maxRunsPerTicket: 4 }, 'P1 limit as A');
 
       await openLog(a.page, auditUrl(cast, p1));
       await expect(rawEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);

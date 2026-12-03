@@ -1,4 +1,4 @@
-import { type Access } from '@agentdesk/contracts';
+import { can, type Access } from '@agentdesk/contracts';
 import type { RepoBlockProps, SubNavGroup, SubNavItem } from '@/components';
 import { projectPaths, deskRightsOf } from '../desk/frame';
 import { ORG_SETTINGS_ORDER, orgSettingsTabs } from './appBar';
@@ -20,6 +20,7 @@ const SETTINGS_ITEM: Record<(typeof ORG_SETTINGS_ORDER)[number], Pick<SubNavItem
   invitations: { label: 'Invitations', icon: 'mail' },
   audit: { label: 'Audit log', icon: 'clock' },
   general: { label: 'General', icon: 'sliders' },
+  resources: { label: 'Resources', icon: 'panel' },
 };
 
 /** The menu state for a grant state: the org list loading is a ready menu, the org list failing is an error. */
@@ -101,7 +102,9 @@ export function projectMenuModel(i: {
       rights.setup && item('setup', current, 'Workspace setup', paths.setup, 'terminal'),
       rights.agent && item('agent', current, 'Agents', paths.agent, 'bot'),
       rights.agent && item('agentGithub', current, 'Repository connection', `${paths.agent}?tab=github`, 'branch'),
-      rights.agent && item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),
+      // Limits also opens for a member or viewer: read-only usage with project read access (BR-5).
+      (rights.agent || (i.access !== undefined && can(i.access, 'project:read', { projectId: i.projectId }))) &&
+        item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),
     ].filter((x): x is SubNavItem => x !== false);
     const access = [
       rights.members && item('projectMembers', current, 'Members', paths.members, 'users'),
@@ -140,6 +143,7 @@ export function platformMenu(i: { item?: MenuItemKey }): MenuModel {
         items: [
           item('platformOrgs', i.item, 'Organizations', '/platform/orgs', 'grid'),
           item('platformAdmins', i.item, 'Platform admins', '/platform/admins', 'users'),
+          item('platformCapacity', i.item, 'Capacity', '/platform/capacity', 'panel'),
           item('platformAudit', i.item, 'Audit log', '/platform/audit', 'clock'),
         ],
       },

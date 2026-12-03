@@ -10,7 +10,7 @@ import {
   transcriptStateFixtures,
 } from '@/mocks';
 import { ProjectShellFrame, type ProjectShellFrameProps } from './projectShellFrame';
-import { RunDetail } from './RunDetail';
+import { RunDetail, type RunDetailProps } from './RunDetail';
 import { RunTerminalArea, type RunTerminalAreaProps } from './RunTerminalArea';
 import styles from './Screens.module.css';
 import { viewport } from './viewports';
@@ -98,6 +98,48 @@ export const RunFailed: Story = {
   decorators: artboard(1440, 900),
   globals: viewport(1440, 900),
   args: { data: runDetails.RunFailed, lines: terminalByRun[56] },
+};
+
+/** Run 63 queued: the board shows the capacity notice with the lines of the starting terminal under it. */
+const queuedData = { ...runDetails.RunStarting, run: { ...runDetails.RunStarting.run, status: 'queued' as const } };
+const waitingBoard = (waiting: NonNullable<RunDetailProps['waiting']>): Story => ({
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: { data: queuedData, lines: terminalByRun[63], waiting },
+});
+const RUNNER = { cpuMillicores: 4000, memoryMiB: 16384 };
+
+/** Waiting for room: the level that is full and the place in the queue. */
+export const RunWaiting: Story = waitingBoard({ reason: 'org_full', position: 2, runSize: RUNNER });
+/** The platform admin has set no limits for the organization yet. */
+export const RunBlockedNoLimits: Story = waitingBoard({ reason: 'no_allocation_org', position: 1 });
+/** The organization gave this project a maximum of 0. */
+export const RunBlockedNoProjectLimits: Story = waitingBoard({ reason: 'no_allocation_project', position: 1 });
+/** The operator has not set the platform total. */
+export const RunBlockedPlatformUnset: Story = waitingBoard({ reason: 'pool_unset', position: 1 });
+
+/** Run 64 failed at admission: its runner size is above the project maximum (BR-17). The agent never started. */
+export const RunFailedTooBig: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: {
+      ...runDetails.RunFailed,
+      run: { ...runDetails.RunFailed.run, id: 64, statusNote: undefined },
+      endNote: {
+        title: "Failed: run size is larger than this project's maximum",
+        body: (
+          <>
+            This run needs 8 CPU and 32 GB, and the project maximum is 4 CPU and 16 GB. The agent did not start. Lower
+            the runner size on the Limits tab, or ask an organization admin to raise the project maximum, then comment
+            the command again. Error code: <span className="mono">run_exceeds_allocation</span>
+          </>
+        ),
+        actions: [],
+      },
+    },
+    lines: [],
+  },
 };
 /** Failed in setup: the agent never started (prototype board RunSetupFailed). */
 export const RunSetupFailed: Story = {

@@ -1,0 +1,29 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.name {
+  font-weight: 500;
+  color: var(--text);
+}
+.lines {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-13);
+  color: var(--muted);
+}
+.budget {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--muted);
+}

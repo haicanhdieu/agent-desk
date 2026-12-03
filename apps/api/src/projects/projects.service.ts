@@ -5,9 +5,11 @@ import {
   agents,
   connections,
   inboundEvents,
+  platformOrgAllocations,
   pollCursors,
   projectEnvVars,
   projects,
+  resourceAllocations,
   runs,
   withOrg,
   type Db,
@@ -21,11 +23,13 @@ import {
   toPage,
   TriggerMode,
   visibleProjects,
+  type AllocationLimits,
   type CreateProjectRequest,
   type Page,
   type PageQuery,
   type ProjectConnectionDto,
   type ProjectDto,
+  type RunnerSize,
   type UpdateProjectRequest,
 } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
@@ -34,15 +38,24 @@ import {
   SIGNAL,
   browserRepoUrl,
   credentialSecretName,
+  derivedMaxConcurrentRuns,
+  effectiveProjectNode,
+  poolFromConfig,
   projectEnvSecretName,
+  runPodConfigFrom,
+  runPodReservation,
   runWorkflowId,
+  validateRunnerSize,
   toAdapterProject,
   type AdapterRegistry,
   type SecretStore,
 } from '@agentdesk/core';
 import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
+import { writeAuditEntry } from '../audit/audit-entry';
 import { ValidationProblemException } from '../common/zod-validation';
+import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { ResourceConflictException } from '../resources/platform-resources.service';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 import { SECRET_STORE } from '../secrets/secret-store.module';
 import type { RequestAuthz } from '../access/current-access';
@@ -106,6 +119,22 @@ function pollRefusal(
   }
 }
 
+/** The project's runner size; null means the platform default (the RUN_POD_* limits). */
+function runnerSizeOf(p: Pick<ProjectRow, 'runnerCpuMillicores' | 'runnerMemoryMib'>): RunnerSize | null {
+  return p.runnerCpuMillicores === null || p.runnerMemoryMib === null
+    ? null
+    : { cpuMillicores: p.runnerCpuMillicores, memoryMiB: p.runnerMemoryMib };
+}
+
+/** Allocation rows to limits; a dimension with no row reads as 0/0. */
+function limitsFrom(rows: readonly { dimension: string; guaranteed: number; maximum: number }[]): AllocationLimits {
+  const of = (dimension: string) => {
+    const r = rows.find((x) => x.dimension === dimension);
+    return { guaranteed: r?.guaranteed ?? 0, maximum: r?.maximum ?? 0 };
+  };
+  return { cpu: of('cpu'), memory: of('memory') };
+}
+
 interface Counts {
   needsYou: number;
   running: number;
@@ -130,6 +159,7 @@ export class ProjectsService {
     @Inject(ProjectSchedules) private readonly schedules: ProjectSchedules,
     @Inject(SECRET_STORE) private readonly secrets: SecretStore,
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   /** One grouped query for all requested projects. needsYou = idle and paused runs (the `needs_you` list); running = live jobs (starting, running, idle, done; a paused run has no pod). */
@@ -187,7 +217,91 @@ export class ProjectsService {
     return links;
   }
 
-  private toDto(row: ProjectRow, counts: Counts | undefined, repo: RepoLink): ProjectDto {
+  /** The org's and each project's limits, read once: the inputs of the derived runs-at-once number and the runner check. */
+  private async limitsOf(
+    tx: Tx,
+    orgId: string,
+    projectIds: string[],
+  ): Promise<{ org: AllocationLimits; byProject: Map<string, AllocationLimits> }> {
+    // Platform data without RLS: only this org's rows are read.
+    const orgRows = await tx
+      .select({
+        dimension: platformOrgAllocations.dimension,
+        guaranteed: platformOrgAllocations.guaranteed,
+        maximum: platformOrgAllocations.maximum,
+      })
+      .from(platformOrgAllocations)
+      .where(eq(platformOrgAllocations.targetOrgId, orgId));
+    const projectRows =
+      projectIds.length === 0
+        ? []
+        : await tx
+            .select({
+              projectId: resourceAllocations.projectId,
+              dimension: resourceAllocations.dimension,
+              guaranteed: resourceAllocations.guaranteed,
+              maximum: resourceAllocations.maximum,
+            })
+            .from(resourceAllocations)
+            .where(and(eq(resourceAllocations.orgId, orgId), inArray(resourceAllocations.projectId, projectIds)));
+    const byProject = new Map<string, AllocationLimits>();
+    for (const id of new Set(projectRows.map((r) => r.projectId))) {
+      byProject.set(id, limitsFrom(projectRows.filter((r) => r.projectId === id)));
+    }
+    return { org: limitsFrom(orgRows), byProject };
+  }
+
+  /** BR-8: a runner size above the project's Maximum is refused, never clamped. */
+  private async assertRunnerSizeFits(tx: Tx, project: ProjectRow, runner: RunnerSize): Promise<void> {
+    const limits = await this.limitsOf(tx, project.orgId, [project.id]);
+    const node = effectiveProjectNode({
+      project: limits.byProject.get(project.id) ?? null,
+      org: limits.org,
+      reserved: { cpuMillicores: 0, memoryMiB: 0 },
+    });
+    const errors = validateRunnerSize({ runner, projectMax: node.maximum });
+    if (errors.length > 0) {
+      throw new ResourceConflictException(errors.map((e) => ({ pointer: `/runnerSize/${e.field}`, code: e.code })));
+    }
+  }
+
+  /** BR-9: runs at once per project, from its runner size and the lowest of its, its org's and the pool's Maximum. */
+  private async derivedConcurrency(tx: Tx, rows: ProjectRow[]): Promise<Map<string, number | null>> {
+    const out = new Map<string, number | null>();
+    const first = rows[0];
+    if (!first) return out;
+    const { org, byProject } = await this.limitsOf(
+      tx,
+      first.orgId,
+      rows.map((r) => r.id),
+    );
+    const pod = runPodConfigFrom(this.config);
+    const poolMax = poolFromConfig(this.config);
+    for (const row of rows) {
+      const node = effectiveProjectNode({
+        project: byProject.get(row.id) ?? null,
+        org,
+        reserved: { cpuMillicores: 0, memoryMiB: 0 },
+      });
+      out.set(
+        row.id,
+        derivedMaxConcurrentRuns({
+          runner: runPodReservation({ runnerSize: runnerSizeOf(row), pod }),
+          projectMax: node.maximum,
+          orgMax: { cpuMillicores: org.cpu.maximum, memoryMiB: org.memory.maximum },
+          poolMax,
+        }),
+      );
+    }
+    return out;
+  }
+
+  private toDto(
+    row: ProjectRow,
+    counts: Counts | undefined,
+    repo: RepoLink,
+    maxConcurrentRuns: number | null,
+  ): ProjectDto {
     return {
       id: row.id,
       name: row.name,
@@ -200,7 +314,8 @@ export class ProjectsService {
       boardConnectionId: row.boardConnectionId,
       triggerMode: TriggerMode.parse(row.triggerMode),
       pollIntervalSeconds: PollInterval.parse(row.pollIntervalSeconds),
-      maxConcurrentRuns: row.maxConcurrentRuns,
+      runnerSize: runnerSizeOf(row),
+      maxConcurrentRuns,
       maxRunsPerTicket: row.maxRunsPerTicket,
       timeoutSeconds: row.timeoutSeconds,
       pausedKeepSeconds: row.pausedKeepSeconds,
@@ -217,10 +332,12 @@ export class ProjectsService {
   private async dtoOf(tx: Tx, row: ProjectRow): Promise<ProjectDto> {
     const counts = await this.countsFor(tx, [row.id]);
     const links = await this.repoLinks(tx, [row]);
+    const derived = await this.derivedConcurrency(tx, [row]);
     return this.toDto(
       row,
       counts.get(row.id),
       links.get(row.id) ?? { repoUrl: null, skillFileBaseUrl: null, codeProvider: null },
+      derived.get(row.id) ?? null,
     );
   }
 
@@ -271,12 +388,14 @@ export class ProjectsService {
         rows.map((r) => r.id),
       );
       const links = await this.repoLinks(tx, rows);
+      const derived = await this.derivedConcurrency(tx, rows);
       return toPage(
         rows.map((r) =>
           this.toDto(
             r,
             counts.get(r.id),
             links.get(r.id) ?? { repoUrl: null, skillFileBaseUrl: null, codeProvider: null },
+            derived.get(r.id) ?? null,
           ),
         ),
         total,
@@ -353,7 +472,11 @@ export class ProjectsService {
       if (body.name !== undefined) set.name = body.name;
       if (body.triggerMode !== undefined) set.triggerMode = body.triggerMode;
       if (body.pollIntervalSeconds !== undefined) set.pollIntervalSeconds = body.pollIntervalSeconds;
-      if (body.maxConcurrentRuns !== undefined) set.maxConcurrentRuns = body.maxConcurrentRuns;
+      if (body.runnerSize !== undefined) {
+        await this.assertRunnerSizeFits(tx, before, body.runnerSize);
+        set.runnerCpuMillicores = body.runnerSize.cpuMillicores;
+        set.runnerMemoryMib = body.runnerSize.memoryMiB;
+      }
       if (body.maxRunsPerTicket !== undefined) set.maxRunsPerTicket = body.maxRunsPerTicket;
       if (body.timeoutSeconds !== undefined) set.timeoutSeconds = body.timeoutSeconds;
       if (body.pausedKeepSeconds !== undefined) set.pausedKeepSeconds = body.pausedKeepSeconds;
@@ -370,6 +493,25 @@ export class ProjectsService {
         Object.keys(set).length === 0
           ? before
           : ((await tx.update(projects).set(set).where(eq(projects.id, projectId)).returning())[0] ?? before);
+      const was = runnerSizeOf(before);
+      const now = runnerSizeOf(after);
+      if (
+        body.runnerSize !== undefined &&
+        now &&
+        (was?.cpuMillicores !== now.cpuMillicores || was.memoryMiB !== now.memoryMiB)
+      ) {
+        // Numbers only: ids and the before and after runner size.
+        await writeAuditEntry(tx, {
+          orgId: org.orgId,
+          actorUserId: org.userId,
+          actorKind: 'member',
+          action: 'project.runner_size.updated',
+          targetType: 'org',
+          targetId: org.orgId,
+          payload: { projectId, before: was, after: now },
+          projectIds: [projectId],
+        });
+      }
       if (after.triggerMode === 'polling' && before.triggerMode !== 'polling') {
         // Switching to polling: the cursor starts at the switch time.
         await tx
@@ -388,13 +530,6 @@ export class ProjectsService {
       await this.bestEffort(
         'sync schedule',
         () => this.schedules.sync(org.orgId, dto, { exists: before.triggerMode === 'polling' }),
-        projectId,
-      );
-    }
-    if (body.maxConcurrentRuns !== undefined) {
-      await this.bestEffort(
-        'set gate limit',
-        () => this.schedules.setLimit(projectId, dto.maxConcurrentRuns),
         projectId,
       );
     }

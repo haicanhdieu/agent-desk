@@ -156,6 +156,8 @@ function runOf(spec: RunSpec): RunDto {
     pauseReason: null,
     reopenedAt: null,
     usage: null,
+    waitReason: null,
+    queuePosition: null,
   };
 }
 

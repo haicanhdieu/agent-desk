@@ -136,6 +136,17 @@ export function platformSuspendAuditFixtures(): AuditEntryDto[] {
   ];
 }
 
+/** An org admin set the limits of two projects and a project admin changed a runner size (#367); numbers stay out of the entries. */
+export function resourceAuditFixtures(): AuditEntryDto[] {
+  const org = { type: 'org', id: ids.org.alice, label: 'Harbor Labs' };
+  const api = { id: ids.project.invoicerApi, name: 'invoicer-api' };
+  const docs = { id: ids.project.docsSite, name: 'docs-site' };
+  return [
+    { ...entry(4, { action: 'resource_allocation.updated', target: org, projects: [api, docs] }), id: uuid(2001) },
+    { ...entry(25, { action: 'project.runner_size.updated', target: org, projects: [api] }), id: uuid(2002) },
+  ];
+}
+
 // Project space (invoicer-api is P): the project Audit log fixtures. Invitation rows carry the listed projects the viewer can see.
 const P = ids.project.invoicerApi;
 const proj = (id: string, name: string) => ({ id, name });

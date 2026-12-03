@@ -286,6 +286,67 @@ describe('setRunStatus', () => {
     expect((await load(runId)).events.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
+  it('writes the reservation only on holding statuses and clears it on end and pause', async () => {
+    const runId = await seedRun();
+    const reserved = { cpuMillicores: 2000, memoryMiB: 2048 };
+    const held = async () => {
+      const run = (await load(runId)).run;
+      return [run?.reservedCpuMillicores, run?.reservedMemoryMib];
+    };
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', reserved, at: '2026-11-12T10:00:00.000Z' });
+    expect(await held()).toEqual([2000, 2048]);
+    // A holding status without a vector keeps what is held.
+    await setRunStatus(db, { orgId: ORG, runId, status: 'running', at: '2026-11-12T10:01:00.000Z' });
+    expect(await held()).toEqual([2000, 2048]);
+    await setRunStatus(db, { orgId: ORG, runId, status: 'idle', at: '2026-11-12T10:02:00.000Z' });
+    expect(await held()).toEqual([2000, 2048]);
+    await setRunStatus(db, { orgId: ORG, runId, status: 'done', at: '2026-11-12T10:03:00.000Z' });
+    expect(await held()).toEqual([2000, 2048]);
+    await setRunStatus(db, { orgId: ORG, runId, status: 'paused', reserved, at: '2026-11-12T10:04:00.000Z' });
+    expect(await held()).toEqual([null, null]);
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', reserved, at: '2026-11-12T10:05:00.000Z' });
+    expect(await held()).toEqual([2000, 2048]);
+    await setRunStatus(db, { orgId: ORG, runId, status: 'succeeded', exitCode: 0, at: '2026-11-12T10:06:00.000Z' });
+    expect(await held()).toEqual([null, null]);
+  });
+
+  it('does not reserve for a queued run', async () => {
+    const runId = await seedRun();
+    await setRunStatus(db, {
+      orgId: ORG,
+      runId,
+      status: 'queued',
+      reserved: { cpuMillicores: 500, memoryMiB: 512 },
+      at: '2026-11-12T10:00:00.000Z',
+    });
+    const run = (await load(runId)).run;
+    expect([run?.reservedCpuMillicores, run?.reservedMemoryMib]).toEqual([null, null]);
+  });
+
+  it('stores wait_reason while queued and the run_exceeds_allocation failure code on failure', async () => {
+    const runId = await seedRun();
+    await setRunStatus(db, {
+      orgId: ORG,
+      runId,
+      status: 'queued',
+      waitReason: 'project_full',
+      at: '2026-11-12T10:00:00.000Z',
+    });
+    expect((await load(runId)).run?.waitReason).toBe('project_full');
+    await setRunStatus(db, { orgId: ORG, runId, status: 'starting', at: '2026-11-12T10:01:00.000Z' });
+    expect((await load(runId)).run?.waitReason).toBeNull();
+    await setRunStatus(db, {
+      orgId: ORG,
+      runId,
+      status: 'failed',
+      failureCode: 'run_exceeds_allocation',
+      at: '2026-11-12T10:02:00.000Z',
+    });
+    const run = (await load(runId)).run;
+    expect(run?.failureCode).toBe('run_exceeds_allocation');
+    expect(run?.waitReason).toBeNull();
+  });
+
   it('rejects an unknown run and a malformed timestamp', async () => {
     await expect(
       setRunStatus(db, {

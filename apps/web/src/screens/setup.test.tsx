@@ -329,6 +329,86 @@ describe('Setup2 (FR-3, BR-53)', () => {
     expect(screen.getByLabelText('Default model')).toHaveDisplayValue('claude-opus-4-5-20251101');
     expect(screen.getByLabelText('Concurrent runs')).toHaveValue('2');
   });
+  describe('runner size (#367)', () => {
+    const GB = 1024;
+    const runner = (over = {}) => ({
+      value: { cpuMillicores: 1000, memoryMiB: 2 * GB },
+      maximum: { cpuMillicores: 12000, memoryMiB: 48 * GB },
+      ...over,
+    });
+    it('replaces Concurrent runs with the prefilled CPU and memory and a read-only Runs at once', async () => {
+      render(s2({ runner: runner() }));
+      await pick('OpenAI Codex');
+      expect(screen.queryByLabelText('Concurrent runs')).toBeNull();
+      expect(screen.getByLabelText('CPU (cores)')).toHaveValue('1');
+      expect(screen.getByLabelText('Memory (GB)')).toHaveValue('2');
+      const runs = screen.getByLabelText('Runs at once');
+      expect(runs.tagName).toBe('OUTPUT');
+      expect(runs).toHaveTextContent('12');
+    });
+    it('shows no runner size before a provider is picked', () => {
+      render(s2({ runner: runner() }));
+      expect(screen.queryByLabelText('CPU (cores)')).toBeNull();
+    });
+    it('Runs at once cannot be typed and follows the typed size', async () => {
+      render(s2({ runner: runner() }));
+      await pick('OpenAI Codex');
+      const cpu = screen.getByLabelText('CPU (cores)');
+      await userEvent.clear(cpu);
+      await userEvent.type(cpu, '4');
+      expect(screen.getByLabelText('Runs at once')).toHaveTextContent('3');
+      expect(screen.getByLabelText('Runs at once')).not.toHaveAttribute('contenteditable');
+    });
+    it('Continue sends the typed runner size in millicores and MiB', async () => {
+      const onContinue = vi.fn();
+      render(s2({ runner: runner(), onContinue }));
+      await pick('OpenAI Codex');
+      const memory = screen.getByLabelText('Memory (GB)');
+      await userEvent.clear(memory);
+      await userEvent.type(memory, '4');
+      await userEvent.type(secretBox('auth.json contents'), 'auth-file-text');
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(onContinue).toHaveBeenCalledWith(
+        expect.objectContaining({ runnerSize: { cpuMillicores: 1000, memoryMiB: 4 * GB } }),
+      );
+    });
+    it('Continue sends nothing while a runner size box holds text that is not a number', async () => {
+      const onContinue = vi.fn();
+      render(s2({ runner: runner(), onContinue }));
+      await pick('OpenAI Codex');
+      await userEvent.type(secretBox('auth.json contents'), 'auth-file-text');
+      const cpu = screen.getByLabelText('CPU (cores)');
+      await userEvent.clear(cpu);
+      await userEvent.type(cpu, 'abc');
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(onContinue).not.toHaveBeenCalled();
+      await userEvent.clear(cpu);
+      await userEvent.type(cpu, '2');
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(onContinue).toHaveBeenCalledTimes(1);
+    });
+    it('shows a refused runner size under its fields and keeps the entry', async () => {
+      render(
+        s2({
+          runner: runner({
+            value: { cpuMillicores: 16000, memoryMiB: 0 },
+            errors: { cpu: "Runner size is larger than this project's maximum", memory: 'Enter a size above 0.' },
+          }),
+        }),
+      );
+      await pick('OpenAI Codex');
+      expect(screen.getByLabelText('CPU (cores)')).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByLabelText('CPU (cores)')).toHaveValue('16');
+      expect(screen.getByText("Runner size is larger than this project's maximum")).toBeInTheDocument();
+      expect(screen.getByText('Enter a size above 0.')).toBeInTheDocument();
+    });
+    it('no limits set yet: Runs at once is 0 with the hint', async () => {
+      render(s2({ runner: runner({ maximum: { cpuMillicores: 0, memoryMiB: 0 } }) }));
+      await pick('OpenAI Codex');
+      expect(screen.getByLabelText('Runs at once')).toHaveTextContent('0');
+      expect(screen.getByText('No limits set yet.')).toBeInTheDocument();
+    });
+  });
   it('Codex: sign-in file or API key, no address field and no Claude-only text', async () => {
     const { container } = render(s2());
     await pick('OpenAI Codex');

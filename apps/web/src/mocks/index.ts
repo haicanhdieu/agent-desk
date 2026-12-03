@@ -157,3 +157,10 @@ export {
   type PlatformMemberRowView,
   type PlatformMemberAssignmentView,
 } from './platform/tabs';
+export {
+  orgResourceFixtures,
+  platformAllocationFixtures,
+  projectAllocationFixtures,
+  projectResourceFixtures,
+  resourcePoolFixtures,
+} from './dto/resources';

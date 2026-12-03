@@ -234,6 +234,7 @@ describe('BR-28: a project outside the caller scope is 404', () => {
     ['projectMembers.setRole', 'PUT', `/api/projects/${p2}/members/${memUserId}/role`, { roleId: memberRoleId }],
     ['projectMembers.remove', 'DELETE', `/api/projects/${p2}/members/${memUserId}`, undefined],
     ['projects.audit', 'GET', `/api/projects/${p2}/audit`, undefined],
+    ['resources.projectResources', 'GET', `/api/projects/${p2}/resources`, undefined],
   ];
   // Exclusions: WebSocket upgrades cannot be driven through inject; their out-of-scope close codes are tested in terminal.int.test.ts.
   const excluded: Record<string, string> = {

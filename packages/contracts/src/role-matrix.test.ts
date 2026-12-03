@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   OWNABLE_PERMISSIONS,
+  PERMISSION_LEVEL,
   Permission,
   can,
   flattenRoutes,
@@ -178,6 +179,13 @@ const MATRIX: Record<RouteKey, Row> = {
   'platform.listAudit': NOBODY,
   'platform.suspendOrg': NOBODY,
   'platform.reactivateOrg': NOBODY,
+  'resources.platformResourceAllocationsList': NOBODY,
+  'resources.platformResourceAllocationsUpdate': NOBODY,
+  'resources.platformResourcePool': NOBODY,
+  'resources.orgResources': ADMINS,
+  'resources.orgResourceAllocationsList': ADMINS,
+  'resources.orgResourceAllocationsUpdate': ADMINS,
+  'resources.projectResources': ALL,
 };
 
 describe('role matrix over routeAccess', () => {
@@ -192,6 +200,39 @@ describe('role matrix over routeAccess', () => {
     );
     const want = Object.fromEntries((Object.keys(MATRIX) as RouteKey[]).map((k) => [k, MATRIX[k][i]]));
     expect(got).toEqual(want);
+  });
+
+  it('resource-allocation:read and :update belong to owner and admin only and a project grant never yields them', () => {
+    const permissions = ['resource-allocation:read', 'resource-allocation:update'] as const;
+    for (const permission of permissions) {
+      expect(PERMISSION_LEVEL[permission]).toBe('org');
+      for (const key of ['owner', 'admin'] as const) expect(can(accessOf(key), permission), key).toBe(true);
+      for (const key of ['member', 'viewer'] as const) expect(can(accessOf(key), permission), key).toBe(false);
+      const projectAdmin: Access = {
+        userId: 'u1',
+        grants: [
+          { roleId: 'admin', roleKey: 'admin', scope: { type: 'project', projectId: 'p1' }, lines: ROLES.admin },
+        ],
+      };
+      expect(can(projectAdmin, permission, { projectId: 'p1' })).toBe(false);
+      expect(holdsAnywhere(projectAdmin, permission)).toBe(false);
+    }
+  });
+
+  it('keeps the platform resource permissions out of every org role', () => {
+    for (const key of ROLE_KEYS) {
+      const held = ROLES[key].map((l) => l.permission as string);
+      expect(held).not.toContain('platform-resource:read');
+      expect(held).not.toContain('platform-resource:update');
+    }
+    expect(Permission.options).toContain('platform-resource:read');
+    expect(Permission.options).toContain('platform-resource:update');
+  });
+
+  it('every new route has a routeAccess entry', () => {
+    const keys = Object.keys(flattenRoutes(routes)).filter((k) => k.startsWith('resources.'));
+    expect(keys.length).toBe(7);
+    for (const k of keys) expect(routeAccess[k as RouteKey], k).toBeDefined();
   });
 
   it('gives member and viewer no Desk configuration route at all', () => {

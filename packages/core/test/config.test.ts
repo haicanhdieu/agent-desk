@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findWorkspaceRoot, parseConfig } from '../src/config';
+import { findWorkspaceRoot, parseConfig, poolFromConfig } from '../src/config';
 
 const base = {
   PUBLIC_ORIGIN: 'http://localhost:5173',
@@ -281,6 +281,33 @@ describe('MODEL_PRICES_URL', () => {
     'not a url',
   ])('rejects %s', (value) => {
     expect(() => parseConfig({ ...base, MODEL_PRICES_URL: value })).toThrow(/MODEL_PRICES_URL/);
+  });
+});
+
+describe('RESOURCE_POOL_*', () => {
+  it('unset pool keys parse to unset and startup does not fail', () => {
+    const c = parseConfig(base);
+    expect(c.RESOURCE_POOL_CPU_MILLICORES).toBeUndefined();
+    expect(c.RESOURCE_POOL_MEMORY_MIB).toBeUndefined();
+    expect(poolFromConfig(c)).toBeNull();
+    const blank = parseConfig({ ...base, RESOURCE_POOL_CPU_MILLICORES: '', RESOURCE_POOL_MEMORY_MIB: ' ' });
+    expect(blank.RESOURCE_POOL_CPU_MILLICORES).toBeUndefined();
+    expect(blank.RESOURCE_POOL_MEMORY_MIB).toBeUndefined();
+  });
+
+  it('pool keys parse as integers', () => {
+    const c = parseConfig({ ...base, RESOURCE_POOL_CPU_MILLICORES: '16000', RESOURCE_POOL_MEMORY_MIB: '32768' });
+    expect(c.RESOURCE_POOL_CPU_MILLICORES).toBe(16000);
+    expect(c.RESOURCE_POOL_MEMORY_MIB).toBe(32768);
+    expect(poolFromConfig(c)).toEqual({ cpuMillicores: 16000, memoryMiB: 32768 });
+  });
+
+  it('a pool with only one key set is treated as unset', () => {
+    expect(poolFromConfig(parseConfig({ ...base, RESOURCE_POOL_CPU_MILLICORES: '16000' }))).toBeNull();
+  });
+
+  it.each(['1.5', 'abc', '-1'])('rejects %s', (value) => {
+    expect(() => parseConfig({ ...base, RESOURCE_POOL_CPU_MILLICORES: value })).toThrow(/RESOURCE_POOL_CPU_MILLICORES/);
   });
 });
 

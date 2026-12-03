@@ -827,9 +827,17 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'platform.listAudit': platformRoute(200),
   'platform.grantAdmin': platformRoute(201),
   'platform.revokeAdmin': platformRoute(204),
+  'resources.platformResourceAllocationsList': platformRoute(200),
+  'resources.platformResourceAllocationsUpdate': platformRoute(200),
+  'resources.platformResourcePool': platformRoute(200),
+  // org-level resource-allocation:read and :update are held by owner and admin only; project usage is a project read
+  'resources.orgResources': tenant(403),
+  'resources.orgResourceAllocationsList': tenant(403),
+  'resources.orgResourceAllocationsUpdate': tenant(403),
+  'resources.projectResources': tenant(200),
 };
 
-const isPlatformKey = (key: string): boolean => key.startsWith('platform.');
+const isPlatformKey = (key: string): boolean => key.startsWith('platform.') || key.startsWith('resources.platform');
 // Object.keys widens the key type to string; DENIAL_TABLE is complete by type, so its keys are exactly HttpKey
 const TABLE_KEYS = Object.keys(DENIAL_TABLE) as HttpKey[];
 // keys whose controller a later task adds are in the table but not exercised until that task deletes its NOT_REGISTERED_YET line
@@ -1143,6 +1151,21 @@ describe('denial table over every route, stream and terminal', () => {
       'platform.reactivateOrg': { reason: 'x' },
       'platform.createAssignment': { userId: spareId, roleId: memberRole, scope: { type: 'project', projectId: p1 } },
       'platform.createInvitation': { email: 'dt-denied@dev.local', roleId: viewerRole, scope: { type: 'org' } },
+      // a save of zero limits at version 0 changes nothing, so the platform admin's write is a 200
+      'resources.platformResourceAllocationsUpdate': {
+        rows: [
+          {
+            orgId: orgA,
+            version: 0,
+            limits: { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } },
+          },
+        ],
+      },
+      'resources.orgResourceAllocationsUpdate': {
+        rows: [
+          { projectId: p1, limits: { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } } },
+        ],
+      },
     };
     t.temporal.reset();
   });

@@ -182,3 +182,10 @@ export {
 export { ProviderPicker, type ProviderPickerProps, type ProviderPickerOption } from './ProviderPicker';
 export { PageHeader, type PageHeaderProps } from './PageHeader';
 export { TerminalKeys, type TerminalKey, type TerminalKeysProps } from './TerminalKeys';
+export { ResourceMeter, type ResourceMeterProps } from './ResourceMeter';
+export { ResourceSummary, type ResourceSummaryProps } from './ResourceSummary';
+export { AllocationTable, type AllocationTableProps, type AllocationTableRow } from './AllocationTable';
+export { AllocationForm, type AllocationFormProps, type AllocationValue } from './AllocationForm';
+export { RunnerSizeFields, type RunnerSizeFieldsProps } from './RunnerSizeFields';
+export { ReviewChangesDialog, type ReviewChange, type ReviewChangesDialogProps } from './ReviewChangesDialog';
+export { CapacityNote, type CapacityNoteProps } from './CapacityNote';

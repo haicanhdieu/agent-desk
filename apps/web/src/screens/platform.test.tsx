@@ -22,6 +22,7 @@ import {
   suspendedOrgOverview,
   type PlatformOrgOverviewView,
 } from '@/mocks';
+import { platformAuditResourceRows } from '@/mocks/platform/audit';
 import { PlatformAudit, type PlatformAuditProps } from './PlatformAudit';
 import { PlatformAdmins, type PlatformAdminsProps } from './PlatformAdmins';
 import { PlatformOrgDetail, type PlatformOrgDetailView } from './PlatformOrgDetail';
@@ -541,6 +542,19 @@ describe('PlatformAudit', () => {
     expect(within(select).getByRole('option', { name: 'All actions' })).toBeInTheDocument();
     await userEvent.selectOptions(select, 'Organization suspended');
     expect(onAction).toHaveBeenCalledWith('org.suspended');
+  });
+
+  it('Action select offers "Resource limits updated" and reports resource_allocation.updated (#367)', async () => {
+    const onAction = vi.fn();
+    render(<PlatformAudit {...auditProps({ onAction })} />);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Action' }), 'Resource limits updated');
+    expect(onAction).toHaveBeenCalledWith('resource_allocation.updated');
+  });
+
+  it('words a resource limits change as a sentence naming the organization (#367)', () => {
+    render(<PlatformAudit {...auditProps({ view: { kind: 'ready', rows: platformAuditResourceRows, pagination } })} />);
+    expect(screen.getByText('Harbor Labs', { selector: 'b, strong' })).toBeInTheDocument();
+    expect(screen.getByText(/updated the resource limits of/)).toBeInTheDocument();
   });
 
   it('shows the org chip with a remove button named after it', async () => {

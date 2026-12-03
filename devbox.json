@@ -2,7 +2,9 @@
   "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.18.3/.schema/devbox.schema.json",
   "packages": ["nodejs@22", "pnpm_10@latest", "docker-compose@latest"],
   "env": {
-    "AGENTDESK_COMPOSE_FILE": "$DEVBOX_PROJECT_ROOT/docker-compose.yml"
+    "AGENTDESK_COMPOSE_FILE": "$DEVBOX_PROJECT_ROOT/docker-compose.yml",
+    "RESOURCE_POOL_CPU_MILLICORES": "64000",
+    "RESOURCE_POOL_MEMORY_MIB": "131072"
   },
   "shell": {
     "scripts": {

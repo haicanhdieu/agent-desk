@@ -1,23 +1,107 @@
 import { useState, type ReactNode } from 'react';
+import type { RunnerSize, WaitReason } from '@agentdesk/contracts';
 import {
   BELOW_DESKTOP,
+  Banner,
   Button,
   CommandChip,
+  Icon,
   IconButton,
   Popover,
   SegmentedControl,
   StatusBadge,
+  StatusIcon,
   TicketRef,
   useMediaQuery,
 } from '@/ds';
 import { PageHeader, PopoverCard, type TermLine, type TerminalKey, type TranscriptProps } from '@/components';
+import { formatCores, formatGb } from '@/features/resources/format';
 import type { RunDetailData } from '@/mocks';
 import styles from './Screens.module.css';
 import { RunSidePanel } from './RunSidePanel';
 import { RunTerminalArea } from './RunTerminalArea';
 
+/** What a queued run waits for: the reason from the API, its place in the project's queue and what it reserves. */
+export interface RunWaiting {
+  reason: WaitReason;
+  /** 1 + the older queued runs of the project; names the place only for a run that waits for room (never a blocked one). */
+  position: number | null;
+  runSize?: RunnerSize;
+}
+
+const FULL_LEVEL = {
+  project_full: 'project',
+  org_full: 'organization',
+  platform_full: 'platform',
+} as const;
+const BLOCKED = {
+  pool_unset: {
+    note: 'Blocked: platform capacity is not set',
+    body: 'No run can start until the operator sets the platform capacity.',
+    hint: 'Ask your operator to set the platform CPU and memory total.',
+  },
+  no_allocation_org: {
+    note: 'Blocked: no capacity allocated to this organization',
+    body: 'This run cannot start until a platform admin sets limits for your organization.',
+    hint: "Ask a platform admin to set this organization's guaranteed and maximum CPU and memory.",
+  },
+  no_allocation_project: {
+    note: 'Blocked: no capacity allocated to this project',
+    body: 'This run cannot start until an organization admin gives the project a maximum above 0.',
+    hint: "Ask an organization admin to set this project's limits on the Resources tab.",
+  },
+} as const;
+
+/** The one line a queued run shows in a list and in the notice: the level that is full, or why it is blocked. */
+export function waitNote(reason: WaitReason, position: number | null): string {
+  if (reason in BLOCKED) return BLOCKED[reason as keyof typeof BLOCKED].note;
+  const text = `Waiting for capacity: ${FULL_LEVEL[reason as keyof typeof FULL_LEVEL]} is full`;
+  return position === null ? text : `${text}. Queue position: ${position}`;
+}
+
+function WaitingNotice({ reason, position, runSize }: RunWaiting) {
+  const blocked = reason in BLOCKED ? BLOCKED[reason as keyof typeof BLOCKED] : null;
+  return (
+    <div role="status" aria-label="Waiting for capacity">
+      <Banner
+        tone={blocked ? 'warn' : 'idle'}
+        icon={blocked ? <Icon name="warning" size={16} /> : <StatusIcon status="queued" size={16} />}
+        title="Waiting for capacity"
+      >
+        {blocked ? (
+          <>
+            <p>{blocked.body} It starts by itself after that. You can leave this page.</p>
+            <p>
+              <b>{waitNote(reason, position)}</b>
+            </p>
+            <p>{blocked.hint}</p>
+          </>
+        ) : (
+          <>
+            <p>
+              The run starts by itself when CPU and memory are free for it. You can leave this page; the run keeps its
+              place.
+              {runSize &&
+                ` It reserves ${formatCores(runSize.cpuMillicores)} CPU and ${formatGb(runSize.memoryMiB)} GB.`}
+            </p>
+            <p>
+              <b>{waitNote(reason, position)}</b>
+            </p>
+            <p>
+              Capacity is shared by project, organization and platform. The level named above is the one that is full.
+              Based on reserved size, not live usage.
+            </p>
+          </>
+        )}
+      </Banner>
+    </div>
+  );
+}
+
 export interface RunDetailProps {
   data: RunDetailData;
+  /** A queued run that waits for capacity: why, and its place in the queue. Without it no capacity notice shows. */
+  waiting?: RunWaiting;
   lines?: TermLine[];
   panelCollapsed?: boolean;
   cancelConfirmOpen?: boolean;
@@ -100,6 +184,7 @@ const FINISH_HINT = 'Finish is available when the agent is waiting for you';
 
 export function RunDetail({
   data,
+  waiting,
   lines,
   panelCollapsed,
   cancelConfirmOpen,
@@ -366,6 +451,7 @@ export function RunDetail({
           <SegmentedControl<RunView> aria-label="Run view switch" value={view} options={RUN_VIEWS} onChange={setView} />
         </div>
       )}
+      {waiting && run.status === 'queued' && <WaitingNotice {...waiting} />}
       <div className={styles.runBody}>{body}</div>
     </main>
   );

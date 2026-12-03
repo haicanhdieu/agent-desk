@@ -49,6 +49,7 @@ const ctx: RunContext = {
   status: 'running',
   timeoutSeconds: 3600,
   maxConcurrentRuns: 1,
+  allocation: { project: null, org: null, pool: null, runner: { cpuMillicores: 500, memoryMiB: 512 } },
 };
 const acts = createSessionActivities({
   db: {} as Db,

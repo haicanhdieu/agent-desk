@@ -26,7 +26,10 @@ const next = (): number => (seq += 1);
 const SECRET = `ghp_${'a'.repeat(36)}`;
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({
+    env: { FAKE_STATE_DIR: freshStateDir(), RESOURCE_POOL_CPU_MILLICORES: '10000', RESOURCE_POOL_MEMORY_MIB: '20000' },
+    wrapAdapters: wideFakeRepos,
+  });
   admin = await asPlatformAdmin(t);
   adminId = await userIdOf(t, 'admin');
 });
@@ -126,6 +129,37 @@ const CASES: Record<string, () => Promise<Prepared>> = {
       refusedStatus: 400,
       noop: () => patch({ slug: `pau-edit-${n}` }),
       noopStatus: 200,
+    };
+  },
+  'resources.platformResourceAllocationsUpdate': async () => {
+    const n = next();
+    const org = await createOrg(t, `Pau Alloc ${n}`, `pau-alloc-${n}`);
+    const save = (version: number) =>
+      t.app.inject({
+        method: 'PUT',
+        url: '/api/platform/resource-allocations',
+        headers: { cookie: admin },
+        payload: {
+          rows: [
+            {
+              orgId: org.id,
+              version,
+              limits: { cpu: { guaranteed: 1000, maximum: 2000 }, memory: { guaranteed: 1000, maximum: 2000 } },
+            },
+          ],
+        },
+      });
+    return {
+      orgId: org.id,
+      write: () => save(0),
+      status: 200,
+      action: 'resource_allocation.updated',
+      targetType: 'org',
+      targetId: () => org.id,
+      payload: { change: 'resource_allocation' },
+      // a stale version is refused after the first save
+      refused: () => save(7),
+      refusedStatus: 409,
     };
   },
   'platform.suspendOrg': async () => {

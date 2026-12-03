@@ -7,6 +7,7 @@ import {
   ProjectEnvClashError,
   RUN_DIR,
   runPodConfigFrom,
+  runPodReservation,
   type ProjectEnvInput,
   type RunJobInput,
   type SetupTestJobInput,
@@ -321,6 +322,41 @@ describe('buildRunJob', () => {
       workspaceSizeLimit: '3Gi',
       runtimeClassName: 'kata',
     });
+  });
+});
+
+describe('runner size in the run Job', () => {
+  const resourcesOf = (over: Partial<RunJobInput>) =>
+    buildRunJob(input(over)).spec?.template.spec?.containers[0]?.resources;
+
+  it('limits equal the runner size and requests are min(env request, size)', () => {
+    // env request is 500m / 1Gi: a bigger size keeps the env request, a smaller size caps it.
+    expect(resourcesOf({ runnerSize: { cpuMillicores: 3000, memoryMiB: 8192 } })).toEqual({
+      requests: { cpu: '500m', memory: '1Gi' },
+      limits: { cpu: '3', memory: '8Gi', 'ephemeral-storage': '4Gi' },
+    });
+    expect(resourcesOf({ runnerSize: { cpuMillicores: 250, memoryMiB: 512 } })).toEqual({
+      requests: { cpu: '250m', memory: '512Mi' },
+      limits: { cpu: '250m', memory: '512Mi', 'ephemeral-storage': '4Gi' },
+    });
+  });
+
+  it('a null runner size uses the RUN_POD_* defaults', () => {
+    expect(resourcesOf({ runnerSize: null })).toEqual(resourcesOf({}));
+    expect(resourcesOf({ runnerSize: null })).toEqual({
+      requests: { cpu: '500m', memory: '1Gi' },
+      limits: { cpu: '2', memory: '4Gi', 'ephemeral-storage': '4Gi' },
+    });
+  });
+
+  it('the gate reservation equals the pod limits (one function)', () => {
+    expect(runPodReservation(input({ runnerSize: { cpuMillicores: 1500, memoryMiB: 3000 } }))).toEqual({
+      cpuMillicores: 1500,
+      memoryMiB: 3000,
+    });
+    expect(runPodReservation(input({ runnerSize: null }))).toEqual({ cpuMillicores: 2000, memoryMiB: 4096 });
+    const limits = resourcesOf({ runnerSize: { cpuMillicores: 1500, memoryMiB: 3000 } })?.limits;
+    expect(limits).toMatchObject({ cpu: '1500m', memory: '3000Mi' });
   });
 });
 

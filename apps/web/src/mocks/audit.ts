@@ -261,3 +261,19 @@ export const platformEditAuditRows: AuditRowView[] = [
     { label: 'Morgan Avery', tag: 'platform' },
   ),
 ];
+
+/** The allocation events as the org and project Audit log words them (no approved board holds these rows). */
+export const resourceAuditRows: AuditRowView[] = [
+  sentenceIn('b5600000')(4, '4 min ago', [
+    p('Alice Doe', true),
+    p(' updated resource limits'),
+    p(' for '),
+    p('invoicer-api, docs-site', true),
+  ]),
+  sentenceIn('b5610000')(25, '25 min ago', [
+    p('Alice Doe', true),
+    p(' changed the runner size'),
+    p(' for '),
+    p('invoicer-api', true),
+  ]),
+];

@@ -105,6 +105,12 @@ function start(
       status: 'queued',
       timeoutSeconds: 7200,
       maxConcurrentRuns: 2,
+      allocation: {
+        project: null,
+        org: { cpu: { guaranteed: 0, maximum: 8000 }, memory: { guaranteed: 0, maximum: 16384 } },
+        pool: { cpuMillicores: 8000, memoryMiB: 16384 },
+        runner: { cpuMillicores: 500, memoryMiB: 1024 },
+      },
       idleEndSeconds: 600,
       ...overrides,
     },
@@ -141,7 +147,7 @@ function start(
     h.calls.push('requestSlot');
     const queued = h.firstSlotQueued && h.slotRequests === 1;
     if (!queued && !(h.holdResumeSlot && h.slotRequests > 1)) queueMicrotask(h.grant);
-    return Promise.resolve(queued ? { queued: true } : undefined);
+    return Promise.resolve({ queued, reason: null, failCode: null });
   };
   a.setRunStatus = (input: SetRunStatusInput) => {
     h.statuses.push(input);
@@ -481,7 +487,7 @@ describe('parking on idle', () => {
       'parkRun:needs_input',
       'postComment:paused',
     ]);
-    expect(runtime.externalSignals).toContain('gate-p1:releaseSlot:run1');
+    expect(runtime.externalSignals).toContain('resource-gate:releaseSlot:run1');
     // The volume is kept and nothing is finalized: the workflow is still open.
     expect(h.calls).not.toContain('deleteRunVolume');
     expect(h.calls).not.toContain('ensureJobGone');
@@ -1212,7 +1218,7 @@ describe('a pod that ends without being asked to', () => {
       `parkRun:${kind}`,
       kind === 'done' ? 'postComment:finish:succeeded' : 'postComment:paused',
     ]);
-    expect(runtime.externalSignals).toContain('gate-p1:releaseSlot:run1');
+    expect(runtime.externalSignals).toContain('resource-gate:releaseSlot:run1');
     expect(h.calls).not.toContain('deleteRunVolume');
     expect(h.outcome).toBeUndefined();
   });

@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
+import type { RunnerSize } from '@agentdesk/contracts';
 import { Banner, Field, Icon, RadioCard, StatusIcon, TextInput } from '@/ds';
 import {
   ModelPicker,
   ProviderPicker,
+  RunnerSizeFields,
   SecretField,
   SetupLayout,
   type CredentialType,
@@ -25,6 +27,8 @@ export interface Setup2Draft {
   /** The typed API address, trimmed; '' = the provider's default. */
   baseUrl: string;
   maxConcurrent: string;
+  /** The typed runner size; present only when the step shows the runner size fields. */
+  runnerSize?: RunnerSize;
 }
 
 const MODEL_REQUIRED = 'Enter a model name.';
@@ -61,6 +65,15 @@ export interface Setup2Props extends SetupNav {
   /** The saved API address ('' = default); the address field starts with it. */
   baseUrl?: string;
   maxConcurrent: number;
+  /**
+   * The runner size of one run (defaults prefilled) and the project maximum it is measured against. With it, the
+   * Concurrent runs field gives way to the runner size fields and a read-only Runs at once.
+   */
+  runner?: {
+    value: RunnerSize;
+    maximum: RunnerSize;
+    errors?: { cpu?: string; memory?: string };
+  };
   accepted?: { at: string; secretName: string };
   /** Receives the typed token. It is never rendered after submit. */
   onSubmitCredential?(type: CredentialType, value: string): void;
@@ -96,6 +109,7 @@ export function Setup2({
   modelLists,
   baseUrl = '',
   maxConcurrent,
+  runner,
   accepted,
   onSubmitCredential,
   backHref = '#',
@@ -121,6 +135,9 @@ export function Setup2({
   const [picked, setPicked] = useState<string | null>(null);
   const [address, setAddress] = useState(baseUrl);
   const [concurrent, setConcurrent] = useState(String(maxConcurrent));
+  const [size, setSize] = useState<RunnerSize | undefined>(runner?.value);
+  // A runner size box holds text that is not a number: Continue waits, so it never sends the old number.
+  const [sizeBad, setSizeBad] = useState(false);
   const [noneChosen, setNoneChosen] = useState(false);
   const [local, setLocal] = useState<{ credential?: string; baseUrl?: string; model?: string }>({});
   // The secret stays in a ref (never rendered) and goes out only with Continue.
@@ -192,7 +209,7 @@ export function Setup2({
     setLocal(found);
     // The message sits on the entry, which a saved row hides: open it.
     if (found.credential && showSaved) setReplacing(true);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0 || (runner && size && sizeBad)) return;
     onContinue?.({
       provider: cap.kind,
       credentialType: type,
@@ -200,6 +217,7 @@ export function Setup2({
       model: name,
       baseUrl: typedAddress,
       maxConcurrent: concurrent,
+      ...(runner && size ? { runnerSize: size } : {}),
     });
   };
 
@@ -326,22 +344,35 @@ export function Setup2({
               typedHelp={addressRequired ? ENDPOINT_MODEL_HELP : cap.modelHelp}
               error={errors?.model ?? local.model}
             />
-            <Field
-              label="Concurrent runs"
-              help="Idle runs hold a slot until you finish them."
-              error={errors?.maxConcurrent}
-            >
-              {({ id, describedBy, invalid }) => (
-                <TextInput
-                  numeric
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  value={concurrent}
-                  onChange={(e) => setConcurrent(e.target.value)}
+            {runner && size ? (
+              <div role="group" aria-label="Runner size">
+                <RunnerSizeFields
+                  value={size}
+                  maximum={runner.maximum}
+                  readOnly={false}
+                  errors={runner.errors ?? {}}
+                  onChange={setSize}
+                  onInvalidChange={setSizeBad}
                 />
-              )}
-            </Field>
+              </div>
+            ) : (
+              <Field
+                label="Concurrent runs"
+                help="Idle runs hold a slot until you finish them."
+                error={errors?.maxConcurrent}
+              >
+                {({ id, describedBy, invalid }) => (
+                  <TextInput
+                    numeric
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    value={concurrent}
+                    onChange={(e) => setConcurrent(e.target.value)}
+                  />
+                )}
+              </Field>
+            )}
           </div>
         </>
       )}

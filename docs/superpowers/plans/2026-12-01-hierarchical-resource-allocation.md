@@ -184,17 +184,17 @@ graph LR
   - `WaitReasonSchema = z.enum(['project_full','org_full','platform_full','no_allocation_project','no_allocation_org','pool_unset'])`.
   - `RunFailureCode` gains `'run_exceeds_allocation'` (in `runs.ts`); `RunDto` gains `waitReason: WaitReason | null` and `queuePosition: number | null`.
   - Platform: `PlatformOrgAllocationRowSchema = { orgId, orgName, version, limits: AllocationLimits, reserved: {cpu,memory} | null, borrowed: {cpu,memory} | null }`; `PlatformResourceAllocationsResponse` (paged, ADR-0028); `PutPlatformResourceAllocationsRequest = { rows: [{ orgId, version, limits }] }` (min 1); `PlatformResourcePoolSchema = { figures: ResourceFigures, overAllocated: boolean }` (maximum null when env unset).
-  - Org: `OrgResourcesSchema = ResourceFiguresSchema`; `ProjectAllocationRowSchema = { projectId, projectName, limits, figures: {reserved,borrowed} }`; `PutOrgResourceAllocationsRequest = { rows: [{ projectId, limits }] }`; `ProjectResourcesSchema = ResourceFiguresSchema`.
+  - Org: `OrgResourcesSchema = ResourceFiguresSchema.extend({ platformUnset: z.boolean() })` (Agent call: org users cannot call the platform pool route, so the flag carries the unset state); `ProjectAllocationRowSchema = { projectId, projectName, limits, figures: {reserved,borrowed} }`; `PutOrgResourceAllocationsRequest = { rows: [{ projectId, limits }] }`; `ProjectResourcesSchema = ResourceFiguresSchema.extend({ platformUnset: z.boolean() })`.
   - Error `409` problem codes: `stale_version`, `maximum_below_guaranteed`, `over_parent_maximum`, `over_parent_guarantee`, `pool_unset`, `not_reducing`, `runner_over_maximum`.
 - Produces: `ProjectDto` gains `runnerSize: { cpuMillicores, memoryMiB } | null` and `maxConcurrentRuns` becomes derived `int | null`; `UpdateProjectRequest` and the setup request drop `maxConcurrentRuns` and gain optional `runnerSize`.
 - Produces: routes `platformResourceAllocations{List,Update}`, `platformResourcePool`, `orgResources`, `orgResourceAllocations{List,Update}`, `projectResources` (paths and methods exactly as the spec's API table), each with a `routeAccess` entry: `platform-resource:read|update`, `resource-allocation:read|update` (ORG_LEVEL), project read.
 - Produces: audit action `resource_allocation.updated` and `project.runner_size.updated`.
 
-- [ ] **Step 1: Write failing tests** in `resources.test.ts`: `rejects negative or fractional values`, `bulk request needs at least one row`, `update project request no longer accepts maxConcurrentRuns` (in `projects.test.ts`), role matrix: `resource-allocation:read and :update belong to owner and admin only and a project grant never yields them`, `every new route has a routeAccess entry`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test` and confirm the new tests fail.
-- [ ] **Step 3: Implement** the schemas, routes, `routeAccess` entries and permissions above; follow the naming of neighbouring schemas and routes.
-- [ ] **Step 4: Run** the same command; expect PASS, then `pnpm --filter @agentdesk/contracts typecheck`. Other packages break on the removed `maxConcurrentRuns`; those tasks fix them.
-- [ ] **Step 5: Commit** `feat(contracts): add resource allocation contracts and permissions`.
+- [x] **Step 1: Write failing tests** in `resources.test.ts`: `rejects negative or fractional values`, `bulk request needs at least one row`, `update project request no longer accepts maxConcurrentRuns` (in `projects.test.ts`), role matrix: `resource-allocation:read and :update belong to owner and admin only and a project grant never yields them`, `every new route has a routeAccess entry`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test` and confirm the new tests fail.
+- [x] **Step 3: Implement** the schemas, routes, `routeAccess` entries and permissions above; follow the naming of neighbouring schemas and routes.
+- [x] **Step 4: Run** the same command; expect PASS, then `pnpm --filter @agentdesk/contracts typecheck`. Other packages break on the removed `maxConcurrentRuns`; those tasks fix them.
+- [x] **Step 5: Commit** `feat(contracts): add resource allocation contracts and permissions`.
 
 ### Task 2: Migrations, Drizzle schema and RLS
 
@@ -218,11 +218,11 @@ graph LR
 - Produces tables exactly as the spec's Data model: `platform_org_allocations` (no RLS; grants SELECT/INSERT/UPDATE to `agentdesk_app`), `resource_allocations` (RLS forced by `org_id`, leak test), columns `runs.reserved_cpu_millicores`, `runs.reserved_memory_mib`, `runs.wait_reason` (text, null), `projects.runner_cpu_millicores`, `projects.runner_memory_mib` (check > 0). Drizzle exports `platformOrgAllocations`, `resourceAllocations`.
 - 0052 backfills a 0/0 row per dimension for every existing org (idempotent). 0053 seeds the two permissions into owner and admin role templates and existing orgs' roles, following the 0035/0036 pattern.
 
-- [ ] **Step 1: Write failing tests** `resource-allocation.int.test.ts`: `backfills a 0/0 row per dimension for every pre-existing org and re-apply changes nothing` (seed orgs, projects and a running run before migrating), `existing runs and projects are untouched`, `owner and admin roles hold the new permissions and member and viewer do not`; in `rls.int.test.ts`: `resource_allocations rows of org A are invisible to org B as agentdesk_app`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test` (real Postgres) and confirm failure.
-- [ ] **Step 3: Write** the migrations by the repo migration procedure (generate then hand-edit SQL for backfill, RLS, grants, checks), update the Drizzle schema, journal, snapshots and the applied-migrations hash file per its convention.
-- [ ] **Step 4: Run** the db tests, including the existing role/permission sync check; expect PASS.
-- [ ] **Step 5: Commit** `feat(db): add resource allocation tables and role seed`.
+- [x] **Step 1: Write failing tests** `resource-allocation.int.test.ts`: `backfills a 0/0 row per dimension for every pre-existing org and re-apply changes nothing` (seed orgs, projects and a running run before migrating), `existing runs and projects are untouched`, `owner and admin roles hold the new permissions and member and viewer do not`; in `rls.int.test.ts`: `resource_allocations rows of org A are invisible to org B as agentdesk_app`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test` (real Postgres) and confirm failure.
+- [x] **Step 3: Write** the migrations by the repo migration procedure (generate then hand-edit SQL for backfill, RLS, grants, checks), update the Drizzle schema, journal, snapshots and the applied-migrations hash file per its convention.
+- [x] **Step 4: Run** the db tests, including the existing role/permission sync check; expect PASS.
+- [x] **Step 5: Commit** `feat(db): add resource allocation tables and role seed`.
 
 ### Task 3: Core foundation (types, placeholders, config, names)
 
@@ -250,11 +250,11 @@ graph LR
 - Produces config: `RESOURCE_POOL_CPU_MILLICORES`, `RESOURCE_POOL_MEMORY_MIB` optional ints (unset parses to undefined, never 0), helper `poolFromConfig(cfg): ResourceVector | null`.
 - Produces names: `WORKFLOW.resourceGate`, `resourceGateWorkflowId = 'resource-gate'`, `SIGNAL.setAllocation`, `QUERY.gateTotals` (existing `requestSlot`, `releaseSlot` reused).
 
-- [ ] **Step 1: Write failing tests**: `runnerSizeOrDefault returns the default for null and the runner size otherwise`; config: `unset pool keys parse to unset and startup does not fail`, `pool keys parse as integers`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test`; expect failure.
-- [ ] **Step 3: Implement** as listed; placeholders throw the clear error.
-- [ ] **Step 4: Run** tests and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): add resource types, pool config and placeholders`.
+- [x] **Step 1: Write failing tests**: `runnerSizeOrDefault returns the default for null and the runner size otherwise`; config: `unset pool keys parse to unset and startup does not fail`, `pool keys parse as integers`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test`; expect failure.
+- [x] **Step 3: Implement** as listed; placeholders throw the clear error.
+- [x] **Step 4: Run** tests and `pnpm --filter @agentdesk/core typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(core): add resource types, pool config and placeholders`.
 
 ### Task 4: Core admission and ordering
 
@@ -270,11 +270,11 @@ graph LR
 
 - Consumes: Task 3 signatures for `admit` and `orderQueue`. Replaces those placeholders.
 
-- [ ] **Step 1: Write failing table-driven tests**: `grants when the vector fits project, org and pool` (BR-10, boundary exactly full), `waits with the full level named` (`project_full`, `org_full`, `platform_full`), `blocked reasons in order platform, org, project` (`pool_unset`, `no_allocation_org`, `no_allocation_project`; BR-21, 24, 27, 28), `fails with run_exceeds_allocation when larger than a maximum above 0, including after a maximum is lowered below the runner size` (BR-17, BR-31), `a maximum of 0 waits and does not fail`, `borrowing is allowed only up to maximum and withinGuarantee is false when borrowed` (BR-14), `no borrowed grant while a lender waits inside its guarantee` (BR-15), `restart and reopen kinds are exempt from waiting; resume and new are not` (BR-18), `unset pool treats capacity as 0`, `disk is not part of the vector`. Ordering: `a run inside its guarantee beats an older borrowed run`, `ties go oldest by seq`, `permutations across many tenants give a stable order` (BR-13).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- resources` and confirm failure.
-- [ ] **Step 3: Implement** `admit` and `orderQueue` as pure functions, no Temporal imports, no clock.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): add resource admission and queue ordering`.
+- [x] **Step 1: Write failing table-driven tests**: `grants when the vector fits project, org and pool` (BR-10, boundary exactly full), `waits with the full level named` (`project_full`, `org_full`, `platform_full`), `blocked reasons in order platform, org, project` (`pool_unset`, `no_allocation_org`, `no_allocation_project`; BR-21, 24, 27, 28), `fails with run_exceeds_allocation when larger than a maximum above 0, including after a maximum is lowered below the runner size` (BR-17, BR-31), `a maximum of 0 waits and does not fail`, `borrowing is allowed only up to maximum and withinGuarantee is false when borrowed` (BR-14), `no borrowed grant while a lender waits inside its guarantee` (BR-15), `restart and reopen kinds are exempt from waiting; resume and new are not` (BR-18), `unset pool treats capacity as 0`, `disk is not part of the vector`. Ordering: `a run inside its guarantee beats an older borrowed run`, `ties go oldest by seq`, `permutations across many tenants give a stable order` (BR-13).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- resources` and confirm failure.
+- [x] **Step 3: Implement** `admit` and `orderQueue` as pure functions, no Temporal imports, no clock.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(core): add resource admission and queue ordering`.
 
 ### Task 5: Core derived concurrency, accounting and bulk-save validation
 
@@ -292,11 +292,11 @@ graph LR
 
 - Consumes: Task 3 signatures; replaces the placeholders in `accounting.ts` and `validation.ts`.
 
-- [ ] **Step 1: Write failing tests**: derived (BR-9): `lower of floor(max/runner) for CPU and RAM`, `0, less than one run, CPU-bound, RAM-bound`, `null when no effective maximum is unlimited`, `effective maximum is min(project, org, pool)`. Project with no row inherits org maximum and guaranteed 0 (BR-27). Accounting (BR-14, 29, 30): `borrowed = max(0, reserved - guaranteed)`, `available = max(0, maximum - reserved)`, edges (nothing reserved, over-reserved after a lowered limit, unset pool). Validation: `guaranteed above maximum`, `child maximum above parent maximum` (BR-6), `children guarantees sum above parent guarantee counting all orgs, not only edited rows` (BR-7), `runner size above project maximum rejected, zero rejected, lowering a maximum below a runner size accepted` (BR-8, BR-31), `pool unset rejects a guarantee above 0 but accepts 0 and 0` (BR-26), `over-allocated pool accepts a save that raises no guarantee, rejects one that raises any` (BR-25), `stale version rejected`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- resources`; confirm failure.
-- [ ] **Step 3: Implement** the functions; validators return a list of `{ rowId, field, code }` errors, never throw, nothing partial.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): add derived concurrency, accounting and allocation validation`.
+- [x] **Step 1: Write failing tests**: derived (BR-9): `lower of floor(max/runner) for CPU and RAM`, `0, less than one run, CPU-bound, RAM-bound`, `null when no effective maximum is unlimited`, `effective maximum is min(project, org, pool)`. Project with no row inherits org maximum and guaranteed 0 (BR-27). Accounting (BR-14, 29, 30): `borrowed = max(0, reserved - guaranteed)`, `available = max(0, maximum - reserved)`, edges (nothing reserved, over-reserved after a lowered limit, unset pool). Validation: `guaranteed above maximum`, `child maximum above parent maximum` (BR-6), `children guarantees sum above parent guarantee counting all orgs, not only edited rows` (BR-7), `runner size above project maximum rejected, zero rejected, lowering a maximum below a runner size accepted` (BR-8, BR-31), `pool unset rejects a guarantee above 0 but accepts 0 and 0` (BR-26), `over-allocated pool accepts a save that raises no guarantee, rejects one that raises any` (BR-25), `stale version rejected`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- resources`; confirm failure.
+- [x] **Step 3: Implement** the functions; validators return a list of `{ rowId, field, code }` errors, never throw, nothing partial.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(core): add derived concurrency, accounting and allocation validation`.
 
 ### Task 6: Job spec runner size and fake cluster capacity
 
@@ -314,11 +314,11 @@ graph LR
 - Consumes: `runnerSizeOrDefault` (Task 3).
 - Produces: `JobSpecInput` gains `runnerSize: ResourceVector | null`; pod cpu/memory limits = `runnerSizeOrDefault(...)`, requests = min(env request, size). `FakeKubeGateway` accepts an optional `capacity: ResourceVector` and fails a create beyond it with a clear error (no new dependency).
 
-- [ ] **Step 1: Write failing tests**: `limits equal the runner size and requests are min(env request, size)`, `null runner size uses RUN_POD_* defaults`, `the gate reservation equals the pod limits (one function)`, `fake gateway rejects a job beyond its capacity`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- kube`; confirm failure.
-- [ ] **Step 3: Implement** both; numbers only reach the spec.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): size the run pod from the project runner size`.
+- [x] **Step 1: Write failing tests**: `limits equal the runner size and requests are min(env request, size)`, `null runner size uses RUN_POD_* defaults`, `the gate reservation equals the pod limits (one function)`, `fake gateway rejects a job beyond its capacity`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- kube`; confirm failure.
+- [x] **Step 3: Implement** both; numbers only reach the spec.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(core): size the run pod from the project runner size`.
 
 ### Task 7: Test seed helpers and pool env values
 
@@ -341,11 +341,11 @@ graph LR
 
 - Produces `seedAllocations(db, { orgId, projectIds, ample?: boolean }): Promise<void>` (test only; gives ample org and project limits) and `ensurePool(env): void` (sets `RESOURCE_POOL_*` for tests). Produces local e2e helpers `seedOrgLimits(orgId, limits)`, `seedProjectLimits(projectId, limits)`, `setRunnerSize(projectId, size)`. Never a production default. `.env.example`, devbox env, e2e/fake stack and chart values set explicit pool values.
 
-- [ ] **Step 1: Write failing test** `seedAllocations gives each org and project ample limits and re-running changes nothing` in `packages/db/test/testing-resources.int.test.ts`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test`; confirm failure.
-- [ ] **Step 3: Implement** the helpers; wire the api, worker and e2e helpers; set the env values (confirm the chart path with `ls deploy` and adjust).
-- [ ] **Step 4: Run** the db tests; expect PASS. Run `pnpm typecheck` for touched packages.
-- [ ] **Step 5: Commit** `test(db): add allocation seed helpers and pool env values`.
+- [x] **Step 1: Write failing test** `seedAllocations gives each org and project ample limits and re-running changes nothing` in `packages/db/test/testing-resources.int.test.ts`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test`; confirm failure.
+- [x] **Step 3: Implement** the helpers; wire the api, worker and e2e helpers; set the env values (confirm the chart path with `ls deploy` and adjust).
+- [x] **Step 4: Run** the db tests; expect PASS. Run `pnpm typecheck` for touched packages.
+- [x] **Step 5: Commit** `test(db): add allocation seed helpers and pool env values`.
 
 ### Task 8: Worker resource gate workflow
 
@@ -369,11 +369,11 @@ graph LR
 - Produces: `ResourceGateWorkflow` id `resource-gate` with idempotent signals `requestSlot`, `releaseSlot`, `setAllocation`; state: node tree, queue of `{ runId, orgId, projectId, vector }`, leases; main loop admits, handlers only mutate; grant sends `granted` to `run-{id}`; a failed grant signal frees the lease; `continueAsNew` carries queue and leases; query `gateTotals(): GateTotals` and `gateState`. The algorithm lives in `resource-gate-algo.ts` (workflow code cannot import core) and mirrors `admit`/`orderQueue`.
 - Produces: `requestSlot` activity (new signature) `signalWithStart` on `resource-gate` and returns `{ queued, reason: WaitReason | null, failCode: 'run_exceeds_allocation' | null }`.
 
-- [ ] **Step 1: Write failing tests** (time-skipping): `third run queues with capacity for 2 pods and concurrency 3` (the stated bug, BR-11), `release grants the oldest eligible run` (BR-12), `release is idempotent and a restart does not double-reserve`, `cancel while queued holds nothing`, `lowered limit affects only future admissions` (BR-16), `lender contention stops new borrowed grants and never stops a running job` (BR-15), `unset pool keeps runs queued with pool_unset until setAllocation arrives` (BR-28), `continue-as-new carries queue and leases`, `gateTotals returns pool reserved and per-org reserved`. Parity: `the algorithm file gives the same verdicts as core admit over the admission table`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- resource-gate`; confirm failure.
-- [ ] **Step 3: Implement** the workflow, algorithm file, signals and the `requestSlot` activity.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(worker): add the platform resource gate workflow`.
+- [x] **Step 1: Write failing tests** (time-skipping): `third run queues with capacity for 2 pods and concurrency 3` (the stated bug, BR-11), `release grants the oldest eligible run` (BR-12), `release is idempotent and a restart does not double-reserve`, `cancel while queued holds nothing`, `lowered limit affects only future admissions` (BR-16), `lender contention stops new borrowed grants and never stops a running job` (BR-15), `unset pool keeps runs queued with pool_unset until setAllocation arrives` (BR-28), `continue-as-new carries queue and leases`, `gateTotals returns pool reserved and per-org reserved`. Parity: `the algorithm file gives the same verdicts as core admit over the admission table`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- resource-gate`; confirm failure.
+- [x] **Step 3: Implement** the workflow, algorithm file, signals and the `requestSlot` activity.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(worker): add the platform resource gate workflow`.
 
 ### Task 9: Worker activities (limits load, reservation write, failure codes)
 
@@ -394,11 +394,11 @@ graph LR
 
 - Produces: the config-load activity result gains `allocation: { project: AllocationLimits | null; org: AllocationLimits | null; pool: ResourceVector | null; runner: ResourceVector }` read under `withOrg` (org row by the run's `orgId`, missing row = 0/0, project row missing = inherit); `RequestSlotInput` gains `vector` and `kind: RunKind`, drops `limit`; `setRunStatus` writes `runs.reserved_cpu_millicores`, `reserved_memory_mib` (set while starting/running/idle/done; cleared on end and pause) and `runs.wait_reason`, and records failure code `run_exceeds_allocation`; the job-spec call passes the project's runner size.
 
-- [ ] **Step 1: Write failing tests**: `config load returns the runner size or the env default and 0/0 for an org with no row`, `setRunStatus writes the reservation only on holding statuses and clears it on end and pause`, `setRunStatus stores wait_reason and the failure code`, `a project with no allocation row inherits the org maximum` (BR-27), `lowering a maximum below the runner size fails the run at admission` (BR-31).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test`; confirm failure.
-- [ ] **Step 3: Implement**; keep `maxConcurrentRuns` reads out of the activities.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(worker): load allocation limits and record reservations`.
+- [x] **Step 1: Write failing tests**: `config load returns the runner size or the env default and 0/0 for an org with no row`, `setRunStatus writes the reservation only on holding statuses and clears it on end and pause`, `setRunStatus stores wait_reason and the failure code`, `a project with no allocation row inherits the org maximum` (BR-27), `lowering a maximum below the runner size fails the run at admission` (BR-31).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test`; confirm failure.
+- [x] **Step 3: Implement**; keep `maxConcurrentRuns` reads out of the activities.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(worker): load allocation limits and record reservations`.
 
 ### Task 10: Run workflow uses the resource gate
 
@@ -419,11 +419,11 @@ graph LR
 - Consumes: Task 8 signals and `requestSlot` result, Task 9 activity shapes.
 - Produces: under `patched('resource-gate')` the run workflow requests and releases slots on `resource-gate` (`releaseSlot` in finalize, pause and expire paths, idempotent) with kind `new`/`resume` queuing and `restart`/`reopen` exempt; pre-patch runs keep releasing to `gate-{projectId}`. A returned `failCode` fails the run at once; a `reason` sets the queued reason. No placeholder remains.
 
-- [ ] **Step 1: Write failing tests**: `queued run with a reason stays queued then starts after a release`, `restart after a pod crash never waits` (BR-18), `resume of a paused run waits when full`, `a run bigger than a maximum fails at once with the code`, `release on done, failed, cancelled, timed out, paused and expired`, replay: `a pre-patch history still releases to gate-{projectId}`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.workflow`; confirm failure.
-- [ ] **Step 3: Implement** the patched branch; keep the old branch for replay.
-- [ ] **Step 4: Run** the new and the touched run-workflow tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(worker): admit runs through the resource gate`.
+- [x] **Step 1: Write failing tests**: `queued run with a reason stays queued then starts after a release`, `restart after a pod crash never waits` (BR-18), `resume of a paused run waits when full`, `a run bigger than a maximum fails at once with the code`, `release on done, failed, cancelled, timed out, paused and expired`, replay: `a pre-patch history still releases to gate-{projectId}`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.workflow`; confirm failure.
+- [x] **Step 3: Implement** the patched branch; keep the old branch for replay.
+- [x] **Step 4: Run** the new and the touched run-workflow tests; expect PASS.
+- [x] **Step 5: Commit** `feat(worker): admit runs through the resource gate`.
 
 ### Task 11: API platform allocation routes
 
@@ -445,11 +445,11 @@ graph LR
 - Consumes: contracts and `routeAccess` (Task 1), tables (Task 2), validators (Task 5), `QUERY.gateTotals` (Task 3), seed helpers (Task 7).
 - Produces: `GET`/`PUT /api/platform/resource-allocations` and `GET /api/platform/resource-pool` per the spec table. `PUT` is atomic in one transaction, per-row version check, all-orgs budget sum, one `platform_audit_log` row per changed org, nothing on a rejected save. `GateTotalsClient.read(): Promise<GateTotals | null>` (null on any failure, never 5xx). The module registers an empty org controller slot for Task 12 only by Task 12 editing `resources.module.ts` (Task 12 depends on this task). Logs one warning at start when a pool key is unset (no secrets).
 
-- [ ] **Step 1: Write failing tests** (real guard, `withOrg`, as `agentdesk_app`): platform admin allowed; org owner and member get 403; bulk save all-or-nothing with a mixed-validity request; stale version rejected on two sequential saves (BR-7, 23); `pool_unset` 409 for guarantee > 0 but 0/0 saves (BR-26); reduce-only while over-allocated (BR-25); one audit row per changed org and none on rejection (BR-22); pool figures with `reserved` null and status 200 when the gate is unreadable (BR-30); response passes `expectContract`; a non-platform-admin org admin sending a bulk request gets 403 and nothing written.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- platform-resources`; confirm failure.
-- [ ] **Step 3: Implement** controller, service and module; every route through `checkTenantAccess`.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): add platform resource allocation routes`.
+- [x] **Step 1: Write failing tests** (real guard, `withOrg`, as `agentdesk_app`): platform admin allowed; org owner and member get 403; bulk save all-or-nothing with a mixed-validity request; stale version rejected on two sequential saves (BR-7, 23); `pool_unset` 409 for guarantee > 0 but 0/0 saves (BR-26); reduce-only while over-allocated (BR-25); one audit row per changed org and none on rejection (BR-22); pool figures with `reserved` null and status 200 when the gate is unreadable (BR-30); response passes `expectContract`; a non-platform-admin org admin sending a bulk request gets 403 and nothing written.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- platform-resources`; confirm failure.
+- [x] **Step 3: Implement** controller, service and module; every route through `checkTenantAccess`.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(api): add platform resource allocation routes`.
 
 ### Task 12: API org and project accounting and allocation routes
 
@@ -465,13 +465,13 @@ graph LR
 
 **Interfaces:**
 
-- Produces: `GET /api/orgs/:orgId/resources`, `GET`/`PUT /api/orgs/:orgId/resource-allocations`, `GET /api/projects/:projectId/resources`. Org `reserved` comes from the `gateTotals` read per orgId (null when unreadable), org limits from the session org's `platform_org_allocations` row (missing = 0/0); project rows use `SUM(runs.reserved_*) GROUP BY project_id` under `withOrg` with the `org_id` filter. `PUT` writes one `audit_log` row per changed project (`resource_allocation.updated`); `audit-view.ts` maps the new actions if its mapping needs it.
+- Produces: `GET /api/orgs/:orgId/resources`, `GET`/`PUT /api/orgs/:orgId/resource-allocations`, `GET /api/projects/:projectId/resources`. Org `reserved` comes from the `gateTotals` read per orgId (null when unreadable), org limits from the session org's `platform_org_allocations` row (missing = 0/0); project rows use `SUM(runs.reserved_*) GROUP BY project_id` under `withOrg` with the `org_id` filter. Agent call: both org and project responses set `platformUnset` from `poolFromConfig(config) === null`, the boolean only. `PUT` writes one `audit_log` row per changed project (`resource_allocation.updated`); `audit-view.ts` maps the new actions if its mapping needs it.
 
-- [ ] **Step 1: Write failing tests**: allowed for owner and admin (BR-2, 29); 403 for member, viewer and a project-scoped admin before any id lookup (BR-5); another org 404 (BR-19); project admin of P1 gets 404 for P2 and no org totals (BR-20); `own`-scope not applicable; `PUT` rejects over-parent maximum, over-parent guarantee, guaranteed above maximum with 409 and writes nothing (BR-6, 7); platform admin `PUT` of project rows gets 403; no row means project inherits org maximum (BR-27); a new org reads 0/0 (BR-24); borrowed per row; audit rows (BR-22); unreadable gate gives null reserved with 200; no lender identity in aggregates; `expectContract` on every response.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- org-resources`; confirm failure.
-- [ ] **Step 3: Implement** controller and service; module edit only registers them.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): add org and project resource routes`.
+- [x] **Step 1: Write failing tests**: allowed for owner and admin (BR-2, 29); 403 for member, viewer and a project-scoped admin before any id lookup (BR-5); another org 404 (BR-19); project admin of P1 gets 404 for P2 and no org totals (BR-20); `own`-scope not applicable; `PUT` rejects over-parent maximum, over-parent guarantee, guaranteed above maximum with 409 and writes nothing (BR-6, 7); platform admin `PUT` of project rows gets 403; no row means project inherits org maximum (BR-27); a new org reads 0/0 (BR-24); borrowed per row; audit rows (BR-22); unreadable gate gives null reserved with 200; no lender identity in aggregates; `expectContract` on every response.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- org-resources`; confirm failure.
+- [x] **Step 3: Implement** controller and service; module edit only registers them.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(api): add org and project resource routes`.
 
 ### Task 13: API project runner size and derived concurrency
 
@@ -490,11 +490,11 @@ graph LR
 
 - Produces: `PATCH /api/projects/:projectId` accepts `runnerSize`, returns `ProjectDto` with `runnerSize` and derived `maxConcurrentRuns` (BR-9); rejects a runner size above the project's maximum with 409 `runner_over_maximum`, never clamped (BR-8); lowering a project maximum below a set runner size is saved (BR-31); a runner-size change writes an `audit_log` row (`project.runner_size.updated`) with before and after numbers only; `setLimit` and its schedule signal are removed; `maxConcurrentRuns` is no longer written or read as an input.
 
-- [ ] **Step 1: Write failing tests**: `project admin sets the runner size and the DTO derives maxConcurrentRuns` , `runner size above the project maximum is 409 and nothing is saved`, `zero runner size rejected`, `project admin of P1 gets 404 for P2`, `member gets 403`, `audit row has before and after numbers`, `a project without limits derives 0`, `request with maxConcurrentRuns is rejected by the schema`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- projects`; confirm failure.
-- [ ] **Step 3: Implement** and remove the per-project gate setLimit path.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): set the runner size and derive concurrent runs`.
+- [x] **Step 1: Write failing tests**: `project admin sets the runner size and the DTO derives maxConcurrentRuns` , `runner size above the project maximum is 409 and nothing is saved`, `zero runner size rejected`, `project admin of P1 gets 404 for P2`, `member gets 403`, `audit row has before and after numbers`, `a project without limits derives 0`, `request with maxConcurrentRuns is rejected by the schema`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- projects`; confirm failure.
+- [x] **Step 3: Implement** and remove the per-project gate setLimit path.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(api): set the runner size and derive concurrent runs`.
 
 ### Task 14: Web resource components and stories
 
@@ -515,11 +515,11 @@ graph LR
 
 - Produces (props typed with contracts DTOs): `ResourceMeter({ figures: DimensionFigures; label: 'CPU'|'Memory'; unavailable?: boolean })` with `role="meter"`, aria-valuenow/max and the text equivalent "Memory: 6 of 8 GB running now, 2 GB borrowed, 2 GB available"; `ResourceSummary({ figures: ResourceFigures | null; state: 'loading'|'ready'|'empty'|'error'|'unset'; onRetry })`; `AllocationTable({ rows; editable; staged; errors; footer; onChange })`; `AllocationForm`, `RunnerSizeFields({ value; maximum; readOnly; errors; onChange })`, `ReviewChangesDialog({ changes; budget; onConfirm; onCancel })` (traps focus, returns it to "Review changes"), `CapacityNote`. `format.ts`: `formatCores(millicores)`, `formatGb(mib)`, `parseCores`, `parseGb`. Built on Meter styles; no new ds primitive or tokens. Chart text per spec: Running now, Borrowed, Available as text; Guaranteed and Maximum on the bar only.
 
-- [ ] **Step 1: Write failing tests** per component: meter text equivalent and aria values, segments within guarantee/borrowed/available, summary states (Skeleton, "No limits set yet", "Not set", Banner and Retry), table staged-row marking and budget footer "Budget: <used> of <total> guaranteed", dialog focus return, unit conversions.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- components` (use the repo's web test filter) and confirm failure.
-- [ ] **Step 3: Implement** the components and a story per state the spec lists for each.
-- [ ] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add resource meter, summary and allocation components`.
+- [x] **Step 1: Write failing tests** per component: meter text equivalent and aria values, segments within guarantee/borrowed/available, summary states (Skeleton, "No limits set yet", "Not set", Banner and Retry), table staged-row marking and budget footer "Budget: <used> of <total> guaranteed", dialog focus return, unit conversions.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- components` (use the repo's web test filter) and confirm failure.
+- [x] **Step 3: Implement** the components and a story per state the spec lists for each.
+- [x] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add resource meter, summary and allocation components`.
 
 ### Task 15: Web Capacity and Resources screens, fixtures and stories
 
@@ -544,11 +544,11 @@ graph LR
 
 **Blocker from the spec: Storybook first.** Tasks 17, 18 and 19 depend on this task (and Task 16); that is a requirement, not an ordering preference.
 
-- [ ] **Step 1: Write failing tests**: `mocks.test.ts`-style check that every fixture parses with its contracts schema, and the parity script run lists the new boards.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- mocks` and `pnpm --filter @agentdesk/web parity`; confirm failure.
-- [ ] **Step 3: Implement** screens, fixtures, scenarios, stories and the three registrations.
-- [ ] **Step 4: Run** tests, storybook build and parity; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add Capacity and Resources screens with stories`.
+- [x] **Step 1: Write failing tests**: `mocks.test.ts`-style check that every fixture parses with its contracts schema, and the parity script run lists the new boards.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- mocks` and `pnpm --filter @agentdesk/web parity`; confirm failure.
+- [x] **Step 3: Implement** screens, fixtures, scenarios, stories and the three registrations.
+- [x] **Step 4: Run** tests, storybook build and parity; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add Capacity and Resources screens with stories`.
 
 ### Task 16: Web changed screens stories (Limits, Setup2, Runs, audit labels)
 
@@ -582,11 +582,11 @@ graph LR
 
 **Blocker from the spec: Storybook first** for Tasks 17 to 19 (see Task 15).
 
-- [ ] **Step 1: Write failing tests**: component tests for the changed screens' new states (Limits read-only and warn note, Setup2 read-only runs-at-once, blocked reason text order platform, org, project, audit label and filter option) and the fixtures-parse test.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test`; confirm failure.
-- [ ] **Step 3: Implement** the presentational changes, stories and registrations.
-- [ ] **Step 4: Run** tests, storybook build and parity; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): show runner size, queue reasons and audit labels in stories`.
+- [x] **Step 1: Write failing tests**: component tests for the changed screens' new states (Limits read-only and warn note, Setup2 read-only runs-at-once, blocked reason text order platform, org, project, audit label and filter option) and the fixtures-parse test.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test`; confirm failure.
+- [x] **Step 3: Implement** the presentational changes, stories and registrations.
+- [x] **Step 4: Run** tests, storybook build and parity; expect PASS.
+- [x] **Step 5: Commit** `feat(web): show runner size, queue reasons and audit labels in stories`.
 
 ### Task 17: Web navigation (side menus and Resources gate)
 
@@ -604,11 +604,11 @@ graph LR
 
 - Produces: Capacity item in `platformMenu` between Platform admins and Audit log; Resources as the last item of `ORG_SETTINGS_ORDER`, shown only when `can()` says the session holds `resource-allocation:read`; `projectMenuModel` groups Configure (Routing rules, Skills, Workspace setup, Agents, Repository connection, Limits), Access (Members, Audit log) and Danger zone (Delete project, org owner and admin only). Agent call: `nav.ts` for structure, `appBar.ts` for the permission gate, as the spec says.
 
-- [ ] **Step 1: Write failing tests**: `platform menu lists Capacity between Platform admins and Audit log`, `Resources shows for owner and admin and is absent for member and viewer`, `project menu groups`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- chrome`; confirm failure.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add Capacity, Resources and grouped project menu`.
+- [x] **Step 1: Write failing tests**: `platform menu lists Capacity between Platform admins and Audit log`, `Resources shows for owner and admin and is absent for member and viewer`, `project menu groups`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- chrome`; confirm failure.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add Capacity, Resources and grouped project menu`.
 
 ### Task 18: Web Capacity and Resources routes and data
 
@@ -631,11 +631,12 @@ graph LR
 - Consumes: Task 15 screens and fixtures, contracts routes.
 - Produces: query keys `['org', slug, 'resources']`, `['platform','resources']`; mutations invalidate resources, project and runs keys (no optimistic update); client-side review step from the GET data (changed rows only, before and after, budget over all orgs, Save disabled with no changes, cancel keeps entries); org tab saves project rows with no review; stale 409 shows the stale-edit banner; run SSE invalidates `['org', slug, 'resources']`.
 
-- [ ] **Step 1: Write failing route tests**: `review lists only changed rows and the budget counts every org` (BR-23), `save disabled with no edits`, `cancel keeps entries and saves nothing`, `inline errors map from 409 codes` (BR-6, 7, 26), `over-allocated blocks any change that raises a guarantee` (BR-25), `member sees the no-access state on Resources`, `project rows disabled with hint when platform unset or org at 0/0`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- resources`; confirm failure.
-- [ ] **Step 3: Implement** routes, queries, mutations and mapping; regenerate the route tree with the repo's command.
-- [ ] **Step 4: Run**; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): wire Capacity and Resources pages`.
+- [x] **Step 1: Write failing route tests**: `review lists only changed rows and the budget counts every org` (BR-23), `save disabled with no edits`, `cancel keeps entries and saves nothing`, `inline errors map from 409 codes` (BR-6, 7, 26), `over-allocated blocks any change that raises a guarantee` (BR-25), `member sees the no-access state on Resources`, `project rows disabled with hint when platform unset or org at 0/0`.
+- Agent call: the Resources route reads `platformUnset` from the org response (no hard-coded false); Task 19 reads it from `projectResources`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- resources`; confirm failure.
+- [x] **Step 3: Implement** routes, queries, mutations and mapping; regenerate the route tree with the repo's command.
+- [x] **Step 4: Run**; expect PASS.
+- [x] **Step 5: Commit** `feat(web): wire Capacity and Resources pages`.
 
 ### Task 19: Web Limits, Setup2 and Runs wiring
 
@@ -667,11 +668,11 @@ graph LR
 
 - Produces: the Limits tab saves the runner size via `PATCH /api/projects/:projectId` and shows "Runs at once" recalculated live from the typed values (BR-9); inline error "Runner size is larger than this project's maximum" from 409; editable only with the project-level update permission; Setup2 sends `runnerSize` and no `maxConcurrentRuns`; run list and detail map `waitReason`, `queuePosition` and `failureCode` to the copy in the spec; `maxConcurrentRuns` readers use the derived value (null = unlimited).
 
-- [ ] **Step 1: Write failing tests**: `runs at once recalculates live and cannot be typed` (floor tables from TC-9.1 to 9.4), `runner size error keeps the entry`, `member and viewer see read-only fields`, `Setup2 payload has runnerSize and no maxConcurrentRuns`, `blocked reason order platform, org, project and Waiting for capacity names the level`, `failed run shows run_exceeds_allocation copy`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test`; confirm failure.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): wire runner size, derived concurrency and queue reasons`.
+- [x] **Step 1: Write failing tests**: `runs at once recalculates live and cannot be typed` (floor tables from TC-9.1 to 9.4), `runner size error keeps the entry`, `member and viewer see read-only fields`, `Setup2 payload has runnerSize and no maxConcurrentRuns`, `blocked reason order platform, org, project and Waiting for capacity names the level`, `failed run shows run_exceeds_allocation copy`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test`; confirm failure.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): wire runner size, derived concurrency and queue reasons`.
 
 ### Task 20: Mock e2e specs
 
@@ -692,11 +693,11 @@ graph LR
 
 - Covers (grouped by screen): capacity page TC-1.1, TC-6.4, 6.5, TC-7.4, TC-23.1 to 23.5, TC-25.1 to 25.3, TC-26.1, 26.2, TC-30.1 to 30.3; Resources tab TC-2.1 to 2.3, TC-4.1, TC-5.3, TC-6.1 to 6.3, TC-7.1 to 7.3, TC-29.1 to 29.3; Limits tab and Setup2 TC-3.1, TC-4.2, TC-5.1, 5.2, TC-8.1 to 8.4, TC-9.1 to 9.5, TC-27.1, 27.3; run list and detail TC-11.3, 11.4, TC-28.1; audit TC-22.5. Rules BR-12, BR-17, BR-20, BR-31 are not e2e (proved by the tests named in the spec's "Not provable by e2e").
 
-- [ ] **Step 1: Write the specs** with the Given/Steps/Expected of each case, using MSW scenarios from Task 15.
-- [ ] **Step 2: Run** the new and changed specs only, per `docs/runbooks/tests-and-e2e.md` §3a (mock Playwright, targeted files).
-- [ ] **Step 3: Fix** failures in the specs or the wiring tasks' files only when the failure is a spec bug; report product bugs instead of weakening a case.
-- [ ] **Step 4: Re-run** the same specs; expect PASS.
-- [ ] **Step 5: Commit** `test(web): add mock e2e for resource allocation`.
+- [x] **Step 1: Write the specs** with the Given/Steps/Expected of each case, using MSW scenarios from Task 15.
+- [x] **Step 2: Run** the new and changed specs only, per `docs/runbooks/tests-and-e2e.md` §3a (mock Playwright, targeted files).
+- [x] **Step 3: Fix** failures in the specs or the wiring tasks' files only when the failure is a spec bug; report product bugs instead of weakening a case.
+- [x] **Step 4: Re-run** the same specs; expect PASS.
+- [x] **Step 5: Commit** `test(web): add mock e2e for resource allocation`.
 
 ### Task 21: Local e2e: allocation setting, permissions and audit
 
@@ -713,11 +714,11 @@ graph LR
 
 - Covers: TC-1.2, 1.3, TC-3.2 (runner size and pod-spec marker), TC-3.3, TC-4.3 to 4.5, TC-5.4, 5.5, TC-7.5, 7.6, TC-19.1 to 19.3, TC-22.1 to 22.4, TC-23.6, 23.7, TC-25.4, TC-26.3, TC-28.2, 28.3 (own stack), TC-29.5, TC-30.5. Role-based cases follow `rbac-*.spec.ts` and `rbac-cast.ts`. Over-allocated and unset-total cases use their own stack or seed (spec Testing).
 
-- [ ] **Step 1: Write the specs** with the seeds from Task 7.
-- [ ] **Step 2: Run** only these specs on the local stack (`devbox run e2e-local` per the runbook, targeted files). If the stack cannot start, say so and list them as written but not run.
-- [ ] **Step 3: Fix** spec bugs; report product bugs.
+- [x] **Step 1: Write the specs** with the seeds from Task 7.
+- [ ] **Step 2: Run** only these specs on the local stack (`devbox run e2e-local` per the runbook, targeted files). If the stack cannot start, say so and list them as written but not run. Not run: the operator chose to skip local e2e.
+- [x] **Step 3: Fix** spec bugs; report product bugs.
 - [ ] **Step 4: Re-run** the same specs; expect PASS.
-- [ ] **Step 5: Commit** `test(web): add local e2e for resource allocation and access`.
+- [x] **Step 5: Commit** `test(web): add local e2e for resource allocation and access`.
 
 ### Task 22: Local e2e: admission, queueing, borrowing and compatibility
 
@@ -734,11 +735,11 @@ graph LR
 
 - Covers: TC-9.6, TC-10.1, 10.2, TC-11.1, 11.2, TC-13.1, 13.2, TC-14.1 to 14.3, TC-15.1, 15.2, TC-16.1 to 16.3, TC-18.1 to 18.5, TC-19.4, TC-21.1 to 21.3 (seeded pre-existing 0/0 org), TC-24.1, 24.2, TC-27.2, TC-28.4, TC-29.4, TC-30.4. Fake-pod controls hold a run until released; waits use `waitFor` on fake-pod markers, no sleeps.
 
-- [ ] **Step 1: Write the specs** with the two-org seed and held fake pods from Task 7.
-- [ ] **Step 2: Run** only these specs on the local stack, same rule as Task 21.
-- [ ] **Step 3: Fix** spec bugs; report product bugs.
+- [x] **Step 1: Write the specs** with the two-org seed and held fake pods from Task 7.
+- [ ] **Step 2: Run** only these specs on the local stack, same rule as Task 21. Not run: the operator chose to skip local e2e.
+- [x] **Step 3: Fix** spec bugs; report product bugs.
 - [ ] **Step 4: Re-run** the same specs; expect PASS.
-- [ ] **Step 5: Commit** `test(web): add local e2e for admission, borrowing and compatibility`.
+- [x] **Step 5: Commit** `test(web): add local e2e for admission, borrowing and compatibility`.
 
 ### Task 23: ADRs, database doc and rollout runbook
 
@@ -756,6 +757,6 @@ graph LR
 
 - Produces: ADR for the singleton hierarchical gate (supersedes the per-project gate decision), ADR for the platform table without `org_id` (amends the ADR-0037 list), `database.md` §2 update, and rollout notes (set both pool env keys, run migrations before the new api and worker, then the platform admin sets org limits; the env numbers are the source of truth). Confirm the next free ADR numbers with `ls docs/adr` before writing.
 
-- [ ] **Step 1: Write** the two ADRs and doc edits from the spec's Architecture, Data model and Lifecycle sections.
-- [ ] **Step 2: Run** `pnpm format:check` on the changed docs via `devbox run fix`; expect `fix: clean.`
-- [ ] **Step 3: Commit** `docs: add ADRs and rollout notes for resource allocation`.
+- [x] **Step 1: Write** the two ADRs and doc edits from the spec's Architecture, Data model and Lifecycle sections.
+- [x] **Step 2: Run** `pnpm format:check` on the changed docs via `devbox run fix`; expect `fix: clean.`
+- [x] **Step 3: Commit** `docs: add ADRs and rollout notes for resource allocation`.

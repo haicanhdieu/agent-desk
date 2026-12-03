@@ -1,5 +1,13 @@
-import type { PauseReason, RunStatus, SessionClosedHow } from '@agentdesk/contracts';
-import type { EndReason, ResumeNoteInput, UnexpectedEnd } from '@agentdesk/core';
+import type {
+  AllocationLimits,
+  PauseReason,
+  ResourceVector,
+  RunStatus,
+  SessionClosedHow,
+  WaitReason,
+} from '@agentdesk/contracts';
+import type { EndReason, ResumeNoteInput, RunKind, UnexpectedEnd } from '@agentdesk/core';
+import type { GateSeed } from '../workflows/resource-gate-algo';
 import type { TokenRefreshPlan } from '../workflows/token-refresh';
 import type { SetRunStatusInput, SetRunStatusResult } from './run-status.activity';
 
@@ -24,8 +32,22 @@ export interface RunContext {
   status: RunStatus;
   /** Hard timer, seconds (60 to 604800; the workspace token is refreshed while the run lasts, ADR 0021). */
   timeoutSeconds: number;
-  /** The project's `max_concurrent_runs`; seeds the gate when this run starts it. */
+  /** The project's `max_concurrent_runs`. Only the pre-patch `gate-{projectId}` path (replay) still reads it. */
   maxConcurrentRuns: number;
+  /** The limits the resource gate admits against, read once when the run starts. */
+  allocation: {
+    /** Null when the project has no allocation row: it inherits the org's limits. */
+    project: AllocationLimits | null;
+    /** The org's limits; an org with no row reads as 0/0. */
+    org: AllocationLimits | null;
+    /** The platform pool; null when the pool env values are unset. */
+    pool: ResourceVector | null;
+    /** What one run reserves and its pod limits: the project's runner size, or the env default. */
+    runner: ResourceVector;
+    /** Newest `updated_at` (epoch ms) of the rows behind `org` / `project`; absent when there are none. */
+    orgVersion?: number;
+    projectVersion?: number;
+  };
   /** Idle end, seconds. The project's idle-end setting (default `IDLE_END_SECONDS`, 1800); a field so the policy is not baked into workflow code. */
   idleEndSeconds?: number;
   /** Automatic resumes in a row after an unexpected pod end; the project's `autoResumeMax`. Read once when the run starts. */
@@ -43,9 +65,22 @@ export interface RunContext {
 }
 
 export interface RequestSlotInput {
+  orgId: string;
   projectId: string;
   runId: string;
-  /** Used only when this call starts the gate workflow. */
+  /** What the run reserves: the project's runner size (`RunContext.allocation.runner`). */
+  vector: ResourceVector;
+  /** `new` and `resume` wait in the queue; `restart` and `reopen` never do. */
+  kind: RunKind;
+  /** The limits and pool the gate starts from when this call starts it (`RunContext.allocation`, without `runner`). */
+  seed?: GateSeed;
+}
+
+/** What a run that started before the resource gate sends: it asks its own `gate-{projectId}` (no vector, no seed). */
+export interface ProjectSlotInput {
+  projectId: string;
+  runId: string;
+  /** The project's concurrent-run limit. */
   limit: number;
 }
 
@@ -53,8 +88,12 @@ export type CommentKind = 'queued' | 'start' | 'finish' | 'paused' | 'question' 
 
 /** What `requestSlot` knows about the gate once it has seen the request. */
 export interface RequestSlotResult {
-  /** Every slot is taken: the run waits in the gate's queue. */
+  /** The run waits in the gate's queue. */
   queued: boolean;
+  /** Why it waits; null when it is not queued. */
+  reason: WaitReason | null;
+  /** Set when the run can never fit an allocation: the run fails at once with this code. */
+  failCode: 'run_exceeds_allocation' | null;
 }
 
 export type ParkKind = 'needs_input' | 'done';
@@ -127,7 +166,7 @@ export interface RunActivities {
    * `signalWithStart` on `gate-{projectId}` with `requestSlot(runId)`; idempotent (the gate de-duplicates). Says whether the
    * run is queued; a result recorded before it reported that is `undefined`.
    */
-  requestSlot(input: RequestSlotInput): Promise<RequestSlotResult | undefined>;
+  requestSlot(input: RequestSlotInput | ProjectSlotInput): Promise<RequestSlotResult | undefined>;
   /** The only writer of `runs.status` (Task 12). */
   setRunStatus(input: SetRunStatusInput): Promise<SetRunStatusResult>;
   /**

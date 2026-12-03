@@ -36,6 +36,8 @@ const TENANT_PERMISSIONS = [
   'org:delete',
   'audit:read',
   'project-audit:read',
+  'resource-allocation:read',
+  'resource-allocation:update',
 ] as const;
 
 const PLATFORM_PERMISSIONS = [
@@ -56,6 +58,8 @@ const PLATFORM_PERMISSIONS = [
   'platform-admin:create',
   'platform-admin:delete',
   'platform-audit:read',
+  'platform-resource:read',
+  'platform-resource:update',
 ] as const;
 
 export const Permission = z.enum([...TENANT_PERMISSIONS, ...PLATFORM_PERMISSIONS]);
@@ -82,6 +86,8 @@ const ORG_LEVEL = new Set<string>([
   'org:update',
   'org:delete',
   'audit:read',
+  'resource-allocation:read',
+  'resource-allocation:update',
 ]);
 
 function levelOf(permission: Permission): PermissionLevel {

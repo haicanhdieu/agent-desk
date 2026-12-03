@@ -113,6 +113,7 @@ export const PlatformAuditAction = z.enum([
   'platform_admin.revoked',
   'org.created',
   'org.updated',
+  'resource_allocation.updated',
   'org.suspended',
   'org.reactivated',
   'assignment.granted',

@@ -24,6 +24,7 @@ import {
   groupByTicket,
   linkedTicketsByRun,
   idleSlotNote,
+  slotsOf,
   prRefsOf,
   repoUrlOf,
   startOfLocalDay,
@@ -89,7 +90,7 @@ function useRunsCommon(org: string, projectId: string, q: string | undefined, no
   const common = {
     // Idle runs hold a slot too.
     // counts.running is every live job (starting, running, idle): each holds a slot.
-    slots: { used: dto.counts.running, total: dto.maxConcurrentRuns },
+    slots: slotsOf(dto.counts.running, dto.maxConcurrentRuns),
     today: todaySummary(stats.today),
     counts: stats.counts,
     filterHref,

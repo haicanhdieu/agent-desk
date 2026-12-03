@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import type { PageQuery } from '@agentdesk/contracts';
 import { WHOLE_SET } from '@/app/pagination';
 import { api } from '../api';
+import { resourcesKeys } from '../resources/queries';
 
 const deskKey = (org: string, projectId: string) => ['org', org, 'projects', projectId, 'desk'] as const;
 
@@ -64,3 +65,13 @@ export const deskQueries = {
       staleTime: 5 * 60_000,
     }),
 };
+
+/**
+ * One project's figures (`GET /api/projects/:projectId/resources`): guaranteed, maximum and running now, and whether the
+ * platform total is unset. It sits under the org's resources key, so run status events and allocation saves refresh it.
+ */
+export const projectResourcesQuery = (org: string, projectId: string) =>
+  queryOptions({
+    queryKey: [...resourcesKeys.org(org), 'project', projectId] as const,
+    queryFn: () => api.resources.projectResources({ params: { projectId } }),
+  });

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { deskFrame, pagedAuditLastPage, projectAuditRows } from '@/mocks';
+import { resourceAuditRows } from '@/mocks/audit';
 import { ProjectShellFrame } from './projectShellFrame';
 import { expectShellOwnedPage } from '@/test/shellAssert';
 import { DeskAudit, type DeskAuditProps } from './DeskAudit';
@@ -36,6 +37,13 @@ describe('DeskAudit', () => {
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'Who', 'What']);
     expect(screen.getAllByRole('row').slice(1)).toHaveLength(projectAuditRows.length);
     expect(screen.getByText('Deleted user')).toBeInTheDocument();
+  });
+
+  it('words the allocation events as sentences, never as raw keys (#367)', () => {
+    render(<DeskAudit {...ready({ rows: resourceAuditRows })} />);
+    expect(screen.getByText(/updated resource limits/)).toBeInTheDocument();
+    expect(screen.getByText(/changed the runner size/)).toBeInTheDocument();
+    expect(screen.queryByText('project.runner_size.updated')).toBeNull();
   });
 
   it('BR-16: paging reads Showing 21-25 of 25 on page 2', () => {

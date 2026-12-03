@@ -12,6 +12,7 @@ import { z } from 'zod';
 import type { ChainStep, ConnectionState, TermLine } from '@/components';
 import { statusTokens } from '@/ds';
 import type { RunDetailData, RunDetailKey } from '@/mocks/types';
+import type { RunWaiting } from '@/screens/RunDetail';
 import { clockElapsed, formatLimit } from '../duration';
 import { relativeTime, timeLeft } from '../relativeTime';
 import {
@@ -615,6 +616,13 @@ function sessionOf(run: RunCore, events: RunEventDto[], now: Date): RunDetailDat
  * stored run log; `linkedTickets` are this run's linked tickets from the run list (the Pull request section shows the
  * highest-numbered linked PR). Times are local; the top bar's elapsed is "m:ss" (start, or queue time, to now or to the end).
  */
+/** What a queued run waits for, for the capacity notice; none when it is not waiting for capacity. A blocked run names no place. */
+export function waitingOf(run: Pick<RunDto, 'status' | 'waitReason' | 'queuePosition'>): RunWaiting | undefined {
+  if (run.status !== 'queued' || run.waitReason === null) return undefined;
+  const full = run.waitReason.endsWith('_full');
+  return { reason: run.waitReason, position: full ? run.queuePosition : null };
+}
+
 export function toRunDetail(
   run: CachedRunDetail,
   events: RunEventDto[],

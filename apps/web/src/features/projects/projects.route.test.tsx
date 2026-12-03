@@ -432,7 +432,7 @@ describe('projects route controls by role', () => {
     orgMenu()
       .getAllByRole('link')
       .map((a) => a.textContent);
-  const ALL_ITEMS = ['Projects', 'Members', 'Invitations', 'Audit log', 'General'];
+  const ALL_ITEMS = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
 
   it.each([
     ['owner', ALL_ITEMS],
@@ -805,7 +805,7 @@ describe('checklist is not refetched when a write does not complete a step', () 
         result.current.save(project, {
           kind: agent.provider,
           model: agent.model,
-          maxConcurrentRuns: 1,
+          runnerSize: { cpuMillicores: 1000, memoryMiB: 2048 },
           credentialType: 'oauth_token',
           credential: 'sk-ant-oat-123',
           baseUrl: '',

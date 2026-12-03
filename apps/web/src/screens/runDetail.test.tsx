@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { runDetailPrMerged, runDetails, runUsageDetails, terminalByRun, transcriptFixtures } from '@/mocks';
 import type { RunDetailKey } from '@/mocks';
-import { RunDetail as RunDetailScreen } from './RunDetail';
+import { RunDetail as RunDetailScreen, waitNote } from './RunDetail';
 import { ProjectShellFrame } from './projectShellFrame';
 import { expectShellOwnedPage, headerActions } from '@/test/shellAssert';
 
@@ -1016,5 +1016,86 @@ describe('RunDetail effort', () => {
     expect(screen.getByText('effort high')).toBeInTheDocument();
     rerender(<RunDetailScreen data={{ ...data, run: { ...data.run, effort: undefined } }} />);
     expect(screen.queryByText(/effort/)).toBeNull();
+  });
+});
+
+describe('RunDetail queued for capacity (#367)', () => {
+  const queued = (waiting: React.ComponentProps<typeof RunDetailScreen>['waiting']) => {
+    const base = runDetails.RunStarting;
+    return render(
+      <RunDetail
+        data={{ ...base, run: { ...base.run, status: 'queued', statusNote: undefined } }}
+        lines={linesFor('RunStarting')}
+        waiting={waiting}
+      />,
+    );
+  };
+  const SIZE = { cpuMillicores: 4000, memoryMiB: 16 * 1024 };
+
+  it('names the full level, the place in the queue and what the run reserves', () => {
+    queued({ reason: 'org_full', position: 2, runSize: SIZE });
+    const notice = screen.getByRole('status', { name: 'Waiting for capacity' });
+    expect(
+      within(notice).getByText('Waiting for capacity: organization is full. Queue position: 2'),
+    ).toBeInTheDocument();
+    expect(notice).toHaveTextContent('You can leave this page; the run keeps its place.');
+    expect(notice).toHaveTextContent('It reserves 4 CPU and 16 GB.');
+    expect(notice).toHaveTextContent('Based on reserved size, not live usage.');
+  });
+
+  it.each([
+    ['project_full', 'Waiting for capacity: project is full'],
+    ['org_full', 'Waiting for capacity: organization is full'],
+    ['platform_full', 'Waiting for capacity: platform is full'],
+  ] as const)('%s reads "%s" with its position', (reason, text) => {
+    queued({ reason, position: 1 });
+    expect(screen.getByText(`${text}. Queue position: 1`)).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'pool_unset',
+      'Blocked: platform capacity is not set',
+      'Ask your operator to set the platform CPU and memory total.',
+    ],
+    [
+      'no_allocation_org',
+      'Blocked: no capacity allocated to this organization',
+      "Ask a platform admin to set this organization's guaranteed and maximum CPU and memory.",
+    ],
+    [
+      'no_allocation_project',
+      'Blocked: no capacity allocated to this project',
+      "Ask an organization admin to set this project's limits on the Resources tab.",
+    ],
+  ] as const)('%s is blocked: one reason, who can fix it, and no queue position', (reason, text, hint) => {
+    queued({ reason, position: 1 });
+    const notice = screen.getByRole('status', { name: 'Waiting for capacity' });
+    expect(within(notice).getByText(text)).toBeInTheDocument();
+    expect(notice).toHaveTextContent(hint);
+    expect(notice).not.toHaveTextContent('Position');
+    expect(notice).toHaveTextContent('It starts by itself after that.');
+  });
+
+  it('shows no capacity notice for a run that does not wait for it', () => {
+    queued(undefined);
+    expect(screen.queryByRole('status', { name: 'Waiting for capacity' })).toBeNull();
+  });
+
+  it('keeps the starting placeholder under the notice', () => {
+    queued({ reason: 'project_full', position: 1 });
+    expect(screen.getByText('Waiting for capacity: project is full. Queue position: 1')).toBeInTheDocument();
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+  });
+});
+
+describe('waitNote (#367)', () => {
+  it('words each reason for a list row, naming the place in the queue only while it waits', () => {
+    expect(waitNote('project_full', 1)).toBe('Waiting for capacity: project is full. Queue position: 1');
+    expect(waitNote('org_full', 3)).toBe('Waiting for capacity: organization is full. Queue position: 3');
+    expect(waitNote('platform_full', null)).toBe('Waiting for capacity: platform is full');
+    expect(waitNote('pool_unset', 1)).toBe('Blocked: platform capacity is not set');
+    expect(waitNote('no_allocation_org', 1)).toBe('Blocked: no capacity allocated to this organization');
+    expect(waitNote('no_allocation_project', 1)).toBe('Blocked: no capacity allocated to this project');
   });
 });

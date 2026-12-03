@@ -133,4 +133,11 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'platform.listAdmins': platform('platform-admin:read'),
   'platform.grantAdmin': platform('platform-admin:create'),
   'platform.revokeAdmin': platform('platform-admin:delete'),
+  'resources.platformResourceAllocationsList': platform('platform-resource:read'),
+  'resources.platformResourceAllocationsUpdate': platform('platform-resource:update'),
+  'resources.platformResourcePool': platform('platform-resource:read'),
+  'resources.orgResources': org('resource-allocation:read'),
+  'resources.orgResourceAllocationsList': org('resource-allocation:read'),
+  'resources.orgResourceAllocationsUpdate': org('resource-allocation:update'),
+  'resources.projectResources': project('project:read'),
 };

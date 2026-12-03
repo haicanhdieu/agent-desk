@@ -4017,6 +4017,406 @@
    "h": 844,
    "title": "Phone: organization invitations as cards, status chips scroll",
    "expand": "fill"
+  },
+  "OrgResources.dc.html": {
+   "x": 0,
+   "y": 113400,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, organization limits",
+   "expand": "fill"
+  },
+  "OrgResourcesAtCapacity.dc.html": {
+   "x": 1520,
+   "y": 113400,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, organization at its maximum",
+   "expand": "fill"
+  },
+  "OrgResourcesEmpty.dc.html": {
+   "x": 3040,
+   "y": 113400,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, no projects yet",
+   "expand": "fill"
+  },
+  "OrgResourcesError.dc.html": {
+   "x": 4560,
+   "y": 113400,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, could not load",
+   "expand": "fill"
+  },
+  "OrgResourcesFieldErrors.dc.html": {
+   "x": 0,
+   "y": 114680,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, field errors",
+   "expand": "fill"
+  },
+  "OrgResourcesForbidden.dc.html": {
+   "x": 1520,
+   "y": 114680,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, no access",
+   "expand": "fill"
+  },
+  "OrgResourcesLoading.dc.html": {
+   "x": 3040,
+   "y": 114680,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, loading",
+   "expand": "fill"
+  },
+  "OrgResourcesNoLimits.dc.html": {
+   "x": 4560,
+   "y": 114680,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, no limits set yet",
+   "expand": "fill"
+  },
+  "OrgResourcesOverReserved.dc.html": {
+   "x": 0,
+   "y": 115960,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, maximum lowered below what is reserved",
+   "expand": "fill"
+  },
+  "OrgResourcesPlatformUnset.dc.html": {
+   "x": 1520,
+   "y": 115960,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, platform total not set",
+   "expand": "fill"
+  },
+  "OrgResourcesReadOnly.dc.html": {
+   "x": 3040,
+   "y": 115960,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, read only",
+   "expand": "fill"
+  },
+  "OrgResourcesSaved.dc.html": {
+   "x": 4560,
+   "y": 115960,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, saved",
+   "expand": "fill"
+  },
+  "OrgResourcesSaving.dc.html": {
+   "x": 0,
+   "y": 117240,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, saving",
+   "expand": "fill"
+  },
+  "OrgResourcesStaged.dc.html": {
+   "x": 1520,
+   "y": 117240,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, edited rows not saved yet",
+   "expand": "fill"
+  },
+  "OrgResourcesStale.dc.html": {
+   "x": 3040,
+   "y": 117240,
+   "w": 1440,
+   "h": 900,
+   "title": "Resources, another admin saved first",
+   "expand": "fill"
+  },
+  "PlatformCapacity.dc.html": {
+   "x": 0,
+   "y": 119000,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, platform pool and organization limits",
+   "expand": "fill"
+  },
+  "PlatformCapacityEmpty.dc.html": {
+   "x": 1520,
+   "y": 119000,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, no organizations yet",
+   "expand": "fill"
+  },
+  "PlatformCapacityError.dc.html": {
+   "x": 3040,
+   "y": 119000,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, could not load",
+   "expand": "fill"
+  },
+  "PlatformCapacityFieldErrors.dc.html": {
+   "x": 4560,
+   "y": 119000,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, field errors",
+   "expand": "fill"
+  },
+  "PlatformCapacityForbidden.dc.html": {
+   "x": 0,
+   "y": 120280,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, no access",
+   "expand": "fill"
+  },
+  "PlatformCapacityLoading.dc.html": {
+   "x": 1520,
+   "y": 120280,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, loading",
+   "expand": "fill"
+  },
+  "PlatformCapacityOverAllocated.dc.html": {
+   "x": 3040,
+   "y": 120280,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, platform total below the guarantees",
+   "expand": "fill"
+  },
+  "PlatformCapacityReview.dc.html": {
+   "x": 4560,
+   "y": 120280,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, review changes",
+   "expand": "fill"
+  },
+  "PlatformCapacityReviewOne.dc.html": {
+   "x": 0,
+   "y": 121560,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, review one changed row",
+   "expand": "fill"
+  },
+  "PlatformCapacitySaved.dc.html": {
+   "x": 1520,
+   "y": 121560,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, saved",
+   "expand": "fill"
+  },
+  "PlatformCapacitySaveFailed.dc.html": {
+   "x": 3040,
+   "y": 121560,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, save failed",
+   "expand": "fill"
+  },
+  "PlatformCapacitySaving.dc.html": {
+   "x": 4560,
+   "y": 121560,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, saving all changes",
+   "expand": "fill"
+  },
+  "PlatformCapacityStaged.dc.html": {
+   "x": 0,
+   "y": 122840,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, edited rows not saved yet",
+   "expand": "fill"
+  },
+  "PlatformCapacityStale.dc.html": {
+   "x": 1520,
+   "y": 122840,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, another admin saved first",
+   "expand": "fill"
+  },
+  "PlatformCapacityUnset.dc.html": {
+   "x": 3040,
+   "y": 122840,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, platform total not set",
+   "expand": "fill"
+  },
+  "PlatformCapacityUnsetFieldErrors.dc.html": {
+   "x": 4560,
+   "y": 122840,
+   "w": 1440,
+   "h": 900,
+   "title": "Capacity, guarantee refused while the platform total is not set",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsRunner.dc.html": {
+   "x": 0,
+   "y": 124360,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab with runner size",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsRunnerAboveMax.dc.html": {
+   "x": 1520,
+   "y": 124360,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, runner size above the maximum",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsRunnerFieldErrors.dc.html": {
+   "x": 3040,
+   "y": 124360,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, runner size field errors",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsRunnerReadOnly.dc.html": {
+   "x": 4560,
+   "y": 124360,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, runner size read only",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsRunnerSaving.dc.html": {
+   "x": 0,
+   "y": 125640,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, saving the runner size",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsNoLimits.dc.html": {
+   "x": 1520,
+   "y": 125640,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, no limits set yet",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsPlatformUnset.dc.html": {
+   "x": 3040,
+   "y": 125640,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, platform total not set",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsUsageLoading.dc.html": {
+   "x": 4560,
+   "y": 125640,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, loading usage",
+   "expand": "fill"
+  },
+  "DeskAgentLimitsUsageError.dc.html": {
+   "x": 0,
+   "y": 126920,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent and settings, Limits tab, usage could not load",
+   "expand": "fill"
+  },
+  "Setup2AgentCodexRunner.dc.html": {
+   "x": 1520,
+   "y": 126920,
+   "w": 1440,
+   "h": 900,
+   "title": "Setup step 2, runner size",
+   "expand": "fill"
+  },
+  "Setup2AgentCodexRunnerFieldErrors.dc.html": {
+   "x": 3040,
+   "y": 126920,
+   "w": 1440,
+   "h": 900,
+   "title": "Setup step 2, runner size field errors",
+   "expand": "fill"
+  },
+  "RunsWaiting.dc.html": {
+   "x": 4560,
+   "y": 126920,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs, waiting for capacity",
+   "expand": "fill"
+  },
+  "RunsBlockedNoLimits.dc.html": {
+   "x": 0,
+   "y": 128200,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs, blocked: no capacity for the organization",
+   "expand": "fill"
+  },
+  "RunsBlockedPlatformUnset.dc.html": {
+   "x": 1520,
+   "y": 128200,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs, blocked: platform capacity not set",
+   "expand": "fill"
+  },
+  "RunWaiting.dc.html": {
+   "x": 3040,
+   "y": 128200,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 63, waiting for capacity",
+   "expand": "fill"
+  },
+  "RunBlockedNoLimits.dc.html": {
+   "x": 4560,
+   "y": 128200,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 63, blocked: no capacity for the organization",
+   "expand": "fill"
+  },
+  "RunBlockedNoProjectLimits.dc.html": {
+   "x": 0,
+   "y": 129480,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 63, blocked: no capacity for the project",
+   "expand": "fill"
+  },
+  "RunBlockedPlatformUnset.dc.html": {
+   "x": 1520,
+   "y": 129480,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 63, blocked: platform capacity not set",
+   "expand": "fill"
+  },
+  "RunFailedTooBig.dc.html": {
+   "x": 3040,
+   "y": 129480,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 64, failed: run size larger than the project maximum",
+   "expand": "fill"
   }
  },
  "order": [
@@ -4520,7 +4920,57 @@
   "PlatformOrgOverviewPhone.dc.html",
   "PlatformOrgProjectsPhone.dc.html",
   "PlatformOrgMembersPhone.dc.html",
-  "PlatformOrgInvitationsPhone.dc.html"
+  "PlatformOrgInvitationsPhone.dc.html",
+  "OrgResources.dc.html",
+  "OrgResourcesAtCapacity.dc.html",
+  "OrgResourcesEmpty.dc.html",
+  "OrgResourcesError.dc.html",
+  "OrgResourcesFieldErrors.dc.html",
+  "OrgResourcesForbidden.dc.html",
+  "OrgResourcesLoading.dc.html",
+  "OrgResourcesNoLimits.dc.html",
+  "OrgResourcesOverReserved.dc.html",
+  "OrgResourcesPlatformUnset.dc.html",
+  "OrgResourcesReadOnly.dc.html",
+  "OrgResourcesSaved.dc.html",
+  "OrgResourcesSaving.dc.html",
+  "OrgResourcesStaged.dc.html",
+  "OrgResourcesStale.dc.html",
+  "PlatformCapacity.dc.html",
+  "PlatformCapacityEmpty.dc.html",
+  "PlatformCapacityError.dc.html",
+  "PlatformCapacityFieldErrors.dc.html",
+  "PlatformCapacityForbidden.dc.html",
+  "PlatformCapacityLoading.dc.html",
+  "PlatformCapacityOverAllocated.dc.html",
+  "PlatformCapacityReview.dc.html",
+  "PlatformCapacityReviewOne.dc.html",
+  "PlatformCapacitySaved.dc.html",
+  "PlatformCapacitySaveFailed.dc.html",
+  "PlatformCapacitySaving.dc.html",
+  "PlatformCapacityStaged.dc.html",
+  "PlatformCapacityStale.dc.html",
+  "PlatformCapacityUnset.dc.html",
+  "PlatformCapacityUnsetFieldErrors.dc.html",
+  "DeskAgentLimitsRunner.dc.html",
+  "DeskAgentLimitsRunnerAboveMax.dc.html",
+  "DeskAgentLimitsRunnerFieldErrors.dc.html",
+  "DeskAgentLimitsRunnerReadOnly.dc.html",
+  "DeskAgentLimitsRunnerSaving.dc.html",
+  "DeskAgentLimitsNoLimits.dc.html",
+  "DeskAgentLimitsPlatformUnset.dc.html",
+  "DeskAgentLimitsUsageLoading.dc.html",
+  "DeskAgentLimitsUsageError.dc.html",
+  "Setup2AgentCodexRunner.dc.html",
+  "Setup2AgentCodexRunnerFieldErrors.dc.html",
+  "RunsWaiting.dc.html",
+  "RunsBlockedNoLimits.dc.html",
+  "RunsBlockedPlatformUnset.dc.html",
+  "RunWaiting.dc.html",
+  "RunBlockedNoLimits.dc.html",
+  "RunBlockedNoProjectLimits.dc.html",
+  "RunBlockedPlatformUnset.dc.html",
+  "RunFailedTooBig.dc.html"
  ],
  "notes": {
   "t-intro": {
@@ -4578,6 +5028,27 @@
    "text": "Pagination",
    "kind": "title1",
    "maxW": 12080
+  },
+  "t-org-resources": {
+   "x": 0,
+   "y": 113160,
+   "text": "Organization resources",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "t-platform-capacity": {
+   "x": 0,
+   "y": 118760,
+   "text": "Platform capacity",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "t-limits-runs": {
+   "x": 0,
+   "y": 124120,
+   "text": "Limits, runner size and queued runs",
+   "kind": "title1",
+   "maxW": 6000
   }
  },
  "designSystems": []

@@ -13,6 +13,7 @@ import {
   AGENT_TIMEOUT_SECONDS_MIN,
 } from './agents';
 import { Id, Timestamp } from './common';
+import { RunnerSizeSchema } from './resources';
 
 export const ProjectDto = z.object({
   id: Id,
@@ -30,7 +31,10 @@ export const ProjectDto = z.object({
   boardConnectionId: Id,
   triggerMode: TriggerMode,
   pollIntervalSeconds: PollInterval,
-  maxConcurrentRuns: z.number().int(),
+  /** Derived from the runner size and the effective maximum; null when no effective maximum is unlimited. */
+  maxConcurrentRuns: z.number().int().nullable(),
+  /** What one run reserves; null means the platform default. */
+  runnerSize: RunnerSizeSchema.nullable(),
   maxRunsPerTicket: z.number().int(),
   timeoutSeconds: z.number().int(),
   pausedKeepSeconds: z.number().int(),
@@ -59,7 +63,7 @@ export const UpdateProjectRequest = z.object({
   name: z.string().min(1).optional(),
   triggerMode: TriggerMode.optional(),
   pollIntervalSeconds: PollInterval.optional(),
-  maxConcurrentRuns: z.number().int().min(1).max(10).optional(),
+  runnerSize: RunnerSizeSchema.optional(),
   maxRunsPerTicket: z
     .number()
     .int({ message: RUNS_PER_TICKET_MESSAGE })

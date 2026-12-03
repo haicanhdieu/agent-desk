@@ -27,6 +27,7 @@ const APP_TABLES = [
   'invitations',
   'project_env_vars',
   'run_usage_entries',
+  'resource_allocations',
 ];
 
 let env: TestPg;
@@ -1154,9 +1155,9 @@ describe('role templates and run owner backfill on an upgraded database', () => 
         [orgId],
       );
       expect(rows).toEqual([
-        { key: 'admin', built_in: true, has_template: true, n: '34' },
+        { key: 'admin', built_in: true, has_template: true, n: '36' },
         { key: 'member', built_in: true, has_template: true, n: '6' },
-        { key: 'owner', built_in: true, has_template: true, n: '35' },
+        { key: 'owner', built_in: true, has_template: true, n: '37' },
         { key: 'viewer', built_in: true, has_template: true, n: '2' },
       ]);
     }

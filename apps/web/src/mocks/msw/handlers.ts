@@ -78,6 +78,13 @@ import {
   type RouteCtx,
   type RouteKey,
 } from './http';
+import { orgResourceFixtures, projectResourceFixtures, resourcePoolFixtures } from '../dto/resources';
+import {
+  listPlatformAllocations,
+  listProjectAllocations,
+  saveProjectAllocations,
+  savePlatformAllocations,
+} from './resourcesScenarios';
 import { grantPlatformAdmin, listPlatformAdmins, revokePlatformAdmin } from './platformAdmins';
 import { listPlatformAudit } from './platformAudit';
 import {
@@ -476,6 +483,20 @@ function assertUniqueCommand(projectId: string, command: string, exceptId?: stri
   }
 }
 
+/** As the API refuses a runner size above the project maximum: one error per field, the code as its detail. */
+function assertRunnerFits(size: { cpuMillicores: number; memoryMiB: number }) {
+  const max = projectResourceFixtures.ready;
+  const errors = [
+    ...(size.cpuMillicores > max.cpu.maximum
+      ? [{ pointer: '/runnerSize/cpuMillicores', detail: 'runner_over_maximum' }]
+      : []),
+    ...(size.memoryMiB > max.memory.maximum
+      ? [{ pointer: '/runnerSize/memoryMiB', detail: 'runner_over_maximum' }]
+      : []),
+  ];
+  if (errors.length > 0) throw conflict('Resource allocation rejected', errors);
+}
+
 /** As the API: a list item carries the usage totals only, without the per-model split, dates or source. */
 const usageSummary = (detail: RunUsageDetail): RunUsageSummary => ({
   inputTokens: detail.inputTokens,
@@ -787,6 +808,7 @@ const impl: Impl = {
       triggerMode: body.triggerMode,
       pollIntervalSeconds: body.pollIntervalSeconds ?? 300,
       maxConcurrentRuns: 2,
+      runnerSize: null,
       maxRunsPerTicket: 10,
       timeoutSeconds: 86400,
       pausedKeepSeconds: 604800,
@@ -848,6 +870,7 @@ const impl: Impl = {
   },
   'projects.update': ({ params, body }) => {
     const row = projectRow(params.projectId);
+    if (body.runnerSize) assertRunnerFits(body.runnerSize);
     Object.assign(row, Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     if (row.triggerMode === 'polling' && trig.polling.lastCheckedAt === null) {
@@ -1432,6 +1455,26 @@ const impl: Impl = {
   'platform.listAudit': ({ query }) => listPlatformAudit(query),
   'platform.grantAdmin': ({ body }) => grantPlatformAdmin(body),
   'platform.revokeAdmin': ({ params }) => revokePlatformAdmin(params.adminId),
+  // Allocation: the figures are fixtures (resourcesScenarios.ts); a save is kept in memory until the store resets.
+  'resources.platformResourceAllocationsList': ({ query }) => listPlatformAllocations(query),
+  'resources.platformResourceAllocationsUpdate': ({ body }) => savePlatformAllocations(body),
+  'resources.platformResourcePool': () => resourcePoolFixtures.ready,
+  'resources.orgResources': ({ params }) => {
+    requireActiveOrg(params.orgId, session().orgId);
+    return orgResourceFixtures.ready;
+  },
+  'resources.orgResourceAllocationsList': ({ params }) => {
+    requireActiveOrg(params.orgId, session().orgId);
+    return listProjectAllocations();
+  },
+  'resources.orgResourceAllocationsUpdate': ({ params, body }) => {
+    requireActiveOrg(params.orgId, session().orgId);
+    return saveProjectAllocations(body);
+  },
+  'resources.projectResources': ({ params }) => {
+    projectRow(params.projectId);
+    return projectResourceFixtures.ready;
+  },
 };
 
 // As the API answers (Nest: 201 for a POST without @HttpCode).

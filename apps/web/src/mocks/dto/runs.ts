@@ -1,4 +1,4 @@
-import type { RunDto, TicketDto } from '@agentdesk/contracts';
+import type { RunDto, TicketDto, WaitReason } from '@agentdesk/contracts';
 import { TRIAGE_PROMPT, promptSystemLines } from '../rules';
 import { runsById } from '../runs';
 import type { RunSummary, Ticket } from '../types';
@@ -103,6 +103,8 @@ function fromSummary(r: RunSummary): MockRun {
     pauseReason: null,
     reopenedAt: null,
     usage: null,
+    waitReason: null,
+    queuePosition: null,
   };
 }
 
@@ -157,6 +159,8 @@ const ended = (
   pauseReason: null,
   reopenedAt: null,
   usage: null,
+  waitReason: null,
+  queuePosition: null,
 });
 
 /** Run 52 ran the custom prompt rule /triage: no skill, the prompt and the final prompt as recorded. */
@@ -182,6 +186,51 @@ const parked = (number: number, ticket: Ticket, over: Partial<RunDto>): RunDto =
   ...ended(1, ids.project.invoicerApi, repoPath, number, '2026-11-12T13:30:00.000Z', ticket),
   ...over,
 });
+
+/** A queued run 63 of invoicer-api for each reason it can wait (#367); the position is its place in the project's queue. */
+const waiting = (reason: WaitReason, position: number): RunDto => ({
+  ...ended(
+    1,
+    ids.project.invoicerApi,
+    repoPath,
+    63,
+    '2026-11-12T14:12:03.000Z',
+    issue(151, 'Rate limit the webhook intake'),
+  ),
+  status: 'queued',
+  startedAt: null,
+  finishedAt: null,
+  exitCode: null,
+  costUsd: null,
+  waitReason: reason,
+  queuePosition: position,
+});
+export const queuedRunFixtures: Record<WaitReason, RunDto> = {
+  project_full: waiting('project_full', 1),
+  org_full: waiting('org_full', 2),
+  platform_full: waiting('platform_full', 3),
+  no_allocation_project: waiting('no_allocation_project', 1),
+  no_allocation_org: waiting('no_allocation_org', 1),
+  pool_unset: waiting('pool_unset', 1),
+};
+
+/** Run 64 of invoicer-api failed at admission: its runner size is larger than the project maximum (BR-17). */
+export const tooBigRunFixture: RunDto = {
+  ...ended(
+    1,
+    ids.project.invoicerApi,
+    repoPath,
+    64,
+    '2026-11-12T14:20:00.000Z',
+    issue(152, 'Drop the legacy invoice export'),
+  ),
+  status: 'failed',
+  exitCode: null,
+  startedAt: null,
+  costUsd: null,
+  failureReason: "Run size is larger than this project's maximum",
+  failureCode: 'run_exceeds_allocation',
+};
 
 export const runFixtures: MockRun[] = [
   ...Object.values(runsById).map((r) => (r.id === 52 ? asPromptRun(fromSummary(r)) : fromSummary(r))),

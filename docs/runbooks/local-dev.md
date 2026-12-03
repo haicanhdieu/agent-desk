@@ -98,7 +98,17 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` (for example `http://localhost:4318`) and the 
 
 `KUBE_MODE=kubeconfig` runs each run as a Kubernetes Job in `RUNS_NAMESPACE` (default `agentdesk-runs`) of the cluster `KUBECONFIG` points at, using `RUNNER_IMAGE`. The namespace must exist. The identity needs to create/get/delete Jobs and Secrets, read Pods and logs, exec into Pods (terminal), and **list/delete Secrets** (the daily reconcile removes leaked run Secrets). The runner image contract: the agent credential arrives as `CLAUDE_CODE_OAUTH_TOKEN` (`oauth_token`) or `ANTHROPIC_API_KEY` (`api_key`), and the final scrollback is captured with `tmux capture-pane -J`.
 
-## 10. Troubleshooting
+## 10. Resource limits rollout
+
+No run starts until capacity is set ([ADR-0043](../adr/0043-hierarchical-resource-gate.md)). In order:
+
+1. Set both pool env keys, `RESOURCE_POOL_CPU_MILLICORES` and `RESOURCE_POOL_MEMORY_MIB` (`.env.example` and the local and e2e stacks set them). If either is unset the pool is 0 and every run waits with `pool_unset`. These numbers are the source of truth: nothing compares them with the real node size, so set them to what the node holds.
+2. Run the migrations (`pnpm db:migrate`) before the new api and worker start. Every existing org starts at 0 and 0.
+3. A platform admin sets each org's guaranteed and maximum on /platform/capacity, then org admins set project limits and project admins the runner size.
+
+Runs that started before the deploy keep the old per-project gate and may overshoot briefly.
+
+## 11. Troubleshooting
 
 | Symptom                                                     | Fix                                                                                                                                                                                                                    |
 | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

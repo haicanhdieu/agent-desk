@@ -3,11 +3,15 @@ import { expect, type APIRequestContext, type Browser, type BrowserContext, type
 import { AgentDto, InstallResponse, PlatformRoleDto, ProjectDto, RuleDto } from '@agentdesk/contracts';
 import { z } from 'zod';
 import {
+  AMPLE_LIMITS,
   CommentResult,
   asPlatformAdmin,
   createOrg,
   inviteAndSignIn,
   ok,
+  seedOrgLimits,
+  seedProjectLimits,
+  setRunnerSize,
   waitForStatus,
   type InviteScope,
   type RoleKey,
@@ -20,6 +24,8 @@ export const REPO_P1 = 'dev/demo';
 export const REPO_P2 = 'dev/demo-2';
 /** A repo no cast project uses: the one a case creates a new project on. */
 export const REPO_NEW = 'dev/demo-3';
+/** What one cast run reserves: small, so the ample limits never hold a run back. */
+const CAST_RUNNER_SIZE = { cpuMillicores: 500, memoryMiB: 1024 };
 
 /** A signed-in person: their own browser context (cookie jar), a page on the web origin, and the context's API client. */
 export interface Actor {
@@ -103,7 +109,7 @@ export async function installFake(who: Pick<Actor, 'api'>): Promise<string> {
 }
 
 /** A project on `repoPath` with the agent credential, the prompt rule `/rbac-run` and three concurrent runs, made as `who` (an owner). */
-async function setUpProject(who: Actor, connectionId: string, repoPath: string): Promise<string> {
+async function setUpProject(who: Actor, orgId: string, connectionId: string, repoPath: string): Promise<string> {
   const project = ProjectDto.parse(
     await ok(
       await who.api.post('/api/projects', { data: { connectionId, repoPath, triggerMode: 'webhook' } }),
@@ -111,11 +117,8 @@ async function setUpProject(who: Actor, connectionId: string, repoPath: string):
       `create project ${repoPath}`,
     ),
   );
-  await ok(
-    await who.api.patch(`/api/projects/${project.id}`, { data: { maxConcurrentRuns: 3 } }),
-    200,
-    'set max concurrent runs',
-  );
+  await setRunnerSize(who.api, project.id, CAST_RUNNER_SIZE);
+  await seedProjectLimits(who.api, orgId, project.id, AMPLE_LIMITS);
   const agent = AgentDto.parse(await ok(await who.api.get(`/api/projects/${project.id}/agent`), 200, 'agent'));
   await ok(
     await who.api.put(`/api/agents/${agent.id}/credential`, {
@@ -179,7 +182,7 @@ async function startRun(
 
 /**
  * The spec's Cast in a fresh org: PA creates it, O is invited owner; P1 (dev/demo) and P2 (dev/demo-2) set up over the
- * API with a credential and the prompt rule /rbac-run, maxConcurrentRuns 3; A admin P1, B member P1+P2, C member P1,
+ * API with a credential and the prompt rule /rbac-run and ample org and project limits; A admin P1, B member P1+P2, C member P1,
  * V viewer org, D admin org, all invited and signed in; RB, RC (P1) and RP2 (P2) started by B's, C's and O's trigger
  * comments and awaited active with waitForStatus.
  */
@@ -192,6 +195,7 @@ export async function buildCast(browser: Browser): Promise<Cast> {
     const tag = uniq();
     const slug = `rbac-${tag}`;
     const org = await createOrg(pa, `RBAC ${tag}`, slug);
+    await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
     const roleIds = await roleIdsOf(pa, org.id);
     const handle = (who: string): string => `rbac-${who}-${tag}`;
     const join = async (who: string, roleKey: RoleKey, scope: InviteScope): Promise<Actor> => {
@@ -204,8 +208,8 @@ export async function buildCast(browser: Browser): Promise<Cast> {
 
     const o = await join('o', 'owner', { type: 'org' });
     const connectionId = await installFake(o);
-    const p1 = await setUpProject(o, connectionId, REPO_P1);
-    const p2 = await setUpProject(o, connectionId, REPO_P2);
+    const p1 = await setUpProject(o, org.id, connectionId, REPO_P1);
+    const p2 = await setUpProject(o, org.id, connectionId, REPO_P2);
 
     const a = await join('a', 'admin', { type: 'project', projectIds: [p1] });
     const b = await join('b', 'member', { type: 'project', projectIds: [p1, p2] });
@@ -248,9 +252,10 @@ export async function secondOrg(
 ): Promise<{ orgId: string; slug: string; owner: Actor; project: string; run: string }> {
   const tag = uniq();
   const org = await createOrg(pa, `RBAC Y ${tag}`, `rbac-y-${tag}`);
+  await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
   const owner = await signIn(browser, pa, org.id, `rbac-y-${tag}`, 'owner', { type: 'org' });
   const connectionId = await installFake(owner);
-  const project = await setUpProject(owner, connectionId, REPO_NEW);
+  const project = await setUpProject(owner, org.id, connectionId, REPO_NEW);
   const run = await startRun(owner, project, REPO_NEW);
   return { orgId: org.id, slug: `rbac-y-${tag}`, owner, project, run };
 }

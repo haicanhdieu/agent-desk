@@ -8,8 +8,9 @@ import { SESSION_MOCK_NOW, chooseAction, seedLists, seedPlatform } from './mock'
  * TC-45.1 to TC-45.4, TC-50.1 to TC-50.3).
  *
  * Every test seeds the case's platform scenario (mock.ts `seedPlatform`) before its first goto, with a clock fixed at
- * SESSION_MOCK_NOW. `platformAdminOrgs` serves the audit fixtures (src/mocks/dto/platform.ts): eleven entries, every
- * action once, newest first "revoked the invitation" (its org is gone) to "added ... as a platform admin"; Acme has six,
+ * SESSION_MOCK_NOW. `platformAdminOrgs` serves the audit fixtures (src/mocks/dto/platform.ts): twelve entries, every
+ * action once, newest first "updated the resource limits of Acme" (#367), then "revoked the invitation" (its org is
+ * gone), to "added ... as a platform admin"; Acme has seven,
  * Orbit Systems the suspend and reactivate pair, one entry has a gone actor. `manyAudit` serves 25 entries that are all
  * "platform admin added", so page 2 has five and every other action has none. `platformEmpty` has no entries.
  */
@@ -52,7 +53,7 @@ test.describe('BR-4: loading, empty and failing audit log', () => {
 
     await loaded(page);
     await expect(loading(page)).toHaveCount(0);
-    await expect(bodyRows(page)).toHaveCount(11);
+    await expect(bodyRows(page)).toHaveCount(12);
   });
 
   test('TC-4.8: an empty audit list shows "No audit entries"', async ({ page }) => {
@@ -72,7 +73,7 @@ test.describe('BR-4: loading, empty and failing audit log', () => {
     await page.getByRole('button', { name: 'Retry' }).click();
 
     await loaded(page);
-    await expect(bodyRows(page)).toHaveCount(11);
+    await expect(bodyRows(page)).toHaveCount(12);
   });
 });
 
@@ -84,8 +85,9 @@ test.describe('BR-45: the audit list and its Action filter', () => {
     await loaded(page);
 
     await expect(page.getByRole('columnheader')).toHaveText(['When', 'Who', 'What']);
-    await expect(bodyRows(page)).toHaveCount(11);
+    await expect(bodyRows(page)).toHaveCount(12);
     await expect(bodyRows(page)).toContainText([
+      'Dev Admin updated the resource limits of Acme',
       'Dev Admin revoked the invitation for new@example.com to a deleted organization',
       'Dev Admin resent the invitation for new@example.com to Acme',
       'Dev Admin invited new@example.com to Acme as Admin',
@@ -149,7 +151,23 @@ test.describe('BR-45: the audit list and its Action filter', () => {
     await actionSelect(page).selectOption({ label: 'All actions' });
 
     await expect(page).not.toHaveURL(/action=/);
-    await expect(bodyRows(page)).toHaveCount(11);
+    await expect(bodyRows(page)).toHaveCount(12);
+  });
+
+  test('TC-22.5: the Action select lists "Resource limits updated" and narrows to the resource limits entry', async ({
+    page,
+  }) => {
+    await open(page);
+    await loaded(page);
+
+    await expect(actionSelect(page).getByRole('option', { name: 'Resource limits updated', exact: true })).toHaveCount(
+      1,
+    );
+    await actionSelect(page).selectOption({ label: 'Resource limits updated' });
+
+    await expect(page).toHaveURL(/[?&]action=resource_allocation\.updated(&|$)/);
+    await expect(bodyRows(page)).toHaveCount(1);
+    await expect(bodyRows(page).first()).toContainText('Dev Admin updated the resource limits of Acme');
   });
 
   test('TC-45.3: an action with no entries shows "No audit entries match" with "Clear filters"', async ({ page }) => {
@@ -197,7 +215,7 @@ test.describe('BR-50: the audit log of one organization', () => {
     await expect(heading(page)).toBeVisible();
     await expect(page.getByText('Organization: Acme', { exact: true })).toBeVisible();
     // Acme's six entries; none of Orbit Systems', none without an org.
-    await expect(bodyRows(page)).toHaveCount(6);
+    await expect(bodyRows(page)).toHaveCount(7);
     await expect(bodyRows(page).filter({ hasText: 'Orbit Systems' })).toHaveCount(0);
     // The only select is the Action filter: no organization picker.
     await expect(page.getByRole('combobox')).toHaveCount(1);
@@ -207,13 +225,13 @@ test.describe('BR-50: the audit log of one organization', () => {
   test('TC-50.2: removing the chip drops org from the URL and shows all entries', async ({ page }) => {
     await open(page, 'platformAdminOrgs', { path: `${AUDIT}?org=${ACME}` });
     await expect(page.getByText('Organization: Acme', { exact: true })).toBeVisible();
-    await expect(bodyRows(page)).toHaveCount(6);
+    await expect(bodyRows(page)).toHaveCount(7);
 
     await page.getByRole('button', { name: 'Remove filter Organization: Acme' }).click();
 
     await expect(page.getByText('Organization: Acme')).toHaveCount(0);
     await expect(page).not.toHaveURL(/org=/);
-    await expect(bodyRows(page)).toHaveCount(11);
+    await expect(bodyRows(page)).toHaveCount(12);
   });
 
   test('TC-50.3: an unknown org id shows "Unknown organization" and an empty list', async ({ page }) => {

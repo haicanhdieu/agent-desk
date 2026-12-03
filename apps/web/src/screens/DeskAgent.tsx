@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { RunnerSize } from '@agentdesk/contracts';
 import {
   AgentPane,
   PageHeader,
@@ -17,6 +18,7 @@ import {
   GitHubPanel,
   LimitsPanel,
   useLimitsForm,
+  type LimitsCapacity,
   type LimitsPanelProps,
   type AgentLimits,
   type LimitField,
@@ -59,7 +61,9 @@ export interface DeskAgentProps {
   checkNowError?: string;
   /** The project-wide limits as saved. */
   limits: AgentLimits;
-  onSaveLimits?(limits: AgentLimits): void;
+  onSaveLimits?(limits: AgentLimits, runnerSize?: RunnerSize): void;
+  /** Limits tab: the capacity the organization gave this project and the runner size of one run. */
+  capacity?: LimitsCapacity;
   /** Per-field messages from a refused limits save; the typed values stay. */
   limitsErrors?: Partial<Record<LimitField, string>>;
   /** A limits save failure that belongs to no field. */
@@ -97,7 +101,7 @@ const NO_LIST: AgentListProps = {
 
 /** The Limits destination with its own form state: leaving it drops unsaved edits (BR-58), saved values stay. */
 function LimitsTab({ limits, ...panel }: { limits: AgentLimits } & Omit<LimitsPanelProps, 'form'>) {
-  const form = useLimitsForm(limits);
+  const form = useLimitsForm(limits, panel.capacity?.runner.value);
   return <LimitsPanel form={form} {...panel} />;
 }
 
@@ -121,6 +125,7 @@ export function DeskAgent({
   checkNowError,
   limits,
   onSaveLimits,
+  capacity,
   limitsErrors,
   limitsError,
   savingLimits = false,
@@ -170,6 +175,7 @@ export function DeskAgent({
             <LimitsTab
               limits={limits}
               onSave={onSaveLimits}
+              capacity={capacity}
               errors={limitsErrors}
               error={limitsError}
               saving={savingLimits}

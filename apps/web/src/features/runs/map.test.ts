@@ -7,6 +7,8 @@ import {
   formatDuration,
   groupByTicket,
   groupKeyOf,
+  idleSlotNote,
+  slotsOf,
   linkedTicketsByRun,
   prRefsOf,
   safeHref,
@@ -688,5 +690,70 @@ describe('toConnectionWarning links (BR-60)', () => {
 
   it('without the Desk page, no action links there', () => {
     expect(toConnectionWarning(silent, silentDto, undefined, now)?.actions.some((a) => a.href)).toBe(false);
+  });
+});
+
+describe('toRunSummary, capacity reasons (#367)', () => {
+  const queued = (over: Partial<RunDto>) =>
+    run({ status: 'queued', startedAt: null, finishedAt: null, exitCode: null, ...over });
+
+  it('a queued run names the full level and its place in the queue', () => {
+    expect(toRunSummary(queued({ waitReason: 'org_full', queuePosition: 2 }), now).statusNote).toBe(
+      'Waiting for capacity: organization is full. Queue position: 2',
+    );
+    expect(toRunSummary(queued({ waitReason: 'project_full', queuePosition: null }), now).statusNote).toBe(
+      'Waiting for capacity: project is full',
+    );
+    expect(toRunSummary(queued({ waitReason: 'platform_full', queuePosition: 1 }), now).statusNote).toBe(
+      'Waiting for capacity: platform is full. Queue position: 1',
+    );
+  });
+
+  it('a blocked run shows its one blocked reason', () => {
+    expect(toRunSummary(queued({ waitReason: 'pool_unset', queuePosition: 1 }), now).statusNote).toBe(
+      'Blocked: platform capacity is not set',
+    );
+    expect(toRunSummary(queued({ waitReason: 'no_allocation_org', queuePosition: 1 }), now).statusNote).toBe(
+      'Blocked: no capacity allocated to this organization',
+    );
+    expect(toRunSummary(queued({ waitReason: 'no_allocation_project', queuePosition: 1 }), now).statusNote).toBe(
+      'Blocked: no capacity allocated to this project',
+    );
+  });
+
+  it('a queued run without a reason keeps the plain note', () => {
+    expect(toRunSummary(queued({ waitReason: null }), now).statusNote).toBe('Waiting for a slot');
+  });
+
+  it('a run that failed for being bigger than a maximum shows the run_exceeds_allocation copy', () => {
+    const failed = run({
+      status: 'failed',
+      failureCode: 'run_exceeds_allocation',
+      failureReason: 'raw reason text',
+    });
+    expect(toRunSummary(failed, now).statusNote).toBe("Failed: run size is larger than this project's maximum");
+  });
+});
+
+describe('idleSlotNote, derived concurrency (#367)', () => {
+  it('names the number of slots when the project has a limit', () => {
+    expect(idleSlotNote(1, undefined, 1800)).toContain('your only slot');
+    expect(idleSlotNote(3, undefined, 1800)).toContain('one of your 3 slots');
+  });
+
+  it('says nothing about a count when the limit is unlimited (null)', () => {
+    expect(idleSlotNote(null, undefined, 1800)).toBe(
+      'It holds one of your slots. It ends on its own after 30 minutes with nobody attached.',
+    );
+  });
+});
+
+describe('slotsOf, derived concurrency (#367)', () => {
+  it('counts the used slots against the derived total', () => {
+    expect(slotsOf(1, 4)).toEqual({ used: 1, total: 4 });
+  });
+
+  it('an unlimited project (null) never shows as full', () => {
+    expect(slotsOf(3, null)).toEqual({ used: 3, total: 3 });
   });
 });

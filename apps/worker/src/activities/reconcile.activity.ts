@@ -14,6 +14,9 @@ export interface ReconcileTemporal {
   /** Run ids the gate holds (active and queued). */
   gateRuns(projectId: string): Promise<string[]>;
   releaseSlot(projectId: string, runId: string): Promise<void>;
+  /** Run ids the shared `resource-gate` holds (leases and queued); empty when that workflow is not running. */
+  resourceGateRuns(): Promise<string[]>;
+  releaseResourceSlot(runId: string): Promise<void>;
 }
 
 export interface ReconcileLogger {
@@ -166,6 +169,18 @@ export async function reconcile(deps: ReconcileDeps): Promise<ReconcileResult> {
     } catch (err) {
       warn('reconcile: gate cleanup failed', { projectId }, err);
     }
+  }
+
+  // The shared resource gate keeps a lease per admitted run: one whose run workflow ended without releasing (terminated,
+  // timed out) would hold its capacity for good.
+  try {
+    for (const runId of await temporal.resourceGateRuns()) {
+      if (await isOpen(runId)) continue;
+      await temporal.releaseResourceSlot(runId);
+      out.releasedSlots += 1;
+    }
+  } catch (err) {
+    warn('reconcile: resource gate cleanup failed', {}, err);
   }
   return out;
 }

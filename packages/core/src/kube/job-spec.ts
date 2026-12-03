@@ -1,5 +1,7 @@
 import type { V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
 import type { Config } from '../config';
+import { runnerSizeOrDefault } from '../resources/reservation';
+import type { ResourceVector } from '../resources/types';
 import {
   RUN_CONTAINER,
   RUN_LABELS,
@@ -10,7 +12,61 @@ import {
   setupTestJobName,
 } from './gateway';
 
-/** Run pod settings from `RUN_POD_*` config (the infra chart supplies the values). */
+const CPU_QUANTITY = /^(\d+(?:\.\d+)?)(m?)$/;
+const MEMORY_QUANTITY = /^(\d+(?:\.\d+)?)(Ki|Mi|Gi|Ti|k|K|M|G|T)?$/;
+const MEMORY_BYTES: Record<string, number> = {
+  Ki: 1024,
+  Mi: 1024 ** 2,
+  Gi: 1024 ** 3,
+  Ti: 1024 ** 4,
+  k: 1e3,
+  K: 1e3,
+  M: 1e6,
+  G: 1e9,
+  T: 1e12,
+};
+
+/** A Kubernetes CPU quantity (`2`, `0.5`, `500m`) in millicores. Throws on a form the platform does not accept. */
+export function cpuQuantityToMillicores(q: string): number {
+  const m = CPU_QUANTITY.exec(q);
+  if (!m?.[1]) throw new Error(`Unsupported CPU quantity: ${q}`);
+  return Math.round(Number(m[1]) * (m[2] === 'm' ? 1 : 1000));
+}
+
+/** A Kubernetes memory quantity (`512Mi`, `4Gi`, bytes) in MiB, rounded up. Throws on an unsupported form. */
+export function memoryQuantityToMiB(q: string): number {
+  const m = MEMORY_QUANTITY.exec(q);
+  if (!m?.[1]) throw new Error(`Unsupported memory quantity: ${q}`);
+  const bytes = Number(m[1]) * (m[2] ? (MEMORY_BYTES[m[2]] ?? 1) : 1);
+  return Math.ceil(bytes / 1024 ** 2);
+}
+
+const cpuQuantity = (millicores: number): string =>
+  millicores % 1000 === 0 ? String(millicores / 1000) : `${millicores}m`;
+const memoryQuantity = (mib: number): string => (mib % 1024 === 0 ? `${mib / 1024}Gi` : `${mib}Mi`);
+
+/**
+ * What a run reserves at the gate, and the pod's cpu and memory limits: the project's runner size, or the RUN_POD_*
+ * limits when it has none. One function, so the reservation and the pod can never differ.
+ */
+export function runPodReservation(o: { runnerSize?: ResourceVector | null; pod: RunPodConfig }): ResourceVector {
+  return runnerSizeOrDefault(o.runnerSize ?? null, {
+    cpuMillicores: cpuQuantityToMillicores(o.pod.cpuLimit),
+    memoryMiB: memoryQuantityToMiB(o.pod.memoryLimit),
+  });
+}
+
+/** Container cpu and memory: limits are the reservation; requests are the env request, capped at the limit. */
+function podCpuMemory(o: { runnerSize?: ResourceVector | null; pod: RunPodConfig }) {
+  const limit = runPodReservation(o);
+  const cpuRequest = Math.min(cpuQuantityToMillicores(o.pod.cpuRequest), limit.cpuMillicores);
+  const memoryRequest = Math.min(memoryQuantityToMiB(o.pod.memoryRequest), limit.memoryMiB);
+  return {
+    requests: { cpu: cpuQuantity(cpuRequest), memory: memoryQuantity(memoryRequest) },
+    limits: { cpu: cpuQuantity(limit.cpuMillicores), memory: memoryQuantity(limit.memoryMiB) },
+  };
+}
+
 export interface RunPodConfig {
   cpuRequest: string;
   cpuLimit: string;
@@ -83,6 +139,8 @@ export interface RunJobInput {
   /** The project's saved setup script (untrusted text): an env value only. Null or empty means none. */
   setupScript: string | null;
   pod: RunPodConfig;
+  /** The project's runner size (pod cpu and memory limits, and the gate reservation); null or absent uses the RUN_POD_* defaults. */
+  runnerSize?: ResourceVector | null;
   /** The project's env vars and secret names; absent means none. */
   projectEnv?: ProjectEnvInput;
 }
@@ -122,6 +180,7 @@ export function runLabels(input: { runId: string; orgId: string; projectId: stri
   };
 }
 
+/** Run pod settings from `RUN_POD_*` config (the infra chart supplies the values). */
 export function runPodConfigFrom(
   c: Pick<
     Config,
@@ -210,9 +269,11 @@ function podJob(o: {
   /** A per-run claim to mount as the workspace; without it the workspace is an `emptyDir` (setup-test pods). */
   workspaceClaim?: string;
   pod: RunPodConfig;
+  runnerSize?: ResourceVector | null;
   projectEnv?: ProjectEnvInput;
 }): V1Job {
   const { name, labels, pod: p } = o;
+  const sized = podCpuMemory(o);
   const secretEnv: V1EnvVar[] = [REPO_URL_KEY, ...o.secretEnvKeys].map((key) => ({
     name: key,
     valueFrom: { secretKeyRef: { name, key } },
@@ -260,8 +321,8 @@ function podJob(o: {
               image: o.image,
               env: [...projectEnv, ...platformEnv].map(literalEnv),
               resources: {
-                requests: { cpu: p.cpuRequest, memory: p.memoryRequest },
-                limits: { cpu: p.cpuLimit, memory: p.memoryLimit, 'ephemeral-storage': p.ephemeralStorageLimit },
+                requests: sized.requests,
+                limits: { ...sized.limits, 'ephemeral-storage': p.ephemeralStorageLimit },
               },
               securityContext: {
                 allowPrivilegeEscalation: false,
@@ -346,6 +407,7 @@ export function buildRunJob(input: RunJobInput): V1Job {
     activeDeadlineSeconds: deadline + DEADLINE_MARGIN_SECONDS,
     workspaceClaim: runVolumeName(input.runId),
     pod: input.pod,
+    runnerSize: input.runnerSize ?? null,
     projectEnv: input.projectEnv,
   });
 }

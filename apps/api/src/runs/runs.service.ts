@@ -30,6 +30,7 @@ import {
   TranscriptKind,
   TriggerSource,
   PauseReason,
+  WaitReasonSchema,
   WaitingOn,
   canResume,
   pageWindow,
@@ -48,6 +49,7 @@ import {
   type RunTranscriptQuery,
   type RunTranscriptResponse,
   type RunStatsDto,
+  type WaitReason,
 } from '@agentdesk/contracts';
 import { SIGNAL, TASK_QUEUE, UPDATE, WORKFLOW, runWorkflowId, toUsageSummary } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
@@ -61,6 +63,12 @@ import { usageFor } from './run-usage';
 export const LOG_CAP = 5000;
 
 const isFinal = (status: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(status);
+
+/** The stored `runs.wait_reason` code as a `WaitReason`; null when there is none or the code is not one we know. */
+export function waitReasonOf(raw: string | null): WaitReason | null {
+  const parsed = WaitReasonSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
 
 /** Why Cancel, Stop and Finish are refused while a succeeded run's session is reopened (its result is fixed, ADR 0032). */
 const REOPENED_ONLY_CLOSE = 'This session is reopened; the run has already succeeded. Close the session instead';
@@ -91,8 +99,14 @@ export class RunsService {
     agent: AgentInfo | undefined,
     limits: ProjectLimits | undefined,
     usage: RunUsageDetail | null,
+    queuePosition: number | null,
   ): RunDto {
-    return { ...this.toBase(row, agent, limits), prompt: row.prompt, finalPrompt: row.finalPrompt, usage };
+    return {
+      ...this.toBase(row, agent, limits, queuePosition),
+      prompt: row.prompt,
+      finalPrompt: row.finalPrompt,
+      usage,
+    };
   }
 
   /** The run without its prompt texts, and with the list-only ticket count and linked tickets. */
@@ -102,10 +116,11 @@ export class RunsService {
     limits: ProjectLimits | undefined,
     ticketRunCount: number,
     usage: RunUsageDetail | null,
+    queuePosition: number | null,
     linkedTickets: LinkedTicketDto[] = [],
   ): RunListItem {
     return {
-      ...this.toBase(row, agent, limits),
+      ...this.toBase(row, agent, limits, queuePosition),
       usage: usage === null ? null : toUsageSummary(usage),
       ticketRunCount,
       linkedTickets,
@@ -116,6 +131,7 @@ export class RunsService {
     row: RunRow,
     agent: AgentInfo | undefined,
     limits: ProjectLimits | undefined,
+    queuePosition: number | null,
   ): Omit<RunListItem, 'ticketRunCount' | 'linkedTickets' | 'usage'> {
     return {
       id: row.id,
@@ -167,7 +183,47 @@ export class RunsService {
       sessionEndingAt: row.sessionEndingAt?.toISOString() ?? null,
       pauseReason: row.pauseReason === null ? null : PauseReason.parse(row.pauseReason),
       reopenedAt: row.reopenedAt?.toISOString() ?? null,
+      waitReason: waitReasonOf(row.waitReason),
+      queuePosition,
     };
+  }
+
+  /**
+   * The place of each queued run in its project's queue: 1 plus the older queued runs of the same project (oldest
+   * `queuedAt` first, the run number breaks a tie). The count runs in the database so timestamps compare at full
+   * precision, and filters by org and project as well as by the transaction's org scope. Runs that are not queued
+   * have no entry.
+   */
+  private async queuePositionsFor(tx: Tx, rows: RunRow[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const queued = rows.filter((r) => r.status === 'queued');
+    if (queued.length === 0) return out;
+    // Written with explicit table names: drizzle leaves column names unqualified inside a single-table select.
+    const found = await tx
+      .select({
+        id: runs.id,
+        ahead: sql<number>`(
+          select count(*)::int from runs older
+          where older.org_id = runs.org_id
+            and older.project_id = runs.project_id
+            and older.status = 'queued'
+            and (older.queued_at < runs.queued_at
+              or (older.queued_at = runs.queued_at and older.number < runs.number))
+        )`,
+      })
+      .from(runs)
+      .where(
+        and(
+          inArray(runs.orgId, [...new Set(queued.map((r) => r.orgId))]),
+          inArray(runs.projectId, [...new Set(queued.map((r) => r.projectId))]),
+          inArray(
+            runs.id,
+            queued.map((r) => r.id),
+          ),
+        ),
+      );
+    for (const f of found) out.set(f.id, f.ahead + 1);
+    return out;
   }
 
   private async agentsFor(tx: Tx, rows: RunRow[]): Promise<Map<string, AgentInfo>> {
@@ -210,7 +266,8 @@ export class RunsService {
   private async dto(tx: Tx, row: RunRow): Promise<RunDto> {
     const agent = row.agentId === null ? undefined : (await this.agentsFor(tx, [row])).get(row.agentId);
     const limits = (await this.limitsFor(tx, [row])).get(row.projectId);
-    return this.toDto(row, agent, limits, (await usageFor(tx, [row.id])).get(row.id) ?? null);
+    const position = (await this.queuePositionsFor(tx, [row])).get(row.id) ?? null;
+    return this.toDto(row, agent, limits, (await usageFor(tx, [row.id])).get(row.id) ?? null, position);
   }
 
   /** Runs each ticket has had in the project, all statuses: one grouped query for the tickets on the page. */
@@ -244,6 +301,7 @@ export class RunsService {
       tx,
       rows.map((r) => r.id),
     );
+    const positions = await this.queuePositionsFor(tx, rows);
     return rows.map((r) =>
       this.toListItem(
         r,
@@ -251,6 +309,7 @@ export class RunsService {
         limits.get(r.projectId),
         counts.get(r.ticketRef) ?? 1,
         usage.get(r.id) ?? null,
+        positions.get(r.id) ?? null,
         linked.get(r.id) ?? [],
       ),
     );

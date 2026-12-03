@@ -77,6 +77,7 @@ import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import { StatusIcon, Toast, ToastRegion } from '@/ds';
 import { ProjectShellFrame } from './projectShellFrame';
 import { viewport } from './viewports';
+import { resourceAuditRows } from '@/mocks/audit';
 
 // Artboards come from canvas.json: DeskSkills, DeskSkillDelete, the DeskRulesAgent* boards, DeskSetup, DeskSetupTest 1440x900; every Agent & settings board 1440x900 (the panel scrolls inside);
 // DeskRulesAgentPrompt, DeskRulesAgentPromptNew, DeskRulesAgentPromptError 1440x1080.
@@ -883,6 +884,78 @@ export const DeskAgentLimitsError: Story = limitsBoard('Limits, the save failed'
 });
 export const DeskAgentLimitsReadOnly: Story = limitsBoard('Limits, read-only', { limitsReadOnly: true });
 
+// Limits with the capacity the organization gave the project and the runner size of one run (#367).
+const CORE = 1000;
+const GB = 1024;
+const dimension = (guaranteed: number, maximum: number, reserved: number) => ({
+  guaranteed,
+  maximum,
+  reserved,
+  borrowed: Math.max(0, reserved - guaranteed),
+  available: Math.max(0, maximum - reserved),
+});
+/** invoicer-api: guaranteed 4 CPU and 16 GB, maximum 8 CPU and 32 GB, all of it running now. */
+const projectFigures = {
+  cpu: dimension(4 * CORE, 8 * CORE, 8 * CORE),
+  memory: dimension(16 * GB, 32 * GB, 32 * GB),
+};
+const projectMaximum = { cpuMillicores: 8 * CORE, memoryMiB: 32 * GB };
+const runnerSize = { cpuMillicores: 4 * CORE, memoryMiB: 16 * GB };
+const capacityOf = (
+  over: Partial<NonNullable<DeskAgentProps['capacity']>> = {},
+): NonNullable<DeskAgentProps['capacity']> => ({
+  summary: { figures: projectFigures, state: 'ready', onRetry: noop },
+  runner: { value: runnerSize, maximum: projectMaximum },
+  ...over,
+});
+const runnerBoard = (name: string, capacity: DeskAgentProps['capacity'], props: Partial<DeskAgentProps> = {}): Story =>
+  limitsBoard(name, { capacity, ...props });
+
+export const DeskAgentLimitsRunner: Story = runnerBoard('Limits, with runner size', capacityOf());
+export const DeskAgentLimitsRunnerSaving: Story = runnerBoard('Limits, runner size, saving', capacityOf(), {
+  savingLimits: true,
+});
+export const DeskAgentLimitsRunnerReadOnly: Story = runnerBoard('Limits, runner size, read-only', capacityOf(), {
+  limitsReadOnly: true,
+});
+export const DeskAgentLimitsRunnerAboveMax: Story = runnerBoard(
+  'Limits, runner size above the maximum',
+  capacityOf({ runner: { value: { cpuMillicores: 16 * CORE, memoryMiB: 64 * GB }, maximum: projectMaximum } }),
+);
+export const DeskAgentLimitsRunnerFieldErrors: Story = runnerBoard(
+  'Limits, runner size field errors',
+  capacityOf({
+    runner: {
+      value: { cpuMillicores: 16 * CORE, memoryMiB: 0 },
+      maximum: projectMaximum,
+      errors: { cpu: "Runner size is larger than this project's maximum", memory: 'Enter a size above 0.' },
+    },
+  }),
+);
+export const DeskAgentLimitsNoLimits: Story = runnerBoard(
+  'Limits, no limits set yet',
+  capacityOf({
+    summary: { figures: null, state: 'empty', onRetry: noop },
+    runner: { value: runnerSize, maximum: { cpuMillicores: 0, memoryMiB: 0 } },
+  }),
+);
+export const DeskAgentLimitsPlatformUnset: Story = runnerBoard(
+  'Limits, platform total not set',
+  capacityOf({
+    platformUnset: true,
+    summary: { figures: null, state: 'unset', onRetry: noop },
+    runner: { value: runnerSize, maximum: { cpuMillicores: 0, memoryMiB: 0 } },
+  }),
+);
+export const DeskAgentLimitsUsageLoading: Story = runnerBoard(
+  'Limits, loading usage',
+  capacityOf({ summary: { figures: null, state: 'loading', onRetry: noop } }),
+);
+export const DeskAgentLimitsUsageError: Story = runnerBoard(
+  'Limits, usage could not load',
+  capacityOf({ summary: { figures: null, state: 'error', onRetry: noop } }),
+);
+
 /** Fits the window: a short canvas with a long list, so the list's own scroll box and the pinned Pagination show. */
 export const DeskAgentListFitsViewport: Story = {
   name: 'Agents, fits the window',
@@ -1136,6 +1209,11 @@ export const DeskAuditInvitationNoEmail: Story = {
 export const DeskAuditInvitationExpired: Story = {
   name: 'Audit log, expired invitation entries, with and without the email',
   ...audit({ kind: 'ready', rows: projectAuditRowsExpired }),
+};
+
+export const DeskAuditResourceLimits: Story = {
+  name: 'Audit log, resource limits updated and runner size changed',
+  ...audit({ kind: 'ready', rows: resourceAuditRows }),
 };
 
 // The project Members page (Settings > Access > Members), 1440x900 boards.

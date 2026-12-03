@@ -6,9 +6,16 @@ import { createTimeSkippingTestEnv } from './temporal-env';
 import { Worker } from '@temporalio/worker';
 import { ApplicationFailure, CancelledFailure, Context } from '@temporalio/activity';
 import type { WorkflowHandle } from '@temporalio/client';
-import { QUERY, TASK_QUEUE, WORKFLOW, gateWorkflowId, runWorkflowId, type ResumeNoteInput } from '@agentdesk/core';
+import {
+  QUERY,
+  TASK_QUEUE,
+  WORKFLOW,
+  resourceGateWorkflowId,
+  runWorkflowId,
+  type ResumeNoteInput,
+} from '@agentdesk/core';
 import type { RunStatus } from '@agentdesk/contracts';
-import type { GateState, RunState } from '../../src/workflows/signals';
+import type { ResourceGateState, RunState } from '../../src/workflows/signals';
 import {
   type CommentKind,
   type FinishDetails,
@@ -18,7 +25,7 @@ import {
   type RunContext,
 } from '../../src/activities/run.activities';
 import type { SetRunStatusInput } from '../../src/activities/run-status.activity';
-import { requestSlot } from '../../src/activities/slot.activity';
+import { requestProjectSlot, requestSlot } from '../../src/activities/slot.activity';
 
 // Time-skipping cannot skip while an activity is in flight, and `followPodLogs` is in flight for most of a run. The
 // timer tests therefore run on real time with short `timeoutSeconds` / `idleEndSeconds` supplied by `loadRun`.
@@ -186,7 +193,10 @@ export function activities(): RunActivities {
     },
     async requestSlot(input) {
       script(input.runId).calls.push('requestSlot');
-      return requestSlot(env.client.workflow, input);
+      // Like the real activity: a request with a `vector` goes to the resource gate, an older one to its project gate.
+      return 'vector' in input
+        ? requestSlot(env.client.workflow, input)
+        : requestProjectSlot(env.client.workflow, input);
     },
     async setRunStatus(input) {
       const s = script(input.runId);
@@ -354,6 +364,13 @@ export function newRun(
     status: 'queued',
     timeoutSeconds: 1800,
     maxConcurrentRuns: 2,
+    // Ample limits (the gate is real here); a test that needs the gate to say no passes its own `allocation`.
+    allocation: {
+      project: null,
+      org: { cpu: { guaranteed: 0, maximum: 64000 }, memory: { guaranteed: 0, maximum: 131072 } },
+      pool: { cpuMillicores: 64000, memoryMiB: 131072 },
+      runner: { cpuMillicores: 500, memoryMiB: 1024 },
+    },
     ...over,
   };
   const s: Script = {
@@ -433,11 +450,25 @@ export async function waitPhase(h: WorkflowHandle, phase: RunState['phase']): Pr
 
 /** The gate holds no trace of the run (released, or never queued). */
 export async function gateForgot(s: Script): Promise<void> {
-  const gate = env.client.workflow.getHandle(gateWorkflowId(s.ctx.projectId));
+  const gate = env.client.workflow.getHandle(resourceGateWorkflowId);
   await waitFor(async () => {
-    const g = await gate.query<GateState>(QUERY.gateState);
-    return g.settled && !g.active.includes(s.ctx.runId) && !g.queue.includes(s.ctx.runId);
+    const g = await gate.query<ResourceGateState>(QUERY.gateState);
+    return g.settled && !g.leases.includes(s.ctx.runId) && !g.queue.some((q) => q.runId === s.ctx.runId);
   }, 'gate release');
+}
+
+/** An allocation whose project maximum fits `runs` runs of the default runner size (the org and pool stay ample). */
+export function projectFits(runs: number): RunContext['allocation'] {
+  const runner = { cpuMillicores: 500, memoryMiB: 1024 };
+  return {
+    project: {
+      cpu: { guaranteed: 0, maximum: runs * runner.cpuMillicores },
+      memory: { guaranteed: 0, maximum: runs * runner.memoryMiB },
+    },
+    org: { cpu: { guaranteed: 0, maximum: 64000 }, memory: { guaranteed: 0, maximum: 131072 } },
+    pool: { cpuMillicores: 64000, memoryMiB: 131072 },
+    runner,
+  };
 }
 
 export function expectFinishOnce(s: Script): FinishDetails | undefined {

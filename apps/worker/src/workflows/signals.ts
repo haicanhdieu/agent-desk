@@ -1,5 +1,6 @@
-import type { AgentState } from '@agentdesk/contracts';
+import type { AgentState, WaitReason } from '@agentdesk/contracts';
 import { defineQuery, defineSignal, defineUpdate } from '@temporalio/workflow';
+import type { GateSeed, GateTotals, RequestSlotPayload, SetAllocationPayload } from './resource-gate-algo';
 
 // Signal names are the literals shared with the api via @agentdesk/core's SIGNAL (workflow code must not import
 // core: it pulls in node-only modules). A test asserts the two stay equal.
@@ -11,6 +12,8 @@ export const setLimit = defineSignal<[number]>('setLimit');
 
 // Run signals
 export const granted = defineSignal<[]>('granted');
+/** The gate's latest reason a queued run still waits (BR-10); the run rewrites `runs.wait_reason` with it. Sent only when the reason changed. */
+export const waitReasonChanged = defineSignal<[WaitReason]>('waitReasonChanged');
 /** The agent declared its state (agentdesk protocol); mapped to the run phase by RunWorkflow. */
 export const agentState = defineSignal<[AgentState]>('agentState');
 // Legacy: kept registered so histories recorded before `agentState` still replay.
@@ -71,6 +74,23 @@ export interface GateState {
   settled: boolean;
 }
 export const gateState = defineQuery<GateState>('gateState');
+
+// Resource gate (`resource-gate`). The wire names equal the project gate's `requestSlot`, `releaseSlot` and
+// `gateState`; only the payloads differ, so the workflow-side definitions carry their own names. `releaseSlot` is
+// shared: both gates take a run id.
+export const requestResourceSlot = defineSignal<[RequestSlotPayload, GateSeed?]>('requestSlot');
+export const setAllocation = defineSignal<[SetAllocationPayload]>('setAllocation');
+export interface ResourceGateState {
+  /** Runs waiting for capacity, oldest first, with why (null before the first pass). */
+  queue: { runId: string; reason: WaitReason | null }[];
+  /** Runs that hold a reservation. */
+  leases: string[];
+  /** Runs that can never fit, until their slot is released. */
+  failed: Record<string, 'run_exceeds_allocation'>;
+  settled: boolean;
+}
+export const resourceGateState = defineQuery<ResourceGateState>('gateState');
+export const gateTotals = defineQuery<GateTotals>('gateTotals');
 
 /** RunWorkflow phases as seen by the `state` query (workflow-side view; `runs.status` is the durable one). */
 export type RunPhase =

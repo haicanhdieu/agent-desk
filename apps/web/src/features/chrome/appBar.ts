@@ -8,6 +8,7 @@ export const ORG_SETTINGS_ORDER = [
   'invitations',
   'audit',
   'general',
+  'resources',
 ] as const satisfies readonly OrgSettingsTabKey[];
 
 /** Whether the access may open each tab; the three org-level permissions only count from an org-scope grant (`can`). */
@@ -17,6 +18,7 @@ function allowed(access: Access): Record<OrgSettingsTabKey, boolean> {
     members: can(access, 'member:read'),
     invitations: canInvite(access),
     audit: can(access, 'audit:read'),
+    resources: can(access, 'resource-allocation:read'),
   };
 }
 

@@ -44,6 +44,8 @@ const ADMIN_PERMISSIONS = [
   'org:update',
   'audit:read',
   'project-audit:read',
+  'resource-allocation:read',
+  'resource-allocation:update',
 ];
 // Issue 216: member and viewer hold no Desk configuration read (agent, skill, rule, setup).
 const MEMBER_ANY = ['project:read', 'run:read', 'run:create'] as const;
@@ -108,7 +110,7 @@ describe('seeded role templates', () => {
   });
 
   it('the template matrix is the expected one', () => {
-    expect(Object.keys(EXPECTED).map((k) => EXPECTED[k]?.length)).toEqual([35, 34, 6, 2]);
+    expect(Object.keys(EXPECTED).map((k) => EXPECTED[k]?.length)).toEqual([37, 36, 6, 2]);
     expect([...new Set(lines.map((l) => l.key))].sort()).toEqual(['admin', 'member', 'owner', 'viewer']);
     for (const [key, expected] of Object.entries(EXPECTED)) {
       expect(linesOf(key).sort(), key).toEqual([...expected].sort());

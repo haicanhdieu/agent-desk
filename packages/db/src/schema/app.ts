@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   index,
@@ -86,6 +87,9 @@ export const projects = pgTable(
     idleEndSeconds: integer('idle_end_seconds').notNull().default(1800),
     // Automatic resumes after an unexpected pod end: 0 (off) to 10, default 5.
     autoResumeMax: integer('auto_resume_max').notNull().default(5),
+    // Runner size (pod limits). Null means the RUN_POD_* default.
+    runnerCpuMillicores: integer('runner_cpu_millicores'),
+    runnerMemoryMib: integer('runner_memory_mib'),
     createdBy: text('created_by'),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
@@ -101,6 +105,8 @@ export const projects = pgTable(
     check('projects_done_keep_check', sql`${t.doneKeepSeconds} between 0 and 604800`),
     check('projects_idle_end_check', sql`${t.idleEndSeconds} between 300 and 604800`),
     check('projects_auto_resume_max_check', sql`${t.autoResumeMax} between 0 and 10`),
+    check('projects_runner_cpu_check', sql`${t.runnerCpuMillicores} > 0`),
+    check('projects_runner_memory_check', sql`${t.runnerMemoryMib} > 0`),
     orgPolicy(),
   ],
 );
@@ -313,7 +319,7 @@ export const runs = pgTable(
     setupScriptVersion: integer('setup_script_version'),
     /** Which phase failed: 'setup' (repo setup script) or 'agent'. Null otherwise. */
     failureStage: text('failure_stage'),
-    /** Structured failure kind a screen can act on ('no_credential'). Null otherwise. */
+    /** Structured failure kind a screen can act on ('no_credential', 'run_exceeds_allocation'). Null otherwise. */
     failureCode: text('failure_code'),
     /** Why a running run is not busy with the agent itself: 'background' work. Null otherwise. */
     waitingOn: text('waiting_on'),
@@ -338,6 +344,11 @@ export const runs = pgTable(
     ownerUserId: text('owner_user_id').references(() => user.id, { onDelete: 'set null' }),
     /** For a run started by a bot-authored comment: the run that comment came from. Null otherwise. */
     originRunId: uuid('origin_run_id').references((): AnyPgColumn => runs.id, { onDelete: 'set null' }),
+    /** Resources held while the run holds a slot: set while starting/running/idle/done, cleared on end and pause. Written only by `setRunStatus`; null on older runs. */
+    reservedCpuMillicores: integer('reserved_cpu_millicores'),
+    reservedMemoryMib: integer('reserved_memory_mib'),
+    /** Why a queued run is waiting (a code only, mirrors WaitReason in @agentdesk/contracts). Null otherwise. */
+    waitReason: text('wait_reason'),
   },
   (t) => [
     unique('runs_project_trigger_comment_key').on(t.projectId, t.triggerCommentId),
@@ -371,7 +382,7 @@ export const runs = pgTable(
     check('runs_trigger_source_check', sql`${t.triggerSource} in ('webhook','polling','manual')`),
     check('runs_failure_stage_check', sql`${t.failureStage} in ('setup','agent')`),
     // Literals mirror FailureCode in @agentdesk/contracts.
-    check('runs_failure_code_check', sql`${t.failureCode} in ('no_credential')`),
+    check('runs_failure_code_check', sql`${t.failureCode} in ('no_credential', 'run_exceeds_allocation')`),
     check('runs_effort_check', sql`${t.effort} is null or char_length(${t.effort}) between 1 and 32`),
     orgPolicy(),
   ],
@@ -618,6 +629,31 @@ export const projectEnvVars = pgTable(
       sql`(${t.kind} = 'plain' and ${t.value} is not null and octet_length(${t.value}) <= 8192 and ${t.value} !~ '[\\r\\n]') or (${t.kind} = 'secret' and ${t.value} is null)`,
     ),
     check('project_env_vars_size_check', sql`${t.sizeBytes} between 1 and 8320`),
+    orgPolicy(),
+  ],
+);
+
+/** A project's guaranteed and maximum limit per resource dimension. No row means no explicit limit (inherits the org's). */
+export const resourceAllocations = pgTable(
+  'resource_allocations',
+  {
+    orgId: uuid('org_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** 'cpu' (millicores) or 'memory' (MiB). */
+    dimension: text('dimension').notNull(),
+    guaranteed: bigint('guaranteed', { mode: 'number' }).notNull(),
+    maximum: bigint('maximum', { mode: 'number' }).notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+    updatedBy: text('updated_by'),
+  },
+  (t) => [
+    primaryKey({ name: 'resource_allocations_pkey', columns: [t.orgId, t.projectId, t.dimension] }),
+    index('resource_allocations_project_idx').on(t.projectId),
+    check('resource_allocations_dimension_check', sql`${t.dimension} in ('cpu','memory')`),
+    check('resource_allocations_guaranteed_check', sql`${t.guaranteed} >= 0`),
+    check('resource_allocations_maximum_check', sql`${t.maximum} >= ${t.guaranteed}`),
     orgPolicy(),
   ],
 );

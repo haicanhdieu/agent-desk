@@ -39,12 +39,12 @@ describe('settings pages on the shell: breadcrumb and title', () => {
 
 describe('settings layout: who lands where', () => {
   it.each<[TenantAdminScenario]>([['soleOwner'], ['admin']])(
-    'BR-21 (%s): /settings lands on Members; the menu holds Projects, then Settings with the four pages in order',
+    'BR-21 (%s): /settings lands on Members; the menu holds Projects, then Settings with the pages in order',
     async (scenario) => {
       const { router } = await renderRoute('/o/alice/settings', { scenario: asRole(scenario) });
       await screen.findByRole('heading', { level: 1, name: 'Members' });
       expect(router.state.location.pathname).toBe('/o/alice/settings/members');
-      expect(menuItems()).toEqual(['Projects', 'Members', 'Invitations', 'Audit log', 'General']);
+      expect(menuItems()).toEqual(['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources']);
       expect(within(orgMenu()).getByRole('link', { name: 'Members' })).toHaveAttribute('aria-current', 'page');
     },
   );

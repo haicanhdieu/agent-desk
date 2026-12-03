@@ -11,6 +11,7 @@ const ALL = {
   members: '/o/acme/settings/members',
   invitations: '/o/acme/settings/invitations',
   audit: '/o/acme/settings/audit',
+  resources: '/o/acme/settings/resources',
 };
 const EXPECTED: Record<Who, { tabs: Record<string, string>; first: string | null }> = {
   owner: { tabs: ALL, first: 'members' },
@@ -39,7 +40,7 @@ describe('settings visibility (BR-2, BR-13, BR-44, BR-45)', () => {
   it('lists the tabs in the side-menu order and opens the first of them', () => {
     const access = toAccess(tenantAccessFixtures.owner);
     expect(Object.keys(orgSettingsTabs('acme', access))).toEqual([...ORG_SETTINGS_ORDER]);
-    expect([...ORG_SETTINGS_ORDER]).toEqual(['members', 'invitations', 'audit', 'general']);
+    expect([...ORG_SETTINGS_ORDER]).toEqual(['members', 'invitations', 'audit', 'general', 'resources']);
   });
   it('encodes the slug in every href', () => {
     const tabs = orgSettingsTabs('a b', toAccess(tenantAccessFixtures.owner));

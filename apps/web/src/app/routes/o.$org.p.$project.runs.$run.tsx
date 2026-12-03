@@ -18,6 +18,7 @@ import {
   terminalArea,
   terminalConnection,
   toRunDetail,
+  waitingOf,
   withDetailPrStates,
 } from '@/features/runs/detail.map';
 import { isFinal, prRefsOf } from '@/features/runs/map';
@@ -220,11 +221,13 @@ function RunDetailRoute() {
       </Suspense>
     );
   }
+  const waiting = waitingOf(dto);
   const ticket = `${dto.ticket.kind === 'pr' ? 'PR' : 'issue'} #${dto.ticket.number}`;
 
   return (
     <RunDetail
       data={data}
+      {...(waiting && { waiting })}
       lines={stored && !transcript ? scrollbackLines(events) : undefined}
       transcript={transcript}
       terminal={terminal}

@@ -1,6 +1,7 @@
 # 0009. Temporal for the run lifecycle and background work
 
 - Status: Accepted
+- Partially superseded by [0043](0043-hierarchical-resource-gate.md): the per-project gate (`ProjectGateWorkflow`) is replaced by one platform-wide resource gate; the rest of this decision stands
 - Date: 2026-11-12
 - Source: control plane design §2 (Background work), §3, §6; infra design §2 (Temporal), §6.2
 

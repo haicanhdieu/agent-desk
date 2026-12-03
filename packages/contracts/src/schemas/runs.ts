@@ -4,6 +4,7 @@ import { AgentNote, WaitingOn } from './agent-state';
 import { AgentEffort } from './agents';
 import { Id, Timestamp } from './common';
 import { PageQuery, pageOf } from './page';
+import { WaitReasonSchema } from './resources';
 import { RunUsageDetail, RunUsageSummary } from './usage';
 
 export const TicketDto = z.object({
@@ -20,7 +21,7 @@ export const FailureStage = z.enum(['setup', 'agent']);
 export type FailureStage = z.infer<typeof FailureStage>;
 
 /** Why a run failed, as a code a screen can act on; null when none applies. Extensible. */
-export const FailureCode = z.enum(['no_credential']);
+export const FailureCode = z.enum(['no_credential', 'run_exceeds_allocation']);
 export type FailureCode = z.infer<typeof FailureCode>;
 
 export const RunDto = z.object({
@@ -78,6 +79,10 @@ export const RunDto = z.object({
   reopenedAt: Timestamp.nullable(),
   /** Token usage and estimated cost; null when the run recorded none. */
   usage: RunUsageDetail.nullable(),
+  /** Why a queued run waits or is blocked; null when it is not waiting for capacity. */
+  waitReason: WaitReasonSchema.nullable(),
+  /** 1 + older queued runs in the same project while the run is queued; null otherwise. */
+  queuePosition: z.number().int().min(1).nullable(),
 });
 export type RunDto = z.infer<typeof RunDto>;
 

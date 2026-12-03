@@ -22,12 +22,13 @@ const entry = (at: string, label: string, who: string | null, parts: Parts, note
 };
 const by = (who: string | null) => p(who ?? 'Deleted user', true);
 
-/** The eleven `PlatformAuditAction` labels for the Action select; the value is the action key. */
+/** The twelve `PlatformAuditAction` labels for the Action select; the value is the action key. */
 export const platformAuditActions: { value: string; label: string }[] = [
   { value: 'platform_admin.granted', label: 'Platform admin added' },
   { value: 'platform_admin.revoked', label: 'Platform admin revoked' },
   { value: 'org.created', label: 'Organization created' },
   { value: 'org.updated', label: 'Organization updated' },
+  { value: 'resource_allocation.updated', label: 'Resource limits updated' },
   { value: 'org.suspended', label: 'Organization suspended' },
   { value: 'org.reactivated', label: 'Organization reactivated' },
   { value: 'assignment.granted', label: 'Assignment added' },
@@ -147,4 +148,10 @@ export const pagedPlatformAuditRows: AuditRowView[] = [
     ),
   ),
   ...lastPage,
+];
+
+/** The first page with a resource limits change on top, for the PlatformAuditResourceLimits story (no approved board holds one). */
+export const platformAuditResourceRows: AuditRowView[] = [
+  entry('2026-11-22T11:20', '2 min ago', WHO, [by(WHO), p(' updated the resource limits of '), p('Harbor Labs', true)]),
+  ...platformAuditRows,
 ];

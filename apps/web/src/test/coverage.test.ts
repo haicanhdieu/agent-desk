@@ -20,8 +20,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 501 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(501);
+  it('lists exactly the 551 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(551);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -56,9 +56,67 @@ describe('storybook coverage of prototype boards', () => {
   });
 });
 
+describe('resource allocation boards', () => {
+  const resourceBoards = order.filter((b) => /^(OrgResources|PlatformCapacity)/.test(b));
+
+  it('registers the 15 OrgResources and 16 PlatformCapacity boards of the prototype together', () => {
+    expect(resourceBoards.filter((b) => b.startsWith('OrgResources'))).toHaveLength(15);
+    expect(resourceBoards.filter((b) => b.startsWith('PlatformCapacity'))).toHaveLength(16);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of resourceBoards) {
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`${board}: ['Screens/Resources', '${board}']`);
+    }
+  });
+
+  it('keeps the two states that have no board of their own in the state list', () => {
+    expect(stateStories.PlatformCapacityReadOnly.board).toBe('PlatformCapacity');
+    expect(stateStories.PlatformCapacityNoLimits.board).toBe('PlatformCapacity');
+  });
+});
+
+describe('limits, runner size and queued run boards (#367)', () => {
+  const boards = [
+    ...['Runner', 'RunnerAboveMax', 'RunnerFieldErrors', 'RunnerReadOnly', 'RunnerSaving'].map(
+      (s) => `DeskAgentLimits${s}`,
+    ),
+    ...['NoLimits', 'PlatformUnset', 'UsageLoading', 'UsageError'].map((s) => `DeskAgentLimits${s}`),
+    'Setup2AgentCodexRunner',
+    'Setup2AgentCodexRunnerFieldErrors',
+    'RunsWaiting',
+    'RunsBlockedNoLimits',
+    'RunsBlockedPlatformUnset',
+    'RunWaiting',
+    'RunBlockedNoLimits',
+    'RunBlockedNoProjectLimits',
+    'RunBlockedPlatformUnset',
+    'RunFailedTooBig',
+  ];
+
+  it('registers the 19 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(19);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
+  });
+
+  it('keeps the audit label stories in the state list, each on its audit board', () => {
+    expect(stateStories.PlatformAuditResourceLimits.board).toBe('PlatformAudit');
+    expect(stateStories.OrgAuditResourceLimits.board).toBe('OrgAudit');
+    expect(stateStories.DeskAuditResourceLimits.board).toBe('DeskAudit');
+  });
+});
+
 describe('screens layout', () => {
   it('every Screens stories file sets parameters.layout to fullscreen', () => {
-    expect(modules).toHaveLength(11);
+    expect(modules).toHaveLength(12);
     for (const m of modules) {
       const meta = m.default as { title: string; parameters?: { layout?: string } };
       expect(meta.parameters?.layout, meta.title).toBe('fullscreen');

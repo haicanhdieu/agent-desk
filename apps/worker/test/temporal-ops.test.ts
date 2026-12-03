@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { WorkflowNotFoundError, type Client } from '@temporalio/client';
-import { QUERY, SIGNAL, UPDATE, WORKFLOW, gateWorkflowId, runWorkflowId } from '@agentdesk/core';
+import {
+  QUERY,
+  SIGNAL,
+  UPDATE,
+  WORKFLOW,
+  gateWorkflowId,
+  resourceGateWorkflowId,
+  runWorkflowId,
+} from '@agentdesk/core';
 import { temporalOps } from '../src/activities/temporal-ops';
 
 interface Handle {
@@ -121,6 +129,46 @@ describe('temporalOps gate helpers', () => {
     expect(await ops.gateRuns('p1')).toEqual(['a1', 'q1', 'q2']);
     expect(asked).toEqual([gateWorkflowId('p1')]);
     expect(names).toEqual([QUERY.gateState]);
+  });
+
+  it('resourceGateRuns returns the lease ids followed by the queue ids', async () => {
+    const names: string[] = [];
+    const { ops, asked } = fakeClient({
+      query: async (name) => {
+        names.push(name);
+        return { leases: ['l1', 'l2'], queue: [{ runId: 'q1' }, { runId: 'q2' }] };
+      },
+    });
+    expect(await ops.resourceGateRuns()).toEqual(['l1', 'l2', 'q1', 'q2']);
+    expect(asked).toEqual([resourceGateWorkflowId]);
+    expect(names).toEqual([QUERY.gateState]);
+  });
+
+  it('resourceGateRuns is empty when no resource gate runs and rethrows any other error', async () => {
+    const missing = fakeClient({
+      query: async () => {
+        throw notFound();
+      },
+    });
+    expect(await missing.ops.resourceGateRuns()).toEqual([]);
+    const broken = fakeClient({
+      query: async () => {
+        throw new Error('boom');
+      },
+    });
+    await expect(broken.ops.resourceGateRuns()).rejects.toThrow('boom');
+  });
+
+  it('releaseResourceSlot signals the resource gate with the run id', async () => {
+    const calls: unknown[][] = [];
+    const { ops, asked } = fakeClient({
+      signal: async (...args) => {
+        calls.push(args);
+      },
+    });
+    await ops.releaseResourceSlot('r1');
+    expect(asked).toEqual([resourceGateWorkflowId]);
+    expect(calls).toEqual([[SIGNAL.releaseSlot, 'r1']]);
   });
 
   it('releaseSlot signals the project gate with the run id', async () => {

@@ -15,14 +15,14 @@ import {
 import { useNow } from '@/app/useNow';
 import { useToast } from '@/ds';
 import type { AgentListProps } from '@/components';
-import { limitsOf, useSaveLimits } from '@/features/desk/agent.form';
+import { capacityOf, DEFAULT_RUNNER, limitsOf, useSaveLimits } from '@/features/desk/agent.form';
 import { useAgentPane, useAgentRowActions, useAgentTester } from '@/features/desk/agent.pane';
 import { checkNowMessage, failedPollMessage } from '@/features/desk/checkNow';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { useDeskFrame } from '@/features/desk/frame';
 import { forgetProject, useCheckNow, useDeleteProject, useSaveTrigger } from '@/features/desk/mutations';
 import { toAgentRowView } from '@/features/desk/agents.map';
-import { deskQueries } from '@/features/desk/queries';
+import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
 import { pollIntervalLabel } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
 import { lastEvent, pollSeconds } from '@/features/setup/map';
@@ -43,9 +43,15 @@ const AgentSearch = PageSearch.extend({
 export const Route = createFileRoute('/o/$org/p/$project/desk/agent')({
   staticData: { chrome: { mode: 'standard', scope: 'project', item: 'agent', crumb: 'Agents', fill: true } },
   validateSearch: (search) => AgentSearch.parse(search),
-  // Desk config is for roles that hold `agent:read` on this project; the guard runs before any loader.
-  beforeLoad: ({ context: { queryClient }, params }) =>
-    requireProjectPermission(queryClient, params.org, 'agent:read', params.project),
+  // Desk config is for roles that hold `agent:read` on this project; the guard runs before any loader. The Limits tab
+  // alone opens with `project:read`, so a member or viewer sees the usage there (BR-5); the API stays the authority.
+  beforeLoad: ({ context: { queryClient }, params, search }) =>
+    requireProjectPermission(
+      queryClient,
+      params.org,
+      search.tab === 'limits' ? 'project:read' : 'agent:read',
+      params.project,
+    ),
   component: DeskAgentPage,
 });
 
@@ -114,8 +120,19 @@ function DeskAgentPage() {
     return () => document.removeEventListener('keydown', onKey);
   });
 
+  // The runner size is saved with the project-level update permission; everyone who reads the project sees the usage.
+  const mayUpdateProject = useCan(org, 'project:update', { projectId });
+  const runner = project.runnerSize ?? DEFAULT_RUNNER;
   const limits = useSaveLimits(org, projectId, limitsOf(project), {
     onSaved: () => toast.show({ tone: 'ok', title: 'Limits saved' }),
+    runner,
+  });
+  const resources = useQuery(projectResourcesQuery(org, projectId));
+  const capacity = capacityOf({
+    runner,
+    resources: { status: resources.status, data: resources.data },
+    runnerErrors: limits.runnerErrors,
+    onRetry: () => void resources.refetch(),
   });
 
   // Trigger mode: the pick shows at once and is saved; while saves are in flight the latest pick shows, after a
@@ -206,6 +223,8 @@ function DeskAgentPage() {
         readOnly: !mayUpdateAgents,
       }}
       limits={limitsOf(project)}
+      capacity={capacity}
+      limitsReadOnly={!mayUpdateProject}
       github={github}
       trigger={picked ?? saved}
       pollInterval={saved.interval}
@@ -214,7 +233,7 @@ function DeskAgentPage() {
       onCheckNow={onCheckNow}
       checkingNow={check.isPending}
       checkNowError={checkNowError}
-      onSaveLimits={(next) => void limits.save(next)}
+      onSaveLimits={(next, size) => void limits.save(next, size)}
       limitsErrors={limits.errors}
       limitsError={limits.formError}
       savingLimits={limits.saving}

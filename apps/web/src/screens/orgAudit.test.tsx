@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { auditRows, pagedAuditLastPage, platformSuspendAuditRows } from '@/mocks';
+import { resourceAuditRows } from '@/mocks/audit';
 import { expectShellOwnedPage } from '@/test/shellAssert';
 import { OrgAudit, type OrgAuditProps } from './OrgAudit';
 import { OrgShellFrame } from './orgShellFrame';
@@ -35,6 +36,15 @@ describe('OrgAudit', () => {
     expect(within(rowOf('Pat Platform')).getByText('Platform admin')).toBeInTheDocument();
     expect(within(rowOf("Cleo Martin's role from Viewer to Member")).getByText('Deleted user')).toBeInTheDocument();
     expect(screen.getByText('POST orgs.create')).toBeInTheDocument();
+  });
+
+  it('words the allocation events as sentences, never as raw keys (#367)', () => {
+    render(<OrgAudit {...ready({ rows: resourceAuditRows })} />);
+    expect(rowOf('updated resource limits')).toHaveTextContent(
+      'Alice Doe updated resource limits for invoicer-api, docs-site',
+    );
+    expect(rowOf('changed the runner size')).toHaveTextContent('Alice Doe changed the runner size for invoicer-api');
+    expect(screen.queryByText('resource_allocation.updated')).toBeNull();
   });
 
   it('BR-20, TC-20.6: user text such as an HTML-like invitee email renders as text, not as markup', () => {
