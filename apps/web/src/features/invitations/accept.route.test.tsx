@@ -36,7 +36,8 @@ beforeAll(() => {
       super(locales, { timeZone: 'UTC', ...options });
     }
   }
-  vi.stubGlobal('Intl', { ...Intl, DateTimeFormat: UtcDateTimeFormat });
+  // Intl's members are non-enumerable, so a spread would drop them; inherit from the real Intl and override one.
+  vi.stubGlobal('Intl', Object.create(Intl, { DateTimeFormat: { value: UtcDateTimeFormat } }));
 });
 afterAll(() => {
   vi.unstubAllGlobals();
