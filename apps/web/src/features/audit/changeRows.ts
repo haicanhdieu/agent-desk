@@ -26,10 +26,10 @@ const LABELS: Record<string, string> = {
   maxTurns: 'Max turns',
   cpuMillicores: 'CPU (millicores)',
   memoryMiB: 'Memory (MiB)',
-  cpuGuaranteed: 'CPU guaranteed',
-  cpuMaximum: 'CPU maximum',
-  memoryGuaranteed: 'Memory guaranteed',
-  memoryMaximum: 'Memory maximum',
+  cpuGuaranteed: 'CPU guaranteed (millicores)',
+  cpuMaximum: 'CPU maximum (millicores)',
+  memoryGuaranteed: 'Memory guaranteed (MiB)',
+  memoryMaximum: 'Memory maximum (MiB)',
 };
 
 /**

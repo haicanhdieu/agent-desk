@@ -220,8 +220,8 @@ describe('toAuditRow: what, actions without a dedicated sentence (TC-20.7)', () 
   it.each([
     [
       'POST runs.resume',
-      entry({ action: 'POST runs.resume', target: { type: 'runs', id: 'r1', label: 'Run #184' } }),
-      ' resumed run Run #184',
+      entry({ action: 'POST runs.resume', target: { type: 'runs', id: 'r1', label: '#184' } }),
+      ' resumed run #184',
     ],
     ['POST runs.finish without a target', entry({ action: 'POST runs.finish' }), ' finished a run'],
     [

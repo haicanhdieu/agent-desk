@@ -41,6 +41,8 @@ export function AuditRow({ row }: { row: AuditRowView }) {
             )}
           </span>
         ) : (
+          // `toAuditRow` always builds a sentence; this raw form stays for the AuditRowView type that stories and
+          // tests use for an entry shown as its key.
           <span className={styles.what} title={what.target ? `${what.key} ${what.target}` : what.key}>
             <span className="mono">{what.key}</span>
             {what.target && <span className={styles.target}> {what.target}</span>}
@@ -58,6 +60,8 @@ export function AuditRow({ row }: { row: AuditRowView }) {
               className={styles.toggle}
               aria-expanded={open}
               aria-controls={regionId}
+              // the visible text first, then which entry it opens: every row has this button
+              aria-label={`${open ? 'Hide' : 'Show'} changes: ${what.kind === 'sentence' ? what.title : what.key}`}
               onClick={() => setOpen((v) => !v)}
             >
               {open ? 'Hide changes' : 'Show changes'}

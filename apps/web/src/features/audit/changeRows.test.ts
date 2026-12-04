@@ -30,10 +30,10 @@ describe('changeRowsOf', () => {
     ['maxTurns', 'Max turns'],
     ['cpuMillicores', 'CPU (millicores)'],
     ['memoryMiB', 'Memory (MiB)'],
-    ['cpuGuaranteed', 'CPU guaranteed'],
-    ['cpuMaximum', 'CPU maximum'],
-    ['memoryGuaranteed', 'Memory guaranteed'],
-    ['memoryMaximum', 'Memory maximum'],
+    ['cpuGuaranteed', 'CPU guaranteed (millicores)'],
+    ['cpuMaximum', 'CPU maximum (millicores)'],
+    ['memoryGuaranteed', 'Memory guaranteed (MiB)'],
+    ['memoryMaximum', 'Memory maximum (MiB)'],
   ] as const)('names %s as "%s"', (field, label) => {
     expect(changeRowsOf('PATCH x.y', [change(field, 'a', 'b')])).toEqual([{ label, from: 'a', to: 'b' }]);
   });

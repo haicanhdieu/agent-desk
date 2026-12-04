@@ -281,3 +281,21 @@ test.describe('BR-27: invitation entries per viewer', () => {
     await expect(there.getByRole('link')).toHaveCount(0);
   });
 });
+
+test.describe('issue 397: a project entry with recorded changes', () => {
+  test('a project role change shows its old and new role in a Field / Old value / New value table', async ({
+    page,
+  }) => {
+    await open(page, 'projectAdmin');
+    await loaded(page);
+    // Located by the entry's own text, never by the toggle label, which flips to "Hide changes" after the click.
+    const row = rowOf(page, 'Cleo Martin').first();
+    await row.getByRole('button', { name: /^Show changes/ }).click();
+    const table = row.getByRole('table', { name: 'Changes' });
+    await expect(table.getByRole('columnheader')).toHaveText(['Field', 'Old value', 'New value']);
+    await expect(table.getByRole('row')).toHaveCount(2);
+    await expect(table.getByRole('cell')).toHaveText(['Role', 'Member', 'Admin']);
+    // an entry that records no old value (a member added) has no toggle
+    await expect(rowOf(page, 'Mira Chen').first().getByRole('button')).toHaveCount(0);
+  });
+});

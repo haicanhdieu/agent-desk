@@ -151,6 +151,29 @@ describe('AuditRow', () => {
   });
 });
 
+describe('AuditRow change toggle', () => {
+  const withChanges = (id: string, title: string): AuditRowView => ({
+    ...rowAt(0),
+    id,
+    what: { kind: 'sentence', parts: [{ text: title, strong: false }], title },
+    changes: [{ label: 'Name', from: 'A', to: 'B' }],
+  });
+
+  it('names each toggle after its own entry, starting with the visible text', () => {
+    render(
+      <table>
+        <tbody>
+          <AuditRow row={withChanges('a', 'Alice renamed project Alpha')} />
+          <AuditRow row={withChanges('b', 'Bob renamed project Beta')} />
+        </tbody>
+      </table>,
+    );
+    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual(['Show changes: Alice renamed project Alpha', 'Show changes: Bob renamed project Beta']);
+    for (const button of screen.getAllByRole('button')) expect(button).toHaveTextContent('Show changes');
+  });
+});
+
 describe('AuditRow phone card labels (BR-65)', () => {
   it('labels the three cells When, Who and What', () => {
     renderRow(rowAt(0));

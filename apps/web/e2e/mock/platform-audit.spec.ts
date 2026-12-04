@@ -242,3 +242,19 @@ test.describe('BR-50: the audit log of one organization', () => {
     await expect(bodyRows(page)).toHaveCount(0);
   });
 });
+
+test.describe('issue 397: a platform entry with recorded changes', () => {
+  test('a status change shows its old and new value in a Field / Old value / New value table', async ({ page }) => {
+    await open(page);
+    await loaded(page);
+    const row = bodyRows(page)
+      .filter({ has: page.getByRole('button', { name: /^Show changes/ }) })
+      .first();
+    await expect(row).toBeVisible();
+    await row.getByRole('button', { name: /^Show changes/ }).click();
+    const table = row.getByRole('table', { name: 'Changes' });
+    await expect(table.getByRole('columnheader')).toHaveText(['Field', 'Old value', 'New value']);
+    await expect(table.getByRole('row')).toHaveCount(2);
+    await expect(table.getByRole('cell').first()).not.toBeEmpty();
+  });
+});

@@ -24,8 +24,9 @@ import { auditUrl, projectAuditApi, projectMembersApi } from './project-admin';
  * What an entry shows (`toAuditRow`, `describeAction`, `AuditRow`): every entry reads as a sentence, never a raw key.
  * The `METHOD route-key` rows the interceptor writes for settings, agent, rules, skills, setup and run actions read as
  * the actor and what they did ("alice updated a project"); `PHRASE` lists each. Those rows are tagged with a project
- * and a route target, which carry no label, so the sentence names no target. An entry with recorded old and new values
- * adds a "Show changes" toggle after the sentence.
+ * and a route target. The project, credential and run entries name their target ("alice updated project Harbor");
+ * `NAMED_PHRASE` lists those, and the others name none. An entry with recorded old and new values adds a "Show changes"
+ * toggle after the sentence; TC-18.9 opens it.
  *
  * TC-18.7 (an environment entry with a secret value) is deferred to #176: environment entries need that feature.
  * Rows written in one transaction can share a timestamp, so no case asserts an order among them; TC-16.4 compares two
@@ -101,23 +102,46 @@ const PHRASE: Record<string, string> = {
   'POST runs.cancel': 'cancelled a run',
 };
 
-/** The exact sentence of `who` for the request `key`, for example "alice updated a project". */
+/**
+ * The same actions when the entry's target is named (issue 397): a project, a credential's agent and a run have a
+ * label, so the sentence names them ("alice updated project Harbor"). The rules, agent, skill and setup routes carry the
+ * project id as their target and name nothing.
+ */
+const NAMED_PHRASE: Record<string, string> = {
+  'PATCH projects.update': 'updated project',
+  'PUT agents.putCredential': 'updated credential',
+  'POST runs.cancel': 'cancelled run',
+};
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The exact sentence of `who` for the request `key` when its target is not named, for example "alice updated an agent". */
 function sentenceOf(who: string, key: string): string {
   const phrase = PHRASE[key];
   if (phrase === undefined) throw new Error(`no sentence is known for ${key}`);
   return `${who} ${phrase}`;
 }
 
+/** The pattern (no anchors) of the sentence of `who` for `key`: the plain phrase, or the named phrase and the name. */
+function sentencePattern(who: string, key: string): string {
+  const named = NAMED_PHRASE[key];
+  const plain = escaped(sentenceOf(who, key));
+  return named === undefined ? plain : `(?:${plain}|${escaped(`${who} ${named}`)} \\S.*?)`;
+}
+
 /** The exact text of a What cell that reads `sentence`, with the "Show changes" toggle an entry with recorded values adds. */
-const sentenceCell = (sentence: string): RegExp =>
-  new RegExp(`^${sentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(Show changes)?$`);
+const sentenceCell = (sentence: string): RegExp => new RegExp(`^${escaped(sentence)}\\s*(Show changes)?$`);
+
+/** The What cell of `who`'s entry for `key`, in either form, with the toggle an entry with recorded values adds. */
+const requestCell = (who: string, key: string): RegExp =>
+  new RegExp(`^${sentencePattern(who, key)}\\s*(Show changes)?$`);
 
 /** The audit rows of `who` for the request `key`: the sentence of that action, never the raw key. */
 function requestEntries(page: Page, who: string, key: string): Locator {
   return page
     .locator('tbody tr')
     .filter({ has: page.locator(WHO, { hasText: exact(who) }) })
-    .filter({ has: page.locator(WHAT, { hasText: sentenceCell(sentenceOf(who, key)) }) });
+    .filter({ has: page.locator(WHAT, { hasText: requestCell(who, key) }) });
 }
 
 async function openLog(page: Page, url: string): Promise<void> {
@@ -183,15 +207,15 @@ test.describe('BR-16: P1 Audit log, newest first', () => {
     await expect(trigger).toHaveCount(1);
     await expect(rule).toHaveCount(1);
     const rows = page.locator('tbody tr');
-    const triggerSentence = sentenceOf(a.handle, 'PATCH projects.update');
-    const ruleSentence = sentenceOf(a.handle, 'POST rules.create');
+    const triggerPattern = sentencePattern(a.handle, 'PATCH projects.update');
+    const rulePattern = sentencePattern(a.handle, 'POST rules.create');
     const triggerAt = await rows.evaluateAll(
-      (trs, sentence) => trs.findIndex((tr) => tr.textContent?.includes(sentence)),
-      triggerSentence,
+      (trs, pattern) => trs.findIndex((tr) => new RegExp(pattern).test(tr.textContent ?? '')),
+      triggerPattern,
     );
     const ruleAt = await rows.evaluateAll(
-      (trs, sentence) => trs.findIndex((tr) => tr.textContent?.includes(sentence)),
-      ruleSentence,
+      (trs, pattern) => trs.findIndex((tr) => new RegExp(pattern).test(tr.textContent ?? '')),
+      rulePattern,
     );
     expect(triggerAt, 'the trigger-mode entry is listed').toBeGreaterThanOrEqual(0);
     expect(ruleAt, 'the rule entry is listed').toBeGreaterThanOrEqual(0);
@@ -271,14 +295,14 @@ test.describe('BR-17: member changes are audited', () => {
 test.describe('BR-18: project changes are audited', () => {
   /**
    * On P1's open log: `count` entries of A for the request `key` show, each with A as actor and the What cell reading
-   * only A's sentence for that action (these entries carry no target label), with no raw key anywhere on the page.
+   * only A's sentence for that action (naming its target only where `NAMED_PHRASE` says so), with no raw key anywhere on the page.
    */
   async function expectEntry(page: Page, key: string, count = 1): Promise<void> {
     const rows = requestEntries(page, cast.a.handle, key);
     await expect(rows).toHaveCount(count);
     for (let n = 0; n < count; n++) {
       await expect(rows.nth(n).locator(WHO)).toHaveText(cast.a.handle);
-      await expect(rows.nth(n).locator(WHAT)).toHaveText(sentenceCell(sentenceOf(cast.a.handle, key)));
+      await expect(rows.nth(n).locator(WHAT)).toHaveText(requestCell(cast.a.handle, key));
       await expect(rows.nth(n).locator(`${WHAT} .mono`)).toHaveCount(0);
     }
     await expect(page.getByText(key)).toHaveCount(0);
@@ -408,6 +432,31 @@ test.describe('BR-18: project changes are audited', () => {
     expect(cancelled.ok(), `runs.cancel as A: ${cancelled.status()} ${await cancelled.text()}`).toBe(true);
     await openLog(a.page, auditUrl(cast, cast.p1));
     await expectEntry(a.page, 'POST runs.cancel');
+  });
+
+  test('TC-18.9: A renames P1 and changes a limit; the entry names the project and its Show changes table has the old and new values, in the P1 and the org logs', async () => {
+    const { a, o, p1 } = cast;
+    const before = ProjectDto.parse(await ok(await o.api.get(`/api/projects/${p1}`), 200, 'P1')).name;
+    const renamed = `Audit ${hex()}`;
+    await patchProject(a, p1, { name: renamed, maxRunsPerTicket: 7 }, 'name and a limit as A');
+
+    /** The entry's table on `page`: the sentence names the project, and the toggle opens Field / Old value / New value. */
+    const expectTable = async (page: Page, url: string): Promise<void> => {
+      await openLog(page, url);
+      // Located by the sentence alone: once the table opens, the cell holds its text too.
+      const row = page.locator('tbody tr').filter({ hasText: `${a.handle} updated project ${renamed}` });
+      await expect(row).toHaveCount(1);
+      await row.getByRole('button', { name: /^Show changes/ }).click();
+      const table = row.getByRole('table', { name: 'Changes' });
+      await expect(table.getByRole('columnheader')).toHaveText(['Field', 'Old value', 'New value']);
+      await expect(table.locator('tbody tr').filter({ hasText: 'Name' })).toHaveText(
+        new RegExp(`Name\\s*${escaped(before)}\\s*${escaped(renamed)}`),
+      );
+      await expect(table.locator('tbody tr').filter({ hasText: 'Max runs per ticket' })).toHaveText(/\s7$/);
+    };
+    await expectTable(a.page, auditUrl(cast, p1));
+    // the org Audit log shows the same entry to the owner
+    await expectTable(o.page, `/o/${cast.slug}/settings/audit`);
   });
 });
 

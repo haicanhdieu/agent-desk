@@ -83,7 +83,7 @@ const words = (s: string): string[] =>
 const withArticle = (noun: string): string =>
   noun.endsWith('s') ? noun : `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
 
-/** `created an organization` / `resumed run Run #184`: the past-tense phrase of a `group.verb` route key, or null. */
+/** `created an organization` / `resumed run #184`: the past-tense phrase of a `group.verb` route key, or null. */
 function requestPhrase(routeKey: string, label: string | null): AuditTextPart[] | null {
   const parts = routeKey.split('.');
   const verbSegment = parts[parts.length - 1];
