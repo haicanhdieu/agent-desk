@@ -82,13 +82,20 @@ describe('AuditRow', () => {
     const { container, unmount } = renderRow(withTarget);
     expect(container.querySelector('[title="POST orgs.create Harbor"]')).not.toBeNull();
     unmount();
-    const { container: bare } = renderRow(rowAt(6));
+    const noTarget: AuditRowView = { ...rowAt(6), what: { kind: 'raw', key: 'POST orgs.create' } };
+    const { container: bare } = renderRow(noTarget);
     expect(bare.querySelector('[title="POST orgs.create"]')).not.toBeNull();
   });
 
   it('renders a raw entry without a target', () => {
-    renderRow(rowAt(6));
+    renderRow({ ...rowAt(6), what: { kind: 'raw', key: 'POST orgs.create' } });
     expect(screen.getByText('POST orgs.create')).toHaveClass('mono');
+  });
+
+  it('reads the mock create-organization request as a sentence, not the raw key', () => {
+    renderRow(rowAt(6));
+    expect(screen.queryByText('POST orgs.create')).toBeNull();
+    expect(screen.getAllByRole('cell')[2]).toHaveTextContent('Alice Doe created an organization');
   });
 
   it('renders an email and HTML-like text literally, never as a link or markup', () => {
