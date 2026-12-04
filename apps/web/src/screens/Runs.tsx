@@ -9,6 +9,7 @@ import {
   TicketGroupRow,
   type PaginationProps,
 } from '@/components';
+import type { RunRowRefs } from '@/components/RunRow';
 import type { RunStatus } from '@/ds/tokens';
 import type { RunSummary, TicketGroup } from '@/mocks/types';
 import styles from './Screens.module.css';
@@ -29,6 +30,10 @@ export interface RunsProps extends Omit<RunsPageProps, 'children' | 'banners'> {
   showAllHref?: string;
   /** The page control, drawn directly under the table; the table is aria-busy while it loads. */
   pagination?: PaginationProps;
+  /** Provider refs of a run, as its ticket and change request are given; without it rows show the number-built text. */
+  refsOf?(run: RunSummary): RunRowRefs;
+  /** Provider ref of a group's ticket or change request (the group header). */
+  groupRefsOf?(group: TicketGroup): Pick<RunRowRefs, 'ticketRef' | 'ticketProvider'>;
 }
 
 const statuses: Record<Exclude<RunsFilter, 'all' | 'ignored'>, RunStatus[]> = {
@@ -95,6 +100,8 @@ export function Runs({
   grouped: groupedProp,
   onGroupedChange,
   pagination,
+  refsOf,
+  groupRefsOf,
   ...page
 }: RunsProps) {
   // Controlled when the container passes `grouped` (it persists the choice); otherwise the screen keeps it itself.
@@ -162,7 +169,12 @@ export function Runs({
             <DataTable columns={columns} busy={pagination?.busy}>
               {grouped
                 ? shown.flatMap((g) => [
-                    <TicketGroupRow key={`g${g.ticket.kind}:${g.ticket.number}`} group={g} colSpan={columns.length} />,
+                    <TicketGroupRow
+                      key={`g${g.ticket.kind}:${g.ticket.number}`}
+                      group={g}
+                      colSpan={columns.length}
+                      {...groupRefsOf?.(g)}
+                    />,
                     ...g.runs.map((r, i) => (
                       <RunRow
                         key={r.id}
@@ -170,11 +182,19 @@ export function Runs({
                         tree={i === g.runs.length - 1 ? 'last' : 'mid'}
                         href={runHref(r)}
                         actions={rowActions(r, runHref)}
+                        {...refsOf?.(r)}
                       />
                     )),
                   ])
                 : flat.map((r) => (
-                    <RunRow key={r.id} run={r} tree="none" href={runHref(r)} actions={rowActions(r, runHref)} />
+                    <RunRow
+                      key={r.id}
+                      run={r}
+                      tree="none"
+                      href={runHref(r)}
+                      actions={rowActions(r, runHref)}
+                      {...refsOf?.(r)}
+                    />
                   ))}
             </DataTable>
             {pagination && <Pagination {...pagination} />}

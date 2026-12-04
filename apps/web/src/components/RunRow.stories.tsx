@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Fragment } from 'react';
 import { Button, PR_STATES, RUN_STATUSES } from '@/ds';
 import { prStateRuns } from '@/mocks';
+import { mixedRunRefs, pendingRunRefs, refProviders } from '@/mocks/dto/runs';
 import { usageCellNoCost, usageCellNone, usageCellPartial, usageCellSubCent, usageCellValue } from '@/mocks/usage';
 import type { RunSummary, TicketGroup, Ticket } from '@/mocks/types';
 import { DataTable } from './DataTable';
@@ -143,6 +144,37 @@ export const Running: Story = {
         Watch
       </Button>
     ),
+  },
+};
+
+/** A Fake Board ticket as the board gives it: "FB-12", with "Open in Fake Board". */
+export const BoardTicket: Story = {
+  args: {
+    run: { ...base, ticket: { ...ticket, href: 'https://board.example.com/FB-12' } },
+    tree: 'last',
+    href: '#',
+    ticketRef: 'FB-12',
+    ticketProvider: refProviders.fakeBoard,
+  },
+};
+
+/** A Jira ticket whose run opened a GitLab merge request: two refs, one "Open in" each. */
+export const MixedRefs: Story = {
+  args: {
+    run: { ...base, ticket: { ...ticket, href: 'https://acme.atlassian.net/browse/ACME-142' } },
+    tree: 'last',
+    href: '#',
+    ...mixedRunRefs,
+  },
+};
+
+/** The run has not opened its change request yet: one ref, no second link. */
+export const ChangeRequestNotOpened: Story = {
+  args: {
+    run: { ...base, ticket: { ...ticket, href: 'https://acme.atlassian.net/browse/ACME-142' } },
+    tree: 'last',
+    href: '#',
+    ...pendingRunRefs,
   },
 };
 

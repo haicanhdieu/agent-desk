@@ -1253,11 +1253,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: `TicketRef({ refText: string; kind: TicketKind; provider: { displayName: string; changeRequestLabel: string }; state? })` shows only the provider's id, accessible name "Ticket {id}" or "{changeRequestLabel} {id}"; `TicketSummary`/`RunRow` take `{ ticket, changeRequest: { ref, url, provider } | null, ticketProvider }` and render "Open in {Provider}" per ref; `RunDetail` header for a mixed run ("/code-build on ACME-142 opened !48") with two actions; Runs list "change request only" group. Stories: TicketRef variants (`#148`, `!5`, `FB-12`, `ABC-12`), RunSucceededMixed, change request not yet opened, RunsPagedLinkedPrOnly updated.
 
-- [ ] **Step 1: Write failing tests**: `TicketRef shows FB-12 verbatim with accessible name "Ticket FB-12"`, `a GitHub PR reads "#148" with name "Pull request #148"`, `RunRow shows "Open in Fake Board"`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- TicketRef RunRow`; expect FAIL.
-- [ ] **Step 3: Implement** presentational changes, fixtures, stories and registrations.
-- [ ] **Step 4: Run** the tests and the parity check as in Task 23 for RunSucceededMixed; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): show ticket and change request ids as the provider gives them in stories`.
+- [x] **Step 1: Write failing tests**: `TicketRef shows FB-12 verbatim with accessible name "Ticket FB-12"`, `a GitHub PR reads "#148" with name "Pull request #148"`, `RunRow shows "Open in Fake Board"`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- TicketRef RunRow`; expect FAIL.
+- [x] **Step 3: Implement** presentational changes, fixtures, stories and registrations.
+- [x] **Step 4: Run** the tests and the parity check as in Task 23 for RunSucceededMixed; expect PASS.
+- [x] **Step 5: Commit** `feat(web): show ticket and change request ids as the provider gives them in stories`.
 
 ### Task 26: Web: Connections page
 

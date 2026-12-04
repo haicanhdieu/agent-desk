@@ -1,0 +1,146 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { runDetails, terminalByRun } from '@/mocks';
+import type { RunSummary } from '@/mocks/types';
+import { RunDetail } from '@/screens/RunDetail';
+import { RunRow, TicketGroupRow } from './RunRow';
+
+const run: RunSummary = {
+  id: 70,
+  status: 'succeeded',
+  command: '/code-build',
+  skill: 'code-build',
+  agent: 'claude',
+  model: 'opus',
+  ticket: {
+    kind: 'issue',
+    number: 12,
+    title: 'Export invoices',
+    labels: [],
+    href: 'https://board.example/FB-12',
+  },
+  triggeredBy: { login: 'minh' },
+  startedAt: '14:09',
+  duration: '4m 51s',
+};
+
+const fakeBoard = { displayName: 'Fake Board', changeRequestLabel: 'Change request' };
+const github = { displayName: 'GitHub', changeRequestLabel: 'Pull request' };
+const gitlab = { displayName: 'GitLab', changeRequestLabel: 'Merge request' };
+
+function inTable(ui: React.ReactNode) {
+  return render(
+    <table>
+      <tbody>{ui}</tbody>
+    </table>,
+  );
+}
+
+describe('RunRow with provider refs', () => {
+  it('shows "Open in Fake Board" and the ref as the provider gives it', () => {
+    inTable(<RunRow run={run} tree="none" href="/runs/70" ticketRef="FB-12" ticketProvider={fakeBoard} />);
+    expect(screen.getByRole('link', { name: 'Open in Fake Board' })).toHaveAttribute(
+      'href',
+      'https://board.example/FB-12',
+    );
+    expect(screen.getByText('FB-12')).toBeInTheDocument();
+  });
+
+  it('shows a second ref and "Open in GitHub" for the change request the run opened', () => {
+    inTable(
+      <RunRow
+        run={run}
+        tree="none"
+        href="/runs/70"
+        ticketRef="FB-12"
+        ticketProvider={fakeBoard}
+        changeRequest={{ ref: '#148', url: 'https://github.com/x/y/pull/148', provider: github }}
+      />,
+    );
+    expect(screen.getByText('#148')).toBeInTheDocument();
+    expect(screen.getByText('Pull request')).toHaveClass('sr-only');
+    expect(screen.getByRole('link', { name: 'Open in GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/x/y/pull/148',
+    );
+    expect(screen.getByRole('link', { name: 'Open in Fake Board' })).toBeInTheDocument();
+  });
+
+  it('shows no second ref and no open link when no change request was opened', () => {
+    inTable(
+      <RunRow
+        run={run}
+        tree="none"
+        href="/runs/70"
+        ticketRef="FB-12"
+        ticketProvider={fakeBoard}
+        changeRequest={null}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Open in GitHub' })).toBeNull();
+    expect(screen.getAllByText(/FB-12|#/)).toHaveLength(1);
+  });
+
+  it('has no open link when the ticket has no url', () => {
+    inTable(
+      <RunRow
+        run={{ ...run, ticket: { ...run.ticket, href: '' } }}
+        tree="none"
+        href="/runs/70"
+        ticketRef="FB-12"
+        ticketProvider={fakeBoard}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: /Open in/ })).toBeNull();
+  });
+});
+
+describe('RunDetail header with provider refs', () => {
+  const data = runDetails.RunSucceeded;
+  const refs = {
+    ticketRef: 'ACME-142',
+    ticketProvider: { displayName: 'Jira', changeRequestLabel: 'Change request' },
+    changeRequest: { ref: '!48', url: 'https://gitlab.example/p/-/merge_requests/48', provider: gitlab },
+  };
+  const lines = terminalByRun[data.run.id];
+
+  it('reads "/code-build on ACME-142 opened !48" with an action for each provider', () => {
+    render(<RunDetail data={{ ...data, run: { ...data.run, command: '/code-build' } }} lines={lines} refs={refs} />);
+    expect(screen.getByText('ACME-142')).toBeInTheDocument();
+    expect(screen.getByText('!48')).toBeInTheDocument();
+    expect(screen.getByText(/opened/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open in Jira' })).toHaveAttribute('href', data.run.ticket.href);
+    expect(screen.getByRole('link', { name: 'Open in GitLab' })).toHaveAttribute('href', refs.changeRequest.url);
+  });
+
+  it('says no change request is open yet, with only the ticket action', () => {
+    render(<RunDetail data={data} lines={lines} refs={{ ...refs, changeRequest: null }} />);
+    expect(screen.getByText('No change request yet')).toBeInTheDocument();
+    expect(screen.queryByText('!48')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open in GitLab' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open in Jira' })).toBeInTheDocument();
+  });
+});
+
+describe('TicketGroupRow with a provider ref', () => {
+  it('shows a change request only group as the provider gives it', () => {
+    const pr = {
+      kind: 'pr' as const,
+      number: 5,
+      title: 'Fix export',
+      labels: [],
+      href: 'https://gitlab.example/p/-/merge_requests/5',
+    };
+    inTable(
+      <TicketGroupRow
+        group={{ ticket: pr, runs: [], runsUsed: 1, runsMax: 10 }}
+        colSpan={9}
+        ticketRef="!5"
+        ticketProvider={gitlab}
+      />,
+    );
+    expect(screen.getByText('!5')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open in GitLab' })).toHaveAttribute('href', pr.href);
+    expect(screen.getByRole('link', { name: 'Merge request !5' })).toBeInTheDocument();
+  });
+});

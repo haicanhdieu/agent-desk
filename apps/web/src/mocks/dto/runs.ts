@@ -290,3 +290,45 @@ export const runFixtures: MockRun[] = [
     issue(64, 'Nightly payout report'),
   ),
 ];
+
+/** The provider names a ref is drawn with (the provider's own words, never a hardcoded "PR"). */
+export const refProviders = {
+  github: { displayName: 'GitHub', changeRequestLabel: 'Pull request' },
+  gitlab: { displayName: 'GitLab', changeRequestLabel: 'Merge request' },
+  jira: { displayName: 'Jira', changeRequestLabel: 'Change request' },
+  fakeBoard: { displayName: 'Fake Board', changeRequestLabel: 'Change request' },
+} as const;
+
+/** A run on a Jira ticket that opened a GitLab merge request: "/code-build on ACME-142 opened !48". */
+export const mixedRunRefs = {
+  ticketRef: 'ACME-142',
+  ticketProvider: refProviders.jira,
+  changeRequest: {
+    ref: '!48',
+    url: 'https://gitlab.example.com/acme/billing/-/merge_requests/48',
+    provider: refProviders.gitlab,
+  },
+};
+
+/** The same run before it opened its change request. */
+export const pendingRunRefs = { ...mixedRunRefs, changeRequest: null };
+
+const gitlabMr5: Ticket = {
+  kind: 'pr',
+  number: 5,
+  title: 'Fix the invoice export header',
+  labels: [],
+  href: 'https://gitlab.example.com/acme/billing/-/merge_requests/5',
+  prState: 'open',
+};
+
+/** A group of runs started on a change request with no ticket behind it. */
+export const changeRequestOnlyGroup = {
+  ticket: gitlabMr5,
+  runsUsed: 2,
+  runsMax: 10,
+  runs: [
+    { ...runsById[60], id: 66, ticket: gitlabMr5, status: 'succeeded' as const },
+    { ...runsById[57], id: 65, ticket: gitlabMr5, status: 'failed' as const },
+  ],
+};

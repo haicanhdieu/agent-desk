@@ -4713,6 +4713,30 @@
    "h": 900,
    "title": "Agent & settings: board plugin removed",
    "expand": "fill"
+  },
+  "RunSucceededMixed.dc.html": {
+   "x": 0,
+   "y": 144160,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 60 — Jira ticket, GitLab merge request",
+   "expand": "fill"
+  },
+  "RunChangeRequestNotOpened.dc.html": {
+   "x": 1520,
+   "y": 144160,
+   "w": 1440,
+   "h": 900,
+   "title": "Run 60 — change request not opened yet",
+   "expand": "fill"
+  },
+  "RunsChangeRequestOnly.dc.html": {
+   "x": 3040,
+   "y": 144160,
+   "w": 1440,
+   "h": 1000,
+   "title": "Runs — grouped, a change request with no ticket",
+   "expand": "fill"
   }
  },
  "order": [
@@ -5303,7 +5327,10 @@
   "RunsProviderUnavailable.dc.html",
   "DeskAgentConnection.dc.html",
   "DeskAgentConnectionNeedsReconnect.dc.html",
-  "DeskAgentConnectionUnavailable.dc.html"
+  "DeskAgentConnectionUnavailable.dc.html",
+  "RunSucceededMixed.dc.html",
+  "RunChangeRequestNotOpened.dc.html",
+  "RunsChangeRequestOnly.dc.html"
  ],
  "notes": {
   "t-intro": {
@@ -5394,6 +5421,13 @@
    "x": 0,
    "y": 136480,
    "text": "Repository, board and project health",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "t-ticket-refs": {
+   "x": 0,
+   "y": 144040,
+   "text": "Ticket and change request refs",
    "kind": "title1",
    "maxW": 6000
   }

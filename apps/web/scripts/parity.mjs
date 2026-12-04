@@ -579,6 +579,9 @@ const stories = {
   DeskAgentConnection: ['Screens/Desk', 'DeskAgentConnection'],
   DeskAgentConnectionNeedsReconnect: ['Screens/Desk', 'DeskAgentConnectionNeedsReconnect'],
   DeskAgentConnectionUnavailable: ['Screens/Desk', 'DeskAgentConnectionUnavailable'],
+  RunSucceededMixed: ['Screens/Run detail', 'RunSucceededMixed'],
+  RunChangeRequestNotOpened: ['Screens/Run detail', 'RunChangeRequestNotOpened'],
+  RunsChangeRequestOnly: ['Screens/Runs', 'RunsChangeRequestOnly'],
 };
 
 const types = {

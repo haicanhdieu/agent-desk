@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { AppLink, Avatar, Icon, LabelChip, StatusBadge, TicketRef } from '@/ds';
+import type { TicketRefProviderInfo } from '@/ds/TicketRef';
 import type { RunSummary, TicketGroup } from '@/mocks/types';
 import styles from './RunList.module.css';
 import { UsageCell } from './UsageCell';
@@ -12,14 +13,35 @@ const initialsOf = (login: string) =>
     .map((p) => p[0]!.toUpperCase())
     .join('');
 
-export function TicketGroupRow({ group, colSpan }: { group: TicketGroup; colSpan: number }) {
+export function TicketGroupRow({
+  group,
+  colSpan,
+  ticketRef,
+  ticketProvider,
+}: {
+  group: TicketGroup;
+  colSpan: number;
+  /** The ref as its provider gives it; with `ticketProvider` it replaces the number-built text and link name. */
+  ticketRef?: string;
+  ticketProvider?: TicketRefProviderInfo;
+}) {
   const { ticket } = group;
   const merged = (group.linked?.length ?? 0) > 0;
   return (
     <tr className={styles.grp}>
       <td colSpan={colSpan}>
         <div className={styles.grpRow}>
-          <TicketRef kind={ticket.kind} number={ticket.number} href={ticket.href} prState={ticket.prState} />
+          {ticketProvider ? (
+            <TicketRef
+              refText={ticketRef ?? `#${ticket.number}`}
+              kind={ticket.kind}
+              provider={ticketProvider}
+              href={ticket.href}
+              prState={ticket.prState}
+            />
+          ) : (
+            <TicketRef kind={ticket.kind} number={ticket.number} href={ticket.href} prState={ticket.prState} />
+          )}
           <b className={styles.grpTitle} title={ticket.title}>
             {ticket.title}
           </b>
@@ -38,7 +60,11 @@ export function TicketGroupRow({ group, colSpan }: { group: TicketGroup; colSpan
             </span>
           )}
           {ticket.href && (
-            <a href={ticket.href} className={styles.faint} aria-label={`Open #${ticket.number} in GitHub`}>
+            <a
+              href={ticket.href}
+              className={styles.faint}
+              aria-label={ticketProvider ? `Open in ${ticketProvider.displayName}` : `Open #${ticket.number} in GitHub`}
+            >
               <Icon name="external" size={13} />
             </a>
           )}
@@ -48,15 +74,38 @@ export function TicketGroupRow({ group, colSpan }: { group: TicketGroup; colSpan
   );
 }
 
+export interface RunRowChangeRequest {
+  /** The change request as its provider gives it: "#148", "!5". */
+  ref: string;
+  url: string;
+  provider: TicketRefProviderInfo;
+}
+
 export interface RunRowProps {
   run: RunSummary;
   /** Connector to the ticket group row above; `none` when the list is not grouped. */
   tree: 'mid' | 'last' | 'none';
   href: string;
   actions?: ReactNode;
+  /** The ticket ref as the board gives it ("FB-12"). With `ticketProvider` it replaces the number-built text. */
+  ticketRef?: string;
+  ticketProvider?: TicketRefProviderInfo;
+  /** The change request the run opened; null or absent draws no second ref. */
+  changeRequest?: RunRowChangeRequest | null;
 }
 
-export function RunRow({ run, tree, href, actions }: RunRowProps) {
+/** The provider refs of a run's row, as the list gives them per run. */
+export type RunRowRefs = Pick<RunRowProps, 'ticketRef' | 'ticketProvider' | 'changeRequest'>;
+
+function OpenIn({ provider, url }: { provider: string; url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" className={styles.faint} aria-label={`Open in ${provider}`}>
+      <Icon name="external" size={13} />
+    </a>
+  );
+}
+
+export function RunRow({ run, tree, href, actions, ticketRef, ticketProvider, changeRequest }: RunRowProps) {
   const idle = run.status === 'idle';
   const { ticket, triggeredBy } = run;
   return (
@@ -74,13 +123,31 @@ export function RunRow({ run, tree, href, actions }: RunRowProps) {
         {run.statusNote && <div className={styles.note}>{run.statusNote}</div>}
       </td>
       <td data-label="Ticket">
-        <TicketRef
-          kind={ticket.kind}
-          number={ticket.number}
-          short={ticket.kind === 'issue'}
-          href={ticket.href}
-          prState={ticket.prState}
-        />
+        {ticketProvider ? (
+          <span className={styles.actorRow}>
+            <TicketRef
+              refText={ticketRef ?? `#${ticket.number}`}
+              kind={ticket.kind}
+              provider={ticketProvider}
+              prState={ticket.prState}
+            />
+            {ticket.href && <OpenIn provider={ticketProvider.displayName} url={ticket.href} />}
+            {changeRequest && (
+              <>
+                <TicketRef refText={changeRequest.ref} kind="pr" provider={changeRequest.provider} />
+                <OpenIn provider={changeRequest.provider.displayName} url={changeRequest.url} />
+              </>
+            )}
+          </span>
+        ) : (
+          <TicketRef
+            kind={ticket.kind}
+            number={ticket.number}
+            short={ticket.kind === 'issue'}
+            href={ticket.href}
+            prState={ticket.prState}
+          />
+        )}
         {/* Grouped runs already sit under a header that shows the title. */}
         {tree === 'none' && (
           <div className={styles.ticketTitle} title={ticket.title}>

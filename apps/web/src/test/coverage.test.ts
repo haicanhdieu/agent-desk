@@ -20,8 +20,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 588 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(588);
+  it('lists exactly the 591 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(591);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -174,6 +174,21 @@ describe('repository and board setup, project health and desk panel boards (mult
 
   it('registers the 21 boards of the prototype in canvas.json and the story ids together', () => {
     expect(boards).toHaveLength(21);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
+  });
+});
+
+describe('ticket ref and run ref boards (multi-provider projects)', () => {
+  const boards = ['RunSucceededMixed', 'RunChangeRequestNotOpened', 'RunsChangeRequestOnly'];
+
+  it('registers the 3 boards of the prototype in canvas.json and the story ids together', () => {
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });

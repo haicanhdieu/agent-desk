@@ -16,6 +16,7 @@ import {
 } from '@/ds';
 import { PageHeader, PopoverCard, type TermLine, type TerminalKey, type TranscriptProps } from '@/components';
 import { formatCores, formatGb } from '@/features/resources/format';
+import type { TicketRefProviderInfo } from '@/ds/TicketRef';
 import type { RunDetailData } from '@/mocks';
 import styles from './Screens.module.css';
 import { RunSidePanel } from './RunSidePanel';
@@ -98,8 +99,18 @@ function WaitingNotice({ reason, position, runSize }: RunWaiting) {
   );
 }
 
+/** The run's ticket and change request as their providers give them (the header reads "/code-build on ACME-142 opened !48"). */
+export interface RunDetailRefs {
+  ticketRef: string;
+  ticketProvider: TicketRefProviderInfo;
+  /** The change request the run opened; null while none is open yet. */
+  changeRequest: { ref: string; url: string; provider: TicketRefProviderInfo } | null;
+}
+
 export interface RunDetailProps {
   data: RunDetailData;
+  /** Provider refs for the header; without it the header shows the number-built ticket text. */
+  refs?: RunDetailRefs;
   /** A queued run that waits for capacity: why, and its place in the queue. Without it no capacity notice shows. */
   waiting?: RunWaiting;
   lines?: TermLine[];
@@ -184,6 +195,7 @@ const FINISH_HINT = 'Finish is available when the agent is waiting for you';
 
 export function RunDetail({
   data,
+  refs,
   waiting,
   lines,
   panelCollapsed,
@@ -377,8 +389,32 @@ export function RunDetail({
   const facts = (
     <>
       <span>
-        <CommandChip>{run.command}</CommandChip> on <TicketRef kind={t.kind} number={t.number} prState={t.prState} />
+        <CommandChip>{run.command}</CommandChip> on{' '}
+        {refs ? (
+          <TicketRef refText={refs.ticketRef} kind={t.kind} provider={refs.ticketProvider} prState={t.prState} />
+        ) : (
+          <TicketRef kind={t.kind} number={t.number} prState={t.prState} />
+        )}
+        {refs?.changeRequest && (
+          <>
+            {' '}
+            opened <TicketRef refText={refs.changeRequest.ref} kind="pr" provider={refs.changeRequest.provider} />
+          </>
+        )}
       </span>
+      {refs && t.href && (
+        <a href={t.href} target="_blank" rel="noopener noreferrer">
+          Open in {refs.ticketProvider.displayName}
+        </a>
+      )}
+      {refs &&
+        (refs.changeRequest ? (
+          <a href={refs.changeRequest.url} target="_blank" rel="noopener noreferrer">
+            Open in {refs.changeRequest.provider.displayName}
+          </a>
+        ) : (
+          <span className="muted">No change request yet</span>
+        ))}
       <span className="num muted">{ended ? (run.duration ?? data.elapsed) : data.elapsed}</span>
       {busy && (
         <span className="muted" role="status">

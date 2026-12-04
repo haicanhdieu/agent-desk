@@ -12,6 +12,7 @@ import {
 } from '@/components';
 import { ProjectNotices } from '@/components/ProjectNotices';
 import { providerFixtures } from '@/mocks/dto/providers';
+import { changeRequestOnlyGroup, refProviders } from '@/mocks/dto/runs';
 import {
   connectionWarnings,
   ignored,
@@ -383,6 +384,12 @@ const linkedPagedCommon = {
   needsYouRun: linkedNeedsYouRun,
 };
 
+/** Refs as GitHub gives them: "#148", named "Pull request #148" for a PR. */
+const githubRefs = (t: { number: number }) => ({
+  ticketRef: `#${t.number}`,
+  ticketProvider: refProviders.github,
+});
+
 /** Page 4 of 4: only the PR's runs of a merged group are on this page. */
 export const RunsPagedLinkedPrOnly: Story = {
   name: 'Runs, grouped, page 4 of 4, only the PR runs of a merged group',
@@ -394,6 +401,24 @@ export const RunsPagedLinkedPrOnly: Story = {
       {...linkedPagedCommon}
       groups={linkedGroups.pagedPrOnly}
       pagination={pagination(4, 63)}
+      refsOf={(r) => githubRefs(r.ticket)}
+      groupRefsOf={(g) => githubRefs(g.ticket)}
+    />
+  ),
+};
+
+/** A group of runs started on a GitLab merge request with no ticket behind it: "!5", opened with "Open in GitLab". */
+export const RunsChangeRequestOnly: Story = {
+  name: 'Runs, grouped, a change request with no ticket',
+  decorators: artboard(1000),
+  globals: viewport(1440, 1000),
+  render: () => (
+    <RunsScreen
+      search={search}
+      {...linkedCommon}
+      groups={[changeRequestOnlyGroup]}
+      refsOf={() => ({ ticketRef: '!5', ticketProvider: refProviders.gitlab })}
+      groupRefsOf={() => ({ ticketRef: '!5', ticketProvider: refProviders.gitlab })}
     />
   ),
 };

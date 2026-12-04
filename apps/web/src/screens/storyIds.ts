@@ -610,6 +610,9 @@ export const boardStories = {
   DeskAgentConnection: { title: desk, exportName: 'DeskAgentConnection' },
   DeskAgentConnectionNeedsReconnect: { title: desk, exportName: 'DeskAgentConnectionNeedsReconnect' },
   DeskAgentConnectionUnavailable: { title: desk, exportName: 'DeskAgentConnectionUnavailable' },
+  RunSucceededMixed: { title: detail, exportName: 'RunSucceededMixed' },
+  RunChangeRequestNotOpened: { title: detail, exportName: 'RunChangeRequestNotOpened' },
+  RunsChangeRequestOnly: { title: runs, exportName: 'RunsChangeRequestOnly' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;
