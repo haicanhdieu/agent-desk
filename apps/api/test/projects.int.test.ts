@@ -7,6 +7,7 @@ import { SIGNAL, credentialSecretName, projectEnvSecretName } from '@agentdesk/c
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
+import { installFake } from './helpers/fixtures';
 
 let t: TestApp;
 let alice: string;
@@ -32,10 +33,7 @@ beforeAll(async () => {
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, aliceOrg, 'alice', 'owner', { type: 'org' });
   bob = await inviteAndLogin(t, bobOrg, 'bob', 'owner', { type: 'org' });
-  const inst = await t.app.inject({ method: 'POST', url: '/api/connections/fake/install', headers: { cookie: alice } });
-  const u = new URL((inst.json() as { url: string }).url);
-  const cb = await t.app.inject({ method: 'GET', url: `${u.pathname}${u.search}`, headers: { cookie: alice } });
-  connectionId = new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
+  connectionId = await installFake(t, alice);
 });
 afterAll(async () => {
   await t.close();
@@ -127,18 +125,7 @@ describe('projects', () => {
   it('a project whose code connection is not visible in its org has no repository link', async () => {
     // Installing in Bob's org gives us a real connection that Alice's RLS scope cannot see. Pointing the project at it
     // is the same state the API sees when a connection was removed from the org.
-    const install = await t.app.inject({
-      method: 'POST',
-      url: '/api/connections/fake/install',
-      headers: { cookie: bob },
-    });
-    const start = new URL((install.json() as { url: string }).url);
-    const callback = await t.app.inject({
-      method: 'GET',
-      url: `${start.pathname}${start.search}`,
-      headers: { cookie: bob },
-    });
-    const bobConnection = new URL(String(callback.headers['location'])).searchParams.get('connection') ?? '';
+    const bobConnection = await installFake(t, bob);
     expect(bobConnection).not.toBe('');
 
     const created = (await createProject({})).json() as ProjectDto;
@@ -962,10 +949,7 @@ describe('projects.list paging', () => {
   });
 
   async function installFakeConnection(cookie: string): Promise<string> {
-    const inst = await t.app.inject({ method: 'POST', url: '/api/connections/fake/install', headers: { cookie } });
-    const u = new URL((inst.json() as { url: string }).url);
-    const cb = await t.app.inject({ method: 'GET', url: `${u.pathname}${u.search}`, headers: { cookie } });
-    return new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
+    return installFake(t, cookie);
   }
 
   it('returns the first 20 of 26 with the real total by default', async () => {

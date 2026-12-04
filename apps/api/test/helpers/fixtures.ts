@@ -26,9 +26,23 @@ export const wideFakeRepos = (
 /** Installs the fake provider for the cookie's org and returns the connection id. */
 export async function installFake(t: TestApp, cookie: string): Promise<string> {
   const inst = await t.app.inject({ method: 'POST', url: '/api/connections/fake/install', headers: { cookie } });
-  const u = new URL((inst.json() as { url: string }).url);
-  const cb = await t.app.inject({ method: 'GET', url: `${u.pathname}${u.search}`, headers: { cookie } });
+  const cb = await t.app.inject({
+    method: 'GET',
+    url: installCallbackPath((inst.json() as { url: string }).url),
+    headers: { cookie },
+  });
+  if (cb.statusCode !== 302) throw new Error(`fake install callback answered ${cb.statusCode}`);
   return new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
+}
+
+/**
+ * The path and query the provider sends the browser back to after the install: the `redirect_uri` path from the install
+ * URL, with its `state`. The fake plugin names both in the URL it returns.
+ */
+export function installCallbackPath(installUrl: string): string {
+  const url = new URL(installUrl);
+  const redirect = new URL(url.searchParams.get('redirect_uri') ?? '');
+  return `${redirect.pathname}?state=${encodeURIComponent(url.searchParams.get('state') ?? '')}`;
 }
 
 let seq = 0;

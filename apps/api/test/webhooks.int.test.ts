@@ -25,6 +25,12 @@ let admin: pg.Pool;
 let stateDir: string;
 let connectionId: string;
 
+/** The external id the plugin gave the connection at install; webhook events must carry it. */
+async function externalIdOf(id: string): Promise<string> {
+  const r = await admin.query<{ external_id: string }>('select external_id from connections where id = $1', [id]);
+  return r.rows[0]?.external_id ?? '';
+}
+
 beforeAll(async () => {
   stateDir = freshStateDir();
   // The plugin host reads its plugin config from process.env (not the test config), so the fake plugin needs the dir there too.
@@ -40,7 +46,7 @@ beforeAll(async () => {
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
   connectionId = await installFake(t, alice);
   ({ projectId, repoPath } = await makeProject(t, alice, connectionId));
-  externalId = `fake-${orgId}`;
+  externalId = await externalIdOf(connectionId);
   await t.app.inject({
     method: 'PUT',
     url: `/api/projects/${projectId}/skills/fix`,
@@ -749,7 +755,7 @@ describe('run owner by webhook', () => {
       (a) => a.userId === ids.b,
     );
     if (!mine) throw new Error('own-b has no assignment on P1');
-    c = { orgId: org.id, externalId: `fake-${org.id}`, p1, p2, o, b, ids, p1Assignment: mine.id };
+    c = { orgId: org.id, externalId: await externalIdOf(connection), p1, p2, o, b, ids, p1Assignment: mine.id };
   });
 
   /** A fresh ticket on the project's repo; every scenario uses its own so rules and counts never interfere. */

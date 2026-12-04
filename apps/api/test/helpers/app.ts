@@ -111,6 +111,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         DATABASE_APP_URL: pg.appUrl,
         DATABASE_OWNER_URL: pg.ownerUrl,
         DATABASE_ADMIN_URL: pg.adminUrl,
+        PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board',
         ...options.env,
       }),
     );
