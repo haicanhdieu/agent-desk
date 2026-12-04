@@ -1,16 +1,16 @@
 {
-  "version": "2.4.1",
+  "version": "2.4.4",
   "pin": {
     "package": "@opencode/cli",
-    "version": "2.4.1",
-    "npmIntegrity": "sha512-3TbGzJO3Y7NAR4oUvNkJtr1YREZIlc7iKKZflkHALjchMgEMGnekX26edv8icleNA60pq86bZcDN/aQ+I3pQPA==",
-    "npmShasum": "81d00a0ab0c8d976cdf515337975017de792f986",
-    "note": "npm dist-tags latest on 2026-11-25. The package is a thin launcher: platform binaries come as optional deps (@opencode/cli-linux-arm64, -musl variants). Install is 510 MB on linux-arm64; the runner image should npm ci from a lockfile."
+    "version": "2.4.4",
+    "npmIntegrity": "sha512-WMm4Id5cAbFmdw6KWl1Gts6YQ8ZPCXbjNKDHiKYoNB3k6xtDlR3J8k2Efh8U4EFU4mMMqrjt7U8utzJBEDLSTw==",
+    "npmShasum": "a4706962459e2b536805cba69cbae682cae584da",
+    "note": "npm dist-tags latest on 2026-12-04 (skill-folder check, #391). The package is a thin launcher: platform binaries come as optional deps (@opencode/cli-linux-arm64, -musl variants). Install is 510 MB on linux-arm64; the runner image should npm ci from a lockfile."
   },
   "install": {
     "package": "@opencode/cli",
-    "version": "2.4.1",
-    "sha256": "6495e0563da9966f8c2a2ff564c8561158c5751b65a1dde421b1dcfd43af3b6b",
+    "version": "2.4.4",
+    "sha256": "e723c791a60d354708fffa446f2201548f0841fb62687dc30662bfdda44e761a",
     "sha256Of": "node_modules/@opencode/cli-linux-arm64/bin/opencode (269 MB single binary, linux-arm64)",
     "note": "The older opencode-ai line (npm latest 1.19.6) is not used."
   },
