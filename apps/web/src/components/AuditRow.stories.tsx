@@ -56,7 +56,7 @@ const updatedProject: AuditRowView = {
     kind: 'sentence',
     parts: [
       { text: 'Alice Doe', strong: true },
-      { text: ' updated the settings of ' },
+      { text: ' updated the settings of ', strong: false },
       { text: 'Harbor API', strong: true },
     ],
     title: 'Alice Doe updated the settings of Harbor API',

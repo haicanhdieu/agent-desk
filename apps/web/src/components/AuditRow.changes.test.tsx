@@ -8,7 +8,14 @@ const base: AuditRowView = {
   id: 'row-1',
   when: { label: '2 hours ago', exact: '4 Dec 2026, 14:16', iso: '2026-12-04T14:16:00.000Z' },
   who: { label: 'Alice Doe', tag: null },
-  what: { kind: 'sentence', parts: [{ text: 'Alice Doe', strong: true }, { text: ' updated a rule' }], title: 'x' },
+  what: {
+    kind: 'sentence',
+    parts: [
+      { text: 'Alice Doe', strong: true },
+      { text: ' updated a rule', strong: false },
+    ],
+    title: 'x',
+  },
 };
 
 function renderRow(row: AuditRowView) {

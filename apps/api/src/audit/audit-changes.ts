@@ -1,3 +1,4 @@
+import type { AuditChangeField } from '@agentdesk/contracts';
 import { requestContext } from '../common/request-context';
 
 export type ChangeValue = string | number | boolean | null;
@@ -8,7 +9,7 @@ export type FieldValues = Record<string, ChangeValue>;
  * (`METHOD route-key`). Everything else is dropped at the writer: free text (rule prompts), ids, credentials, secrets
  * and env values are never listed. A new field needs a line here.
  */
-export const AUDIT_CHANGE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+export const AUDIT_CHANGE_FIELDS: Readonly<Record<string, readonly AuditChangeField[]>> = {
   'PATCH projects.update': [
     'name',
     'triggerMode',
