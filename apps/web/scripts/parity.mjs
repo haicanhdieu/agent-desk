@@ -542,6 +542,22 @@ const stories = {
   RunBlockedNoProjectLimits: ['Screens/Run detail', 'RunBlockedNoProjectLimits'],
   RunBlockedPlatformUnset: ['Screens/Run detail', 'RunBlockedPlatformUnset'],
   RunFailedTooBig: ['Screens/Run detail', 'RunFailedTooBig'],
+  OrgConnections: ['Screens/Connections', 'OrgConnections'],
+  OrgConnectionsLoading: ['Screens/Connections', 'OrgConnectionsLoading'],
+  OrgConnectionsEmpty: ['Screens/Connections', 'OrgConnectionsEmpty'],
+  OrgConnectionsError: ['Screens/Connections', 'OrgConnectionsError'],
+  OrgConnectionsForbidden: ['Screens/Connections', 'OrgConnectionsForbidden'],
+  OrgConnectionsReadOnly: ['Screens/Connections', 'OrgConnectionsReadOnly'],
+  OrgConnectionsNeedsReconnect: ['Screens/Connections', 'OrgConnectionsNeedsReconnect'],
+  OrgConnectionsUnavailable: ['Screens/Connections', 'OrgConnectionsUnavailable'],
+  OrgConnectionsRowMenu: ['Screens/Connections', 'OrgConnectionsRowMenu'],
+  OrgConnectionsConnecting: ['Screens/Connections', 'OrgConnectionsConnecting'],
+  OrgConnectionsConnectMethod: ['Screens/Connections', 'OrgConnectionsConnectMethod'],
+  OrgConnectionsConnectFields: ['Screens/Connections', 'OrgConnectionsConnectFields'],
+  OrgConnectionsConnectFieldErrors: ['Screens/Connections', 'OrgConnectionsConnectFieldErrors'],
+  OrgConnectionsConnectSaving: ['Screens/Connections', 'OrgConnectionsConnectSaving'],
+  OrgConnectionsConnectFormError: ['Screens/Connections', 'OrgConnectionsConnectFormError'],
+  OrgConnectionsPhone: ['Screens/Connections', 'OrgConnectionsPhone'],
 };
 
 const types = {

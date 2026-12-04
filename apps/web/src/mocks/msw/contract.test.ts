@@ -27,6 +27,7 @@ import {
   PrStatesResponse,
   ProjectConnectionDto,
   ProjectDto,
+  ProviderDto,
   RepoDto,
   RuleDto,
   RunDto,
@@ -73,7 +74,8 @@ import { pickerCandidateFixtures, projectMemberFixtures } from '../dto/projectMe
 import { checklistFixtures, myInvitationFixtures, orgInvitationFixtures } from '../dto/invitations';
 import { agentFixtures } from '../dto/agents';
 import { agentModelsFixtures } from '../dto/agentModels';
-import { connectionFixtures, repoFixtures } from '../dto/connections';
+import { connectionFixtures, connectionShowcase, repoFixtures } from '../dto/connections';
+import { providerFixtures } from '../dto/providers';
 import { runEventFixtures } from '../dto/events';
 import { ids } from '../dto/ids';
 import { ignoredFixtures, projectConnectionFixtures, projectFixtures } from '../dto/projects';
@@ -114,6 +116,8 @@ describe('MSW handlers cover the contract', () => {
       [ProjectConnectionDto, Object.values(projectConnectionFixtures)],
       [IgnoredEventDto, Object.values(ignoredFixtures).flat()],
       [ConnectionDto, connectionFixtures],
+      [ConnectionDto, Object.values(connectionShowcase)],
+      [ProviderDto, providerFixtures],
       [RepoDto, Object.values(repoFixtures).flat()],
       [AgentDto, agentFixtures],
       [AgentModelsDto, Object.values(agentModelsFixtures)],
@@ -265,6 +269,70 @@ describe('MSW handlers cover the contract', () => {
     const none = await api.runs.stats({ params: { projectId: P }, query: { since: '2999-01-01T00:00:00.000Z' } });
     expect(none.today).toEqual({ total: 0, failed: 0 });
     await expect(api.runs.byNumber({ params: { projectId: P, number: 62 } })).resolves.toMatchObject({ number: 62 });
+  });
+});
+
+describe('providers and connections handlers (Connections page)', () => {
+  it('lists the six providers with the connect methods the boards show', async () => {
+    const list = await api.providers.list();
+    expect(list.map((p) => p.id)).toEqual(['github', 'gitlab', 'jira', 'trello', 'fake', 'fake-board']);
+    expect(list.find((p) => p.id === 'github')?.connect.map((m) => m.id)).toEqual(['app', 'pat']);
+    expect(list.find((p) => p.id === 'jira')?.connect).toHaveLength(1);
+  });
+
+  it('connects with a form method: the connection shows its account, method and who it acts as, never the secret', async () => {
+    const made = await api.connections.connectForm({
+      params: { provider: 'jira' },
+      body: {
+        method: 'api-token',
+        fields: { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', token: 'tok-1234' },
+      },
+    });
+    expect(made).toMatchObject({
+      provider: 'jira',
+      accountName: 'harbor-labs.atlassian.net',
+      health: 'working',
+      actingAs: 'kim.hale@harborlabs.dev',
+      method: { id: 'api-token', label: 'API token' },
+    });
+    expect(JSON.stringify(made)).not.toContain('tok-1234');
+    const listed = await api.connections.list();
+    expect(listed.map((c) => c.id)).toContain(made.id);
+  });
+
+  it('refuses a form connect with a missing field: 422 with a pointer for each one', async () => {
+    const refused = await rejection(
+      api.connections.connectForm({
+        params: { provider: 'jira' },
+        body: { method: 'api-token', fields: { siteUrl: 'your-team', email: '', token: '' } },
+      }),
+    );
+    expect(refused.status).toBe(422);
+    expect(refused.errors?.map((e) => e.pointer)).toEqual(['/fields/siteUrl', '/fields/email', '/fields/token']);
+  });
+
+  it('reconnects a connection that needs it with a form method: it works again', async () => {
+    const made = await api.connections.connectForm({
+      params: { provider: 'trello' },
+      body: { method: 'api-key', fields: { key: 'k', token: 't' } },
+    });
+    mockDb.state.connections = mockDb.state.connections.map((c) =>
+      c.id === made.id ? { ...c, health: 'needs_reconnect' as const } : c,
+    );
+    const answer = await api.connections.reconnect({
+      params: { connectionId: made.id },
+      body: { method: 'api-key', fields: { key: 'k2', token: 't2' } },
+    });
+    expect(answer).toMatchObject({ kind: 'connected', connection: { id: made.id, health: 'working' } });
+  });
+
+  it('the connections-uninstalled-provider scenario keeps a Trello connection while Trello is gone from the providers', async () => {
+    scenarios.connectionsUninstalledProvider();
+    const listed = await api.connections.list();
+    expect(listed.find((c) => c.provider === 'trello')).toMatchObject({ health: 'unavailable' });
+    const providers = await api.providers.list();
+    expect(providers.map((p) => p.id)).not.toContain('trello');
+    expect(providers.map((p) => p.id)).toContain('github');
   });
 });
 

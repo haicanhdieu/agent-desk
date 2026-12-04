@@ -68,3 +68,50 @@ describe('ProviderMark', () => {
     expect(src).not.toMatch(/(?:function|const|type|interface)\s+\w*(?:Claude|Codex|OpenCode|Gemini|Cursor)\w*/);
   });
 });
+
+describe('ProviderMark of a connection provider', () => {
+  const github = { id: 'github', displayName: 'GitHub', logo: null };
+  const drawn = {
+    id: 'fake',
+    displayName: 'Fake',
+    logo: { viewBox: '0 0 24 24', paths: ['M0 0h24v24H0z'] },
+  };
+
+  it('paints the path data of the provider in the current colour', () => {
+    const { container } = render(<ProviderMark provider={drawn} size="md" />);
+    const svg = container.querySelector('svg');
+    expect(svg).toHaveAttribute('viewBox', '0 0 24 24');
+    expect(svg).toHaveAttribute('fill', 'currentColor');
+    expect(container.querySelector('path')).toHaveAttribute('d', 'M0 0h24v24H0z');
+    expect(container.textContent).toBe('');
+  });
+
+  it('shows the initials of the name when the provider has no logo', () => {
+    const { container, rerender } = render(<ProviderMark provider={github} size="md" />);
+    expect(container.querySelector('svg')).toBeNull();
+    expect(container).toHaveTextContent('GH');
+    rerender(<ProviderMark provider={{ id: 'jira', displayName: 'Jira', logo: null }} size="md" />);
+    expect(container).toHaveTextContent('JI');
+    rerender(<ProviderMark provider={{ id: 'fake-board', displayName: 'Fake Board', logo: null }} size="md" />);
+    expect(container).toHaveTextContent('FB');
+  });
+
+  it.each([
+    ['a tag', 'M0 0<script>'],
+    ['a quote', 'M0 0" onload="x'],
+  ])('falls back to the monogram for markup in path data (%s)', (_why, d) => {
+    const { container } = render(
+      <ProviderMark provider={{ ...drawn, logo: { viewBox: '0 0 24 24', paths: [d] } }} size="md" />,
+    );
+    expect(container.querySelector('svg')).toBeNull();
+    expect(container.querySelector('path')).toBeNull();
+    expect(container).toHaveTextContent('FA');
+  });
+
+  it('keeps the tile classes of the size and tint', () => {
+    const { container } = render(<ProviderMark provider={github} size="sm" tint="muted" />);
+    const tile = (container.firstElementChild as HTMLElement).className;
+    expect(tile).toContain('sm');
+    expect(tile).toContain('muted');
+  });
+});

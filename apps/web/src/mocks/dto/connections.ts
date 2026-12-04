@@ -79,3 +79,65 @@ export const repoFixtures: Record<string, RepoDto[]> = {
   [ids.connection.dev]: [repo('dev/demo', false), repo('dev/sandbox', false)],
   [ids.connection.acme]: [repo('acme-co/storefront')],
 };
+
+const showcaseId = (n: number) => `c0000000-0000-4000-8000-${String(100 + n).padStart(12, '0')}`;
+
+/**
+ * The connections of the Connections boards, one per health and per way of connecting: a GitHub App install that
+ * works, a person's Jira API token that works or needs reconnecting, and a Trello connection whose plugin is gone.
+ * Kept apart from `connectionFixtures` so the seeded store (and the projects that pick from it) stays as it was.
+ */
+export const connectionShowcase = {
+  githubWorking: {
+    id: showcaseId(1),
+    provider: 'github',
+    capabilities: { code: true, board: true },
+    accountName: 'harbor-labs',
+    status: 'active',
+    health: 'working',
+    method: { id: 'app', label: 'GitHub App install' },
+    actingAs: null,
+    connectedBy: 'Kim Hale',
+    manageUrl: 'https://github.com/organizations/harbor-labs/settings/installations/1001',
+    createdAt: '2026-09-02T09:15:00.000Z',
+  },
+  jiraWorking: {
+    id: showcaseId(2),
+    provider: 'jira',
+    capabilities: { code: false, board: true },
+    accountName: 'harbor-labs.atlassian.net',
+    status: 'active',
+    health: 'working',
+    method: { id: 'api-token', label: 'API token' },
+    actingAs: 'kim.hale@harborlabs.dev',
+    connectedBy: 'Kim Hale',
+    manageUrl: null,
+    createdAt: '2026-10-05T10:00:00.000Z',
+  },
+  jiraNeedsReconnect: {
+    id: showcaseId(3),
+    provider: 'jira',
+    capabilities: { code: false, board: true },
+    accountName: 'harbor-labs.atlassian.net',
+    status: 'active',
+    health: 'needs_reconnect',
+    method: { id: 'api-token', label: 'API token' },
+    actingAs: 'kim.hale@harborlabs.dev',
+    connectedBy: 'Kim Hale',
+    manageUrl: null,
+    createdAt: '2026-10-05T10:00:00.000Z',
+  },
+  trelloUnavailable: {
+    id: showcaseId(4),
+    provider: 'trello',
+    capabilities: { code: false, board: true },
+    accountName: 'Harbor Labs',
+    status: 'active',
+    health: 'unavailable',
+    method: { id: 'api-key', label: 'API key and token' },
+    actingAs: null,
+    connectedBy: 'Kim Hale',
+    manageUrl: null,
+    createdAt: '2026-10-12T10:00:00.000Z',
+  },
+} satisfies Record<string, ConnectionDto>;

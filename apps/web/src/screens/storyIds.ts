@@ -15,6 +15,7 @@ const invitations = 'Screens/Invitations';
 const orgSettings = 'Screens/OrgSettings';
 const platform = 'Screens/Platform';
 const resources = 'Screens/Resources';
+const connections = 'Screens/Connections';
 
 /** The boards of design/prototype/project/canvas.json, in canvas order. */
 export const boardStories = {
@@ -572,6 +573,22 @@ export const boardStories = {
   RunBlockedNoProjectLimits: { title: detail, exportName: 'RunBlockedNoProjectLimits' },
   RunBlockedPlatformUnset: { title: detail, exportName: 'RunBlockedPlatformUnset' },
   RunFailedTooBig: { title: detail, exportName: 'RunFailedTooBig' },
+  OrgConnections: { title: connections, exportName: 'OrgConnections' },
+  OrgConnectionsLoading: { title: connections, exportName: 'OrgConnectionsLoading' },
+  OrgConnectionsEmpty: { title: connections, exportName: 'OrgConnectionsEmpty' },
+  OrgConnectionsError: { title: connections, exportName: 'OrgConnectionsError' },
+  OrgConnectionsForbidden: { title: connections, exportName: 'OrgConnectionsForbidden' },
+  OrgConnectionsReadOnly: { title: connections, exportName: 'OrgConnectionsReadOnly' },
+  OrgConnectionsNeedsReconnect: { title: connections, exportName: 'OrgConnectionsNeedsReconnect' },
+  OrgConnectionsUnavailable: { title: connections, exportName: 'OrgConnectionsUnavailable' },
+  OrgConnectionsRowMenu: { title: connections, exportName: 'OrgConnectionsRowMenu' },
+  OrgConnectionsConnecting: { title: connections, exportName: 'OrgConnectionsConnecting' },
+  OrgConnectionsConnectMethod: { title: connections, exportName: 'OrgConnectionsConnectMethod' },
+  OrgConnectionsConnectFields: { title: connections, exportName: 'OrgConnectionsConnectFields' },
+  OrgConnectionsConnectFieldErrors: { title: connections, exportName: 'OrgConnectionsConnectFieldErrors' },
+  OrgConnectionsConnectSaving: { title: connections, exportName: 'OrgConnectionsConnectSaving' },
+  OrgConnectionsConnectFormError: { title: connections, exportName: 'OrgConnectionsConnectFormError' },
+  OrgConnectionsPhone: { title: connections, exportName: 'OrgConnectionsPhone' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;

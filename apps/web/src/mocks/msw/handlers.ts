@@ -54,6 +54,7 @@ import {
   testAgent,
   updateAgent,
 } from './agentsApi';
+import { connectWithForm, listProviders, reconnectConnection } from './connections';
 import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
 import type { MockRun } from '../dto/runs';
 import { assignmentFixtures, roleFixtures } from '../dto/access';
@@ -763,20 +764,19 @@ const impl: Impl = {
           : 'https://fake-provider.invalid/install',
     };
   },
-  // Placeholders until the Connections page task builds the provider catalog, form connect, reconnect and boards.
   'providers.list': () => {
     session();
-    return [];
+    return listProviders();
   },
-  'connections.connectForm': ({ params }) => {
-    session();
-    throw invalid('/provider', `No form connect method for ${params.provider}.`);
-  },
-  'connections.reconnect': ({ params }) => {
+  'connections.connectForm': ({ params, body }) => {
     const { orgId } = session();
-    if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
-    throw invalid('/connectionId', 'This connection has no reconnect method.');
+    return connectWithForm(orgId, params.provider, body);
   },
+  'connections.reconnect': ({ params, body }) => {
+    const { orgId } = session();
+    return reconnectConnection(orgId, params.connectionId, body);
+  },
+  // Placeholder until the repository and board setup task builds the boards.
   'connections.boards': ({ params }) => {
     const { orgId } = session();
     if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
