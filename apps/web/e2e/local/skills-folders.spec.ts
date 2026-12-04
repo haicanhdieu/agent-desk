@@ -2,8 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { SkillDto, SkillSummaryDto, pageOf } from '@agentdesk/contracts';
-import { API, FAKE_STATE_DIR, REPO, ok, signInAndStartProject } from './helpers';
+import { ProjectDto, SkillDto, SkillSummaryDto, pageOf } from '@agentdesk/contracts';
+import { API, FAKE_STATE_DIR, REPO, ok, signInAndStartProject, swapPlaceholder } from './helpers';
+import { REPO_NEW, installFake } from './rbac-cast';
 
 /*
  * Local end-to-end for the Skills page folders (issue 299). The Skills page lists the skill folders of the project's
@@ -18,11 +19,11 @@ test.beforeAll(async ({ request }) => {
 });
 
 const hex = () => randomBytes(3).toString('hex');
-const skillFile = (folder: string, name: string) =>
-  join(FAKE_STATE_DIR, 'skills', ...REPO.split('/'), folder, `${name}.md`);
+const skillFile = (folder: string, name: string, repo = REPO) =>
+  join(FAKE_STATE_DIR, 'skills', ...repo.split('/'), folder, `${name}.md`);
 
-async function seed(folder: string, name: string, body: string): Promise<void> {
-  const file = skillFile(folder, name);
+async function seed(folder: string, name: string, body: string, repo = REPO): Promise<void> {
+  const file = skillFile(folder, name, repo);
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, body);
 }
@@ -164,5 +165,62 @@ test('TC-299.4: a skill that is a symlink in .claude/skills is listed, edited an
     await expect(lstat(skillFile('.agents/skills', name))).rejects.toThrow(/ENOENT/);
   } finally {
     for (const folder of ['.claude/skills', '.agents/skills']) await rm(skillFile(folder, name), { force: true });
+  }
+});
+
+test('TC-299.4: a project whose .claude/skills folder is a symlink lists, reads, edits, creates and deletes in the real folder', async ({
+  page,
+}) => {
+  // A folder link changes what every project on its repo lists, so this case uses dev/demo-3, which no skill test shares.
+  const prefix = `f${hex()}-`;
+  const name = `${prefix}linked`;
+  const made = `${prefix}made`;
+  const folderLink = join(dirname(skillFile('.claude/skills', name, REPO_NEW)), '..', 'skills');
+  try {
+    await seed('.agents/skills', name, '---\ndescription: shared\n---\n', REPO_NEW);
+    // The contents API reports a link with a target relative to the folder holding it (`.claude`).
+    await mkdir(dirname(folderLink), { recursive: true });
+    await symlink('../.agents/skills', folderLink);
+    const { handle } = await signInAndStartProject(page);
+    const connectionId = await installFake({ api: page.request });
+    const project = ProjectDto.parse(
+      await ok(
+        await page.request.post('/api/projects', {
+          data: { connectionId, repoPath: REPO_NEW, triggerMode: 'webhook' },
+        }),
+        201,
+        'create project on dev/demo-3',
+      ),
+    );
+    await swapPlaceholder(page.request, handle, project.id, 'claude');
+    expect(names(await listed(page, project.id), prefix).map((s) => s.path)).toEqual([
+      `.claude/skills/${name}/SKILL.md`,
+    ]);
+
+    await page.goto(`/o/${handle}/p/${project.id}/desk/skills`);
+    await expect(
+      page.getByRole('navigation', { name: 'Skills' }).getByRole('link', { name: new RegExp(name) }),
+    ).toBeVisible();
+
+    const url = `/api/projects/${project.id}/skills/${name}`;
+    const { sha } = SkillDto.parse(await ok(await page.request.get(url), 200, 'read skill'));
+    await ok(await page.request.put(url, { data: { body: 'edited', message: 'edit', sha } }), 200, 'edit skill');
+    expect(await readFile(skillFile('.agents/skills', name, REPO_NEW), 'utf8')).toBe('edited');
+    expect((await lstat(folderLink)).isSymbolicLink()).toBe(true);
+
+    await ok(
+      await page.request.put(`/api/projects/${project.id}/skills/${made}`, { data: { body: 'new', message: 'add' } }),
+      200,
+      'create skill',
+    );
+    expect(await readFile(skillFile('.agents/skills', made, REPO_NEW), 'utf8')).toBe('new');
+    expect((await lstat(folderLink)).isSymbolicLink()).toBe(true);
+
+    await ok(await page.request.delete(`${url}?message=rm`), 200, 'delete skill');
+    expect(names(await listed(page, project.id), name)).toEqual([]);
+    await expect(lstat(skillFile('.agents/skills', name, REPO_NEW))).rejects.toThrow(/ENOENT/);
+  } finally {
+    await rm(folderLink, { force: true });
+    for (const n of [name, made]) await rm(skillFile('.agents/skills', n, REPO_NEW), { force: true });
   }
 });
