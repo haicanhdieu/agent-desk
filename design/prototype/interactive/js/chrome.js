@@ -127,7 +127,7 @@
 
   /* Page crumbs per screen: [{label, href?, loading?}]. A screen may set out.crumbs itself (the platform screens do). */
   const DESK_LABEL = { skills: 'Skills', rules: 'Routing rules', setup: 'Workspace setup', agent: 'Agent & settings', members: 'Members', audit: 'Audit log' };
-  const SETTINGS_LABEL = { general: 'General', members: 'Members', invitations: 'Invitations', audit: 'Audit log', resources: 'Resources' };
+  const SETTINGS_LABEL = { general: 'General', members: 'Members', invitations: 'Invitations', audit: 'Audit log', resources: 'Resources', connections: 'Connections' };
   chrome.pageCrumbs = function (out) {
     if (out && out.crumbs) return out.crumbs;
     const c = AD.cur || {};
@@ -144,6 +144,7 @@
       case 'run': return [{ label: 'Runs', href: AD.href(o + '/p/' + pr.project + '/runs') }, { label: 'Run ' + pr.n }];
       case 'desk': return [{ label: 'Project settings', href: AD.href(o + '/p/' + pr.project + '/desk/skills') }, { label: pr.tab === 'agent' ? ({ github: 'Repository connection', limits: 'Limits', danger: 'Danger zone' }[(c.q || {}).tab] || 'Agents') : (DESK_LABEL[pr.tab] || 'Project settings') }];
       case 'myinvites': return [{ label: 'Invitations' }];
+      case 'profile': return [{ label: 'Profile' }];
       case 'accept': return [{ label: 'Invitation' }];
       case 'createorg': return [{ label: 'Organizations', href: AD.href('/platform/orgs') }, { label: 'Create organization' }];
       case 'platform.orgs': return [{ label: 'Organizations' }];

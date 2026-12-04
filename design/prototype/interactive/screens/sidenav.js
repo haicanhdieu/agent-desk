@@ -39,9 +39,11 @@
   const NEW = new Set(DESKTOP.concat(PHONE));
   // Hierarchical resource allocation (2026-12-01 spec): its boards are drawn in the side menu shell too.
   const RESOURCE_BOARDS = /^(PlatformCapacity|OrgResources|DeskAgentLimits(Runner|NoLimits|PlatformUnset|Usage)|Setup2AgentCodexRunner|RunsWaiting|RunsBlocked|RunWaiting|RunBlocked|RunFailedTooBig)/;
-  Object.keys(AD.B || {}).filter((n) => RESOURCE_BOARDS.test(n)).forEach((n) => NEW.add(n));
+  // Multi-provider projects (2026-12-04 spec): the Connections and Profile pages and the side menu repository and board block.
+  const CONNECTION_BOARDS = /^(OrgConnections|Profile|RunsSideMenuBoard|RunsUnlinkedBanner|RunsProviderUnavailable|RunsConnectionNeedsReconnect)/;
+  Object.keys(AD.B || {}).filter((n) => RESOURCE_BOARDS.test(n) || CONNECTION_BOARDS.test(n)).forEach((n) => NEW.add(n));
   SN.boards = Array.from(NEW);
-  const boardWidth = (n) => (PHONE.includes(n) ? 390 : n === 'RunIdle1024' ? 1024 : 1440);
+  const boardWidth = (n) => (PHONE.includes(n) || /^(OrgConnections|Profile)Phone$/.test(n) ? 390 : n === 'RunIdle1024' ? 1024 : 1440);
 
   const fresh = () => ({ width: 'auto', collapsed: false, runOpen: false, drawer: false, menu: 'live', orgs: 'live', projects: 'live', repo: 'data', view: 'Terminal', savedStep: '3' });
   SN.ui = fresh();
@@ -105,6 +107,8 @@
     if (/^SignIn/.test(name)) return '/signin';
     if (/^PlatformCapacity/.test(name)) return '/platform/capacity';
     if (/^OrgResources/.test(name)) return o + '/settings/resources';
+    if (/^OrgConnections/.test(name)) return o + '/settings/connections';
+    if (/^Profile/.test(name)) return '/profile';
     if (/^RouteLoading|^RouteError/.test(name)) return o + '/projects';
     if (/^CreateOrg/.test(name)) return '/platform/orgs/new';
     if (/^MyInvitations/.test(name)) return '/invitations';
@@ -149,6 +153,7 @@
         });
       });
     }
+    if (label === 'Connections') return '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
     return iconMap[label] || '';
   }
   const outer = (board, sel, part) => { const n = frag(board, part).querySelector(sel); return n ? n.outerHTML : ''; };
@@ -185,6 +190,13 @@
         const slug = AD.state.orgs.concat((AD.state.platform || {}).extraOrgs || []).map((o) => o.slug).find((s) => platformId(s) === pr.orgId);
         if (slug && ['overview', 'projects', 'members', 'invitations'].includes(pr.tab)) m.menu = platformOrgMenu(slug, pr.tab);
       }
+      return m;
+    }
+    // Profile is a personal page outside any organization: no scope crumb, no organization menu (multi-provider spec).
+    if (screen === 'profile') {
+      m.scope = { kind: 'bare' };
+      if (activeOrg) m.projectsHref = H('/o/' + activeOrg.slug + '/projects');
+      m.crumbs = [{ label: 'Profile' }];
       return m;
     }
     if (screen === 'myinvites' || screen === 'accept') {
@@ -263,6 +275,7 @@
     const set = [
       p.members && item('members', 'Members', base + '/settings/members', active),
       p.invitations && item('invitations', 'Invitations', base + '/settings/invitations', active),
+      p.connections && item('connections', 'Connections', base + '/settings/connections', active),
       p.audit && item('audit', 'Audit log', base + '/settings/audit', active),
       p.general && item('general', 'General', base + '/settings/general', active),
       p.resources && item('resources', 'Resources', base + '/settings/resources', active),
@@ -398,17 +411,18 @@
   AD.chrome.acctMenu = function () {
     if (!(AD.cur && AD.cur.route && AD.cur.route.side)) return acctMenu();
     const u = AD.user();
-    return `<div class="pop" role="menu" aria-label="Account" style="right:0;top:calc(100% + 8px);width:240px;padding:8px;gap:2px;text-align:left"><span class="sec-h" role="presentation" style="padding:4px 8px 6px;flex-direction:column;align-items:flex-start;gap:2px"><b style="color:var(--text);font-weight:600">${esc(u.name)}</b><span class="mono faint">${esc(u.email)}</span></span>${RULE}${mi(H('/invitations'), icon('Invitations'), 'My invitations')}<button class="btn ghost s-menuitem" role="menuitem" data-act="signout">${I.logout15}<span>Logout</span></button></div>`;
+    return `<div class="pop" role="menu" aria-label="Account" style="right:0;top:calc(100% + 8px);width:240px;padding:8px;gap:2px;text-align:left"><span class="sec-h" role="presentation" style="padding:4px 8px 6px;flex-direction:column;align-items:flex-start;gap:2px"><b style="color:var(--text);font-weight:600">${esc(u.name)}</b><span class="mono faint">${esc(u.email)}</span></span>${RULE}${mi(H('/profile'), '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>', 'Profile')}${mi(H('/invitations'), icon('Invitations'), 'My invitations')}<button class="btn ghost s-menuitem" role="menuitem" data-act="signout">${I.logout15}<span>Logout</span></button></div>`;
   };
 
   function headerHtml(m, w) {
     const menuBtn = (m.menu || m.wizard) && w !== 'wide' ? `<button class="btn ghost iconbtn" aria-label="Open menu" title="Open menu" aria-expanded="${SN.ui.drawer}" data-act="sn-drawer">${menuIcon()}</button>` : '';
     const bell = `<button class="btn ghost iconbtn" disabled aria-label="Notifications (coming soon)" title="Notifications (coming soon)">${I.bell}</button>`;
-    const switchers = [scopeHtml(m.scope)];
+    const bare = m.scope.kind === 'bare';
+    const switchers = bare ? [] : [scopeHtml(m.scope)];
     if (m.project) switchers.push(switcher('proj', m.project, 'Switch project, currently ' + m.project, () => projectPop(m.scope.slug, m.project)));
     const home = m.projectsHref;
     if (w === 'phone') {
-      return `<header class="top" data-bar="${m.bar}"><div class="s-top s-ph2"><div class="s-row1">${menuBtn}<a href="${home}" class="brand" aria-label="Agent Desk, home">${markSvg()}</a><span class="grow"></span>${bell}${AD.chrome.avatarButton()}</div><nav class="s-row2" aria-label="Breadcrumb">${switchers.join('')}</nav></div></header>`;
+      return `<header class="top" data-bar="${m.bar}"><div class="s-top s-ph2"><div class="s-row1">${menuBtn}<a href="${home}" class="brand" aria-label="Agent Desk, home">${markSvg()}</a><span class="grow"></span>${bell}${AD.chrome.avatarButton()}</div>${bare ? '' : `<nav class="s-row2" aria-label="Breadcrumb">${switchers.join('')}</nav>`}</div></header>`;
     }
     const slash = '<span class="faint" aria-hidden="true">/</span>';
     const tail = m.crumbs.map((c, i) => (i === m.crumbs.length - 1

@@ -242,7 +242,7 @@
     const hasContent = !!a.role || a.projectNames.length > 0;
     return Object.assign({}, a, {
       isOwner: a.role === 'owner', orgAdmin, projectAdmin, hasContent,
-      general: orgAdmin, members: orgAdmin, audit: orgAdmin, resources: orgAdmin,
+      general: orgAdmin, members: orgAdmin, audit: orgAdmin, resources: orgAdmin, connections: orgAdmin, connectionsCreate: orgAdmin,
       invitations: orgAdmin || projectAdmin,
       settings: orgAdmin || projectAdmin,
       createProject: orgAdmin,
@@ -256,7 +256,7 @@
     return all.filter((p) => a.projectNames.includes(p.id));
   };
   AD.settingsFirstTab = (p) => (p.general ? 'general' : p.invitations ? 'invitations' : null);
-  AD.settingsTabAllowed = (p, tab) => ({ general: p.general, members: p.members, audit: p.audit, invitations: p.invitations, resources: p.resources }[tab]);
+  AD.settingsTabAllowed = (p, tab) => ({ general: p.general, members: p.members, audit: p.audit, invitations: p.invitations, resources: p.resources, connections: p.connections }[tab]);
 
   /* ---------- dates, paging ---------- */
   AD.pageSize = () => AD.ui.pageSize || 20;

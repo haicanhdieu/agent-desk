@@ -2,6 +2,15 @@
 
 One clickable prototype of the whole web app, built from the design boards in `design/prototype/project/*.dc.html`. It is for a UI designer to explore. It is not production code and it talks to no server.
 
+## Update: multi-provider projects (2026-12-04 spec)
+
+New boards (57, listed in the coverage table at the end) and live screens for `docs/superpowers/specs/2026-12-04-multi-provider-projects-design.md`:
+
+- **Connections** (`#/o/harbor-labs/settings/connections`, new "Connections" item in the Settings menu, after Invitations) and **Profile** (`#/profile`, outside any organization like My invitations: no organization crumb or menu; new "Profile" item above "My invitations" in the account menu). Code: `screens/connections.js`. Harbor Labs starts with GitHub (Working) and Jira (Needs reconnect); other orgs start with none.
+- **Setup step 1** boards `Setup1Mixed`, `Setup1SameConnection`, `Setup1NoConnection*`, `Setup1NoBoardConnection`, `Setup1NeedsReconnect`, `Setup1Repo*`, `Setup1Board*`, `Setup1FieldErrors`: pick a code connection and repository, then a board connection and board. Pick them in the Scenario / state control of the Setup screen (static, like the other Setup boards).
+- **Sign in** boards `SignInMethods`, `SignInSigningIn`, `SignInError`, `SignInEmailUsed`; **Desk** boards `DeskAgentConnection*` (tab "Repository and board"); **project side menu and Runs** boards `RunsSideMenuBoard*`, `RunsUnlinkedBanner`, `RunsProviderUnavailable`, `RunsConnectionNeedsReconnect`; **run detail** board `RunSucceededMixed` (ticket on Jira, merge request on GitLab, "Open in Jira" and "Open in GitLab").
+- Not redrawn: the run page context panel (still shows the GitHub ticket and PR text), the Projects list and setup-ready copy pass (provider names from data), `TicketRef` in the Runs list, and the sign-in right-hand sample (still "Issue #142" and "PR #148").
+
 ## Update: side menu only, new resource charts
 
 - The top-bar tab strip is gone from every board and from the live prototype. Plain addresses (`#/o/...`, `#/platform/...`) open in the side menu shell (`#/side/...`); the menus follow `apps/web/src/features/chrome/nav.ts` (org: Projects, then Settings with Members, Invitations, Audit log, General; project: All projects, Runs, Configure, Access; platform: Organizations, Platform admins, Audit log; platform org: Organizations back link, Overview, Projects, Members, Invitations). Capacity and Resources are added to the platform and org menus by the resource allocation spec. The six old `*Shell` boards with a tab strip (ProjectsShell, ProjectsShellSkipLink, ProjectsShellScopeMenu, ProjectsShellScopeMenuPlatformError, PlatformOrgOverviewShell, PlatformOrgMembersShell) were redrawn from their side menu boards. The two "Proposals to review" toggles that depended on the tabs are hidden.
@@ -170,6 +179,8 @@ The proposal's question 1 (is "Settings two clicks from inside a project" accept
 | `#/o/<org>/settings/general` | General (rename, URL change) | OrgGeneral* |
 | `#/o/<org>/settings/members` | Members (change role, remove) | OrgMembers*, OrgMembersShell |
 | `#/o/<org>/settings/invitations` | Invitations (invite, revoke, resend, copy link) | OrgInvitationsSettings, OrgInvitations* |
+| `#/o/<org>/settings/connections` | Connections (multi-provider projects spec): connected tools with health, available tools, Connect and Reconnect dialog (method choice when a provider has two or more ways, then a redirect or a form). Org owner and Org admin only (`connection:read`, `connection:create`); others see "You don't have access". Fake: connecting returns after 0.7 s | OrgConnections* |
+| `#/profile` | Profile, drawn outside the org shell (no org crumb, no org side menu). Linked accounts grouped by provider: one row per account with its own Unlink, "Link another {Provider} account" with a hint under it ("Link" when the provider has none). Unlink with confirm; Sign-in methods (Add, Remove with confirm; the last method cannot be removed). Opens from the account menu, for every signed-in person. First "Link another" on a provider is refused with "already linked to you" (the provider offers the account already held), the next one adds a row; "Fail the next action" shows the refused (another user) and failed states | Profile* |
 | `#/o/<org>/settings/audit` | Audit log | OrgAudit* |
 | `#/o/<org>/settings/resources` | Resources tab (org owner and admin): organization capacity meter and a staged table of project limits, no review step | OrgResources* |
 | `#/o/<org>/invitations` | Old URL; redirects to Settings > Invitations | n/a |
@@ -861,3 +872,63 @@ Choices the multi-agent-configs spec leaves open (also listed in the planning re
 | `RunsWaiting` | `#/side/o/harbor-labs/p/invoicer-api/runs?s=RunsWaiting` | Board snapshot, live header and navigation (new) | Board snapshot (static): run queue reasons are not simulated |
 | `Setup2AgentCodexRunner` | `#/side/o/harbor-labs/projects/new/2?s=Setup2AgentCodexRunner` | Board snapshot, live header and navigation (new) | Live: new project step 2, Codex picked, Runner size |
 | `Setup2AgentCodexRunnerFieldErrors` | `#/side/o/harbor-labs/projects/new/2?s=Setup2AgentCodexRunnerFieldErrors` | Board snapshot, live header and navigation (new) | Live: new project step 2, Codex picked, Runner size |
+| `DeskAgentConnection` | `#/side/o/harbor-labs/p/invoicer-api/desk/agent?s=DeskAgentConnection` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `DeskAgentConnectionNeedsReconnect` | `#/side/o/harbor-labs/p/invoicer-api/desk/agent?s=DeskAgentConnectionNeedsReconnect` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `DeskAgentConnectionUnavailable` | `#/side/o/harbor-labs/p/invoicer-api/desk/agent?s=DeskAgentConnectionUnavailable` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `OrgConnections` | `#/side/o/harbor-labs/settings/connections` | New board snapshot, 1440px, drawn as it is | Live: Settings > Connections (Org owner or Org admin); Reconnect Jira, Connect GitLab (method choice) or Trello (form) |
+| `OrgConnectionsConnectFieldErrors` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsConnectFieldErrors` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsConnectFields` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsConnectFields` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsConnectFormError` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsConnectFormError` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsConnectMethod` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsConnectMethod` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsConnectSaving` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsConnectSaving` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsConnecting` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsConnecting` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsEmpty` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsEmpty` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsError` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsError` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsForbidden` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsForbidden` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsLoading` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsLoading` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsNeedsReconnect` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsNeedsReconnect` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsPhone` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsPhone` | New board snapshot, 390px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsReadOnly` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsReadOnly` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsRowMenu` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsRowMenu` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `OrgConnectionsUnavailable` | `#/side/o/harbor-labs/settings/connections?s=OrgConnectionsUnavailable` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `Profile` | `#/side/profile` | New board snapshot, 1440px, drawn as it is | Live: account menu > Profile; Link, Unlink (confirm), Add or Remove a sign-in method; "Fail the next action" shows the refused or failed states |
+| `ProfileAccountMenu` | `#/side/profile?s=ProfileAccountMenu` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileEmpty` | `#/side/profile?s=ProfileEmpty` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileError` | `#/side/profile?s=ProfileError` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileLastMethod` | `#/side/profile?s=ProfileLastMethod` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileLinkRefused` | `#/side/profile?s=ProfileLinkRefused` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileLinkRefusedOwn` | `#/side/profile?s=ProfileLinkRefusedOwn` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileLinkAnother` | `#/side/profile?s=ProfileLinkAnother` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileLinking` | `#/side/profile?s=ProfileLinking` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileLoading` | `#/side/profile?s=ProfileLoading` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileMethodAdding` | `#/side/profile?s=ProfileMethodAdding` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileMethodRemoveFailed` | `#/side/profile?s=ProfileMethodRemoveFailed` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfilePhone` | `#/side/profile?s=ProfilePhone` | New board snapshot, 390px, drawn as it is | Board snapshot (static) |
+| `ProfileUnlinkConfirm` | `#/side/profile?s=ProfileUnlinkConfirm` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileUnlinkFailed` | `#/side/profile?s=ProfileUnlinkFailed` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileUnlinking` | `#/side/profile?s=ProfileUnlinking` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `ProfileUnavailable` | `#/side/profile?s=ProfileUnavailable` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `RunSucceededMixed` | `#/side/o/harbor-labs/p/invoicer-api/runs/60?s=RunSucceededMixed` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `RunsConnectionNeedsReconnect` | `#/side/o/harbor-labs/p/invoicer-api/runs?s=RunsConnectionNeedsReconnect` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `RunsProviderUnavailable` | `#/side/o/harbor-labs/p/invoicer-api/runs?s=RunsProviderUnavailable` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `RunsSideMenuBoard` | `#/side/o/harbor-labs/p/invoicer-api/runs?s=RunsSideMenuBoard` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `RunsSideMenuBoardReconnect` | `#/side/o/harbor-labs/p/invoicer-api/runs?s=RunsSideMenuBoardReconnect` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `RunsSideMenuBoardUnavailable` | `#/side/o/harbor-labs/p/invoicer-api/runs?s=RunsSideMenuBoardUnavailable` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `RunsUnlinkedBanner` | `#/side/o/harbor-labs/p/invoicer-api/runs?s=RunsUnlinkedBanner` | New board snapshot, 1440px, drawn as it is | Board snapshot (static) |
+| `Setup1BoardEmpty` | `#/side/o/harbor-labs/projects/new/1?s=Setup1BoardEmpty` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1BoardError` | `#/side/o/harbor-labs/projects/new/1?s=Setup1BoardError` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1BoardLoading` | `#/side/o/harbor-labs/projects/new/1?s=Setup1BoardLoading` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1FieldErrors` | `#/side/o/harbor-labs/projects/new/1?s=Setup1FieldErrors` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1Mixed` | `#/side/o/harbor-labs/projects/new/1?s=Setup1Mixed` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1NeedsReconnect` | `#/side/o/harbor-labs/projects/new/1?s=Setup1NeedsReconnect` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1NoBoardConnection` | `#/side/o/harbor-labs/projects/new/1?s=Setup1NoBoardConnection` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1NoConnection` | `#/side/o/harbor-labs/projects/new/1?s=Setup1NoConnection` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1NoConnectionMember` | `#/side/o/harbor-labs/projects/new/1?s=Setup1NoConnectionMember` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1RepoEmpty` | `#/side/o/harbor-labs/projects/new/1?s=Setup1RepoEmpty` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1RepoError` | `#/side/o/harbor-labs/projects/new/1?s=Setup1RepoError` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1RepoLoading` | `#/side/o/harbor-labs/projects/new/1?s=Setup1RepoLoading` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `Setup1SameConnection` | `#/side/o/harbor-labs/projects/new/1?s=Setup1SameConnection` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `SignInEmailUsed` | `#/side/signin?s=SignInEmailUsed` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `SignInError` | `#/side/signin?s=SignInError` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `SignInMethods` | `#/side/signin?s=SignInMethods` | Board snapshot, live header and navigation | Board snapshot (static) |
+| `SignInSigningIn` | `#/side/signin?s=SignInSigningIn` | Board snapshot, live header and navigation | Board snapshot (static) |

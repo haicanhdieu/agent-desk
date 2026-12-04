@@ -36,11 +36,14 @@
     if (/^CreateOrg/.test(name)) return v('/platform/orgs/new', 'CreateOrg');
     if (/^InvitationAccept/.test(name)) return v('/invitations/' + INVITE_TOKEN, 'InvitationAccept');
     if (/^MyInvitations/.test(name)) return v('/invitations', 'MyInvitations');
+    if (/^Profile/.test(name)) return v('/profile', 'Profile');
+    if (/^SignInMethods|^SignInSigningIn|^SignInError|^SignInEmailUsed/.test(name)) return { path: '/signin', q: { s: name } };
     if (/^NeedsYou/.test(name)) return v(o('/needs-you'), 'NeedsYou');
     if (name === 'Pagination' || name === 'RouteError' || name === 'RouteLoading') return v('/gallery/pagination', 'Pagination');
     // Platform admin area (Platform* boards) and the tenant "organization suspended" page.
     if (/^PlatformCapacity/.test(name)) return v('/platform/capacity', 'PlatformCapacity');
     if (/^OrgResources/.test(name)) return v(o('/settings/resources'), 'OrgResources');
+    if (/^OrgConnections/.test(name)) return v(o('/settings/connections'), 'OrgConnections');
     if (/^PlatformAdmins/.test(name)) return v('/platform/admins', 'PlatformAdmins');
     if (/^PlatformOrgs/.test(name)) return v('/platform/orgs', 'PlatformOrgs');
     if (/^PlatformAudit/.test(name)) return v('/platform/audit', 'PlatformAudit');
@@ -53,7 +56,7 @@
     if (/^OrgSuspended/.test(name)) return { path: o('/projects'), q: { s: name } };
     if (/^Projects/.test(name)) return v(o('/projects'), 'Projects');
     if ((m = /^Setup([1-4])$/.exec(name))) return { path: o('/projects/new/' + m[1]), q: {} };
-    if (/^Setup1(Polling|PollingOk)$/.test(name)) return { path: o('/projects/new/1'), q: { s: name } };
+    if (/^Setup1(Polling|PollingOk)$/.test(name) || /^Setup1(?!Phone)[A-Z]/.test(name)) return { path: o('/projects/new/1'), q: { s: name } };
     if (name === 'SetupReady') return { path: o('/projects/new/ready'), q: {} };
     if (name === 'SetupWorkspace') return { path: o('/projects/new/workspace'), q: {} };
     if (name === 'RunTranscriptStates') return { path: o(`/p/${proj}/runs/62`), q: { s: name } };
