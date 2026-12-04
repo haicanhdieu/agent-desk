@@ -85,6 +85,23 @@ function manageUrlOf(htmlUrl: string | null | undefined): string | null {
   }
 }
 
+/** How many skills a list reads at once: enough to hide GitHub latency, few enough to stay clear of its rate limits. */
+const LIST_SKILLS_CONCURRENCY = 8;
+
+/** Maps `items` with at most `limit` calls in flight; results keep the order of `items`. The first error rejects. */
+async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 function skillPath(folder: string, name: string): string {
   if (!SKILL_NAME.test(name)) throw new Error(`invalid skill name "${name}"`);
   return `${folder}/${name}/SKILL.md`;
@@ -319,16 +336,23 @@ export class GithubCodeHostAdapter implements CodeHostAdapter {
     const out: SkillSummaryDto[] = [];
     for (const folder of skillFoldersOf(project)) {
       const found = await this.skillDirNames(project, folder);
-      for (const name of found.names) {
-        if (seen.has(name)) continue; // the folder searched first wins
+      const names = found.names.filter((name) => !seen.has(name)); // the folder searched first wins
+      // Each skill costs a few GitHub calls, so read them concurrently (bounded) instead of one after another.
+      const summaries = await mapBounded(names, LIST_SKILLS_CONCURRENCY, async (name) => {
         try {
           const { body: _b, sha: _s, ...summary } = await this.readSkillIn(project, found.folder, name, true);
-          out.push(summary);
-          seen.add(name);
+          return summary;
         } catch (e) {
           if (!(e instanceof SkillNotFoundError)) throw e; // a directory without SKILL.md is not a skill
+          return null;
         }
-      }
+      });
+      names.forEach((name, i) => {
+        const summary = summaries[i];
+        if (!summary) return;
+        out.push(summary);
+        seen.add(name);
+      });
     }
     return out;
   }

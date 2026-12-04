@@ -1358,6 +1358,44 @@ describe('github code host', () => {
       agent.assertNoPendingInterceptors();
     });
 
+    it('reads the skills of a folder concurrently, within a bound, and keeps the folder order (#390)', async () => {
+      mockInstallationToken();
+      const names = Array.from({ length: 12 }, (_, i) => `skill-${String(i).padStart(2, '0')}`);
+      dir('.claude/skills', names);
+      missing('.agents/skills');
+      for (const name of names) {
+        gh()
+          .intercept({ path: `${base}/.claude/skills/${name}/SKILL.md`, method: 'GET' })
+          .reply(200, file('.claude/skills', name), { headers: JSON_HEADERS })
+          .delay(30);
+      }
+      gh()
+        .intercept({ path: (p) => p.startsWith('/repos/acme/widgets/commits'), method: 'GET' })
+        .reply(200, fixture('commits.skill.json'), { headers: JSON_HEADERS })
+        .delay(30)
+        .persist();
+      let inFlight = 0;
+      let peak = 0;
+      clients = new GithubClients({
+        appId: '1',
+        privateKey,
+        fetch: (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+          const url = String(input);
+          const tracked = url.includes('/SKILL.md') || url.includes('/commits');
+          if (tracked) peak = Math.max(peak, ++inFlight);
+          try {
+            return await fetchFn(input, init);
+          } finally {
+            if (tracked) inFlight--;
+          }
+        }) as typeof fetch,
+      });
+      const list = await host().listSkills(twoFolders);
+      expect(list.map((s) => s.name)).toEqual(names);
+      expect(peak).toBeGreaterThan(1);
+      expect(peak).toBeLessThanOrEqual(8);
+    });
+
     it('lists skills of a repo that only has .agents/skills (Codex, OpenCode, Cursor repos)', async () => {
       mockInstallationToken();
       commits();
