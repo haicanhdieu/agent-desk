@@ -3,7 +3,7 @@
 # lock.sh, which verify.sh also takes); anywhere else the command just runs. Waiting for the lock is not a failure.
 #
 #   bash pod-lock.sh <command> [args…]      run from the worktree; exits with the command's code
-#   bash pod-lock.sh --hold                 in a pod, keep the lock until --release (the E2E verifier, while its stack
+#   bash pod-lock.sh --hold                 in a pod, keep the lock until --release (the Gate verifier, while its stack
 #                                           is up); do not wrap commands while holding it. Elsewhere does nothing
 #   bash pod-lock.sh --release              free a held lock; leaves a running command's lock alone
 #
