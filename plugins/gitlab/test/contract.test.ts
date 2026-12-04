@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { PluginDeps, ProviderPackage } from '@agentdesk/plugin-sdk';
+import type { PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { gitlabProvider } from '../src/index';
@@ -17,8 +17,27 @@ describe('GitLab provider contract', () => {
         method: 'GET',
         url: /^https:\/\/gitlab\.com\/api\/v4\/projects\?/,
         status: 200,
-        body: [{ id: 3, path_with_namespace: 'acme/widgets', open_issues_count: 2, namespace: { full_path: 'acme' } }],
+        body: [
+          {
+            id: 3,
+            path_with_namespace: 'acme/widgets',
+            visibility: 'private',
+            default_branch: 'main',
+            last_activity_at: '2026-11-10T09:30:00.000Z',
+            open_issues_count: 2,
+            namespace: { full_path: 'acme' },
+          },
+        ],
       },
+      {
+        method: 'GET',
+        url: /\/projects\/acme%2Fwidgets\/merge_requests\?/,
+        status: 200,
+        body: [
+          { iid: 5, updated_at: '2026-11-12T09:00:00Z', web_url: 'https://gitlab.com/acme/widgets/-/merge_requests/5' },
+        ],
+      },
+      { method: 'GET', url: /\/merge_requests\/5\/notes\?/, status: 200, body: [] },
       { method: 'GET', url: /\/projects\/acme%2Fwidgets\/issues\?/, status: 200, body: [json('issue.json')] },
       { method: 'GET', url: /\/issues\/5\/notes\?/, status: 200, body: json('issue.notes.json') },
       { method: 'GET', url: /\/members\/all\?/, status: 200, body: json('project.members.json') },
@@ -38,15 +57,8 @@ describe('GitLab provider contract', () => {
     };
     const rawBody = text('note.issue.json');
     const headers = { 'x-gitlab-token': SECRET, 'x-gitlab-event': 'Note Hook', 'x-gitlab-event-uuid': 'u-1' };
-    // The code part arrives with the GitLab code-host task: until then the contract is checked for what exists, so
-    // the manifest is read without the code offer here.
-    const pkg: ProviderPackage = {
-      ...gitlabProvider,
-      manifest: { ...gitlabProvider.manifest, offers: { ...gitlabProvider.manifest.offers, code: false } },
-    };
-
     const report = await runContractChecks({
-      pkg,
+      pkg: gitlabProvider,
       deps,
       fixtures: {
         connection: {
@@ -68,6 +80,8 @@ describe('GitLab provider contract', () => {
           badHeaders: { ...headers, 'x-gitlab-token': 'wrong' },
         },
         boardPath: 'acme/widgets',
+        repoPath: 'acme/widgets',
+        branch: 'agent-desk/run-5',
         ticketRef: '#5',
         form: { methodId: 'token', fields: { token: `glpat-${'a'.repeat(20)}` } },
       },

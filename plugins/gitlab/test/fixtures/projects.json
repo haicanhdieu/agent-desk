@@ -1,0 +1,23 @@
+[
+  {
+    "id": 3,
+    "path_with_namespace": "acme/widgets",
+    "visibility": "private",
+    "default_branch": "main",
+    "last_activity_at": "2026-11-10T09:30:00.000Z"
+  },
+  {
+    "id": 4,
+    "path_with_namespace": "acme/tools/cli",
+    "visibility": "public",
+    "default_branch": "trunk",
+    "last_activity_at": "2026-11-01T08:00:00.000Z"
+  },
+  {
+    "id": 5,
+    "path_with_namespace": "acme/empty",
+    "visibility": "internal",
+    "default_branch": null,
+    "last_activity_at": null
+  }
+]

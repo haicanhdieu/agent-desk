@@ -1,0 +1,42 @@
+[
+  {
+    "id": 84,
+    "iid": 5,
+    "title": "Add the widget cache",
+    "state": "opened",
+    "draft": false,
+    "source_branch": "agent-desk/run-5",
+    "web_url": "https://gitlab.com/acme/widgets/-/merge_requests/5",
+    "labels": ["backend"]
+  },
+  {
+    "id": 85,
+    "iid": 6,
+    "title": "Draft: rework the queue",
+    "state": "opened",
+    "draft": true,
+    "source_branch": "agent-desk/run-6",
+    "web_url": "https://gitlab.com/acme/widgets/-/merge_requests/6",
+    "labels": []
+  },
+  {
+    "id": 86,
+    "iid": 7,
+    "title": "Fix the retry loop",
+    "state": "merged",
+    "draft": false,
+    "source_branch": "agent-desk/run-7",
+    "web_url": "https://gitlab.com/acme/widgets/-/merge_requests/7",
+    "labels": []
+  },
+  {
+    "id": 87,
+    "iid": 8,
+    "title": "Old experiment",
+    "state": "closed",
+    "draft": false,
+    "source_branch": "agent-desk/run-8",
+    "web_url": "https://gitlab.com/acme/widgets/-/merge_requests/8",
+    "labels": []
+  }
+]

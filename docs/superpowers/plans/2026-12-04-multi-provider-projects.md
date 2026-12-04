@@ -814,11 +814,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 10 client and refs.
 - Produces: `gitlabProvider` code part: `checkoutRef` `refs/merge-requests/N/head` for `pr` (refs `!N`), default branch for issues; `gitCredentialUsername()` `oauth2`; `cliTokenEnvName()` `GITLAB_TOKEN`; `mintWorkspaceToken` returns the token connection's token or the refreshed OAuth access token; `findChangeRequest` by `source_branch`; `changeRequestStates` (`opened`→`open`, draft flag→`draft`, `merged`, `closed`); skills CRUD through the repository files API with a merge request for protected branches; `commitIdentity` uses `<id>-<username>@users.noreply.<host>`; `runnerTools: [{ name: 'glab', version: <pinned>, tokenEnv: 'GITLAB_TOKEN', artifacts: [{ arch: 'amd64', url: <https release URL>, sha256: <64 hex> }, { arch: 'arm64', … }] }]` (T13 approved; values read from the GitLab release page at implementation time and recorded in the PR).
 
-- [ ] **Step 1: Write failing tests**: `listRepos maps projects to RepoInfo with default branch`, `checkoutRef handles !5`, `findChangeRequest returns !N and https URL`, `changeRequestStates maps draft and merged`, `skills write on a protected branch opens a merge request`, `readRepoFile returns null on 404`, `commitIdentity refuses a username with spaces`, `runnerTools lists glab with https URLs and 64-hex sha256 for amd64 and arm64`, and the contract test with the code part.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-gitlab test`; expect FAIL.
-- [ ] **Step 3: Implement** the code part and runner tool declaration.
-- [ ] **Step 4: Run** the package tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-gitlab): add the GitLab code host and glab runner tool`.
+- [x] **Step 1: Write failing tests**: `listRepos maps projects to RepoInfo with default branch`, `checkoutRef handles !5`, `findChangeRequest returns !N and https URL`, `changeRequestStates maps draft and merged`, `skills write on a protected branch opens a merge request`, `readRepoFile returns null on 404`, `commitIdentity refuses a username with spaces`, `runnerTools lists glab with https URLs and 64-hex sha256 for amd64 and arm64`, and the contract test with the code part.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-gitlab test`; expect FAIL.
+- [x] **Step 3: Implement** the code part and runner tool declaration.
+- [x] **Step 4: Run** the package tests; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-gitlab): add the GitLab code host and glab runner tool`.
 
 ### Task 12: ADR 0045 provider plugin SDK, with the Jira and Trello paper review
 

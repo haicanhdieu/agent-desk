@@ -1,0 +1,296 @@
+import { z } from 'zod';
+import {
+  PluginError,
+  type CodePart,
+  type ConnectionContext,
+  type PluginDeps,
+  type RepoTarget,
+  type SkillChangeResult,
+} from '@agentdesk/plugin-sdk';
+import { projectSegment, type GitlabClient } from './client';
+
+export type SkillStore = Pick<CodePart, 'listSkills' | 'readSkill' | 'writeSkill' | 'deleteSkill'>;
+
+const SKILL_NAME = /^[a-z0-9-]+$/;
+/** The folder searched when the host names none (the Claude agent's). */
+const DEFAULT_SKILL_FOLDERS: readonly string[] = ['.claude/skills'];
+/** How many skills a list reads at once: enough to hide latency, few enough to stay clear of rate limits. */
+const LIST_SKILLS_CONCURRENCY = 8;
+const SAFE_REF = /^[A-Za-z0-9._/+@-]+$/;
+
+export const REPO_FILE_SEGMENT = /^[A-Za-z0-9._-]+$/;
+
+const TreeEntries = z.array(z.object({ name: z.string(), type: z.string() }));
+export const FileResponse = z.object({ blob_id: z.string(), content: z.string(), encoding: z.string() });
+const CommitResponse = z.object({ id: z.string().min(1) });
+const BranchResponse = z.object({ protected: z.boolean() });
+const MergeRequestResponse = z.object({ iid: z.number().int(), web_url: z.string() });
+
+type SkillAction = 'create' | 'update' | 'delete';
+const VERB: Record<SkillAction, string> = { create: 'Create', update: 'Update', delete: 'Delete' };
+
+/** A branch or tag name that is safe to put in a URL or a git argument: nothing that reads as an option or a revision. */
+export function isSafeRef(ref: string): boolean {
+  return !(
+    !SAFE_REF.test(ref) ||
+    ref.startsWith('-') ||
+    ref.startsWith('/') ||
+    ref.endsWith('/') ||
+    ref.includes('//') ||
+    ref.includes('..') ||
+    ref.includes('@{') ||
+    ref === '@' ||
+    ref.endsWith('.lock')
+  );
+}
+
+export function safeRef(ref: string): string {
+  if (!isSafeRef(ref)) throw new PluginError('not_found');
+  return ref;
+}
+
+export function decodeFile(file: z.infer<typeof FileResponse>): string {
+  return Buffer.from(file.content.replace(/\n/g, ''), 'base64').toString('utf8');
+}
+
+function assertSkillName(name: string): void {
+  if (!SKILL_NAME.test(name)) throw new PluginError('not_found');
+}
+
+function skillPath(folder: string, name: string): string {
+  assertSkillName(name);
+  return `${folder}/${name}/SKILL.md`;
+}
+
+/** The `description:` of a SKILL.md front matter, or an empty string. */
+function skillDescription(body: string): string {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(body);
+  if (!m?.[1]) return '';
+  const line = m[1].split(/\r?\n/).find((l) => l.startsWith('description:'));
+  if (!line) return '';
+  return line
+    .slice('description:'.length)
+    .trim()
+    .replace(/^(["'])(.*)\1$/, '$2');
+}
+
+const isPermission = (e: unknown): boolean =>
+  e instanceof PluginError && (e.upstreamStatus === 401 || e.upstreamStatus === 403);
+
+/** A failure while opening the merge request: the provider's text never travels, only the stage that failed. */
+function changeRequestFailure(
+  e: unknown,
+  stage: 'skill_cr_branch' | 'skill_cr_commit' | 'skill_cr_change_request',
+): PluginError {
+  const upstreamStatus = e instanceof PluginError ? e.upstreamStatus : undefined;
+  return new PluginError('unavailable', { reason: isPermission(e) ? 'skill_cr_permission' : stage, upstreamStatus });
+}
+
+interface FoundSkill {
+  name: string;
+  body: string;
+  sha: string;
+  folder: string;
+  path: string;
+  description: string;
+}
+
+interface FileAction {
+  action: SkillAction;
+  file_path: string;
+  content?: string;
+  encoding?: 'base64';
+}
+
+/** The repository files API as a skill store: each skill is `<folder>/<name>/SKILL.md`, its sha the file's blob id. */
+export function createSkillStore(deps: PluginDeps, client: GitlabClient): SkillStore {
+  const foldersOf = (t: RepoTarget): readonly string[] => t.skillFolders ?? DEFAULT_SKILL_FOLDERS;
+  const notFound = (): PluginError => new PluginError('not_found', { reason: 'skill_not_found' });
+  const filesUrl = (t: RepoTarget, path: string): string =>
+    `/projects/${projectSegment(t.repoPath)}/repository/files/${encodeURIComponent(path)}`;
+
+  /** The file at a path on the default branch, or null when there is none. */
+  async function fetchFile(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    path: string,
+  ): Promise<z.infer<typeof FileResponse> | null> {
+    try {
+      const res = await client.request(client.tokenFor(ctx), 'GET', filesUrl(t, path), {
+        query: { ref: safeRef(t.defaultBranch ?? 'main') },
+      });
+      return client.parse(FileResponse, res.data);
+    } catch (e) {
+      if (e instanceof PluginError && e.code === 'not_found') return null;
+      throw e;
+    }
+  }
+
+  async function readIn(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    folder: string,
+    name: string,
+  ): Promise<FoundSkill | null> {
+    const path = skillPath(folder, name);
+    const file = await fetchFile(ctx, t, path);
+    if (!file) return null;
+    if (file.encoding !== 'base64') throw new PluginError('unavailable');
+    const body = decodeFile(file);
+    return { name, body, sha: file.blob_id, path, folder, description: skillDescription(body) };
+  }
+
+  async function readFirst(ctx: ConnectionContext, t: RepoTarget, name: string): Promise<FoundSkill> {
+    assertSkillName(name);
+    for (const folder of foldersOf(t)) {
+      const found = await readIn(ctx, t, folder, name);
+      if (found) return found;
+    }
+    throw notFound();
+  }
+
+  /** The names of the sub-directories of a skill folder that could hold a skill. */
+  async function skillDirNames(ctx: ConnectionContext, t: RepoTarget, folder: string): Promise<string[]> {
+    let entries: z.infer<typeof TreeEntries>;
+    try {
+      entries = await client.getPages(
+        client.tokenFor(ctx),
+        `/projects/${projectSegment(t.repoPath)}/repository/tree`,
+        { path: folder, ref: safeRef(t.defaultBranch ?? 'main'), per_page: 100 },
+        TreeEntries,
+      );
+    } catch (e) {
+      // A missing folder has no skills.
+      if (e instanceof PluginError && e.code === 'not_found') return [];
+      throw e;
+    }
+    return entries.filter((x) => x.type === 'tree' && SKILL_NAME.test(x.name)).map((x) => x.name);
+  }
+
+  /**
+   * Commits one file action straight to the default branch, or, when that branch is protected, to a new branch that
+   * gets a merge request. The choice comes only from the branch's own `protected` flag; a failed write is never
+   * retried as a merge request.
+   */
+  async function submit(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    action: SkillAction,
+    name: string,
+    message: string,
+    file: FileAction,
+  ): Promise<SkillChangeResult> {
+    const token = client.tokenFor(ctx);
+    const project = projectSegment(t.repoPath);
+    const targetBranch = safeRef(t.defaultBranch ?? 'main');
+    const commit = async (extra: Record<string, string>): Promise<string> => {
+      try {
+        const res = await client.request(token, 'POST', `/projects/${project}/repository/commits`, {
+          body: { ...extra, commit_message: message, actions: [file] },
+        });
+        return client.parse(CommitResponse, res.data).id;
+      } catch (e) {
+        if (e instanceof PluginError && (e.upstreamStatus === 400 || e.upstreamStatus === 409)) {
+          throw new PluginError('conflict', { upstreamStatus: e.upstreamStatus });
+        }
+        throw e;
+      }
+    };
+
+    const meta = client.parse(
+      BranchResponse,
+      (
+        await client.request(
+          token,
+          'GET',
+          `/projects/${project}/repository/branches/${encodeURIComponent(targetBranch)}`,
+        )
+      ).data,
+    );
+    if (!meta.protected) return { kind: 'commit', commitSha: await commit({ branch: targetBranch }), targetBranch };
+
+    // The suffix keeps concurrent submissions apart; GitLab refuses to create a branch that exists.
+    const sourceBranch = `agent-desk/skill-${action}-${name}-${deps.now().getTime().toString(36)}`;
+    let stage: 'skill_cr_commit' | 'skill_cr_change_request' = 'skill_cr_commit';
+    try {
+      await commit({ branch: sourceBranch, start_branch: targetBranch });
+      stage = 'skill_cr_change_request';
+      const verb = VERB[action];
+      const mr = client.parse(
+        MergeRequestResponse,
+        (
+          await client.request(token, 'POST', `/projects/${project}/merge_requests`, {
+            body: {
+              title: `${verb} skill: ${name}`,
+              source_branch: sourceBranch,
+              target_branch: targetBranch,
+              description: `${verb} skill \`${name}\` (\`${file.file_path}\`).\n\n${message}`,
+            },
+          })
+        ).data,
+      );
+      return { kind: 'change_request', sourceBranch, targetBranch, url: mr.web_url, id: String(mr.iid) };
+    } catch (e) {
+      if (e instanceof PluginError && e.code === 'conflict') throw e;
+      throw changeRequestFailure(e, stage);
+    }
+  }
+
+  return {
+    async listSkills(ctx, t) {
+      const seen = new Set<string>();
+      const out: { name: string; description: string; folder: string }[] = [];
+      for (const folder of foldersOf(t)) {
+        const names = (await skillDirNames(ctx, t, folder)).filter((name) => !seen.has(name)); // the first folder wins
+        // Each skill costs one call, so read them in bounded batches. The full list is resolved on purpose: callers
+        // sort by name before slicing a page.
+        for (let i = 0; i < names.length; i += LIST_SKILLS_CONCURRENCY) {
+          const batch = names.slice(i, i + LIST_SKILLS_CONCURRENCY);
+          const skills = await Promise.all(batch.map((name) => readIn(ctx, t, folder, name)));
+          batch.forEach((name, j) => {
+            const skill = skills[j];
+            if (!skill) return; // a directory without SKILL.md is not a skill
+            out.push({ name, description: skill.description, folder });
+            seen.add(name);
+          });
+        }
+      }
+      return out;
+    },
+
+    async readSkill(ctx, t, name) {
+      const { body, sha, folder } = await readFirst(ctx, t, name);
+      return { name, body, sha, folder };
+    },
+
+    async writeSkill(ctx, t, { name, body, message, sha }) {
+      assertSkillName(name);
+      const content = Buffer.from(body, 'utf8').toString('base64');
+      if (sha) {
+        // An edit goes to the folder the skill is in, and only when nobody changed it since the caller read it.
+        const current = await readFirst(ctx, t, name);
+        if (current.sha !== sha) throw new PluginError('conflict');
+        return submit(ctx, t, 'update', name, message, {
+          action: 'update',
+          file_path: current.path,
+          content,
+          encoding: 'base64',
+        });
+      }
+      // A new skill goes to the default agent's folder, and never over one that exists.
+      const path = skillPath(foldersOf(t)[0] ?? '', name);
+      if (await fetchFile(ctx, t, path)) throw new PluginError('conflict');
+      return submit(ctx, t, 'create', name, message, {
+        action: 'create',
+        file_path: path,
+        content,
+        encoding: 'base64',
+      });
+    },
+
+    async deleteSkill(ctx, t, { name, message }) {
+      const current = await readFirst(ctx, t, name);
+      return submit(ctx, t, 'delete', name, message, { action: 'delete', file_path: current.path });
+    },
+  };
+}

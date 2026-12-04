@@ -11,6 +11,7 @@ export { gitlabManifest };
 export { formatIssueRef, formatMergeRequestRef, parseIssueRef } from './refs';
 
 /** The code part (`code`) is added by the GitLab code-host task; the manifest already offers it. */
+import { createCodePart } from './code';
 export const gitlabProvider: ProviderPackage = {
   manifest: gitlabManifest,
   config: GitlabConfigSchema,
@@ -19,6 +20,7 @@ export const gitlabProvider: ProviderPackage = {
     return {
       connect: createConnectPart(client),
       webhook: createWebhookPart(client),
+      code: createCodePart(deps, client),
       board: createBoardPart(client),
       identity: createIdentityPart(client),
     };
