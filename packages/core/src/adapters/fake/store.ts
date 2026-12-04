@@ -235,11 +235,6 @@ export class FakeStore {
   }
 
   /**
-   * Where `path` (relative to the repo) really is once every symlink on it is followed, as the GitHub adapter does:
-   * link targets are relative to the folder holding the link, and an absolute target, one that climbs out of the
-   * repo, or a chain longer than MAX_SYMLINK_HOPS gives null.
-   */
-  /**
    * Where `path` (relative to the repo) really is once its links are followed, as the GitHub adapter does: link
    * targets are relative to the folder holding the link, and an absolute target, one that climbs out of the repo, one
    * that resolves to the repo root, or a chain longer than MAX_SYMLINK_HOPS gives null. A link on any
