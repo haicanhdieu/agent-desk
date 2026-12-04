@@ -116,10 +116,11 @@ export function rowBounds(
   parent: ParentLimits | null,
 ): Record<string, RowBounds> {
   const sum = (d: Dimension) => rows.reduce((n, r) => n + (staged[r.id] ?? r.limits)[d].guaranteed, 0);
+  const totals = { cpu: sum('cpu'), memory: sum('memory') };
   const bound = (row: AllocationTableRow, d: Dimension) => {
     if (parent === null) return { ceiling: 0, guaranteeLeft: 0 };
     const own = (staged[row.id] ?? row.limits)[d].guaranteed;
-    return { ceiling: parent[d].maximum, guaranteeLeft: Math.max(0, parent[d].guaranteed - (sum(d) - own)) };
+    return { ceiling: parent[d].maximum, guaranteeLeft: Math.max(0, parent[d].guaranteed - (totals[d] - own)) };
   };
   return Object.fromEntries(rows.map((row) => [row.id, { cpu: bound(row, 'cpu'), memory: bound(row, 'memory') }]));
 }

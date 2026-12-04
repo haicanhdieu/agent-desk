@@ -71,14 +71,14 @@ describe('RangeSlider', () => {
     expect(onChange).toHaveBeenLastCalledWith({ guaranteed: 4000, maximum: 8000 });
     expect(screen.getByRole('status')).toHaveTextContent('Stopped at the guarantee left to give: 4 CPU');
     fireEvent.change(screen.getByRole('slider', { name: 'Maximum CPU' }), { target: { value: '7000' } });
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('does not let Guaranteed pass Maximum', () => {
     const { onChange } = setup({ guaranteeLeft: 8000, maximum: 2000 });
     fireEvent.change(screen.getByRole('slider', { name: 'Guaranteed CPU' }), { target: { value: '3000' } });
     expect(onChange).toHaveBeenLastCalledWith({ guaranteed: 2000, maximum: 2000 });
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('does not let Maximum pass the ceiling', () => {

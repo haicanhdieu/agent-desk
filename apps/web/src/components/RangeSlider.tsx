@@ -135,11 +135,9 @@ export function RangeSlider({
         <span className={styles.caption}>
           {usage ? `Running now ${format(usage.running)} · Borrowed ${format(usage.borrowed)}` : 'Usage unavailable'}
         </span>
-        {reason && (
-          <span role="status" className={styles.note}>
-            {reason}
-          </span>
-        )}
+        <span role="status" className={styles.note}>
+          {reason}
+        </span>
         {errors.guaranteed && (
           <span id={gId} className={styles.err}>
             {errors.guaranteed}
