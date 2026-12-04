@@ -20,8 +20,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 567 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(567);
+  it('lists exactly the 588 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(588);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -146,6 +146,42 @@ describe('Connections boards (multi-provider projects)', () => {
     const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
     for (const board of boards)
       expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/Connections', `);
+  });
+});
+
+describe('repository and board setup, project health and desk panel boards (multi-provider projects)', () => {
+  const boards = [
+    ...[
+      'Mixed',
+      'SameConnection',
+      'NoConnection',
+      'NoConnectionMember',
+      'NoBoardConnection',
+      'NeedsReconnect',
+      'RepoLoading',
+      'RepoEmpty',
+      'RepoError',
+      'BoardLoading',
+      'BoardEmpty',
+      'BoardError',
+      'FieldErrors',
+    ].map((s) => `Setup1${s}`),
+    ...['', 'Reconnect', 'Unavailable'].map((s) => `RunsSideMenuBoard${s}`),
+    'RunsConnectionNeedsReconnect',
+    'RunsProviderUnavailable',
+    ...['', 'NeedsReconnect', 'Unavailable'].map((s) => `DeskAgentConnection${s}`),
+  ];
+
+  it('registers the 21 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(21);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
   });
 });
 

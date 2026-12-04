@@ -17,6 +17,8 @@ export interface ProjectRowProps {
   switchToPollingHref?: string;
   /** The More menu's Delete project item; the item is left out without it (the caller may not delete projects). */
   onDelete?: () => void;
+  /** The project's board, "{Provider} · {board}", drawn under the repository when its tool differs from the code host. */
+  board?: { provider: string; name: string };
 }
 
 export function ProjectRow({
@@ -26,6 +28,7 @@ export function ProjectRow({
   resumeHref,
   switchToPollingHref,
   onDelete,
+  board,
 }: ProjectRowProps) {
   const { tone, mode, text } = p.connection;
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
@@ -39,6 +42,11 @@ export function ProjectRow({
         <span className={styles.repo} title={p.repo}>
           {p.repo}
         </span>
+        {board && (
+          <span className={styles.repo} title={`${board.provider} · ${board.name}`}>
+            {board.provider} · {board.name}
+          </span>
+        )}
       </td>
       <td className={styles.connection} data-label="GitHub">
         {tone === 'ok' && (

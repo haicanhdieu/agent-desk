@@ -4545,6 +4545,174 @@
    "h": 844,
    "title": "Phone: connections as cards",
    "expand": "fill"
+  },
+  "Setup1Mixed.dc.html": {
+   "x": 0,
+   "y": 136600,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: repository on GitHub, board on Jira",
+   "expand": "fill"
+  },
+  "Setup1SameConnection.dc.html": {
+   "x": 1520,
+   "y": 136600,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: one GitHub connection for repository and board",
+   "expand": "fill"
+  },
+  "Setup1NoConnection.dc.html": {
+   "x": 3040,
+   "y": 136600,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: no tool connected, org admin",
+   "expand": "fill"
+  },
+  "Setup1NoConnectionMember.dc.html": {
+   "x": 0,
+   "y": 137680,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: no tool connected, no permission to connect",
+   "expand": "fill"
+  },
+  "Setup1NoBoardConnection.dc.html": {
+   "x": 1520,
+   "y": 137680,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: no connection offers a board",
+   "expand": "fill"
+  },
+  "Setup1NeedsReconnect.dc.html": {
+   "x": 3040,
+   "y": 137680,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: repository connection needs reconnect",
+   "expand": "fill"
+  },
+  "Setup1RepoLoading.dc.html": {
+   "x": 0,
+   "y": 138760,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: repository list loading",
+   "expand": "fill"
+  },
+  "Setup1RepoEmpty.dc.html": {
+   "x": 1520,
+   "y": 138760,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: repository list empty",
+   "expand": "fill"
+  },
+  "Setup1RepoError.dc.html": {
+   "x": 3040,
+   "y": 138760,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: repository list error",
+   "expand": "fill"
+  },
+  "Setup1BoardLoading.dc.html": {
+   "x": 0,
+   "y": 139840,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: board list loading",
+   "expand": "fill"
+  },
+  "Setup1BoardEmpty.dc.html": {
+   "x": 1520,
+   "y": 139840,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: board list empty",
+   "expand": "fill"
+  },
+  "Setup1BoardError.dc.html": {
+   "x": 3040,
+   "y": 139840,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: board list error",
+   "expand": "fill"
+  },
+  "Setup1FieldErrors.dc.html": {
+   "x": 0,
+   "y": 140920,
+   "w": 1440,
+   "h": 1000,
+   "title": "Setup 1: field errors",
+   "expand": "fill"
+  },
+  "RunsSideMenuBoard.dc.html": {
+   "x": 1520,
+   "y": 140920,
+   "w": 1440,
+   "h": 1000,
+   "title": "Runs: repository and board in the side menu",
+   "expand": "fill"
+  },
+  "RunsSideMenuBoardReconnect.dc.html": {
+   "x": 3040,
+   "y": 140920,
+   "w": 1440,
+   "h": 1000,
+   "title": "Runs: board needs reconnect in the side menu",
+   "expand": "fill"
+  },
+  "RunsSideMenuBoardUnavailable.dc.html": {
+   "x": 0,
+   "y": 142000,
+   "w": 1440,
+   "h": 1000,
+   "title": "Runs: board unavailable in the side menu",
+   "expand": "fill"
+  },
+  "RunsConnectionNeedsReconnect.dc.html": {
+   "x": 1520,
+   "y": 142000,
+   "w": 1440,
+   "h": 1000,
+   "title": "Runs: connection needs reconnect",
+   "expand": "fill"
+  },
+  "RunsProviderUnavailable.dc.html": {
+   "x": 3040,
+   "y": 142000,
+   "w": 1440,
+   "h": 1000,
+   "title": "Runs: provider not installed",
+   "expand": "fill"
+  },
+  "DeskAgentConnection.dc.html": {
+   "x": 0,
+   "y": 143080,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: repository and board",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionNeedsReconnect.dc.html": {
+   "x": 1520,
+   "y": 143080,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: board needs reconnect",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionUnavailable.dc.html": {
+   "x": 3040,
+   "y": 143080,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: board plugin removed",
+   "expand": "fill"
   }
  },
  "order": [
@@ -5114,7 +5282,28 @@
   "OrgConnectionsConnectFieldErrors.dc.html",
   "OrgConnectionsConnectSaving.dc.html",
   "OrgConnectionsConnectFormError.dc.html",
-  "OrgConnectionsPhone.dc.html"
+  "OrgConnectionsPhone.dc.html",
+  "Setup1Mixed.dc.html",
+  "Setup1SameConnection.dc.html",
+  "Setup1NoConnection.dc.html",
+  "Setup1NoConnectionMember.dc.html",
+  "Setup1NoBoardConnection.dc.html",
+  "Setup1NeedsReconnect.dc.html",
+  "Setup1RepoLoading.dc.html",
+  "Setup1RepoEmpty.dc.html",
+  "Setup1RepoError.dc.html",
+  "Setup1BoardLoading.dc.html",
+  "Setup1BoardEmpty.dc.html",
+  "Setup1BoardError.dc.html",
+  "Setup1FieldErrors.dc.html",
+  "RunsSideMenuBoard.dc.html",
+  "RunsSideMenuBoardReconnect.dc.html",
+  "RunsSideMenuBoardUnavailable.dc.html",
+  "RunsConnectionNeedsReconnect.dc.html",
+  "RunsProviderUnavailable.dc.html",
+  "DeskAgentConnection.dc.html",
+  "DeskAgentConnectionNeedsReconnect.dc.html",
+  "DeskAgentConnectionUnavailable.dc.html"
  ],
  "notes": {
   "t-intro": {
@@ -5198,6 +5387,13 @@
    "x": 0,
    "y": 130480,
    "text": "Connections",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "t-connections-projects": {
+   "x": 0,
+   "y": 136480,
+   "text": "Repository, board and project health",
    "kind": "title1",
    "maxW": 6000
   }

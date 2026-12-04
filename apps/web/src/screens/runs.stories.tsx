@@ -1,7 +1,17 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
 import { userEvent, waitFor, within } from 'storybook/test';
-import { EmptyState, RouteLoadError, RouteSkeleton, type PaginationProps } from '@/components';
+import {
+  DataTable,
+  EmptyState,
+  RouteLoadError,
+  RouteSkeleton,
+  RunRow,
+  TicketGroupRow,
+  type PaginationProps,
+} from '@/components';
+import { ProjectNotices } from '@/components/ProjectNotices';
+import { providerFixtures } from '@/mocks/dto/providers';
 import {
   connectionWarnings,
   ignored,
@@ -625,6 +635,79 @@ export const RunsSideMenuRepoNoBranch: Story = {
   name: 'Runs, repository block with no default branch',
   globals: viewport(1440, 900),
   render: () => shellRuns({ menu: 'repoNoBranch' }),
+};
+export const RunsSideMenuBoard: Story = {
+  name: 'Runs, project menu with a board line',
+  globals: viewport(1440, 900),
+  render: () => shellRuns({ menu: 'board' }),
+};
+export const RunsSideMenuBoardReconnect: Story = {
+  name: 'Runs, project menu, the board connection needs reconnect',
+  globals: viewport(1440, 900),
+  render: () => shellRuns({ menu: 'boardReconnect' }),
+};
+export const RunsSideMenuBoardUnavailable: Story = {
+  name: 'Runs, project menu, the board tool is unavailable',
+  globals: viewport(1440, 900),
+  render: () => shellRuns({ menu: 'boardUnavailable' }),
+};
+
+// The project banners above the runs. The table is the runs page's own rows, so the board shows the banner in place.
+const providerOf = (id: string) => {
+  const found = providerFixtures.find((p) => p.id === id);
+  if (!found) throw new Error(`no provider fixture ${id}`);
+  return found;
+};
+const connectionsHref = '/o/harbor-labs/settings/connections';
+const noticeColumns = [
+  { key: 'run', header: 'Run', width: 110 },
+  { key: 'status', header: 'Status' },
+  { key: 'ticket', header: 'Ticket' },
+  { key: 'rule', header: 'Routing rule' },
+  { key: 'by', header: 'Triggered by' },
+  { key: 'started', header: 'Started' },
+  { key: 'duration', header: 'Duration' },
+  { key: 'usage', header: 'Usage' },
+  { key: 'actions', header: <span className="sr-only">Actions</span> },
+];
+const withNotices = (menu: ProjectShellFrameProps['menu'], notices: ReactNode) =>
+  shellRuns(
+    { menu },
+    <RunsPage {...common} filter="all" counts={counts} search={search} banners={notices}>
+      <section aria-label="Run results" className={styles.scroll}>
+        <DataTable columns={noticeColumns}>
+          {ticketGroups.flatMap((g) => [
+            <TicketGroupRow key={`g${g.ticket.kind}:${g.ticket.number}`} group={g} colSpan={noticeColumns.length} />,
+            ...g.runs.map((r, i) => (
+              <RunRow key={r.id} run={r} tree={i === g.runs.length - 1 ? 'last' : 'mid'} href={`/runs/${r.id}`} />
+            )),
+          ])}
+        </DataTable>
+      </section>
+    </RunsPage>,
+  );
+export const RunsConnectionNeedsReconnect: Story = {
+  name: 'Runs, a connection needs reconnect',
+  globals: viewport(1440, 900),
+  render: () =>
+    withNotices(
+      'boardReconnect',
+      <ProjectNotices
+        needsReconnect={[providerOf('jira')]}
+        unavailable={[]}
+        unlinked={[]}
+        connectionsHref={connectionsHref}
+      />,
+    ),
+};
+export const RunsProviderUnavailable: Story = {
+  name: 'Runs, the tool of a connection is unavailable',
+  globals: viewport(1440, 900),
+  render: () =>
+    withNotices(
+      'boardUnavailable',
+      <ProjectNotices needsReconnect={[]} unavailable={[providerOf('jira')]} unlinked={[]} />,
+    ),
 };
 export const RunsSideProjectSwitcher: Story = {
   name: 'Runs, project switcher open',

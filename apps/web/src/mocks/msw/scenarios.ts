@@ -3,7 +3,13 @@ import { agentOverrides, applyAgentScenario, type AgentScenario } from './agentS
 import type { AgentModelsScenario } from './agentModels';
 import type { GithubSyncScenario } from './githubSync';
 import type { PrStatesScenario } from './prStates';
-import { seedUninstalledProvider, uninstalledProviderOverrides } from './connections';
+import {
+  applyBoardSetupScenario,
+  boardSetupOverrides,
+  seedUninstalledProvider,
+  uninstalledProviderOverrides,
+  type BoardSetupScenario,
+} from './connections';
 import { mockDb } from './db';
 import { applyOnboardingScenario, onboardingOverrides, type OnboardingScenario } from './onboardingScenarios';
 import { applyPlatformScenario, platformOverrides, type PlatformScenario } from './platformScenarios';
@@ -64,6 +70,15 @@ export const scenarios = {
   connectionsUninstalledProvider(): void {
     seedUninstalledProvider();
     for (const handler of uninstalledProviderOverrides()) override(handler);
+  },
+  /**
+   * The project setup step's repository and board pickers (`setup-split-connections`, `board-polling-only`,
+   * `board-webhook-only`, `board-both-modes`, `no-board-connection`): replaces the org's connections and serves their
+   * boards, until the store resets.
+   */
+  boardSetup(name: BoardSetupScenario): void {
+    applyBoardSetupScenario(name);
+    for (const handler of boardSetupOverrides(name)) override(handler);
   },
   /** The default branch needs review: skill writes and deletes answer with a pending change request until the store resets. */
   skillReviewRequired(required = true): void {

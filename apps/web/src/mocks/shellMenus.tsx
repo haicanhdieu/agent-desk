@@ -1,3 +1,4 @@
+import type { ConnectionHealth } from '@agentdesk/contracts';
 import { AppLink } from '@/ds';
 import { RepoBlock, type RepoBlockProps } from '@/components/RepoBlock';
 import type { ProjectSwitchMenu } from '@/components/ProjectSwitch';
@@ -172,6 +173,13 @@ const repo = (over: Partial<RepoBlockProps> = {}) => (
     {...over}
   />
 );
+/** The board side of the menu's repository block: Jira board ACME, in the given health. */
+const jiraBoard = (health: ConnectionHealth): NonNullable<RepoBlockProps['board']> => ({
+  provider: 'Jira',
+  account: 'harbor-labs.atlassian.net',
+  name: 'ACME',
+  health,
+});
 const projectMenu = (
   groups: SubNavGroup[],
   footer: SubNavProps['footer'] = repo(),
@@ -199,7 +207,16 @@ const fullGroups: SubNavGroup[] = [
  * The repository block reads OK, a silent-webhook warning, a polling error, or has no branch line.
  */
 export const projectMenuFixtures: Record<
-  'full' | 'member' | 'loading' | 'error' | 'repoWarning' | 'repoError' | 'repoNoBranch',
+  | 'full'
+  | 'member'
+  | 'loading'
+  | 'error'
+  | 'repoWarning'
+  | 'repoError'
+  | 'repoNoBranch'
+  | 'board'
+  | 'boardReconnect'
+  | 'boardUnavailable',
   SubNavProps
 > = {
   full: projectMenu(fullGroups),
@@ -212,6 +229,9 @@ export const projectMenuFixtures: Record<
     repo({ status: { tone: 'err', text: 'Polling failed: rate limited, retry in 5 min' } }),
   ),
   repoNoBranch: projectMenu(fullGroups, repo({ branch: null })),
+  board: projectMenu(fullGroups, repo({ board: jiraBoard('working') })),
+  boardReconnect: projectMenu(fullGroups, repo({ board: jiraBoard('needs_reconnect') })),
+  boardUnavailable: projectMenu(fullGroups, repo({ board: jiraBoard('unavailable') })),
 };
 
 /** The project menu with the item for `page` marked as the current page. */

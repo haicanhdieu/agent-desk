@@ -14,10 +14,12 @@ import styles from './Screens.module.css';
 import { SetupWarningBanner, type DeskFrameData } from './DeskFrame';
 import {
   AgentsPanel,
+  ConnectionPanel,
   DangerPanel,
   GitHubPanel,
   LimitsPanel,
   useLimitsForm,
+  type ConnectionPanelProps,
   type LimitsCapacity,
   type LimitsPanelProps,
   type AgentLimits,
@@ -39,8 +41,10 @@ export interface DeskAgentProps {
   pane?: AgentPaneProps;
   /** Agents: the delete confirmation or why the delete is refused. */
   deleteDialog?: DeleteAgentDialogProps;
-  /** GitHub connection rows. A Trigger mode row is added after Repository. */
-  github: { term: string; value: ReactNode }[];
+  /** GitHub connection rows. A Trigger mode row is added after Repository. Not needed with `connectionPanel`. */
+  github?: { term: string; value: ReactNode }[];
+  /** The repository and board blocks. With it the destination is "Repository and board" and `github` is not drawn. */
+  connectionPanel?: Pick<ConnectionPanelProps, 'repository' | 'board'>;
   /** The GitHub panel could not load, or is loading. */
   githubState?: 'ready' | 'loading' | 'error';
   githubError?: { requestId?: string };
@@ -86,6 +90,7 @@ const DESTINATION_META: Partial<Record<DeskAgentTab, ReactNode>> = {
   github: destinationMeta('Where commands come from and where agents write.'),
   limits: destinationMeta('Applies to every agent in this project.'),
 };
+const CONNECTION_PANEL_META = destinationMeta('Where commands come from, and where agents write.');
 
 const NO_LIST: AgentListProps = {
   rows: [],
@@ -112,6 +117,7 @@ export function DeskAgent({
   pane,
   deleteDialog,
   github,
+  connectionPanel,
   githubState,
   githubError,
   onRetryGithub,
@@ -146,21 +152,42 @@ export function DeskAgent({
     onTriggerChange?.(next);
   };
 
+  const withConnectionPanel = active === 'github' && connectionPanel !== undefined;
   const paneOpen = active === 'agents' && pane !== undefined;
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
   // The shell draws the bar and the menu: one main holding the column (header and panel) and the side pane.
   return (
     <main className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
       <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
-        <PageHeader title={agentDestinationTitle(active)} meta={DESTINATION_META[active]} />
+        <PageHeader
+          title={withConnectionPanel ? 'Repository and board' : agentDestinationTitle(active)}
+          meta={withConnectionPanel ? CONNECTION_PANEL_META : DESTINATION_META[active]}
+        />
         <div className={styles.agentPanel}>
           {active === 'agents' && <AgentsPanel list={agents} deleteDialog={deleteDialog} lead={lead} />}
-          {active === 'github' && (
+          {active === 'github' && connectionPanel !== undefined && (
+            <ConnectionPanel
+              state={githubState}
+              error={githubError}
+              onRetry={onRetryGithub}
+              repository={connectionPanel.repository}
+              board={connectionPanel.board}
+              mode={mode}
+              interval={interval}
+              onTriggerChange={pick}
+              triggerError={triggerError}
+              onCheckNow={onCheckNow}
+              checkingNow={checkingNow}
+              checkNowError={checkNowError}
+              lead={lead}
+            />
+          )}
+          {active === 'github' && connectionPanel === undefined && (
             <GitHubPanel
               state={githubState}
               error={githubError}
               onRetry={onRetryGithub}
-              items={github}
+              items={github ?? []}
               mode={mode}
               interval={interval}
               onTriggerChange={pick}

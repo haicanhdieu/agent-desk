@@ -1220,11 +1220,11 @@ Blocker from the spec ("Storybook first"): Task 27 and Task 28 wait for this tas
 - Produces: `Setup1` props: `{ codeConnections, boardConnections, codeConnectionId, boardConnectionId, repos: ListState<RepoDto>, boards: ListState<BoardDto>, triggerModes: TriggerMode[], fieldErrors: { repo?, board? }, canConnect, orgName, ... }` with states for every spec case (no code connection, no board connection, needs reconnect, lists loading/empty/error, field errors) and step rail "Step 1 of 5"; `RepoBlock` adds a board line with health per side; `ProjectNotices({ needsReconnect: ProviderDto[], unavailable: ProviderDto[], unlinked: [] })` (unlinked rendering arrives in Task 42); `ConnectionPanel` (replaces `GitHubPanel`) with Repository and Board blocks; desk tab label "Repository and board". Mock scenarios `setup-split-connections` (code-only + board-only), `board-polling-only`, `board-webhook-only`, `board-both-modes`, `no-board-connection`.
 - Stories: Setup1Mixed, Setup1SameConnection, Setup1NoConnection, Setup1NoConnectionMember, Setup1NoBoardConnection, Setup1NeedsReconnect, Setup1RepoLoading, Setup1RepoEmpty, Setup1RepoError, Setup1BoardLoading, Setup1BoardEmpty, Setup1BoardError, Setup1FieldErrors, RunsSideMenuBoard, RunsSideMenuBoardReconnect, RunsSideMenuBoardUnavailable, RunsConnectionNeedsReconnect, RunsProviderUnavailable, DeskAgentConnection, DeskAgentConnectionNeedsReconnect, DeskAgentConnectionUnavailable; registrations in all three files.
 
-- [ ] **Step 1: Write failing tests**: `RepoBlock shows "{Provider} · {account} / {board}" with health per side`, `only the side whose plugin is removed reads Unavailable`, `ProjectNotices needs-reconnect banner has "Open Connections"`, `Setup1 disables Continue in every empty, error, needs-reconnect and no-connection state` (story play or unit).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- RepoBlock ProjectNotices setup`; expect FAIL.
-- [ ] **Step 3: Implement** the presentational changes, fixtures, scenarios, stories and registrations.
-- [ ] **Step 4: Run** the tests and the parity check as in Task 23 for the new boards; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add repository and board setup, project health and desk panel stories`.
+- [x] **Step 1: Write failing tests**: `RepoBlock shows "{Provider} · {account} / {board}" with health per side`, `only the side whose plugin is removed reads Unavailable`, `ProjectNotices needs-reconnect banner has "Open Connections"`, `Setup1 disables Continue in every empty, error, needs-reconnect and no-connection state` (story play or unit).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- RepoBlock ProjectNotices setup`; expect FAIL.
+- [x] **Step 3: Implement** the presentational changes, fixtures, scenarios, stories and registrations.
+- [x] **Step 4: Run** the tests and the parity check as in Task 23 for the new boards; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add repository and board setup, project health and desk panel stories`.
 
 ### Task 25: Storybook: ticket refs and run refs
 

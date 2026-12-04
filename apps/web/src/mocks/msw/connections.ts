@@ -7,6 +7,8 @@ import type {
   ReconnectResponse,
 } from '@agentdesk/contracts';
 import type { RequestHandler } from 'msw';
+import { z } from 'zod';
+import { boardFixtures, setupConnections, setupRepoFixtures } from '../dto/boards';
 import { connectionShowcase } from '../dto/connections';
 import { ids } from '../dto/ids';
 import { providerFixtures } from '../dto/providers';
@@ -103,4 +105,50 @@ export function seedUninstalledProvider(): void {
 
 export function uninstalledProviderOverrides(): RequestHandler[] {
   return [routeHandler('providers.list', async () => jsonResponse(providerFixtures.filter((p) => p.id !== TRELLO)))];
+}
+
+/** The scenarios of the project setup step's repository and board pickers. */
+export type BoardSetupScenario =
+  'setup-split-connections' | 'board-polling-only' | 'board-webhook-only' | 'board-both-modes' | 'no-board-connection';
+
+/** The org's connections in each scenario; each replaces what the org had so the pickers list exactly these. */
+const scenarioConnections: Record<BoardSetupScenario, ConnectionDto[]> = {
+  // A connection that offers code only, and one that offers a board only.
+  'setup-split-connections': [setupConnections.githubCodeOnly, setupConnections.jiraWorking],
+  // The board's plugin (Jira) declares polling only.
+  'board-polling-only': [setupConnections.githubCodeOnly, setupConnections.jiraWorking],
+  // The board's plugin (Jira, served here as webhook only) declares webhook only.
+  'board-webhook-only': [setupConnections.githubCodeOnly, setupConnections.jiraWorking],
+  // The board's plugin (Trello) declares both.
+  'board-both-modes': [setupConnections.githubCodeOnly, setupConnections.trelloWorking],
+  // Nothing offers a board.
+  'no-board-connection': [setupConnections.githubCodeOnly],
+};
+
+/** Seeds the org's connections and repositories for a setup scenario. */
+export function applyBoardSetupScenario(name: BoardSetupScenario): void {
+  const orgId = mockDb.auth.activeOrganizationId ?? ids.org.alice;
+  const rows = scenarioConnections[name].map((c) => ({ ...c, orgId }));
+  mockDb.state.connections = [...mockDb.state.connections.filter((c) => c.orgId !== orgId), ...rows];
+  for (const row of rows) {
+    const repos = setupRepoFixtures[row.id];
+    if (repos) mockDb.state.repos[row.id] = repos;
+  }
+}
+
+const boardParams = z.object({ connectionId: z.string() });
+
+/** What the boards of each setup connection list, and for `board-webhook-only` a Jira that offers webhook only. */
+export function boardSetupOverrides(name: BoardSetupScenario): RequestHandler[] {
+  const handlers = [
+    routeHandler('connections.boards', async (_request, params) => {
+      const { connectionId } = boardParams.parse(params);
+      return jsonResponse(boardFixtures[connectionId] ?? []);
+    }),
+  ];
+  if (name === 'board-webhook-only') {
+    const served = providerFixtures.map((p) => (p.id === 'jira' ? { ...p, intake: ['webhook' as const] } : p));
+    handlers.push(routeHandler('providers.list', async () => jsonResponse(served)));
+  }
+  return handlers;
 }

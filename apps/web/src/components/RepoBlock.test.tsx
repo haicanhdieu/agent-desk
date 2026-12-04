@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { RepoBlock } from './RepoBlock';
 
@@ -33,5 +33,48 @@ describe('RepoBlock', () => {
     expect(link).toHaveAttribute('href', 'https://example.com/r');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link.getAttribute('rel')).toContain('noreferrer');
+  });
+});
+
+describe('RepoBlock board line', () => {
+  const board = { provider: 'Jira', account: 'harbor-labs.atlassian.net', name: 'ACME', health: 'working' } as const;
+
+  it('shows "{Provider} · {account} / {board}" under a Board heading', () => {
+    render(<RepoBlock {...base} board={board} />);
+    expect(screen.getByText('Board')).toBeInTheDocument();
+    expect(screen.getByText('Jira · harbor-labs.atlassian.net /')).toBeInTheDocument();
+    expect(screen.getByText('ACME')).toBeInTheDocument();
+  });
+
+  it('has no Board heading when the project has no board line', () => {
+    render(<RepoBlock {...base} />);
+    expect(screen.queryByText('Board')).toBeNull();
+  });
+
+  it.each([
+    ['working', 'Connected'],
+    ['needs_reconnect', 'Needs reconnect'],
+    ['unavailable', 'Unavailable'],
+  ] as const)('reads %s as "%s" for the board', (health, text) => {
+    render(<RepoBlock {...base} board={{ ...board, health }} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('only the side whose plugin is removed reads Unavailable: the board', () => {
+    render(
+      <RepoBlock {...base} status={{ tone: 'ok', text: 'Connected' }} board={{ ...board, health: 'unavailable' }} />,
+    );
+    expect(screen.getAllByText('Unavailable')).toHaveLength(1);
+    expect(screen.getAllByText('Connected')).toHaveLength(1);
+    const boardGroup = screen.getByRole('region', { name: 'Board' });
+    expect(within(boardGroup).getByText('Unavailable')).toBeInTheDocument();
+  });
+
+  it('only the side whose plugin is removed reads Unavailable: the repository', () => {
+    render(<RepoBlock {...base} status={{ tone: 'off', text: 'Unavailable' }} board={board} />);
+    const repoGroup = screen.getByRole('region', { name: 'Repository' });
+    expect(within(repoGroup).getByText('Unavailable')).toBeInTheDocument();
+    expect(screen.getAllByText('Unavailable')).toHaveLength(1);
+    expect(screen.getByText('Connected')).toBeInTheDocument();
   });
 });
