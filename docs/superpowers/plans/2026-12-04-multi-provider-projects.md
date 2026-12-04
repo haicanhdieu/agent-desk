@@ -716,11 +716,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 1 SDK. Source to port: `packages/core/src/adapters/fake/{store.ts,board.ts,codehost.ts}` (copy; deleted in Task 22).
 - Produces: `FakeStore` (file-backed under `FAKE_STATE_DIR`, injected `now`) with today's ticket/comment/posted/PR-state operations plus per-ticket `refStyle: 'hash' | 'key'`, comment `trusted: boolean` (default true), connection credential flags `revoked: boolean` keyed by externalId, and `branches` → change requests (fake change requests use `#N` refs); `FAKE_SIGNATURE_HEADER`, `fakeSignature(secret, body)` move here. `fakeProvider` (id `fake`, display name `Fake`, intake `['webhook','polling']`, offers code/board/identity) runtime parts `code`, `board`, `webhook`. Board/code calls on a revoked connection throw `PluginError('reauth')`. Config keys `FAKE_STATE_DIR`, `FAKE_WEBHOOK_SECRET`. Accepts refs `12` and `#12`.
 
-- [ ] **Step 1: Write failing tests**: ported fake adapter tests (from `packages/core/test/adapters/fake.test.ts`), plus `a comment stored untrusted parses with authorTrusted false` (BR-15), `a revoked connection throws reauth on comment and poll` (BR-4), `findChangeRequest returns the change request opened for a branch`, `comment accepts 12 and #12`, `webhook verify refuses a bad signature`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
-- [ ] **Step 3: Implement** the modules; `index.ts` exports `fakeProvider` (connect part still the Task 1 placeholder throwing "not implemented: replaced by Task 9") and keeps the `fakeBoardProvider` placeholder.
-- [ ] **Step 4: Run** the package tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-fake): port the fake store, code host and board onto the SDK`.
+- [x] **Step 1: Write failing tests**: ported fake adapter tests (from `packages/core/test/adapters/fake.test.ts`), plus `a comment stored untrusted parses with authorTrusted false` (BR-15), `a revoked connection throws reauth on comment and poll` (BR-4), `findChangeRequest returns the change request opened for a branch`, `comment accepts 12 and #12`, `webhook verify refuses a bad signature`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
+- [x] **Step 3: Implement** the modules; `index.ts` exports `fakeProvider` (connect part still the Task 1 placeholder throwing "not implemented: replaced by Task 9") and keeps the `fakeBoardProvider` placeholder.
+- [x] **Step 4: Run** the package tests; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-fake): port the fake store, code host and board onto the SDK`.
 
 ### Task 9: Fake plugins: connect ways, identity, fake-board provider and dev controls
 

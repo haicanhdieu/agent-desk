@@ -1,0 +1,229 @@
+import {
+  PluginError,
+  type CodePart,
+  type PluginDeps,
+  type PrState,
+  type RepoTarget,
+  type SkillChangeResult,
+  type Ticket,
+} from '@agentdesk/plugin-sdk';
+import { newComments, toEvents } from './board';
+import { FAKE_REPOS, FakeStore, formatTicketRef, parseTicketNumber, sha1 } from './store';
+
+const TOKEN_TTL_MS = 60 * 60 * 1000;
+const FAKE_LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
+const DEFAULT_SKILL_FOLDERS: readonly string[] = ['.claude/skills'];
+
+type CodeDeps = Pick<PluginDeps, 'now' | 'publicOrigin'>;
+
+function skillFoldersOf(t: RepoTarget): readonly string[] {
+  return t.skillFolders ?? DEFAULT_SKILL_FOLDERS;
+}
+
+function skillDescription(body: string): string {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(body);
+  if (!m?.[1]) return '';
+  const line = m[1].split(/\r?\n/).find((l) => l.startsWith('description:'));
+  if (!line) return '';
+  return line
+    .slice('description:'.length)
+    .trim()
+    .replace(/^(["'])(.*)\1$/, '$2');
+}
+
+export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
+  const conflict = (): PluginError => new PluginError('conflict');
+
+  /** The skill in the first folder that has it. */
+  async function find(t: RepoTarget, name: string) {
+    for (const folder of skillFoldersOf(t)) {
+      const file = await store.readSkillFile(t.repoPath, folder, name);
+      if (file) return { folder, file };
+    }
+    return null;
+  }
+
+  async function changeRequest(
+    t: RepoTarget,
+    action: 'create' | 'update' | 'delete',
+    name: string,
+    message: string,
+  ): Promise<SkillChangeResult> {
+    const targetBranch = t.defaultBranch ?? 'main';
+    const sourceBranch = `agent-desk/skill-${action}-${name}-${deps.now().getTime().toString(36)}`;
+    const id = await store.addChangeRequest({
+      repoPath: t.repoPath,
+      sourceBranch,
+      targetBranch,
+      title: `${action[0]?.toUpperCase()}${action.slice(1)} skill: ${name}`,
+      message,
+    });
+    return {
+      kind: 'change_request',
+      sourceBranch,
+      targetBranch,
+      url: `${deps.publicOrigin}/fake/${t.repoPath}/pulls/${id}`,
+      id,
+    };
+  }
+
+  return {
+    async listRepos(ctx) {
+      await store.assertActive(ctx.externalId);
+      return FAKE_REPOS.map((repoPath) => ({ repoPath, private: false, defaultBranch: 'main', updatedAt: null }));
+    },
+
+    async mintWorkspaceToken(ctx) {
+      await store.assertActive(ctx.externalId);
+      return { token: 'fake-workspace-token', expiresAt: new Date(deps.now().getTime() + TOKEN_TTL_MS).toISOString() };
+    },
+
+    async repoUrl(ctx, { repoPath }) {
+      await store.assertActive(ctx.externalId);
+      return `https://fake.invalid/${repoPath}.git`;
+    },
+
+    async fileUrlBase(ctx, { repoPath, ref }) {
+      await store.assertActive(ctx.externalId);
+      const refPath = ref.split('/').map(encodeURIComponent).join('/');
+      if (refPath === '') return null;
+      return `https://fake.invalid/${repoPath}/-/blob/${refPath}/`;
+    },
+
+    gitCredentialUsername: () => 'x-access-token',
+    cliTokenEnvName: () => 'GH_TOKEN',
+
+    checkoutRef({ kind, ref, defaultBranch }) {
+      if (kind !== 'pr') return defaultBranch ?? 'main';
+      const n = parseTicketNumber(ref);
+      if (n === null) throw new PluginError('not_found');
+      return `refs/pull/${n}/head`;
+    },
+
+    commitIdentity(user) {
+      if (!FAKE_LOGIN.test(user.login)) return null;
+      return { name: user.login, email: `${user.login}@users.noreply.fake.invalid` };
+    },
+
+    async listSkills(ctx, t) {
+      await store.assertActive(ctx.externalId);
+      const seen = new Set<string>();
+      const out: { name: string; description: string; folder: string }[] = [];
+      for (const folder of skillFoldersOf(t)) {
+        for (const name of await store.listSkillNames(t.repoPath, folder)) {
+          if (seen.has(name)) continue; // the folder searched first wins
+          const f = await store.readSkillFile(t.repoPath, folder, name);
+          if (!f) continue;
+          seen.add(name);
+          out.push({ name, description: skillDescription(f.body), folder: f.folder });
+        }
+      }
+      return out;
+    },
+
+    async readSkill(ctx, t, name) {
+      await store.assertActive(ctx.externalId);
+      const found = await find(t, name);
+      if (!found) throw new PluginError('not_found', { reason: 'skill_not_found' });
+      return { name, body: found.file.body, sha: found.file.sha, folder: found.file.folder };
+    },
+
+    async writeSkill(ctx, t, { name, body, message, sha }) {
+      await store.assertActive(ctx.externalId);
+      // GitHub semantics: updating needs the current sha; creating must not carry one.
+      const given = sha === '' ? undefined : sha; // empty sha is treated as absent, like GitHub
+      // A new skill goes to the default agent's folder; an edit goes to the folder the skill is in.
+      const target = skillFoldersOf(t)[0] ?? '';
+      const folder = given === undefined ? target : ((await find(t, name))?.folder ?? target);
+      const existing = await store.readSkillFile(t.repoPath, folder, name);
+      if (existing ? given !== existing.sha : given !== undefined) throw conflict();
+      if (await store.isBranchProtected(t.repoPath)) {
+        return changeRequest(t, existing ? 'update' : 'create', name, message);
+      }
+      const commitSha = await store.writeSkillFile(t.repoPath, folder, name, body);
+      return { kind: 'commit', commitSha, targetBranch: t.defaultBranch ?? 'main' };
+    },
+
+    async deleteSkill(ctx, t, { name, message }) {
+      await store.assertActive(ctx.externalId);
+      const found = await find(t, name);
+      if (!found) throw new PluginError('not_found', { reason: 'skill_not_found' });
+      if (await store.isBranchProtected(t.repoPath)) return changeRequest(t, 'delete', name, message);
+      if (!(await store.deleteSkillFile(t.repoPath, found.folder, name))) {
+        throw new PluginError('not_found', { reason: 'skill_not_found' });
+      }
+      return {
+        kind: 'commit',
+        commitSha: sha1(`delete:${name}:${message}`),
+        targetBranch: t.defaultBranch ?? 'main',
+      };
+    },
+
+    async readRepoFile(ctx, t, path) {
+      await store.assertActive(ctx.externalId);
+      return store.readRepoFile(t.repoPath, path);
+    },
+
+    async changeRequestStates(ctx, { repoPath, refs }) {
+      await store.assertActive(ctx.externalId);
+      const tickets = await store.listTickets();
+      const states: Record<string, PrState> = {};
+      const unresolved: string[] = [];
+      for (const ref of refs) {
+        const n = parseTicketNumber(ref);
+        const t = n === null ? undefined : tickets.find((x) => x.repoPath === repoPath && x.number === n);
+        if (t?.kind === 'pr' && t.prState) states[ref] = t.prState;
+        else unresolved.push(ref);
+      }
+      return { states, unresolved };
+    },
+
+    async findChangeRequest(ctx, { repoPath, branch }) {
+      await store.assertActive(ctx.externalId);
+      const cr = await store.findChangeRequest(repoPath, branch);
+      if (!cr) return null;
+      return { ref: `#${cr.id}`, url: `${deps.publicOrigin}/fake/${repoPath}/pulls/${cr.id}` };
+    },
+
+    async getChangeRequest(ctx, { repoPath, ref }): Promise<Ticket> {
+      await store.assertActive(ctx.externalId);
+      const n = parseTicketNumber(ref);
+      if (n === null) throw new PluginError('not_found');
+      const t = await store.getTicket(repoPath, n);
+      if (t?.kind === 'pr') {
+        return {
+          ref: formatTicketRef(t),
+          kind: 'pr',
+          title: t.title,
+          url: `http://fake.invalid/${t.repoPath}/pull/${t.number}`,
+          labels: t.labels,
+          linkedRefs: [],
+        };
+      }
+      const cr = (await store.listChangeRequests()).find((c) => c.repoPath === repoPath && c.id === String(n));
+      if (!cr) throw new PluginError('not_found');
+      return {
+        ref: `#${cr.id}`,
+        kind: 'pr',
+        title: cr.title,
+        url: `${deps.publicOrigin}/fake/${repoPath}/pulls/${cr.id}`,
+        labels: [],
+        linkedRefs: [],
+      };
+    },
+
+    async commentOnChangeRequest(ctx, { repoPath, ref, text }) {
+      await store.assertActive(ctx.externalId);
+      return { commentId: await store.postBotComment(repoPath, await store.canonicalRef(repoPath, ref), text) };
+    },
+
+    async pollChangeRequestEvents(ctx, { repoPath, cursor }) {
+      await store.assertActive(ctx.externalId);
+      const all = await newComments(store, repoPath, cursor.since, true);
+      const since = all.reduce((m, c) => (c.createdAt > m ? c.createdAt : m), cursor.since);
+      return { kind: 'events', events: await toEvents(store, ctx, all), cursor: { since, etag: null } };
+    },
+
+    runnerTools: [],
+  };
+}

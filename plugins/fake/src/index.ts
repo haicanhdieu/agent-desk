@@ -1,64 +1,36 @@
-import { notImplementedPackage, type ProviderManifest } from '@agentdesk/plugin-sdk';
+import { notImplementedPackage, type ProviderPackage } from '@agentdesk/plugin-sdk';
+import { createBoardPart } from './board';
+import { createCodePart } from './code';
+import { FakeConfigSchema, readFakeConfig } from './config';
+import { fakeBoardManifest, fakeManifest } from './manifest';
+import { FakeStore } from './store';
+import { createWebhookPart } from './webhook';
 
-export const fakeManifest: ProviderManifest = {
-  id: 'fake',
-  contractVersion: '1.0.0',
-  displayName: 'Fake',
-  logo: null,
-  changeRequestLabel: 'Pull request',
-  connect: [
-    {
-      id: 'app',
-      label: 'Install the fake app',
-      description: 'Agent Desk acts as an app on the repositories you choose.',
-      kind: 'redirect',
-      actsAsPerson: false,
-    },
-    {
-      id: 'token',
-      label: 'Use a pasted token',
-      description: 'Agent Desk acts with the token you paste.',
-      kind: 'form',
-      fields: [{ key: 'token', label: 'Token', type: 'secret' }],
-      actsAsPerson: false,
-    },
-    {
-      id: 'person',
-      label: 'Connect as yourself',
-      description: 'Agent Desk acts as you.',
-      kind: 'redirect',
-      actsAsPerson: true,
-    },
-  ],
-  intake: ['webhook', 'polling'],
-  offers: { code: true, board: true, identity: true },
-  secretShapes: ['fake-secret-[A-Za-z0-9]+'],
+export { fakeBoardManifest, fakeManifest };
+export { FAKE_SIGNATURE_HEADER, fakeSignature } from './webhook';
+
+/** The connect and identity parts are added by the fake connect task; connecting throws until then. */
+export const fakeProvider: ProviderPackage = {
+  manifest: fakeManifest,
+  config: FakeConfigSchema,
+  create(deps) {
+    const config = readFakeConfig(deps.config);
+    const store = new FakeStore(config.FAKE_STATE_DIR, deps.now);
+    const notYet = (): never => {
+      throw new Error('not implemented: replaced by Task 9');
+    };
+    return {
+      connect: {
+        startConnect: notYet,
+        completeConnect: notYet,
+        checkConnection: notYet,
+      },
+      webhook: createWebhookPart(config.FAKE_WEBHOOK_SECRET, deps.now),
+      board: createBoardPart(store),
+      code: createCodePart(store, deps),
+    };
+  },
 };
 
-export const fakeBoardManifest: ProviderManifest = {
-  id: 'fake-board',
-  contractVersion: '1.0.0',
-  displayName: 'Fake board',
-  logo: null,
-  changeRequestLabel: 'Change request',
-  connect: [
-    {
-      id: 'token',
-      label: 'Use an API token',
-      description: 'Agent Desk acts with the token you paste.',
-      kind: 'form',
-      fields: [
-        { key: 'siteUrl', label: 'Site URL', type: 'url', example: 'https://fake-board.example.test' },
-        { key: 'token', label: 'API token', type: 'secret' },
-      ],
-      actsAsPerson: false,
-    },
-  ],
-  intake: ['webhook', 'polling'],
-  offers: { code: false, board: true, identity: true },
-  secretShapes: ['fake-secret-[A-Za-z0-9]+'],
-};
-
-/** Placeholders until the fake plugin tasks replace them. */
-export const fakeProvider = notImplementedPackage(fakeManifest, 'Task 8 and Task 9');
+/** Placeholder until the fake connect task replaces it. */
 export const fakeBoardProvider = notImplementedPackage(fakeBoardManifest, 'Task 9');
