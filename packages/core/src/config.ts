@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
+import { BUILTIN_PROVIDER_PACKAGES } from './providers/builtin';
 import {
   ENDING_DEADLINE_SECONDS,
   RECONNECT_WINDOW_SECONDS,
@@ -109,6 +110,18 @@ export const ConfigSchema = z
     FAKE_STATE_DIR: blankDefault(z.string().default('.agentdesk/fake')),
     FAKE_WEBHOOK_SECRET: blankDefault(z.string().default('dev')),
     ENABLE_FAKE_PROVIDER: blankDefault(bool.default(false)),
+    /** Provider plugin ids to install, comma separated: `<provider>-code` and `<provider>-board`. Checked when the registry boots. */
+    PROVIDER_PLUGINS: blankDefault(
+      z
+        .string()
+        .default('github-code,github-board')
+        .transform((v) =>
+          v
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => id.length > 0),
+        ),
+    ),
     /** Where an agent's model list comes from: the provider's live list, or only the built-in names (local stack, e2e). */
     AGENT_MODELS_SOURCE: blankDefault(z.enum(['live', 'builtin']).default('live')),
     /** Where model list prices come from: `fake` (local stack, e2e, tests; not in production) or `off` (no sync, nothing priced). */
@@ -178,6 +191,13 @@ export const ConfigSchema = z
       if (cfg.ENABLE_FAKE_PROVIDER) {
         ctx.addIssue({ code: 'custom', path: ['ENABLE_FAKE_PROVIDER'], message: 'must not be true in production' });
       }
+      if (cfg.PROVIDER_PLUGINS.some((id) => id.startsWith('fake'))) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PROVIDER_PLUGINS'],
+          message: 'must not name a fake plugin in production',
+        });
+      }
       if (cfg.MODEL_PRICES_SOURCE === 'fake') {
         ctx.addIssue({ code: 'custom', path: ['MODEL_PRICES_SOURCE'], message: 'must not be fake in production' });
       }
@@ -206,6 +226,16 @@ export const ConfigSchema = z
 
 export type Config = z.infer<typeof ConfigSchema>;
 
+/** The config keys of every builtin provider package, merged. Each package's own schema decides what its keys must be. */
+const PluginConfigSchema = z.object(
+  Object.fromEntries(BUILTIN_PROVIDER_PACKAGES.flatMap((p) => Object.entries(p.config.shape))),
+);
+
+/** The provider plugin settings in `env` (what the builtin packages' config schemas pick out), passed to every plugin. */
+export function parsePluginConfig(env: Record<string, string | undefined>): Record<string, unknown> {
+  return PluginConfigSchema.parse(env);
+}
+
 /** The platform pool, or null when either total is unset (the pool is then 0 and every run waits as `pool_unset`). */
 export function poolFromConfig(
   cfg: Pick<Config, 'RESOURCE_POOL_CPU_MILLICORES' | 'RESOURCE_POOL_MEMORY_MIB'>,
@@ -233,12 +263,14 @@ export function findWorkspaceRoot(start: string): string | null {
  */
 export function parseConfig(env: Record<string, string | undefined>, opts: { cwd?: string } = {}): Config {
   const result = ConfigSchema.safeParse(env);
-  if (result.success) {
+  const plugins = PluginConfigSchema.safeParse(env);
+  if (result.success && plugins.success) {
     const dir = result.data.FAKE_STATE_DIR;
     if (isAbsolute(dir)) return result.data;
     const cwd = opts.cwd ?? process.cwd();
     return { ...result.data, FAKE_STATE_DIR: resolve(findWorkspaceRoot(cwd) ?? cwd, dir) };
   }
-  const lines = result.error.issues.map((i) => `  ${i.path.join('.') || '(config)'}: ${i.message}`);
+  const issues = [...(result.success ? [] : result.error.issues), ...(plugins.success ? [] : plugins.error.issues)];
+  const lines = issues.map((i) => `  ${i.path.join('.') || '(config)'}: ${i.message}`);
   throw new Error(`Invalid configuration:\n${lines.join('\n')}`);
 }

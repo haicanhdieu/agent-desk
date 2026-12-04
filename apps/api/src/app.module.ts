@@ -22,6 +22,7 @@ import { PlatformAdminsModule } from './platform-admins/platform-admins.module';
 import { ResourcesModule } from './resources/resources.module';
 import { TerminalModule } from './terminal/terminal.module';
 import { HealthController } from './health/health.controller';
+import { PluginHostModule } from './providers/plugin-host.module';
 import { ProjectSchedules } from './projects/project-schedules';
 import { ProjectsController } from './projects/projects.controller';
 import { ProjectsService } from './projects/projects.service';
@@ -48,6 +49,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     TemporalClientModule,
     AdapterRegistryModule,
     SecretStoreModule,
+    PluginHostModule,
     AuthModule,
     IntakeModule,
     KubeGatewayModule,

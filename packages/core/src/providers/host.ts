@@ -1,0 +1,194 @@
+import { and, eq, sql } from 'drizzle-orm';
+import { connections, withOrg, type Db } from '@agentdesk/db';
+import { isPluginError } from '@agentdesk/plugin-sdk';
+import type { BoardPart, CodePart, ConnectionContext, Credential } from '@agentdesk/plugin-sdk';
+import type { Clock } from '../clock';
+import type { SecretStore } from '../secrets/secret-store';
+import { connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
+import { ConnectionUnavailableError, ProviderReauthRequiredError, translatePluginError } from './errors';
+import type { InstalledProvider, ProviderRegistry } from './registry';
+
+export interface HostConnectionRow {
+  id: string;
+  orgId: string;
+  provider: string;
+  externalId: string;
+  config: Record<string, unknown>;
+  status: string;
+  capabilities: { code: boolean; board: boolean };
+}
+
+type Bound<T> = {
+  [K in keyof T]: T[K] extends (ctx: ConnectionContext, ...a: infer A) => infer R ? (...a: A) => R : T[K];
+};
+export type BoundCode = Bound<CodePart>;
+export type BoundBoard = Bound<BoardPart>;
+
+export interface BoundConnection {
+  row: HostConnectionRow;
+  /** Null when no installed plugin serves the row's provider. */
+  provider: InstalledProvider | null;
+  code(): BoundCode;
+  board(): BoundBoard;
+  check(): Promise<'ok' | 'reauth' | 'unavailable'>;
+}
+
+export interface PluginHost {
+  registry: ProviderRegistry;
+  bind(row: HostConnectionRow): Promise<BoundConnection>;
+  /** A withOrg read; null when the connection is not in that org. */
+  load(orgId: string, connectionId: string): Promise<BoundConnection | null>;
+  saveCredential(orgId: string, connectionId: string, credential: Credential, webhookSecret?: string): Promise<void>;
+  /** A SecretStore read only, no db. */
+  webhookSecret(orgId: string, connectionId: string): Promise<string | null>;
+}
+
+/** Methods of the code and board parts that take no connection context first: bound as they are. */
+const NO_CONTEXT = new Set(['gitCredentialUsername', 'cliTokenEnvName', 'checkoutRef', 'commitIdentity']);
+
+export function createPluginHost(d: {
+  db: Db;
+  secrets: SecretStore;
+  registry: ProviderRegistry;
+  clock: Clock;
+  log: { warn(f: object, m: string): void };
+}): PluginHost {
+  async function markRevoked(row: HostConnectionRow): Promise<void> {
+    await withOrg(d.db, row.orgId, (tx) =>
+      tx
+        .update(connections)
+        .set({ status: 'revoked' })
+        .where(and(eq(connections.id, row.id), eq(connections.orgId, row.orgId))),
+    );
+  }
+
+  /** Turns a plugin failure into the error callers know; a reauth also marks the connection revoked. */
+  async function fail(row: HostConnectionRow, e: unknown, args: readonly unknown[]): Promise<never> {
+    const mapped = translatePluginError(e, args);
+    if (!mapped) throw e;
+    if (mapped instanceof ProviderReauthRequiredError) await markRevoked(row);
+    throw mapped;
+  }
+
+  async function readCredential(row: HostConnectionRow, provider: InstalledProvider): Promise<Credential> {
+    const name = connectionSecretName(row.orgId, row.id);
+    const current = (await d.secrets.get(name)) ?? {};
+    const connect = provider.runtime().connect;
+    const expiresAt = connect.credentialExpiresAt?.(current) ?? null;
+    if (!connect.refreshCredential || !isExpiring(expiresAt, d.clock.now())) return current;
+    const refresh = connect.refreshCredential.bind(connect);
+    const expiresWithin = connect.credentialExpiresAt?.bind(connect);
+
+    // One refresh at a time per connection: the winner writes the new credential, the others read it after the lock.
+    const credential = await withOrg(d.db, row.orgId, async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('connection-refresh:' || ${row.id}::text))`);
+      const fresh = (await d.secrets.get(name)) ?? {};
+      if (!isExpiring(expiresWithin?.(fresh) ?? null, d.clock.now())) return fresh;
+      try {
+        const next = await refresh({
+          connectionId: row.id,
+          externalId: row.externalId,
+          config: row.config,
+          credential: fresh,
+        });
+        await d.secrets.put(name, next.credential);
+        return next.credential;
+      } catch (e) {
+        // Reauth is recorded in this transaction, so the row reads needs_reconnect even though the bind fails.
+        if (isPluginError(e) && e.code === 'reauth') {
+          await tx
+            .update(connections)
+            .set({ status: 'revoked' })
+            .where(and(eq(connections.id, row.id), eq(connections.orgId, row.orgId)));
+          return null;
+        }
+        throw e;
+      }
+    }).catch((e: unknown) => fail(row, e, []));
+    if (credential === null) throw new ProviderReauthRequiredError();
+    return credential;
+  }
+
+  function bindPart<T extends object>(row: HostConnectionRow, part: T, ctx: ConnectionContext): Bound<T> {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(part)) {
+      if (typeof value !== 'function') {
+        out[key] = value;
+      } else if (NO_CONTEXT.has(key)) {
+        out[key] = (...args: unknown[]) => value.apply(part, args);
+      } else {
+        out[key] = async (...args: unknown[]) => {
+          try {
+            return await value.call(part, ctx, ...args);
+          } catch (e) {
+            return fail(row, e, args);
+          }
+        };
+      }
+    }
+    // The keys of `out` are exactly the keys of `part`, with each context-taking method bound; TS cannot see through the loop.
+    return out as Bound<T>;
+  }
+
+  async function bind(row: HostConnectionRow): Promise<BoundConnection> {
+    const provider = d.registry.get(row.provider);
+    const credential = provider ? await readCredential(row, provider) : {};
+    const ctx: ConnectionContext = { connectionId: row.id, externalId: row.externalId, config: row.config, credential };
+    return {
+      row,
+      provider,
+      code() {
+        const part = provider?.capabilities.code ? provider.runtime().code : undefined;
+        if (!part) throw new ConnectionUnavailableError('no installed plugin serves code for this connection');
+        return bindPart(row, part, ctx);
+      },
+      board() {
+        const part = provider?.capabilities.board ? provider.runtime().board : undefined;
+        if (!part) throw new ConnectionUnavailableError('no installed plugin serves the board for this connection');
+        return bindPart(row, part, ctx);
+      },
+      async check() {
+        if (!provider) return 'unavailable';
+        try {
+          return await provider.runtime().connect.checkConnection(ctx);
+        } catch (e) {
+          if (isPluginError(e)) return e.code === 'reauth' ? 'reauth' : 'unavailable';
+          throw e;
+        }
+      },
+    };
+  }
+
+  return {
+    registry: d.registry,
+    bind,
+    async load(orgId, connectionId) {
+      const [found] = await withOrg(d.db, orgId, (tx) =>
+        tx
+          .select()
+          .from(connections)
+          .where(and(eq(connections.id, connectionId), eq(connections.orgId, orgId))),
+      );
+      if (!found) return null;
+      return bind({
+        id: found.id,
+        orgId: found.orgId,
+        provider: found.provider,
+        externalId: found.externalId,
+        config: found.config,
+        status: found.status,
+        capabilities: found.capabilities,
+      });
+    },
+    async saveCredential(orgId, connectionId, credential, webhookSecret) {
+      await d.secrets.put(connectionSecretName(orgId, connectionId), credential);
+      if (webhookSecret !== undefined) {
+        await d.secrets.put(connectionWebhookSecretName(orgId, connectionId), { secret: webhookSecret });
+      }
+    },
+    async webhookSecret(orgId, connectionId) {
+      const data = await d.secrets.get(connectionWebhookSecretName(orgId, connectionId));
+      return data?.secret ?? null;
+    },
+  };
+}

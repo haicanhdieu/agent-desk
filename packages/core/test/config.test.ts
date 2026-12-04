@@ -131,6 +131,38 @@ describe('plugin and setup config', () => {
   });
 });
 
+describe('PROVIDER_PLUGINS', () => {
+  it('PROVIDER_PLUGINS defaults to github-code,github-board', () => {
+    expect(parseConfig(base).PROVIDER_PLUGINS).toEqual(['github-code', 'github-board']);
+  });
+
+  it('PROVIDER_PLUGINS reads a comma separated list and ignores blanks and spaces', () => {
+    expect(parseConfig({ ...base, PROVIDER_PLUGINS: ' gitlab-code , fake-board ,' }).PROVIDER_PLUGINS).toEqual([
+      'gitlab-code',
+      'fake-board',
+    ]);
+  });
+
+  it('fake-code is refused in production', () => {
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      KUBE_MODE: 'incluster',
+      RUN_VOLUME_STORAGE_CLASS: 'standard',
+    };
+    expect(() => parseConfig({ ...prod, PROVIDER_PLUGINS: 'github-code,fake-code' })).toThrow(/PROVIDER_PLUGINS/);
+    expect(() => parseConfig({ ...prod, PROVIDER_PLUGINS: 'fake-board-board' })).toThrow(/PROVIDER_PLUGINS/);
+    expect(parseConfig({ ...prod, PROVIDER_PLUGINS: 'github-code' }).PROVIDER_PLUGINS).toEqual(['github-code']);
+  });
+
+  it('fake plugins are allowed outside production', () => {
+    expect(parseConfig({ ...base, PROVIDER_PLUGINS: 'fake-code,fake-board' }).PROVIDER_PLUGINS).toEqual([
+      'fake-code',
+      'fake-board',
+    ]);
+  });
+});
+
 describe('FAKE_STATE_DIR (R21)', () => {
   const root = mkdtempSync(join(tmpdir(), 'ws-root-'));
   writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages: []\n');

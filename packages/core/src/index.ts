@@ -33,3 +33,4 @@ export * from './adapters/price-source';
 export * from './price-catalog';
 export * from './usage';
 export * from './resources';
+export * from './providers';
