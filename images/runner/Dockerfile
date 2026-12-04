@@ -7,8 +7,8 @@ ARG CLAUDE_CODE_VERSION=2.1.323
 # latest, a tag or a range. The OpenCode sha256 is of its linux-arm64 platform binary (the install note in spike.json);
 # the build fails when the installed binary differs. Nothing else is installed for other agents.
 ARG CODEX_VERSION=0.172.0
-ARG OPENCODE_VERSION=2.4.1
-ARG OPENCODE_SHA256=6495e0563da9966f8c2a2ff564c8561158c5751b65a1dde421b1dcfd43af3b6b
+ARG OPENCODE_VERSION=2.4.4
+ARG OPENCODE_SHA256=e723c791a60d354708fffa446f2201548f0841fb62687dc30662bfdda44e761a
 # Pinned like Claude Code (security.md). The keyring checksum guards the apt repo's signing key.
 ARG GH_VERSION=2.106.1
 

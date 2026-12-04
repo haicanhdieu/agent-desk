@@ -251,12 +251,26 @@ describe('skills: folders follow the project default agent', () => {
     await makeDefault(p.projectId, 'opencode');
     await store.writeSkillFile(p.repoPath, GENERIC, 'shared', 'x');
     await store.writeSkillFile(p.repoPath, '.opencode/skills', 'own', 'x');
+    await store.writeSkillFile(p.repoPath, '.claude/skills', 'claude-only', 'x');
+    await store.writeSkillFile(p.repoPath, GENERIC, 'dup', 'generic dup');
+    await store.writeSkillFile(p.repoPath, '.claude/skills', 'dup', 'claude dup');
     expect((await listOf(p.projectId)).map((x) => x.path)).toEqual([
+      '.claude/skills/claude-only/SKILL.md',
+      '.agents/skills/dup/SKILL.md',
       '.opencode/skills/own/SKILL.md',
       '.agents/skills/shared/SKILL.md',
     ]);
     expect((await putIn(p.projectId, 'made', { body: 'new', message: 'add' })).statusCode).toBe(200);
     expect((await store.readSkillFile(p.repoPath, '.opencode/skills', 'made'))?.body).toBe('new');
+  });
+
+  it('an edit of a skill that lives only in .claude/skills for an OpenCode project stays in .claude/skills', async () => {
+    const p = await fresh();
+    await makeDefault(p.projectId, 'opencode');
+    const sha = await store.writeSkillFile(p.repoPath, '.claude/skills', 'cl', 'v1');
+    expect((await putIn(p.projectId, 'cl', { body: 'v2', message: 'edit', sha })).statusCode).toBe(200);
+    expect((await store.readSkillFile(p.repoPath, '.claude/skills', 'cl'))?.body).toBe('v2');
+    expect(await store.readSkillFile(p.repoPath, '.opencode/skills', 'cl')).toBeNull();
   });
 
   it("another org's folders never show: org B sees 404 for the project and its skills stay unlisted for it", async () => {

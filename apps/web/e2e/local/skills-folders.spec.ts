@@ -94,3 +94,44 @@ test('TC-299.2: a Codex project lists only .agents/skills, names it, and a new s
       await rm(skillFile(folder, name), { force: true });
   }
 });
+
+test('TC-299.3: an OpenCode project lists .opencode, .agents and .claude skills; the first folder wins a duplicate', async ({
+  page,
+}) => {
+  const prefix = `f${hex()}-`;
+  const own = `${prefix}own`;
+  const generic = `${prefix}generic`;
+  const claude = `${prefix}claude`;
+  const dup = `${prefix}dup`;
+  const files: [string, string][] = [
+    ['.opencode/skills', own],
+    ['.agents/skills', generic],
+    ['.claude/skills', claude],
+    ['.opencode/skills', dup],
+    ['.agents/skills', dup],
+    ['.claude/skills', dup],
+  ];
+  try {
+    for (const [folder, name] of files) await seed(folder, name, `---\ndescription: in ${folder}\n---\n`);
+    const { handle, projectId } = await signInAndStartProject(page, 'opencode');
+    expect(
+      names(await listed(page, projectId), prefix)
+        .map((s) => s.path)
+        .sort(),
+    ).toEqual(
+      [
+        `.opencode/skills/${own}/SKILL.md`,
+        `.agents/skills/${generic}/SKILL.md`,
+        `.claude/skills/${claude}/SKILL.md`,
+        `.opencode/skills/${dup}/SKILL.md`,
+      ].sort(),
+    );
+
+    await page.goto(`/o/${handle}/p/${projectId}/desk/skills`);
+    await expect(page.getByText('.opencode/skills/ or .agents/skills/ or .claude/skills/ on main')).toBeVisible();
+    const list = page.getByRole('navigation', { name: 'Skills' });
+    await expect(list.getByRole('link', { name: new RegExp(claude) })).toBeVisible();
+  } finally {
+    for (const [folder, name] of files) await rm(skillFile(folder, name), { force: true });
+  }
+});

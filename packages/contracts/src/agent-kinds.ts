@@ -125,12 +125,15 @@ const AGENT_SKILL_FOLDER: Record<AgentKind, string> = {
 
 /**
  * The repo folders the Skills page searches for an agent kind, in precedence order: only folders that agent's CLI
- * really loads. Claude Code reads `.claude/skills` only; the others also read `.agents/skills`. When a skill name is
- * in both, the first folder wins.
+ * really loads. Claude Code reads `.claude/skills` only; Codex also reads `.agents/skills`; OpenCode reads its own,
+ * `.agents/skills` and `.claude/skills`. When a skill name is in several, the first folder wins.
  */
 export function skillFolders(kind: AgentKind): string[] {
   if (kind === 'claude') return [AGENT_SKILL_FOLDER.claude];
-  return [...new Set([AGENT_SKILL_FOLDER[kind], SKILL_FOLDER_GENERIC])];
+  const folders = [AGENT_SKILL_FOLDER[kind], SKILL_FOLDER_GENERIC];
+  // OpenCode (2.4.4, checked against the CLI) also loads `.claude/skills`, after `.opencode` and `.agents`.
+  if (kind === 'opencode') folders.push(AGENT_SKILL_FOLDER.claude);
+  return [...new Set(folders)];
 }
 
 export const AGENT_KINDS_COMING_SOON: readonly { id: string; label: string; logo: string }[] = [
