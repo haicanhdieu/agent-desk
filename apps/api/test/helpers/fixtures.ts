@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { BoundConnection, PluginHost } from '@agentdesk/core';
 import type { TestApp } from './app';
 
 /** Listed by `wideFakeRepos` with default branch `develop` (every other repo uses `main`). */
@@ -22,6 +23,41 @@ export const wideFakeRepos = (
     });
   },
 });
+
+const WIDE_FAKE_REPOS = [
+  ...Array.from({ length: 60 }, (_, i) => ({
+    repoPath: `dev/p-${i}`,
+    private: false,
+    defaultBranch: 'main',
+    updatedAt: null,
+  })),
+  ...['dev/demo', 'dev/demo-2', 'dev/demo-3', 'dev/demo-4'].map((repoPath) => ({
+    repoPath,
+    private: false,
+    defaultBranch: 'main',
+    updatedAt: null,
+  })),
+  { repoPath: DEVELOP_REPO, private: false, defaultBranch: 'develop', updatedAt: null },
+];
+
+/**
+ * The plugin host with the fake code part listing the same wide repo set as `wideFakeRepos`. `createTestApp` applies it
+ * whenever `wrapAdapters` is passed, so project create (which lists repos through the host) works for arbitrary repoPaths.
+ */
+export function wideFakeHost(host: PluginHost): PluginHost {
+  const widen = (bound: BoundConnection): BoundConnection =>
+    bound.row.provider === 'fake'
+      ? { ...bound, code: () => ({ ...bound.code(), listRepos: async () => WIDE_FAKE_REPOS }) }
+      : bound;
+  return {
+    ...host,
+    bind: async (row) => widen(await host.bind(row)),
+    load: async (orgId, connectionId) => {
+      const bound = await host.load(orgId, connectionId);
+      return bound ? widen(bound) : null;
+    },
+  };
+}
 
 /** Installs the fake provider for the cookie's org and returns the connection id. */
 export async function installFake(t: TestApp, cookie: string): Promise<string> {

@@ -6,7 +6,9 @@ import type { Logger } from 'pino';
 import {
   MemorySecretStore,
   createAdapterRegistry,
+  createPluginHost,
   systemClock,
+  type ProviderRegistry,
   type Clock,
   type AdapterRegistry,
   type AgentHttpGet,
@@ -27,7 +29,9 @@ import { KUBE_GATEWAY } from '../../src/kube/kube-gateway.module';
 import { PR_STATE_LOOKUP, PR_STATE_LOOKUP_DEFAULTS, type PrStateLookupOptions } from '../../src/tickets/pr-state-cache';
 import { SECRET_STORE } from '../../src/secrets/secret-store.module';
 import { TEMPORAL_CLIENT } from '../../src/temporal/temporal-client.module';
+import { PLUGIN_HOST, PROVIDER_REGISTRY } from '../../src/providers/plugin-host.module';
 import { FakeTemporalClient } from './fake-temporal';
+import { wideFakeHost } from './fixtures';
 
 export { FakeTemporalClient } from './fake-temporal';
 
@@ -127,6 +131,14 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       builder
         .overrideProvider(PR_STATE_LOOKUP)
         .useValue({ clock: systemClock, ...PR_STATE_LOOKUP_DEFAULTS, ...options.prStateLookup });
+    if (options.wrapAdapters)
+      builder.overrideProvider(PLUGIN_HOST).useFactory({
+        inject: [DB, SECRET_STORE, PROVIDER_REGISTRY],
+        factory: (d: Db, s: MemorySecretStore, registry: ProviderRegistry) =>
+          wideFakeHost(
+            createPluginHost({ db: d, secrets: s, registry, clock: systemClock, log: createLogger('silent') }),
+          ),
+      });
     const moduleRef = await builder
       .overrideProvider(CONFIG)
       .useValue(config)

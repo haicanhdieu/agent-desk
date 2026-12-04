@@ -969,11 +969,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 3 `CreateProjectRequest`/`ProjectDto`; Task 4 `projects.boardPath`; Task 5 host.
 - Produces: create resolves `codeConnectionId ?? connectionId` and `(boardConnectionId, boardPath) ?? (code connection, repoPath)`; both connections must be in the session org (404 otherwise), the code one must offer installed code, the board one installed board (400 `{ field: 'codeConnectionId' | 'boardConnectionId' }` otherwise, FR-10); `triggerMode` must be one the board plugin's `intake` declares (400); repo must be in `listRepos`, board in `listBoards` (400). `ProjectDto` fills `boardProvider`, `boardPath`, `codeHealth`, `boardHealth`, account names; `repoUrl`/`skillFileBaseUrl` via the code plugin; polling schedule uses the board connection. Replaces the Task 3 projects placeholders.
 
-- [ ] **Step 1: Write failing tests**: `creates a mixed project (fake code + fake-board board) and returns both` (BR-8), `legacy connectionId body creates a same-connection project` (BR-9, BR-28), `a board-only connection as code answers 400` (BR-7), `a board connection of another org answers 404`, `polling on a webhook-only board plugin answers 400` (BR-10), `the same repo twice on one code connection answers 409`, `two projects may share a board`, `health fields read needs_reconnect for a revoked board connection`, access: org admin allowed, member 403, org B 404.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- projects`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): create projects with a repository and a board from any connection`.
+- [x] **Step 1: Write failing tests**: `creates a mixed project (fake code + fake-board board) and returns both` (BR-8), `legacy connectionId body creates a same-connection project` (BR-9, BR-28), `a board-only connection as code answers 400` (BR-7), `a board connection of another org answers 404`, `polling on a webhook-only board plugin answers 400` (BR-10), `the same repo twice on one code connection answers 409`, `two projects may share a board`, `health fields read needs_reconnect for a revoked board connection`, access: org admin allowed, member 403, org B 404.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- projects`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(api): create projects with a repository and a board from any connection`.
 
 ### Task 18: API tickets, skills and repo plugins on the plugin host
 

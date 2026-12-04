@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { ScheduleNotFoundError, WorkflowNotFoundError } from '@temporalio/client';
 import type { Page, ProjectDto } from '@agentdesk/contracts';
-import { SIGNAL, credentialSecretName, projectEnvSecretName } from '@agentdesk/core';
+import { SIGNAL, credentialSecretName, projectEnvSecretName, type PluginHost } from '@agentdesk/core';
+import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -17,18 +18,9 @@ let aliceOrg: string;
 
 beforeAll(async () => {
   t = await createTestApp({
-    wrapAdapters: (real) => ({
-      ...real,
-      codeHost: (provider) => {
-        const host = real.codeHost(provider);
-        if (provider !== 'fake') return host;
-        const repos = ['dev/demo', 'dev/dup', ...Array.from({ length: 300 }, (_, i) => `dev/demo-${i + 1}`)];
-        return Object.assign(Object.create(host), {
-          listRepos: async () => repos.map((repoPath) => ({ repoPath, private: false, defaultBranch: 'main' })),
-        });
-      },
-    }),
+    env: { PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board' },
   });
+  widenFakeRepos(t.app.get<PluginHost>(PLUGIN_HOST));
   aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, aliceOrg, 'alice', 'owner', { type: 'org' });
@@ -60,6 +52,33 @@ async function asOrg(orgId: string, text: string, params: unknown[] = []): Promi
 }
 async function aliceOrgId(): Promise<string> {
   return aliceOrg;
+}
+
+/** The repositories the fake code plugin lists for these tests (the plugin itself lists three). */
+const WIDE_REPOS = [
+  'dev/demo',
+  'dev/dup',
+  ...Array.from({ length: 300 }, (_, i) => `dev/demo-${i + 1}`),
+  ...['mixed', 'legacy', 'poll', 'twice', 'shared', 'health', 'access'].flatMap((p) =>
+    [1, 2, 3].map((n) => `dev/${p}-${n}`),
+  ),
+];
+
+/** Makes the fake code plugin list WIDE_REPOS on this app's plugin host. */
+function widenFakeRepos(host: PluginHost): void {
+  const load = host.load.bind(host);
+  host.load = async (orgId, id) => {
+    const bound = await load(orgId, id);
+    if (bound?.row.provider !== 'fake') return bound;
+    return {
+      ...bound,
+      code: () => ({
+        ...bound.code(),
+        listRepos: async () =>
+          WIDE_REPOS.map((repoPath) => ({ repoPath, private: false, defaultBranch: 'main', updatedAt: null })),
+      }),
+    };
+  };
 }
 
 let seq = 0;
@@ -1045,5 +1064,189 @@ describe('projects: permission (BR-18, BR-33, BR-29)', () => {
 
     expect((await list(admin)).items.map((x) => x.id)).toEqual(before.items.map((x) => x.id));
     expect((await get(p1.id)).statusCode).toBe(200);
+  });
+});
+
+describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28)', () => {
+  const boardFields = (email: string) => ({
+    site: 'https://fake-board.example.test',
+    email,
+    apiKey: 'fake-secret-board1',
+  });
+  const post = (payload: Record<string, unknown>, cookie = alice) =>
+    t.app.inject({ method: 'POST', url: '/api/projects', headers: { cookie }, payload });
+  const getProject = (id: string, cookie = alice) =>
+    t.app.inject({ method: 'GET', url: `/api/projects/${id}`, headers: { cookie } });
+  /** Connects a fake-board account (board only) and returns the connection id. */
+  async function connectBoard(cookie: string, email: string): Promise<string> {
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/connections/fake-board',
+      headers: { cookie },
+      payload: { method: 'key', fields: boardFields(email) },
+    });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    return (res.json() as { id: string }).id;
+  }
+  const pointers = (res: { json(): unknown }): string[] =>
+    (res.json() as { errors: { pointer: string }[] }).errors.map((e) => e.pointer);
+  let boardConnectionId: string;
+  beforeAll(async () => {
+    boardConnectionId = await connectBoard(alice, 'kim@example.test');
+  });
+
+  it('creates a mixed project (fake code + fake-board board) and returns both', async () => {
+    const res = await post({
+      codeConnectionId: connectionId,
+      repoPath: 'dev/mixed-1',
+      boardConnectionId,
+      boardPath: 'dev/demo',
+      triggerMode: 'webhook',
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const created = expectContract('projects.create', res) as ProjectDto;
+    expect(created).toMatchObject({
+      repoPath: 'dev/mixed-1',
+      codeProvider: 'fake',
+      codeConnectionId: connectionId,
+      boardProvider: 'fake-board',
+      boardConnectionId,
+      boardPath: 'dev/demo',
+      codeHealth: 'working',
+      boardHealth: 'working',
+      boardAccountName: 'kim@example.test',
+    });
+    expect(created.codeAccountName).not.toBeNull();
+    expect(created.repoUrl).toBe('https://fake.invalid/dev/mixed-1');
+    const read = expectContract('projects.get', await getProject(created.id)) as ProjectDto;
+    expect(read).toMatchObject({ boardProvider: 'fake-board', boardPath: 'dev/demo', boardHealth: 'working' });
+  });
+
+  it('legacy connectionId body creates a same-connection project (BR-9, BR-28)', async () => {
+    const res = await post({ connectionId, repoPath: 'dev/legacy-1', triggerMode: 'webhook' });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(expectContract('projects.create', res)).toMatchObject({
+      codeConnectionId: connectionId,
+      boardConnectionId: connectionId,
+      boardPath: 'dev/legacy-1',
+      boardProvider: 'fake',
+      codeProvider: 'fake',
+    });
+  });
+
+  it('a board-only connection as code answers 400, and a board that is not listed answers 400 (BR-7)', async () => {
+    const asCode = await post({ codeConnectionId: boardConnectionId, repoPath: 'dev/demo-1', triggerMode: 'webhook' });
+    expect(asCode.statusCode).toBe(400);
+    expect(pointers(asCode)).toEqual(['/codeConnectionId']);
+    const asBoard = await post({
+      codeConnectionId: connectionId,
+      repoPath: 'dev/demo-1',
+      boardConnectionId: boardConnectionId,
+      boardPath: 'dev/not-a-board',
+      triggerMode: 'webhook',
+    });
+    expect(asBoard.statusCode).toBe(400);
+    expect(pointers(asBoard)).toEqual(['/boardPath']);
+  });
+
+  it('a board connection of another org answers 404', async () => {
+    const bobBoard = await connectBoard(bob, 'bob@example.test');
+    const res = await post({
+      codeConnectionId: connectionId,
+      repoPath: 'dev/demo-2',
+      boardConnectionId: bobBoard,
+      boardPath: 'dev/demo',
+      triggerMode: 'webhook',
+    });
+    expect(res.statusCode).toBe(404);
+    const reverse = await post({ codeConnectionId: connectionId, repoPath: 'dev/demo-2', triggerMode: 'webhook' }, bob);
+    expect(reverse.statusCode).toBe(404);
+  });
+
+  it('polling on a webhook-only board plugin answers 400 (BR-10)', async () => {
+    const host = t.app.get<PluginHost>(PLUGIN_HOST);
+    const load = host.load.bind(host);
+    host.load = async (orgId, id) => {
+      const bound = await load(orgId, id);
+      if (!bound?.provider || bound.row.provider !== 'fake-board') return bound;
+      const manifest = { ...bound.provider.manifest, intake: ['webhook' as const] };
+      return { ...bound, provider: { ...bound.provider, manifest } };
+    };
+    try {
+      const body = {
+        codeConnectionId: connectionId,
+        repoPath: 'dev/poll-2',
+        boardConnectionId,
+        boardPath: 'dev/demo-2',
+      };
+      const polling = await post({ ...body, triggerMode: 'polling' });
+      expect(polling.statusCode).toBe(400);
+      expect(pointers(polling)).toEqual(['/triggerMode']);
+      expect((await post({ ...body, repoPath: 'dev/poll-3', triggerMode: 'webhook' })).statusCode).toBe(201);
+    } finally {
+      host.load = load;
+    }
+  });
+
+  it('polling with a board connection creates the poll schedule', async () => {
+    const res = await post({
+      codeConnectionId: connectionId,
+      repoPath: 'dev/poll-1',
+      boardConnectionId,
+      boardPath: 'dev/demo-3',
+      triggerMode: 'polling',
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const created = res.json() as ProjectDto;
+    expect(t.temporal.callsOfKind('scheduleCreate')).toHaveLength(1);
+    const rows = await asOrg(aliceOrg, 'select board_connection_id from projects where id = $1', [created.id]);
+    expect(rows.rows[0]?.['board_connection_id']).toBe(boardConnectionId);
+  });
+
+  it('the same repo twice on one code connection answers 409', async () => {
+    const body = { codeConnectionId: connectionId, repoPath: 'dev/twice-1', boardConnectionId, boardPath: 'dev/demo' };
+    expect((await post({ ...body, triggerMode: 'webhook' })).statusCode).toBe(201);
+    expect((await post({ ...body, triggerMode: 'webhook' })).statusCode).toBe(409);
+  });
+
+  it('two projects may share a board', async () => {
+    const body = { codeConnectionId: connectionId, boardConnectionId, boardPath: 'dev/demo-2', triggerMode: 'webhook' };
+    expect((await post({ ...body, repoPath: 'dev/shared-1' })).statusCode).toBe(201);
+    expect((await post({ ...body, repoPath: 'dev/shared-2' })).statusCode).toBe(201);
+  });
+
+  it('health fields read needs_reconnect for a revoked board connection', async () => {
+    const own = await connectBoard(alice, 'revoked@example.test');
+    const created = (
+      await post({
+        codeConnectionId: connectionId,
+        repoPath: 'dev/health-1',
+        boardConnectionId: own,
+        boardPath: 'dev/demo',
+        triggerMode: 'webhook',
+      })
+    ).json() as ProjectDto;
+    expect(created.boardHealth).toBe('working');
+    await asOrg(aliceOrg, "update connections set status = 'revoked' where id = $1", [own]);
+    const read = expectContract('projects.get', await getProject(created.id)) as ProjectDto;
+    expect(read).toMatchObject({ boardHealth: 'needs_reconnect', codeHealth: 'working' });
+    const listed = (
+      await t.app.inject({ method: 'GET', url: '/api/projects?pageSize=100', headers: { cookie: alice } })
+    ).json() as Page<ProjectDto>;
+    expect(listed.items.find((p) => p.id === created.id)).toMatchObject({ boardHealth: 'needs_reconnect' });
+  });
+
+  it('access: an org admin may create, a member gets 403 and org B gets 404', async () => {
+    const admin = await inviteAndLogin(t, aliceOrg, 'board-admin', 'admin', { type: 'org' });
+    const member = await inviteAndLogin(t, aliceOrg, 'board-member', 'member', { type: 'org' });
+    const body = {
+      codeConnectionId: connectionId,
+      boardConnectionId,
+      boardPath: 'dev/demo',
+      triggerMode: 'webhook',
+    };
+    expect((await post({ ...body, repoPath: 'dev/access-1' }, admin)).statusCode).toBe(201);
+    expect((await post({ ...body, repoPath: 'dev/access-2' }, member)).statusCode).toBe(403);
+    expect((await post({ ...body, repoPath: 'dev/access-3' }, bob)).statusCode).toBe(404);
   });
 });
