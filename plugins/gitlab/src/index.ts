@@ -1,28 +1,26 @@
-import { notImplementedPackage, type ProviderManifest } from '@agentdesk/plugin-sdk';
+import type { ProviderPackage } from '@agentdesk/plugin-sdk';
+import { createBoardPart } from './board';
+import { GitlabClient } from './client';
+import { GitlabConfigSchema, readGitlabConfig } from './config';
+import { createConnectPart } from './connect';
+import { createIdentityPart } from './identity';
+import { gitlabManifest } from './manifest';
+import { createWebhookPart } from './webhook';
 
-export const gitlabManifest: ProviderManifest = {
-  id: 'gitlab',
-  contractVersion: '1.0.0',
-  displayName: 'GitLab',
-  logo: null,
-  changeRequestLabel: 'Merge request',
-  connect: [
-    {
-      id: 'token',
-      label: 'Use an access token',
-      description: 'Agent Desk acts with the token you paste, on the projects it can reach.',
-      kind: 'form',
-      fields: [
-        { key: 'baseUrl', label: 'GitLab URL', type: 'url', example: 'https://gitlab.com' },
-        { key: 'token', label: 'Access token', type: 'secret' },
-      ],
-      actsAsPerson: false,
-    },
-  ],
-  intake: ['webhook', 'polling'],
-  offers: { code: true, board: true, identity: true },
-  secretShapes: ['glpat-[A-Za-z0-9_-]{20,}'],
+export { gitlabManifest };
+export { formatIssueRef, formatMergeRequestRef, parseIssueRef } from './refs';
+
+/** The code part (`code`) is added by the GitLab code-host task; the manifest already offers it. */
+export const gitlabProvider: ProviderPackage = {
+  manifest: gitlabManifest,
+  config: GitlabConfigSchema,
+  create(deps) {
+    const client = new GitlabClient(deps, readGitlabConfig(deps.config));
+    return {
+      connect: createConnectPart(client),
+      webhook: createWebhookPart(),
+      board: createBoardPart(client),
+      identity: createIdentityPart(client),
+    };
+  },
 };
-
-/** Placeholder until the GitLab plugin tasks replace it. */
-export const gitlabProvider = notImplementedPackage(gitlabManifest, 'Task 10 and Task 11');

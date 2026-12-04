@@ -785,11 +785,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 1 SDK, Task 2 test kit.
 - Produces: `gitlabProvider` manifest id `gitlab`, `displayName: 'GitLab'`, `changeRequestLabel: 'Merge request'`, intake `['webhook','polling']`, offers code/board/identity, connect methods `token` (form: `token` secret, "Use a project or group access token") and `person` (OAuth, `actsAsPerson: true`); config `GITLAB_BASE_URL` (default `https://gitlab.com`), `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET`; `secretShapes` `glpat-…`, `gloas-…`, `glrt-…`. Webhook: `X-Gitlab-Token` compared in constant time with the per-connection secret; note hooks map to side `board` for issues (`ticketRef` `#N`) and side `code` for merge requests (`!N`). `authorTrusted` = author is a project member with access level ≥ Developer (30) (spec Agent call). `registerWebhook` creates a project hook with the secret token. Fixtures built from GitLab's published API examples, scrubbed; the README names each doc source.
 
-- [ ] **Step 1: Write failing tests**: `verifyWebhook refuses a wrong token and a missing header`, `an issue note parses to side board with ref #N`, `a merge request note parses to side code with ref !N`, `a non-member author has authorTrusted false`, `pollEvents pages notes since the cursor`, `401 → reauth`, `429 → rate_limited`, `completeConnect(token) reads the token's user and project`, `completeConnect(person) exchanges the code and stores the refresh token`, `refreshCredential returns a new access token and expiry`, `registerWebhook posts the hook with the secret`, `listBoards lists projects with open issue counts`, `completeLink returns id and username`, and the contract test.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-gitlab test`; expect FAIL.
-- [ ] **Step 3: Implement** the modules (`fetch` + Zod only).
-- [ ] **Step 4: Run** the package tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-gitlab): add GitLab connect, webhook, board and identity`.
+- [x] **Step 1: Write failing tests**: `verifyWebhook refuses a wrong token and a missing header`, `an issue note parses to side board with ref #N`, `a merge request note parses to side code with ref !N`, `a non-member author has authorTrusted false`, `pollEvents pages notes since the cursor`, `401 → reauth`, `429 → rate_limited`, `completeConnect(token) reads the token's user and project`, `completeConnect(person) exchanges the code and stores the refresh token`, `refreshCredential returns a new access token and expiry`, `registerWebhook posts the hook with the secret`, `listBoards lists projects with open issue counts`, `completeLink returns id and username`, and the contract test.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-gitlab test`; expect FAIL.
+- [x] **Step 3: Implement** the modules (`fetch` + Zod only).
+- [x] **Step 4: Run** the package tests; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-gitlab): add GitLab connect, webhook, board and identity`.
 
 ### Task 11: GitLab plugin: code and the glab runner tool
 
