@@ -46,7 +46,7 @@ Create a todo per step.
    | E2E (`--e2e`)     | only the added or changed Playwright specs, and specs importing a changed helper; it starts and stops the stack for local specs                          |
 
    No full suite runs locally (Vitest reruns a whole package only when its `package.json` or config changes). Package, baseline and sensitive-path coverage floors need full coverage, so remote CI checks them; this step never replaces CI.
-   - **Reuse.** A caller that already ran the script on this same head passes its result: reuse it and rerun nothing. Rerun only when the head changed since. A `verify.sh` result from another skill does not count: it has no coverage or build gate. A caller with e2e results for this head (dev-build's E2E verifier) has covered the e2e gate: run the script without `--e2e`.
+   - **Reuse.** A caller that already ran the script on this same head passes its result: reuse it and rerun nothing. Rerun only when the head changed since. A `verify.sh` result from another skill does not count: it has no coverage or build gate. A caller with e2e results for this head (dev-build's Gate verifier) has covered the e2e gate: run the script without `--e2e`.
    - If `fix` changed files, commit them and run the script again.
    - Every check must pass. A failing, cancelled or unavailable check blocks the PR: report it and stop, unless the user explicitly bypasses preflight. Never weaken a check to make it pass, and never count remote CI as local evidence.
    - **Allowed gaps**, only when the script prints them: `E2E NOT RUN` (no container engine) and `NOT RUN: image build` (runner pod). List them in the PR body as not run, never as passed.

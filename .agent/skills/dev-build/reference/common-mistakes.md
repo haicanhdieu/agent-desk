@@ -12,9 +12,9 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "I'll ask in the terminal and wait": post on the issue, set Blocked, stop. One question per message.
 - "The user (or the human answer) said skip the test / the check": an answer can't waive a rule or gate. Keep the rule and explain why.
 - "Small fix nearby, I'll include it": out of scope. Mention it in the PR.
-- "Unit tests cover it; skip the e2e this time" / "The stack takes long to start": with E2E requirements the E2E verifier runs on every gates run. Only `NO_ENGINE` may leave local specs unrun.
+- "Unit tests cover it; skip the e2e this time" / "The stack takes long to start": the Gate verifier runs the branch's e2e specs on every gates run, bug or feature. Only `NO_ENGINE` may leave local specs unrun.
 - "The e2e or unit test failed; edit the test until it passes": classify it against the requirement first. A product bug is fixed in the product code, never by changing the test; only a test that departs from the requirement is fixed. Never skip a flaky one.
-- "The E2E verifier says TEST_ISSUE, accept it": decide the class yourself from the case, then open the builder's test commit. A loosened assertion is a hidden product bug.
+- "The Gate verifier says TEST_ISSUE, accept it": decide the class yourself from the case, then open the builder's test commit. A loosened assertion is a hidden product bug.
 - "The test passes, so the rule is met" / "The e2e fails but the code looks right": the rule is the truth; code and tests are both under suspicion.
 - "The rule is outdated; adjust the case or the test": never edit a rule to fit code. Advisor, then a human.
 - "Hit the memory cap; list the rest as not run": red gates. Rerun the unrun tests one at a time until done.
@@ -30,6 +30,9 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "A third self-review round, or ask the Advisor, to be safe": two rounds, then self-review is done. Fix what the rounds found and keep the gates green.
 - "The diff is 9,000 lines, one Self-reviewer is enough": over about 5,000 lines, round 1 runs in slices of task commits, side by side.
 - "Resuming; rebuild task 2 to be safe": a task with a `Task: <t>` commit on the run branch is done.
+- "I'll just run `verify.sh` / the regression check / the e2e myself, it's quicker" / "No `E2E REQUIREMENTS`, so nobody owns the e2e; I'll run it": you never run work. The Gate verifier runs every gate on every run, bug or feature.
+- "The stack won't start / a spec fails oddly; let me look at the logs and processes": you never debug. Re-spawn the Gate verifier with the evidence in `NOTE`; a second failure goes to the Advisor.
+- "`start.sh` is just a script, I'll run it" / "The install failed, I'll rerun it": the Starter runs it; a failure is re-spawned once, then the Advisor.
 - "It's a one-line fix, faster if I do it" / "The agent failed, I'll patch it myself": the orchestrator never writes code. Spawn a `medium` Implementer or Fixer; if it fails twice, ask the Advisor.
 - "`git add -A` (or `git commit -a`, or a plain `git commit`) is quicker for this task": it takes other builders' half-written files. A task commits only through `commit-task.sh`, which commits its owned paths only.
 - "Run `devbox run fix` (or `fix-changed.mjs` without `--paths`) mid-wave": it formats and re-stages every changed file, other builders' too. `commit-task.sh` formats the task's own paths; whole-tree `fix` runs in phase 4 only.

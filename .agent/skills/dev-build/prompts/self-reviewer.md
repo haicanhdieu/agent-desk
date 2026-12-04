@@ -33,6 +33,8 @@ Do this:
 
    The diff must not edit the "## E2E requirements" section: a change to it is a finding. Start each of these findings with "E2E <BR id>/<TC id>:" and quote the Expected text it breaks. A rule that contradicts another rule, or cannot be checked as written, is a finding that starts with "E2E RULE:"; do not resolve it yourself.
 
+7. Integration tests. The Docker-only integration tests and the patch-coverage gate do not run locally, so read them: `git -C {CHECKOUT} grep -n <each behavior, function, route or message this diff changes> HEAD -- '*.int.test.ts'` (and their snapshots). An assertion that still encodes the old behavior is a finding (`integration`, file:line, the old and new behavior). In round 2, only for behavior changed since round 1.
+
 Reply with exactly these sections:
 
 ```text
@@ -42,5 +44,6 @@ SCOPE: <changed lines, out-of-scope changes or "none">
 TDD EVIDENCE: <what you checked and what you found>
 E2E COVERAGE: <step 6 only: one line per case you were told to check, none left out:
   <TC id> → <test file:line, or "no test"> → matches | finding; otherwise "no E2E requirements">
+INT TESTS: <step 7: the greps you ran and each stale assertion, or "none found">
 JUDGMENT CALLS: <choices visible in the diff that a reviewer should know, or "none">
 ```
