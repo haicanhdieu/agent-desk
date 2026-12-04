@@ -920,11 +920,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 5 `PluginHost.webhookSecret`, registry; Task 14 `IntakeService.process`.
 - Produces: `POST /webhooks/:provider` (secret `null` → the plugin's deployment secret) and `POST /webhooks/:provider/:orgId/:connectionId` (`orgId`, `connectionId` parsed as uuid → 404 otherwise; secret from `host.webhookSecret`, none → 401). Order: provider lookup (unknown or not installed → 404), raw body present, secret, `verifyWebhook` (bad → 401), then `parseWebhook` and intake. The per-connection route also checks after parsing that the event's `externalId` equals that connection's `externalId` (else 401) before intake. Raw body is passed base64.
 
-- [ ] **Step 1: Write failing tests**: `wrong signature on the per-connection route answers 401 and runs no query` (spy on the pool), `missing secret answers 401 with no query`, `unknown provider answers 404`, `a removed plugin's provider answers 404` (FR-8), `non-uuid orgId answers 404`, `a valid fake-board delivery creates a run (202)`, `an event whose externalId differs from the connection answers 401`, `the deployment route keeps today's GitHub-style behaviour for fake`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- webhooks`; expect FAIL.
-- [ ] **Step 3: Implement** both handlers.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): add per-connection webhooks verified by the provider plugin`.
+- [x] **Step 1: Write failing tests**: `wrong signature on the per-connection route answers 401 and runs no query` (spy on the pool), `missing secret answers 401 with no query`, `unknown provider answers 404`, `a removed plugin's provider answers 404` (FR-8), `non-uuid orgId answers 404`, `a valid fake-board delivery creates a run (202)`, `an event whose externalId differs from the connection answers 401`, `the deployment route keeps today's GitHub-style behaviour for fake`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- webhooks`; expect FAIL.
+- [x] **Step 3: Implement** both handlers.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(api): add per-connection webhooks verified by the provider plugin`.
 
 ### Task 16: API providers and connections on the plugin host
 

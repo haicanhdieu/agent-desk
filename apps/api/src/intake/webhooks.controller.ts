@@ -11,10 +11,29 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { Provider } from '@agentdesk/contracts';
-import { fromLegacyEvent, type AdapterRegistry, type BoardAdapter } from '@agentdesk/core';
-import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
+import { connectionSecretName, type PluginHost, type SecretStore } from '@agentdesk/core';
+import { CONFIG, type Config } from '../config/config.module';
+import { PLUGIN_HOST } from '../providers/plugin-host.module';
+import { SECRET_STORE } from '../secrets/secret-store.module';
 import { IntakeService } from './intake.service';
+
+const Uuid = z.uuid();
+
+/** Header values as plain strings for the plugin: a repeated header is joined, an absent one left out. */
+function plainHeaders(headers: FastifyRequest['headers']): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (typeof value === 'string') out[name] = value;
+    else if (Array.isArray(value)) out[name] = value.join(', ');
+  }
+  return out;
+}
+
+type WebhookPartOf = NonNullable<
+  ReturnType<NonNullable<ReturnType<PluginHost['registry']['get']>>['runtime']>['webhook']
+>;
 
 export interface WebhookResponse {
   outcome: string;
@@ -25,9 +44,21 @@ export interface WebhookResponse {
 export class WebhooksController {
   constructor(
     @Inject(IntakeService) private readonly intake: IntakeService,
-    @Inject(ADAPTER_REGISTRY) private readonly registry: AdapterRegistry,
+    @Inject(PLUGIN_HOST) private readonly host: PluginHost,
+    @Inject(SECRET_STORE) private readonly secrets: SecretStore,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
+  /** The installed provider's webhook part, or a 404: an unknown name and a removed plugin look the same. */
+  private webhookPart(providerParam: string): { provider: string; part: WebhookPartOf } {
+    const provider = Provider.safeParse(providerParam);
+    if (!provider.success) throw new NotFoundException('Unknown provider');
+    const part = this.host.registry.get(provider.data)?.runtime().webhook;
+    if (!part) throw new NotFoundException('Unknown provider');
+    return { provider: provider.data, part };
+  }
+
+  /** The deployment-wide route: the plugin verifies with its own deployment secret. */
   @Post(':provider')
   @HttpCode(200)
   async receive(
@@ -35,23 +66,74 @@ export class WebhooksController {
     @Req() req: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<WebhookResponse> {
-    const provider = Provider.safeParse(providerParam);
-    if (!provider.success) throw new NotFoundException('Unknown provider');
-    let board: BoardAdapter;
-    try {
-      board = this.registry.board(provider.data);
-    } catch {
-      throw new NotFoundException('Unknown provider');
-    }
+    const { provider, part } = this.webhookPart(providerParam);
     const raw = req.rawWebhookBody;
     if (!raw) throw new BadRequestException('Missing request body');
+    const headers = plainHeaders(req.headers);
+    const rawBody = raw.toString('utf8');
 
-    // Secrets are resolved by the adapter (config default); no per-connection secret store exists yet.
-    const event = await board.verifyAndParseWebhook(req.headers, raw, async () => undefined);
-    if (event === 'bad_signature') throw new UnauthorizedException('Invalid signature');
-    if (event === null) return { outcome: 'ignored' };
+    const verdict = await part.verifyWebhook({ headers, rawBody, secret: null });
+    if (verdict !== 'ok') throw new UnauthorizedException('Invalid signature');
+    const parsed = await part.parseWebhook({ headers, rawBody });
+    if (parsed === null) return { outcome: 'ignored' };
+    return this.intakeEvent(provider, parsed, reply);
+  }
 
-    const result = await this.intake.process(fromLegacyEvent(event), 'webhook');
+  /** The per-connection route: verified with that connection's own webhook secret, and only for that connection's events. */
+  @Post(':provider/:orgId/:connectionId')
+  @HttpCode(200)
+  async receiveForConnection(
+    @Param('provider') providerParam: string,
+    @Param('orgId') orgParam: string,
+    @Param('connectionId') connectionParam: string,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<WebhookResponse> {
+    const { provider, part } = this.webhookPart(providerParam);
+    const orgId = Uuid.safeParse(orgParam);
+    const connectionId = Uuid.safeParse(connectionParam);
+    if (!orgId.success || !connectionId.success) throw new NotFoundException('Unknown connection');
+    const raw = req.rawWebhookBody;
+    if (!raw) throw new BadRequestException('Missing request body');
+    const headers = plainHeaders(req.headers);
+    const rawBody = raw.toString('utf8');
+
+    // Secret store reads only until the signature is verified: no database access before that.
+    const secret = await this.host.webhookSecret(orgId.data, connectionId.data);
+    if (secret === null) throw new UnauthorizedException('Invalid signature');
+    const credential = (await this.secrets.get(connectionSecretName(orgId.data, connectionId.data))) ?? undefined;
+    const callbackUrl = new URL(
+      `/webhooks/${provider}/${orgId.data}/${connectionId.data}`,
+      this.config.PUBLIC_ORIGIN,
+    ).toString();
+    const verdict = await part.verifyWebhook({
+      headers,
+      rawBody,
+      secret,
+      callbackUrl,
+      ...(credential ? { credential } : {}),
+    });
+    if (verdict !== 'ok') throw new UnauthorizedException('Invalid signature');
+
+    const bound = await this.host.load(orgId.data, connectionId.data);
+    if (!bound || bound.row.provider !== provider) throw new NotFoundException('Unknown connection');
+    const parsed = await part.parseWebhook({
+      headers,
+      rawBody,
+      connection: { connectionId: connectionId.data, externalId: bound.row.externalId },
+      ...(credential ? { credential } : {}),
+    });
+    if (parsed === null) return { outcome: 'ignored' };
+    if (parsed.event.externalId !== bound.row.externalId) throw new UnauthorizedException('Invalid signature');
+    return this.intakeEvent(provider, parsed, reply);
+  }
+
+  private async intakeEvent(
+    provider: string,
+    parsed: NonNullable<Awaited<ReturnType<WebhookPartOf['parseWebhook']>>>,
+    reply: FastifyReply,
+  ): Promise<WebhookResponse> {
+    const result = await this.intake.process({ ...parsed.event, provider, side: parsed.side }, 'webhook');
     if (result.outcome === 'run_created') void reply.status(202);
     // A suspension is not revealed to the sender: same body as an event with no command (ADR-0038).
     if (result.outcome === 'ignored_org_suspended') return { outcome: 'ignored' };

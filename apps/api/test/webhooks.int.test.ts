@@ -2,8 +2,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { and, eq } from 'drizzle-orm';
 import { runs, withOrg } from '@agentdesk/db';
-import { FAKE_SIGNATURE_HEADER, FakeStore, fakeSignature } from '@agentdesk/core';
+import {
+  FAKE_SIGNATURE_HEADER,
+  FakeStore,
+  connectionWebhookSecretName,
+  fakeSignature,
+  type SecretStore,
+} from '@agentdesk/core';
 import { IntakeService } from '../src/intake/intake.service';
+import { SECRET_STORE } from '../src/secrets/secret-store.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { DEVELOP_REPO, freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
@@ -58,19 +65,23 @@ const inboundCount = async (): Promise<number> =>
   Number(((await admin.query('select count(*) as n from inbound_events')).rows[0] as { n: string }).n);
 
 let seq = 0;
+/** Associations the fake plugin's `authorTrusted` stands for (owner, member, collaborator). */
+const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+
 function webhook(over: Record<string, unknown> = {}, signWith = t.config.FAKE_WEBHOOK_SECRET) {
   seq += 1;
+  const { authorAssociation = 'OWNER', ...rest } = over;
   const raw = JSON.stringify({
     deliveryId: `wh-${seq}-${Date.now()}`,
     commentId: `wc-${seq}-${Date.now()}`,
     repoPath,
-    ticketRef: '7',
+    ticketRef: '#7',
     ticketKind: 'issue',
     body: '/fix now',
     author: 'alice',
-    authorAssociation: 'OWNER',
+    authorTrusted: TRUSTED_ASSOCIATIONS.includes(String(authorAssociation)),
     externalId,
-    ...over,
+    ...rest,
   });
   return {
     raw,
@@ -117,7 +128,7 @@ describe('POST /webhooks/:provider', () => {
     expect(res.statusCode).toBe(202);
     expect(res.json()).toEqual({ outcome: 'run_created' });
     const rows = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.projectId, projectId)));
-    const run = rows.find((r) => r.ticketRef === '7');
+    const run = rows.find((r) => r.ticketRef === '#7');
     expect(run).toMatchObject({
       status: 'queued',
       command: 'fix',
@@ -148,7 +159,7 @@ describe('POST /webhooks/:provider', () => {
           orgId,
           projectId,
           command: 'fix',
-          ticketRef: '11',
+          ticketRef: '#11',
           ticketKind: 'issue',
           checkoutRef: 'main',
           triggerSource: 'webhook',
@@ -158,11 +169,11 @@ describe('POST /webhooks/:provider', () => {
         })
         .returning({ id: runs.id }),
     );
-    const bad = await webhook({ ticketRef: '11', body: '/reply Use Postgres' }, 'wrong-secret').send();
+    const bad = await webhook({ ticketRef: '#11', body: '/reply Use Postgres' }, 'wrong-secret').send();
     expect(bad.statusCode).toBe(401);
     expect(t.temporal.callsOfKind('update')).toHaveLength(0);
 
-    const res = await webhook({ ticketRef: '11', body: '/reply Use Postgres' }).send();
+    const res = await webhook({ ticketRef: '#11', body: '/reply Use Postgres' }).send();
     expect(res.json()).toEqual({ outcome: 'reply_delivered' });
     expect(t.temporal.callsOfKind('start')).toHaveLength(0);
     const updates = t.temporal.callsOfKind('update');
@@ -200,7 +211,7 @@ describe('POST /webhooks/:provider', () => {
     expect(rule.statusCode).toBe(201);
 
     await new FakeStore(stateDir).addTicket({ repoPath, number: 71, kind: 'issue', title: 'Shared', labels: [] });
-    const w = webhook({ ticketRef: '71' });
+    const w = webhook({ ticketRef: '#71' });
     const res = await w.send();
     expect(res.statusCode).toBe(202);
     expect(res.json()).toEqual({ outcome: 'run_created' });
@@ -226,10 +237,10 @@ describe('POST /webhooks/:provider', () => {
 
   it('a commenter who is not linked to a user is 200 ignored_owner_unlinked and starts nothing', async () => {
     t.temporal.reset();
-    const res = await webhook({ author: 'nobody-linked', ticketRef: '31' }).send();
+    const res = await webhook({ author: 'nobody-linked', ticketRef: '#31' }).send();
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ outcome: 'ignored_owner_unlinked' });
-    const rows = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ticketRef, '31')));
+    const rows = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ticketRef, '#31')));
     expect(rows).toHaveLength(0);
     expect(t.temporal.callsOfKind('start')).toHaveLength(0);
   });
@@ -237,10 +248,10 @@ describe('POST /webhooks/:provider', () => {
   it('a linked viewer is 200 ignored_owner_not_permitted and starts nothing', async () => {
     t.temporal.reset();
     await inviteAndLogin(t, orgId, 'vera', 'viewer', { type: 'org' });
-    const res = await webhook({ author: 'vera', authorAssociation: 'MEMBER', ticketRef: '32' }).send();
+    const res = await webhook({ author: 'vera', authorAssociation: 'MEMBER', ticketRef: '#32' }).send();
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ outcome: 'ignored_owner_not_permitted' });
-    const rows = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ticketRef, '32')));
+    const rows = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ticketRef, '#32')));
     expect(rows).toHaveLength(0);
     expect(t.temporal.callsOfKind('start')).toHaveLength(0);
   });
@@ -274,7 +285,7 @@ describe('POST /webhooks/:provider', () => {
       title: 'T',
       labels: [],
     });
-    const res = await webhook({ repoPath: DEVELOP_REPO, ticketRef: '3' }).send();
+    const res = await webhook({ repoPath: DEVELOP_REPO, ticketRef: '#3' }).send();
     expect(res.statusCode).toBe(202);
     const [row] = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.projectId, devProjectId)));
     expect(row?.checkoutRef).toBe('develop');
@@ -283,16 +294,16 @@ describe('POST /webhooks/:provider', () => {
   it('Temporal down: still 202, run stays queued without workflow_id', async () => {
     t.temporal.reset();
     t.temporal.failing = true;
-    const res = await webhook({ ticketRef: '8', ticketKind: 'issue' }).send();
+    const res = await webhook({ ticketRef: '#8', ticketKind: 'issue' }).send();
     t.temporal.failing = false;
     expect(res.statusCode).toBe(202);
-    const rows = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ticketRef, '8')));
+    const rows = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ticketRef, '#8')));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: 'queued', workflowId: null });
   });
 
   it('ignored and unknown deliveries are 200', async () => {
-    const ignored = await webhook({ body: 'no command here', ticketRef: '9' }).send();
+    const ignored = await webhook({ body: 'no command here', ticketRef: '#9' }).send();
     expect(ignored.statusCode).toBe(200);
     expect(ignored.json()).toEqual({ outcome: 'ignored_no_command' });
     const unknown = await webhook({ externalId: 'fake-nobody' }).send();
@@ -304,8 +315,9 @@ describe('POST /webhooks/:provider', () => {
   });
 
   it('unknown or unregistered provider is 404; the route is public', async () => {
-    const github = await t.app.inject({ method: 'POST', url: '/webhooks/github', payload: {} });
-    expect(github.statusCode).toBe(404);
+    // github is installed by this file's env, so the "not installed" provider is gitlab.
+    const gitlab = await t.app.inject({ method: 'POST', url: '/webhooks/gitlab', payload: {} });
+    expect(gitlab.statusCode).toBe(404);
     const nonsense = await t.app.inject({ method: 'POST', url: '/webhooks/nope', payload: {} });
     expect(nonsense.statusCode).toBe(404);
   });
@@ -343,7 +355,7 @@ describe('POST /webhooks/:provider', () => {
     });
     expect(rule.statusCode).toBe(201);
     // ticket 4040 does not exist on the fake board, so fetching its labels fails
-    const res = await webhook({ body: '/lbl', ticketRef: '4040' }).send();
+    const res = await webhook({ body: '/lbl', ticketRef: '#4040' }).send();
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ outcome: 'error' });
   });
@@ -373,7 +385,7 @@ describe('POST /webhooks/:provider for a suspended organization', () => {
     const query = vi.spyOn(t.db.pool, 'query');
     try {
       const before = await inboundCount();
-      const res = await webhook({ ticketRef: '61' }, 'wrong-secret').send();
+      const res = await webhook({ ticketRef: '#61' }, 'wrong-secret').send();
       expect(res.statusCode).toBe(401);
       expect(spy).toHaveBeenCalledTimes(0);
       expect(connect).toHaveBeenCalledTimes(0);
@@ -391,15 +403,15 @@ describe('POST /webhooks/:provider for a suspended organization', () => {
     t.temporal.reset();
     await setStatus('suspended');
     try {
-      const res = await webhook({ ticketRef: '62' }).send();
+      const res = await webhook({ ticketRef: '#62' }).send();
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ outcome: 'ignored' });
       expect(t.temporal.callsOfKind('start')).toHaveLength(0);
-      const rows = await admin.query(`select outcome from inbound_events where ticket_ref = '62' and org_id = $1`, [
+      const rows = await admin.query(`select outcome from inbound_events where ticket_ref = '#62' and org_id = $1`, [
         orgId,
       ]);
       expect(rows.rows).toEqual([{ outcome: 'ignored_org_suspended' }]);
-      const made = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ticketRef, '62')));
+      const made = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.ticketRef, '#62')));
       expect(made).toHaveLength(0);
     } finally {
       await setStatus('active');
@@ -408,8 +420,118 @@ describe('POST /webhooks/:provider for a suspended organization', () => {
 
   it('after reactivation a new delivery starts a run again', async () => {
     t.temporal.reset();
-    const res = await webhook({ ticketRef: '63' }).send();
+    const res = await webhook({ ticketRef: '#63' }).send();
     expect(res.statusCode).toBe(202);
+  });
+});
+
+describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
+  const CONNECTION_SECRET = 'per-connection-secret';
+  const none = '00000000-0000-4000-8000-000000000001';
+  let secrets: SecretStore;
+  let ticket = 700;
+
+  beforeAll(async () => {
+    secrets = t.app.get<SecretStore>(SECRET_STORE);
+    await secrets.put(connectionWebhookSecretName(orgId, connectionId), { secret: CONNECTION_SECRET });
+  });
+
+  async function delivery(over: Record<string, unknown> = {}, signWith = CONNECTION_SECRET) {
+    ticket += 1;
+    await new FakeStore(stateDir).addTicket({ repoPath, number: ticket, kind: 'issue', title: 'Conn', labels: [] });
+    const raw = JSON.stringify({
+      deliveryId: `cw-${ticket}-${Date.now()}`,
+      commentId: `cc-${ticket}-${Date.now()}`,
+      repoPath,
+      ticketRef: String(ticket),
+      ticketKind: 'issue',
+      body: '/fix now',
+      author: 'alice',
+      externalId,
+      ...over,
+    });
+    return {
+      raw,
+      send: (url = `/webhooks/fake/${orgId}/${connectionId}`) =>
+        t.app.inject({
+          method: 'POST',
+          url,
+          headers: { 'content-type': 'application/json', [FAKE_SIGNATURE_HEADER]: fakeSignature(raw, signWith) },
+          payload: raw,
+        }),
+    };
+  }
+
+  const noDatabaseAccess = async (send: () => Promise<{ statusCode: number }>): Promise<number> => {
+    const connect = vi.spyOn(t.db.pool, 'connect');
+    const query = vi.spyOn(t.db.pool, 'query');
+    try {
+      const { statusCode } = await send();
+      expect(connect).toHaveBeenCalledTimes(0);
+      expect(query).toHaveBeenCalledTimes(0);
+      return statusCode;
+    } finally {
+      connect.mockRestore();
+      query.mockRestore();
+    }
+  };
+
+  it('a valid delivery signed with the connection secret creates a run (202)', async () => {
+    t.temporal.reset();
+    const d = await delivery();
+    const res = await d.send();
+    expect(res.statusCode).toBe(202);
+    expect(res.json()).toEqual({ outcome: 'run_created' });
+    expect(t.temporal.callsOfKind('start')).toHaveLength(1);
+  });
+
+  it('the deployment secret does not open a per-connection route', async () => {
+    const d = await delivery({}, t.config.FAKE_WEBHOOK_SECRET);
+    expect((await d.send()).statusCode).toBe(401);
+  });
+
+  it('a wrong signature answers 401 and runs no query', async () => {
+    const before = await inboundCount();
+    const d = await delivery({}, 'wrong-secret');
+    expect(await noDatabaseAccess(() => d.send())).toBe(401);
+    expect(await inboundCount()).toBe(before);
+  });
+
+  it('a connection with no webhook secret answers 401 and runs no query', async () => {
+    const d = await delivery();
+    expect(await noDatabaseAccess(() => d.send(`/webhooks/fake/${orgId}/${none}`))).toBe(401);
+  });
+
+  it('an unknown provider answers 404', async () => {
+    const d = await delivery();
+    expect((await d.send(`/webhooks/nope/${orgId}/${connectionId}`)).statusCode).toBe(404);
+  });
+
+  it("a removed plugin's provider answers 404", async () => {
+    const d = await delivery();
+    expect((await d.send(`/webhooks/gitlab/${orgId}/${connectionId}`)).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'POST', url: '/webhooks/gitlab', payload: {} })).statusCode).toBe(404);
+  });
+
+  it('a non-uuid orgId or connectionId answers 404', async () => {
+    const d = await delivery();
+    expect((await d.send(`/webhooks/fake/not-a-uuid/${connectionId}`)).statusCode).toBe(404);
+    expect((await d.send(`/webhooks/fake/${orgId}/not-a-uuid`)).statusCode).toBe(404);
+  });
+
+  it('an event whose externalId differs from the connection answers 401 and starts nothing', async () => {
+    t.temporal.reset();
+    const d = await delivery({ externalId: 'fake-someone-else' });
+    expect((await d.send()).statusCode).toBe(401);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+  });
+
+  it("a delivery for another org's connection id answers 401 or 404 and starts nothing", async () => {
+    t.temporal.reset();
+    await secrets.put(connectionWebhookSecretName(none, connectionId), { secret: CONNECTION_SECRET });
+    const d = await delivery();
+    expect([401, 404]).toContain((await d.send(`/webhooks/fake/${none}/${connectionId}`)).statusCode);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
   });
 });
 
@@ -640,7 +762,7 @@ describe('run owner by webhook', () => {
       title: `T${ticketSeq}`,
       labels: [],
     });
-    return String(ticketSeq);
+    return `#${ticketSeq}`;
   }
 
   const comment = (p: { repoPath: string }, ticketRef: string, over: Record<string, unknown>) =>
