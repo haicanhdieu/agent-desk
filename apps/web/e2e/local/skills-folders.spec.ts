@@ -147,7 +147,7 @@ test('TC-299.4: a skill that is a symlink in .claude/skills is listed, edited an
     await mkdir(dirname(skillFile('.claude/skills', name)), { recursive: true });
     await symlink(`../../.agents/skills/${name}.md`, skillFile('.claude/skills', name));
     const { handle, projectId } = await signInAndStartProject(page, 'claude');
-    expect(names(await listed(page, projectId), name).map((s) => s.path)).toEqual([`.claude/skills/${name}/SKILL.md`]);
+    expect(names(await listed(page, projectId), name).map((s) => s.path)).toEqual([`.agents/skills/${name}/SKILL.md`]);
 
     await page.goto(`/o/${handle}/p/${projectId}/desk/skills`);
     await expect(
@@ -194,7 +194,7 @@ test('TC-299.4: a project whose .claude/skills folder is a symlink lists, reads,
     );
     await swapPlaceholder(page.request, handle, project.id, 'claude');
     expect(names(await listed(page, project.id), prefix).map((s) => s.path)).toEqual([
-      `.claude/skills/${name}/SKILL.md`,
+      `.agents/skills/${name}/SKILL.md`,
     ]);
 
     await page.goto(`/o/${handle}/p/${project.id}/desk/skills`);

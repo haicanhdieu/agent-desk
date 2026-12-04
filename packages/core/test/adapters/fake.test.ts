@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -292,7 +292,9 @@ describe('fake code host', () => {
         expect(await store.listSkillNames(project.repoPath, 'up')).toEqual([]);
         expect(await store.readSkillFile(project.repoPath, 'up', 'secret')).toBeNull();
         expect(await store.listSkillNames(project.repoPath, 'abs')).toEqual([]);
-        await expect(store.writeSkillFile(project.repoPath, 'up', 'secret', 'x')).rejects.toThrow(/outside/);
+        await expect(store.writeSkillFile(project.repoPath, 'up', 'secret', 'x')).rejects.toBeInstanceOf(
+          SkillNotFoundError,
+        );
         expect((await store.readSkillFile('dev/demo-2', '.claude/skills', 'secret'))?.body).toBe('other repo');
       });
 
@@ -302,6 +304,71 @@ describe('fake code host', () => {
         await store.linkSkillPath(project.repoPath, '.claude/skills/fix.md', '../../docs/readme.md');
 
         expect(await store.readSkillFile(project.repoPath, '.claude/skills', 'fix')).toBeNull();
+      });
+
+      it('a link to a skill file of another name inside a known folder is not followed', async () => {
+        const store = new FakeStore(dir, clock);
+        await store.writeSkillFile(project.repoPath, '.agents/skills', 'other', 'not fix');
+        await store.linkSkillPath(project.repoPath, '.claude/skills/fix.md', '../../.agents/skills/other.md');
+
+        expect(await store.readSkillFile(project.repoPath, '.claude/skills', 'fix')).toBeNull();
+        await expect(store.writeSkillFile(project.repoPath, '.claude/skills', 'fix', 'x')).rejects.toBeInstanceOf(
+          SkillNotFoundError,
+        );
+        expect((await store.readSkillFile(project.repoPath, '.agents/skills', 'other'))?.body).toBe('not fix');
+      });
+
+      it('a link to the repo root is broken: nothing listed, read or written, and no raw error', async () => {
+        const store = new FakeStore(dir, clock);
+        const host = new FakeCodeHostAdapter(store, clock, 'http://x');
+        const claude = { ...project, skillFolders: ['.claude/skills'] };
+        await store.writeSkillFile(project.repoPath, '.agents/skills', 'fix', 'v1');
+        await store.linkSkillPath(project.repoPath, '.claude/skills', '..');
+
+        expect(await store.listSkillNames(project.repoPath, '.claude/skills')).toEqual([]);
+        expect(await store.readSkillFile(project.repoPath, '.claude/skills', 'fix')).toBeNull();
+        expect(await host.listSkills(claude)).toEqual([]);
+        await expect(host.writeSkill(claude, 'new', 'b', 'm')).rejects.toBeInstanceOf(SkillNotFoundError);
+      });
+
+      it('a dangling file link followed by a create writes the real file the link names', async () => {
+        const store = new FakeStore(dir, clock);
+        const host = new FakeCodeHostAdapter(store, clock, 'http://x');
+        await store.linkSkillPath(project.repoPath, '.claude/skills/fix.md', '../../.agents/skills/fix.md');
+
+        await host.writeSkill({ ...project, skillFolders: ['.claude/skills'] }, 'fix', 'v1', 'add');
+
+        expect((await store.readSkillFile(project.repoPath, '.agents/skills', 'fix'))?.body).toBe('v1');
+        const link = join(dir, 'skills', project.repoPath, '.claude/skills/fix.md');
+        expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      });
+
+      it('a linked parent folder is not looked through, as on the contents API', async () => {
+        const store = new FakeStore(dir, clock);
+        await store.writeSkillFile(project.repoPath, '.agents/skills', 'fix', 'v1');
+        await store.linkSkillPath(project.repoPath, '.claude', '.agents');
+
+        expect(await store.listSkillNames(project.repoPath, '.claude/skills')).toEqual([]);
+        expect(await store.readSkillFile(project.repoPath, '.claude/skills', 'fix')).toBeNull();
+      });
+
+      it('reports the real path of a skill reached through a folder link or a file link', async () => {
+        const store = new FakeStore(dir, clock);
+        const host = new FakeCodeHostAdapter(store, clock, 'http://x');
+        const claude = { ...project, skillFolders: ['.claude/skills'] };
+        await store.writeSkillFile(project.repoPath, '.agents/skills', 'viafolder', 'a');
+        await store.writeSkillFile(project.repoPath, '.agents/skills', 'viafile', 'b');
+        await store.linkSkillPath(project.repoPath, '.claude/skills', '../.agents/skills');
+
+        expect((await host.listSkills(claude)).map((s) => s.path)).toEqual([
+          '.agents/skills/viafile/SKILL.md',
+          '.agents/skills/viafolder/SKILL.md',
+        ]);
+        expect((await host.readSkill(claude, 'viafolder')).path).toBe('.agents/skills/viafolder/SKILL.md');
+
+        await rm(join(dir, 'skills', project.repoPath, '.claude/skills'));
+        await store.linkSkillPath(project.repoPath, '.claude/skills/viafile.md', '../../.agents/skills/viafile.md');
+        expect((await host.readSkill(claude, 'viafile')).path).toBe('.agents/skills/viafile/SKILL.md');
       });
     });
 
