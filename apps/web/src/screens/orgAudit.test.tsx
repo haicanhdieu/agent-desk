@@ -31,11 +31,12 @@ describe('OrgAudit', () => {
     });
   });
 
-  it('BR-20, TC-20.4 (Deleted user), TC-20.5 (Platform admin tag) and TC-20.7 (raw key): the platform admin actor is tagged, a gone actor reads Deleted user, a generic row shows its raw key', () => {
+  it('BR-20, TC-20.4 (Deleted user), TC-20.5 (Platform admin tag) and TC-20.7 (generic row): the platform admin actor is tagged, a gone actor reads Deleted user, a generic row reads as a sentence, never a raw key', () => {
     render(<OrgAudit {...ready()} />);
     expect(within(rowOf('Pat Platform')).getByText('Platform admin')).toBeInTheDocument();
     expect(within(rowOf("Cleo Martin's role from Viewer to Member")).getByText('Deleted user')).toBeInTheDocument();
-    expect(screen.getByText('POST orgs.create')).toBeInTheDocument();
+    expect(rowOf('created an organization')).toHaveTextContent('Alice Doe created an organization');
+    expect(screen.queryByText('POST orgs.create')).toBeNull();
   });
 
   it('words the allocation events as sentences, never as raw keys (#367)', () => {

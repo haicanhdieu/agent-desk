@@ -27,7 +27,7 @@ describe('toAuditEntry changes from recorded old and new values', () => {
   it.each([
     [
       'PATCH projects.update',
-      { from: { name: 'A', timeoutSeconds: 60 }, to: { name: 'B', timeoutSeconds: 120 } },
+      { changeRecorded: true, from: { name: 'A', timeoutSeconds: 60 }, to: { name: 'B', timeoutSeconds: 120 } },
       [
         { field: 'name', from: 'A', to: 'B' },
         { field: 'timeoutSeconds', from: '60', to: '120' },
@@ -35,12 +35,12 @@ describe('toAuditEntry changes from recorded old and new values', () => {
     ],
     [
       'PATCH rules.update',
-      { from: { enabled: true }, to: { enabled: false } },
+      { changeRecorded: true, from: { enabled: true }, to: { enabled: false } },
       [{ field: 'enabled', from: 'true', to: 'false' }],
     ],
     [
       'PATCH agents.update',
-      { from: { maxTurns: 5 }, to: { maxTurns: null } },
+      { changeRecorded: true, from: { maxTurns: 5 }, to: { maxTurns: null } },
       [{ field: 'maxTurns', from: '5', to: null }],
     ],
     [
@@ -71,12 +71,24 @@ describe('toAuditEntry changes from recorded old and new values', () => {
 
   it('shows no change for a legacy row without from/to, and for an action with no allowlist', () => {
     expect(changesOf('PATCH projects.update', { name: 'B' })).toEqual([]);
-    expect(changesOf('POST runs.resume', { from: { name: 'a' }, to: { name: 'b' } })).toEqual([]);
+    expect(changesOf('POST runs.resume', { changeRecorded: true, from: { name: 'a' }, to: { name: 'b' } })).toEqual([]);
+  });
+
+  it('shows no change for a legacy request row whose stored body forged from/to (no marker)', () => {
+    const forged = { from: { name: 'Fake old' }, to: { name: 'Fake new' } };
+    expect(changesOf('PATCH projects.update', forged)).toEqual([]);
+    expect(changesOf('PATCH projects.update', { ...forged, changeRecorded: 'yes' })).toEqual([]);
+  });
+
+  it('shows the change of a row the writer marked as recorded', () => {
+    const payload = { changeRecorded: true, from: { name: 'Old' }, to: { name: 'New' } };
+    expect(changesOf('PATCH projects.update', payload)).toEqual([{ field: 'name', from: 'Old', to: 'New' }]);
   });
 
   it('never shows a field outside the allowlist or a non-scalar value', () => {
     expect(
       changesOf('PATCH rules.update', {
+        changeRecorded: true,
         from: { prompt: 'old text', enabled: { x: 1 } },
         to: { prompt: 'new text', enabled: { x: 2 } },
       }),

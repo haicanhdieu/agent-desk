@@ -13,7 +13,7 @@ import { auditLog, withOrg, type Db } from '@agentdesk/db';
 import { describeError } from '../common/pg-errors';
 import type { RequestAuthz } from '../access/current-access';
 import { DB } from '../db/db.module';
-import { changedFields, takeAuditChange } from './audit-changes';
+import { CHANGE_RECORDED, changedFields, takeAuditChange } from './audit-changes';
 import { redactBody } from './redact-body';
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -73,11 +73,13 @@ function withChange(
   action: string,
   recorded: { from: Record<string, unknown>; to: Record<string, unknown> } | undefined,
 ): Record<string, unknown> {
-  // `from` and `to` only ever come from the service: a body that sends them must not forge a change.
-  const rest = Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'from' && key !== 'to'));
+  // `from`, `to` and the marker only ever come from the service: a body that sends them must not forge a change.
+  const rest = Object.fromEntries(
+    Object.entries(payload).filter(([key]) => key !== 'from' && key !== 'to' && key !== CHANGE_RECORDED),
+  );
   const changed = recorded === undefined ? null : changedFields(action, recorded.from, recorded.to);
   // redacted again like the body: a token-shaped value in an allowlisted field is still masked
-  return changed === null ? rest : { ...rest, ...redactBody(changed) };
+  return changed === null ? rest : { ...rest, ...redactBody(changed), [CHANGE_RECORDED]: true };
 }
 
 export interface AuditTarget {

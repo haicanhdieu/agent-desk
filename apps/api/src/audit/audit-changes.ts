@@ -48,9 +48,14 @@ function flatLimits(v: unknown): Record<string, unknown> | null {
  * runner-size and allocation entries `{ before, after }`. Allowlisted fields only; a row without old values (legacy,
  * or a first save) has no changes, an old value is never guessed.
  */
+/** Payload key the audit writer sets next to a recorded from/to; rows without it show no change table. */
+export const CHANGE_RECORDED = 'changeRecorded';
+
 export function recordedChanges(action: string, payload: Record<string, unknown>): AuditChange[] {
   let before: unknown = payload['from'];
   let after: unknown = payload['to'];
+  // from/to of a request row count only when the writer marked them; an older row kept the raw body
+  if (before !== undefined && payload[CHANGE_RECORDED] !== true) return [];
   if (action === 'project.runner_size.updated') {
     before = payload['before'];
     after = payload['after'];

@@ -45,6 +45,19 @@ describe('AuditInterceptor forged change keys', () => {
     );
     expect(payload).toEqual({ name: 'New' });
   });
+
+  it('drops a changeRecorded marker sent in the request body', async () => {
+    const payload = await auditedPayload(
+      {
+        method: 'PATCH',
+        routeOptions: { url: '/api/projects/:projectId' },
+        params: { projectId: 'p-1' },
+        body: { name: 'New', changeRecorded: true },
+      },
+      () => undefined,
+    );
+    expect(payload).toEqual({ name: 'New' });
+  });
 });
 
 const project = { method: 'PATCH', routeOptions: { url: '/api/projects/:projectId' }, params: { projectId: 'p-1' } };
@@ -58,6 +71,7 @@ describe('AuditInterceptor recorded changes', () => {
       ),
     );
     expect(payload).toMatchObject({
+      changeRecorded: true,
       from: { name: 'Old', timeoutSeconds: 60 },
       to: { name: 'New', timeoutSeconds: 120 },
     });

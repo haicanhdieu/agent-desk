@@ -91,12 +91,7 @@ export const auditRows: AuditRowView[] = [
     p(' as Viewer'),
     ...projectsSuffix(['invoicer-api', 'invoicer-web']).parts,
   ]),
-  {
-    id: `b5100000-0000-4000-8000-${String(++seq).padStart(12, '0')}`,
-    when: { label: '12 Nov', exact: exactOf(iso(14600)), iso: iso(14600) },
-    who: { label: 'Alice Doe', tag: null },
-    what: { kind: 'raw', key: 'POST orgs.create', target: null },
-  },
+  sentence(14600, '12 Nov', [p('Alice Doe', true), p(' created an organization')]),
   sentence(
     14700,
     '12 Nov',
@@ -212,7 +207,13 @@ export const pagedAuditLastPage: AuditRowView[] = [
     said([p('Mira Chen', true), p(' accepted an invitation as Member')]),
   ),
   entry(11, 12, 0, { label: 'ari-k', tag: null }, said([p('ari-k', true), p(' declined an invitation')])),
-  entry(10, 10, 2, { label: 'Kim Hale', tag: null }, { kind: 'raw', key: 'PUT desk.agent.put', target: null }),
+  entry(
+    10,
+    10,
+    2,
+    { label: 'Kim Hale', tag: null },
+    { kind: 'sentence', parts: [p('Kim Hale', true), p(' updated an agent')], title: 'Kim Hale updated an agent' },
+  ),
   entry(
     10,
     9,
