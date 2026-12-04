@@ -95,11 +95,11 @@ describe('audit page: rows (BR-20)', () => {
     );
   });
 
-  it('TC-20.7 a generic request entry shows its raw key in mono and the When cell has the exact date on hover', async () => {
+  it('TC-20.7 a generic request entry reads as a sentence and the When cell has the exact date on hover', async () => {
     await renderRoute('/o/alice/settings/audit', { scenario: asRole('twoOwners') });
     await ready();
-    const raw = screen.getByText('POST orgs.create');
-    expect(raw).toHaveClass('mono');
+    expect(screen.queryByText('POST orgs.create')).toBeNull();
+    expect(screen.getByRole('table')).toHaveTextContent(/created an organization/);
     const time = within(rows()[0] as HTMLElement)
       .getByText('2 min ago')
       .closest('time');
