@@ -32,7 +32,12 @@ async function opened(page: Page, scenario: TenantAdminScenario = 'twoOwners'): 
 }
 
 const field = (page: Page, project: string, kind: 'Guaranteed' | 'Maximum', dim: typeof CPU | typeof MEM): Locator =>
-  page.getByRole('textbox', { name: `${project} ${kind} ${dim}`, exact: true });
+  page.getByRole('slider', { name: `${project} ${kind} ${dim}`, exact: true });
+
+/** Moves a handle to a value (cores or GB) the way a person would: focus it, then set the position. */
+async function setTo(handle: Locator, units: number): Promise<void> {
+  await handle.fill(String(units));
+}
 const save = (page: Page): Locator => page.getByRole('button', { name: 'Save changes', exact: true });
 const orgMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Organization menu' });
 
@@ -67,33 +72,34 @@ test.describe('BR-2: an org admin or owner saves project limits', () => {
     page,
   }) => {
     await opened(page, 'admin');
-    await field(page, 'billing-jobs', 'Guaranteed', CPU).fill('2');
-    await field(page, 'billing-jobs', 'Guaranteed', MEM).fill('8');
-    await field(page, 'billing-jobs', 'Maximum', CPU).fill('6');
-    await field(page, 'billing-jobs', 'Maximum', MEM).fill('24');
+    // Maximum first: Guaranteed cannot pass it.
+    await setTo(field(page, 'billing-jobs', 'Maximum', CPU), cores(6));
+    await setTo(field(page, 'billing-jobs', 'Maximum', MEM), gb(24));
+    await setTo(field(page, 'billing-jobs', 'Guaranteed', CPU), cores(2));
+    await setTo(field(page, 'billing-jobs', 'Guaranteed', MEM), gb(8));
     await save(page).click();
 
     await expect(page.getByText(SAVED, { exact: true })).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await leaveAndReturn(page);
-    await expect(field(page, 'billing-jobs', 'Guaranteed', CPU)).toHaveValue('2');
-    await expect(field(page, 'billing-jobs', 'Guaranteed', MEM)).toHaveValue('8');
-    await expect(field(page, 'billing-jobs', 'Maximum', CPU)).toHaveValue('6');
-    await expect(field(page, 'billing-jobs', 'Maximum', MEM)).toHaveValue('24');
+    await expect(field(page, 'billing-jobs', 'Guaranteed', CPU)).toHaveValue(String(cores(2)));
+    await expect(field(page, 'billing-jobs', 'Guaranteed', MEM)).toHaveValue(String(gb(8)));
+    await expect(field(page, 'billing-jobs', 'Maximum', CPU)).toHaveValue(String(cores(6)));
+    await expect(field(page, 'billing-jobs', 'Maximum', MEM)).toHaveValue(String(gb(24)));
   });
 
   test('TC-2.2: an org owner saves a project row the same way', async ({ page }) => {
     await opened(page, 'twoOwners');
-    await field(page, 'billing-jobs', 'Guaranteed', CPU).fill('1');
-    await field(page, 'billing-jobs', 'Guaranteed', MEM).fill('4');
-    await field(page, 'billing-jobs', 'Maximum', CPU).fill('4');
-    await field(page, 'billing-jobs', 'Maximum', MEM).fill('16');
+    await setTo(field(page, 'billing-jobs', 'Maximum', CPU), cores(4));
+    await setTo(field(page, 'billing-jobs', 'Maximum', MEM), gb(16));
+    await setTo(field(page, 'billing-jobs', 'Guaranteed', CPU), cores(1));
+    await setTo(field(page, 'billing-jobs', 'Guaranteed', MEM), gb(4));
     await save(page).click();
 
     await expect(page.getByText(SAVED, { exact: true })).toBeVisible();
     await leaveAndReturn(page);
-    await expect(field(page, 'billing-jobs', 'Guaranteed', CPU)).toHaveValue('1');
-    await expect(field(page, 'billing-jobs', 'Maximum', MEM)).toHaveValue('16');
+    await expect(field(page, 'billing-jobs', 'Guaranteed', CPU)).toHaveValue(String(cores(1)));
+    await expect(field(page, 'billing-jobs', 'Maximum', MEM)).toHaveValue(String(gb(16)));
   });
 
   test('TC-2.3: an org at 0 and 0 shows the info banner and the project rows are disabled with a hint', async ({
@@ -128,8 +134,8 @@ test.describe('BR-4: the level above cannot be edited', () => {
     await opened(page, 'admin');
 
     await expect(page.getByRole('heading', { name: 'Organization capacity', level: 2 })).toBeVisible();
-    // Every text box of the page belongs to a project row: four fields for each of the four projects, none for the org.
-    const boxes = page.getByRole('textbox');
+    // Every handle of the page belongs to a project row: four for each of the four projects, none for the org.
+    const boxes = page.getByRole('slider');
     await expect(boxes).toHaveCount(16);
     for (const name of await boxes.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? ''))) {
       expect(name).toMatch(/^(invoicer-api|invoicer-web|docs-site|billing-jobs) (Guaranteed|Maximum) /);
@@ -145,45 +151,46 @@ test.describe('BR-5: a member or viewer has no Resources tab', () => {
     await open(page, 'member');
 
     await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
-    await expect(page.getByRole('textbox')).toHaveCount(0);
+    await expect(page.getByRole('slider')).toHaveCount(0);
     await expect(page.getByText('invoicer-api', { exact: true })).toHaveCount(0);
   });
 });
 
 test.describe('BR-6: a project Maximum above the org Maximum', () => {
-  test("TC-6.1: a Maximum CPU above the org's shows an inline error and nothing is saved", async ({ page }) => {
+  test("TC-6.1: a Maximum CPU handle stops at the org's, so a Maximum above it cannot be set", async ({ page }) => {
     // The org Maximum is 8 cores.
     await answerJson(page, [{ path: orgFigures, body: resourcesOf([8, 8, 0], [32, 32, 0]) }]);
     await opened(page);
-    await field(page, 'billing-jobs', 'Maximum', CPU).fill('9');
-    await save(page).click();
+    const handle = field(page, 'billing-jobs', 'Maximum', CPU);
+    await expect(handle).toHaveAttribute('max', String(cores(8)));
+    await handle.focus();
+    await page.keyboard.press('End');
 
-    await expect(page.getByText("Maximum is larger than this organization's maximum", { exact: true })).toBeVisible();
+    await expect(handle).toHaveValue(String(cores(8)));
+    await page.keyboard.press('ArrowRight');
+    await expect(handle).toHaveValue(String(cores(8)));
     await expect(page.getByText(SAVED, { exact: true })).toHaveCount(0);
-    await leaveAndReturn(page);
-    await expect(field(page, 'billing-jobs', 'Maximum', CPU)).toHaveValue('0');
   });
 
   test("TC-6.2: a Maximum CPU equal to the org's is saved", async ({ page }) => {
     // The fixtures' org Maximum is 24 cores.
     await opened(page);
-    await field(page, 'billing-jobs', 'Maximum', CPU).fill('24');
+    await setTo(field(page, 'billing-jobs', 'Maximum', CPU), cores(24));
     await save(page).click();
 
     await expect(page.getByText(SAVED, { exact: true })).toBeVisible();
   });
 
-  test("TC-6.3: a Maximum memory above the org's shows an inline error on the field and nothing is saved", async ({
-    page,
-  }) => {
+  test("TC-6.3: a Maximum memory handle stops at the org's, so a Maximum above it cannot be set", async ({ page }) => {
     // The org Maximum is 32 GB.
     await answerJson(page, [{ path: orgFigures, body: resourcesOf([16, 24, 0], [32, 32, 0]) }]);
     await opened(page);
-    await field(page, 'billing-jobs', 'Maximum', MEM).fill('33');
-    await save(page).click();
+    const handle = field(page, 'billing-jobs', 'Maximum', MEM);
+    await expect(handle).toHaveAttribute('max', String(gb(32)));
+    await handle.focus();
+    await page.keyboard.press('End');
 
-    await expect(page.getByText("Maximum is larger than this organization's maximum", { exact: true })).toBeVisible();
-    await expect(field(page, 'billing-jobs', 'Maximum', MEM)).toHaveAttribute('aria-invalid', 'true');
+    await expect(handle).toHaveValue(String(gb(32)));
     await expect(page.getByText(SAVED, { exact: true })).toHaveCount(0);
   });
 });
@@ -202,34 +209,33 @@ test.describe('BR-7: guarantee sums and a guarantee above its Maximum', () => {
     await expect(field(page, 'invoicer-web', 'Guaranteed', CPU)).toBeVisible();
   }
 
-  test("TC-7.1: guarantees adding up to more than the org's show an inline error and nothing is saved", async ({
+  test("TC-7.1: a Guaranteed that would take the guarantees over the org's stops at what is left and says why", async ({
     page,
   }) => {
     await openEight(page);
-    await field(page, 'invoicer-web', 'Guaranteed', CPU).fill('4');
-    await save(page).click();
+    // 5 of the 8 cores are given out: 3 are left, so 4 stops at 3.
+    await setTo(field(page, 'invoicer-web', 'Guaranteed', CPU), cores(4));
 
-    await expect(
-      page.getByText("Guarantees add up to more than this organization's guarantee", { exact: true }),
-    ).toBeVisible();
+    await expect(field(page, 'invoicer-web', 'Guaranteed', CPU)).toHaveValue(String(cores(3)));
+    await expect(page.getByRole('status').filter({ hasText: /guarantee left/i })).toBeVisible();
     await expect(page.getByText(SAVED, { exact: true })).toHaveCount(0);
   });
 
   test("TC-7.2: guarantees adding up to exactly the org's are saved", async ({ page }) => {
     await openEight(page);
-    await field(page, 'invoicer-web', 'Guaranteed', CPU).fill('3');
+    await setTo(field(page, 'invoicer-web', 'Guaranteed', CPU), cores(3));
     await save(page).click();
 
     await expect(page.getByText(SAVED, { exact: true })).toBeVisible();
   });
 
-  test('TC-7.3: a Guaranteed above its own Maximum shows an inline error and nothing is saved', async ({ page }) => {
+  test('TC-7.3: a Guaranteed handle cannot pass its own Maximum', async ({ page }) => {
     await openEight(page);
-    await field(page, 'invoicer-api', 'Guaranteed', CPU).fill('6');
-    await field(page, 'invoicer-api', 'Maximum', CPU).fill('4');
-    await save(page).click();
+    // invoicer-api: Guaranteed 5, Maximum 8. Raise Guaranteed to the Maximum, then try to pull Maximum below it.
+    await setTo(field(page, 'invoicer-api', 'Guaranteed', CPU), cores(8));
+    await setTo(field(page, 'invoicer-api', 'Maximum', CPU), cores(6));
 
-    await expect(page.getByText('Guaranteed is larger than Maximum', { exact: true })).toBeVisible();
+    await expect(field(page, 'invoicer-api', 'Maximum', CPU)).toHaveValue(String(cores(8)));
     await expect(page.getByText(SAVED, { exact: true })).toHaveCount(0);
   });
 });
@@ -302,44 +308,47 @@ test.describe('BR-29: the org figures', () => {
     await opened(page);
 
     // invoicer-web runs 8 CPU and 32 GB, of which 6 CPU and 24 GB are borrowed; invoicer-api borrows nothing.
-    const web = page.getByRole('row').filter({ hasText: 'invoicer-web' });
-    // The name is the row header; the cells are Guaranteed and Maximum (CPU, Memory each), then Running now and
-    // Borrowed (CPU, Memory each).
-    await expect(web.getByRole('cell').nth(4)).toHaveText('8 CPU');
-    await expect(web.getByRole('cell').nth(5)).toHaveText('32 GB');
-    await expect(web.getByRole('cell').nth(6)).toHaveText('6 CPU');
-    await expect(web.getByRole('cell').nth(7)).toHaveText('24 GB');
-    const api = page.getByRole('row').filter({ hasText: 'invoicer-api' });
-    await expect(api.getByRole('cell').nth(4)).toHaveText('8 CPU');
-    await expect(api.getByRole('cell').nth(5)).toHaveText('32 GB');
-    await expect(api.getByRole('cell').nth(6)).toHaveText('0 CPU');
-    await expect(api.getByRole('cell').nth(7)).toHaveText('0 GB');
-    for (const group of ['Guaranteed', 'Maximum', 'Running now', 'Borrowed']) {
-      await expect(page.getByRole('columnheader', { name: group, exact: true })).toHaveAttribute('colspan', '2');
-    }
-    await expect(page.getByRole('columnheader', { name: CPU, exact: true })).toHaveCount(4);
-    await expect(page.getByRole('columnheader', { name: MEM, exact: true })).toHaveCount(4);
+    // Each row is a block with a CPU line and a Memory line; the caption under each slider reads the two figures.
+    const web = page.getByRole('listitem', { name: 'invoicer-web', exact: true });
+    await expect(web.getByRole('group', { name: 'CPU', exact: true })).toContainText(
+      'Running now 8 CPU · Borrowed 6 CPU',
+    );
+    await expect(web.getByRole('group', { name: 'Memory', exact: true })).toContainText(
+      'Running now 32 GB · Borrowed 24 GB',
+    );
+    const api = page.getByRole('listitem', { name: 'invoicer-api', exact: true });
+    await expect(api.getByRole('group', { name: 'CPU', exact: true })).toContainText(
+      'Running now 8 CPU · Borrowed 0 CPU',
+    );
+    await expect(api.getByRole('group', { name: 'Memory', exact: true })).toContainText(
+      'Running now 32 GB · Borrowed 0 GB',
+    );
   });
 
-  test('TC-29.9: at phone width the table scrolls sideways inside its wrapper and keeps its CPU and Memory headers', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await opened(page);
+  for (const width of [360, 768, 1280]) {
+    test(`TC-29.9: at ${width}px nothing scrolls sideways and every handle is inside the viewport`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await opened(page);
 
-    const wrapper = page
-      .getByRole('table')
-      .filter({ has: page.getByRole('columnheader', { name: CPU, exact: true }).first() })
-      .locator('xpath=..');
-    await expect(wrapper).toHaveCSS('overflow-x', 'auto');
-    const widths = await wrapper.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-    expect(widths.scroll, 'the table is wider than its wrapper').toBeGreaterThan(widths.client);
-    await expect(page.getByRole('columnheader', { name: CPU, exact: true })).toHaveCount(4);
-    await expect(page.getByRole('columnheader', { name: MEM, exact: true })).toHaveCount(4);
-    const page_ = await page.evaluate(() => ({
-      scroll: document.documentElement.scrollWidth,
-      client: document.documentElement.clientWidth,
-    }));
-    expect(page_.scroll, 'the page itself does not scroll sideways').toBeLessThanOrEqual(page_.client);
-  });
+      const sizes = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        client: document.documentElement.clientWidth,
+      }));
+      expect(sizes.scroll, 'the page does not scroll sideways').toBeLessThanOrEqual(sizes.client);
+      const handles = page.getByRole('slider');
+      await expect(handles).toHaveCount(16);
+      const boxes = await handles.evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right };
+        }),
+      );
+      for (const box of boxes) {
+        expect(box.left, 'a handle track is clipped on the left').toBeGreaterThanOrEqual(0);
+        expect(box.right, 'a handle track is clipped on the right').toBeLessThanOrEqual(sizes.client);
+      }
+    });
+  }
 });

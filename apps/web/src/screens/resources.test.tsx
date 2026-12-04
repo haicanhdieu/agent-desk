@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ResourceFigures } from '@agentdesk/contracts';
 import type { AllocationTableRow, AllocationValue } from '@/components';
@@ -89,7 +89,7 @@ describe('PlatformCapacity', () => {
     expect(screen.getByRole('region', { name: 'Platform capacity' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Organizations' })).toBeInTheDocument();
     expect(screen.getByRole('meter', { name: /CPU/ })).toBeInTheDocument();
-    expect(screen.getByRole('rowheader', { name: /Harbor Labs/ })).toBeInTheDocument();
+    expect(screen.getByRole('listitem', { name: 'Harbor Labs' })).toBeInTheDocument();
     expect(screen.getByText('No limits set yet')).toBeInTheDocument();
     expect(screen.getByText('Budget: 16 CPU · 64 GB of 64 CPU · 256 GB guaranteed')).toBeInTheDocument();
     expect(screen.getByText('Maximum is the most an organization can borrow up to.')).toBeInTheDocument();
@@ -112,27 +112,13 @@ describe('PlatformCapacity', () => {
     expect(screen.getByText('2 organizations edited')).toBeInTheDocument();
   });
 
-  it('reports a typed value with the row id and the whole row', async () => {
+  it('reports a moved handle with the row id and the whole row', () => {
     const onChange = vi.fn();
     render(<PlatformCapacity {...platformProps({}, { onChange })} />);
-    const input = screen.getByRole('textbox', { name: 'Acme Rockets Guaranteed CPU (cores)' });
-    await userEvent.clear(input);
-    await userEvent.type(input, '4');
-    expect(onChange).toHaveBeenLastCalledWith('o2', limits(4, 0, 0, 0));
-  });
-
-  it('holds Review changes back while a cell holds text that is not a number', async () => {
-    const onReview = vi.fn();
-    render(<PlatformCapacity {...platformProps({ staged: { o2: limits(4, 8, 16, 32) } }, { onReview })} />);
-    const review = screen.getByRole('button', { name: 'Review changes' });
-    expect(review).toBeEnabled();
-    const cell = screen.getAllByRole('textbox')[0]!;
-    await userEvent.clear(cell);
-    await userEvent.type(cell, 'abc');
-    expect(review).toBeDisabled();
-    await userEvent.clear(cell);
-    await userEvent.type(cell, '2');
-    expect(review).toBeEnabled();
+    fireEvent.change(screen.getByRole('slider', { name: 'Acme Rockets Maximum CPU (cores)' }), {
+      target: { value: '4000' },
+    });
+    expect(onChange).toHaveBeenLastCalledWith('o2', limits(0, 4, 0, 0));
   });
 
   it('Discard changes calls onDiscard', async () => {
@@ -202,7 +188,7 @@ describe('PlatformCapacity', () => {
       />,
     );
     expect(screen.getByText('Guaranteed is larger than Maximum')).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Acme Rockets Guaranteed CPU (cores)' })).toHaveAttribute(
+    expect(screen.getByRole('slider', { name: 'Acme Rockets Guaranteed CPU (cores)' })).toHaveAttribute(
       'aria-invalid',
       'true',
     );
@@ -210,9 +196,9 @@ describe('PlatformCapacity', () => {
 
   it('read-only: no inputs, no Review changes button', () => {
     render(<PlatformCapacity {...platformProps({ readOnly: true })} />);
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Review changes' })).not.toBeInTheDocument();
-    expect(screen.getByRole('rowheader', { name: /Harbor Labs/ })).toBeInTheDocument();
+    expect(screen.getByRole('listitem', { name: 'Harbor Labs' })).toBeInTheDocument();
   });
 
   it('unset total: the warn banner and Not set in the summary', () => {
@@ -272,7 +258,7 @@ describe('PlatformCapacity', () => {
   it('a saved notice is a status toast that can be dismissed', async () => {
     const onDismiss = vi.fn();
     render(<PlatformCapacity {...platformProps({ notice: { title: 'Capacity saved', onDismiss } })} />);
-    expect(screen.getByRole('status')).toHaveTextContent('Capacity saved');
+    expect(screen.getByText('Capacity saved').closest('[role="status"]')).not.toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /dismiss|close/i }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
@@ -311,7 +297,7 @@ describe('OrgResources', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Resources' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Organization capacity' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Projects' })).toBeInTheDocument();
-    expect(screen.getByRole('rowheader', { name: /invoicer-api/ })).toBeInTheDocument();
+    expect(screen.getByRole('listitem', { name: 'invoicer-api' })).toBeInTheDocument();
     expect(screen.getByText('Budget: 10 CPU · 40 GB of 16 CPU · 64 GB guaranteed')).toBeInTheDocument();
     expect(screen.getByText('Without limits, a project uses the organization maximum.')).toBeInTheDocument();
   });
@@ -334,27 +320,12 @@ describe('OrgResources', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('holds Save changes back while a cell holds text that is not a number', async () => {
-    const onSave = vi.fn();
-    render(<OrgResources {...orgProps({ staged: { p2: limits(4, 12, 16, 48) } }, { onSave })} />);
-    const save = screen.getByRole('button', { name: 'Save changes' });
-    expect(save).toBeEnabled();
-    const cell = screen.getAllByRole('textbox')[0]!;
-    await userEvent.clear(cell);
-    await userEvent.type(cell, 'abc');
-    expect(save).toBeDisabled();
-    expect(screen.getByText('Enter a number')).toBeInTheDocument();
-    await userEvent.clear(cell);
-    await userEvent.type(cell, '2');
-    expect(save).toBeEnabled();
-  });
-
-  it('reports a typed value with the project id', async () => {
+  it('reports a moved handle with the project id', () => {
     const onChange = vi.fn();
     render(<OrgResources {...orgProps({}, { onChange })} />);
-    const input = screen.getByRole('textbox', { name: 'invoicer-web Maximum CPU (cores)' });
-    await userEvent.clear(input);
-    await userEvent.type(input, '10');
+    fireEvent.change(screen.getByRole('slider', { name: 'invoicer-web Maximum CPU (cores)' }), {
+      target: { value: '10000' },
+    });
     expect(onChange).toHaveBeenLastCalledWith('p2', limits(2, 10, 8, 48));
   });
 
@@ -376,7 +347,7 @@ describe('OrgResources', () => {
     );
     expect(screen.getByText('Platform capacity is not set. Runs wait until the operator sets it.')).toBeInTheDocument();
     expect(screen.getByText('Project limits can be set once the platform capacity is set.')).toBeInTheDocument();
-    for (const input of screen.getAllByRole('textbox')) expect(input).toBeDisabled();
+    for (const input of screen.getAllByRole('slider')) expect(input).toBeDisabled();
   });
 
   it('no limits: the info banner, zeros in the summary and the rows are disabled with a hint', () => {
@@ -389,7 +360,7 @@ describe('OrgResources', () => {
     expect(
       screen.getByText("Project limits can be set once a platform admin sets this organization's limits."),
     ).toBeInTheDocument();
-    for (const input of screen.getAllByRole('textbox')) expect(input).toBeDisabled();
+    for (const input of screen.getAllByRole('slider')) expect(input).toBeDisabled();
   });
 
   it('at capacity: the warn banner', () => {
@@ -413,7 +384,7 @@ describe('OrgResources', () => {
 
   it('read-only: no inputs and no Save changes button', () => {
     render(<OrgResources {...orgProps({ readOnly: true })} />);
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
   });
 
@@ -441,7 +412,7 @@ describe('OrgResources', () => {
       />,
     );
     expect(screen.getByText('Could not save. Nothing was applied.')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Project limits saved');
+    expect(screen.getByText('Project limits saved').closest('[role="status"]')).not.toBeNull();
   });
 
   it('summary error: the summary banner offers Retry', async () => {

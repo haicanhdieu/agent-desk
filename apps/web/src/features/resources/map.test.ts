@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AllocationTableRow, AllocationValue } from '@/components';
-import { PLATFORM_ERROR_COPY, validateAllocations } from './map';
+import { PLATFORM_ERROR_COPY, rowBounds, validateAllocations } from './map';
 
 const value = (cg: number, cm: number): AllocationValue => ({
   cpu: { guaranteed: cg, maximum: cm },
@@ -46,5 +46,38 @@ describe('validateAllocations: a total below the guarantees (BR-25, BR-6)', () =
     expect(validateAllocations(fine, { a: value(1, 13) }, parent, PLATFORM_ERROR_COPY)).toEqual({
       a: { cpuMaximum: PLATFORM_ERROR_COPY.overMaximum },
     });
+  });
+});
+
+describe('rowBounds', () => {
+  const parent: AllocationValue = {
+    cpu: { guaranteed: 10, maximum: 16 },
+    memory: { guaranteed: 20, maximum: 32 },
+  };
+  const rows = [row('a', value(4, 8)), row('b', value(3, 6))];
+
+  it('gives every row the parent maximum as its ceiling', () => {
+    const bounds = rowBounds(rows, {}, parent);
+    expect(bounds['a']?.cpu.ceiling).toBe(16);
+    expect(bounds['b']?.memory.ceiling).toBe(32);
+  });
+
+  it('leaves each row the parent guarantee minus its siblings', () => {
+    const bounds = rowBounds(rows, {}, parent);
+    expect(bounds['a']?.cpu.guaranteeLeft).toBe(7);
+    expect(bounds['b']?.cpu.guaranteeLeft).toBe(6);
+    expect(bounds['a']?.memory.guaranteeLeft).toBe(20);
+  });
+
+  it('counts an edited sibling as edited', () => {
+    expect(rowBounds(rows, { b: value(5, 6) }, parent)['a']?.cpu.guaranteeLeft).toBe(5);
+  });
+
+  it('never goes below zero when the siblings already hold more than the parent guarantee', () => {
+    expect(rowBounds(rows, { b: value(12, 12) }, parent)['a']?.cpu.guaranteeLeft).toBe(0);
+  });
+
+  it('gives nothing to take without a parent', () => {
+    expect(rowBounds(rows, {}, null)['a']?.cpu).toEqual({ ceiling: 0, guaranteeLeft: 0 });
   });
 });

@@ -155,29 +155,46 @@
   /* t: {first: 'Organization'|'Project', rows:[row], readOnly, disabled, saving}
      row: {id, name, sub, tag, cpu:{g,m,res}, mem:{g,m,res}, v:{cpuG,cpuM,memG,memM} (strings shown in inputs), err:{cpuG,...}, changed, ro}
      The meter of a row uses the saved numbers (cpu/mem); the inputs show the staged ones. */
-  const FIELDS = [['cpuG', 'CPU guaranteed', 'cores'], ['cpuM', 'CPU maximum', 'cores'], ['memG', 'Memory guaranteed', 'GB'], ['memM', 'Memory maximum', 'GB']];
-  R.table = function (t, o) {
+    R.table = function (t, o) {
     const dis = t.disabled || t.saving;
-    const head = `<thead><tr><th>${esc(t.first)}</th>${FIELDS.map(([k, l, u]) => `<th class="g">${l}<br><span class="faint" style="font-weight:400">${u}</span></th>`).join('')}<th>Reserved</th></tr></thead>`;
-    const rows = t.rows.map((r) => {
-      const cell = ([k, l, u]) => {
-        const err = r.err && r.err[k];
+    const num = (x) => Number(x) || 0;
+    const widest = (k) => Math.max(0.25, ...t.rows.map((r) => num(r.v[k])));
+    const ceil = { cpu: (t.ceil && t.ceil.cpu) || widest('cpuM'), mem: (t.ceil && t.ceil.mem) || widest('memM') };
+    const slider = (r, d) => {
+      const cpu = d === 'cpu';
+      const gk = cpu ? 'cpuG' : 'memG', mk = cpu ? 'cpuM' : 'memM';
+      const title = cpu ? 'CPU' : 'Memory', u = cpu ? 'cores' : 'GB', step = cpu ? 0.25 : 0.5;
+      const a = r[d];
+      const g = num(r.v[gk]), m = num(r.v[mk]);
+      const top = Math.max(ceil[d], g, m, step);
+      const pc = (x) => Math.min(100, Math.max(0, (x / top) * 100));
+      const ro = t.readOnly || r.ro;
+      const errs = [gk, mk].map((k) => [k, r.err && r.err[k]]).filter((e) => e[1]);
+      const input = (k, kind, val) => {
         const id = `r-${r.id}-${k}`;
-        const ro = t.readOnly || r.ro;
-        if (ro) return `<td class="g"><span class="res-ro" aria-label="${esc(r.name)} ${l.toLowerCase()}">${esc(r.v[k])}</span></td>`;
-        return `<td class="g"><input id="${id}" class="input num${err ? ' bad' : ''}" inputmode="decimal" value="${esc(r.v[k])}" aria-label="${esc(r.name)}: ${l.toLowerCase()} (${u})"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ''}${dis ? ' disabled' : ''}${L(o, `data-on="res" data-row="${esc(r.id)}" data-f="${k}"`)}></td>`;
+        const err = r.err && r.err[k];
+        return `<input id="${id}" type="range" class="res-rng ${kind}" min="0" max="${fmt(top)}" step="${step}" value="${esc(val)}" style="z-index:${(kind === 'g') === g * 2 >= top ? 2 : 1}" aria-label="${esc(r.name)} ${kind === 'g' ? 'Guaranteed' : 'Maximum'} ${title} (${u})" aria-valuetext="${fmt(num(val))} ${u}"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ''}${dis ? ' disabled' : ''}${L(o, `data-on="res" data-row="${esc(r.id)}" data-f="${k}"`)}>`;
       };
-      const inl = (a, d, u) => `<div class="res-inl">${R.meter(a, d, { sm: true })}<span>${fmt(a.res)} of ${fmt(a.max)} ${u}</span></div>`;
-      const meters = r.cpu && r.mem
-        ? `<div class="cell-meter">${inl(R.acct(r.cpu.g, r.cpu.m, r.cpu.res), 'cpu', 'CPU')}${inl(R.acct(r.mem.g, r.mem.m, r.mem.res), 'mem', 'GB')}</div>`
-        : `<span class="faint" title="The gate cannot be read right now">Not available</span>`;
+      const dots = ro ? `<span class="res-dot sol" style="left:${pc(g)}%" aria-hidden="true"></span><span class="res-dot ring" style="left:${pc(m)}%" aria-hidden="true"></span>` : '';
+      const track = `<div class="res-trk"><div class="res-inset"><div class="res-rail"></div><div class="res-span" style="left:${pc(g)}%;width:${pc(Math.max(0, m - g))}%"></div>${dots}</div>${ro ? '' : input(gk, 'g', r.v[gk]) + input(mk, 'm', r.v[mk])}</div>`;
+      const vals = `<div class="res-vals"><span>Guaranteed ${esc(fmt(g))} ${u}</span><span>Maximum ${esc(fmt(m))} ${u}</span></div>`;
+      let usage = '', cap = 'Usage unavailable';
+      if (a) {
+        const ac = R.acct(a.g, a.m, a.res);
+        const run = Math.max(0, ac.res - ac.bor);
+        usage = `<div class="res-use-in" aria-hidden="true"><div class="res-use"><i class="r" style="width:${pc(run)}%"></i><i class="b" style="width:${pc(ac.bor)}%"></i></div></div>`;
+        cap = `Running now ${fmt(run)} · Borrowed ${fmt(ac.bor)}`;
+      }
+      const errHtml = errs.map(([k, e]) => `<span id="r-${r.id}-${k}e" class="ferr" role="alert"><b style="font-weight:600">${esc(r.name)}, ${esc(k.endsWith('G') ? 'guaranteed' : 'maximum')}:</b> ${esc(e)}</span>`).join('');
+      return `<div class="res-sl" role="group" aria-label="${title}"><span class="res-sl-t" aria-hidden="true">${title}</span><div class="res-sl-b">${track}${vals}${usage}<span class="res-cap">${esc(cap)}</span>${errHtml}</div></div>`;
+    };
+    const items = t.rows.map((r) => {
       const tag = r.tag ? `<span class="lbl" style="align-self:flex-start">${esc(r.tag)}</span>` : '';
-      const chg = r.changed ? `<span class="lbl" style="align-self:flex-start;color:var(--accent);border-color:var(--accent)">Edited</span>` : '';
-      const errList = FIELDS.filter(([k]) => r.err && r.err[k]);
-      const errRow = errList.length ? `<tr class="chg res-errrow"><td colspan="6" style="padding-top:0;border-top:0"><div style="display:flex;flex-direction:column;gap:2px">${errList.map(([k, l]) => `<span id="r-${r.id}-${k}e" class="ferr" role="alert"><b style="font-weight:600">${esc(r.name)}, ${esc(l)}:</b> ${esc(r.err[k])}</span>`).join('')}</div></td></tr>` : '';
-      return `<tr class="${r.changed ? 'chg' : ''}${errRow ? ' haserr' : ''}"><td><div class="cell-name"><span style="font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(r.name)}">${esc(r.name)}</span>${r.sub ? `<span class="muted mono" style="font-size:12px">${esc(r.sub)}</span>` : ''}${tag}${chg}</div></td>${FIELDS.map(cell).join('')}<td>${meters}</td></tr>${errRow}`;
+      const chg = r.changed ? `<span class="res-chip">Changed</span>` : '';
+      const zero = ['cpuG', 'cpuM', 'memG', 'memM'].every((k) => num(r.v[k]) === 0) ? `<span class="res-cap">No limits set yet</span>` : '';
+      return `<li class="res-row${r.changed ? ' chg' : ''}" aria-label="${esc(r.name)}"><div class="cell-name"><span class="res-nm" title="${esc(r.name)}">${esc(r.name)}</span>${r.sub ? `<span class="muted mono" style="font-size:12px">${esc(r.sub)}</span>` : ''}${tag}${chg}${zero}</div>${slider(r, 'cpu')}${slider(r, 'mem')}</li>`;
     }).join('');
-    return `<table class="res-tbl" style="table-layout:fixed"><colgroup><col style="width:20%"><col style="width:9%"><col style="width:9%"><col style="width:9%"><col style="width:9%"><col></colgroup>${head}<tbody>${rows}</tbody></table>`;
+    return `<div class="res-wrap"><ul class="res-list" aria-label="${esc(t.first)} limits">${items}</ul></div>`;
   };
   R.tableSkeleton = () => `<div aria-busy="true" role="status" aria-label="Loading" style="display:flex;flex-direction:column;gap:14px">${[1, 2, 3, 4, 5].map(() => skel('100%', '48px')).join('')}</div>`;
   const empty = (title, text, extra) => `<div style="display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:40px 16px"><h3>${esc(title)}</h3>${text ? `<p class="muted" style="font-size:13.5px;max-width:56ch">${esc(text)}</p>` : ''}${extra || ''}</div>`;

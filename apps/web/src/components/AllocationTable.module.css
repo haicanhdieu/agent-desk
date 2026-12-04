@@ -2,50 +2,37 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow-x: auto;
+  container-type: inline-size;
 }
-.table {
-  width: 100%;
-  border-collapse: collapse;
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: var(--fs-13);
 }
-.table th {
-  padding: 8px 12px;
-  text-align: left;
-  font-weight: 500;
-  color: var(--muted);
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
   border-bottom: 1px solid var(--line);
-}
-.table td {
-  padding: 10px 12px;
-  vertical-align: top;
-  border-bottom: 1px solid var(--line);
+  min-width: 0;
 }
 .staged {
   background: var(--select-bg);
 }
-.table th.group {
-  text-align: center;
-  border-bottom: 1px solid var(--line);
-}
-.table td,
-.table th {
-  white-space: nowrap;
-}
-.cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 96px;
-}
-.err {
-  font-size: var(--fs-12);
-  color: var(--fail);
-}
 .name {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+.title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 .chip {
   font-size: var(--fs-12);

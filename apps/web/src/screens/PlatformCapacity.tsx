@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { ResourceFigures } from '@agentdesk/contracts';
 import { Banner, Button, Icon, Skeleton, Toast, ToastRegion } from '@/ds';
 import {
@@ -29,6 +29,8 @@ export interface PlatformCapacityReadyState {
   staged: Record<string, AllocationValue>;
   errors: Record<string, AllocationErrors>;
   footer: AllocationTableProps['footer'];
+  /** What each organization may take: the pool maximum and the guarantee left. */
+  bounds?: AllocationTableProps['bounds'];
   /** No update permission: the table shows values only and there is no Review changes button. */
   readOnly: boolean;
   /** The operator has not set the platform total. */
@@ -73,8 +75,6 @@ export function PlatformCapacity({
   onConfirm,
   onCancelReview,
 }: PlatformCapacityProps) {
-  // A cell holds text that is not a number: Review waits until it is fixed, so it never reviews the old number.
-  const [badText, setBadText] = useState(false);
   if (state.kind === 'forbidden') {
     return (
       <main className={styles.emptyNotice}>
@@ -125,6 +125,7 @@ export function PlatformCapacity({
     staged,
     errors,
     footer,
+    bounds,
     readOnly,
     platformUnset,
     overAllocated,
@@ -196,7 +197,7 @@ export function PlatformCapacity({
               errors={errors}
               footer={footer}
               onChange={onChange}
-              onInvalidChange={setBadText}
+              bounds={bounds}
             />
           )}
           {!readOnly && rows.length > 0 && (
@@ -213,7 +214,7 @@ export function PlatformCapacity({
                 )}
                 <Button
                   variant="primary"
-                  disabled={edited === 0 || saving || badText}
+                  disabled={edited === 0 || saving}
                   aria-busy={saving || undefined}
                   onClick={onReview}
                 >

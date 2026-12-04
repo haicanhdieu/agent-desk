@@ -82,12 +82,13 @@ test.describe('BR-1: an org gets limits from the platform admin', () => {
       await page.goto('/platform/capacity');
       await expect(page.getByRole('heading', { name: 'Capacity', level: 1 })).toBeVisible();
       const field = (kind: 'Guaranteed' | 'Maximum', dim: 'CPU (cores)' | 'Memory (GB)') =>
-        page.getByRole('textbox', { name: `${org.name} ${kind} ${dim}`, exact: true });
+        page.getByRole('slider', { name: `${org.name} ${kind} ${dim}`, exact: true });
       await expect(field('Maximum', 'CPU (cores)')).toBeVisible();
-      await field('Guaranteed', 'CPU (cores)').fill('4');
-      await field('Guaranteed', 'Memory (GB)').fill('16');
-      await field('Maximum', 'CPU (cores)').fill('8');
-      await field('Maximum', 'Memory (GB)').fill('32');
+      // Millicores and MiB; Maximum first, because Guaranteed cannot pass it.
+      await field('Maximum', 'CPU (cores)').fill('8000');
+      await field('Maximum', 'Memory (GB)').fill('32768');
+      await field('Guaranteed', 'CPU (cores)').fill('4000');
+      await field('Guaranteed', 'Memory (GB)').fill('16384');
       await page.getByRole('button', { name: 'Review changes', exact: true }).click();
       await page
         .getByRole('dialog', { name: 'Review changes' })

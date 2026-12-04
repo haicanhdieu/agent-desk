@@ -73,6 +73,6 @@ test.describe('BR-11 and BR-28: waiting for capacity', () => {
       page.getByText('Platform capacity is not set. Runs wait until the operator sets it.', { exact: true }),
     ).toBeVisible();
     await expect(page.getByText('Project limits can be set once the platform capacity is set.')).toBeVisible();
-    await expect(page.getByRole('textbox', { name: 'invoicer-api Maximum CPU (cores)', exact: true })).toBeDisabled();
+    await expect(page.getByRole('slider', { name: 'invoicer-api Maximum CPU (cores)', exact: true })).toBeDisabled();
   });
 });

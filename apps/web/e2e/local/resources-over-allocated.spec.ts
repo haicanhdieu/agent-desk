@@ -58,8 +58,6 @@ const STATE = join(tmpdir(), 'agentdesk-e2e-over-allocated.json');
 const RUNNER_SIZE: RunnerSize = { cpuMillicores: 500, memoryMiB: 512 };
 const BANNER =
   'Platform capacity is below what organizations are guaranteed. Running runs keep going. You can save only changes that do not raise any guarantee.';
-const RAISE_ERROR =
-  'Platform capacity is below what organizations are guaranteed. Lower a guarantee instead of raising it.';
 const NO_LIMITS: AllocationLimits = { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } };
 
 const SavedSchema = z.object({
@@ -272,7 +270,7 @@ test.describe('BR-25: the total is below the guarantees', () => {
     if (saved === null) return;
     const cores = saved.guaranteedMillicores / 1000;
     const field = (page: import('@playwright/test').Page, kind: 'Guaranteed' | 'Maximum') =>
-      page.getByRole('textbox', { name: `${saved.name} ${kind} CPU (cores)`, exact: true });
+      page.getByRole('slider', { name: `${saved.name} ${kind} CPU (cores)`, exact: true });
     const review = (page: import('@playwright/test').Page) =>
       page.getByRole('button', { name: 'Review changes', exact: true });
     const dialog = (page: import('@playwright/test').Page) => page.getByRole('dialog', { name: 'Review changes' });
@@ -287,12 +285,11 @@ test.describe('BR-25: the total is below the guarantees', () => {
       await expect(page.getByRole('heading', { name: 'Capacity', level: 1 })).toBeVisible();
       await expect(page.getByText(BANNER, { exact: true })).toBeVisible();
 
-      // A raise of the guarantee only (the Maximum is left within the total's reach): the review shows the error, Save
-      // all is blocked, and the route refuses the same change with 409 not_reducing.
-      await field(page, 'Guaranteed').fill(String(cores + 1));
-      await review(page).click();
-      await expect(page.getByText(RAISE_ERROR, { exact: true })).toBeVisible();
-      await expect(dialog(page).getByRole('button', { name: 'Save all', exact: true })).toBeDisabled();
+      // A raise of the guarantee: the handle will not go up while the total is below the guarantees, so there is
+      // nothing to review, and the route refuses the same change with 409 not_reducing.
+      await field(page, 'Guaranteed').fill(String((cores + 1) * 1000));
+      await expect(field(page, 'Guaranteed')).toHaveValue(String(saved.guaranteedMillicores));
+      await expect(review(page)).toBeDisabled();
       const before = await allocationRow(saved.orgId);
       const raised = await pa.put('/api/platform/resource-allocations', {
         data: {
@@ -317,7 +314,7 @@ test.describe('BR-25: the total is below the guarantees', () => {
       // A lowering: the total stays over, and the save is accepted.
       await page.reload();
       await expect(page.getByText(BANNER, { exact: true })).toBeVisible();
-      await field(page, 'Guaranteed').fill(String(cores - 1));
+      await field(page, 'Guaranteed').fill(String((cores - 1) * 1000));
       await review(page).click();
       await dialog(page).getByRole('button', { name: 'Save all', exact: true }).click();
       await expect(page.getByText('Capacity saved', { exact: true })).toBeVisible();

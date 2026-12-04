@@ -61,3 +61,21 @@ export const FieldErrors: Story = {
   },
 };
 export const Disabled: Story = { args: { disabledHint: 'Set limits for this organization first' } };
+const parentBounds = (guaranteeLeft: number) => ({
+  cpu: { ceiling: 16000, guaranteeLeft },
+  memory: { ceiling: 65536, guaranteeLeft: guaranteeLeft * 4 },
+});
+/** The parent has no guarantee left: the Guaranteed handles stop and say why when dragged up. */
+export const AtGuaranteeCap: Story = {
+  args: { bounds: { a: parentBounds(4000), b: parentBounds(2000), c: parentBounds(0) } },
+};
+export const LongName: Story = {
+  args: {
+    rows: rows.map((r, i) =>
+      i === 0 ? { ...r, name: 'a-project-with-a-very-long-name-that-has-to-wrap-instead-of-scrolling-sideways' } : r,
+    ),
+  },
+};
+export const PhoneWidth: Story = {
+  decorators: [(Story) => <div style={{ width: 360 }}>{Story()}</div>],
+};
