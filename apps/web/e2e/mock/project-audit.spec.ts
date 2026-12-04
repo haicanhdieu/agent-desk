@@ -155,12 +155,12 @@ test.describe('BR-19: Audit never shows other projects or orgs', () => {
     await expect(page.getByText('invoicer-web')).toHaveCount(0);
     // the org's own entries (the org Audit log fixture) never show
     await expect(page.getByText('Harbor Labs')).toHaveCount(0);
-    await expect(page.getByText('POST orgs.create')).toHaveCount(0);
+    await expect(page.getByText('created an organization')).toHaveCount(0);
     await expect(page.getByText('Pat Platform')).toHaveCount(0);
     await expect(page.getByText('from the organization')).toHaveCount(0);
     // positive control: P's own entries are there
     await expect(rowOf(page, 'Cleo Martin').first()).toBeVisible();
-    await expect(whatOf(rowOf(page, 'PUT desk.agent.put'))).toBeVisible();
+    await expect(whatOf(rowOf(page, 'updated an agent'))).toBeVisible();
   });
 });
 

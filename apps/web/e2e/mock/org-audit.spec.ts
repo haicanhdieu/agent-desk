@@ -88,14 +88,15 @@ test('TC-20.6: HTML in an entry shows literally as text and nothing is parsed as
   await expect(what.locator('b b')).toHaveCount(0);
 });
 
-test('TC-20.7: a generic request entry shows its raw key in mono; When reads "2 min ago" with the exact date', async ({
+test('TC-20.7: a generic request entry reads as a sentence, never a raw key; When reads "2 min ago" with the exact date', async ({
   page,
 }) => {
   await open(page, 'twoOwners');
   await loaded(page);
-  const generic = rowOf(page, 'POST orgs.create');
-  await expect(generic.locator('.mono')).toHaveText('POST orgs.create');
-  await expect(generic.locator('.mono')).toHaveCSS('font-family', /IBM Plex Mono/);
+  const generic = rowOf(page, 'created an organization');
+  await expect(generic).toContainText('Alice Doe created an organization');
+  await expect(generic.locator('.mono')).toHaveCount(0);
+  await expect(page.getByText('POST orgs.create')).toHaveCount(0);
 
   const when = rowOf(page, 'from Admin to Member').getByRole('cell').first();
   await expect(when).toContainText('2 min ago');

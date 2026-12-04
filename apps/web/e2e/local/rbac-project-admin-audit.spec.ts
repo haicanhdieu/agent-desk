@@ -21,10 +21,11 @@ import { auditUrl, projectAuditApi, projectMembersApi } from './project-admin';
  * browser, and the audit API for what a page cannot show (the whole entry list, the absence of a secret value).
  * Dev-login people are named after their handle, so a person's name in an entry is their handle.
  *
- * What an entry shows today (`toAuditRow`, `AuditRow`): a typed member entry reads as a sentence; every other entry
- * (the `METHOD route-key` rows the interceptor writes for settings, agent, rules, skills, setup and run actions) shows
- * its raw key in monospace and, only when it has a target label, that label after it. Those rows are tagged with a
- * project and a route target, which carry no label, so the What cell reads as the key alone.
+ * What an entry shows (`toAuditRow`, `describeAction`, `AuditRow`): every entry reads as a sentence, never a raw key.
+ * The `METHOD route-key` rows the interceptor writes for settings, agent, rules, skills, setup and run actions read as
+ * the actor and what they did ("alice updated a project"); `PHRASE` lists each. Those rows are tagged with a project
+ * and a route target, which carry no label, so the sentence names no target. An entry with recorded old and new values
+ * adds a "Show changes" toggle after the sentence.
  *
  * TC-18.7 (an environment entry with a secret value) is deferred to #176: environment entries need that feature.
  * Rows written in one transaction can share a timestamp, so no case asserts an order among them; TC-16.4 compares two
@@ -88,9 +89,35 @@ function entries(page: Page, who: string, what: string): Locator {
     .filter({ has: page.locator(WHAT, { hasText: exact(what) }) });
 }
 
-/** The audit rows of `who` that are the raw entry of `key` (monospace key, nothing after it). */
-function rawEntries(page: Page, who: string, key: string): Locator {
-  return entries(page, who, key).filter({ has: page.locator(`${WHAT} .mono`, { hasText: exact(key) }) });
+/** What the log says for each request key the interceptor writes: the sentence after the actor's name. */
+const PHRASE: Record<string, string> = {
+  'PATCH projects.update': 'updated a project',
+  'PUT agents.put': 'updated an agent',
+  'PUT agents.putCredential': 'updated a credential',
+  'POST rules.create': 'created a routing rule',
+  'PUT skills.put': 'updated a skill',
+  'PUT setupScript.put': 'updated a setup script',
+  'POST setupTests.create': 'created a setup test',
+  'POST runs.cancel': 'cancelled a run',
+};
+
+/** The exact sentence of `who` for the request `key`, for example "alice updated a project". */
+function sentenceOf(who: string, key: string): string {
+  const phrase = PHRASE[key];
+  if (phrase === undefined) throw new Error(`no sentence is known for ${key}`);
+  return `${who} ${phrase}`;
+}
+
+/** The exact text of a What cell that reads `sentence`, with the "Show changes" toggle an entry with recorded values adds. */
+const sentenceCell = (sentence: string): RegExp =>
+  new RegExp(`^${sentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( Show changes)?$`);
+
+/** The audit rows of `who` for the request `key`: the sentence of that action, never the raw key. */
+function requestEntries(page: Page, who: string, key: string): Locator {
+  return page
+    .locator('tbody tr')
+    .filter({ has: page.locator(WHO, { hasText: exact(who) }) })
+    .filter({ has: page.locator(WHAT, { hasText: sentenceCell(sentenceOf(who, key)) }) });
 }
 
 async function openLog(page: Page, url: string): Promise<void> {
@@ -151,20 +178,20 @@ test.describe('BR-16: P1 Audit log, newest first', () => {
   /** On the open log: both of A's entries show, the rule entry above the trigger-mode entry. */
   async function expectBothNewestFirst(page: Page): Promise<void> {
     const { a } = cast;
-    const trigger = rawEntries(page, a.handle, 'PATCH projects.update');
-    const rule = rawEntries(page, a.handle, 'POST rules.create');
+    const trigger = requestEntries(page, a.handle, 'PATCH projects.update');
+    const rule = requestEntries(page, a.handle, 'POST rules.create');
     await expect(trigger).toHaveCount(1);
     await expect(rule).toHaveCount(1);
     const rows = page.locator('tbody tr');
+    const triggerSentence = sentenceOf(a.handle, 'PATCH projects.update');
+    const ruleSentence = sentenceOf(a.handle, 'POST rules.create');
     const triggerAt = await rows.evaluateAll(
-      (trs, who) =>
-        trs.findIndex((tr) => tr.textContent?.includes(who) && tr.textContent.includes('PATCH projects.update')),
-      a.handle,
+      (trs, sentence) => trs.findIndex((tr) => tr.textContent?.includes(sentence)),
+      triggerSentence,
     );
     const ruleAt = await rows.evaluateAll(
-      (trs, who) =>
-        trs.findIndex((tr) => tr.textContent?.includes(who) && tr.textContent.includes('POST rules.create')),
-      a.handle,
+      (trs, sentence) => trs.findIndex((tr) => tr.textContent?.includes(sentence)),
+      ruleSentence,
     );
     expect(triggerAt, 'the trigger-mode entry is listed').toBeGreaterThanOrEqual(0);
     expect(ruleAt, 'the rule entry is listed').toBeGreaterThanOrEqual(0);
@@ -200,10 +227,14 @@ test.describe('BR-17: member changes are audited', () => {
     await expect(entries(a.page, a.handle, `${a.handle} added ${d.handle} to this project as Member`)).toHaveCount(1);
 
     await openLog(o.page, `/o/${cast.slug}/settings/audit`);
-    // The org Audit log keeps its existing text for assignment.granted: the raw key and the person it is about.
-    const orgRow = entries(o.page, a.handle, `assignment.granted ${d.handle}`);
+    // The org Audit log words assignment.granted as a sentence about the person, never as the raw key.
+    const orgRow = o.page
+      .locator('tbody tr')
+      .filter({ has: o.page.locator(WHO, { hasText: exact(a.handle) }) })
+      .filter({ has: o.page.locator(WHAT, { hasText: sentenceCell(`${a.handle} granted a role to ${d.handle}`) }) });
     await expect(orgRow).toHaveCount(1);
-    await expect(orgRow.locator('.mono')).toHaveText('assignment.granted');
+    await expect(orgRow.locator('.mono')).toHaveCount(0);
+    await expect(o.page.getByText('assignment.granted')).toHaveCount(0);
   });
 
   test('TC-17.2: A changes C from Member to Viewer; P1 Audit shows the sentence, the org Audit log an entry with A, C and both roles', async () => {
@@ -239,17 +270,18 @@ test.describe('BR-17: member changes are audited', () => {
 
 test.describe('BR-18: project changes are audited', () => {
   /**
-   * On P1's open log: `count` entries of A with the raw `key` show, each with A as actor, the key in monospace, and no
-   * other text in the What cell (these entries carry no target label).
+   * On P1's open log: `count` entries of A for the request `key` show, each with A as actor and the What cell reading
+   * only A's sentence for that action (these entries carry no target label), with no raw key anywhere on the page.
    */
-  async function expectRaw(page: Page, key: string, count = 1): Promise<void> {
-    const rows = rawEntries(page, cast.a.handle, key);
+  async function expectEntry(page: Page, key: string, count = 1): Promise<void> {
+    const rows = requestEntries(page, cast.a.handle, key);
     await expect(rows).toHaveCount(count);
     for (let n = 0; n < count; n++) {
       await expect(rows.nth(n).locator(WHO)).toHaveText(cast.a.handle);
-      await expect(rows.nth(n).locator(`${WHAT} .mono`)).toHaveText(key);
-      await expect(rows.nth(n).locator(WHAT)).toHaveText(key);
+      await expect(rows.nth(n).locator(WHAT)).toHaveText(sentenceCell(sentenceOf(cast.a.handle, key)));
+      await expect(rows.nth(n).locator(`${WHAT} .mono`)).toHaveCount(0);
     }
+    await expect(page.getByText(key)).toHaveCount(0);
     // No secret value appears: the cast set P1's agent credential to `sk-ant-e2e-<hex>` (`buildCast`), so any leak of a
     // stored value into the page or the audit list shows as that prefix. The entries are on the page, so this reads a loaded log.
     await expect(page.locator('body')).not.toContainText(CREDENTIAL_PREFIX);
@@ -270,7 +302,7 @@ test.describe('BR-18: project changes are audited', () => {
     await patchProject(a, p1, { maxRunsPerTicket: 4 }, 'a limit');
     // The owner's own PATCH of the cast is another actor's; A made these four.
     await openLog(a.page, auditUrl(cast, p1));
-    await expectRaw(a.page, 'PATCH projects.update', 4);
+    await expectEntry(a.page, 'PATCH projects.update', 4);
   });
 
   test('TC-18.2: A changes the agent configuration of P1; the PUT agents.put entry shows', async () => {
@@ -284,7 +316,7 @@ test.describe('BR-18: project changes are audited', () => {
       'agents.put as A',
     );
     await openLog(a.page, auditUrl(cast, p1));
-    await expectRaw(a.page, 'PUT agents.put');
+    await expectEntry(a.page, 'PUT agents.put');
   });
 
   test('TC-18.3: A sets the agent credential to a known value; the PUT agents.putCredential entry shows and the value is nowhere', async () => {
@@ -297,7 +329,7 @@ test.describe('BR-18: project changes are audited', () => {
       'agents.putCredential as A',
     );
     await openLog(a.page, auditUrl(cast, p1));
-    await expectRaw(a.page, 'PUT agents.putCredential');
+    await expectEntry(a.page, 'PUT agents.putCredential');
     // The entry is on the page, so the absence below is read from a loaded log.
     await expect(a.page.locator('body')).not.toContainText(value);
     expect(await a.page.content(), 'the page markup').not.toContain(value);
@@ -313,7 +345,7 @@ test.describe('BR-18: project changes are audited', () => {
         await ok(await a.api.post(`/api/projects/${p1}/rules`, { data: ruleBody(command) }), 201, 'rules.create as A'),
       );
       await openLog(a.page, auditUrl(cast, p1));
-      await expectRaw(a.page, 'POST rules.create');
+      await expectEntry(a.page, 'POST rules.create');
     } finally {
       await removeRules(o, p1, (c) => c === command);
     }
@@ -331,7 +363,7 @@ test.describe('BR-18: project changes are audited', () => {
         'skills.put as A',
       );
       await openLog(a.page, auditUrl(cast, p1));
-      await expectRaw(a.page, 'PUT skills.put');
+      await expectEntry(a.page, 'PUT skills.put');
     } finally {
       await quietly(() => o.api.delete(`/api/projects/${p1}/skills/${skill}?message=cleanup`));
     }
@@ -355,8 +387,8 @@ test.describe('BR-18: project changes are audited', () => {
       expect(started.ok(), `setupTests.create as A: ${started.status()} ${await started.text()}`).toBe(true);
 
       await openLog(a.page, auditUrl(cast, p1));
-      await expectRaw(a.page, 'PUT setupScript.put');
-      await expectRaw(a.page, 'POST setupTests.create');
+      await expectEntry(a.page, 'PUT setupScript.put');
+      await expectEntry(a.page, 'POST setupTests.create');
     } finally {
       // The test's id is only known once the answer is parsed: end whatever the project's latest setup test is.
       await quietly(async () => {
@@ -375,7 +407,7 @@ test.describe('BR-18: project changes are audited', () => {
     const cancelled = await a.api.post(`/api/runs/${rb}/cancel`);
     expect(cancelled.ok(), `runs.cancel as A: ${cancelled.status()} ${await cancelled.text()}`).toBe(true);
     await openLog(a.page, auditUrl(cast, cast.p1));
-    await expectRaw(a.page, 'POST runs.cancel');
+    await expectEntry(a.page, 'POST runs.cancel');
   });
 });
 
@@ -397,8 +429,8 @@ test.describe('BR-19: P1 Audit never shows other projects or orgs', () => {
     await patchProject(a, p1, { maxRunsPerTicket: 4 }, 'P1 limit as A');
 
     await openLog(a.page, auditUrl(cast, p1));
-    await expect(rawEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);
-    await expect(rawEntries(a.page, o.handle, 'PATCH projects.update')).toHaveCount(baseline);
+    await expect(requestEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);
+    await expect(requestEntries(a.page, o.handle, 'PATCH projects.update')).toHaveCount(baseline);
     const all = await projectEntries(a, p1);
     expect(
       all.filter((e) => e.target.id === p2),
@@ -420,9 +452,9 @@ test.describe('BR-19: P1 Audit never shows other projects or orgs', () => {
     await patchProject(a, p1, { maxRunsPerTicket: 4 }, 'P1 limit as A');
 
     await openLog(a.page, auditUrl(cast, p1));
-    await expect(rawEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);
-    await expect(a.page.locator('tbody tr').filter({ hasText: 'org.updated' })).toHaveCount(0);
-    await expect(a.page.locator('tbody tr').filter({ hasText: 'PATCH orgs.update' })).toHaveCount(0);
+    await expect(requestEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);
+    await expect(a.page.locator('tbody tr').filter({ hasText: /organization/i })).toHaveCount(0);
+    await expect(a.page.locator('tbody tr').filter({ hasText: renamed })).toHaveCount(0);
     expect(
       (await whatTexts(a.page)).filter((t) => t.includes('the organization name')),
       'no organization sentence',
@@ -459,7 +491,7 @@ test.describe('BR-19: P1 Audit never shows other projects or orgs', () => {
       await patchProject(a, p1, { maxRunsPerTicket: 4 }, 'P1 limit as A');
 
       await openLog(a.page, auditUrl(cast, p1));
-      await expect(rawEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);
+      await expect(requestEntries(a.page, a.handle, 'PATCH projects.update')).toHaveCount(1);
       await expect(a.page.locator('tbody tr').filter({ hasText: second.owner.handle })).toHaveCount(0);
       const all = await projectEntries(a, p1);
       expect(
