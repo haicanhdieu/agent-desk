@@ -82,13 +82,13 @@ describe('AuditRow', () => {
     const { container, unmount } = renderRow(withTarget);
     expect(container.querySelector('[title="POST orgs.create Harbor"]')).not.toBeNull();
     unmount();
-    const noTarget: AuditRowView = { ...rowAt(6), what: { kind: 'raw', key: 'POST orgs.create' } };
+    const noTarget: AuditRowView = { ...rowAt(6), what: { kind: 'raw', key: 'POST orgs.create', target: null } };
     const { container: bare } = renderRow(noTarget);
     expect(bare.querySelector('[title="POST orgs.create"]')).not.toBeNull();
   });
 
   it('renders a raw entry without a target', () => {
-    renderRow({ ...rowAt(6), what: { kind: 'raw', key: 'POST orgs.create' } });
+    renderRow({ ...rowAt(6), what: { kind: 'raw', key: 'POST orgs.create', target: null } });
     expect(screen.getByText('POST orgs.create')).toHaveClass('mono');
   });
 
