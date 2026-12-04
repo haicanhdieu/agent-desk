@@ -24,6 +24,7 @@
     "@agentdesk/contracts": "workspace:*",
     "@agentdesk/core": "workspace:*",
     "@agentdesk/db": "workspace:*",
+    "@agentdesk/plugin-fake": "workspace:*",
     "@fastify/static": "^10.1.10",
     "@fastify/websocket": "^11.3.7",
     "@nestjs/common": "^11.2.9",

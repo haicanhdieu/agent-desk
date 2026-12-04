@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - plugins/*
   - images/*
 
 # Security: force patched versions of transitive dependencies (Dependabot alerts #1, #17, #18, #20).
