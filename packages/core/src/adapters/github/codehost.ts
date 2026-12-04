@@ -92,10 +92,16 @@ const LIST_SKILLS_CONCURRENCY = 8;
 async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
+  let failed = false; // once one read rejects, the others stop taking new items instead of draining the list
   const worker = async (): Promise<void> => {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const i = next++;
-      results[i] = await fn(items[i] as T);
+      try {
+        results[i] = await fn(items[i] as T);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
@@ -338,8 +344,12 @@ export class GithubCodeHostAdapter implements CodeHostAdapter {
       const found = await this.skillDirNames(project, folder);
       const names = found.names.filter((name) => !seen.has(name)); // the folder searched first wins
       // Each skill costs a few GitHub calls, so read them concurrently (bounded) instead of one after another.
+      // The full list is resolved on purpose (SkillsService sorts by name before slicing a page); the per-item
+      // cost is bounded by LIST_SKILLS_CONCURRENCY.
       const summaries = await mapBounded(names, LIST_SKILLS_CONCURRENCY, async (name) => {
         try {
+          // readSkillIn stays: the description is parsed from the SKILL.md body and lastCommit is part of
+          // SkillSummaryDto, whose shape must not change, so both calls are unavoidable here.
           const { body: _b, sha: _s, ...summary } = await this.readSkillIn(project, found.folder, name, true);
           return summary;
         } catch (e) {

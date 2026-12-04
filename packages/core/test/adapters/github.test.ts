@@ -1396,6 +1396,39 @@ describe('github code host', () => {
       expect(peak).toBeLessThanOrEqual(8);
     });
 
+    it('stops reading further skills once one read has failed (#390)', async () => {
+      mockInstallationToken();
+      const names = Array.from({ length: 30 }, (_, i) => `skill-${String(i).padStart(2, '0')}`);
+      dir('.claude/skills', names);
+      missing('.agents/skills');
+      gh()
+        .intercept({ path: `${base}/.claude/skills/${names[0]}/SKILL.md`, method: 'GET' })
+        .reply(403, '{"message":"forbidden"}', { headers: JSON_HEADERS })
+        .delay(30);
+      for (const name of names.slice(1)) {
+        gh()
+          .intercept({ path: `${base}/.claude/skills/${name}/SKILL.md`, method: 'GET' })
+          .reply(200, file('.claude/skills', name), { headers: JSON_HEADERS })
+          .delay(30);
+      }
+      gh()
+        .intercept({ path: (p) => p.startsWith('/repos/acme/widgets/commits'), method: 'GET' })
+        .reply(200, fixture('commits.skill.json'), { headers: JSON_HEADERS })
+        .persist();
+      let skillReads = 0;
+      clients = new GithubClients({
+        appId: '1',
+        privateKey,
+        fetch: (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+          if (String(input).includes('/SKILL.md')) skillReads++;
+          return fetchFn(input, init);
+        }) as typeof fetch,
+      });
+      await expect(host().listSkills(twoFolders)).rejects.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 200)); // let any stray workers run on
+      expect(skillReads).toBeLessThan(names.length);
+    });
+
     it('lists skills of a repo that only has .agents/skills (Codex, OpenCode, Cursor repos)', async () => {
       mockInstallationToken();
       commits();
