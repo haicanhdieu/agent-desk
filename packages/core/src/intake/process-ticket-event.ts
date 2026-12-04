@@ -126,7 +126,9 @@ export async function processTicketEvent(
   channel: IntakeChannel,
   known?: { orgId: string; projectId: string },
 ): Promise<IntakeResult> {
-  const targets = known ? [known] : await resolveProjects(deps.db, event.provider, event.externalId, event.repoPath);
+  const targets = known
+    ? [known]
+    : await resolveProjects(deps.db, event.provider, event.externalId, event.repoPath, 'board');
   if (targets.length === 0) return recordUnknownProject(deps, event, channel);
 
   const results: IntakeResult[] = [];

@@ -64,6 +64,8 @@ export const projects = pgTable(
     orgId: uuid('org_id').notNull(),
     name: text('name').notNull(),
     repoPath: text('repo_path').notNull(),
+    /** Where tickets live on the board connection (a repo path for GitHub, a project path for others). A trigger fills an empty value with `repo_path`. */
+    boardPath: text('board_path').notNull().default(''),
     /** The repository's default branch as the code host reported it at project creation; issue runs check it out. */
     defaultBranch: text('default_branch'),
     codeConnectionId: uuid('code_connection_id')
@@ -97,6 +99,7 @@ export const projects = pgTable(
     unique('projects_code_connection_repo_key').on(t.codeConnectionId, t.repoPath),
     index('projects_org_idx').on(t.orgId),
     index('projects_board_connection_idx').on(t.boardConnectionId),
+    index('projects_board_connection_path_idx').on(t.boardConnectionId, t.boardPath),
     check('projects_trigger_mode_check', sql`${t.triggerMode} in ('webhook','polling')`),
     check('projects_poll_interval_check', sql`${t.pollIntervalSeconds} in (300,600,900,1800)`),
     check('projects_setup_step_check', sql`${t.setupStep} in ('agent','setup','skills','rules','ready')`),
@@ -289,6 +292,10 @@ export const runs = pgTable(
     finalPrompt: text('final_prompt'),
     ticketRef: text('ticket_ref').notNull(),
     ticketKind: text('ticket_kind').notNull(),
+    /** Which of the project's connections the ticket came from: 'board' or 'code'. */
+    ticketSide: text('ticket_side').notNull().default('board'),
+    /** The change request (PR or MR) the run opened or works on; https only. Null otherwise. */
+    changeRequestUrl: text('change_request_url'),
     ticketNumber: integer('ticket_number'),
     ticketTitle: text('ticket_title'),
     ticketUrl: text('ticket_url'),
@@ -379,6 +386,8 @@ export const runs = pgTable(
     check('runs_pause_reason_check', sql`${t.pauseReason} in ('idle_timeout','pod_lost','agent_crashed','stopped')`),
     check('runs_waiting_on_check', sql`${t.waitingOn} in ('background')`),
     check('runs_ticket_kind_check', sql`${t.ticketKind} in ('issue','pr')`),
+    check('runs_ticket_side_check', sql`${t.ticketSide} in ('board','code')`),
+    check('runs_change_request_url_check', sql`${t.changeRequestUrl} like 'https://%'`),
     check('runs_trigger_source_check', sql`${t.triggerSource} in ('webhook','polling','manual')`),
     check('runs_failure_stage_check', sql`${t.failureStage} in ('setup','agent')`),
     // Literals mirror FailureCode in @agentdesk/contracts.
