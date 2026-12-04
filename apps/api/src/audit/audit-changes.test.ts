@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { requestContext } from '../common/request-context';
-import { AUDIT_CHANGE_FIELDS, changedFields, recordAuditChange, takeAuditChange } from './audit-changes';
+import { AUDIT_CHANGE_ALLOWLIST, changedFields, recordAuditChange, takeAuditChange } from './audit-changes';
 
 describe('changedFields', () => {
   it('keeps only allowlisted fields whose value changed, with the old and the new value', () => {
@@ -31,8 +31,23 @@ describe('changedFields', () => {
     });
   });
 
+  it('records a list of strings as its sorted, comma-joined text and an empty list as cleared', () => {
+    expect(changedFields('PATCH rules.update', { labelFilter: ['b', 'a'] }, { labelFilter: ['c', 'a'] })).toEqual({
+      from: { labelFilter: 'a, b' },
+      to: { labelFilter: 'a, c' },
+    });
+    expect(changedFields('PATCH rules.update', { labelFilter: ['a'] }, { labelFilter: [] })).toEqual({
+      from: { labelFilter: 'a' },
+      to: { labelFilter: null },
+    });
+    // the same labels in another order are no change
+    expect(changedFields('PATCH rules.update', { labelFilter: ['a', 'b'] }, { labelFilter: ['b', 'a'] })).toBeNull();
+    // a list holding anything but strings is dropped like any other non-scalar value
+    expect(changedFields('PATCH rules.update', { labelFilter: [1] }, { labelFilter: [2] })).toBeNull();
+  });
+
   it('allowlists no secret-shaped field for any action', () => {
-    const all = Object.values(AUDIT_CHANGE_FIELDS).flat();
+    const all = Object.values(AUDIT_CHANGE_ALLOWLIST).flat();
     expect(all.filter((f) => /secret|token|password|credential|key|prompt|value/i.test(f))).toEqual([]);
   });
 });

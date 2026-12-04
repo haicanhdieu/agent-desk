@@ -6,6 +6,7 @@ const lookups: AuditLookups = {
   users: new Map([['u-actor', { name: 'Alice Doe', handle: 'alice' }]]),
   invitationEmails: new Map(),
   roleNames: new Map(),
+  targetLabels: new Map(),
 };
 const viewer = auditViewerOf({ userId: 'o', grants: [] });
 

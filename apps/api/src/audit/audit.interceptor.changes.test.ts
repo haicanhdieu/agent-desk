@@ -83,6 +83,17 @@ describe('AuditInterceptor recorded changes', () => {
     expect(payload).toEqual({ name: 'New' });
   });
 
+  it('masks a token-shaped value of an allowlisted field in the stored from and to', async () => {
+    const token = `ghp_${'a1B2c3D4e5'.repeat(4)}`;
+    const payload = await auditedPayload({ ...project, body: { name: 'New' } }, () =>
+      recordAuditChange({ name: `Old ${token}` }, { name: `New ${token}x` }),
+    );
+    expect(payload).toMatchObject({ changeRecorded: true });
+    expect(JSON.stringify(payload)).not.toContain(token);
+    expect(JSON.stringify(payload)).not.toContain('a1B2c3D4e5');
+    expect(payload?.['from']).toEqual({ name: expect.stringMatching(/^Old /) });
+  });
+
   it('ignores a recorded change for an action with no allowlist', async () => {
     const payload = await auditedPayload(
       { method: 'POST', routeOptions: { url: '/api/runs/:runId/resume' }, params: { runId: 'r-1' } },

@@ -265,6 +265,9 @@ export class RulesService {
     if (body.effort !== undefined) set.effort = body.effort;
     try {
       return await withOrg(this.db, org.orgId, async (tx) => {
+        // FOR UPDATE: the audit row records the old values read here, so a concurrent edit must wait for this one.
+        const locked = (await tx.select().from(rules).where(eq(rules.id, ruleId)).limit(1).for('update'))[0];
+        if (!locked) throw new NotFoundException('Rule not found');
         if (body.agentId !== undefined) set.agentId = await this.resolveAgent(tx, existing.projectId, body.agentId);
         // The agent and effort the rule ends up with, after the patch, must fit together.
         if (body.agentId !== undefined || body.effort !== undefined) {
@@ -282,7 +285,7 @@ export class RulesService {
         if (!row) throw new NotFoundException('Rule not found');
         // The audit row gets the old and new values from here (allowlisted by the audit interceptor, no prompt text).
         const kindOf = (r: { prompt: string | null }): string => (r.prompt !== null ? 'prompt' : 'skill');
-        recordAuditChange({ ...existing, kind: kindOf(existing) }, { ...row, kind: kindOf(row) });
+        recordAuditChange({ ...locked, kind: kindOf(locked) }, { ...row, kind: kindOf(row) });
         return this.dtoOf(tx, row);
       });
     } catch (err) {
