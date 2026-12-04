@@ -473,11 +473,11 @@ export function runContractChecks(i: { pkg: ProviderPackage; deps: PluginDeps; f
 
 - Checks: manifest parses and `contractVersion` major equals `CONTRACT_VERSION` major; every declared part exists for what `offers` says; every output parses with its schema; `verifyWebhook` returns `bad_signature` for `badHeaders` and a tampered body; `parseWebhook` side matches; errors thrown are `PluginError` with no message text from the transport; `secretShapes` each match the fixture credential values; `runnerTools` entries have 64-hex `sha256` and https URLs.
 
-- [ ] **Step 1: Write failing tests**: `a well-formed stub package passes every check`, `a package whose getTicket returns an extra Buffer field fails "plain data"`, `a verifier that accepts a tampered body fails`, `a thrown plain Error fails "PluginError only"`, `recordedTransport reports unmatched requests`, `a runner tool with an http URL fails`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk test -- testkit`; expect FAIL.
-- [ ] **Step 3: Implement** the checker and transport; add the `./testkit` export to `package.json`.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-sdk): add framework-free contract test kit`.
+- [x] **Step 1: Write failing tests**: `a well-formed stub package passes every check`, `a package whose getTicket returns an extra Buffer field fails "plain data"`, `a verifier that accepts a tampered body fails`, `a thrown plain Error fails "PluginError only"`, `recordedTransport reports unmatched requests`, `a runner tool with an http URL fails`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk test -- testkit`; expect FAIL.
+- [x] **Step 3: Implement** the checker and transport; add the `./testkit` export to `package.json`.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-sdk): add framework-free contract test kit`.
 
 ### Task 3: Contracts for providers, connections, project board and run refs
 
