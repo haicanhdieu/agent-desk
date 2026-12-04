@@ -1040,11 +1040,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 5 host and `PLUGIN_HOST`.
 - Produces: poll deps `{ host: PluginHost }` replace `registry`; polling calls the board connection's `pollEvents({ boardPath, cursor })` and hands events to intake with `side: 'board'`; `ProviderReauthRequiredError` (host already marked the row `revoked`) pauses polling with `pausedReason 'revoked'` and fails non-retryably (N9); setup tests mint the workspace token through the code connection. `main.ts` passes `host` to these activities.
 
-- [ ] **Step 1: Write failing tests**: `polling a fake-board project hands FB refs to intake`, `reauth marks the connection revoked and the activity fails non-retryably` (N9, FR-12), `rate_limited backs off until retryAfter` (time-skipping env), `setup test mints through the code connection`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- poll-ops` and `pnpm --filter @agentdesk/worker test:integration -- poll setup-test`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `refactor(worker): poll boards and run setup tests through the plugin host`.
+- [x] **Step 1: Write failing tests**: `polling a fake-board project hands FB refs to intake`, `reauth marks the connection revoked and the activity fails non-retryably` (N9, FR-12), `rate_limited backs off until retryAfter` (time-skipping env), `setup test mints through the code connection`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- poll-ops` and `pnpm --filter @agentdesk/worker test:integration -- poll setup-test`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `refactor(worker): poll boards and run setup tests through the plugin host`.
 
 ### Task 21: Worker run activities on the plugin host
 

@@ -224,11 +224,14 @@ export class ProviderReauthRequiredError extends Error {
 export class ProviderUnavailableError extends Error {
   readonly rateLimited: boolean;
   readonly upstreamStatus: number | undefined;
-  constructor(opts: { rateLimited: boolean; upstreamStatus?: number | undefined }) {
+  /** Rate limits: when the provider lifts the limit (ISO time), when it said so. */
+  readonly retryAfter: string | undefined;
+  constructor(opts: { rateLimited: boolean; upstreamStatus?: number | undefined; retryAfter?: string | undefined }) {
     super(opts.rateLimited ? 'the provider is rate limiting requests' : 'the provider is unavailable');
     this.name = 'ProviderUnavailableError';
     this.rateLimited = opts.rateLimited;
     this.upstreamStatus = opts.upstreamStatus;
+    this.retryAfter = opts.retryAfter;
   }
 }
 

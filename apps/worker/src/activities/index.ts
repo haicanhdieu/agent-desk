@@ -37,7 +37,6 @@ export interface ActivityDeps extends Omit<RunActivityDeps, 'db' | 'config'> {
 export function createActivities(deps: ActivityDeps): Activities {
   const pollDeps: PollDeps = {
     db: deps.db,
-    registry: deps.adapters,
     host: deps.host,
     starter: deps.starter,
     clock: deps.clock,
@@ -51,7 +50,7 @@ export function createActivities(deps: ActivityDeps): Activities {
       db: deps.db,
       kube: deps.kube,
       secrets: deps.secrets,
-      adapters: deps.adapters,
+      host: deps.host,
       clock: deps.clock,
       config: deps.config,
       ...(deps.timing ? { timing: deps.timing } : {}),

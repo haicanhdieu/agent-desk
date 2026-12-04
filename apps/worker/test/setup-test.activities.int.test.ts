@@ -9,11 +9,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   FakeKubeGateway,
   MemorySecretStore,
-  createAdapterRegistry,
+  createPluginHost,
+  createProviderRegistry,
   parseConfig,
   projectEnvSecretName,
   setupTestJobName,
+  stubProviderPackage,
   type Config,
+  type PluginHost,
   type KubeGateway,
   type RunPod,
 } from '@agentdesk/core';
@@ -30,9 +33,46 @@ let pgx: TestPg;
 let db: Db;
 let dir: string;
 let projectId: string;
+let codeConnectionId: string;
 let kube: FakeKubeGateway;
 let config: Config;
 const secrets = new MemorySecretStore();
+
+/** What the stub code connection was asked to mint for. */
+const mints: { connectionId: string; repoPath: string }[] = [];
+
+/** A real plugin host over a stub `fake` provider whose code connection mints `CLONE_TOKEN`. */
+function stubHost(): PluginHost {
+  const log = { warn: () => undefined };
+  type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
+  const code = {
+    mintWorkspaceToken: async (ctx: { connectionId: string }, i: { repoPath: string }) => {
+      mints.push({ connectionId: ctx.connectionId, repoPath: i.repoPath });
+      return { token: CLONE_TOKEN, expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+    },
+    repoUrl: async (_ctx: unknown, i: { repoPath: string }) => `https://fake.invalid/${i.repoPath}.git`,
+    gitCredentialUsername: () => 'x-access-token',
+    cliTokenEnvName: () => 'GH_TOKEN',
+  } as unknown as Runtime['code'];
+  return createPluginHost({
+    db,
+    secrets,
+    registry: createProviderRegistry({
+      enabled: ['fake-code', 'fake-board'],
+      packages: [stubProviderPackage({ id: 'fake', runtime: { code } })],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: 'http://localhost',
+        log,
+      }),
+      log,
+    }),
+    clock: { now: () => new Date() },
+    log,
+  });
+}
 
 async function asOwner<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
@@ -67,7 +107,7 @@ function deps(over: Partial<SetupTestActivityDeps> = {}): SetupTestActivityDeps 
     db,
     kube,
     secrets,
-    adapters: createAdapterRegistry(config, { now: () => new Date() }),
+    host: stubHost(),
     clock: { now: () => new Date() },
     config,
     timing: { pollMs: 50, heartbeatMs: 200 },
@@ -189,6 +229,7 @@ beforeAll(async () => {
        values ($1, 'demo', 'dev/demo', 'trunk', $2, $2, 3) returning id`,
       [ORG, conn.rows[0]?.id],
     );
+    codeConnectionId = conn.rows[0]?.id ?? '';
     return proj.rows[0]?.id ?? '';
   });
 }, 180_000);
@@ -231,6 +272,27 @@ describe('createSetupTestJob', () => {
     expect(JSON.stringify(events)).not.toContain('super-secret-script-body');
     expect(JSON.stringify(events)).not.toContain(CLONE_TOKEN);
     await acts.finalizeSetupTest(ref);
+  });
+
+  it('mints the workspace token through the code connection of the project', async () => {
+    mints.length = 0;
+    const ref = await seedTest();
+    const acts = createSetupTestActivities(deps());
+    await acts.createSetupTestJob(ref);
+    expect(mints).toEqual([{ connectionId: codeConnectionId, repoPath: 'dev/demo' }]);
+    await acts.finalizeSetupTest(ref);
+  });
+
+  it('a project whose code connection is gone fails non-retryably before any Secret is made', async () => {
+    const ref = await seedTest();
+    const host = stubHost();
+    const missing = { ...host, load: async () => null };
+    const err = await createSetupTestActivities(deps({ host: missing }))
+      .createSetupTestJob(ref)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
   });
 
   it('does nothing for a test that already ended', async () => {

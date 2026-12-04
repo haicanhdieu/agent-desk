@@ -50,7 +50,11 @@ export function translatePluginError(e: unknown, args: readonly unknown[] = []):
       return new ProviderReauthRequiredError();
     case 'unavailable':
     case 'rate_limited':
-      return new ProviderUnavailableError({ rateLimited: e.code === 'rate_limited', upstreamStatus: e.upstreamStatus });
+      return new ProviderUnavailableError({
+        rateLimited: e.code === 'rate_limited',
+        upstreamStatus: e.upstreamStatus,
+        retryAfter: e.retryAfter,
+      });
     case 'not_found':
       return new SkillNotFoundError(name);
     case 'conflict':

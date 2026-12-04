@@ -1,7 +1,6 @@
 import { ApplicationFailure } from '@temporalio/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { Provider } from '@agentdesk/contracts';
 import {
   ProjectEnvClashError,
   REPO_URL_KEY,
@@ -11,16 +10,15 @@ import {
   runPodConfigFrom,
   setupTestJobName,
   setupTestLabels,
-  toAdapterProject,
-  type AdapterRegistry,
   type Clock,
   type Config,
   type KubeGateway,
+  type PluginHost,
   type SecretStore,
   MIN_SECRET_LENGTH,
 } from '@agentdesk/core';
-import { connections, projects, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
-import { guarded, oneLine, safeError, secretValues, sleep } from './activity-utils';
+import { projects, setupTestEvents, setupTests, withOrg, type Db } from '@agentdesk/db';
+import { guarded, safeError, secretValues, sleep } from './activity-utils';
 import { loadProjectEnv } from './project-env';
 import { followPodLog, outputBudget } from './follow-core';
 import { appendSetupTestEvent, storeSetupLineEvent } from './setup-test-events';
@@ -59,7 +57,8 @@ export interface SetupTestActivityDeps {
   db: Db;
   kube: KubeGateway;
   secrets: SecretStore;
-  adapters: AdapterRegistry;
+  /** The code connection of the project mints the workspace token. */
+  host: PluginHost;
   clock: Clock;
   config: SetupTestActivityConfig;
   timing?: SetupTestActivityTiming;
@@ -113,12 +112,10 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
           script: setupTests.scriptBody,
           repoPath: projects.repoPath,
           defaultBranch: projects.defaultBranch,
-          codeProvider: connections.provider,
-          codeExternalId: connections.externalId,
+          codeConnectionId: projects.codeConnectionId,
         })
         .from(setupTests)
         .innerJoin(projects, eq(projects.id, setupTests.projectId))
-        .innerJoin(connections, eq(connections.id, projects.codeConnectionId))
         .where(eq(setupTests.id, ref.setupTestId));
       return r;
     });
@@ -126,19 +123,17 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
     // Ended (or already finished) while the workflow was starting: nothing to create, and no token to mint.
     if (row.endedAt !== null || !isLive(row.status)) return;
     if (!row.defaultBranch) throw ApplicationFailure.nonRetryable('the project has no default branch to check out');
-    const parsedProvider = Provider.safeParse(row.codeProvider);
-    if (!parsedProvider.success) {
-      throw ApplicationFailure.nonRetryable(`unknown provider "${oneLine(row.codeProvider).slice(0, 40)}"`);
-    }
     const script = row.script ?? '';
     const name = setupTestJobName(ref.setupTestId);
-    const project = toAdapterProject(row, row.codeExternalId);
     // Redaction list for any error below: the script is untrusted text and must not leak through one either.
     let known = script.length >= MIN_SECRET_LENGTH ? [script] : [];
     try {
-      const codeHost = deps.adapters.codeHost(parsedProvider.data);
+      const connection = await deps.host.load(ref.orgId, row.codeConnectionId);
+      if (!connection) throw ApplicationFailure.nonRetryable('the code connection of the project was not found');
+      const code = connection.code();
       // The token stays inside this activity: it goes into the test Secret and nowhere else (ruling R19).
-      const { token } = await codeHost.mintWorkspaceToken(project);
+      const { token } = await code.mintWorkspaceToken({ repoPath: row.repoPath });
+      const repoUrl = await code.repoUrl({ repoPath: row.repoPath });
       known = [...known, token];
       const labels = setupTestLabels({
         setupTestId: ref.setupTestId,
@@ -149,7 +144,7 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
       const projectEnv = await loadProjectEnv(db, deps.secrets, { orgId: ref.orgId, projectId: row.projectId });
       known = [...known, ...secretValues(projectEnv.secrets)];
       const secretData: Record<string, string> = {
-        [REPO_URL_KEY]: codeHost.repoUrl(project),
+        [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,
       };
       // A project secret must not overwrite a platform key of the test Secret.
@@ -178,9 +173,9 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
         setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         botName: deps.config.BOT_NAME,
         botEmail: deps.config.BOT_EMAIL,
-        gitUsername: codeHost.gitCredentialUsername(),
-        gitHost: new URL(codeHost.repoUrl(project)).host,
-        cliTokenEnvName: codeHost.cliTokenEnvName(),
+        gitUsername: code.gitCredentialUsername(),
+        gitHost: new URL(repoUrl).host,
+        cliTokenEnvName: code.cliTokenEnvName(),
         pod: runPodConfigFrom(deps.config),
         projectEnv: { plain: projectEnv.plain, secretNames: Object.keys(projectEnv.secrets) },
       });
