@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { PrState } from '@agentdesk/contracts';
+import { PrState, skillFolders } from '@agentdesk/contracts';
 import { z } from 'zod';
 import type { Clock } from '../../clock';
 import { systemClock } from '../../clock';
-import { RepoFileError } from '../types';
+import { RepoFileError, SkillNotFoundError } from '../types';
 
 export const FAKE_REPOS = ['dev/demo', 'dev/demo-2', 'dev/demo-3'];
 export const FAKE_BOT = 'agentdesk[bot]';
@@ -55,6 +55,12 @@ const StoredChangeRequest = z.object({
 export type StoredChangeRequest = z.infer<typeof StoredChangeRequest>;
 
 const SKILL_NAME = /^[a-z0-9-]+$/;
+// Same limit and trust folders as the GitHub adapter (MAX_SYMLINK_HOPS and KNOWN_SKILL_FOLDERS in
+// adapters/github/codehost.ts): a longer link chain is a loop. Keep the two in step.
+const MAX_SYMLINK_HOPS = 5;
+const KNOWN_SKILL_FOLDERS: readonly string[] = [
+  ...new Set([...skillFolders('claude'), ...skillFolders('codex'), ...skillFolders('opencode')]),
+];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 function safeSegments(path: string): string[] {
   const parts = path.split('/');
@@ -208,31 +214,101 @@ export class FakeStore {
 
   // ---- skills (skills/<repo>/<folder>/<name>.md, where folder is e.g. .claude/skills)
 
-  private skillFile(repoPath: string, folder: string, name: string): string {
+  /** The real file of a skill and the real folder holding it (both once links are followed), or null. */
+  private async skillFile(
+    repoPath: string,
+    folder: string,
+    name: string,
+  ): Promise<{ file: string; folder: string } | null> {
     if (!SKILL_NAME.test(name)) throw new Error(`invalid skill name "${name}"`);
-    return this.path('skills', ...safeSegments(repoPath), ...safeSegments(folder), `${name}.md`);
+    const realFolder = await this.resolveLinks(repoPath, folder);
+    if (realFolder === null) return null;
+    const rel = `${realFolder}/${name}.md`;
+    const real = await this.resolveLinks(repoPath, rel);
+    // A SKILL file that is a link is followed only to a skill file of the same name in a skill folder.
+    const trusted = real === rel || (real !== null && KNOWN_SKILL_FOLDERS.some((r) => real === `${r}/${name}.md`));
+    if (real === null || !trusted) return null;
+    return {
+      file: this.path('skills', ...safeSegments(repoPath), ...safeSegments(real)),
+      folder: real.split('/').slice(0, -1).join('/'),
+    };
+  }
+
+  /**
+   * Where `path` (relative to the repo) really is once its links are followed, as the GitHub adapter does: link
+   * targets are relative to the folder holding the link, and an absolute target, one that climbs out of the repo, one
+   * that resolves to the repo root, or a chain longer than MAX_SYMLINK_HOPS gives null. A link on any
+   * segment but the last is broken too: the contents API does not look through a linked parent folder.
+   */
+  private async resolveLinks(repoPath: string, path: string): Promise<string | null> {
+    const root = this.path('skills', ...safeSegments(repoPath));
+    let pending = safeSegments(path);
+    let done: string[] = [];
+    let hops = 0;
+    while (pending.length > 0) {
+      const [seg, ...rest] = pending;
+      if (seg === undefined) break;
+      const here = [...done, seg];
+      let target: string | null = null;
+      try {
+        target = await readlink(join(root, ...here));
+      } catch (e) {
+        const code = e instanceof Error && 'code' in e ? e.code : undefined;
+        if (code !== 'EINVAL' && code !== 'ENOENT' && code !== 'ENOTDIR') throw e;
+      }
+      if (target === null) {
+        done = here; // not a link (or not there yet)
+        pending = rest;
+        continue;
+      }
+      if (rest.length > 0) return null; // a linked parent folder: the contents API 404s on it
+      if (++hops > MAX_SYMLINK_HOPS || target.startsWith('/')) return null;
+      const next = [...done];
+      for (const s of target.split('/')) {
+        if (s === '' || s === '.') continue;
+        if (s === '..') {
+          if (next.pop() === undefined) return null;
+        } else if (SEGMENT.test(s)) next.push(s);
+        else return null;
+      }
+      done = [];
+      pending = next;
+    }
+    return done.length === 0 ? null : done.join('/');
+  }
+
+  /** Makes `path` (relative to the repo) a symlink to `target`, written as the contents API reports it. */
+  async linkSkillPath(repoPath: string, path: string, target: string): Promise<void> {
+    const file = this.path('skills', ...safeSegments(repoPath), ...safeSegments(path));
+    await mkdir(dirname(file), { recursive: true });
+    await rm(file, { force: true });
+    await symlink(target, file);
   }
 
   async readSkillFile(
     repoPath: string,
     folder: string,
     name: string,
-  ): Promise<{ body: string; sha: string; mtime: string } | null> {
-    const file = this.skillFile(repoPath, folder, name);
-    const body = await this.readOrNull(file);
+  ): Promise<{ body: string; sha: string; mtime: string; folder: string } | null> {
+    const found = await this.skillFile(repoPath, folder, name);
+    if (found === null) return null;
+    const body = await this.readOrNull(found.file);
     if (body === null) return null;
-    return { body, sha: sha1(body), mtime: (await stat(file)).mtime.toISOString() };
+    return { body, sha: sha1(body), mtime: (await stat(found.file)).mtime.toISOString(), folder: found.folder };
   }
 
   async writeSkillFile(repoPath: string, folder: string, name: string, body: string): Promise<string> {
-    await this.atomicWrite(this.skillFile(repoPath, folder, name), body);
+    // A link that leaves the repo, loops or reaches another file is not this skill: not found, as on GitHub.
+    const found = await this.skillFile(repoPath, folder, name);
+    if (found === null) throw new SkillNotFoundError(name);
+    await this.atomicWrite(found.file, body);
     return sha1(body);
   }
 
   async deleteSkillFile(repoPath: string, folder: string, name: string): Promise<boolean> {
-    const file = this.skillFile(repoPath, folder, name);
-    if ((await this.readOrNull(file)) === null) return false;
-    await rm(file, { force: true });
+    const found = await this.skillFile(repoPath, folder, name);
+    if (found === null || (await this.readOrNull(found.file)) === null) return false;
+    await rm(found.file, { force: true });
     return true;
   }
 
@@ -264,14 +340,16 @@ export class FakeStore {
   }
 
   async listSkillNames(repoPath: string, folder: string): Promise<string[]> {
-    const dir = this.path('skills', ...safeSegments(repoPath), ...safeSegments(folder));
+    const real = await this.resolveLinks(repoPath, folder);
+    if (real === null) return [];
+    const dir = this.path('skills', ...safeSegments(repoPath), ...safeSegments(real));
     try {
       return (await readdir(dir))
         .filter((f) => f.endsWith('.md'))
         .map((f) => f.slice(0, -3))
         .sort();
     } catch (e) {
-      if (e instanceof Error && 'code' in e && e.code === 'ENOENT') return [];
+      if (e instanceof Error && 'code' in e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) return [];
       throw e;
     }
   }

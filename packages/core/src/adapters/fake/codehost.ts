@@ -92,7 +92,7 @@ export class FakeCodeHostAdapter implements CodeHostAdapter {
         const f = await this.store.readSkillFile(project.repoPath, folder, name);
         if (!f) continue;
         seen.add(name);
-        out.push(this.summary(folder, name, f));
+        out.push(this.summary(name, f));
       }
     }
     return out;
@@ -101,14 +101,14 @@ export class FakeCodeHostAdapter implements CodeHostAdapter {
   async readSkill(project: AdapterProject, name: string): Promise<SkillDto> {
     const found = await this.find(project, name);
     if (!found) throw new SkillNotFoundError(name);
-    return { ...this.summary(found.folder, name, found.file), body: found.file.body, sha: found.file.sha };
+    return { ...this.summary(name, found.file), body: found.file.body, sha: found.file.sha };
   }
 
   /** The skill in the first folder that has it. */
   private async find(
     project: AdapterProject,
     name: string,
-  ): Promise<{ folder: string; file: { body: string; sha: string; mtime: string } } | null> {
+  ): Promise<{ folder: string; file: { body: string; sha: string; mtime: string; folder: string } } | null> {
     for (const folder of skillFoldersOf(project)) {
       const file = await this.store.readSkillFile(project.repoPath, folder, name);
       if (file) return { folder, file };
@@ -179,11 +179,12 @@ export class FakeCodeHostAdapter implements CodeHostAdapter {
     };
   }
 
-  private summary(folder: string, name: string, f: { body: string; sha: string; mtime: string }): SkillSummaryDto {
+  private summary(name: string, f: { body: string; sha: string; mtime: string; folder: string }): SkillSummaryDto {
     return {
       name,
       description: skillDescription(f.body),
-      path: `${folder}/${name}/SKILL.md`,
+      // The real folder, like the GitHub adapter's `path`, so a link to another folder reports where the skill is.
+      path: `${f.folder}/${name}/SKILL.md`,
       lastCommit: { sha: f.sha || sha1(f.body), message: `Update ${name}`, at: f.mtime },
     };
   }
