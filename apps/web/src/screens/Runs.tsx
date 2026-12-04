@@ -17,7 +17,7 @@ import { RunsPage, type RunsFilter, type RunsPageProps } from './RunsPage';
 
 export type { RunsFilter } from './RunsPage';
 
-export interface RunsProps extends Omit<RunsPageProps, 'children' | 'banners'> {
+export interface RunsProps extends Omit<RunsPageProps, 'children'> {
   groups: TicketGroup[];
   needsYouRun?: { run: RunSummary; askedAgo: string; slotNote: string; href: string };
   /** Number of the oldest queued run, shown as a plain "is waiting" banner when no run is idle. Ignored while `needsYouRun` is set (its slot note already names it). */

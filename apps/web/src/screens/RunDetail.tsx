@@ -113,6 +113,8 @@ export interface RunDetailProps {
   refs?: RunDetailRefs;
   /** A queued run that waits for capacity: why, and its place in the queue. Without it no capacity notice shows. */
   waiting?: RunWaiting;
+  /** Banners above the page header: the project's connections that need a person or are no longer installed. */
+  notices?: ReactNode;
   lines?: TermLine[];
   panelCollapsed?: boolean;
   cancelConfirmOpen?: boolean;
@@ -197,6 +199,7 @@ export function RunDetail({
   data,
   refs,
   waiting,
+  notices,
   lines,
   panelCollapsed,
   cancelConfirmOpen,
@@ -481,6 +484,7 @@ export function RunDetail({
           </>
         }
         actions={headerActions}
+        banner={notices}
       />
       {narrow && (
         <div className={styles.runViewSwitch}>

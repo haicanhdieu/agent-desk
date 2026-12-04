@@ -460,12 +460,12 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await expect(page).toHaveURL(/\/desk\/agent$/);
   });
 
-  test('TC-65.38: the card switch-to-polling link opens the Repository connection destination', async ({ page }) => {
+  test('TC-65.38: the card switch-to-polling link opens the Repository and board destination', async ({ page }) => {
     await page.goto(`/o/${ORG}/projects`);
     const link = page.getByRole('link', { name: 'Switch to polling for docs-site' });
     await expectUsable(page, [link]);
     await link.click();
-    await expectAgentDestination(page, 'Repository connection');
+    await expectAgentDestination(page, 'Repository and board');
   });
 
   test('TC-65.3: the Agent step stacks its cards, wraps ten chips and every pick can be filled', async ({ page }) => {
@@ -777,7 +777,7 @@ test.describe('BR-65: the run page at 390', () => {
       await page.goto(docsRuns);
       await page.getByRole('link', { name }).tap();
       await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-      await expectAgentDestination(page, 'Repository connection');
+      await expectAgentDestination(page, 'Repository and board');
     }
   });
 });
@@ -1250,14 +1250,14 @@ test.describe('BR-65: Agent & settings at 390', () => {
     const drawer = page.getByRole('dialog', { name: 'Main menu' });
     const menu = page.getByRole('navigation', { name: 'Project menu' });
     await page.getByRole('button', { name: 'Open menu' }).click();
-    for (const name of ['Agents', 'Repository connection', 'Limits']) {
+    for (const name of ['Agents', 'Repository and board', 'Limits']) {
       await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
     }
     await expect(menu.getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close menu' }).click();
     await expect(drawer).toHaveCount(0);
 
-    for (const name of ['Agents', 'Repository connection', 'Limits']) {
+    for (const name of ['Agents', 'Repository and board', 'Limits']) {
       await openDestination(page, name);
       await expectPhoneKeepsControls(page, () => [destinationArea(page, name)]);
     }

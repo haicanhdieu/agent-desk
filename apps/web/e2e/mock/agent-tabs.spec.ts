@@ -62,14 +62,14 @@ test.describe('BR-55: the Project menu destinations', () => {
 
   test('TC-55.2: each destination shows only its own content', async ({ page }) => {
     await openAgentPage(page);
-    await openAgentDestination(page, 'Repository connection');
-    await expect(currentProjectItem(page)).toHaveText('Repository connection');
+    await openAgentDestination(page, 'Repository and board');
+    await expect(currentProjectItem(page)).toHaveText('Repository and board');
     // #365: the supporting copy is the page header's row, above the details, and the panel draws no heading of its own.
-    const connectionTitle = page.getByRole('heading', { level: 1, name: 'Repository connection', exact: true });
+    const connectionTitle = page.getByRole('heading', { level: 1, name: 'Repository and board', exact: true });
     await expect(connectionTitle.locator('xpath=ancestor::header[1]')).toContainText(
       'Where commands come from and where agents write.',
     );
-    await expect(page.getByRole('heading', { level: 2, name: 'Repository connection' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { level: 2, name: 'Repository and board' })).toHaveCount(0);
     await expect(webhook(page)).toBeVisible();
     await expect(agentsHeading(page)).toHaveCount(0);
     await expect(limitsField(page)).toHaveCount(0);
@@ -95,7 +95,7 @@ test.describe('BR-55: the Project menu destinations', () => {
 test.describe('BR-56: destination URLs and keyboard', () => {
   test('TC-56.1: the address shows tab=github, tab=limits, tab=danger and then no tab', async ({ page }) => {
     await openAgentPage(page);
-    await openAgentDestination(page, 'Repository connection');
+    await openAgentDestination(page, 'Repository and board');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
     await openAgentDestination(page, 'Limits');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=limits$/);
@@ -126,7 +126,7 @@ test.describe('BR-56: destination URLs and keyboard', () => {
     const agents = menu.getByRole('link', { name: 'Agents', exact: true });
     await agents.focus();
     await page.keyboard.press('Tab');
-    await expect(menu.getByRole('link', { name: 'Repository connection', exact: true })).toBeFocused();
+    await expect(menu.getByRole('link', { name: 'Repository and board', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     const limits = menu.getByRole('link', { name: 'Limits', exact: true });
     await expect(limits).toBeFocused();
@@ -148,14 +148,14 @@ test.describe('BR-57: unknown destination and Danger zone', () => {
   }) => {
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await openAgentPage(page);
-    for (const name of ['Agents', 'Repository connection', 'Limits']) {
+    for (const name of ['Agents', 'Repository and board', 'Limits']) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
     await expect(projectNav(page).getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
     expect(new URL(page.url()).search).toBe('');
 
     await openAgentPage(page, '?tab=danger');
-    for (const name of ['Agents', 'Repository connection', 'Limits']) {
+    for (const name of ['Agents', 'Repository and board', 'Limits']) {
       await expect(await agentLink(page, name)).toBeVisible();
     }
     await expect(projectNav(page).getByRole('link', { name: 'Delete project', exact: true })).toHaveCount(0);
@@ -247,7 +247,7 @@ test.describe('BR-59: per-destination errors', () => {
     const agents = agentPanel(page, 'Agents');
     await expect(agents.getByText('Could not load the agents. Try again.')).toBeVisible();
     await expect(agents.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await openAgentDestination(page, 'Repository connection');
+    await openAgentDestination(page, 'Repository and board');
     await expect(webhook(page)).toBeVisible();
     await openAgentDestination(page, 'Limits');
     await expect(limitsField(page)).toBeVisible();
@@ -286,24 +286,24 @@ test.describe('BR-59: per-destination errors', () => {
 test.describe('BR-60: links land on the right destination', () => {
   const docsRuns = `/o/${ORG}/p/${ids.project.docsSite}/runs?filter=ignored`;
 
-  test('TC-60.1: "Connection details" opens Repository connection', async ({ page }) => {
+  test('TC-60.1: "Connection details" opens Repository and board', async ({ page }) => {
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Connection details' }).click();
-    await expectAgentDestination(page, 'Repository connection');
+    await expectAgentDestination(page, 'Repository and board');
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
   });
 
-  test('TC-60.2: "Switch to polling" on the runs page opens Repository connection', async ({ page }) => {
+  test('TC-60.2: "Switch to polling" on the runs page opens Repository and board', async ({ page }) => {
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Switch to polling' }).click();
-    await expectAgentDestination(page, 'Repository connection');
+    await expectAgentDestination(page, 'Repository and board');
     await expect(webhook(page)).toBeVisible();
   });
 
-  test('TC-60.3: the projects-list switch-to-polling link opens Repository connection', async ({ page }) => {
+  test('TC-60.3: the projects-list switch-to-polling link opens Repository and board', async ({ page }) => {
     await page.goto(`/o/${ORG}/projects`);
     await page.getByRole('link', { name: 'Switch to polling for docs-site' }).click();
-    await expectAgentDestination(page, 'Repository connection');
+    await expectAgentDestination(page, 'Repository and board');
     await expect(page).toHaveURL(new RegExp(`/p/${ids.project.docsSite}/desk/agent\\?tab=github$`));
   });
 

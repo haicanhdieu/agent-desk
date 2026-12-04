@@ -492,7 +492,7 @@ describe('useShellData: agent destinations (BR-7)', () => {
 
   it.each([
     ['agent', 'Agents'],
-    ['agentGithub', 'Repository connection'],
+    ['agentGithub', 'Repository and board'],
     ['agentLimits', 'Limits'],
     ['agentDanger', 'Danger zone'],
   ] as const)('takes the %s crumb and document title from the validated destination', async (item, title) => {

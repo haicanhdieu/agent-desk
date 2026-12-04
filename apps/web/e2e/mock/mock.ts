@@ -508,7 +508,7 @@ export async function openSideMenu(page: Page): Promise<Locator> {
 }
 
 /** The four Agent & settings destinations, named as they appear in the project sidebar. */
-export const AGENT_DESTINATIONS = ['Agents', 'Repository connection', 'Limits', 'Delete project'] as const;
+export const AGENT_DESTINATIONS = ['Agents', 'Repository and board', 'Limits', 'Delete project'] as const;
 export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
 
 /** The sidebar's Delete project item opens the page titled Danger zone; the other three keep their names. */

@@ -23,10 +23,10 @@ import { useDeskFrame } from '@/features/desk/frame';
 import { forgetProject, useCheckNow, useDeleteProject, useSaveTrigger } from '@/features/desk/mutations';
 import { toAgentRowView } from '@/features/desk/agents.map';
 import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
-import { pollIntervalLabel } from '@/features/projects/map';
+import { providersQuery } from '@/features/connections/queries';
+import { connectionPanelOf, pollIntervalLabel } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
 import { lastEvent, pollSeconds } from '@/features/setup/map';
-import { connectionCopy } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import { DeskAgent, type DeskAgentTab } from '@/screens';
 
@@ -194,14 +194,11 @@ function DeskAgentPage() {
   };
 
   const heard = lastEvent(connection, now);
-  const github = [
-    { term: 'Repository', value: <span className="mono">{project.repoPath}</span> },
-    {
-      term: heard.mode === 'webhook' ? connectionCopy.lastEventTerm : connectionCopy.lastCheckedTerm,
-      value: `${heard.at} (${heard.mode})`,
-    },
-  ];
   const saved: Trigger = { mode: project.triggerMode, interval: pollIntervalLabel(project.pollIntervalSeconds) };
+  // The Repository and board panel names each side's provider from the catalog; its own state is the catalog's.
+  const providers = useQuery(providersQuery(org));
+  const connectionPanel = connectionPanelOf(project, providers.data ?? [], `${heard.at} (${heard.mode})`);
+  const githubState = providers.isPending ? 'loading' : providers.isError ? 'error' : 'ready';
 
   return (
     <DeskAgent
@@ -225,7 +222,14 @@ function DeskAgentPage() {
       limits={limitsOf(project)}
       capacity={capacity}
       limitsReadOnly={!mayUpdateProject}
-      github={github}
+      connectionPanel={connectionPanel}
+      githubState={githubState}
+      githubError={
+        providers.error instanceof ApiError && providers.error.requestId !== undefined
+          ? { requestId: providers.error.requestId }
+          : undefined
+      }
+      onRetryGithub={() => void providers.refetch()}
       trigger={picked ?? saved}
       pollInterval={saved.interval}
       onTriggerChange={onTriggerChange}

@@ -222,10 +222,10 @@ test('TC-61.3: the error banner of a refused save stays pinned with Save limits 
   await expectColumnFits(page);
 });
 
-// At 360 px the Repository connection panel overflows. The Danger zone panel holds one short card and fits at 420 px, so it
+// At 360 px the Repository and board panel overflows. The Danger zone panel holds one short card and fits at 420 px, so it
 // has no scroll range to prove: it must stay at 0 (an unscrollable panel moves nothing) while the rest stays put.
 for (const [name, overflows, height] of [
-  ['Repository connection', true, 360],
+  ['Repository and board', true, 360],
   ['Delete project', false, 420],
 ] as const) {
   test(`TC-61.4: only the ${name} panel scrolls`, async ({ page }) => {
@@ -256,7 +256,7 @@ for (const [name, overflows, height] of [
 for (const [name, height] of [
   ['Agents list', 420],
   ['Limits', 420],
-  ['Repository connection', 360],
+  ['Repository and board', 360],
 ] as const) {
   test(`TC-61.5: Tab reaches the ${name} panel and PageDown scrolls it`, async ({ page }) => {
     await open(page, height);
@@ -280,9 +280,9 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
     { destination: 'Agents', area: 'Agents list', last: (page) => pager(page) },
     { destination: 'Limits', area: 'Limits', last: (page) => page.getByRole('button', { name: 'Save limits' }) },
     {
-      destination: 'Repository connection',
-      area: 'Repository connection',
-      last: (page) => page.getByRole('region', { name: 'Repository connection' }).locator('dd').last(),
+      destination: 'Repository and board',
+      area: 'Repository and board',
+      last: (page) => page.getByRole('region', { name: 'Repository and board' }).locator('dd').last(),
     },
     {
       destination: 'Delete project',

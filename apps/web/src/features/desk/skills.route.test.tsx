@@ -136,7 +136,7 @@ describe('desk skills route', () => {
     expect(within(menu).getByRole('link', { name: /Skills/ })).toHaveAttribute('href', `${base}/skills`);
     expect(within(menu).getByRole('link', { name: /Routing rules/ })).toHaveAttribute('href', `${base}/rules`);
     expect(within(menu).getByRole('link', { name: 'Agents' })).toHaveAttribute('href', `${base}/agent`);
-    expect(within(menu).getByRole('link', { name: 'Repository connection' })).toHaveAttribute(
+    expect(within(menu).getByRole('link', { name: 'Repository and board' })).toHaveAttribute(
       'href',
       `${base}/agent?tab=github`,
     );

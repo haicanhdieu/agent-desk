@@ -856,7 +856,7 @@ export const agentPane = (page: Page) => page.getByRole('complementary', { name:
 export async function openAgent(page: Page, handle: string, projectId: string, tab: AgentTab = 'agents') {
   await page.goto(`${deskAgentUrl(handle, projectId)}${tab === 'agents' ? '' : `?tab=${tab}`}`);
   const menu = page.getByRole('navigation', { name: 'Project menu' });
-  const names = { agents: 'Agents', github: 'Repository connection', limits: 'Limits', danger: 'Delete project' };
+  const names = { agents: 'Agents', github: 'Repository and board', limits: 'Limits', danger: 'Delete project' };
   // A project admin has no Danger zone item: the address falls back to Agents, and the menu marks Agents then.
   const current =
     tab === 'danger' && (await menu.getByRole('link', { name: 'Delete project', exact: true }).count()) === 0

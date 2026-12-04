@@ -1333,11 +1333,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 - Consumes: Task 24 `RepoBlock`, `ProjectNotices`, `ConnectionPanel`; `ProjectDto` health fields; providers query from Task 26.
 - Produces: side menu board line and health; runs page and run detail banners for needs reconnect (with "Open Connections" only for `connection:create`) and unavailable (a running run that can no longer report back shows the connection state); desk tab and side menu item "Repository and board".
 
-- [ ] **Step 1: Write failing tests**: `runs page shows the needs-reconnect banner for a revoked board connection`, `unavailable provider shows "{Provider} is unavailable"`, `side menu reads "Repository and board"`, `desk tab renders ConnectionPanel with both blocks`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs.route agent.tabs nav projects/map`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): show repository and board health on project pages`.
+- [x] **Step 1: Write failing tests**: `runs page shows the needs-reconnect banner for a revoked board connection`, `unavailable provider shows "{Provider} is unavailable"`, `side menu reads "Repository and board"`, `desk tab renders ConnectionPanel with both blocks`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs.route agent.tabs nav projects/map`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): show repository and board health on project pages`.
 
 ### Task 29: Ticket refs as given: drop the ticket number from contracts, API and web
 

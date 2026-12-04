@@ -59,7 +59,7 @@ const menuLink = (name: string) =>
   within(screen.getByRole('navigation', { name: 'Project menu' })).getByRole('link', { name });
 
 /** Opens the screen and then the named destination (the screen starts on Agents; every setting here sits elsewhere). */
-async function openPage(destination: 'Limits' | 'Repository connection' | 'Danger zone' = 'Limits') {
+async function openPage(destination: 'Limits' | 'Repository and board' | 'Danger zone' = 'Limits') {
   const linkName = destination === 'Danger zone' ? 'Delete project' : destination;
   const rendered = await renderRoute(agentPage);
   expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
@@ -83,8 +83,10 @@ describe('desk agent route', () => {
     expect(screen.queryByLabelText('Concurrent runs')).toBeNull();
     expect(await screen.findByRole('status', { name: 'Runs at once' })).toHaveTextContent('2');
     expect(field('Runs per ticket')).toHaveValue('10');
-    await user.click(menuLink('Repository connection'));
-    expect(screen.getByText('harbor-labs/invoicer-api', { selector: '.mono' })).toBeInTheDocument();
+    await user.click(menuLink('Repository and board'));
+    // The project reads its tickets from its own repository, so the Repository and the Board block both name it.
+    const panel = screen.getByRole('region', { name: 'Repository and board' });
+    expect(within(panel).getAllByText('harbor-labs/invoicer-api', { selector: '.mono' })).toHaveLength(2);
     expect(screen.getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true');
   });
 
@@ -333,7 +335,7 @@ describe('desk agent route', () => {
 
   it('switching to polling every 30 min sends pollIntervalSeconds 1800 and the connection status refetches', async () => {
     const sent = captureWrites();
-    const { user } = await openPage('Repository connection');
+    const { user } = await openPage('Repository and board');
     const connectionBefore = mockDb.requests('GET', `${projectPath}/connection`);
     await user.click(screen.getByRole('radio', { name: 'Polling' }));
     const interval = screen.getByRole('radiogroup', { name: 'Check every' });
@@ -352,7 +354,7 @@ describe('desk agent route', () => {
   });
 
   it('a failed trigger mode change goes back to the saved mode and shows the problem title', async () => {
-    const { user } = await openPage('Repository connection');
+    const { user } = await openPage('Repository and board');
     scenarios.problem('projects.update', {
       status: 503,
       title: 'Polling unavailable',
@@ -378,7 +380,7 @@ describe('desk agent route', () => {
         );
       }),
     );
-    const { user } = await openPage('Repository connection');
+    const { user } = await openPage('Repository and board');
     await user.click(screen.getByRole('radio', { name: 'Polling' }));
     const interval = screen.getByRole('radiogroup', { name: 'Check every' });
     await user.click(within(interval).getByRole('radio', { name: '30 min' }));
@@ -476,7 +478,7 @@ describe('desk agent route: Check now', () => {
         return new HttpResponse(null, { status: 202 });
       }),
     );
-    await openPage('Repository connection');
+    await openPage('Repository and board');
     expect(screen.getByText('3 hours ago (polling)')).toBeInTheDocument();
     const button = checkNow();
     fireEvent.click(button);
@@ -497,7 +499,7 @@ describe('desk agent route: Check now', () => {
     let stopReads: (() => void) | undefined;
     try {
       pollingProject();
-      await openPage('Repository connection');
+      await openPage('Repository and board');
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       expect(screen.getByText('3 hours ago (polling)')).toBeInTheDocument();
       // A scheduled poll ran after the page loaded: the server is ahead of the page's cache.
@@ -538,7 +540,7 @@ describe('desk agent route: Check now', () => {
 
   it('while polling is paused it shows the reason, sends no successful poll and leaves Last checked alone', async () => {
     pollingProject({ pausedReason: 'token_revoked', lastError: 'rejected' });
-    const { user } = await openPage('Repository connection');
+    const { user } = await openPage('Repository and board');
     await user.click(checkNow());
     expect(await screen.findByRole('alert')).toHaveTextContent('Polling is paused: token_revoked');
     expect(screen.getByText('3 hours ago (polling)')).toBeInTheDocument();
@@ -547,7 +549,7 @@ describe('desk agent route: Check now', () => {
 
   it('a server error shows a message and the button is usable again', async () => {
     pollingProject();
-    const { user } = await openPage('Repository connection');
+    const { user } = await openPage('Repository and board');
     scenarios.serverError('projects.pollNow');
     await user.click(checkNow());
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not start the check');
@@ -810,7 +812,10 @@ describe('desk agent route: agents', () => {
     const { user } = await openAgents();
     await openMenu(user, 'Claude - Work');
     await user.click(screen.getByRole('button', { name: 'Test connection' }));
-    expect(await screen.findByText('Connected')).toBeInTheDocument();
+    // The project menu's Board block also reads "Connected": the agent's answer is the notification.
+    expect(
+      await within(screen.getByRole('region', { name: 'Notifications' })).findByText('Connected'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(within(rowOf('Claude - Work')).getByText('Ready')).toBeInTheDocument());
   });
 
@@ -1500,7 +1505,7 @@ describe('desk agent route: read-only Limits for project members and viewers (#3
     expect(menuLink('Limits')).toHaveAttribute('aria-current', 'page');
     const menu = within(screen.getByRole('navigation', { name: 'Project menu' }));
     expect(menu.queryByRole('link', { name: 'Agents' })).toBeNull();
-    expect(menu.queryByRole('link', { name: 'Repository connection' })).toBeNull();
+    expect(menu.queryByRole('link', { name: 'Repository and board' })).toBeNull();
     expect(menu.queryByRole('link', { name: 'Delete project' })).toBeNull();
   });
 
@@ -1548,6 +1553,6 @@ describe('desk agent route: read-only Limits for project members and viewers (#3
     expect(screen.getByRole('button', { name: 'Save limits' })).toBeInTheDocument();
     expect(screen.getByLabelText('CPU (cores)')).not.toHaveAttribute('readonly');
     expect(menuLink('Agents')).toBeInTheDocument();
-    expect(menuLink('Repository connection')).toBeInTheDocument();
+    expect(menuLink('Repository and board')).toBeInTheDocument();
   });
 });

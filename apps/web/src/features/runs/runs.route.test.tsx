@@ -1,4 +1,4 @@
-import type { RunDto, RunStatsDto } from '@agentdesk/contracts';
+import type { ProjectDto, RunDto, RunStatsDto } from '@agentdesk/contracts';
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
@@ -8,6 +8,7 @@ import { applyMockLists } from '@/mocks/msw/e2eLists';
 import { runFixtures } from '@/mocks/dto/runs';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
+import { applyProjectSpace } from '@/mocks/msw/projectSpaceScenarios';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { FakeEventSource } from '@/test/fakeEventSource';
 import { renderRoute } from '@/test/renderRoute';
@@ -1015,6 +1016,68 @@ describe('runs route, usage', () => {
     if (!row) throw new Error('no row');
     const cell = within(row).getByText(/48\.2k · ~\$0\.42/);
     expect(cell.closest('td')).toHaveAttribute('title', '48,213 tokens in total, estimated cost $0.42, 1 model');
+  });
+});
+
+describe('runs route, repository and board health', () => {
+  const sicken = (over: Partial<ProjectDto>) => () => {
+    const row = mockDb.state.projects.find((p) => p.id === projectId);
+    if (!row) throw new Error('project missing');
+    Object.assign(row, over);
+  };
+  const reconnect = (provider: string) =>
+    `${provider} no longer accepts this connection. Reconnect it to keep runs starting.`;
+  const menu = () => screen.getByRole('navigation', { name: 'Project menu' });
+
+  it('shows the needs-reconnect banner for a revoked board connection, with Open Connections for an org admin', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: sicken({ boardProvider: 'jira', boardHealth: 'needs_reconnect', boardPath: 'OPS' }),
+    });
+    expect(await screen.findByText(reconnect('Jira'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
+      'href',
+      '/o/alice/settings/connections',
+    );
+    const board = await within(menu()).findByRole('region', { name: 'Board' });
+    expect(within(board).getByText('Needs reconnect')).toBeInTheDocument();
+  });
+
+  it('offers a project admin the banner without Open Connections (no connection:create)', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: () => {
+        applyProjectSpace(mockDb, { role: 'projectAdmin' });
+        sicken({ boardProvider: 'jira', boardHealth: 'needs_reconnect' })();
+      },
+    });
+    expect(await screen.findByText(reconnect('Jira'))).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
+  });
+
+  it('shows "{Provider} is unavailable" for a board whose plugin is no longer installed', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: () => {
+        scenarios.connectionsUninstalledProvider();
+        sicken({ boardProvider: 'trello', boardHealth: 'unavailable' })();
+      },
+    });
+    expect(await screen.findByText('Trello is unavailable')).toBeInTheDocument();
+    const board = await within(menu()).findByRole('region', { name: 'Board' });
+    expect(within(board).getByText('Unavailable')).toBeInTheDocument();
+  });
+
+  it('shows no banner while both sides work', async () => {
+    await renderRoute(`${base}/runs`);
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    expect(screen.queryByText('Needs reconnect')).toBeNull();
+    expect(screen.queryByText(/is unavailable$/)).toBeNull();
+  });
+
+  it('shows the connection state on a live run that can no longer report back', async () => {
+    await renderRoute(`${base}/runs/62`, {
+      scenario: sicken({ boardProvider: 'jira', boardHealth: 'needs_reconnect' }),
+    });
+    expect(await screen.findByText(reconnect('Jira'))).toBeInTheDocument();
+    expect(screen.getByText('The agent is waiting for your answer')).toBeInTheDocument();
   });
 });
 

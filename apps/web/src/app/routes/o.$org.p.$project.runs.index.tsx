@@ -1,5 +1,5 @@
 import { RunListFilter, can } from '@agentdesk/contracts';
-import { useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import { z } from 'zod';
@@ -16,9 +16,12 @@ import {
 } from '@/app/pagination';
 import { toastFromError } from '@/app/boundaries';
 import { useNow } from '@/app/useNow';
+import { ProjectNotices } from '@/components/ProjectNotices';
 import { useToast } from '@/ds';
 import { useAccess } from '@/features/access/guards';
+import { providersQuery } from '@/features/connections/queries';
 import { useFinishRun } from '@/features/runs/mutations';
+import { projectNoticesOf } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
 import {
   groupByTicket,
@@ -230,9 +233,21 @@ function ListView({
     access !== undefined &&
     can(access, 'run:update', { projectId, ownerUserId: idle.ownerUserId });
 
+  // Connections that need a person or lost their plugin; "Open Connections" only for who may connect (`connection:create`).
+  const providers = useQuery(providersQuery(org));
+  const notices = providers.isPending ? undefined : (
+    <ProjectNotices
+      {...projectNoticesOf(dto, providers.data ?? [])}
+      unlinked={[]}
+      {...(access !== undefined &&
+        can(access, 'connection:create') && { connectionsHref: `/o/${encodeURIComponent(org)}/settings/connections` })}
+    />
+  );
+
   return (
     <Runs
       {...common}
+      banners={notices}
       filter={filter}
       grouped={grouped}
       onGroupedChange={setGrouped}

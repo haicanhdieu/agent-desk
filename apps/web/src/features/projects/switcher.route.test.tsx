@@ -284,11 +284,11 @@ describe('switching project from Agent & settings (BR-68)', () => {
     expect(timeout()).toHaveValue('2');
   });
 
-  it("an unsaved trigger pick of P1 on Repository connection shows P2's saved choice, not the pick", async () => {
+  it("an unsaved trigger pick of P1 on Repository and board shows P2's saved choice, not the pick", async () => {
     // P1's trigger save is held: the pick shows at once and stays until the save settles.
     server.use(http.patch(`*/api/projects/${P1}`, () => new Promise<Response>(() => undefined)));
     const { user, router } = await renderRoute(`${at(P1, 'agent')}?tab=github`, { scenario: distinct });
-    await screen.findByRole('heading', { level: 1, name: 'Repository connection' });
+    await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
     expect(await screen.findByRole('radio', { name: 'Webhook' })).toBeChecked();
     await user.click(screen.getByRole('radio', { name: 'Polling' }));
     expect(screen.getByRole('radio', { name: 'Polling' })).toBeChecked();
@@ -297,7 +297,7 @@ describe('switching project from Agent & settings (BR-68)', () => {
     await switchTo(router, at(P2, 'agent'));
     await agentsHeading();
     expect(selectedItem()).toEqual(['Agents']);
-    await user.click(menuLink('Repository connection'));
+    await user.click(menuLink('Repository and board'));
 
     expect(await screen.findByRole('radio', { name: 'Polling' })).toBeChecked();
     expect(screen.getByRole('radio', { name: '30 min' })).toBeChecked();

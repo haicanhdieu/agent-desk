@@ -34,7 +34,7 @@ export const DESK_CRUMB: Record<'skills' | 'rules' | 'setup' | 'agent' | 'member
 /** The four destinations of the Agent route; the title of each is also its visible page header. */
 export const AGENT_DESTINATION_TITLES = {
   agents: 'Agents',
-  github: 'Repository connection',
+  github: 'Repository and board',
   limits: 'Limits',
   danger: 'Danger zone',
 } as const;
