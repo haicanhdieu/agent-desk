@@ -98,6 +98,9 @@
     const kind = page && page.getAttribute('data-res-page');
     const row = t.dataset.row; const f = t.dataset.f;
     const u = kind === 'capacity' ? U().cap : U().org;
+    // two-handle slider: Guaranteed never passes Maximum
+    const sib = document.getElementById('r-' + row + '-' + f.slice(0, -1) + (f.endsWith('G') ? 'M' : 'G'));
+    if (sib) { const a = Number(t.value), b = Number(sib.value); const bad = f.endsWith('G') ? a > b : a < b; if (bad) t.value = sib.value; }
     u.edits[row] = Object.assign({}, u.edits[row], { [f]: t.value });
     if (u.errors && u.errors[row]) { delete u.errors[row][f]; }
     u.banner = null;
