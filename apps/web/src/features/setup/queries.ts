@@ -15,6 +15,11 @@ export const setupQueries = {
       queryKey: ['org', org, 'connections', connectionId, 'repos'] as const,
       queryFn: () => api.connections.repos({ params: { connectionId } }),
     }),
+  boards: (org: string, connectionId: string) =>
+    queryOptions({
+      queryKey: ['org', org, 'connections', connectionId, 'boards'] as const,
+      queryFn: () => api.connections.boards({ params: { connectionId } }),
+    }),
   /**
    * The project's default agent, read from the agents list (the wizard never uses the single-agent compat route).
    * Under the agents prefix, so every agent write that invalidates the list refreshes it.

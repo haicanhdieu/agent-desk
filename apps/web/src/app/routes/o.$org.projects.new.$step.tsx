@@ -2,21 +2,22 @@ import {
   AGENT_KIND_CAPABILITIES,
   AGENT_KINDS_COMING_SOON,
   AgentKind,
-  type ConnectionDto,
   type CreateRuleRequest,
   type ProjectDto,
   type RunnerSize,
 } from '@agentdesk/contracts';
-import { useQuery, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
-import { createFileRoute, notFound, redirect, useLocation, useNavigate } from '@tanstack/react-router';
+import { ApiError } from '@agentdesk/contracts/client';
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { createFileRoute, notFound, redirect, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { toastFromError } from '@/app/boundaries';
 import { useNow } from '@/app/useNow';
 import { relativeTime } from '@/features/relativeTime';
 import { agentStatusText, type ProviderPickerOption, type RuleDraft } from '@/components';
 import { toModelList, type ModelList } from '@/components/ModelPicker';
-import { CommandChip, useToast } from '@/ds';
+import { CommandChip } from '@/ds';
 import { pollIntervalLabel } from '@/features/projects/map';
+import { orgsQuery } from '@/features/auth/session';
+import { providersQuery } from '@/features/connections/queries';
 import { projectsQueries } from '@/features/projects/queries';
 import { DEFAULT_RUNNER, REFRESH_ERROR, runnerMessage } from '@/features/desk/agent.form';
 import { requirePermission, useCan } from '@/features/access/guards';
@@ -26,24 +27,22 @@ import { usePromptPreview } from '@/features/desk/promptPreview';
 import { setupQueries as scriptQueries } from '@/features/setup-script/queries';
 import { useSetupWarning } from '@/features/setup-script/useSetupWarning';
 import { WorkspaceStep } from '@/features/setup/WorkspaceStep';
-import { browserLocation, safeInstallUrl } from '@/features/setup/location';
 import {
   agentSummary,
+  boardConnectionsOf,
+  codeConnectionsOf,
   credentialDetail,
+  defaultBoardConnectionId,
   lastEvent,
   pollSeconds,
-  repoMeta,
-  repoName,
   ruleWhere,
+  triggerModesFor,
   triggerProgress,
 } from '@/features/setup/map';
 import {
   CredentialRefreshError,
   RuleSaveError,
   stepErrors,
-  useInstallConnection,
-  useReconnectGithub,
-  useRefreshRepositories,
   useSaveAgentStep,
   useSaveRepoStep,
   useSaveRulesStep,
@@ -52,13 +51,12 @@ import {
   type StepErrors,
 } from '@/features/setup/mutations';
 import { setupQueries } from '@/features/setup/queries';
-import { isProviderReauthRequired } from '@/features/setup/reauth';
 import { resolveStep } from '@/features/setup/resume';
 import { SetupSearch, SetupStepParam, stepIndex } from '@/features/setup/steps';
 import { SKILL_TEMPLATES } from '@/features/setup/templates';
 import { connectionCopy } from '@/mocks/connection';
 import type { AgentKindView } from '@/mocks/types';
-import { Setup1, Setup2, Setup3, Setup4, SetupReady, type Setup1Draft, type Setup2Draft } from '@/screens';
+import { Setup1, Setup2, Setup3, Setup4, SetupReady, type Setup1Props, type Setup2Draft } from '@/screens';
 
 // Setup (spec §4.5): one route per step, each saving on Continue. Which step shows comes only from the server's
 // `project.setupStep` (via `?project=`): asking for a later step than the project has reached redirects there.
@@ -85,16 +83,25 @@ export const Route = createFileRoute('/o/$org/projects/new/$step')({
     }
     return { step };
   },
-  loaderDeps: ({ search }) => ({ project: search.project, connection: search.connection }),
+  loaderDeps: ({ search }) => ({ project: search.project }),
   loader: async ({ context: { queryClient, step }, params: { org }, deps }) => {
     const projectId = deps.project;
     const ensure = queryClient.ensureQueryData.bind(queryClient);
     if (step === 'repo') {
-      const connections = await ensure(setupQueries.connections(org));
-      await Promise.all([
-        ...usableConnections(connections, deps.connection).map((c) => ensure(setupQueries.repos(org, c.id))),
+      const [connections] = await Promise.all([
+        ensure(setupQueries.connections(org)),
+        ensure(providersQuery(org)),
         ...(projectId ? [ensure(projectsQueries.connection(org, projectId))] : []),
       ]);
+      // The lists the pickers open on; a failure shows in the picker, so it does not fail the page.
+      if (!projectId) {
+        const code = codeConnectionsOf(connections).find((c) => c.health === 'working');
+        const board = connections.find((c) => c.id === defaultBoardConnectionId(code?.id ?? '', connections));
+        await Promise.all([
+          ...(code ? [queryClient.prefetchQuery(setupQueries.repos(org, code.id))] : []),
+          ...(board?.health === 'working' ? [queryClient.prefetchQuery(setupQueries.boards(org, board.id))] : []),
+        ]);
+      }
       return;
     }
     if (!projectId) return;
@@ -110,23 +117,39 @@ export const Route = createFileRoute('/o/$org/projects/new/$step')({
   component: SetupPage,
 });
 
-/** Connections that can host a project's code, or only the one named in the URL (after an install). */
-function usableConnections(connections: ConnectionDto[], only: string | undefined): ConnectionDto[] {
-  return connections.filter(
-    (c) => c.status === 'active' && c.capabilities.code && (only === undefined || c.id === only),
-  );
+/**
+ * A picker's list from its query: loading until the query answers, an error with the request id, else the items.
+ * Revisited (`only` and `fallback`), only the project's own entry is listed; when the provider no longer lists it, the
+ * project's own record stands in, so its trigger settings can still be changed.
+ */
+function pickList<T>(
+  q: { isPending: boolean; isError: boolean; error: unknown; data: T[] | undefined },
+  only?: (item: T) => boolean,
+  fallback?: T,
+): PickList<T> {
+  if (q.isPending) return { state: 'loading' };
+  if (only === undefined || fallback === undefined) {
+    if (q.isError)
+      return {
+        state: 'error',
+        ...(q.error instanceof ApiError && q.error.requestId && { requestId: q.error.requestId }),
+      };
+    return { state: 'ready', items: q.data ?? [] };
+  }
+  const found = (q.data ?? []).filter(only);
+  return { state: 'ready', items: found.length > 0 ? found : [fallback] };
 }
 
-/** The connection's installation settings page, only when it is an https URL the app may open. */
-function manageLink(c: ConnectionDto | undefined): string | undefined {
-  return (c?.manageUrl && safeInstallUrl(c.manageUrl)) || undefined;
-}
+type PickList<T> = { state: 'loading' } | { state: 'error'; requestId?: string } | { state: 'ready'; items: T[] };
+
+type ConnectionsProps = Extract<Setup1Props, { codeConnections: unknown }>;
+type Setup1ConnectionsDraft = Parameters<NonNullable<ConnectionsProps['onContinue']>>[0];
 
 function SetupPage() {
   const { step } = Route.useRouteContext();
   const { org } = Route.useParams();
-  const { project: projectId, connection } = Route.useSearch();
-  if (step === 'repo') return <RepoStep org={org} projectId={projectId} connectionId={connection} />;
+  const { project: projectId } = Route.useSearch();
+  if (step === 'repo') return <RepoStep org={org} projectId={projectId} />;
   // beforeLoad sends every later step without a project to `repo`.
   if (!projectId) throw notFound();
   switch (step) {
@@ -160,14 +183,15 @@ const noErrors = { fields: {} };
 const REPO_POINTERS = {
   '/name': 'name',
   '/repoPath': 'repo',
-  '/connectionId': 'repo',
+  '/codeConnectionId': 'repo',
+  '/boardConnectionId': 'board',
+  '/boardPath': 'board',
   '/triggerMode': 'mode',
   '/pollIntervalSeconds': 'mode',
 } as const;
 
-function RepoStep({ org, projectId, connectionId }: { org: string; projectId?: string; connectionId?: string }) {
+function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
   const now = useNow();
-  const toast = useToast();
   const goTo = useGoToStep(org);
   const navigate = useNavigate();
   const { data: project } = useQuery({ ...projectsQueries.detail(org, projectId ?? ''), enabled: !!projectId });
@@ -176,90 +200,82 @@ function RepoStep({ org, projectId, connectionId }: { org: string; projectId?: s
     enabled: !!projectId,
   });
   const { data: connections } = useSuspenseQuery(setupQueries.connections(org));
-  const usable = usableConnections(connections, connectionId);
-  // Overrides the global no-refetch-on-focus default: the list is GitHub's and changes in another tab. The stale time
-  // still applies, and it is only wanted while the list is shown (no project yet).
-  const repoLists = useSuspenseQueries({
-    queries: usable.map((c) => ({ ...setupQueries.repos(org, c.id), refetchOnWindowFocus: !projectId })),
-  });
+  const { data: providers } = useSuspenseQuery(providersQuery(org));
+  const { data: orgs } = useSuspenseQuery(orgsQuery);
+  const canConnect = useCan(org, 'connection:create');
   const save = useSaveRepoStep(org);
-  const install = useInstallConnection(org);
-  const refresh = useRefreshRepositories(org);
-  const reconnect = useReconnectGithub();
-  const here = useLocation({ select: (l) => l.href });
-  // The GitHub account behind this page has no usable token any more: retrying cannot help, signing in again can.
-  const [reconnectNeeded, setReconnectNeeded] = useState(false);
-  const failed = (e: unknown) => {
-    if (isProviderReauthRequired(e)) setReconnectNeeded(true);
-    else toast.show(toastFromError(e));
-  };
-  const onReconnect = () => {
-    reconnect.mutate(here, { onError: (e) => toast.show(toastFromError(e)) });
-  };
-  // The repository list is GitHub's: it changes in another tab, so it is read again on return and on request.
-  const refreshRepos = async () => {
-    if (refresh.isPending) return;
-    try {
-      await refresh.mutateAsync();
-      setReconnectNeeded(false);
-      // Back from an install, the page showed only that connection; a refresh lists every installation.
-      if (connectionId !== undefined) {
-        await navigate({
-          to: '/o/$org/projects/new/$step',
-          params: { org, step: 'repo' },
-          search: projectId ? { project: projectId } : {},
-          replace: true,
-        });
-      }
-    } catch (e) {
-      failed(e);
-    }
-  };
-  const [errors, setErrors] = useState<StepErrors<'name' | 'repo' | 'mode'>>(noErrors);
+  const [errors, setErrors] = useState<StepErrors<'name' | 'repo' | 'board' | 'mode'>>(noErrors);
+  // What the person picked; until then the first code connection, and the board of the same connection when it has one.
+  const [codePick, setCodePick] = useState<string | undefined>();
+  const [boardPick, setBoardPick] = useState<string | undefined>();
 
-  // The first connection that lists a repo owns it.
-  const owners = new Map<string, string>();
-  const repos: { name: string; meta: string; manageUrl?: string }[] = [];
-  usable.forEach((c, i) => {
-    const manageUrl = manageLink(c);
-    for (const r of repoLists[i]?.data ?? []) {
-      if (owners.has(r.repoPath)) continue;
-      owners.set(r.repoPath, c.id);
-      repos.push({ name: r.repoPath, meta: repoMeta(r), ...(manageUrl && { manageUrl }) });
-    }
+  // Revisited: the connections, repository and board are fixed once the project exists.
+  const codeConnections = project
+    ? connections.filter((c) => c.id === project.codeConnectionId)
+    : codeConnectionsOf(connections);
+  const codeConnectionId = project?.codeConnectionId ?? codePick ?? codeConnections[0]?.id ?? '';
+  const boardConnections = project
+    ? connections.filter((c) => c.id === project.boardConnectionId)
+    : boardConnectionsOf(connections);
+  const boardConnectionId =
+    project?.boardConnectionId ?? boardPick ?? defaultBoardConnectionId(codeConnectionId, connections);
+  const working = (id: string) => connections.find((c) => c.id === id)?.health === 'working';
+
+  // Overrides the global no-refetch-on-focus default: the list is the provider's and changes in another tab. The stale
+  // time still applies, and it is only wanted while the list is shown (no project yet).
+  const repoQuery = useQuery({
+    ...setupQueries.repos(org, codeConnectionId),
+    enabled: working(codeConnectionId),
+    refetchOnWindowFocus: !project,
   });
-  // Revisited: the repository is fixed once the project exists.
-  const projectManageUrl = project ? manageLink(connections.find((c) => c.id === project.codeConnectionId)) : undefined;
-  const shown = project
-    ? [
-        {
-          name: project.repoPath,
-          meta: 'Connected to this project',
-          ...(projectManageUrl && { manageUrl: projectManageUrl }),
-        },
-      ]
-    : repos;
-  const selected = project?.repoPath ?? shown[0]?.name ?? '';
-  const installedOn = (project ? connections.filter((c) => c.id === project.codeConnectionId) : usable)
-    .map((c) => c.accountName)
-    .join(', ');
+  const boardQuery = useQuery({
+    ...setupQueries.boards(org, boardConnectionId),
+    enabled: working(boardConnectionId),
+    refetchOnWindowFocus: !project,
+  });
+  const repos = pickList(
+    repoQuery,
+    project && ((r) => r.repoPath === project.repoPath),
+    project && { repoPath: project.repoPath, private: true, defaultBranch: project.defaultBranch ?? 'main' },
+  );
+  const boards = pickList(
+    boardQuery,
+    project && ((b) => b.path === project.boardPath),
+    project && { path: project.boardPath, name: project.boardPath, openTickets: null },
+  );
+
+  const boardConnection = boardConnections.find((c) => c.id === boardConnectionId);
+  const orgName = orgs.find((o) => o.slug === org)?.name ?? org;
   const heard = progress ? triggerProgress(progress, now) : {};
 
-  const onContinue = async (d: Setup1Draft) => {
+  const onContinue = async (d: Setup1ConnectionsDraft) => {
     setErrors(noErrors);
     const settings = {
       ...(d.name.trim() !== '' && { name: d.name.trim() }),
       triggerMode: d.mode,
       ...(d.mode === 'polling' && { pollIntervalSeconds: pollSeconds(d.interval) }),
     };
-    const owner = owners.get(d.repo);
     try {
       let saved: ProjectDto;
       if (project) saved = await save.mutateAsync({ kind: 'update', project, body: settings });
-      else if (owner) {
+      else {
+        const missing = {
+          ...(d.repoPath === '' && { repo: 'Pick a repository.' }),
+          ...(d.boardPath === '' && { board: 'Pick a board.' }),
+        };
+        if (Object.keys(missing).length > 0) {
+          setErrors({ fields: missing });
+          return;
+        }
         saved = await save.mutateAsync({
           kind: 'create',
-          body: { ...settings, connectionId: owner, repoPath: d.repo },
+          body: {
+            ...settings,
+            codeConnectionId: d.codeConnectionId,
+            repoPath: d.repoPath,
+            boardConnectionId: d.boardConnectionId,
+            boardPath: d.boardPath,
+          },
         });
         // The history entry of this step now names the project, so Back from `agent` updates it instead of
         // creating the same repo again (409).
@@ -269,9 +285,6 @@ function RepoStep({ org, projectId, connectionId }: { org: string; projectId?: s
           search: { project: saved.id },
           replace: true,
         });
-      } else {
-        setErrors({ fields: { repo: 'Pick a repository.' } });
-        return;
       }
       await goTo('agent', saved);
     } catch (e) {
@@ -279,61 +292,38 @@ function RepoStep({ org, projectId, connectionId }: { org: string; projectId?: s
     }
   };
 
-  const onConnect = async () => {
-    // Opened now, in the click, and pointed at GitHub once the API has answered: a tab opened after the wait is blocked.
-    const tab = browserLocation.openPendingTab();
-    try {
-      const outcome = await install.mutateAsync('github');
-      if (outcome.kind === 'linked') {
-        tab.close();
-        await navigate({
-          to: '/o/$org/projects/new/$step',
-          params: { org, step: 'repo' },
-          search: { connection: outcome.connection.id },
-          replace: true,
-        });
-        return;
-      }
-      const target = safeInstallUrl(outcome.url);
-      if (!target) {
-        tab.close();
-        setErrors({
-          fields: {},
-          form: 'The install link from the server is not a valid https address. Try again later.',
-        });
-        return;
-      }
-      tab.go(target);
-    } catch (e) {
-      tab.close();
-      failed(e);
-    }
-  };
-
   return (
     <Setup1
       key={project?.id ?? 'new'}
       exitHref={`/o/${encodeURIComponent(org)}/projects`}
-      projectName={project?.name ?? repoName(selected)}
-      repos={shown}
-      selected={selected}
-      installedOn={installedOn}
-      accessHref={usable.map(manageLink).find((u) => u !== undefined)}
-      mode={project?.triggerMode ?? 'webhook'}
+      projectName={project?.name ?? ''}
+      orgName={orgName}
+      providers={providers}
+      codeConnections={codeConnections}
+      boardConnections={boardConnections}
+      codeConnectionId={codeConnectionId}
+      boardConnectionId={boardConnectionId}
+      repos={repos}
+      boards={boards}
+      selectedRepo={project?.repoPath}
+      selectedBoard={project?.boardPath}
+      triggerModes={triggerModesFor(providers, boardConnection)}
+      mode={project?.triggerMode}
       pollInterval={project ? pollIntervalLabel(project.pollIntervalSeconds) : undefined}
       pingAt={heard.pingAt}
       polling={heard.polling}
-      onCheckAgain={projectId ? () => void refetchProgress() : undefined}
-      onConnect={() => void onConnect()}
-      onRefresh={project ? undefined : () => void refreshRepos()}
-      refreshing={refresh.isPending}
-      reconnectRequired={reconnectNeeded}
-      onReconnect={onReconnect}
-      reconnecting={reconnect.isPending}
-      onContinue={(d) => void onContinue(d)}
-      saving={save.isPending}
+      fieldErrors={errors.fields}
       errors={errors.fields}
       formError={errors.form}
+      canConnect={canConnect}
+      connectionsHref={`/o/${encodeURIComponent(org)}/settings/connections`}
+      onCodeConnectionChange={setCodePick}
+      onBoardConnectionChange={setBoardPick}
+      onRetryRepos={() => void repoQuery.refetch()}
+      onRetryBoards={() => void boardQuery.refetch()}
+      onCheckAgain={projectId ? () => void refetchProgress() : undefined}
+      onContinue={(d) => void onContinue(d)}
+      saving={save.isPending}
     />
   );
 }

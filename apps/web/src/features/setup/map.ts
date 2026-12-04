@@ -1,10 +1,13 @@
 import {
   AGENT_KIND_CAPABILITIES,
   type AgentDto,
+  type ConnectionDto,
   type PollInterval as PollSeconds,
   type ProjectConnectionDto,
+  type ProviderDto,
   type RepoDto,
   type RuleDto,
+  type TriggerMode,
 } from '@agentdesk/contracts';
 import type { PollInterval } from '@/mocks/types';
 import { formatLimit } from '../duration';
@@ -25,6 +28,24 @@ export const repoName = (repoPath: string): string => repoPath.split('/').at(-1)
 
 export const repoMeta = (repo: RepoDto): string =>
   `${repo.private ? 'Private' : 'Public'}, default branch ${repo.defaultBranch}`;
+
+/** Connections that offer code, in the order the API lists them. */
+export const codeConnectionsOf = (connections: readonly ConnectionDto[]): ConnectionDto[] =>
+  connections.filter((c) => c.capabilities.code);
+
+/** Connections that offer a board, in the order the API lists them. */
+export const boardConnectionsOf = (connections: readonly ConnectionDto[]): ConnectionDto[] =>
+  connections.filter((c) => c.capabilities.board);
+
+/** The board connection offered first: the code connection when it offers a board, else the first that does. */
+export function defaultBoardConnectionId(codeConnectionId: string, connections: readonly ConnectionDto[]): string {
+  const boards = boardConnectionsOf(connections);
+  return (boards.find((c) => c.id === codeConnectionId) ?? boards[0])?.id ?? '';
+}
+
+/** The intake modes the board connection's provider declares; none when there is no board or its provider is gone. */
+export const triggerModesFor = (providers: readonly ProviderDto[], board: ConnectionDto | undefined): TriggerMode[] =>
+  providers.find((p) => p.id === board?.provider)?.intake ?? [];
 
 /** Clock time (UTC, as the fixtures and boards show it), e.g. "14:01:37". */
 export const clockTime = (iso: string): string => new Date(iso).toISOString().slice(11, 19);

@@ -1305,11 +1305,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 - Consumes: Task 24 `Setup1` props; Task 3 `CreateProjectRequest` (new four-field shape).
 - Produces: queries `['org', slug, 'connections', id, 'repos']` and `['org', slug, 'connections', id, 'boards']` invalidated on connection change; code picker lists connections with installed code, board picker with installed board; board defaults to the code connection when it offers board; trigger choice limited to the board provider's `intake`, single mode preselected; create sends `{ codeConnectionId, repoPath, boardConnectionId, boardPath, triggerMode, pollIntervalSeconds? }`; the inline GitHub install and "Reconnect GitHub" banner are removed.
 
-- [ ] **Step 1: Write failing tests**: `board picker defaults to the same connection when it offers board`, `polling-only board preselects polling and hides webhook`, `Continue stays disabled until repo and board are picked and shows "Pick a board."`, `no connection shows "Open Connections" for admins and "Ask an admin of {org}…" for others`, `create sends the four-field body`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- setup`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): pick a repository and a board in project setup`.
+- [x] **Step 1: Write failing tests**: `board picker defaults to the same connection when it offers board`, `polling-only board preselects polling and hides webhook`, `Continue stays disabled until repo and board are picked and shows "Pick a board."`, `no connection shows "Open Connections" for admins and "Ask an admin of {org}…" for others`, `create sends the four-field body`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- setup`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): pick a repository and a board in project setup`.
 
 ### Task 28: Web: project health, board line and desk "Repository and board" tab
 
