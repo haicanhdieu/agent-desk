@@ -103,7 +103,7 @@ test.describe('BR-16: project Audit log', () => {
     await expect(first.locator('time')).toHaveAttribute('title', '22 Nov 2026, 10:57');
     await expect(first.getByRole('cell').nth(1)).toHaveText('Lee Park');
     await expect(whatOf(first)).toHaveText('Lee Park added Mira Chen to this project as Member');
-    await expect(whatOf(rowOf(page, 'Cleo Martin').first())).toHaveText(
+    await expect(whatOf(rowOf(page, 'Cleo Martin').first())).toContainText(
       "Lee Park changed Cleo Martin's project role from Member to Admin",
     );
     await expect(whatOf(rowOf(page, 'Dana Wu'))).toHaveText('Lee Park removed Dana Wu from this project (was Viewer)');

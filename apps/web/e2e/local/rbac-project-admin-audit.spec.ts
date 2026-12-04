@@ -81,12 +81,12 @@ const WHAT = 'td:nth-child(3)';
 const heading = (page: Page): Locator => page.getByRole('heading', { level: 1, name: 'Audit log' });
 const forbidden = (page: Page): Locator => page.getByRole('heading', { name: "You don't have access" });
 
-/** The audit rows of `who` whose What cell reads exactly `what`. */
+/** The audit rows of `who` whose What cell reads exactly `what`, plus the "Show changes" toggle when values were recorded. */
 function entries(page: Page, who: string, what: string): Locator {
   return page
     .locator('tbody tr')
     .filter({ has: page.locator(WHO, { hasText: exact(who) }) })
-    .filter({ has: page.locator(WHAT, { hasText: exact(what) }) });
+    .filter({ has: page.locator(WHAT, { hasText: sentenceCell(what) }) });
 }
 
 /** What the log says for each request key the interceptor writes: the sentence after the actor's name. */
@@ -110,7 +110,7 @@ function sentenceOf(who: string, key: string): string {
 
 /** The exact text of a What cell that reads `sentence`, with the "Show changes" toggle an entry with recorded values adds. */
 const sentenceCell = (sentence: string): RegExp =>
-  new RegExp(`^${sentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( Show changes)?$`);
+  new RegExp(`^${sentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(Show changes)?$`);
 
 /** The audit rows of `who` for the request `key`: the sentence of that action, never the raw key. */
 function requestEntries(page: Page, who: string, key: string): Locator {
