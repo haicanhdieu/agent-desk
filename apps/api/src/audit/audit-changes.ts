@@ -1,4 +1,4 @@
-import type { AuditChangeField } from '@agentdesk/contracts';
+import type { AuditChange, AuditChangeField } from '@agentdesk/contracts';
 import { requestContext } from '../common/request-context';
 
 export type ChangeValue = string | number | boolean | null;
@@ -48,10 +48,7 @@ function flatLimits(v: unknown): Record<string, unknown> | null {
  * runner-size and allocation entries `{ before, after }`. Allowlisted fields only; a row without old values (legacy,
  * or a first save) has no changes, an old value is never guessed.
  */
-export function recordedChanges(
-  action: string,
-  payload: Record<string, unknown>,
-): { field: string; from: string | null; to: string | null }[] {
+export function recordedChanges(action: string, payload: Record<string, unknown>): AuditChange[] {
   let before: unknown = payload['from'];
   let after: unknown = payload['to'];
   if (action === 'project.runner_size.updated') {
@@ -65,11 +62,10 @@ export function recordedChanges(
   const changed = changedFields(action, before, after);
   if (changed === null) return [];
   const text = (v: ChangeValue | undefined): string | null => (v === null || v === undefined ? null : String(v));
-  return Object.keys(changed.to).map((field) => ({
-    field,
-    from: text(changed.from[field]),
-    to: text(changed.to[field]),
-  }));
+  // walk the typed allowlist (not Object.keys) so each field is an AuditChangeField without a cast
+  return (AUDIT_CHANGE_FIELDS[action] ?? [])
+    .filter((field) => field in changed.to)
+    .map((field) => ({ field, from: text(changed.from[field]), to: text(changed.to[field]) }));
 }
 
 function scalar(v: unknown): ChangeValue | undefined {

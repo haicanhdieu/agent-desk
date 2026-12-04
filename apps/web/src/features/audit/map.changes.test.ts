@@ -3,6 +3,7 @@ import {
   AuditAction,
   PlatformAuditAction,
   type AuditChange,
+  type AuditChangeField,
   type AuditEntryDto,
   type PlatformAuditEntryDto,
 } from '@agentdesk/contracts';
@@ -13,7 +14,7 @@ const NOW = new Date('2026-12-04T12:00:00.000Z');
 const ID = '11111111-1111-4111-8111-111111111111';
 const ORG = '22222222-2222-4222-8222-222222222222';
 
-const change = (field: string, from: string | null, to: string | null): AuditChange => ({ field, from, to });
+const change = (field: AuditChangeField, from: string | null, to: string | null): AuditChange => ({ field, from, to });
 
 function dto(action: string, changes: AuditChange[]): AuditEntryDto {
   return {
@@ -61,12 +62,11 @@ describe('org and project feed: the detail table for every audit action', () => 
   });
 
   it.each([
-    ['PATCH projects.update', 'Run time limit (seconds)'],
-    ['PATCH rules.update', 'Enabled'],
-    ['PATCH agents.update', 'Max turns'],
-  ])('%s shows its recorded fields, and none for a legacy row', (action, label) => {
-    const field = { 'Run time limit (seconds)': 'timeoutSeconds', Enabled: 'enabled', 'Max turns': 'maxTurns' }[label];
-    const row = toAuditRow(dto(action, [change(field ?? '', '60', '120')]), NOW);
+    ['PATCH projects.update', 'timeoutSeconds', 'Run time limit (seconds)'],
+    ['PATCH rules.update', 'enabled', 'Enabled'],
+    ['PATCH agents.update', 'maxTurns', 'Max turns'],
+  ] as const)('%s shows its recorded fields, and none for a legacy row', (action, field, label) => {
+    const row = toAuditRow(dto(action, [change(field, '60', '120')]), NOW);
     expect(row.changes).toEqual([{ label, from: '60', to: '120' }]);
     expect(toAuditRow(dto(action, []), NOW).changes ?? []).toEqual([]);
   });

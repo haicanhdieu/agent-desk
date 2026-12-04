@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { AuditChange } from '@agentdesk/contracts';
+import type { AuditChange, AuditChangeField } from '@agentdesk/contracts';
 import { changeRowsOf } from './changeRows';
 
-const change = (field: string, from: string | null, to: string | null): AuditChange => ({ field, from, to });
+const change = (field: AuditChangeField, from: string | null, to: string | null): AuditChange => ({ field, from, to });
 
 describe('changeRowsOf', () => {
   it.each([
@@ -34,12 +34,14 @@ describe('changeRowsOf', () => {
     ['cpuMaximum', 'CPU maximum'],
     ['memoryGuaranteed', 'Memory guaranteed'],
     ['memoryMaximum', 'Memory maximum'],
-  ])('names %s as "%s"', (field, label) => {
+  ] as const)('names %s as "%s"', (field, label) => {
     expect(changeRowsOf('PATCH x.y', [change(field, 'a', 'b')])).toEqual([{ label, from: 'a', to: 'b' }]);
   });
 
   it('spells out an unknown field readably, as plain text', () => {
-    expect(changeRowsOf('PATCH x.y', [change('someNewSetting', '1', '<b>2</b>')])).toEqual([
+    // The cast is the point: a newer API may send a field this build's allowlist does not know yet.
+    const unknown = 'someNewSetting' as AuditChangeField;
+    expect(changeRowsOf('PATCH x.y', [change(unknown, '1', '<b>2</b>')])).toEqual([
       { label: 'Some new setting', from: '1', to: '<b>2</b>' },
     ]);
   });
