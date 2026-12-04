@@ -108,7 +108,8 @@ describe('AllocationTable', () => {
       'a',
       expect.objectContaining({ cpu: { guaranteed: 2500, maximum: 4000 } }),
     );
-    expect(within(rowOf('Org A')).getByRole('status')).toHaveTextContent(/guarantee left/i);
+    const cpu = within(rowOf('Org A')).getByRole('group', { name: 'CPU' });
+    expect(within(cpu).getByRole('status')).toHaveTextContent(/guarantee left/i);
   });
 
   it('keeps Maximum from passing the parent maximum', () => {

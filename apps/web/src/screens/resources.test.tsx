@@ -258,7 +258,7 @@ describe('PlatformCapacity', () => {
   it('a saved notice is a status toast that can be dismissed', async () => {
     const onDismiss = vi.fn();
     render(<PlatformCapacity {...platformProps({ notice: { title: 'Capacity saved', onDismiss } })} />);
-    expect(screen.getByRole('status')).toHaveTextContent('Capacity saved');
+    expect(screen.getByText('Capacity saved').closest('[role="status"]')).not.toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /dismiss|close/i }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
@@ -412,7 +412,7 @@ describe('OrgResources', () => {
       />,
     );
     expect(screen.getByText('Could not save. Nothing was applied.')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Project limits saved');
+    expect(screen.getByText('Project limits saved').closest('[role="status"]')).not.toBeNull();
   });
 
   it('summary error: the summary banner offers Retry', async () => {

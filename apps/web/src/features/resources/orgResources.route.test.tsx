@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -129,7 +129,8 @@ describe('Resources tab: saving project rows', () => {
     setCores(await screen.findByRole('slider', { name: 'billing-jobs Maximum CPU (cores)' }), '8');
     setCores(field('billing-jobs', 'Guaranteed', 'CPU (cores)'), '7');
     expect(field('billing-jobs', 'Guaranteed', 'CPU (cores)')).toHaveValue('6000');
-    expect(screen.getByRole('status')).toHaveTextContent(/guarantee left/i);
+    const cpu = within(screen.getByRole('listitem', { name: 'billing-jobs' })).getByRole('group', { name: 'CPU' });
+    expect(within(cpu).getByRole('status')).toHaveTextContent(/guarantee left/i);
     expect(saves).toEqual([]);
   });
 

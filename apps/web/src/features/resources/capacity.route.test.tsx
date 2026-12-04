@@ -237,7 +237,8 @@ describe('Capacity page: inline errors (BR-6, BR-7, BR-26)', () => {
     setCores(field('Acme Rockets', 'Maximum', 'CPU (cores)'), '30');
     setCores(field('Acme Rockets', 'Guaranteed', 'CPU (cores)'), '30');
     expect(field('Acme Rockets', 'Guaranteed', 'CPU (cores)')).toHaveValue('28000');
-    expect(screen.getByRole('status')).toHaveTextContent(/guarantee left/i);
+    const cpu = within(screen.getByRole('listitem', { name: 'Acme Rockets' })).getByRole('group', { name: 'CPU' });
+    expect(within(cpu).getByRole('status')).toHaveTextContent(/guarantee left/i);
     expect(saves).toEqual([]);
   });
 
