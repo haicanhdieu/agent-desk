@@ -103,7 +103,7 @@ test.describe('BR-16: project Audit log', () => {
     await expect(first.locator('time')).toHaveAttribute('title', '22 Nov 2026, 10:57');
     await expect(first.getByRole('cell').nth(1)).toHaveText('Lee Park');
     await expect(whatOf(first)).toHaveText('Lee Park added Mira Chen to this project as Member');
-    await expect(whatOf(rowOf(page, 'Cleo Martin').first())).toHaveText(
+    await expect(whatOf(rowOf(page, 'Cleo Martin').first())).toContainText(
       "Lee Park changed Cleo Martin's project role from Member to Admin",
     );
     await expect(whatOf(rowOf(page, 'Dana Wu'))).toHaveText('Lee Park removed Dana Wu from this project (was Viewer)');
@@ -155,12 +155,12 @@ test.describe('BR-19: Audit never shows other projects or orgs', () => {
     await expect(page.getByText('invoicer-web')).toHaveCount(0);
     // the org's own entries (the org Audit log fixture) never show
     await expect(page.getByText('Harbor Labs')).toHaveCount(0);
-    await expect(page.getByText('POST orgs.create')).toHaveCount(0);
+    await expect(page.getByText('created an organization')).toHaveCount(0);
     await expect(page.getByText('Pat Platform')).toHaveCount(0);
     await expect(page.getByText('from the organization')).toHaveCount(0);
     // positive control: P's own entries are there
     await expect(rowOf(page, 'Cleo Martin').first()).toBeVisible();
-    await expect(whatOf(rowOf(page, 'PUT desk.agent.put'))).toBeVisible();
+    await expect(whatOf(rowOf(page, 'updated an agent'))).toBeVisible();
   });
 });
 
@@ -279,5 +279,23 @@ test.describe('BR-27: invitation entries per viewer', () => {
     await expect(there).toHaveText(`Alice Doe invited markup.guest@contractor.io as Admin to ${markup}`);
     await expect(page.locator('tbody i')).toHaveCount(0);
     await expect(there.getByRole('link')).toHaveCount(0);
+  });
+});
+
+test.describe('issue 397: a project entry with recorded changes', () => {
+  test('a project role change shows its old and new role in a Field / Old value / New value table', async ({
+    page,
+  }) => {
+    await open(page, 'projectAdmin');
+    await loaded(page);
+    // Located by the entry's own text, never by the toggle label, which flips to "Hide changes" after the click.
+    const row = rowOf(page, 'Cleo Martin').first();
+    await row.getByRole('button', { name: /^Show changes/ }).click();
+    const table = row.getByRole('table', { name: 'Changes' });
+    await expect(table.getByRole('columnheader')).toHaveText(['Field', 'Old value', 'New value']);
+    await expect(table.getByRole('row')).toHaveCount(2);
+    await expect(table.getByRole('cell')).toHaveText(['Role', 'Member', 'Admin']);
+    // an entry that records no old value (a member added) has no toggle
+    await expect(rowOf(page, 'Mira Chen').first().getByRole('button')).toHaveCount(0);
   });
 });

@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import type { AuditChange, AuditChangeField } from '@agentdesk/contracts';
+import { changeRowsOf } from './changeRows';
+
+const change = (field: AuditChangeField, from: string | null, to: string | null): AuditChange => ({ field, from, to });
+
+describe('changeRowsOf', () => {
+  it.each([
+    ['role', 'Role'],
+    ['name', 'Name'],
+    ['slug', 'URL slug'],
+    ['status', 'Status'],
+    ['triggerMode', 'Trigger mode'],
+    ['pollIntervalSeconds', 'Poll interval (seconds)'],
+    ['maxRunsPerTicket', 'Max runs per ticket'],
+    ['timeoutSeconds', 'Run time limit (seconds)'],
+    ['pausedKeepSeconds', 'Paused run kept (seconds)'],
+    ['doneKeepSeconds', 'Finished run kept (seconds)'],
+    ['idleEndSeconds', 'Idle end (seconds)'],
+    ['autoResumeMax', 'Automatic resumes'],
+    ['command', 'Command'],
+    ['labelFilter', 'Label filter'],
+    ['target', 'Target'],
+    ['enabled', 'Enabled'],
+    ['kind', 'Kind'],
+    ['skillName', 'Skill'],
+    ['model', 'Model'],
+    ['effort', 'Effort'],
+    ['accountLabel', 'Account label'],
+    ['maxTurns', 'Max turns'],
+    ['cpuMillicores', 'CPU (millicores)'],
+    ['memoryMiB', 'Memory (MiB)'],
+    ['cpuGuaranteed', 'CPU guaranteed (millicores)'],
+    ['cpuMaximum', 'CPU maximum (millicores)'],
+    ['memoryGuaranteed', 'Memory guaranteed (MiB)'],
+    ['memoryMaximum', 'Memory maximum (MiB)'],
+  ] as const)('names %s as "%s"', (field, label) => {
+    expect(changeRowsOf('PATCH x.y', [change(field, 'a', 'b')])).toEqual([{ label, from: 'a', to: 'b' }]);
+  });
+
+  it('spells out an unknown field readably, as plain text', () => {
+    // The cast is the point: a newer API may send a field this build's allowlist does not know yet.
+    const unknown = 'someNewSetting' as AuditChangeField;
+    expect(changeRowsOf('PATCH x.y', [change(unknown, '1', '<b>2</b>')])).toEqual([
+      { label: 'Some new setting', from: '1', to: '<b>2</b>' },
+    ]);
+  });
+
+  it('keeps every changed field, in order, and an empty side as null', () => {
+    expect(changeRowsOf('PATCH x.y', [change('name', 'A', 'B'), change('maxTurns', '5', null)])).toEqual([
+      { label: 'Name', from: 'A', to: 'B' },
+      { label: 'Max turns', from: '5', to: null },
+    ]);
+  });
+
+  it.each(['assignment.granted', 'invitation.created', 'invitation.accepted'])(
+    'shows no table for %s: a grant has no old value',
+    (action) => {
+      expect(changeRowsOf(action, [change('role', null, 'Admin')])).toEqual([]);
+    },
+  );
+
+  it.each(['member.removed', 'project_member.removed', 'assignment.revoked'])(
+    'shows no table for %s: a removal is not a value change',
+    (action) => {
+      expect(changeRowsOf(action, [change('role', 'Admin', null)])).toEqual([]);
+    },
+  );
+
+  it('shows no table without changes', () => {
+    expect(changeRowsOf('POST runs.resume', [])).toEqual([]);
+  });
+
+  it.each([
+    'member.role_changed',
+    'project_member.role_changed',
+    'org.updated',
+    'org.suspended',
+    'org.reactivated',
+    'resource_allocation.updated',
+    'project.runner_size.updated',
+  ])('shows the table for %s when an old value exists', (action) => {
+    expect(changeRowsOf(action, [change('status', 'a', 'b')])).toHaveLength(1);
+  });
+});

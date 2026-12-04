@@ -339,6 +339,13 @@ export interface AuditTextPart {
   /** Shown in the mono face (URLs); never combined with `strong`. */
   mono?: boolean;
 }
+/** One changed field of an audit event: the field's label and its old and new value (null = none). Plain text. */
+export interface AuditChangeRow {
+  label: string;
+  from: string | null;
+  to: string | null;
+}
+
 export interface AuditRowView {
   id: string;
   when: { label: string; exact: string; iso: string };
@@ -347,6 +354,8 @@ export interface AuditRowView {
     { kind: 'sentence'; parts: AuditTextPart[]; title: string } | { kind: 'raw'; key: string; target: string | null };
   /** Muted line under the sentence, for example "Reason: <text>". */
   note?: string;
+  /** Changed fields with a recorded old value; the row shows them in an expandable Field / Old value / New value table. */
+  changes?: AuditChangeRow[];
 }
 
 // Project space (Settings → Members and Audit log of one project).

@@ -12,6 +12,7 @@ vi.mock('./redact-body', async (importOriginal) => {
 const AT = new Date('2026-11-22T10:00:00.000Z');
 const ROW_ID = '11111111-1111-4111-8111-111111111111';
 const INV_ID = '22222222-2222-4222-8222-222222222222';
+const RUN_ID = '44444444-4444-4444-8444-444444444444';
 
 const P1 = '33333333-3333-4333-8333-333333333331';
 const P2 = '33333333-3333-4333-8333-333333333332';
@@ -51,6 +52,11 @@ const lookups: AuditLookups = {
     ['admin', 'Admin'],
     ['member', 'Member'],
     ['viewer', 'Viewer'],
+  ]),
+  targetLabels: new Map([
+    [`runs:${RUN_ID}`, { label: '#184', projectId: P1 }],
+    [`rules:${RUN_ID}`, { label: '/fix', projectId: P2 }],
+    [`agents:${RUN_ID}`, { label: 'Claude', projectId: P1 }],
   ]),
 };
 
@@ -367,6 +373,40 @@ describe('toAuditEntry', () => {
     );
     expect(generic.target.label).toBeNull();
     expect(JSON.stringify(generic)).not.toContain('a@b.c');
+  });
+
+  it('labels a project, run, rule and agent target for a viewer who sees its project', () => {
+    const labelOf = (targetType: string, targetId: string, action = 'POST x.y') =>
+      toAuditEntry(row({ action, targetType, targetId }), lookups, owner).target.label;
+    expect(labelOf('projects', P1, 'PATCH projects.update')).toBe('Alpha');
+    expect(labelOf('runs', RUN_ID)).toBe('#184');
+    expect(labelOf('rules', RUN_ID)).toBe('/fix');
+    expect(labelOf('agents', RUN_ID)).toBe('Claude');
+    // a target that is gone, or whose type has no lookup, has no label
+    expect(labelOf('runs', P1)).toBeNull();
+    expect(labelOf('projects', P_GONE, 'PATCH projects.update')).toBeNull();
+    expect(labelOf('skills', RUN_ID)).toBeNull();
+  });
+
+  it('does not name the project on a route under it (rules, agent, skills): its sentence names no project', () => {
+    for (const action of ['POST rules.create', 'PUT agents.put', 'PUT skills.put', 'PUT projectEnv.updateVar']) {
+      const out = toAuditEntry(row({ action, targetType: 'projects', targetId: P1 }), lookups, owner);
+      expect(out.target.label, action).toBeNull();
+    }
+  });
+
+  it('gives no run, rule, agent or project label to a viewer who does not see its project', () => {
+    const labelOf = (targetType: string, targetId: string) =>
+      toAuditEntry(row({ action: 'PATCH projects.update', targetType, targetId }), lookups, p1Admin).target.label;
+    expect(labelOf('runs', RUN_ID)).toBe('#184'); // P1
+    expect(labelOf('agents', RUN_ID)).toBe('Claude'); // P1
+    expect(labelOf('rules', RUN_ID)).toBeNull(); // P2
+    expect(labelOf('projects', P1)).toBe('Alpha');
+    expect(labelOf('projects', P2)).toBeNull();
+    const nothing = auditViewerOf({ userId: 'x', grants: [] });
+    expect(
+      toAuditEntry(row({ action: 'POST x.y', targetType: 'runs', targetId: RUN_ID }), lookups, nothing).target.label,
+    ).toBeNull();
   });
 });
 

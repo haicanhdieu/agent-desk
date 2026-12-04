@@ -16,6 +16,7 @@ import {
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
 import { PROMPT_PREVIEW_ARGS, PROMPT_PREVIEW_TICKET, promptSystemLines, SkillNotFoundError } from '@agentdesk/core';
+import { recordAuditChange } from '../audit/audit-changes';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
 import { foreignKeyViolationConstraint, isUniqueViolation } from '../common/pg-errors';
@@ -264,14 +265,17 @@ export class RulesService {
     if (body.effort !== undefined) set.effort = body.effort;
     try {
       return await withOrg(this.db, org.orgId, async (tx) => {
+        // FOR UPDATE: the audit row records the old values read here, so a concurrent edit must wait for this one.
+        const locked = (await tx.select().from(rules).where(eq(rules.id, ruleId)).limit(1).for('update'))[0];
+        if (!locked) throw new NotFoundException('Rule not found');
         if (body.agentId !== undefined) set.agentId = await this.resolveAgent(tx, existing.projectId, body.agentId);
         // The agent and effort the rule ends up with, after the patch, must fit together.
         if (body.agentId !== undefined || body.effort !== undefined) {
           await this.assertEffortSupported(
             tx,
             existing.projectId,
-            set.agentId !== undefined ? set.agentId : existing.agentId,
-            set.effort !== undefined ? set.effort : existing.effort,
+            set.agentId !== undefined ? set.agentId : locked.agentId,
+            set.effort !== undefined ? set.effort : locked.effort,
           );
         }
         const row =
@@ -279,6 +283,9 @@ export class RulesService {
             ? (await tx.select().from(rules).where(eq(rules.id, ruleId)))[0]
             : (await tx.update(rules).set(set).where(eq(rules.id, ruleId)).returning())[0];
         if (!row) throw new NotFoundException('Rule not found');
+        // The audit row gets the old and new values from here (allowlisted by the audit interceptor, no prompt text).
+        const kindOf = (r: { prompt: string | null }): string => (r.prompt !== null ? 'prompt' : 'skill');
+        recordAuditChange({ ...locked, kind: kindOf(locked) }, { ...row, kind: kindOf(row) });
         return this.dtoOf(tx, row);
       });
     } catch (err) {

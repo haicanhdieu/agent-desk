@@ -4,6 +4,8 @@ export interface RequestContext {
   requestId: string;
   orgId?: string;
   runId?: string;
+  /** Old and new values a service recorded for the audit row of this request (see audit-changes.ts). */
+  auditChange?: { from: Record<string, unknown>; to: Record<string, unknown> };
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();

@@ -23,8 +23,45 @@ export const AuditAction = z.enum([
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 
+/**
+ * The fixed set of field keys an audit change may name: the member, org and platform fields, plus every field the API
+ * writer allowlist records old and new values for (apps/api/src/audit/audit-changes.ts). The web app names each one.
+ */
+export const AUDIT_CHANGE_FIELDS = [
+  'role',
+  'name',
+  'slug',
+  'status',
+  'triggerMode',
+  'pollIntervalSeconds',
+  'maxRunsPerTicket',
+  'timeoutSeconds',
+  'pausedKeepSeconds',
+  'doneKeepSeconds',
+  'idleEndSeconds',
+  'autoResumeMax',
+  'command',
+  'labelFilter',
+  'target',
+  'enabled',
+  'kind',
+  'skillName',
+  'model',
+  'effort',
+  'accountLabel',
+  'maxTurns',
+  'cpuMillicores',
+  'memoryMiB',
+  'cpuGuaranteed',
+  'cpuMaximum',
+  'memoryGuaranteed',
+  'memoryMaximum',
+] as const;
+export const AuditChangeField = z.enum(AUDIT_CHANGE_FIELDS);
+export type AuditChangeField = z.infer<typeof AuditChangeField>;
+
 export const AuditChange = z.object({
-  field: z.enum(['role', 'name', 'slug', 'status']),
+  field: AuditChangeField,
   from: z.string().nullable(),
   to: z.string().nullable(),
 });

@@ -1,0 +1,150 @@
+import type { AuditEntryDto } from '@agentdesk/contracts';
+import type { AuditTextPart } from '@/mocks/types';
+
+const plain = (text: string): AuditTextPart => ({ text, strong: false });
+const strong = (text: string): AuditTextPart => ({ text, strong: true });
+
+/** Past tense of the leading verb of a route key's last segment (`resume`, `createVar`, `orgResourceAllocationsUpdate`). */
+const PAST: Record<string, string> = {
+  create: 'created',
+  update: 'updated',
+  remove: 'removed',
+  put: 'updated',
+  add: 'added',
+  set: 'set',
+  install: 'installed',
+  sync: 'synced',
+  poll: 'polled',
+  test: 'tested',
+  end: 'ended',
+  cancel: 'cancelled',
+  finish: 'finished',
+  resume: 'resumed',
+  stop: 'stopped',
+  close: 'closed',
+  accept: 'accepted',
+  decline: 'declined',
+  suspend: 'suspended',
+  reactivate: 'reactivated',
+  resend: 'resent',
+  grant: 'granted',
+  revoke: 'revoked',
+};
+
+/** What the rest of the verb segment names (lowercased and joined), when it is not the group's own noun. */
+const QUALIFIER_NOUN: Record<string, string> = {
+  var: 'environment variable',
+  secret: 'secret',
+  org: 'organization',
+  assignment: 'role assignment',
+  invitation: 'invitation',
+  admin: 'Platform admin access',
+  credential: 'credential',
+  session: 'session',
+  role: 'role',
+  default: 'default agent',
+  platformresourceallocations: 'resource limits',
+  orgresourceallocations: 'resource limits',
+};
+
+/** Words that only qualify the verb and name nothing (`pollNow`). */
+const IGNORED = new Set(['now']);
+
+/** The noun of a route group, for a verb that names nothing of its own (`runs.resume`, `rules.update`). */
+const GROUP_NOUN: Record<string, string> = {
+  connections: 'connection',
+  projects: 'project',
+  agents: 'agent',
+  agent: 'agent',
+  skills: 'skill',
+  rules: 'routing rule',
+  setupScript: 'setup script',
+  projectEnv: 'environment variable',
+  setupTests: 'setup test',
+  runs: 'run',
+  tickets: 'ticket',
+  orgs: 'organization',
+  members: 'member',
+  projectMembers: 'project member',
+  assignments: 'role assignment',
+  invitations: 'invitation',
+  resources: 'resource limits',
+  me: 'invitation',
+};
+
+const words = (s: string): string[] =>
+  s
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => w.toLowerCase());
+
+// A plural or mass noun ("resource limits") takes no article.
+const withArticle = (noun: string): string =>
+  noun.endsWith('s') ? noun : `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
+
+/** `created an organization` / `resumed run #184`: the past-tense phrase of a `group.verb` route key, or null. */
+function requestPhrase(routeKey: string, label: string | null): AuditTextPart[] | null {
+  const parts = routeKey.split('.');
+  const verbSegment = parts[parts.length - 1];
+  const group = parts[parts.length - 2];
+  if (verbSegment === undefined || group === undefined) return null;
+  const w = words(verbSegment);
+  const at = [0, w.length - 1].find((i) => {
+    const word = w[i];
+    return word !== undefined && PAST[word] !== undefined;
+  });
+  const verbWord = at === undefined ? undefined : w[at];
+  const past = verbWord === undefined ? undefined : PAST[verbWord];
+  if (past === undefined) return null;
+  const rest = w.filter((x, i) => i !== at && !IGNORED.has(x)).join('');
+  const noun = rest === '' ? GROUP_NOUN[group] : QUALIFIER_NOUN[rest];
+  if (noun === undefined) return null;
+  return label === null ? [plain(` ${past} ${withArticle(noun)}`)] : [plain(` ${past} ${noun} `), strong(label)];
+}
+
+/** `performed the action "widgets frobnicate all"`: understandable, never a bare method or route. */
+function unknownPhrase(action: string): AuditTextPart[] {
+  const key = action.replace(/^(POST|PUT|PATCH|DELETE) /, '');
+  return [plain(` performed the action "${words(key).join(' ')}"`)];
+}
+
+/**
+ * The sentence tail of an entry the dedicated cases of `map.ts` do not cover: a request-style action (`POST runs.resume`),
+ * a typed action whose recorded change is missing, or an unknown key. It never states a value that was not recorded.
+ */
+export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
+  // An invitee's email only ever shows in the invitation sentences.
+  const label = dto.target.type === 'invitation' ? null : dto.target.label;
+  switch (dto.action) {
+    case 'assignment.granted':
+      return label === null ? [plain(' granted a role')] : [plain(' granted a role to '), strong(label)];
+    case 'assignment.revoked':
+      return label === null ? [plain(' revoked a role')] : [plain(' revoked a role from '), strong(label)];
+    case 'org.created':
+      return [plain(' created the organization')];
+    case 'org.updated':
+      return [plain(' updated the organization settings')];
+    case 'member.role_changed':
+      return label === null
+        ? [plain(" changed a member's role")]
+        : [plain(' changed '), strong(label), plain("'s role")];
+    case 'project_member.role_changed':
+      return label === null
+        ? [plain(" changed a member's project role")]
+        : [plain(' changed '), strong(label), plain("'s project role")];
+    case 'platform_admin.granted':
+      return label === null
+        ? [plain(' granted Platform admin access')]
+        : [plain(' granted Platform admin access to '), strong(label)];
+    case 'platform_admin.revoked':
+      return label === null
+        ? [plain(' revoked Platform admin access')]
+        : [plain(' revoked Platform admin access from '), strong(label)];
+    default: {
+      const request = /^(?:POST|PUT|PATCH|DELETE) (\S+)$/.exec(dto.action);
+      const phrase = request?.[1] === undefined ? null : requestPhrase(request[1], label);
+      return phrase ?? unknownPhrase(dto.action);
+    }
+  }
+}

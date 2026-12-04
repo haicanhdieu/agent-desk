@@ -82,13 +82,20 @@ describe('AuditRow', () => {
     const { container, unmount } = renderRow(withTarget);
     expect(container.querySelector('[title="POST orgs.create Harbor"]')).not.toBeNull();
     unmount();
-    const { container: bare } = renderRow(rowAt(6));
+    const noTarget: AuditRowView = { ...rowAt(6), what: { kind: 'raw', key: 'POST orgs.create', target: null } };
+    const { container: bare } = renderRow(noTarget);
     expect(bare.querySelector('[title="POST orgs.create"]')).not.toBeNull();
   });
 
   it('renders a raw entry without a target', () => {
-    renderRow(rowAt(6));
+    renderRow({ ...rowAt(6), what: { kind: 'raw', key: 'POST orgs.create', target: null } });
     expect(screen.getByText('POST orgs.create')).toHaveClass('mono');
+  });
+
+  it('reads the mock create-organization request as a sentence, not the raw key', () => {
+    renderRow(rowAt(6));
+    expect(screen.queryByText('POST orgs.create')).toBeNull();
+    expect(screen.getAllByRole('cell')[2]).toHaveTextContent('Alice Doe created an organization');
   });
 
   it('renders an email and HTML-like text literally, never as a link or markup', () => {
@@ -141,6 +148,29 @@ describe('AuditRow', () => {
     expect(mono.tagName).toBe('SPAN');
     expect(screen.getByText('Acme').tagName).toBe('B');
     expect(screen.getByText('Acme')).not.toHaveClass('mono');
+  });
+});
+
+describe('AuditRow change toggle', () => {
+  const withChanges = (id: string, title: string): AuditRowView => ({
+    ...rowAt(0),
+    id,
+    what: { kind: 'sentence', parts: [{ text: title, strong: false }], title },
+    changes: [{ label: 'Name', from: 'A', to: 'B' }],
+  });
+
+  it('names each toggle after its own entry, starting with the visible text', () => {
+    render(
+      <table>
+        <tbody>
+          <AuditRow row={withChanges('a', 'Alice renamed project Alpha')} />
+          <AuditRow row={withChanges('b', 'Bob renamed project Beta')} />
+        </tbody>
+      </table>,
+    );
+    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual(['Show changes: Alice renamed project Alpha', 'Show changes: Bob renamed project Beta']);
+    for (const button of screen.getAllByRole('button')) expect(button).toHaveTextContent('Show changes');
   });
 });
 

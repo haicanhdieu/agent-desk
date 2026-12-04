@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AuditAction, AuditChange, AuditEntryDto } from './audit';
+import { AUDIT_CHANGE_FIELDS, AuditAction, AuditChange, AuditEntryDto } from './audit';
 
 const ID = '33333333-3333-4333-8333-333333333333';
 const base = {
@@ -47,7 +47,15 @@ describe('AuditChange', () => {
   it('accepts the status field', () => {
     expect(AuditChange.safeParse({ field: 'status', from: 'active', to: 'suspended' }).success).toBe(true);
   });
-  it('rejects a field outside role, name and slug', () => {
+  it.each(AUDIT_CHANGE_FIELDS)('accepts the allowlisted field %s', (field) => {
+    expect(AuditChange.safeParse({ field, from: 'a', to: 'b' }).success).toBe(true);
+  });
+  it('covers the project, rule, agent, runner size and allocation fields', () => {
+    for (const field of ['timeoutSeconds', 'skillName', 'maxTurns', 'cpuMillicores', 'memoryMaximum']) {
+      expect(AUDIT_CHANGE_FIELDS).toContain(field);
+    }
+  });
+  it('rejects a field outside the allowlist', () => {
     expect(AuditChange.safeParse({ field: 'email', from: 'a', to: 'b' }).success).toBe(false);
   });
 });

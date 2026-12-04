@@ -7,6 +7,7 @@ import {
   type AuditChange,
   type AuditEntryDto,
 } from '@agentdesk/contracts';
+import { recordedChanges } from './audit-changes';
 import { redactBody } from './redact-body';
 
 /** One stored `audit_log` row as the view reads it. */
@@ -28,8 +29,13 @@ export interface AuditLookups {
   invitationEmails: Map<string, string>;
   /** role key → name */
   roleNames: Map<string, string>;
-  /** project id → name, for the projects of the org that still exist */
+  /** project id → name, for the projects of the org that still exist (the listed projects and project targets) */
   projectNames: Map<string, string>;
+  /**
+   * `${targetType}:${targetId}` → the label of a run (`#184`), routing rule (its command) or agent (its name) target
+   * and the project it belongs to, for the targets of the org that still exist.
+   */
+  targetLabels: Map<string, { label: string; projectId: string }>;
 }
 
 /** What the reader of an audit page may see on invitation rows (same test as `visibilityFilter` in invitations.service). */
@@ -126,9 +132,12 @@ function changesOf(action: string, payload: Record<string, unknown>, lookups: Au
       return key === null ? [] : [{ field: 'role', from: null, to: roleName(key) }];
     }
     default:
-      return [];
+      return recordedChanges(action, payload);
   }
 }
+
+/** The `METHOD route-key` actions of the project routes themselves (`PATCH projects.update`, `DELETE projects.remove`). */
+const PROJECT_ROUTE_ACTION = /^(?:POST|PUT|PATCH|DELETE) projects\./;
 
 function labelOf(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer): string | null {
   if (row.targetId === null) return null;
@@ -136,7 +145,15 @@ function labelOf(row: AuditRowIn, lookups: AuditLookups, viewer: AuditViewer): s
   if (row.targetType === 'invitation') {
     return viewer.emailFor(row.projectIds) ? (lookups.invitationEmails.get(row.targetId) ?? null) : null;
   }
-  return null;
+  // A project target names the project only for a project action itself (`PATCH projects.update`): the rules, agent,
+  // skill and env routes under a project carry the project id as their target, and their sentence names no project.
+  if (row.targetType === 'projects') {
+    if (!PROJECT_ROUTE_ACTION.test(row.action)) return null;
+    return viewer.seesProject(row.targetId) ? (lookups.projectNames.get(row.targetId) ?? null) : null;
+  }
+  // a run, rule or agent only for a viewer who sees the project it belongs to
+  const target = lookups.targetLabels.get(`${row.targetType}:${row.targetId}`);
+  return target !== undefined && viewer.seesProject(target.projectId) ? target.label : null;
 }
 
 /** Actions whose rows name the projects they belong to: invitations and the resource limit and runner size changes. */

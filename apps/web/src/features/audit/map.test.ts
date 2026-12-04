@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AuditEntryDto } from '@agentdesk/contracts';
+import { AuditAction, flattenRoutes, PlatformAuditAction, routes, type AuditEntryDto } from '@agentdesk/contracts';
 import { projectsPhrase, toAuditRow } from './map';
 
 const NOW = new Date('2026-11-22T11:00:00.000Z');
@@ -216,26 +216,62 @@ describe('toAuditRow: what, known actions (BR-21 to BR-23)', () => {
   });
 });
 
-describe('toAuditRow: what, raw rows (TC-20.7)', () => {
+describe('toAuditRow: what, actions without a dedicated sentence (TC-20.7)', () => {
   it.each([
-    ['a generic request row', entry({ action: 'POST orgs.create' }), 'POST orgs.create', null],
+    [
+      'POST runs.resume',
+      entry({ action: 'POST runs.resume', target: { type: 'runs', id: 'r1', label: '#184' } }),
+      ' resumed run #184',
+    ],
+    ['POST runs.finish without a target', entry({ action: 'POST runs.finish' }), ' finished a run'],
+    [
+      'PATCH projects.update',
+      entry({ action: 'PATCH projects.update', target: { type: 'projects', id: 'p', label: 'Harbor' } }),
+      ' updated project Harbor',
+    ],
+    ['PATCH rules.update', entry({ action: 'PATCH rules.update' }), ' updated a routing rule'],
+    ['POST orgs.create', entry({ action: 'POST orgs.create' }), ' created an organization'],
     [
       'assignment.granted',
       entry({ action: 'assignment.granted', target: user('Ben Okafor') }),
-      'assignment.granted',
-      'Ben Okafor',
+      ' granted a role to Ben Okafor',
     ],
-    ['assignment.revoked', entry({ action: 'assignment.revoked' }), 'assignment.revoked', null],
-    ['org.created', entry({ action: 'org.created' }), 'org.created', null],
-    ['org.updated without a change', entry({ action: 'org.updated' }), 'org.updated', null],
+    ['assignment.revoked', entry({ action: 'assignment.revoked' }), ' revoked a role'],
+    ['org.created', entry({ action: 'org.created' }), ' created the organization'],
+    ['org.updated without a change', entry({ action: 'org.updated' }), ' updated the organization settings'],
     [
       'member.role_changed without a role change',
       entry({ action: 'member.role_changed', target: user('Ben Okafor') }),
-      'member.role_changed',
-      'Ben Okafor',
+      " changed Ben Okafor's role",
     ],
-  ])('%s shows the key', (_n, dto, key, target) => {
-    expect(toAuditRow(dto, NOW, TZ).what).toEqual({ kind: 'raw', key, target });
+    [
+      'an unknown request',
+      entry({ action: 'PUT widgets.frobnicateAll' }),
+      ' performed the action "widgets frobnicate all"',
+    ],
+    [
+      'an unknown plain key',
+      entry({ action: 'legacy_thing.happened' }),
+      ' performed the action "legacy thing happened"',
+    ],
+  ])('%s reads as a sentence, never a method or a route key', (_n, dto, tailText) => {
+    const what = sentence(toAuditRow(dto, NOW, TZ));
+    expect(what.title).toBe(`Alice Doe${tailText}`);
+    expect(what.title).not.toMatch(/\b(POST|PUT|PATCH|DELETE)\b/);
+  });
+
+  it('describes every mutating route and every typed audit action', () => {
+    const keys = Object.entries(flattenRoutes(routes))
+      .filter(([, def]) => def.method !== 'GET')
+      .map(([key, def]) => `${def.method} ${key}`);
+    const typed = [...AuditAction.options, ...PlatformAuditAction.options];
+    expect(keys.length).toBeGreaterThan(40);
+    for (const action of [...keys, ...typed]) {
+      const title = sentence(toAuditRow(entry({ action }), NOW, TZ)).title;
+      expect(title, action).not.toMatch(/\b(POST|PUT|PATCH|DELETE)\b/);
+      expect(title, action).not.toContain('performed the action');
+      expect(title, action).not.toBe(`Alice Doe${action}`);
+    }
   });
 });
 
@@ -406,16 +442,12 @@ describe('toAuditRow: project scope sentences', () => {
   it('project scope: assignment.granted with a role reads "added ... to this project as ..."', () => {
     expect(text(toAuditRow(granted, NOW, TZ, 'project'))).toBe('Alice Doe added Mira Chen to this project as Member');
   });
-  it('project scope: assignment.granted without a role change shows the raw key', () => {
+  it('project scope: assignment.granted without a role change names no role', () => {
     const dto = entry({ action: 'assignment.granted', target: user('Mira Chen') });
-    expect(toAuditRow(dto, NOW, TZ, 'project').what).toEqual({
-      kind: 'raw',
-      key: 'assignment.granted',
-      target: 'Mira Chen',
-    });
+    expect(text(toAuditRow(dto, NOW, TZ, 'project'))).toBe('Alice Doe granted a role to Mira Chen');
   });
-  it('org scope: assignment.granted stays the raw key', () => {
-    expect(toAuditRow(granted, NOW, TZ).what).toEqual({ kind: 'raw', key: 'assignment.granted', target: 'Mira Chen' });
+  it('org scope: assignment.granted reads as a grant', () => {
+    expect(text(toAuditRow(granted, NOW, TZ))).toBe('Alice Doe granted a role to Mira Chen');
   });
   it('project_member.role_changed', () => {
     const dto = entry({

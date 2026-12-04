@@ -1,6 +1,8 @@
 import type { AuditEntryDto } from '@agentdesk/contracts';
 import { formatFullDate } from '@/features/invitations/dates';
 import { relativeTime } from '@/features/relativeTime';
+import { changeRowsOf } from './changeRows';
+import { describeAction } from './describeAction';
 import type { AuditRowView, AuditTextPart } from '@/mocks/types';
 
 const plain = (text: string): AuditTextPart => ({ text, strong: false });
@@ -156,16 +158,14 @@ export function toAuditRow(
     label: dto.actor?.name ?? 'Deleted user',
     tag: dto.actor === null ? 'deleted' : dto.actorKind === 'platform_admin' ? 'platform' : null,
   };
+  const changeRows = changeRowsOf(dto.action, dto.changes);
+  const changes = changeRows.length > 0 ? { changes: changeRows } : {};
   if (dto.action === 'invitation.expired') {
     const parts = expiredParts(dto);
-    return { id: dto.id, when, who, what: { kind: 'sentence', parts, title: titleOf(dto, parts) } };
+    return { id: dto.id, when, who, what: { kind: 'sentence', parts, title: titleOf(dto, parts) }, ...changes };
   }
-  const rest = tail(dto, scope);
-  if (rest === null) {
-    // Another entry's label never appears here, and an invitee email only in the sentences above.
-    const target = dto.target.type === 'invitation' ? null : dto.target.label;
-    return { id: dto.id, when, who, what: { kind: 'raw', key: dto.action, target } };
-  }
+  // No dedicated sentence: a readable fallback, never the raw key or an HTTP method.
+  const rest = tail(dto, scope) ?? describeAction(dto);
   const parts = [strong(dto.actor?.name ?? 'Someone'), ...rest];
-  return { id: dto.id, when, who, what: { kind: 'sentence', parts, title: titleOf(dto, parts) } };
+  return { id: dto.id, when, who, what: { kind: 'sentence', parts, title: titleOf(dto, parts) }, ...changes };
 }

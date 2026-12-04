@@ -31,6 +31,7 @@ import {
   type Clock,
   type SecretStore,
 } from '@agentdesk/core';
+import { recordAuditChange } from '../audit/audit-changes';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
 import { CLOCK } from '../common/clock';
@@ -152,8 +153,10 @@ async function lockProject(tx: Tx, projectId: string): Promise<void> {
   if (!rows[0]) throw new NotFoundException('Project not found');
 }
 
-async function agentById(tx: Tx, agentId: string): Promise<AgentRow> {
-  const row = (await tx.select().from(agents).where(eq(agents.id, agentId)).limit(1))[0];
+async function agentById(tx: Tx, agentId: string, lock = false): Promise<AgentRow> {
+  const query = tx.select().from(agents).where(eq(agents.id, agentId)).limit(1);
+  // FOR UPDATE: an update records the old value it read, so a concurrent edit must wait for it
+  const row = (await (lock ? query.for('update') : query))[0];
   if (!row) throw new NotFoundException('Agent not found');
   await assertProjectVisible(tx, row.projectId);
   return row;
@@ -261,7 +264,7 @@ export class AgentsService {
   async update(org: OrgContext, agentId: string, body: UpdateAgentRequest): Promise<AgentDto> {
     try {
       return await withOrg(this.db, org.orgId, async (tx) => {
-        const row = await agentById(tx, agentId);
+        const row = await agentById(tx, agentId, true);
         const set: Partial<typeof agents.$inferInsert> = {};
         if (body.name !== undefined) set.name = body.name;
         if (body.accountLabel !== undefined) set.accountLabel = body.accountLabel;
@@ -275,6 +278,7 @@ export class AgentsService {
         if (Object.keys(set).length === 0) return dtoOf(tx, row);
         const [saved] = await tx.update(agents).set(set).where(eq(agents.id, agentId)).returning();
         if (!saved) throw new NotFoundException('Agent not found');
+        recordAuditChange(row, saved);
         return dtoOf(tx, saved);
       });
     } catch (err) {

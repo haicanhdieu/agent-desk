@@ -1,4 +1,4 @@
-import { exactOf, iso, p, projectsSuffix, sentenceIn } from './audit';
+import { p, projectsSuffix, sentenceIn } from './audit';
 import type { AuditRowView, MemberPickerOption, ProjectMemberRowView, RoleCardOption } from './types';
 
 // Project space views for the stories: Members, the Add picker, role cards and the project Audit log (invoicer-api).
@@ -109,12 +109,7 @@ export const projectAuditRows: AuditRowView[] = [
     KIM,
     `Kim Hale invited wide.access@contractor.io as Member${many.full}`,
   ),
-  {
-    id: 'b5500000-0000-4000-8000-000000000900',
-    when: { label: '15 hours ago', exact: exactOf(iso(900)), iso: iso(900) },
-    who: KIM,
-    what: { kind: 'raw', key: 'PUT desk.agent.put', target: null },
-  },
+  sentence(900, '15 hours ago', [p('Kim Hale', true), p(' updated an agent')], KIM),
   sentence(
     1200,
     'yesterday',

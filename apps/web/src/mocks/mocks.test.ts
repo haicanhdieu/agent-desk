@@ -417,7 +417,7 @@ describe('tenant-admin fixtures', () => {
       'Kim Hale resent the invitation for mira.chen@example.com',
       'Mira Chen accepted an invitation as Member',
       'ari-k declined an invitation',
-      'PUT desk.agent.put',
+      'Kim Hale updated an agent',
       'Morgan Avery invited kim.hale@harborlabs.dev as Owner',
     ]);
     expect(pagedAuditLastPage[4]!.who).toEqual({ label: 'Morgan Avery', tag: 'platform' });
@@ -463,7 +463,8 @@ describe('tenant-admin fixtures', () => {
     expect(titles).toContain('Lee Park added Mira Chen to this project as Member');
     expect(titles).toContain("Lee Park changed Cleo Martin's project role from Member to Admin");
     expect(titles).toContain('Lee Park removed Dana Wu from this project (was Viewer)');
-    expect(projectAuditRows.some((r) => r.what.kind === 'raw')).toBe(true);
+    expect(projectAuditRows.every((r) => r.what.kind === 'sentence')).toBe(true);
+    expect(titles).toContain('Kim Hale updated an agent');
     expect(projectAuditRows.some((r) => r.who.tag === 'deleted')).toBe(true);
     const parts = projectAuditRows.flatMap((r) => (r.what.kind === 'sentence' ? r.what.parts.map((x) => x.text) : []));
     expect(parts).toContain('billing-jobs, docs-site, invoicer-api and 2 more');
