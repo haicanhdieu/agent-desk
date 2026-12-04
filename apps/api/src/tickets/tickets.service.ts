@@ -1,13 +1,13 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
-import { connections, inboundEvents, projects, runs, withOrg, type Db } from '@agentdesk/db';
-import { Provider, type PrState, type PrStatesResponse } from '@agentdesk/contracts';
-import { toAdapterProject, type AdapterRegistry } from '@agentdesk/core';
-import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
+import { inboundEvents, projects, runs, withOrg, type Db } from '@agentdesk/db';
+import type { PrState, PrStatesResponse } from '@agentdesk/contracts';
+import { ConnectionUnavailableError, type PluginHost } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { LOGGER } from '../common/logger';
 import { DB } from '../db/db.module';
+import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { PR_STATE_LOOKUP, PrStateCache, UNRESOLVED, type PrStateLookupOptions } from './pr-state-cache';
 
 /** Rejects with a plain error after `ms`; the timer is always cleared and the losing promise's rejection is absorbed. */
@@ -30,7 +30,7 @@ export class TicketsService {
 
   constructor(
     @Inject(DB) private readonly db: Db,
-    @Inject(ADAPTER_REGISTRY) private readonly registry: AdapterRegistry,
+    @Inject(PLUGIN_HOST) private readonly host: PluginHost,
     @Inject(LOGGER) private readonly logger: Logger,
     @Inject(PR_STATE_LOOKUP) private readonly opts: PrStateLookupOptions,
   ) {
@@ -46,12 +46,9 @@ export class TicketsService {
       const [project] = await tx
         .select({
           repoPath: projects.repoPath,
-          defaultBranch: projects.defaultBranch,
-          provider: connections.provider,
-          externalId: connections.externalId,
+          codeConnectionId: projects.codeConnectionId,
         })
         .from(projects)
-        .innerJoin(connections, eq(connections.id, projects.boardConnectionId))
         .where(eq(projects.id, projectId))
         .limit(1);
       if (!project) throw new NotFoundException('Project not found');
@@ -90,16 +87,14 @@ export class TicketsService {
 
     if (misses.length > 0) {
       try {
-        const board = this.registry.board(Provider.parse(row.provider));
-        const found = await withTimeout(
-          board.prStates(toAdapterProject(row, row.externalId), misses),
-          this.opts.timeoutMs,
-        );
+        // PR states come from the project's code connection (the repository's host), with the refs as given.
+        const found = await withTimeout(this.lookup(org.orgId, row, misses), this.opts.timeoutMs);
+        const unresolved = new Set(found.unresolved);
         for (const ref of misses) {
-          const state = found.states.get(ref);
+          const state = found.states[ref];
           if (state === undefined) {
             // Only a ref the provider ruled on is remembered (for the TTL); a partial answer is asked again.
-            if (found.unresolved.has(ref)) this.cache.set(projectId, ref, UNRESOLVED);
+            if (unresolved.has(ref)) this.cache.set(projectId, ref, UNRESOLVED);
             continue;
           }
           states.set(ref, state);
@@ -120,5 +115,15 @@ export class TicketsService {
         return prState === undefined ? [] : [{ ref, prState }];
       }),
     };
+  }
+
+  private async lookup(
+    orgId: string,
+    row: { repoPath: string; codeConnectionId: string },
+    refs: string[],
+  ): Promise<{ states: Record<string, PrState>; unresolved: string[] }> {
+    const bound = await this.host.load(orgId, row.codeConnectionId);
+    if (!bound) throw new ConnectionUnavailableError();
+    return bound.code().changeRequestStates({ repoPath: row.repoPath, refs });
   }
 }

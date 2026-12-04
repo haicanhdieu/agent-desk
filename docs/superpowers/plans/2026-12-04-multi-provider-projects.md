@@ -993,11 +993,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 5 host and error mapping.
 - Produces: PR states read through the code connection's `changeRequestStates` with ref strings as stored (`#N`); skills and repo file reads through the code connection; `ProviderReauthRequiredError` / `ProviderUnavailableError` keep today's problem types. No route change.
 
-- [ ] **Step 1: Write failing tests**: `pr-states returns states keyed by #N refs`, `skills list/read/write/delete go through the code connection`, `a revoked code connection answers the reauthorization problem`, `plugins list reads .claude/settings.json through the code plugin`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- tickets skills plugins`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `refactor(api): read tickets, skills and repo files through the plugin host`.
+- [x] **Step 1: Write failing tests**: `pr-states returns states keyed by #N refs`, `skills list/read/write/delete go through the code connection`, `a revoked code connection answers the reauthorization problem`, `plugins list reads .claude/settings.json through the code plugin`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- tickets skills plugins`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `refactor(api): read tickets, skills and repo files through the plugin host`.
 
 ### Task 19: API dev fake routes on the fake plugin package
 

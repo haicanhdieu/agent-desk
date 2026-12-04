@@ -1,9 +1,8 @@
 import { BadGatewayException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
-import { agents, connections, projects, withOrg, type Db } from '@agentdesk/db';
+import { agents, projects, withOrg, type Db } from '@agentdesk/db';
 import {
   AgentKind,
-  Provider,
   skillFolders,
   slicePage,
   type Page,
@@ -19,29 +18,71 @@ import {
   SkillChangeRequestError,
   SkillConflictError,
   SkillNotFoundError,
-  toAdapterProject,
-  type AdapterProject,
-  type AdapterRegistry,
-  type CodeHostAdapter,
+  skillDescription,
+  type BoundCode,
+  type PluginHost,
 } from '@agentdesk/core';
-import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
+import { PLUGIN_HOST } from '../providers/plugin-host.module';
 
 export interface ProjectCodeHost {
-  host: CodeHostAdapter;
-  project: AdapterProject;
+  host: SkillCodeHost;
+  project: RepoTarget;
+}
+
+/** The slice of the project the code part needs: where the repository is and which folders hold skills. */
+export type RepoTarget = Parameters<BoundCode['listSkills']>[0];
+
+/** The project's code connection, seen as the skill and repo file operations the API serves (contract shapes). */
+export interface SkillCodeHost {
+  listSkills(project: RepoTarget): Promise<SkillSummaryDto[]>;
+  readSkill(project: RepoTarget, name: string): Promise<SkillDto>;
+  writeSkill(project: RepoTarget, name: string, body: string, message: string, sha?: string): Promise<PutSkillResponse>;
+  deleteSkill(project: RepoTarget, name: string, message: string): Promise<DeleteSkillResponse>;
+  readRepoFile(project: RepoTarget, path: string): Promise<string | null>;
+}
+
+const skillPath = (folder: string, name: string): string => `${folder}/${name}/SKILL.md`;
+
+/** The code part of a bound connection, answering in the API's skill shapes. Provider errors already carry their types. */
+function skillHostOf(code: BoundCode): SkillCodeHost {
+  return {
+    async listSkills(project) {
+      return (await code.listSkills(project)).map((s) => ({
+        name: s.name,
+        description: s.description,
+        path: skillPath(s.folder, s.name),
+        lastCommit: null,
+      }));
+    },
+    async readSkill(project, name) {
+      const s = await code.readSkill(project, name);
+      return {
+        name: s.name,
+        description: skillDescription(s.body),
+        path: skillPath(s.folder, s.name),
+        lastCommit: null,
+        body: s.body,
+        sha: s.sha,
+      };
+    },
+    writeSkill: (project, name, body, message, sha) =>
+      code.writeSkill(project, { name, body, message, ...(sha === undefined ? {} : { sha }) }),
+    deleteSkill: (project, name, message) => code.deleteSkill(project, { name, message }),
+    readRepoFile: (project, path) => code.readRepoFile(project, path),
+  };
 }
 
 @Injectable()
 export class SkillsService {
   constructor(
     @Inject(DB) private readonly db: Db,
-    @Inject(ADAPTER_REGISTRY) private readonly registry: AdapterRegistry,
+    @Inject(PLUGIN_HOST) private readonly pluginHost: PluginHost,
   ) {}
 
   /**
-   * The project's code host adapter and the slice of the project it needs. 404 when the project is not in the org.
+   * The project's code connection and the slice of the project it needs. 404 when the project is not in the org.
    * The skill folders come from the project's default agent (Claude Code's when it has none).
    */
   async codeHostFor(org: OrgContext, projectId: string): Promise<ProjectCodeHost> {
@@ -50,11 +91,9 @@ export class SkillsService {
         .select({
           repoPath: projects.repoPath,
           defaultBranch: projects.defaultBranch,
-          provider: connections.provider,
-          externalId: connections.externalId,
+          codeConnectionId: projects.codeConnectionId,
         })
         .from(projects)
-        .innerJoin(connections, eq(connections.id, projects.codeConnectionId))
         .where(eq(projects.id, projectId))
         .limit(1);
       const row = rows[0];
@@ -67,9 +106,15 @@ export class SkillsService {
       return { ...row, agentKind: AgentKind.safeParse(def?.provider).data ?? 'claude' };
     });
     if (!row) throw new NotFoundException('Project not found');
+    const bound = await this.pluginHost.load(org.orgId, row.codeConnectionId);
+    if (!bound) throw new NotFoundException('Project not found');
     return {
-      host: this.registry.codeHost(Provider.parse(row.provider)),
-      project: { ...toAdapterProject(row, row.externalId), skillFolders: skillFolders(row.agentKind) },
+      host: skillHostOf(bound.code()),
+      project: {
+        repoPath: row.repoPath,
+        ...(row.defaultBranch === null ? {} : { defaultBranch: row.defaultBranch }),
+        skillFolders: skillFolders(row.agentKind),
+      },
     };
   }
 

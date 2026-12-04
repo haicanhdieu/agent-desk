@@ -6,42 +6,47 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connections, inboundEvents, projects, runs, withOrg } from '@agentdesk/db';
 import { eq } from 'drizzle-orm';
 import type { PrState, PrStatesResponse } from '@agentdesk/contracts';
-import { FakeStore, type AdapterProject, type AdapterRegistry, type BoardAdapter, type Clock } from '@agentdesk/core';
+import { FakeStore, type Clock, type PluginHost } from '@agentdesk/core';
+import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
-type Mode = 'real' | 'undecided' | 'throw' | 'hang' | 'lateReject' | 'unregistered';
+type Mode = 'real' | 'undecided' | 'throw' | 'hang' | 'lateReject';
 
 let mode: Mode = 'real';
-let calls: Array<{ project: AdapterProject; refs: string[] }> = [];
+let calls: Array<{ repoPath: string; externalId: string; refs: string[] }> = [];
 const SECRET_PROVIDER_TEXT = 'provider-text-xyz';
 
-/** Wraps the fake board: records each prStates call and misbehaves according to `mode`. */
-function spyBoard(real: AdapterRegistry): AdapterRegistry {
-  return {
-    ...real,
-    board: (provider) => {
-      if (mode === 'unregistered') throw new Error(`no adapter ${SECRET_PROVIDER_TEXT}`);
-      const board = real.board(provider);
-      return Object.assign(Object.create(board) as BoardAdapter, {
-        prStates: (project: AdapterProject, refs: string[]) => {
-          calls.push({ project, refs: [...refs] });
-          if (mode === 'throw') {
-            const err = new Error(SECRET_PROVIDER_TEXT);
-            err.name = 'HttpError';
-            return Promise.reject(err);
-          }
-          if (mode === 'undecided')
-            return Promise.resolve({ states: new Map<string, PrState>(), unresolved: new Set<string>() });
-          if (mode === 'hang') return new Promise<never>(() => undefined);
-          if (mode === 'lateReject')
-            return new Promise<never>((_, reject) => setTimeout(() => reject(new Error(SECRET_PROVIDER_TEXT)), 100));
-          return board.prStates(project, refs);
-        },
-      });
-    },
+type FakeCode = NonNullable<ReturnType<NonNullable<ReturnType<PluginHost['registry']['get']>>['runtime']>['code']>;
+const realStates: { code: FakeCode | null; original: FakeCode['changeRequestStates'] | null } = {
+  code: null,
+  original: null,
+};
+
+/**
+ * Wraps the fake plugin's code part: records each changeRequestStates call and misbehaves according to `mode`. The host
+ * binds the part per request, so the patched method is the one it calls.
+ */
+function spyCode(host: PluginHost): void {
+  const code = host.registry.get('fake')?.runtime().code;
+  if (!code) throw new Error('the fake plugin has no code part');
+  const original = code.changeRequestStates.bind(code);
+  realStates.code = code;
+  realStates.original = code.changeRequestStates;
+  code.changeRequestStates = (ctx, i) => {
+    calls.push({ repoPath: i.repoPath, externalId: ctx.externalId, refs: [...i.refs] });
+    if (mode === 'throw') {
+      const err = new Error(SECRET_PROVIDER_TEXT);
+      err.name = 'HttpError';
+      return Promise.reject(err);
+    }
+    if (mode === 'undecided') return Promise.resolve({ states: {}, unresolved: [] });
+    if (mode === 'hang') return new Promise<never>(() => undefined);
+    if (mode === 'lateReject')
+      return new Promise<never>((_, reject) => setTimeout(() => reject(new Error(SECRET_PROVIDER_TEXT)), 100));
+    return original(ctx, i);
   };
 }
 
@@ -59,6 +64,8 @@ let logged: string[] = [];
 beforeAll(async () => {
   stateDir = freshStateDir();
   store = new FakeStore(stateDir, testClock);
+  // The fake plugin reads its state dir from the process environment.
+  process.env.FAKE_STATE_DIR = stateDir;
   const stream = new Writable({
     write(chunk: Buffer, _enc, cb) {
       logged.push(chunk.toString());
@@ -67,16 +74,18 @@ beforeAll(async () => {
   });
   t = await createTestApp({
     env: { FAKE_STATE_DIR: stateDir },
-    wrapAdapters: (r) => spyBoard(wideFakeRepos(r)),
+    wrapAdapters: (r) => r,
     prStateLookup: { clock: testClock, timeoutMs: 50 },
     logger: pino({ level: 'debug' }, stream),
   });
+  spyCode(t.app.get<PluginHost>(PLUGIN_HOST));
   orgId = (await createOrg(t, 'Alice', 'alice')).id;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
   bob = await inviteAndLogin(t, bobOrg, 'bob', 'owner', { type: 'org' });
 });
 afterAll(async () => {
+  if (realStates.code && realStates.original) realStates.code.changeRequestStates = realStates.original;
   await t.close();
 });
 beforeEach(() => {
@@ -243,7 +252,7 @@ describe('tickets.prStates', () => {
     expect(calls).toEqual([]);
   });
 
-  it("the adapter gets the project's own repoPath and board connection", async () => {
+  it("the plugin gets the project's own repoPath and code connection", async () => {
     const { projectId, repoPath } = await newProject();
     await addPr(repoPath, 41, 'open');
     await runFor(projectId, '41', 'pr');
@@ -252,12 +261,12 @@ describe('tickets.prStates', () => {
       const [row] = await tx
         .select({ externalId: connections.externalId })
         .from(projects)
-        .innerJoin(connections, eq(connections.id, projects.boardConnectionId))
+        .innerJoin(connections, eq(connections.id, projects.codeConnectionId))
         .where(eq(projects.id, projectId));
       return row?.externalId;
     });
-    expect(calls[0]?.project.repoPath).toBe(repoPath);
-    expect(calls[0]?.project.connectionExternalId).toBe(externalId);
+    expect(calls[0]?.repoPath).toBe(repoPath);
+    expect(calls[0]?.externalId).toBe(externalId);
   });
 
   it.each([
@@ -294,22 +303,33 @@ describe('tickets.prStates', () => {
     expect(calls[0]?.refs).toEqual(['52', '51']);
   });
 
-  it.each<[string, Mode]>([
-    ['a throwing adapter', 'throw'],
-    ['an unregistered provider', 'unregistered'],
-  ])('%s gives 200 with those refs left out and one warn with the error name only', async (_n, m) => {
+  it.each<[string, 'throw' | 'no plugin', string]>([
+    ['a throwing plugin', 'throw', 'HttpError'],
+    ['a connection no installed plugin serves', 'no plugin', 'ConnectionUnavailableError'],
+  ])('%s gives 200 with those refs left out and one warn with the error name only', async (_n, how, errName) => {
     const { projectId, repoPath } = await newProject();
     await addPr(repoPath, 61, 'open');
     await runFor(projectId, '61', 'pr');
-    mode = m;
-    const res = await prStates(projectId, '?ref=61');
-    expect(statesOf(res)).toEqual([]);
-    expect(res.body).not.toContain(SECRET_PROVIDER_TEXT);
-    const warns = logged.filter((l) => l.includes('pr states unavailable'));
-    expect(warns).toHaveLength(1);
-    expect(warns[0]).toContain(projectId);
-    expect(warns[0]).toContain(m === 'throw' ? 'HttpError' : 'Error');
-    expect(logged.join('')).not.toContain(SECRET_PROVIDER_TEXT);
+    if (how === 'throw') mode = 'throw';
+    else {
+      await withOrg(t.db, orgId, (tx) =>
+        tx.update(connections).set({ provider: 'gone' }).where(eq(connections.orgId, orgId)),
+      );
+    }
+    try {
+      const res = await prStates(projectId, '?ref=61');
+      expect(statesOf(res)).toEqual([]);
+      expect(res.body).not.toContain(SECRET_PROVIDER_TEXT);
+      const warns = logged.filter((l) => l.includes('pr states unavailable'));
+      expect(warns).toHaveLength(1);
+      expect(warns[0]).toContain(projectId);
+      expect(warns[0]).toContain(errName);
+      expect(logged.join('')).not.toContain(SECRET_PROVIDER_TEXT);
+    } finally {
+      await withOrg(t.db, orgId, (tx) =>
+        tx.update(connections).set({ provider: 'fake' }).where(eq(connections.orgId, orgId)),
+      );
+    }
   });
 
   it('a hanging adapter is cut off at the timeout', async () => {

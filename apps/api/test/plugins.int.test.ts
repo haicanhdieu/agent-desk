@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { FakeStore, type AdapterProject, type AdapterRegistry } from '@agentdesk/core';
+import { FakeStore, type PluginHost } from '@agentdesk/core';
 import type { PluginsDto } from '@agentdesk/contracts';
+import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 const SETTINGS_PATH = '.claude/settings.json';
 const SECRET_TEXT = 'SECRET_REPO_TEXT_DO_NOT_LOG';
@@ -18,29 +19,35 @@ let connectionId: string;
 let store: FakeStore;
 /** Repo paths whose settings read fails, with the error to throw. */
 const failing = new Map<string, Error>();
+/** The repo file reads the fake code part received: path and the connection it was bound to. */
+let reads: Array<{ repoPath: string; path: string; externalId: string }> = [];
 
-/** The wide fake provider, with `readRepoFile` failing for the repos listed in `failing`. */
-const failingReads = (real: AdapterRegistry): AdapterRegistry => {
-  const wide = wideFakeRepos(real);
-  return {
-    ...wide,
-    codeHost: (provider) => {
-      const host = wide.codeHost(provider);
-      return Object.assign(Object.create(host), {
-        readRepoFile: async (project: AdapterProject, path: string) => {
-          const err = failing.get(project.repoPath);
-          if (err) throw err;
-          return host.readRepoFile(project, path);
-        },
-      });
-    },
+type FakeCode = NonNullable<ReturnType<NonNullable<ReturnType<PluginHost['registry']['get']>>['runtime']>['code']>;
+let patchedCode: FakeCode | undefined;
+let originalRead: FakeCode['readRepoFile'] | undefined;
+
+/** The fake code part with `readRepoFile` recorded, and failing for the repos listed in `failing`. */
+function spyReads(host: PluginHost): void {
+  const code = host.registry.get('fake')?.runtime().code;
+  if (!code) throw new Error('the fake plugin has no code part');
+  const real = code.readRepoFile.bind(code);
+  patchedCode = code;
+  originalRead = code.readRepoFile;
+  code.readRepoFile = (ctx, target, path) => {
+    reads.push({ repoPath: target.repoPath, path, externalId: ctx.externalId });
+    const err = failing.get(target.repoPath);
+    if (err) return Promise.reject(err);
+    return real(ctx, target, path);
   };
-};
+}
 
 beforeAll(async () => {
   const dir = freshStateDir();
   store = new FakeStore(dir);
-  t = await createTestApp({ env: { FAKE_STATE_DIR: dir }, wrapAdapters: failingReads });
+  // The fake plugin reads its state dir from the process environment.
+  process.env.FAKE_STATE_DIR = dir;
+  t = await createTestApp({ env: { FAKE_STATE_DIR: dir }, wrapAdapters: (r) => r });
+  spyReads(t.app.get<PluginHost>(PLUGIN_HOST));
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, aliceOrg, 'alice', 'owner', { type: 'org' });
@@ -48,6 +55,7 @@ beforeAll(async () => {
   connectionId = await installFake(t, alice);
 });
 afterAll(async () => {
+  if (patchedCode && originalRead) patchedCode.readRepoFile = originalRead;
   await t.close();
 });
 
@@ -89,6 +97,13 @@ describe('plugins panel', () => {
     });
   });
 
+  it('plugins list reads .claude/settings.json through the code plugin', async () => {
+    const { projectId, repoPath } = await projectWith('{"enabledPlugins":{"a@claude-plugins-official":true}}');
+    reads = [];
+    expect((await plugins(projectId)).statusCode).toBe(200);
+    expect(reads).toEqual([{ repoPath, path: SETTINGS_PATH, externalId: expect.any(String) }]);
+  });
+
   it('a repo without a settings file is an empty list, not an error', async () => {
     const { projectId } = await projectWith(null);
     expect(expectContract('setup.plugins', await plugins(projectId))).toEqual({
@@ -106,7 +121,7 @@ describe('plugins panel', () => {
     });
   });
 
-  it('an adapter error is settingsError "unreadable" with 200, logged by name only', async () => {
+  it('a plugin error is settingsError "unreadable" with 200, logged by name only', async () => {
     const { projectId, repoPath } = await projectWith(null);
     failing.set(repoPath, Object.assign(new Error(`boom ${SECRET_TEXT}`), { name: 'RepoFileError' }));
     const logged: string[] = [];

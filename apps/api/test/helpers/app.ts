@@ -31,7 +31,7 @@ import { SECRET_STORE } from '../../src/secrets/secret-store.module';
 import { TEMPORAL_CLIENT } from '../../src/temporal/temporal-client.module';
 import { PLUGIN_HOST, PROVIDER_REGISTRY } from '../../src/providers/plugin-host.module';
 import { FakeTemporalClient } from './fake-temporal';
-import { wideFakeHost } from './fixtures';
+import { freshStateDir, wideFakeHost } from './fixtures';
 
 export { FakeTemporalClient } from './fake-temporal';
 
@@ -109,6 +109,16 @@ async function releasePg(): Promise<void> {
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   const own = options.pg === undefined;
   const pg = options.pg ?? (await acquirePg());
+  // The fake plugin reads FAKE_STATE_DIR from process.env, so each test app gets its own folder for the
+  // lifetime of the app and the previous value is put back on close.
+  const stateDir = options.env?.FAKE_STATE_DIR ?? freshStateDir();
+  const hadStateDir = Object.prototype.hasOwnProperty.call(process.env, 'FAKE_STATE_DIR');
+  const previousStateDir = process.env.FAKE_STATE_DIR;
+  const restoreStateDir = (): void => {
+    if (hadStateDir) process.env.FAKE_STATE_DIR = previousStateDir;
+    else delete process.env.FAKE_STATE_DIR;
+  };
+  process.env.FAKE_STATE_DIR = stateDir;
   try {
     const config = parseConfig(
       validEnv({
@@ -116,6 +126,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         DATABASE_OWNER_URL: pg.ownerUrl,
         DATABASE_ADMIN_URL: pg.adminUrl,
         PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board',
+        FAKE_STATE_DIR: stateDir,
         ...options.env,
       }),
     );
@@ -173,10 +184,12 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         if (closed) return;
         closed = true;
         await app.close();
+        restoreStateDir();
         if (own) await releasePg();
       },
     };
   } catch (err) {
+    restoreStateDir();
     if (own) await releasePg();
     throw err;
   }
