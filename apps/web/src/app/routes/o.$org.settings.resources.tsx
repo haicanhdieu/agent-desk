@@ -17,6 +17,7 @@ import {
   isOverReserved,
   isPlatformUnset,
   ORG_ERROR_COPY,
+  rowBounds,
   stageRow,
   toProjectRow,
   validateAllocations,
@@ -146,6 +147,7 @@ function ResourcesContent({ org, orgId }: { org: string; orgId: string | undefin
         rows.length === 0
           ? null
           : budgetOf(rows, staged, { cpu: figures.cpu.guaranteed, memory: figures.memory.guaranteed }),
+      bounds: rowBounds(rows, staged, figures),
       readOnly: !can(access, 'resource-allocation:update'),
       platformUnset: isPlatformUnset(figures),
       noLimits,

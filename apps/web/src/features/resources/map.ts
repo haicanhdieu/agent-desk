@@ -7,7 +7,7 @@ import type {
   ResourceFigures,
 } from '@agentdesk/contracts';
 import type { ApiError } from '@agentdesk/contracts/client';
-import type { AllocationTableProps, AllocationTableRow, AllocationValue, ReviewChange } from '@/components';
+import type { AllocationTableProps, AllocationTableRow, AllocationValue, ReviewChange, RowBounds } from '@/components';
 import { formatCores, formatGb } from './format';
 
 type AllocationErrors = AllocationTableProps['errors'][string];
@@ -107,6 +107,21 @@ export function budgetOf(
 ): { used: string; total: string } {
   const sum = (d: Dimension) => rows.reduce((n, r) => n + (staged[r.id] ?? r.limits)[d].guaranteed, 0);
   return { used: text(sum('cpu'), sum('memory')), total: text(total.cpu, total.memory) };
+}
+
+/** Per row and resource: the parent's Maximum, and the parent's guarantee left after the siblings (edits counted). */
+export function rowBounds(
+  rows: readonly AllocationTableRow[],
+  staged: Record<string, AllocationValue>,
+  parent: ParentLimits | null,
+): Record<string, RowBounds> {
+  const sum = (d: Dimension) => rows.reduce((n, r) => n + (staged[r.id] ?? r.limits)[d].guaranteed, 0);
+  const bound = (row: AllocationTableRow, d: Dimension) => {
+    if (parent === null) return { ceiling: 0, guaranteeLeft: 0 };
+    const own = (staged[row.id] ?? row.limits)[d].guaranteed;
+    return { ceiling: parent[d].maximum, guaranteeLeft: Math.max(0, parent[d].guaranteed - (sum(d) - own)) };
+  };
+  return Object.fromEntries(rows.map((row) => [row.id, { cpu: bound(row, 'cpu'), memory: bound(row, 'memory') }]));
 }
 
 /** The pool's two env totals; the operator has not set the total when either is missing. */

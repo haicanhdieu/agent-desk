@@ -59,7 +59,7 @@ async function expectNoAccessPage(who: Actor, path: string, what: string): Promi
   try {
     await page.goto(path);
     await expect(page.getByRole('heading', { name: NOT_ALLOWED }), what).toBeVisible();
-    await expect(page.getByRole('textbox'), `${what}: no limit field`).toHaveCount(0);
+    await expect(page.getByRole('slider'), `${what}: no limit handle`).toHaveCount(0);
   } finally {
     await page.close();
   }
@@ -134,7 +134,7 @@ test.describe('BR-5 and BR-29: a member or viewer sees usage only', () => {
     try {
       await page.goto(`/o/${cast.slug}/settings/resources`);
       await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
-      await expect(page.getByRole('textbox')).toHaveCount(0);
+      await expect(page.getByRole('slider')).toHaveCount(0);
     } finally {
       await page.close();
     }
@@ -179,7 +179,7 @@ test.describe('BR-19: another org is never visible', () => {
     try {
       await page.goto(`/o/${orgB.slug}/settings/resources`);
       await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
-      await expect(page.getByRole('textbox')).toHaveCount(0);
+      await expect(page.getByRole('slider')).toHaveCount(0);
       await expect(page.getByRole('meter')).toHaveCount(0);
     } finally {
       await page.close();

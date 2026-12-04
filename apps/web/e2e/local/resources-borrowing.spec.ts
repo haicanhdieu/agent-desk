@@ -328,10 +328,14 @@ test.describe('BR-14: a project borrows its idle sibling capacity', () => {
     await expect(page.getByRole('meter', { name: meterName('CPU', figures.cpu) }).first()).toBeVisible();
 
     await page.goto(`/o/${org.name}/settings/resources`);
-    const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: p1.name, exact: true }) });
-    // The cells are Guaranteed and Maximum (CPU, Memory each), then Running now and Borrowed (CPU, Memory each).
-    await expect(row.getByRole('cell').nth(6)).toHaveText(`${cores(UNIT.cpuMillicores)} CPU`);
-    await expect(row.getByRole('cell').nth(7)).toHaveText(`${gb(UNIT.memoryMiB)} GB`);
+    const row = page.getByRole('listitem', { name: p1.name, exact: true });
+    // The caption under each slider reads Running now and Borrowed.
+    await expect(row.getByRole('group', { name: 'CPU', exact: true })).toContainText(
+      `Borrowed ${cores(UNIT.cpuMillicores)} CPU`,
+    );
+    await expect(row.getByRole('group', { name: 'Memory', exact: true })).toContainText(
+      `Borrowed ${gb(UNIT.memoryMiB)} GB`,
+    );
     const rows = OrgResourceAllocationsResponse.parse(
       await ok(await org.owner.api.get(`/api/orgs/${org.id}/resource-allocations`), 200, 'allocations'),
     );
@@ -478,10 +482,10 @@ test.describe('BR-16: lowering a limit below what is reserved', () => {
       const { page } = org.owner;
       await page.goto(`/o/${org.name}/settings/resources`);
       const field = (dim: 'CPU (cores)' | 'Memory (GB)') =>
-        page.getByRole('textbox', { name: `${project.name} Maximum ${dim}`, exact: true });
+        page.getByRole('slider', { name: `${project.name} Maximum ${dim}`, exact: true });
       await expect(field('CPU (cores)')).toBeVisible();
-      await field('CPU (cores)').fill(cores(UNIT.cpuMillicores));
-      await field('Memory (GB)').fill(gb(UNIT.memoryMiB));
+      await field('CPU (cores)').fill(String(UNIT.cpuMillicores));
+      await field('Memory (GB)').fill(String(UNIT.memoryMiB));
       await page.getByRole('button', { name: 'Save changes', exact: true }).click();
       await expect(page.getByText('Applies to new runs. Running runs keep their reservation.').first()).toBeVisible();
 
@@ -528,10 +532,10 @@ test.describe('BR-16: lowering a limit below what is reserved', () => {
         await page.goto('/platform/capacity');
         await expect(page.getByRole('heading', { name: 'Capacity', level: 1 })).toBeVisible();
         const field = (dim: 'CPU (cores)' | 'Memory (GB)') =>
-          page.getByRole('textbox', { name: `${org.name} Maximum ${dim}`, exact: true });
+          page.getByRole('slider', { name: `${org.name} Maximum ${dim}`, exact: true });
         await expect(field('CPU (cores)')).toBeVisible();
-        await field('CPU (cores)').fill(cores(UNIT.cpuMillicores));
-        await field('Memory (GB)').fill(gb(UNIT.memoryMiB));
+        await field('CPU (cores)').fill(String(UNIT.cpuMillicores));
+        await field('Memory (GB)').fill(String(UNIT.memoryMiB));
         await page.getByRole('button', { name: 'Review changes', exact: true }).click();
         await page
           .getByRole('dialog', { name: 'Review changes' })

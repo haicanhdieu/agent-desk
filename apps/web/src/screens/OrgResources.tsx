@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { ResourceFigures } from '@agentdesk/contracts';
 import { Banner, Button, Icon, Skeleton, Toast, ToastRegion } from '@/ds';
 import {
@@ -26,6 +26,8 @@ export interface OrgResourcesReadyState {
   staged: Record<string, AllocationValue>;
   errors: Record<string, AllocationErrors>;
   footer: AllocationTableProps['footer'];
+  /** What each project may take: the organization maximum and the guarantee left. */
+  bounds?: AllocationTableProps['bounds'];
   /** No update permission: the table shows values only and there is no Save changes button. */
   readOnly: boolean;
   /** The operator has not set the platform total: project rows are disabled. */
@@ -62,8 +64,6 @@ const PAGE = 'Resources';
 
 /** The org's Resources page: its own figures, and the limits of each project, saved with no review step. Values are text, never HTML. */
 export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResourcesProps) {
-  // A cell holds text that is not a number: Save waits until it is fixed, so it never saves the old number.
-  const [badText, setBadText] = useState(false);
   if (state.kind === 'forbidden') {
     return (
       <main className={styles.emptyNotice}>
@@ -114,6 +114,7 @@ export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResource
     staged,
     errors,
     footer,
+    bounds,
     readOnly,
     platformUnset,
     noLimits,
@@ -206,7 +207,7 @@ export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResource
               footer={footer}
               {...(disabledHint && { disabledHint })}
               onChange={onChange}
-              onInvalidChange={setBadText}
+              bounds={bounds}
             />
           )}
           {!readOnly && rows.length > 0 && (
@@ -218,7 +219,7 @@ export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResource
               )}
               <Button
                 variant="primary"
-                disabled={edited === 0 || saving || Boolean(disabledHint) || badText}
+                disabled={edited === 0 || saving || Boolean(disabledHint)}
                 aria-busy={saving || undefined}
                 onClick={onSave}
               >

@@ -197,7 +197,7 @@ async function orgRow(orgId: string) {
 const NONE: AllocationLimits = { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } };
 
 test.describe('BR-26: the total unset blocks guarantees above 0', () => {
-  test('TC-26.3: a guarantee above 0 is rejected with "Set the platform capacity first" and the org is unchanged after a reload', async ({
+  test('TC-26.3: a guarantee above 0 cannot be set on the page, the API rejects it, and the org is unchanged after a reload', async ({
     browser,
   }) => {
     test.skip(poolSet, 'needs a stack started with both RESOURCE_POOL_* keys blank');
@@ -208,11 +208,11 @@ test.describe('BR-26: the total unset blocks guarantees above 0', () => {
       const page = await ctx.newPage();
       await page.goto('/platform/capacity');
       await expect(page.getByRole('heading', { name: 'Capacity', level: 1 })).toBeVisible();
-      const guaranteedCpu = page.getByRole('textbox', { name: `${name} Guaranteed CPU (cores)`, exact: true });
+      const guaranteedCpu = page.getByRole('slider', { name: `${name} Guaranteed CPU (cores)`, exact: true });
       await expect(guaranteedCpu).toBeVisible();
-      await guaranteedCpu.fill('1');
-      await page.getByRole('button', { name: 'Review changes', exact: true }).click();
-      await expect(page.getByText('Set the platform capacity first', { exact: true })).toBeVisible();
+      await guaranteedCpu.fill('1000');
+      await expect(guaranteedCpu).toHaveValue('0');
+      await expect(page.getByRole('button', { name: 'Review changes', exact: true })).toBeDisabled();
 
       // The API refuses the same save, whole, with the pool_unset code.
       const version = (await orgRow(org.id)).version;
@@ -231,7 +231,7 @@ test.describe('BR-26: the total unset blocks guarantees above 0', () => {
       expect(await res.text()).toContain('pool_unset');
 
       await page.reload();
-      await expect(page.getByRole('textbox', { name: `${name} Guaranteed CPU (cores)`, exact: true })).toHaveValue('0');
+      await expect(page.getByRole('slider', { name: `${name} Guaranteed CPU (cores)`, exact: true })).toHaveValue('0');
       expect((await orgRow(org.id)).limits).toEqual(NONE);
     } finally {
       await ctx.close().catch(() => null);

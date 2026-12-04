@@ -1,7 +1,6 @@
-import { useId } from 'react';
 import { formatCores, formatGb } from '@/features/resources/format';
-import type { AllocationErrors, AllocationField, AllocationValue } from './AllocationForm';
-import { NOT_A_NUMBER, QuantityInput, useInvalidText } from './RunnerSizeFields';
+import type { AllocationErrors, AllocationValue } from './AllocationForm';
+import { RangeSlider } from './RangeSlider';
 import styles from './AllocationTable.module.css';
 
 export interface AllocationTableRow {
@@ -14,6 +13,14 @@ export interface AllocationTableRow {
   borrowed: { cpu: number; memory: number } | null;
 }
 
+/** What one row may take of one resource: the parent's Maximum and the parent's guarantee left. */
+export interface DimensionBounds {
+  ceiling: number;
+  guaranteeLeft: number;
+}
+
+export type RowBounds = Record<'cpu' | 'memory', DimensionBounds>;
+
 export interface AllocationTableProps {
   rows: AllocationTableRow[];
   editable: boolean;
@@ -22,87 +29,20 @@ export interface AllocationTableProps {
   errors: Record<string, AllocationErrors>;
   /** "Budget: <used> of <total> guaranteed"; null hides it. */
   footer: { used: string; total: string } | null;
-  /** Inputs are disabled and this hint shows once above the table. */
+  /** Row bounds by id. Without them the track ends at the largest Maximum in the table and the guarantee is not capped. */
+  bounds?: Record<string, RowBounds> | undefined;
+  /** Handles are disabled and this hint shows once above the rows. */
   disabledHint?: string;
   onChange: (id: string, limits: AllocationValue) => void;
-  /** Tells the screen whether a cell holds text that is not a number, so it can hold Save back. */
-  onInvalidChange?: (invalid: boolean) => void;
 }
 
-const GROUPS = ['Guaranteed', 'Maximum', 'Running now', 'Borrowed'] as const;
+/** 0.25 cores and 0.5 GB per step. */
+const CPU_STEP = 250;
+const MEMORY_STEP = 512;
 
-/** One CPU or Memory reading of the gate, with its unit; Unavailable when the gate cannot be read. */
-const reading = (v: { cpu: number; memory: number } | null, dim: 'cpu' | 'memory') => (
-  <td>
-    {v ? (
-      dim === 'cpu' ? (
-        `${formatCores(v.cpu)} CPU`
-      ) : (
-        `${formatGb(v.memory)} GB`
-      )
-    ) : (
-      <span className={styles.muted}>Unavailable</span>
-    )}
-  </td>
-);
 const isZero = (l: AllocationValue) => l.cpu.guaranteed + l.cpu.maximum + l.memory.guaranteed + l.memory.maximum === 0;
-
-function Cell({
-  row,
-  limits,
-  field,
-  editable,
-  disabled,
-  error,
-  bad,
-  onTextInvalid,
-  onChange,
-}: {
-  row: AllocationTableRow;
-  limits: AllocationValue;
-  field: AllocationField;
-  editable: boolean;
-  disabled: boolean;
-  error?: string;
-  bad: boolean;
-  onTextInvalid: (key: string, invalid: boolean) => void;
-  onChange: AllocationTableProps['onChange'];
-}) {
-  const errorId = useId();
-  const cpu = field.startsWith('cpu');
-  const key = field.endsWith('Guaranteed') ? 'guaranteed' : 'maximum';
-  const value = cpu ? limits.cpu[key] : limits.memory[key];
-  if (!editable) return <span>{cpu ? `${formatCores(value)} CPU` : `${formatGb(value)} GB`}</span>;
-  const shown = error ?? (bad ? NOT_A_NUMBER : undefined);
-  const label = `${row.name} ${key === 'guaranteed' ? 'Guaranteed' : 'Maximum'} ${cpu ? 'CPU (cores)' : 'Memory (GB)'}`;
-  return (
-    <div className={styles.cell}>
-      <QuantityInput
-        unit={cpu ? 'cores' : 'gb'}
-        value={value}
-        disabled={disabled}
-        invalid={Boolean(shown)}
-        describedBy={shown ? errorId : undefined}
-        fieldKey={`${row.id}:${field}`}
-        onTextInvalid={onTextInvalid}
-        aria-label={label}
-        onCommit={(next) =>
-          onChange(
-            row.id,
-            cpu
-              ? { ...limits, cpu: { ...limits.cpu, [key]: next } }
-              : { ...limits, memory: { ...limits.memory, [key]: next } },
-          )
-        }
-      />
-      {shown && (
-        <span id={errorId} className={styles.err}>
-          {shown}
-        </span>
-      )}
-    </div>
-  );
-}
+const cpuText = (v: number) => `${formatCores(v)} CPU`;
+const memoryText = (v: number) => `${formatGb(v)} GB`;
 
 export function AllocationTable({
   rows,
@@ -110,78 +50,79 @@ export function AllocationTable({
   staged,
   errors,
   footer,
+  bounds,
   disabledHint,
   onChange,
-  onInvalidChange,
 }: AllocationTableProps) {
-  const { bad, mark } = useInvalidText(onInvalidChange);
   if (rows.length === 0) return <div className={styles.empty}>Nothing to allocate yet</div>;
+  const widest = (d: 'cpu' | 'memory') => Math.max(...rows.map((r) => (staged[r.id] ?? r.limits)[d].maximum));
+  const fallback: RowBounds = {
+    cpu: { ceiling: widest('cpu'), guaranteeLeft: Infinity },
+    memory: { ceiling: widest('memory'), guaranteeLeft: Infinity },
+  };
   return (
     <div className={styles.wrap}>
       {disabledHint && <p className={styles.muted}>{disabledHint}</p>}
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            <th scope="col" rowSpan={2}>
-              Name
-            </th>
-            {GROUPS.map((group) => (
-              <th key={group} scope="colgroup" colSpan={2} className={styles.group}>
-                {group}
-              </th>
-            ))}
-          </tr>
-          <tr>
-            {GROUPS.flatMap((group) => [
-              <th key={`${group}-cpu`} scope="col">
-                CPU (cores)
-              </th>,
-              <th key={`${group}-memory`} scope="col">
-                Memory (GB)
-              </th>,
-            ])}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const edited = staged[row.id];
-            const limits = edited ?? row.limits;
-            const rowErrors = errors[row.id] ?? {};
-            const cell = (field: AllocationField) => (
-              <Cell
-                row={row}
-                limits={limits}
-                field={field}
-                editable={editable}
+      <ul className={styles.list}>
+        {rows.map((row) => {
+          const edited = staged[row.id];
+          const limits = edited ?? row.limits;
+          const rowErrors = errors[row.id] ?? {};
+          const rowBounds = bounds?.[row.id] ?? fallback;
+          return (
+            <li
+              key={row.id}
+              aria-label={row.name}
+              className={`${styles.row}${edited ? ` ${styles.staged}` : ''}`}
+              data-staged={edited ? 'true' : undefined}
+            >
+              <div className={styles.name}>
+                <span className={styles.title}>{row.name}</span>
+                {edited && <span className={styles.chip}>Changed</span>}
+                {isZero(limits) && <span className={styles.muted}>No limits set yet</span>}
+              </div>
+              <RangeSlider
+                title="CPU"
+                labels={{
+                  guaranteed: `${row.name} Guaranteed CPU (cores)`,
+                  maximum: `${row.name} Maximum CPU (cores)`,
+                }}
+                ceiling={rowBounds.cpu.ceiling}
+                guaranteeLeft={rowBounds.cpu.guaranteeLeft}
+                step={CPU_STEP}
+                guaranteed={limits.cpu.guaranteed}
+                maximum={limits.cpu.maximum}
+                format={cpuText}
+                usage={row.reserved && row.borrowed ? { running: row.reserved.cpu, borrowed: row.borrowed.cpu } : null}
+                errors={{ guaranteed: rowErrors.cpuGuaranteed, maximum: rowErrors.cpuMaximum }}
                 disabled={Boolean(disabledHint)}
-                error={rowErrors[field]}
-                bad={bad.has(`${row.id}:${field}`)}
-                onTextInvalid={mark}
-                onChange={onChange}
+                readOnly={!editable}
+                onChange={(next) => onChange(row.id, { ...limits, cpu: next })}
               />
-            );
-            return (
-              <tr key={row.id} className={edited ? styles.staged : undefined} data-staged={edited ? 'true' : undefined}>
-                <th scope="row">
-                  <span className={styles.name}>
-                    {row.name}
-                    {edited && <span className={styles.chip}>Changed</span>}
-                    {isZero(limits) && <span className={styles.muted}>No limits set yet</span>}
-                  </span>
-                </th>
-                <td>{cell('cpuGuaranteed')}</td>
-                <td>{cell('memoryGuaranteed')}</td>
-                <td>{cell('cpuMaximum')}</td>
-                <td>{cell('memoryMaximum')}</td>
-                {reading(row.reserved, 'cpu')}
-                {reading(row.reserved, 'memory')}
-                {reading(row.borrowed, 'cpu')}
-                {reading(row.borrowed, 'memory')}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+              <RangeSlider
+                title="Memory"
+                labels={{
+                  guaranteed: `${row.name} Guaranteed Memory (GB)`,
+                  maximum: `${row.name} Maximum Memory (GB)`,
+                }}
+                ceiling={rowBounds.memory.ceiling}
+                guaranteeLeft={rowBounds.memory.guaranteeLeft}
+                step={MEMORY_STEP}
+                guaranteed={limits.memory.guaranteed}
+                maximum={limits.memory.maximum}
+                format={memoryText}
+                usage={
+                  row.reserved && row.borrowed ? { running: row.reserved.memory, borrowed: row.borrowed.memory } : null
+                }
+                errors={{ guaranteed: rowErrors.memoryGuaranteed, maximum: rowErrors.memoryMaximum }}
+                disabled={Boolean(disabledHint)}
+                readOnly={!editable}
+                onChange={(next) => onChange(row.id, { ...limits, memory: next })}
+              />
+            </li>
+          );
+        })}
+      </ul>
       {footer && <p className={styles.footer}>{`Budget: ${footer.used} of ${footer.total} guaranteed`}</p>}
     </div>
   );

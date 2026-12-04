@@ -57,8 +57,6 @@ const limitsOf = (guaranteed: ResourceVector, maximum: ResourceVector): Allocati
   cpu: { guaranteed: guaranteed.cpuMillicores, maximum: maximum.cpuMillicores },
   memory: { guaranteed: guaranteed.memoryMiB, maximum: maximum.memoryMiB },
 });
-const cores = (millicores: number): string => String(Math.round((millicores / 1000) * 100) / 100);
-const gb = (mib: number): string => String(Math.round((mib / 1024) * 100) / 100);
 
 let pa: APIRequestContext;
 
@@ -253,7 +251,7 @@ async function noticeOf(org: Org, project: Project, runId: string) {
 }
 
 /** The row of an org on /platform/capacity (the name cell also carries chips such as "No limits set yet"). */
-const capacityRow = (page: Page, org: Org) => page.getByRole('row').filter({ hasText: org.name });
+const capacityRow = (page: Page, org: Org) => page.getByRole('listitem', { name: org.name, exact: true });
 
 test.describe('BR-21: an org that existed before the deploy sits at 0 and 0', () => {
   test.describe.configure({ mode: 'serial' });
@@ -311,9 +309,9 @@ test.describe('BR-21: an org that existed before the deploy sits at 0 and 0', ()
       await expect(capacityRow(page, org)).toContainText('No limits set yet');
       // Room for the running run and the three that wait: four units.
       const field = (dim: 'CPU (cores)' | 'Memory (GB)') =>
-        page.getByRole('textbox', { name: `${org.name} Maximum ${dim}`, exact: true });
-      await field('CPU (cores)').fill(cores(times(4).cpuMillicores));
-      await field('Memory (GB)').fill(gb(times(4).memoryMiB));
+        page.getByRole('slider', { name: `${org.name} Maximum ${dim}`, exact: true });
+      await field('CPU (cores)').fill(String(times(4).cpuMillicores));
+      await field('Memory (GB)').fill(String(times(4).memoryMiB));
       await page.getByRole('button', { name: 'Review changes', exact: true }).click();
       await page
         .getByRole('dialog', { name: 'Review changes' })
@@ -352,7 +350,7 @@ test.describe('BR-24: a new org starts blocked until its limits are set', () => 
       const row = capacityRow(page, org);
       await expect(row).toContainText('No limits set yet');
       for (const dim of ['Guaranteed', 'Maximum']) {
-        await expect(page.getByRole('textbox', { name: `${org.name} ${dim} CPU (cores)`, exact: true })).toHaveValue(
+        await expect(page.getByRole('slider', { name: `${org.name} ${dim} CPU (cores)`, exact: true })).toHaveValue(
           '0',
         );
       }
