@@ -27,5 +27,7 @@ At most **8** calls per run. Keep a list of questions and decisions. A repeat, o
 
 Check it first: all sections present; go through the [MUST ESCALATE list](../../dev-build/reference/escalate.md) yourself; open its top source and confirm what it says; no contradiction with an earlier decision.
 
-- **decided:** post **Advisor decision** ([templates/comments.md](../templates/comments.md#advisor-decision-on-the-pr)) on the PR; give the decision to the asker and every later agent in `DECISIONS`; add its `JUDGMENT CALLS` line to the PR body (`gh pr edit`) and your report. A decided ruling on a CI cap or a failed agent grants one more attempt of that kind.
+After each call, `ledger.sh check <ledger> Advisor - <n>/8`.
+
+- **decided:** post **Advisor decision** ([templates/comments.md](../templates/comments.md#advisor-decision-on-the-pr)) on the PR; add it to the ledger as a `D` rule (`ledger.sh rule <ledger> D "Advisor <HH:MM>" <<'EOF'`, one line in your own words); give the decision to the asker and every later agent in `DECISIONS`; add its `JUDGMENT CALLS` line to the PR body (`gh pr edit`) and your report. A decided ruling on a CI cap or a failed agent grants one more attempt of that kind.
 - **needs_human**, a failed check, the cap, a repeat or a contradiction: [Blocked](blocked.md), with its `HUMAN QUESTION` as the one question.

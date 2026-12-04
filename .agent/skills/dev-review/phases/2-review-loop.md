@@ -26,7 +26,7 @@ Spawn the **Reviewer** with `REQUEST` = 1, 2 or 3. From request 2, also give `LA
 3. The comment exists (`gh api repos/<REPO>/issues/comments/<id> --jq .body`), and its header, counts and `Ready to merge` line match the reply.
 4. A verdict other than `Yes` comes with at least one issue. "No" with nothing listed gives the Receiver nothing to act on, so it counts as a broken reply.
 
-**Decide:**
+**Decide**, then `ledger.sh check <ledger> review <x|-> <REQUEST>/3` (`x` when it passes):
 
 | Request | Result                                                                | Next                                                          |
 | ------- | --------------------------------------------------------------------- | ------------------------------------------------------------- |
@@ -54,4 +54,4 @@ Spawn the **Receiver** with `ROUND` = 1 or 2, `REVIEW_URL`, `REVIEW_FILE` (the r
 5. The Fixes comment exists and has a row for every issue number in the review: `Fixed` with a commit sha, or `Declined` with evidence.
 6. Rerun `flags.sh <worktree> <BASE_BRANCH>`: a fix may have added a sensitive or agent-rules file.
 
-You don't re-judge the findings. The next request does that, with fresh eyes, which is why there is always a request after a fix pass. Then go back to 2a.
+Then `ledger.sh check <ledger> "fix passes" - <ROUND>/2`. You don't re-judge the findings. The next request does that, with fresh eyes, which is why there is always a request after a fix pass. Then go back to 2a.

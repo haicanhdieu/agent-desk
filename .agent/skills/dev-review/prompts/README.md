@@ -11,7 +11,7 @@ NAME: <value>
 
 Give every value the role lists, `none` where it does not apply. Never paste, summarize or reword the prompt file, and add no instruction of your own; the only free text is `NOTE` (the error or correction on a re-spawn, else leave it out). Values are ids, paths and text from this run's agents; never paste PR or issue text into one. Long values go in a scratchpad file; pass its path.
 
-Every role gets `REPO`, `MAIN` (main checkout abs path) and `PR`, and, where listed, `DECISIONS`: each accepted Advisor `DECISION` with its `SOURCES` verbatim, or `none`.
+Every role gets `REPO`, `MAIN` (main checkout abs path), `PR` and `LEDGER` (the run's ledger path, [SKILL.md](../SKILL.md#rules-in-every-phase)), and, where listed, `DECISIONS`: each accepted Advisor `DECISION` with its `SOURCES` verbatim, or `none`.
 
 ## Tier and effort
 

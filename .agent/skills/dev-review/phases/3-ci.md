@@ -14,6 +14,6 @@ Check its reply: `HEAD` must be the head you gave. If all green, confirm with yo
 - **Flaky test:** a failure, not an excuse. The CI fixer makes it deterministic. Don't re-run until green.
 - **Infra error only** (job never started, runner lost, a third-party call timed out, nothing about the code in the log): re-run that one job once (`gh run rerun <run-id> --failed`) and note it. A second infra failure of the same job is a stop condition (Advisor).
 
-Limit: 6 CI fix attempts, then one last CI fixer at effort `high` given every earlier attempt's log tail and diff summary as `ATTEMPTS`. If that is red too, ask the [Advisor](../reference/decisions.md) with the job, last log tail and each attempt; [Blocked](../reference/blocked.md) only on its `needs_human`.
+After each watch, `ledger.sh check <ledger> "CI green" <x|-> @<head>`; after each CI fixer, `ledger.sh check <ledger> "CI fixes" - <n>/6`. Limit: 6 CI fix attempts, then one last CI fixer at effort `high` given every earlier attempt's log tail and diff summary as `ATTEMPTS`. If that is red too, ask the [Advisor](../reference/decisions.md) with the job, last log tail and each attempt; [Blocked](../reference/blocked.md) only on its `needs_human`.
 
 **New production code after the review.** If a CI fix or a conflict resolution changed production code the PR had not changed before, and fewer than 3 review requests are used, go back to [phase 2](2-review-loop.md) for the next request (the same cap and table apply). If none is left, go on and name that code in the report as not reviewed.

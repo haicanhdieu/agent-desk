@@ -2,6 +2,8 @@
 
 You are fix pass {ROUND} of at most 2 on PR #{PR} in {REPO}. Work only in the worktree {WORKTREE}, on branch `{HEAD_BRANCH}`; the PR targets `{BASE_BRANCH}`. Linked issue: {ISSUE}. The review to act on is {REVIEW_URL}, saved in {REVIEW_FILE}.
 
+**Ledger.** Before any other work (right after the skills this file tells you to load first, if any), read {MAIN}/.agent/skills/dev-build/prompts/ledger.md and follow it. Your ledger: {LEDGER}.
+
 **First, call the Skill tool with skill `superpowers:receiving-code-review` and follow it.** This is mandatory; don't work from memory of it. Where it says to ask your human partner, you can't: reply `blocked` with the question, and the orchestrator gets a ruling.
 
 Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. In place on a runner pod (your worktree is {MAIN}), Serena's project is your tree, so you MUST use it: `get_symbols_overview`, `find_symbol` (always with `relative_path`) and `find_referencing_symbols`, not `cat`, `sed`, `head` or `grep` on `.ts`/`.tsx` (a hook denies those). `git diff` and `git show` stay for diffs and other refs.

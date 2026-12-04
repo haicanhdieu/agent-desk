@@ -20,7 +20,7 @@ Spawn the Starter with `ARGS` (the arguments above, e.g. `<n> fix <slug>`), `LOG
 
 **Resume.** `<branch>` is Triage's `BRANCH`. Reopens that pushed branch (in place: tracking it in the main checkout) and installs deps. No rebase: `BEHIND` says how far `main` moved; `dev-review` rebases later. Exit 3 (a branch not on `origin`, diverged, checked out elsewhere, or a dirty tree): stop and report; never delete or reset anything to get past it.
 
-Read `BRANCH`, `CHECKOUT`, `MODE` (plus `BEHIND`, `AHEAD` on resume) from the Starter's `RESULT`. Work only in that checkout; off a pod, leave the user's checkout alone. Then:
+Read `BRANCH`, `CHECKOUT`, `MODE` (plus `BEHIND`, `AHEAD` on resume) from the Starter's `RESULT`. Work only in that checkout; off a pod, leave the user's checkout alone. Then `ledger.sh set <ledger> branch <BRANCH>`, and:
 
 1. `board.sh status <n> "In progress"`.
 2. Post **Started** (new run) or **Resumed** (resume) from [templates/comments.md](../templates/comments.md). For a new run, compute the waves first ([waves.md](waves.md) W1), so **Started** can say how many.
