@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { ParsedWebhook, WebhookPart } from '@agentdesk/plugin-sdk';
+import type { GitlabClient } from './client';
 import { formatIssueRef, formatMergeRequestRef } from './refs';
 
 /** GitLab's Developer role: the lowest one that may command the desk. */
@@ -110,7 +111,36 @@ export function parseNote(headers: Record<string, string>, rawBody: string): Par
   };
 }
 
-export function createWebhookPart(): WebhookPart {
+const MemberList = z.array(z.object({ id: z.number().int(), access_level: z.number().int() }));
+
+/**
+ * Whether the author is a project member with at least the Developer role, asked of GitLab with the connection's
+ * token at the numeric project id of the signed payload. Any failure (no token, network, status, body) is "not
+ * trusted"; it never throws and never logs the token.
+ */
+async function lookupAuthorTrusted(
+  client: GitlabClient,
+  credential: Record<string, string> | undefined,
+  projectId: string,
+  authorId: string | undefined,
+): Promise<boolean> {
+  const token = credential?.token;
+  if (!token || !authorId) return false;
+  try {
+    const members = await client.getPages(
+      token,
+      `/projects/${encodeURIComponent(projectId)}/members/all`,
+      { user_ids: authorId, per_page: 100 },
+      MemberList,
+    );
+    const member = members.find((m) => String(m.id) === authorId);
+    return authorTrusted(member?.access_level);
+  } catch {
+    return false;
+  }
+}
+
+export function createWebhookPart(client: GitlabClient): WebhookPart {
   return {
     verifyWebhook({ headers, rawBody, secret }) {
       const token = headerValue(headers, 'x-gitlab-token');
@@ -118,8 +148,16 @@ export function createWebhookPart(): WebhookPart {
       const ok = !!secret && !!token && verifyGitlabToken(token, secret) && isJsonObject(rawBody);
       return Promise.resolve(ok ? 'ok' : 'bad_signature');
     },
-    parseWebhook({ headers, rawBody }) {
-      return Promise.resolve(parseNote(headers, rawBody));
+    async parseWebhook({ headers, rawBody, connection, credential }) {
+      const parsed = parseNote(headers, rawBody);
+      if (!parsed) return null;
+      const { event } = parsed;
+      // The project id is the signed payload's own; `externalId` is the connection's when the route knows it.
+      const trusted = await lookupAuthorTrusted(client, credential, event.externalId, event.authorId);
+      return {
+        ...parsed,
+        event: { ...event, externalId: connection?.externalId ?? event.externalId, authorTrusted: trusted },
+      };
     },
   };
 }

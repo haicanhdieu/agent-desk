@@ -150,3 +150,32 @@ describe('parseWebhook', () => {
     expect(parsed?.event).not.toHaveProperty('authorId');
   });
 });
+
+describe('optional connection inputs (ADR 0045 G1)', () => {
+  const extra = { callbackUrl: 'https://desk.test/hooks/c1', credential: { token: 'ghs_x' } };
+  const connection = { connectionId: 'c1', externalId: 'other-installation' };
+
+  it('verify judges the signature only, whatever callback URL and credential come with it', async () => {
+    const body = raw('issue_comment.created.json');
+    const part = webhookPart();
+    await expect(
+      part.verifyWebhook({ headers: delivery(body), rawBody: body, secret: SECRET, ...extra }),
+    ).resolves.toBe('ok');
+    await expect(
+      part.verifyWebhook({ headers: delivery(body), rawBody: `${body} `, secret: SECRET, ...extra }),
+    ).resolves.toBe('bad_signature');
+  });
+
+  it('parse gives the same event with or without a connection and credential', async () => {
+    const body = raw('issue_comment.created.json');
+    const part = webhookPart();
+    const plain = await part.parseWebhook({ headers: delivery(body), rawBody: body });
+    const withInputs = await part.parseWebhook({
+      headers: delivery(body),
+      rawBody: body,
+      connection,
+      credential: extra.credential,
+    });
+    expect(withInputs).toEqual(plain);
+  });
+});

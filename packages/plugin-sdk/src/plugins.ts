@@ -44,8 +44,19 @@ export interface WebhookPart {
     headers: Record<string, string>;
     rawBody: string;
     secret: string | null;
+    /** The URL the delivery was sent to (per-connection route only), for providers that sign it with the body. */
+    callbackUrl?: string;
+    /** The connection's credential (per-connection route only), for providers that sign with an app-level secret. */
+    credential?: Credential;
   }): Promise<'ok' | 'bad_signature'>;
-  parseWebhook(i: { headers: Record<string, string>; rawBody: string }): Promise<ParsedWebhook | null>;
+  parseWebhook(i: {
+    headers: Record<string, string>;
+    rawBody: string;
+    /** The connection the delivery arrived for (per-connection route only). */
+    connection?: { connectionId: string; externalId: string };
+    /** The connection's credential (per-connection route only), for lookups such as author trust. */
+    credential?: Credential;
+  }): Promise<ParsedWebhook | null>;
 }
 
 export interface BoardPart {

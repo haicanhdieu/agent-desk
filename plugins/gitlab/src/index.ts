@@ -18,7 +18,7 @@ export const gitlabProvider: ProviderPackage = {
     const client = new GitlabClient(deps, readGitlabConfig(deps.config));
     return {
       connect: createConnectPart(client),
-      webhook: createWebhookPart(),
+      webhook: createWebhookPart(client),
       board: createBoardPart(client),
       identity: createIdentityPart(client),
     };

@@ -6,10 +6,12 @@ import { gitlabProvider } from '../src/index';
 const SECRET = 'hook-secret-1';
 const raw = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 
-function webhookPart(): WebhookPart {
+function webhookPart(
+  fetchImpl: typeof fetch = () => Promise.reject(new Error('no network in webhook tests')),
+): WebhookPart {
   const deps: PluginDeps = {
     config: {},
-    fetch: () => Promise.reject(new Error('no network in webhook tests')),
+    fetch: fetchImpl,
     now: () => new Date('2026-11-12T10:00:00Z'),
     publicOrigin: 'https://desk.test',
     log: { warn: () => undefined },
@@ -18,6 +20,28 @@ function webhookPart(): WebhookPart {
   if (!part) throw new Error('gitlab has no webhook part');
   return part;
 }
+
+const CREDENTIAL = { token: `glpat-${'a'.repeat(20)}` };
+const CONNECTION = { connectionId: 'c1', externalId: 'conn-ext-9' };
+
+interface Sent {
+  url: string;
+  authorization: string | undefined;
+}
+
+/** A fetch that answers the members lookup with `reply` and records what it was asked. */
+function membersFetch(reply: () => Response | Promise<Response>): { fetch: typeof fetch; sent: Sent[] } {
+  const sent: Sent[] = [];
+  const f: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    sent.push({ url: String(input), authorization: headers.get('authorization') ?? undefined });
+    return Promise.resolve(reply());
+  };
+  return { fetch: f, sent };
+}
+
+const membersReply = (): Response =>
+  new Response(raw('project.members.json'), { status: 200, headers: { 'content-type': 'application/json' } });
 
 const headers = (over: Record<string, string> = {}): Record<string, string> => ({
   'x-gitlab-token': SECRET,
@@ -133,5 +157,121 @@ describe('parseWebhook', () => {
     j.object_attributes.created_at = '2026-11-12 09:00:00';
     const parsed = await webhookPart().parseWebhook({ headers: headers(), rawBody: JSON.stringify(j) });
     expect(parsed?.event.createdAt).toBe('2026-11-12T09:00:00.000Z');
+  });
+});
+
+describe('parseWebhook with a connection and its credential (ADR 0045 G1)', () => {
+  const rawBody = raw('note.issue.json');
+
+  it('takes externalId from the connection when one is given', async () => {
+    const parsed = await webhookPart().parseWebhook({ headers: headers(), rawBody, connection: CONNECTION });
+    expect(parsed?.event.externalId).toBe('conn-ext-9');
+  });
+
+  it('keeps the project id as externalId when no connection is given', async () => {
+    const parsed = await webhookPart().parseWebhook({ headers: headers(), rawBody });
+    expect(parsed?.event.externalId).toBe('5');
+  });
+
+  it('trusts a member with the Developer role or above, asked at the numeric project id with the connection token', async () => {
+    const { fetch: f, sent } = membersFetch(membersReply);
+    const parsed = await webhookPart(f).parseWebhook({
+      headers: headers(),
+      rawBody,
+      connection: CONNECTION,
+      credential: CREDENTIAL,
+    });
+    expect(parsed?.event.authorTrusted).toBe(true);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toMatch(/^https:\/\/gitlab\.com\/api\/v4\/projects\/5\/members\/all\?/);
+    expect(sent[0]?.authorization).toBe(`Bearer ${CREDENTIAL.token}`);
+  });
+
+  it('does not trust a member below the Developer role', async () => {
+    const json: { user: { id: number } } = JSON.parse(rawBody);
+    json.user.id = 2;
+    const { fetch: f } = membersFetch(membersReply);
+    const parsed = await webhookPart(f).parseWebhook({
+      headers: headers(),
+      rawBody: JSON.stringify(json),
+      connection: CONNECTION,
+      credential: CREDENTIAL,
+    });
+    expect(parsed?.event.authorTrusted).toBe(false);
+  });
+
+  it('does not trust an author who is not a member', async () => {
+    const json: { user: { id: number } } = JSON.parse(rawBody);
+    json.user.id = 99;
+    const { fetch: f } = membersFetch(membersReply);
+    const parsed = await webhookPart(f).parseWebhook({
+      headers: headers(),
+      rawBody: JSON.stringify(json),
+      connection: CONNECTION,
+      credential: CREDENTIAL,
+    });
+    expect(parsed?.event.authorTrusted).toBe(false);
+  });
+
+  it('does not trust anyone, and makes no request, when no credential is given', async () => {
+    const { fetch: f, sent } = membersFetch(membersReply);
+    const parsed = await webhookPart(f).parseWebhook({ headers: headers(), rawBody, connection: CONNECTION });
+    expect(parsed?.event.authorTrusted).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('does not trust anyone when the credential has no token', async () => {
+    const { fetch: f, sent } = membersFetch(membersReply);
+    const parsed = await webhookPart(f).parseWebhook({
+      headers: headers(),
+      rawBody,
+      connection: CONNECTION,
+      credential: {},
+    });
+    expect(parsed?.event.authorTrusted).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it.each([
+    ['a 401', () => new Response('{}', { status: 401 })],
+    ['a 500', () => new Response('{}', { status: 500 })],
+    ['a body that is not a member list', () => new Response('{"a":1}', { status: 200 })],
+    ['a network failure', () => Promise.reject(new Error('boom'))],
+  ])('does not trust anyone and does not throw on %s', async (_label, reply) => {
+    const { fetch: f } = membersFetch(reply);
+    const parsed = await webhookPart(f).parseWebhook({
+      headers: headers(),
+      rawBody,
+      connection: CONNECTION,
+      credential: CREDENTIAL,
+    });
+    expect(parsed?.event.authorTrusted).toBe(false);
+    expect(parsed?.event.externalId).toBe('conn-ext-9');
+  });
+
+  it('makes no request for a delivery that is not a note', async () => {
+    const { fetch: f, sent } = membersFetch(membersReply);
+    const parsed = await webhookPart(f).parseWebhook({
+      headers: headers({ 'x-gitlab-event': 'Push Hook' }),
+      rawBody,
+      connection: CONNECTION,
+      credential: CREDENTIAL,
+    });
+    expect(parsed).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe('verifyWebhook with a callback URL and credential (ADR 0045 G1)', () => {
+  it('still checks the token, and makes no request, when the new inputs are given', async () => {
+    const { fetch: f, sent } = membersFetch(membersReply);
+    const part = webhookPart(f);
+    const rawBody = raw('note.issue.json');
+    const extra = { callbackUrl: 'https://desk.test/hooks/c1', credential: CREDENTIAL };
+    await expect(part.verifyWebhook({ headers: headers(), rawBody, secret: SECRET, ...extra })).resolves.toBe('ok');
+    await expect(
+      part.verifyWebhook({ headers: headers({ 'x-gitlab-token': 'nope' }), rawBody, secret: SECRET, ...extra }),
+    ).resolves.toBe('bad_signature');
+    expect(sent).toHaveLength(0);
   });
 });

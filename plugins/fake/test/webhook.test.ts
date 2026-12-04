@@ -79,3 +79,24 @@ describe('fake webhook', () => {
     expect(await part.parseWebhook({ headers: {}, rawBody: '{"deliveryId":"x"}' })).toBeNull();
   });
 });
+
+describe('fake webhook optional connection inputs (ADR 0045 G1)', () => {
+  it('verify judges the signature only, whatever callback URL and credential come with it', async () => {
+    const extra = { callbackUrl: 'https://desk.test/hooks/c1', credential: { token: 't' } };
+    expect(await part.verifyWebhook({ headers: signed(body), rawBody: body, secret: null, ...extra })).toBe('ok');
+    expect(await part.verifyWebhook({ headers: signed(body, 'other'), rawBody: body, secret: null, ...extra })).toBe(
+      'bad_signature',
+    );
+  });
+
+  it('parse gives the same event with or without a connection and credential', async () => {
+    const plain = await part.parseWebhook({ headers: {}, rawBody: body });
+    const withInputs = await part.parseWebhook({
+      headers: {},
+      rawBody: body,
+      connection: { connectionId: 'c1', externalId: 'other' },
+      credential: { token: 't' },
+    });
+    expect(withInputs).toEqual(plain);
+  });
+});
