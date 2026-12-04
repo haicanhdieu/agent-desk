@@ -85,6 +85,31 @@ function manageUrlOf(htmlUrl: string | null | undefined): string | null {
   }
 }
 
+/** How many skills a list reads at once: enough to hide GitHub latency, few enough to stay clear of its rate limits. */
+const LIST_SKILLS_CONCURRENCY = 8;
+
+/** Maps `items` with at most `limit` calls in flight; results keep the order of `items`. The first error rejects. */
+async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  const queue = items.entries(); // one shared iterator: each worker takes the next [index, item] pair
+  let failed = false; // once one read rejects, the others stop taking new items instead of draining the list
+  const worker = async (): Promise<void> => {
+    while (!failed) {
+      const step = queue.next();
+      if (step.done) return;
+      const [i, item] = step.value;
+      try {
+        results[i] = await fn(item);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return results;
+}
+
 function skillPath(folder: string, name: string): string {
   if (!SKILL_NAME.test(name)) throw new Error(`invalid skill name "${name}"`);
   return `${folder}/${name}/SKILL.md`;
@@ -319,16 +344,27 @@ export class GithubCodeHostAdapter implements CodeHostAdapter {
     const out: SkillSummaryDto[] = [];
     for (const folder of skillFoldersOf(project)) {
       const found = await this.skillDirNames(project, folder);
-      for (const name of found.names) {
-        if (seen.has(name)) continue; // the folder searched first wins
+      const names = found.names.filter((name) => !seen.has(name)); // the folder searched first wins
+      // Each skill costs a few GitHub calls, so read them concurrently (bounded) instead of one after another.
+      // The full list is resolved on purpose (SkillsService sorts by name before slicing a page); the per-item
+      // cost is bounded by LIST_SKILLS_CONCURRENCY.
+      const summaries = await mapBounded(names, LIST_SKILLS_CONCURRENCY, async (name) => {
         try {
+          // readSkillIn stays: the description is parsed from the SKILL.md body and lastCommit is part of
+          // SkillSummaryDto, whose shape must not change, so both calls are unavoidable here.
           const { body: _b, sha: _s, ...summary } = await this.readSkillIn(project, found.folder, name, true);
-          out.push(summary);
-          seen.add(name);
+          return summary;
         } catch (e) {
           if (!(e instanceof SkillNotFoundError)) throw e; // a directory without SKILL.md is not a skill
+          return null;
         }
-      }
+      });
+      names.forEach((name, i) => {
+        const summary = summaries[i];
+        if (!summary) return;
+        out.push(summary);
+        seen.add(name);
+      });
     }
     return out;
   }
