@@ -10,7 +10,7 @@ ARG CODEX_VERSION=0.172.0
 ARG OPENCODE_VERSION=2.4.1
 ARG OPENCODE_SHA256=6495e0563da9966f8c2a2ff564c8561158c5751b65a1dde421b1dcfd43af3b6b
 # Pinned like Claude Code (security.md). The keyring checksum guards the apt repo's signing key.
-ARG GH_VERSION=2.106.0
+ARG GH_VERSION=2.106.1
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git tmux ca-certificates curl openssh-client \

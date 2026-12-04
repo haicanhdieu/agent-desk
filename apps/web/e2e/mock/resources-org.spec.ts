@@ -5,7 +5,7 @@ import { answerJson, answerRequest, cores, gb, ORG, resourcesOf, seedTenantAdmin
 
 /*
  * The org Resources tab (spec 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements": TC-2.1 to
- * TC-2.3, TC-4.1, TC-5.3, TC-6.1 to TC-6.3, TC-7.1 to TC-7.3, TC-29.1 to TC-29.3).
+ * TC-2.3, TC-4.1, TC-5.3, TC-6.1 to TC-6.3, TC-7.1 to TC-7.3, TC-29.1 to TC-29.3, TC-29.9).
  *
  * The mock store (src/mocks/dto/resources.ts) holds the org (16 CPU and 64 GB guaranteed, 24 CPU and 96 GB maximum) and
  * four projects: invoicer-api, invoicer-web, docs-site with limits and billing-jobs at 0 and 0, the project "P1" of the
@@ -303,13 +303,43 @@ test.describe('BR-29: the org figures', () => {
 
     // invoicer-web runs 8 CPU and 32 GB, of which 6 CPU and 24 GB are borrowed; invoicer-api borrows nothing.
     const web = page.getByRole('row').filter({ hasText: 'invoicer-web' });
-    // The name is the row header; the cells are Guaranteed, Maximum, Running now and Borrowed.
-    await expect(web.getByRole('cell').nth(2)).toHaveText('8 CPU · 32 GB');
-    await expect(web.getByRole('cell').nth(3)).toHaveText('6 CPU · 24 GB');
+    // The name is the row header; the cells are Guaranteed and Maximum (CPU, Memory each), then Running now and
+    // Borrowed (CPU, Memory each).
+    await expect(web.getByRole('cell').nth(4)).toHaveText('8 CPU');
+    await expect(web.getByRole('cell').nth(5)).toHaveText('32 GB');
+    await expect(web.getByRole('cell').nth(6)).toHaveText('6 CPU');
+    await expect(web.getByRole('cell').nth(7)).toHaveText('24 GB');
     const api = page.getByRole('row').filter({ hasText: 'invoicer-api' });
-    await expect(api.getByRole('cell').nth(2)).toHaveText('8 CPU · 32 GB');
-    await expect(api.getByRole('cell').nth(3)).toHaveText('0 CPU · 0 GB');
-    await expect(page.getByRole('columnheader', { name: 'Running now' })).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Borrowed' })).toBeVisible();
+    await expect(api.getByRole('cell').nth(4)).toHaveText('8 CPU');
+    await expect(api.getByRole('cell').nth(5)).toHaveText('32 GB');
+    await expect(api.getByRole('cell').nth(6)).toHaveText('0 CPU');
+    await expect(api.getByRole('cell').nth(7)).toHaveText('0 GB');
+    for (const group of ['Guaranteed', 'Maximum', 'Running now', 'Borrowed']) {
+      await expect(page.getByRole('columnheader', { name: group, exact: true })).toHaveAttribute('colspan', '2');
+    }
+    await expect(page.getByRole('columnheader', { name: CPU, exact: true })).toHaveCount(4);
+    await expect(page.getByRole('columnheader', { name: MEM, exact: true })).toHaveCount(4);
+  });
+
+  test('TC-29.9: at phone width the table scrolls sideways inside its wrapper and keeps its CPU and Memory headers', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await opened(page);
+
+    const wrapper = page
+      .getByRole('table')
+      .filter({ has: page.getByRole('columnheader', { name: CPU, exact: true }).first() })
+      .locator('xpath=..');
+    await expect(wrapper).toHaveCSS('overflow-x', 'auto');
+    const widths = await wrapper.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(widths.scroll, 'the table is wider than its wrapper').toBeGreaterThan(widths.client);
+    await expect(page.getByRole('columnheader', { name: CPU, exact: true })).toHaveCount(4);
+    await expect(page.getByRole('columnheader', { name: MEM, exact: true })).toHaveCount(4);
+    const page_ = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      client: document.documentElement.clientWidth,
+    }));
+    expect(page_.scroll, 'the page itself does not scroll sideways').toBeLessThanOrEqual(page_.client);
   });
 });

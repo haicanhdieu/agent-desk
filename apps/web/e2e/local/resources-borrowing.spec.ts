@@ -329,7 +329,9 @@ test.describe('BR-14: a project borrows its idle sibling capacity', () => {
 
     await page.goto(`/o/${org.name}/settings/resources`);
     const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: p1.name, exact: true }) });
-    await expect(row).toContainText(`${cores(UNIT.cpuMillicores)} CPU · ${gb(UNIT.memoryMiB)} GB`);
+    // The cells are Guaranteed and Maximum (CPU, Memory each), then Running now and Borrowed (CPU, Memory each).
+    await expect(row.getByRole('cell').nth(6)).toHaveText(`${cores(UNIT.cpuMillicores)} CPU`);
+    await expect(row.getByRole('cell').nth(7)).toHaveText(`${gb(UNIT.memoryMiB)} GB`);
     const rows = OrgResourceAllocationsResponse.parse(
       await ok(await org.owner.api.get(`/api/orgs/${org.id}/resource-allocations`), 200, 'allocations'),
     );

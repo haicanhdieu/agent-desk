@@ -24,10 +24,13 @@
 .staged {
   background: var(--select-bg);
 }
-.pair {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.table th.group {
+  text-align: center;
+  border-bottom: 1px solid var(--line);
+}
+.table td,
+.table th {
+  white-space: nowrap;
 }
 .cell {
   display: flex;

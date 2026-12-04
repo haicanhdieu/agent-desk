@@ -85,10 +85,33 @@ describe('AllocationTable', () => {
     expect(within(rowOf('Org B')).getByText('No limits set yet')).toBeInTheDocument();
   });
 
-  it('shows running and borrowed figures, and a dash when the gate cannot be read', () => {
+  it('groups Guaranteed, Maximum, Running now and Borrowed over CPU (cores) and Memory (GB) sub-columns', () => {
     setup();
-    expect(within(rowOf('Org A')).getByText('1 CPU · 2 GB')).toBeInTheDocument();
-    expect(within(rowOf('Org B')).getAllByText('Unavailable').length).toBe(2);
+    for (const group of ['Guaranteed', 'Maximum', 'Running now', 'Borrowed']) {
+      const head = screen.getByRole('columnheader', { name: group });
+      expect(head).toHaveAttribute('colspan', '2');
+      expect(head).toHaveAttribute('scope', 'colgroup');
+    }
+    expect(screen.getAllByRole('columnheader', { name: 'CPU (cores)' })).toHaveLength(4);
+    expect(screen.getAllByRole('columnheader', { name: 'Memory (GB)' })).toHaveLength(4);
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveAttribute('rowspan', '2');
+  });
+
+  it('puts one input per dimension in its own cell', () => {
+    setup();
+    const cells = within(rowOf('Org A')).getAllByRole('cell');
+    expect(within(cells[0]!).getByLabelText('Org A Guaranteed CPU (cores)')).toBeInTheDocument();
+    expect(within(cells[1]!).getByLabelText('Org A Guaranteed Memory (GB)')).toBeInTheDocument();
+    expect(within(cells[2]!).getByLabelText('Org A Maximum CPU (cores)')).toBeInTheDocument();
+    expect(within(cells[3]!).getByLabelText('Org A Maximum Memory (GB)')).toBeInTheDocument();
+  });
+
+  it('shows running and borrowed as separate CPU and Memory values, and Unavailable when the gate cannot be read', () => {
+    setup();
+    const cells = within(rowOf('Org A')).getAllByRole('cell');
+    expect(cells.slice(4).map((c) => c.textContent)).toEqual(['1 CPU', '2 GB', '0 CPU', '0 GB']);
+    const unavailable = within(rowOf('Org B')).getAllByText('Unavailable');
+    expect(unavailable.length).toBe(4);
   });
 
   it('shows field errors on the matching input', () => {
