@@ -1,0 +1,5 @@
+[
+  { "name": "deploy", "type": "dir", "path": ".claude/skills/deploy" },
+  { "name": "notes.md", "type": "file", "path": ".claude/skills/notes.md" },
+  { "name": "Bad_Name", "type": "dir", "path": ".claude/skills/Bad_Name" }
+]

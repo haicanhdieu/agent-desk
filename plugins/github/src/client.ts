@@ -169,7 +169,12 @@ export class GithubClient {
     return this.installationToken(auth.id);
   }
 
-  async request(auth: Auth, method: 'GET' | 'POST', target: string, opts: RequestOptions = {}): Promise<ApiResult> {
+  async request(
+    auth: Auth,
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    target: string,
+    opts: RequestOptions = {},
+  ): Promise<ApiResult> {
     let url: URL;
     try {
       url = new URL(target.startsWith('https://') ? target : `${API_ORIGIN}${target}`);

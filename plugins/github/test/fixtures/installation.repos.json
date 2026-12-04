@@ -1,0 +1,7 @@
+{
+  "total_count": 2,
+  "repositories": [
+    { "full_name": "acme/widgets", "private": true, "default_branch": "main", "updated_at": "2026-11-10T09:00:00Z" },
+    { "full_name": "acme/gadgets", "private": false, "default_branch": "develop", "updated_at": null }
+  ]
+}

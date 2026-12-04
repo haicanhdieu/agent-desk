@@ -687,11 +687,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 6 `client.ts`, `refs.ts`. Source to port: `packages/core/src/adapters/github/codehost.ts`.
 - Produces: `githubProvider.create(deps).code: CodePart`: `checkoutRef` returns `refs/pull/N/head` for `pr` (parsing `#N` or `N`) and the default branch for issues; `cliTokenEnvName()` `GH_TOKEN`; `gitCredentialUsername()` `x-access-token`; `runnerTools: []` (`gh` stays baked in); `findChangeRequest` lists open PRs by `head=<owner>:<branch>` and returns `{ ref: '#N', url }` (https only); `changeRequestStates` takes `#N` refs; `getChangeRequest`/`commentOnChangeRequest`/`pollChangeRequestEvents` use the PR issue endpoints. Token connections mint by returning the stored token; App connections mint an installation token.
 
-- [ ] **Step 1: Write failing tests**: ported `listRepos`, `mintWorkspaceToken`, `repoUrl`, `fileUrlBase`, skills CRUD (commit and change-request paths, branch-exists, conflict → `PluginError conflict` with reason), `readRepoFile` (directory → `repo_file_unreadable`), `changeRequestStates` (partial answer leaves refs unresolved), plus new `findChangeRequest returns #N and https URL for a pushed branch`, `findChangeRequest returns null when no PR`, `checkoutRef accepts 12 and #12`, `commitIdentity returns the noreply form and null for an invalid login`, `token connection mints the stored token`, and the contract test with the code part.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-github test`; expect FAIL.
-- [ ] **Step 3: Implement** `code.ts` and `skills.ts`; add `code` to the runtime.
-- [ ] **Step 4: Run** the package tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-github): port the GitHub code host onto the SDK`.
+- [x] **Step 1: Write failing tests**: ported `listRepos`, `mintWorkspaceToken`, `repoUrl`, `fileUrlBase`, skills CRUD (commit and change-request paths, branch-exists, conflict → `PluginError conflict` with reason), `readRepoFile` (directory → `repo_file_unreadable`), `changeRequestStates` (partial answer leaves refs unresolved), plus new `findChangeRequest returns #N and https URL for a pushed branch`, `findChangeRequest returns null when no PR`, `checkoutRef accepts 12 and #12`, `commitIdentity returns the noreply form and null for an invalid login`, `token connection mints the stored token`, and the contract test with the code part.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-github test`; expect FAIL.
+- [x] **Step 3: Implement** `code.ts` and `skills.ts`; add `code` to the runtime.
+- [x] **Step 4: Run** the package tests; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-github): port the GitHub code host onto the SDK`.
 
 ### Task 8: Fake plugin: store, code, board and webhook
 

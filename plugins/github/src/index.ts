@@ -1,6 +1,7 @@
 import type { ProviderPackage } from '@agentdesk/plugin-sdk';
 import { createBoardPart } from './board';
 import { GithubClient } from './client';
+import { createCodePart } from './code';
 import { GithubConfigSchema, readGithubConfig } from './config';
 import { createConnectPart } from './connect';
 import { createIdentityPart } from './identity';
@@ -10,7 +11,6 @@ import { createWebhookPart } from './webhook';
 export { githubManifest };
 export { normalizeLinkedRefs, parseGithubRef } from './refs';
 
-/** The code part (`code`) is added by the GitHub code-host task; the manifest already offers it. */
 export const githubProvider: ProviderPackage = {
   manifest: githubManifest,
   config: GithubConfigSchema,
@@ -20,6 +20,7 @@ export const githubProvider: ProviderPackage = {
     return {
       connect: createConnectPart(client),
       webhook: createWebhookPart(config.GITHUB_WEBHOOK_SECRET),
+      code: createCodePart(deps, client),
       board: createBoardPart(deps, client),
       identity: createIdentityPart(client),
     };

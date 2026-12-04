@@ -1,0 +1,9 @@
+{
+  "data": {
+    "repository": {
+      "p0": { "number": 7, "state": "OPEN", "isDraft": true, "merged": false },
+      "p1": { "number": 8, "state": "MERGED", "isDraft": false, "merged": true },
+      "p2": { "number": 9, "state": "CLOSED", "isDraft": false, "merged": false }
+    }
+  }
+}

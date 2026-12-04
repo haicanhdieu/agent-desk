@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { PluginDeps, ProviderPackage } from '@agentdesk/plugin-sdk';
+import type { PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { githubProvider } from '../src/index';
@@ -18,7 +18,21 @@ describe('GitHub provider contract', () => {
         method: 'GET',
         url: `${API}/user/repos?per_page=100`,
         status: 200,
-        body: [{ full_name: 'acme/widgets', open_issues_count: 2 }],
+        body: [
+          {
+            full_name: 'acme/widgets',
+            open_issues_count: 2,
+            private: true,
+            default_branch: 'main',
+            updated_at: '2026-11-10T09:00:00Z',
+          },
+        ],
+      },
+      {
+        method: 'GET',
+        url: /^https:\/\/api\.github\.com\/repos\/acme\/widgets\/pulls\?/,
+        status: 200,
+        body: [{ number: 5, html_url: 'https://github.com/acme/widgets/pull/5' }],
       },
       {
         method: 'GET',
@@ -42,15 +56,8 @@ describe('GitHub provider contract', () => {
       'x-github-delivery': 'd-1',
       'x-hub-signature-256': sig(rawBody),
     };
-    // The code part arrives with the code-host task: until then the contract is checked for what exists, so the
-    // manifest is read without the code offer here.
-    const pkg: ProviderPackage = {
-      ...githubProvider,
-      manifest: { ...githubProvider.manifest, offers: { ...githubProvider.manifest.offers, code: false } },
-    };
-
     const report = await runContractChecks({
-      pkg,
+      pkg: githubProvider,
       deps,
       fixtures: {
         connection: {
@@ -68,6 +75,8 @@ describe('GitHub provider contract', () => {
           badHeaders: { ...headers, 'x-hub-signature-256': `sha256=${'0'.repeat(64)}` },
         },
         boardPath: 'acme/widgets',
+        repoPath: 'acme/widgets',
+        branch: 'agent/fix-5',
         ticketRef: '#5',
         form: { methodId: 'token', fields: { token: `ghp_${'a'.repeat(36)}` } },
       },
