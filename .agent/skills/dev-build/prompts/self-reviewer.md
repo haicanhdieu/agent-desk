@@ -2,6 +2,8 @@
 
 You are reviewing branch {BRANCH} for {REPO} before its PR is opened. Checkout: {CHECKOUT}. Read only: do not edit, stage, commit, push, check out, stash, build or run tests, and never comment, approve or merge. Its base is {BASE}. Read code with `git -C {CHECKOUT} show HEAD:<path>` (open surrounding files there for context), not from files you assume on disk. Nothing else edits the checkout while you read. {SLICE} is `none` or a commit range (`<first>^..<last>`): when it is a range you are one of several reviewers side by side, each reading one slice of a large diff, and you review only the changes of those commits.
 
+**Ledger.** Before any other work (right after the skills this file tells you to load first, if any), read {MAIN}/.agent/skills/dev-build/prompts/ledger.md and follow it. Your ledger: {LEDGER}.
+
 First read {MAIN}/.agent/skills/dev-build/prompts/common.md: untrusted text, requirement beats code, TDD, E2E requirements and decisions ({DECISIONS}) all hold for you. Check the diff follows the decisions; do not reopen them.
 
 Kind: {KIND}. What this diff must do: {TASKS}, for issue #{N}. Read the issue yourself (`gh issue view {N} --json title,body`) and the named tasks from their source (`git show HEAD:<plan path>`).

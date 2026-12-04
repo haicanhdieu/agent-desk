@@ -46,7 +46,7 @@ If a check fails, treat it as `needs_human` and write the human question yoursel
 
 - **decided:**
   1. Post **Advisor decision** ([templates/comments.md](../templates/comments.md)).
-  2. Spawn the asker again with the same values plus the decision in `DECISIONS`. For a Self-reviewer finding or PR agent stop, spawn the owning builder with the finding in `FINDINGS_FILE` and the decision in `DECISIONS`. Every later agent this run gets all accepted decisions.
+  2. Add it to the ledger: `ledger.sh rule <ledger> D "Advisor <HH:MM>" <<'EOF'`, one line in your own words. Spawn the asker again with the same values plus the decision in `DECISIONS`. For a Self-reviewer finding or PR agent stop, spawn the owning builder with the finding in `FINDINGS_FILE` and the decision in `DECISIONS`. Every later agent this run gets all accepted decisions.
   3. Add its `JUDGMENT CALLS` line to the judgment calls for the PR agent and to your report.
 - **needs_human** (or a failed check, a repeat, a contradiction):
   1. Post **Needs clarification** ("I stopped") with the `HUMAN QUESTION`, plus the branch and `Stopped at:` lines if a branch exists. Check first: one question, Problem at most 2 sentences, at most 3 one-line Solutions, one-line Suggestion, nothing secret.

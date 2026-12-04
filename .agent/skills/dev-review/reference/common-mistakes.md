@@ -16,3 +16,4 @@ These hold even when the user says to hurry. Keep the rule and say so in your re
 - "It targets `main`, like always": use `BASE_BRANCH` from preflight everywhere.
 - "Phase 1 said it's not an agent-rules PR": a fix may have added such a file. Rerun `flags.sh` before merging.
 - "Auto-merge is on, so I can leave": without required checks it doesn't wait for CI.
+- "The human said it in the prompt; the agents will know": they see only their prompt file, values and the ledger. Every instruction from the prompt or a human answer goes into the ledger as an `R` rule before the next spawn.

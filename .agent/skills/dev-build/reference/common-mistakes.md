@@ -40,3 +40,5 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "`rename_symbol` is the clean way to do this rename, mid-wave": it rewrites callers other tasks may own. Only in a solo wave or phase 4.
 - "Clean up that stray file" / "stash, restore or discard to get a clean tree": never another task's paths, never the whole tree. Park a task's paths with `commit-task.sh --stash`, a stray path by name, and hand it to its task.
 - "Amend the task commit to fix it": never amend. A re-spawn adds another commit with the same `Task: <t>` trailer.
+- "The human said it in the prompt; the agents will know": they see only their prompt file, values and the ledger. Every instruction from the prompt or a human answer goes into the ledger as an `R` rule before the next spawn.
+- "Paste the rule into the spawn message": no free text beyond `NOTE`. Rules live in the ledger; agents read it first.

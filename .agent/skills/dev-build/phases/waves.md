@@ -8,7 +8,7 @@ Everything in [SKILL.md](../SKILL.md), [reference/decisions.md](../reference/dec
 
 ## W1. Compute the waves
 
-Waves come from a script, never from a model.
+Waves come from a script, never from a model. Once they are computed, add one ledger line per task not done yet: `ledger.sh task <ledger> <t> <<'EOF'` with its title ([SKILL.md](../SKILL.md#rules-that-hold-in-every-phase)); a phase 4 `fix-<k>` gets its line when you spawn it.
 
 **`K`, the builders at once.** From `bash <main checkout>/scripts/detect-env.sh` (needs only bash; `pnpm env:detect` runs the same script but fails when pnpm is not on your PATH, and a failed run is not an "unknown" limit: use the script): `K = 3` when `mode` is not `runner-pod`, or `mem_limit_mib` is 4096 or more; else `K = 2` (an `unknown` limit on a pod is 2). Never raise it: whether 3 builders fit under 4 GiB is unverified (spec V2, V7).
 
@@ -61,7 +61,7 @@ git -C <checkout> log --grep "^Task: <t>$" --stat origin/main..HEAD
 GIT_OPTIONAL_LOCKS=0 git -C <checkout> status --porcelain -- <the task's owned paths>
 ```
 
-At least one commit has the trailer, touching only owned paths (and the plan file) and with tests for the task's behaviors ([phase 3, Check each builder reply](3-build.md#check-each-builder-reply)); the status prints nothing. If either fails, re-spawn the builder once with what is wrong in `NOTE`; a second miss is a technical failure.
+At least one commit has the trailer, touching only owned paths (and the plan file) and with tests for the task's behaviors ([phase 3, Check each builder reply](3-build.md#check-each-builder-reply)); the status prints nothing; the task's ledger line is ticked with that commit (if not, `ledger.sh tick <ledger> <t> <sha>` yourself). If either fails, re-spawn the builder once with what is wrong in `NOTE`; a second miss is a technical failure.
 
 **Wave barrier**, once every task of the wave passed its checks:
 

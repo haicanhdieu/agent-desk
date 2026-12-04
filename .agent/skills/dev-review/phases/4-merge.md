@@ -1,6 +1,6 @@
 # Phase 4: Merge
 
-Done by you. Ends with the PR `MERGED`; then [phase 5](5-qa-hand-off.md).
+Done by you. Ends with the PR `MERGED` (then `ledger.sh check <ledger> merged x`); then [phase 5](5-qa-hand-off.md).
 
 Check every gate yourself, on the current head, right before merging. Never from an agent's report.
 

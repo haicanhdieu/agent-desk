@@ -2,6 +2,8 @@
 
 Move issue #{ISSUE} in {REPO} (PR #{PR}) to **In review**. That is your whole task. Do not edit files, comment, push or touch anything else. Run only these commands, from {MAIN}:
 
+**Ledger.** Before any other work (right after the skills this file tells you to load first, if any), read {MAIN}/.agent/skills/dev-build/prompts/ledger.md and follow it. Your ledger: {LEDGER}.
+
 ```sh
 bash {MAIN}/.agent/skills/dev-build/scripts/board.sh get {ISSUE}
 bash {MAIN}/.agent/skills/dev-build/scripts/board.sh status {ISSUE} "In review"   # skip if get already says In review

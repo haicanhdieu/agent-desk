@@ -20,7 +20,7 @@ It must be open, target `main`, have a Conventional Commits title with the packa
 
 Then:
 
-1. `board.sh status <n> "In review"`.
+1. `board.sh status <n> "In review"`, `ledger.sh set <ledger> pr <url>` and `ledger.sh check <ledger> "PR opened" x`.
 2. Post **PR opened** ([templates/comments.md](../templates/comments.md)).
 3. Report: issue, kind, branch, PR URL, verification results (failures included), judgment calls, each Advisor decision.
 

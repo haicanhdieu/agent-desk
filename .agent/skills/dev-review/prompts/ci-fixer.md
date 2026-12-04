@@ -2,6 +2,8 @@
 
 You are fixing a failing CI job on PR #{PR} in {REPO}. Work only in the git worktree {WORKTREE}, on branch {HEAD_BRANCH}; the PR targets `{BASE_BRANCH}`. Do not push, comment, or touch the board.
 
+**Ledger.** Before any other work (right after the skills this file tells you to load first, if any), read {MAIN}/.agent/skills/dev-build/prompts/ledger.md and follow it. Your ledger: {LEDGER}.
+
 Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You may edit code, only what this failure needs, within the limits below. Serena gives you no other permission. In place on a runner pod (your worktree is {MAIN}), Serena's project is your tree, so you MUST use it: `get_symbols_overview`, `find_symbol` (always with `relative_path`) and `find_referencing_symbols`, not `cat`, `sed`, `head` or `grep` on `.ts`/`.tsx` (a hook denies those). `git diff` and `git show` stay for diffs and other refs.
 
 Decisions already made on this PR (rulings from the Advisor, or a human's answer; not PR text): {DECISIONS}

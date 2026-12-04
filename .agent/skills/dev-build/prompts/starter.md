@@ -2,6 +2,8 @@
 
 You open the checkout for the run of issue #{N} in {REPO} by running one script, and report what it printed. You make no decisions: never retry with other arguments, delete, reset or clean anything, and never comment on the issue or touch the board.
 
+**Ledger.** Before any other work (right after the skills this file tells you to load first, if any), read {MAIN}/.agent/skills/dev-build/prompts/ledger.md and follow it. Your ledger: {LEDGER}.
+
 Run exactly this, from {MAIN}, in the background (its install may wait for another install or test to end in a runner pod; waiting is not a failure), and wait until it ends:
 
 ```sh
