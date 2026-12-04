@@ -1,0 +1,79 @@
+import { PluginError, type CompletedConnection, type ConnectPart, type PluginDeps } from '@agentdesk/plugin-sdk';
+import { z } from 'zod';
+import { accountNumber } from './identity';
+import { sha1, type FakeStore } from './store';
+
+const REDIRECT_METHODS = new Set(['app', 'person']);
+
+const KeyForm = z.object({
+  site: z.url(),
+  email: z.string().min(1),
+  apiKey: z.string().min(1),
+});
+
+/** A connection is as good as its revoke marker in the store (the dev controls flip it). */
+function checkConnection(store: FakeStore): ConnectPart['checkConnection'] {
+  return async (ctx) => ((await store.isRevoked(ctx.externalId)) ? 'reauth' : 'ok');
+}
+
+/** Connect part of `fake`: install as an app, paste a token, or connect as a person. */
+export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publicOrigin'>): ConnectPart {
+  return {
+    startConnect({ methodId, state, redirectUri }) {
+      if (!REDIRECT_METHODS.has(methodId)) return Promise.reject(new PluginError('unavailable'));
+      const q = new URLSearchParams({ kind: 'connect', state, account: '1', redirect_uri: redirectUri });
+      return Promise.resolve({ url: `${deps.publicOrigin}/dev/fake/authorize?${q.toString()}` });
+    },
+    completeConnect({ methodId, params, fields }): Promise<CompletedConnection> {
+      const base = { capabilities: { code: true, board: true }, config: {}, manageUrl: null };
+      if (methodId === 'token') {
+        const token = fields?.token;
+        if (!token) return Promise.reject(new PluginError('unavailable'));
+        return Promise.resolve({
+          ...base,
+          externalId: `fake-token-${sha1(token).slice(0, 8)}`,
+          accountName: 'Fake token',
+          credential: { token },
+          actingAs: null,
+        });
+      }
+      if (!REDIRECT_METHODS.has(methodId)) return Promise.reject(new PluginError('unavailable'));
+      let n: number;
+      try {
+        n = accountNumber(params?.account);
+      } catch (e) {
+        return Promise.reject(e instanceof Error ? e : new PluginError('unavailable'));
+      }
+      return Promise.resolve({
+        ...base,
+        externalId: `fake-${n}`,
+        accountName: `Fake account ${n}`,
+        credential: { token: `fake-secret-${methodId}${n}` },
+        actingAs: methodId === 'person' ? { login: `e2e-${n}` } : null,
+      });
+    },
+    checkConnection: checkConnection(store),
+  };
+}
+
+/** Connect part of `fake-board`: one form (`site`, `email`, `apiKey`); an `apiKey` of `refuse` is refused. */
+export function createBoardConnectPart(store: FakeStore): ConnectPart {
+  return {
+    startConnect: () => Promise.reject(new PluginError('unavailable')),
+    completeConnect({ methodId, fields }): Promise<CompletedConnection> {
+      const form = methodId === 'key' ? KeyForm.safeParse(fields) : null;
+      if (!form?.success || form.data.apiKey === 'refuse') return Promise.reject(new PluginError('unavailable'));
+      const { site, email, apiKey } = form.data;
+      return Promise.resolve({
+        externalId: `fake-board-${sha1(`${site}\n${email}`).slice(0, 8)}`,
+        accountName: email,
+        capabilities: { code: false, board: true },
+        config: { site },
+        credential: { apiKey },
+        actingAs: null,
+        manageUrl: site,
+      });
+    },
+    checkConnection: checkConnection(store),
+  };
+}

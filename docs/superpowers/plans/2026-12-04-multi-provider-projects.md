@@ -745,11 +745,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 8 store and parts.
 - Produces: `fakeProvider.connect` methods `app` ("App install", redirect), `token` ("Pasted token", form, secret field `token` labelled "Token"), `person` ("As a person", redirect, `actsAsPerson: true`, returns `actingAs.login`); the redirect goes to `${publicOrigin}/dev/fake/authorize?kind=connect&state=…&account=<n>`; `fakeBoardProvider` (id `fake-board`, display name `Fake Board`, `changeRequestLabel: 'Change request'`, offers board + identity, intake `['webhook','polling']`, one connect method `key` (form: `site` url, `email` text, `apiKey` secret)), key-style refs `FB-<n>` stored and shown as given, `authorTrusted` always true, per-connection webhook with `X-Fake-Board-Signature`. A form whose `apiKey` equals `refuse` makes `completeConnect` throw `PluginError('unavailable')` (TC-2.4). Identity for both: `startLink` → `/dev/fake/authorize?kind=link&provider=<id>&state=…`, `completeLink` returns `{ externalId: '<provider>-acct-<n>', login: 'e2e-<n>' }` for account number `n` from the query (several accounts per person; BR-19/22/43). `@agentdesk/plugin-fake/dev` exports `fakeDevControls(store)`: `revoke(externalId)`, `restore(externalId)`, `addTicket(...)`, `addComment({ ..., trusted?, author })`, `posted()`, `authorizeRedirect(query)`.
 
-- [ ] **Step 1: Write failing tests**: `fake connect token stores the token as credential and returns method token`, `fake connect person returns actingAs`, `fake-board form refuses apiKey "refuse" with PluginError unavailable`, `fake-board tickets are FB-12 and comments come back as FB-12`, `identity hands out distinct accounts by number for one person`, `dev revoke then restore flips checkConnection between reauth and ok`, and `runContractChecks passes for fakeProvider and fakeBoardProvider` (S8).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
-- [ ] **Step 3: Implement** the modules and the `./dev` export.
-- [ ] **Step 4: Run** the package tests and `pnpm lint`; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-fake): add fake connect ways, identity, fake-board and dev controls`.
+- [x] **Step 1: Write failing tests**: `fake connect token stores the token as credential and returns method token`, `fake connect person returns actingAs`, `fake-board form refuses apiKey "refuse" with PluginError unavailable`, `fake-board tickets are FB-12 and comments come back as FB-12`, `identity hands out distinct accounts by number for one person`, `dev revoke then restore flips checkConnection between reauth and ok`, and `runContractChecks passes for fakeProvider and fakeBoardProvider` (S8).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
+- [x] **Step 3: Implement** the modules and the `./dev` export.
+- [x] **Step 4: Run** the package tests and `pnpm lint`; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-fake): add fake connect ways, identity, fake-board and dev controls`.
 
 ### Task 10: GitLab plugin: client, connect, webhook, board and identity
 
