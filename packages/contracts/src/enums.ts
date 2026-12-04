@@ -43,8 +43,19 @@ export const POLL_INTERVALS = [300, 600, 900, 1800] as const;
 export const PollInterval = z.union([z.literal(300), z.literal(600), z.literal(900), z.literal(1800)]);
 export type PollInterval = z.infer<typeof PollInterval>;
 
-export const Provider = z.enum(['github', 'fake']);
+/** A provider plugin id: lowercase, starts with a letter, 2 to 32 characters of letters, digits and dashes. */
+export const Provider = z.string().regex(/^[a-z][a-z0-9-]{1,31}$/);
 export type Provider = z.infer<typeof Provider>;
+export const ProviderId = Provider;
+export type ProviderId = Provider;
+
+/** Whether a connection works, needs a person to reconnect it, or its provider is not installed or reachable. */
+export const ConnectionHealth = z.enum(['working', 'needs_reconnect', 'unavailable']);
+export type ConnectionHealth = z.infer<typeof ConnectionHealth>;
+
+/** Which side of a project a ticket came from: the board connection or the code connection. */
+export const TicketSide = z.enum(['board', 'code']);
+export type TicketSide = z.infer<typeof TicketSide>;
 
 export const TicketKind = z.enum(['issue', 'pr']);
 export type TicketKind = z.infer<typeof TicketKind>;

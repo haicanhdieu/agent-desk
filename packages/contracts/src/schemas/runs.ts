@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { AgentKind, PauseReason, RuleKind, RunListFilter, RunStatus, TicketKind, TriggerSource } from '../enums';
+import {
+  AgentKind,
+  PauseReason,
+  RuleKind,
+  RunListFilter,
+  RunStatus,
+  TicketKind,
+  TicketSide,
+  TriggerSource,
+} from '../enums';
 import { AgentNote, WaitingOn } from './agent-state';
 import { AgentEffort } from './agents';
 import { Id, Timestamp } from './common';
@@ -83,6 +92,14 @@ export const RunDto = z.object({
   waitReason: WaitReasonSchema.nullable(),
   /** 1 + older queued runs in the same project while the run is queued; null otherwise. */
   queuePosition: z.number().int().min(1).nullable(),
+  /** Which of the project's connections the ticket came from. */
+  ticketSide: TicketSide,
+  /** The change request the run opened (https only); null when it opened none. */
+  changeRequestUrl: z
+    .string()
+    .url()
+    .refine((u) => u.startsWith('https://'), 'must be an https URL')
+    .nullable(),
 });
 export type RunDto = z.infer<typeof RunDto>;
 

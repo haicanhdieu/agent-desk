@@ -185,6 +185,9 @@ export class RunsService {
       reopenedAt: row.reopenedAt?.toISOString() ?? null,
       waitReason: waitReasonOf(row.waitReason),
       queuePosition,
+      // Placeholder until Task 29 reads the run's own side and change request.
+      ticketSide: 'board',
+      changeRequestUrl: null,
     };
   }
 

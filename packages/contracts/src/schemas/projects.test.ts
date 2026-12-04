@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ProjectDto, UpdateProjectRequest } from './projects';
+import { CreateProjectRequest, ProjectDto, UpdateProjectRequest } from './projects';
 
 const project = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -10,6 +10,12 @@ const project = {
   defaultBranch: 'main',
   codeConnectionId: '00000000-0000-4000-8000-000000000002',
   boardConnectionId: '00000000-0000-4000-8000-000000000002',
+  boardProvider: 'github',
+  boardPath: 'acme/app',
+  codeHealth: 'working',
+  boardHealth: 'working',
+  boardAccountName: null,
+  codeAccountName: null,
   triggerMode: 'webhook',
   pollIntervalSeconds: 300,
   maxConcurrentRuns: 2,
@@ -76,6 +82,49 @@ describe('UpdateProjectRequest runner size', () => {
     expect(ok(500, 0)).toBe(false);
     expect(ok(500.5, 512)).toBe(false);
     expect(UpdateProjectRequest.safeParse({}).success).toBe(true);
+  });
+});
+
+describe('ProjectDto board fields', () => {
+  it('requires the board path, both healths and the board provider (nullable)', () => {
+    expect(ProjectDto.safeParse({ ...project, codeProvider: 'github' }).success).toBe(true);
+    expect(ProjectDto.safeParse({ ...project, codeProvider: 'github', boardProvider: null }).success).toBe(true);
+    expect(ProjectDto.safeParse({ ...project, codeProvider: 'github', boardPath: undefined }).success).toBe(false);
+    expect(ProjectDto.safeParse({ ...project, codeProvider: 'github', codeHealth: undefined }).success).toBe(false);
+    expect(ProjectDto.safeParse({ ...project, codeProvider: 'github', boardHealth: 'bad' }).success).toBe(false);
+  });
+});
+
+describe('CreateProjectRequest', () => {
+  const ID = '00000000-0000-4000-8000-000000000002';
+  const ID2 = '00000000-0000-4000-8000-000000000003';
+  const common = { repoPath: 'acme/app', triggerMode: 'webhook' } as const;
+
+  it('accepts the legacy connectionId shape and the new four-field shape', () => {
+    expect(CreateProjectRequest.safeParse({ ...common, connectionId: ID }).success).toBe(true);
+    expect(
+      CreateProjectRequest.safeParse({
+        ...common,
+        codeConnectionId: ID,
+        boardConnectionId: ID2,
+        boardPath: 'acme/board',
+      }).success,
+    ).toBe(true);
+    expect(CreateProjectRequest.safeParse({ ...common, codeConnectionId: ID }).success).toBe(true);
+  });
+
+  it('rejects both ids at once and neither id', () => {
+    expect(CreateProjectRequest.safeParse({ ...common, connectionId: ID, codeConnectionId: ID }).success).toBe(false);
+    expect(CreateProjectRequest.safeParse({ ...common }).success).toBe(false);
+  });
+
+  it('rejects a board id without a board path and a board path without a board id', () => {
+    expect(CreateProjectRequest.safeParse({ ...common, codeConnectionId: ID, boardConnectionId: ID2 }).success).toBe(
+      false,
+    );
+    expect(CreateProjectRequest.safeParse({ ...common, codeConnectionId: ID, boardPath: 'acme/board' }).success).toBe(
+      false,
+    );
   });
 });
 

@@ -521,11 +521,11 @@ export function runContractChecks(i: { pkg: ProviderPackage; deps: PluginDeps; f
   - `routeAccess`: `providers.list` `{ scope: 'user' }`, `connections.connectForm` and `connections.reconnect` `org('connection:create')`, `connections.boards` `org('connection:read')`.
 - Placeholders (named, replaced later): api `toConnectionDto` fills `health` from `status` only and `method/actingAs/connectedBy` from `config`/`linked_by_user_id` as null when absent (replaced by Task 16); `projects.service` fills `boardPath = repoPath`, `boardProvider = codeProvider`, both healths from `status`, account names null, and maps the legacy `connectionId` (replaced by Task 17); `runs.service` fills `ticketSide: 'board'`, `changeRequestUrl: null` (replaced by Task 29).
 
-- [ ] **Step 1: Write failing tests**: `ProviderDto parses the six spec providers`, `ConnectionDto requires health`, `ConnectFormRequest rejects a field over 4096 chars`, `CreateProjectRequest accepts the legacy connectionId shape and the new four-field shape, rejects both ids at once and a board id without a board path`, `RunDto changeRequestUrl rejects http and javascript URLs`, `Provider accepts "fake-board" and rejects "GitHub"`, `routeAccess has an entry for every route` (existing test, now covering the new keys), `providers.list is user scope and connections.connectForm is org connection:create`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test`; expect FAIL.
-- [ ] **Step 3: Implement** the schemas and routes; apply the named placeholders in api so `pnpm --filter @agentdesk/api typecheck` passes; update the web DTO fixtures so `mocks/msw/contract.test.ts` parses them.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/contracts test`, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/web test -- contract mocks`; expect PASS.
-- [ ] **Step 5: Commit** `feat(contracts): add provider, connection health, project board and run ref contracts`.
+- [x] **Step 1: Write failing tests**: `ProviderDto parses the six spec providers`, `ConnectionDto requires health`, `ConnectFormRequest rejects a field over 4096 chars`, `CreateProjectRequest accepts the legacy connectionId shape and the new four-field shape, rejects both ids at once and a board id without a board path`, `RunDto changeRequestUrl rejects http and javascript URLs`, `Provider accepts "fake-board" and rejects "GitHub"`, `routeAccess has an entry for every route` (existing test, now covering the new keys), `providers.list is user scope and connections.connectForm is org connection:create`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test`; expect FAIL.
+- [x] **Step 3: Implement** the schemas and routes; apply the named placeholders in api so `pnpm --filter @agentdesk/api typecheck` passes; update the web DTO fixtures so `mocks/msw/contract.test.ts` parses them.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/contracts test`, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/web test -- contract mocks`; expect PASS.
+- [x] **Step 5: Commit** `feat(contracts): add provider, connection health, project board and run ref contracts`.
 
 ### Task 4: Phase 1 migration: project board, run side and change request, provider refs, resolve_project by side
 

@@ -24,6 +24,10 @@ const expected: Record<RouteKey, RouteAccess> = {
   'connections.install': org('connection:create'),
   'connections.sync': org('connection:create'),
   'connections.repos': org('connection:read'),
+  'providers.list': { scope: 'user' },
+  'connections.connectForm': org('connection:create'),
+  'connections.reconnect': org('connection:create'),
+  'connections.boards': org('connection:read'),
   'projects.list': { scope: 'project-list', permission: 'project:read' },
   'projects.create': org('project:create'),
   'projects.get': project('project:read'),
@@ -140,8 +144,8 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 115 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(115);
+  it('matches the approved permission map for all 119 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(119);
     expect(routeAccess).toEqual(expected);
   });
 
@@ -157,12 +161,19 @@ describe('routeAccess', () => {
     }
   });
 
-  it('uses org-admin only on /api/orgs/ paths, self only on me.access and user only on the other me.* keys', () => {
+  it('uses org-admin only on /api/orgs/ paths, self only on me.access and user only on the other me.* keys and providers.list', () => {
     for (const [key, access] of Object.entries(routeAccess)) {
       if (access.scope === 'org-admin') expect(flat[key]?.path.startsWith('/api/orgs/'), key).toBe(true);
       expect(access.scope === 'self', key).toBe(key === 'me.access');
-      expect(access.scope === 'user', key).toBe(key.startsWith('me.') && key !== 'me.access');
+      expect(access.scope === 'user', key).toBe(
+        (key.startsWith('me.') && key !== 'me.access') || key === 'providers.list',
+      );
     }
+  });
+
+  it('providers.list is user scope and connections.connectForm is org connection:create', () => {
+    expect(routeAccess['providers.list']).toEqual({ scope: 'user' });
+    expect(routeAccess['connections.connectForm']).toEqual({ scope: 'org', permission: 'connection:create' });
   });
 
   it('names a project param that the path carries', () => {

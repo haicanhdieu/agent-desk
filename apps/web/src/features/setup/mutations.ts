@@ -416,7 +416,7 @@ export function useRefreshRepositories(org: string) {
 export function useInstallConnection(org: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (provider: 'github' | 'fake'): Promise<ConnectOutcome> => {
+    mutationFn: async (provider: string): Promise<ConnectOutcome> => {
       const usable = (c: ConnectionDto) => c.provider === provider && c.status === 'active' && c.capabilities.code;
       let linked: ConnectionDto | undefined;
       try {
@@ -433,7 +433,7 @@ export function useInstallConnection(org: string) {
         ]);
         return { kind: 'linked', connection: linked };
       }
-      const { url } = await api.connections.install({ params: { provider } });
+      const { url } = await api.connections.install({ params: { provider }, body: {} });
       return { kind: 'install', url };
     },
   });

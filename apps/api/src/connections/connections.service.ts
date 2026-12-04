@@ -9,7 +9,14 @@ import {
 } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { connections, organization, pollCursors, projects, withOrg, type Db } from '@agentdesk/db';
-import { Provider, can, type ConnectionDto, type InstallResponse, type RepoDto } from '@agentdesk/contracts';
+import {
+  Provider,
+  can,
+  type ConnectionDto,
+  type ConnectionHealth,
+  type InstallResponse,
+  type RepoDto,
+} from '@agentdesk/contracts';
 import { loadAccess, type AdapterRegistry, type NewConnection } from '@agentdesk/core';
 import { orgMembership } from '../access/check-access';
 import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
@@ -29,6 +36,13 @@ function manageUrlOf(config: ConnectionRow['config']): string | null {
   return typeof url === 'string' ? url : null;
 }
 
+/** Placeholder until Task 16: health is derived from the stored status only. */
+export function healthOfStatus(status: string): ConnectionHealth {
+  if (status === 'revoked') return 'needs_reconnect';
+  if (status === 'suspended') return 'unavailable';
+  return 'working';
+}
+
 export function toConnectionDto(row: ConnectionRow): ConnectionDto {
   const status = row.status === 'suspended' || row.status === 'revoked' ? row.status : 'active';
   return {
@@ -37,6 +51,11 @@ export function toConnectionDto(row: ConnectionRow): ConnectionDto {
     capabilities: row.capabilities,
     accountName: row.accountName,
     status,
+    health: healthOfStatus(row.status),
+    // Placeholders until Task 16 reads these from the connection's config and linking user.
+    method: null,
+    actingAs: null,
+    connectedBy: null,
     manageUrl: manageUrlOf(row.config),
     createdAt: row.createdAt.toISOString(),
   };

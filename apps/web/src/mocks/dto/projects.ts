@@ -16,6 +16,12 @@ const base = {
   setupStep: 'ready',
   // The size of one run; null until a project admin sets it (the default applies). `maxConcurrentRuns` above is derived.
   runnerSize: null,
+  // Every fixture project reads its tickets from the code host's own board (GitHub today).
+  boardProvider: 'github',
+  codeHealth: 'working',
+  boardHealth: 'working',
+  boardAccountName: null,
+  codeAccountName: null,
 } as const;
 
 export const projectFixtures: ProjectDto[] = [
@@ -25,6 +31,7 @@ export const projectFixtures: ProjectDto[] = [
     id: ids.project.invoicerApi,
     name: 'invoicer-api',
     repoPath: 'harbor-labs/invoicer-api',
+    boardPath: 'harbor-labs/invoicer-api',
     repoUrl: 'https://github.com/harbor-labs/invoicer-api',
     skillFileBaseUrl: 'https://github.com/harbor-labs/invoicer-api/blob/main/',
     defaultBranch: 'main',
@@ -43,6 +50,7 @@ export const projectFixtures: ProjectDto[] = [
     id: ids.project.invoicerWeb,
     name: 'invoicer-web',
     repoPath: 'harbor-labs/invoicer-web',
+    boardPath: 'harbor-labs/invoicer-web',
     repoUrl: 'https://github.com/harbor-labs/invoicer-web',
     skillFileBaseUrl: 'https://github.com/harbor-labs/invoicer-web/blob/main/',
     defaultBranch: 'main',
@@ -60,6 +68,7 @@ export const projectFixtures: ProjectDto[] = [
     id: ids.project.docsSite,
     name: 'docs-site',
     repoPath: 'kim-hale/docs-site',
+    boardPath: 'kim-hale/docs-site',
     repoUrl: 'https://github.com/kim-hale/docs-site',
     skillFileBaseUrl: 'https://github.com/kim-hale/docs-site/blob/main/',
     defaultBranch: 'main',
@@ -77,6 +86,7 @@ export const projectFixtures: ProjectDto[] = [
     id: ids.project.billingJobs,
     name: 'billing-jobs',
     repoPath: 'harbor-labs/billing-jobs',
+    boardPath: 'harbor-labs/billing-jobs',
     repoUrl: 'https://github.com/harbor-labs/billing-jobs',
     skillFileBaseUrl: 'https://github.com/harbor-labs/billing-jobs/blob/main/',
     defaultBranch: 'main',
@@ -94,6 +104,7 @@ export const projectFixtures: ProjectDto[] = [
     id: ids.project.storefront,
     name: 'storefront',
     repoPath: 'acme-co/storefront',
+    boardPath: 'acme-co/storefront',
     repoUrl: 'https://github.com/acme-co/storefront',
     skillFileBaseUrl: 'https://github.com/acme-co/storefront/blob/main/',
     defaultBranch: 'main',

@@ -158,6 +158,8 @@ function runOf(spec: RunSpec): RunDto {
     usage: null,
     waitReason: null,
     queuePosition: null,
+    ticketSide: 'board',
+    changeRequestUrl: null,
   };
 }
 

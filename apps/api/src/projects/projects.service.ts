@@ -24,6 +24,7 @@ import {
   TriggerMode,
   visibleProjects,
   type AllocationLimits,
+  type ConnectionHealth,
   type CreateProjectRequest,
   type Page,
   type PageQuery,
@@ -54,6 +55,7 @@ import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
 import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { ValidationProblemException } from '../common/zod-validation';
+import { healthOfStatus } from '../connections/connections.service';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { ResourceConflictException } from '../resources/platform-resources.service';
@@ -148,6 +150,7 @@ interface RepoLink {
   repoUrl: string | null;
   skillFileBaseUrl: string | null;
   codeProvider: Provider | null;
+  codeHealth: ConnectionHealth;
 }
 
 @Injectable()
@@ -199,7 +202,7 @@ export class ProjectsService {
     for (const row of rows) {
       const conn = byId.get(row.codeConnectionId);
       if (!conn) {
-        links.set(row.id, { repoUrl: null, skillFileBaseUrl: null, codeProvider: null });
+        links.set(row.id, { repoUrl: null, skillFileBaseUrl: null, codeProvider: null, codeHealth: 'unavailable' });
         continue;
       }
       const codeProvider = Provider.parse(conn.provider);
@@ -207,6 +210,7 @@ export class ProjectsService {
       const cloneUrl = this.registry.codeHost(codeProvider).repoUrl(project);
       links.set(row.id, {
         codeProvider,
+        codeHealth: healthOfStatus(conn.status),
         repoUrl: browserRepoUrl(cloneUrl),
         // No recorded branch means no trustworthy destination; never guess `main`.
         skillFileBaseUrl:
@@ -313,6 +317,13 @@ export class ProjectsService {
       codeProvider: repo.codeProvider,
       codeConnectionId: row.codeConnectionId,
       boardConnectionId: row.boardConnectionId,
+      // Placeholders until Task 17 reads the board's own provider, path, health and account names.
+      boardProvider: repo.codeProvider,
+      boardPath: row.repoPath,
+      codeHealth: repo.codeHealth,
+      boardHealth: repo.codeHealth,
+      boardAccountName: null,
+      codeAccountName: null,
       triggerMode: TriggerMode.parse(row.triggerMode),
       pollIntervalSeconds: PollInterval.parse(row.pollIntervalSeconds),
       runnerSize: runnerSizeOf(row),
@@ -337,7 +348,7 @@ export class ProjectsService {
     return this.toDto(
       row,
       counts.get(row.id),
-      links.get(row.id) ?? { repoUrl: null, skillFileBaseUrl: null, codeProvider: null },
+      links.get(row.id) ?? { repoUrl: null, skillFileBaseUrl: null, codeProvider: null, codeHealth: 'unavailable' },
       derived.get(row.id) ?? null,
     );
   }
@@ -395,7 +406,7 @@ export class ProjectsService {
           this.toDto(
             r,
             counts.get(r.id),
-            links.get(r.id) ?? { repoUrl: null, skillFileBaseUrl: null, codeProvider: null },
+            links.get(r.id) ?? { repoUrl: null, skillFileBaseUrl: null, codeProvider: null, codeHealth: 'unavailable' },
             derived.get(r.id) ?? null,
           ),
         ),
@@ -411,10 +422,13 @@ export class ProjectsService {
 
   async create(org: OrgContext, body: CreateProjectRequest): Promise<ProjectDto> {
     assertRepoPathShape(body.repoPath);
+    // The schema guarantees exactly one of the two; `connectionId` is the deprecated alias.
+    const codeConnectionId = body.codeConnectionId ?? body.connectionId;
+    if (codeConnectionId === undefined) throw new NotFoundException('Connection not found');
     const conn = await withOrg(
       this.db,
       org.orgId,
-      async (tx) => (await tx.select().from(connections).where(eq(connections.id, body.connectionId)).limit(1))[0],
+      async (tx) => (await tx.select().from(connections).where(eq(connections.id, codeConnectionId)).limit(1))[0],
     );
     if (!conn) throw new NotFoundException('Connection not found');
     // Provider call happens outside any transaction.
@@ -433,8 +447,10 @@ export class ProjectsService {
             name: body.name ?? body.repoPath,
             repoPath: body.repoPath,
             defaultBranch: repo.defaultBranch,
-            codeConnectionId: body.connectionId,
-            boardConnectionId: body.connectionId,
+            codeConnectionId,
+            // Placeholder until Task 17: the board is the code connection.
+            boardConnectionId: codeConnectionId,
+            boardPath: body.repoPath,
             triggerMode: body.triggerMode,
             ...(body.pollIntervalSeconds === undefined ? {} : { pollIntervalSeconds: body.pollIntervalSeconds }),
             setupStep: 'agent',

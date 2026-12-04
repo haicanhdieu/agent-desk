@@ -763,6 +763,25 @@ const impl: Impl = {
           : 'https://fake-provider.invalid/install',
     };
   },
+  // Placeholders until the Connections page task builds the provider catalog, form connect, reconnect and boards.
+  'providers.list': () => {
+    session();
+    return [];
+  },
+  'connections.connectForm': ({ params }) => {
+    session();
+    throw invalid('/provider', `No form connect method for ${params.provider}.`);
+  },
+  'connections.reconnect': ({ params }) => {
+    const { orgId } = session();
+    if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
+    throw invalid('/connectionId', 'This connection has no reconnect method.');
+  },
+  'connections.boards': ({ params }) => {
+    const { orgId } = session();
+    if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
+    return [];
+  },
   'connections.repos': ({ params }) => {
     const { orgId } = session();
     if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
@@ -783,7 +802,9 @@ const impl: Impl = {
   },
   'projects.create': ({ body }) => {
     const { orgId } = session();
-    const conn = db().connections.find((c) => c.id === body.connectionId && c.orgId === orgId);
+    // `connectionId` is the deprecated alias of `codeConnectionId`; the schema guarantees exactly one.
+    const codeConnectionId = body.codeConnectionId ?? body.connectionId;
+    const conn = db().connections.find((c) => c.id === codeConnectionId && c.orgId === orgId);
     if (!conn) throw invalid('/connectionId', 'Unknown connection.');
     if (!(db().repos[conn.id] ?? []).some((r) => r.repoPath === body.repoPath)) {
       throw invalid('/repoPath', 'The connection cannot see this repository.');
@@ -805,6 +826,13 @@ const impl: Impl = {
       codeProvider: conn.provider,
       codeConnectionId: conn.id,
       boardConnectionId: conn.id,
+      // The board is the code host's own until the setup task adds a separate board.
+      boardProvider: conn.provider,
+      boardPath: body.repoPath,
+      codeHealth: 'working',
+      boardHealth: 'working',
+      boardAccountName: null,
+      codeAccountName: null,
       triggerMode: body.triggerMode,
       pollIntervalSeconds: body.pollIntervalSeconds ?? 300,
       maxConcurrentRuns: 2,
@@ -1481,6 +1509,7 @@ const impl: Impl = {
 const STATUS: Partial<Record<RouteKey, number>> = {
   'connections.install': 201,
   'connections.sync': 201,
+  'connections.connectForm': 201,
   'projects.create': 201,
   'projectEnv.createVar': 201,
   'projectEnv.createSecret': 201,

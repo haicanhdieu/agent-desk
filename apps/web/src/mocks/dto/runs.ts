@@ -105,6 +105,8 @@ function fromSummary(r: RunSummary): MockRun {
     usage: null,
     waitReason: null,
     queuePosition: null,
+    ticketSide: 'board',
+    changeRequestUrl: null,
   };
 }
 
@@ -161,6 +163,8 @@ const ended = (
   usage: null,
   waitReason: null,
   queuePosition: null,
+  ticketSide: 'board',
+  changeRequestUrl: null,
 });
 
 /** Run 52 ran the custom prompt rule /triage: no skill, the prompt and the final prompt as recorded. */

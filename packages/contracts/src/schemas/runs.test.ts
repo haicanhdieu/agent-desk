@@ -47,6 +47,8 @@ const run = {
   usage: null,
   waitReason: null,
   queuePosition: null,
+  ticketSide: 'board',
+  changeRequestUrl: null,
 };
 
 const event = {
@@ -64,6 +66,23 @@ const event = {
   pauseReason: null,
   reopenedAt: null,
 };
+
+describe('RunDto ticket side and change request', () => {
+  it('requires ticketSide and changeRequestUrl and accepts an https URL', () => {
+    expect(RunDto.safeParse({ ...run, ticketSide: 'code' }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, ticketSide: 'other' }).success).toBe(false);
+    expect(RunDto.safeParse({ ...run, changeRequestUrl: 'https://git.example.com/a/b/pull/1' }).success).toBe(true);
+    const { ticketSide: _s, ...noSide } = run;
+    const { changeRequestUrl: _u, ...noUrl } = run;
+    expect(RunDto.safeParse(noSide).success).toBe(false);
+    expect(RunDto.safeParse(noUrl).success).toBe(false);
+  });
+
+  it('changeRequestUrl rejects http and javascript URLs', () => {
+    expect(RunDto.safeParse({ ...run, changeRequestUrl: 'http://git.example.com/a/b/pull/1' }).success).toBe(false);
+    expect(RunDto.safeParse({ ...run, changeRequestUrl: 'javascript:alert(1)' }).success).toBe(false);
+  });
+});
 
 describe('RunDto idle end', () => {
   it('carries the agent idle end in seconds', () => {

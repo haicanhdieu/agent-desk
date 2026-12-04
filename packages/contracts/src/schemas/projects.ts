@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PollInterval, Provider, SetupStep, TicketKind, TriggerMode } from '../enums';
+import { ConnectionHealth, PollInterval, Provider, SetupStep, TicketKind, TriggerMode } from '../enums';
 import {
   AGENT_AUTO_RESUME_MAX_MAX,
   AGENT_AUTO_RESUME_MAX_MIN,
@@ -29,6 +29,16 @@ export const ProjectDto = z.object({
   codeProvider: Provider.nullable(),
   codeConnectionId: Id,
   boardConnectionId: Id,
+  /** Provider of the board connection; null when the connection is missing. */
+  boardProvider: Provider.nullable(),
+  /** The board's path on its provider (the repository path when the board is the code host's own). */
+  boardPath: z.string(),
+  codeHealth: ConnectionHealth,
+  boardHealth: ConnectionHealth,
+  /** Account name of the board connection; null when unknown. */
+  boardAccountName: z.string().nullable(),
+  /** Account name of the code connection; null when unknown. */
+  codeAccountName: z.string().nullable(),
   triggerMode: TriggerMode,
   pollIntervalSeconds: PollInterval,
   /** Derived from the runner size and the effective maximum; null when no effective maximum is unlimited. */
@@ -48,13 +58,26 @@ export const ProjectDto = z.object({
 });
 export type ProjectDto = z.infer<typeof ProjectDto>;
 
-export const CreateProjectRequest = z.object({
-  name: z.string().min(1).optional(),
-  connectionId: Id,
-  repoPath: z.string().min(1),
-  triggerMode: TriggerMode,
-  pollIntervalSeconds: PollInterval.optional(),
-});
+export const CreateProjectRequest = z
+  .object({
+    name: z.string().min(1).optional(),
+    codeConnectionId: Id.optional(),
+    /** Deprecated alias of `codeConnectionId`. */
+    connectionId: Id.optional(),
+    repoPath: z.string().min(1),
+    boardConnectionId: Id.optional(),
+    boardPath: z.string().min(1).optional(),
+    triggerMode: TriggerMode,
+    pollIntervalSeconds: PollInterval.optional(),
+  })
+  .refine((v) => (v.codeConnectionId === undefined) !== (v.connectionId === undefined), {
+    message: 'Send exactly one of codeConnectionId and connectionId',
+    path: ['codeConnectionId'],
+  })
+  .refine((v) => (v.boardConnectionId === undefined) === (v.boardPath === undefined), {
+    message: 'Send boardConnectionId and boardPath together or not at all',
+    path: ['boardPath'],
+  });
 export type CreateProjectRequest = z.infer<typeof CreateProjectRequest>;
 
 const RUNS_PER_TICKET_MESSAGE = 'Runs per ticket must be a whole number from 0 to 50 (0 is unlimited)';
