@@ -9,7 +9,7 @@
   AD.MAIN = MAIN;
 
   /* ---------- layout ---------- */
-  const TABS = [['general', 'General', I.sliders], ['members', 'Members', I.people], ['invitations', 'Invitations', I.envelope15], ['audit', 'Audit log', I.clock], ['resources', 'Resources', I.gauge]];
+  const TABS = [['general', 'General', I.sliders], ['members', 'Members', I.people], ['invitations', 'Invitations', I.envelope15], ['connections', 'Connections', '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>'], ['audit', 'Audit log', I.clock], ['resources', 'Resources', I.gauge]];
   AD.settingsLayout = function (ctx, tab, mainHtml, overlay) {
     const p = ctx.perm;
     const links = TABS.filter(([id]) => AD.settingsTabAllowed(p, id)).map(([id, label, icon]) => `<a href="${AD.href('/o/' + ctx.orgSlug + '/settings/' + id)}" class="${id === tab ? 'on' : ''}"${id === tab ? ' aria-current="page"' : ''}>${icon}${label}</a>`).join('');

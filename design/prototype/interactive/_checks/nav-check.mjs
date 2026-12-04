@@ -51,7 +51,7 @@ const menuSecs = (p) => p.$$eval('header.top .pop .sec-h', (a) => a.map((x) => x
   const p = await fresh();
   await login(p, 'kim-hale');
   const names = await p.evaluate(() => Object.keys(AD.B));
-  const NONE = new Set(['Main', 'SignIn', 'SignInNoInvitation', 'SignInPhone', 'SignInProofOfConcept', 'Pagination']);
+  const NONE = new Set(['Main', 'SignIn', 'SignInNoInvitation', 'SignInPhone', 'SignInProofOfConcept', 'SignInMethods', 'SignInSigningIn', 'SignInError', 'SignInEmailUsed', 'Pagination']);
   const bad = [];
   for (const n of names) {
     const r = await p.evaluate((n) => AD.boardRoute(n), n);

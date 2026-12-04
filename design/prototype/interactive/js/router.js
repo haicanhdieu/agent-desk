@@ -42,6 +42,7 @@
     if (p[0] === 'index') return { screen: 'index', params: {} };
     // Create organization lives in the platform shell (navigation-consistency spec); the old URL redirects there.
     if (p[0] === 'orgs' && p[1] === 'new') return { screen: 'createorg.redirect', params: {} };
+    if (p[0] === 'profile' && n === 1) return { screen: 'profile', params: {} };
     if (p[0] === 'invitations' && n === 1) return { screen: 'myinvites', params: {} };
     if (p[0] === 'invitations' && n === 2) return { screen: 'accept', params: { token: p[1] } };
     if (p[0] === 'gallery' && p[1] === 'pagination') return { screen: 'gallery', params: {} };
