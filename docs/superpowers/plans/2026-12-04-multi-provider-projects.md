@@ -835,11 +835,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 1 SDK signatures.
 - Produces: the ADR (amends 0001's packages table, 0005, 0013, 0033, 0039) covering package layout, boundaries, plain-data rule, `PluginError`, capability ids, registry, contract versioning; a section "Paper review against Jira and Trello": a table with one row per SDK part (manifest, connect ways, webhook verify/parse, polling, ticket refs such as `ABC-12`, comments, author identity and identity link, board listing, connect by token or as a person) and columns "Jira", "Trello", "Contract method/field", "Gap", "Breaking or additive", from each provider's public API docs. Any breaking gap is listed as a blocker for phase 1 with the SDK change it needs. `architecture.md` §1 table and §3 name `packages/plugin-sdk` and `plugins/<provider>/` instead of `core/src/adapters/<provider>/`, and the dependency direction above; the `ENABLE_FAKE_PROVIDER` mention becomes `PROVIDER_PLUGINS`.
 
-- [ ] **Step 1: Draft** the ADR with the paper-review table; mark each gap.
-- [ ] **Step 2: Check** every breaking gap: if any, stop and report it to the orchestrator before Task 6/10 merge (spec: fixed before phase 1 merges).
-- [ ] **Step 3: Update** the ADR index and `architecture.md`.
-- [ ] **Step 4: Run** `pnpm exec prettier --check docs/adr/0045-*.md docs/conventions/architecture.md`; expect PASS.
-- [ ] **Step 5: Commit** `docs(adr): add ADR 0045 provider plugin SDK with Jira and Trello paper review`.
+- [x] **Step 1: Draft** the ADR with the paper-review table; mark each gap.
+- [x] **Step 2: Check** every breaking gap: if any, stop and report it to the orchestrator before Task 6/10 merge (spec: fixed before phase 1 merges).
+- [x] **Step 3: Update** the ADR index and `architecture.md`.
+- [x] **Step 4: Run** `pnpm exec prettier --check docs/adr/0045-*.md docs/conventions/architecture.md`; expect PASS.
+- [x] **Step 5: Commit** `docs(adr): add ADR 0045 provider plugin SDK with Jira and Trello paper review`.
 
 ### Task 13: Runner tools installed at pod start
 
