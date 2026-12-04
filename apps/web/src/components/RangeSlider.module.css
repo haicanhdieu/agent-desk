@@ -1,4 +1,5 @@
 .root {
+  --thumb: 16px;
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
   gap: 4px 12px;
@@ -20,6 +21,13 @@
 .track {
   position: relative;
   height: 20px;
+}
+.inset {
+  position: absolute;
+  inset: 0 calc(var(--thumb) / 2);
+}
+.usageInset {
+  padding-inline: calc(var(--thumb) / 2);
 }
 .rail {
   position: absolute;
@@ -56,16 +64,18 @@
 .input::-webkit-slider-thumb {
   appearance: none;
   pointer-events: auto;
-  width: 16px;
-  height: 16px;
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
   margin-top: 2px;
   border-radius: var(--radius-pill);
   cursor: grab;
 }
 .input::-moz-range-thumb {
   pointer-events: auto;
-  width: 14px;
-  height: 14px;
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
   border-radius: var(--radius-pill);
   cursor: grab;
 }
@@ -112,10 +122,11 @@
 }
 .dot {
   position: absolute;
-  top: 4px;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
+  top: 2px;
+  box-sizing: border-box;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-left: calc(var(--thumb) / -2);
   border-radius: var(--radius-pill);
   border: 2px solid var(--accent);
 }

@@ -100,17 +100,20 @@ export function RangeSlider({
       </span>
       <div className={styles.body}>
         <div className={styles.track}>
-          <div className={styles.rail} />
-          <div
-            className={styles.span}
-            style={{ left: pct(guaranteed), width: pct(Math.max(0, maximum - guaranteed)) }}
-          />
-          {readOnly ? (
-            <>
-              <span className={`${styles.dot} ${styles.solid}`} style={{ left: pct(guaranteed) }} />
-              <span className={`${styles.dot} ${styles.ring}`} style={{ left: pct(maximum) }} />
-            </>
-          ) : (
+          <div className={styles.inset}>
+            <div className={styles.rail} />
+            <div
+              className={styles.span}
+              style={{ left: pct(guaranteed), width: pct(Math.max(0, maximum - guaranteed)) }}
+            />
+            {readOnly && (
+              <>
+                <span className={`${styles.dot} ${styles.solid}`} style={{ left: pct(guaranteed) }} />
+                <span className={`${styles.dot} ${styles.ring}`} style={{ left: pct(maximum) }} />
+              </>
+            )}
+          </div>
+          {!readOnly && (
             <>
               {handle('guaranteed', guaranteed, moveGuaranteed, errors.guaranteed)}
               {handle('maximum', maximum, moveMaximum, errors.maximum)}
@@ -122,9 +125,11 @@ export function RangeSlider({
           <span>{`Maximum ${format(maximum)}`}</span>
         </div>
         {usage && (
-          <div className={styles.usage} aria-hidden="true">
-            <span className={styles.running} style={{ width: pct(usage.running) }} />
-            <span className={styles.borrowed} style={{ width: pct(usage.borrowed) }} />
+          <div className={styles.usageInset} aria-hidden="true">
+            <div className={styles.usage}>
+              <span className={styles.running} style={{ width: pct(usage.running) }} />
+              <span className={styles.borrowed} style={{ width: pct(usage.borrowed) }} />
+            </div>
           </div>
         )}
         <span className={styles.caption}>
