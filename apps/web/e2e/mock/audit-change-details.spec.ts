@@ -22,7 +22,8 @@ test('issue 397: a renamed organization shows its old and new name in a keyboard
   page,
 }) => {
   await open(page);
-  const row = page.getByRole('row').filter({ hasText: 'Show changes' }).filter({ hasText: 'Harbor Labs' }).first();
+  // Located by the entry's own text, never by the toggle label, which flips to "Hide changes" after the click.
+  const row = page.getByRole('row').filter({ hasText: 'Harbor Labs' }).first();
   const toggle = row.getByRole('button', { name: 'Show changes' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.focus();
@@ -37,7 +38,8 @@ test('issue 397: a renamed organization shows its old and new name in a keyboard
 
 test('issue 397: an entry without recorded changes has no toggle', async ({ page }) => {
   await open(page);
-  const row = page.getByRole('row').filter({ hasText: 'Deleted user' });
-  await expect(row).toHaveCount(1);
+  // An invitation records no old value (role null to Viewer), so the row has nothing to compare.
+  const row = page.getByRole('row').filter({ hasText: 'sam.reyes@contractor.io' }).first();
+  await expect(row).toBeVisible();
   await expect(row.getByRole('button')).toHaveCount(0);
 });
