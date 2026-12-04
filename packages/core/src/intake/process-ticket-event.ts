@@ -1,4 +1,5 @@
-import { and, eq, ne, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
+import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
 import {
   agents,
   connections,
@@ -12,15 +13,16 @@ import {
   type Db,
   type Tx,
 } from '@agentdesk/db';
-import { Provider, RuleTarget, type RunReply } from '@agentdesk/contracts';
+import { RuleTarget, type ProviderId, type RunReply, type TicketSide } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import { parseCommand } from '../router/parse-command';
 import { parseReply } from '../router/parse-reply';
 import { routeReply } from './route-reply';
 import type { DeliverReply } from './deliver-reply';
 import { isAuthorizedAuthor, routeEvent, type RuleRow } from '../router/route-event';
-import type { AdapterProject, AdapterRegistry, Ticket, TicketEvent } from '../adapters/types';
-import { toAdapterProject } from '../adapters/project';
+import { ConnectionUnavailableError } from '../providers/errors';
+import type { HostConnectionRow, PluginHost } from '../providers/host';
+import { connectionHealth } from '../providers/to-dto';
 import { normalizeLinkedRefs } from '../adapters/linked-refs';
 import { resolveRunOwner, runOwnerLogFields } from '../access/run-owner';
 import { isUniqueViolation } from './pg-errors';
@@ -28,9 +30,13 @@ import type { IntakeLogger } from './start-run';
 
 export type IntakeChannel = 'webhook' | 'poll';
 
+/** A plugin's ticket event, with the provider it came from and the side of the project it was seen on. */
+export type IntakeTicketEvent = TicketEvent & { provider: ProviderId; side: TicketSide };
+
 export interface IntakeDeps {
   db: Db;
-  registry: AdapterRegistry;
+  /** Binds a project's board and code connections to their plugins. */
+  host: PluginHost;
   /** Called after the run row is committed. Must not throw for ordinary Temporal failures (see startRunWorkflow). */
   startRun: (orgId: string, runId: string) => Promise<void>;
   /** Called after the transaction commits, with a `/reply` that may answer a waiting run. Failures come back as a result. */
@@ -52,9 +58,87 @@ export const OWNER_UNDETECTED_NOTICE =
 
 /** Where to post `OWNER_UNDETECTED_NOTICE`, decided inside the intake transaction and posted after it commits. */
 interface OwnerNotice {
-  provider: Provider;
-  project: AdapterProject;
+  side: TicketSide;
+  project: ProjectContext;
   ticketRef: string;
+}
+
+/** A project's paths and its two connections, read in the intake transaction. */
+interface ProjectContext {
+  repoPath: string;
+  /** Where tickets live on the board connection; a project that has none of its own uses its repository path. */
+  boardPath: string;
+  defaultBranch: string | null;
+  maxRunsPerTicket: number;
+  board: HostConnectionRow;
+  code: HostConnectionRow;
+}
+
+async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectContext | undefined> {
+  const [proj] = await tx
+    .select({
+      repoPath: projects.repoPath,
+      boardPath: projects.boardPath,
+      defaultBranch: projects.defaultBranch,
+      maxRunsPerTicket: projects.maxRunsPerTicket,
+      boardConnectionId: projects.boardConnectionId,
+      codeConnectionId: projects.codeConnectionId,
+    })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  if (!proj) return undefined;
+  const rows = await tx
+    .select()
+    .from(connections)
+    .where(inArray(connections.id, [proj.boardConnectionId, proj.codeConnectionId]));
+  const toRow = (id: string): HostConnectionRow | undefined => {
+    const c = rows.find((r) => r.id === id);
+    return (
+      c && {
+        id: c.id,
+        orgId: c.orgId,
+        provider: c.provider,
+        externalId: c.externalId,
+        config: c.config,
+        status: c.status,
+        capabilities: c.capabilities,
+      }
+    );
+  };
+  const board = toRow(proj.boardConnectionId);
+  const code = toRow(proj.codeConnectionId);
+  if (!board || !code) return undefined;
+  return {
+    repoPath: proj.repoPath,
+    boardPath: proj.boardPath === '' ? proj.repoPath : proj.boardPath,
+    defaultBranch: proj.defaultBranch,
+    maxRunsPerTicket: proj.maxRunsPerTicket,
+    board,
+    code,
+  };
+}
+
+/** Why a project cannot take events right now (a connection needs reconnecting or its plugin is gone), else null. */
+function connectionProblem(host: PluginHost, p: ProjectContext): 'needs_reconnect' | 'unavailable' | null {
+  const health = [connectionHealth(p.board, host.registry), connectionHealth(p.code, host.registry)];
+  if (health.includes('needs_reconnect')) return 'needs_reconnect';
+  return health.includes('unavailable') ? 'unavailable' : null;
+}
+
+/** Code-side events are served only while the board and the code connection are one connection (until Task 52). */
+function sideUnsupported(side: TicketSide, p: ProjectContext): boolean {
+  return side === 'code' && p.board.id !== p.code.id;
+}
+
+/** The ticket (board side) or change request (code side) through the connection of the event's side. */
+async function fetchBySide(deps: IntakeDeps, p: ProjectContext, side: TicketSide, ref: string): Promise<Ticket> {
+  if (side === 'board') {
+    const bound = await deps.host.bind(p.board);
+    return bound.board().getTicket({ boardPath: p.boardPath, ref });
+  }
+  const bound = await deps.host.bind(p.code);
+  return bound.code().getChangeRequest({ repoPath: p.repoPath, ref });
 }
 
 /** A reply to hand to the run's workflow once the intake transaction has committed. */
@@ -122,13 +206,13 @@ function commandColumn(body: string): string | null {
  */
 export async function processTicketEvent(
   deps: IntakeDeps,
-  event: TicketEvent,
+  event: IntakeTicketEvent,
   channel: IntakeChannel,
   known?: { orgId: string; projectId: string },
 ): Promise<IntakeResult> {
   const targets = known
     ? [known]
-    : await resolveProjects(deps.db, event.provider, event.externalId, event.repoPath, 'board');
+    : await resolveProjects(deps.db, event.provider, event.externalId, event.path, event.side);
   if (targets.length === 0) return recordUnknownProject(deps, event, channel);
 
   const results: IntakeResult[] = [];
@@ -152,7 +236,7 @@ export async function processTicketEvent(
 
 async function processForProject(
   deps: IntakeDeps,
-  event: TicketEvent,
+  event: IntakeTicketEvent,
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
 ): Promise<IntakeResult> {
@@ -200,11 +284,20 @@ async function deliverPendingReply(
 
 /** Best effort: a failed or slow post is logged by error name and never changes the intake outcome. */
 async function postOwnerNotice(deps: IntakeDeps, notice: OwnerNotice): Promise<void> {
+  const { project, ticketRef } = notice;
+  const post = async (): Promise<void> => {
+    if (notice.side === 'board') {
+      const bound = await deps.host.bind(project.board);
+      await bound.board().comment({ boardPath: project.boardPath, ref: ticketRef, text: OWNER_UNDETECTED_NOTICE });
+      return;
+    }
+    const bound = await deps.host.bind(project.code);
+    await bound
+      .code()
+      .commentOnChangeRequest({ repoPath: project.repoPath, ref: ticketRef, text: OWNER_UNDETECTED_NOTICE });
+  };
   try {
-    await withTimeout(
-      deps.registry.board(notice.provider).comment(notice.project, notice.ticketRef, OWNER_UNDETECTED_NOTICE),
-      deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS,
-    );
+    await withTimeout(post(), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS);
   } catch (err) {
     deps.log?.warn({ err: err instanceof Error ? err.name : 'unknown' }, 'owner notice not posted');
   }
@@ -219,7 +312,7 @@ async function postOwnerNotice(deps: IntakeDeps, notice: OwnerNotice): Promise<v
  */
 async function prefetchTicket(
   deps: IntakeDeps,
-  event: TicketEvent,
+  event: IntakeTicketEvent,
   target: { orgId: string; projectId: string },
 ): Promise<Prefetched | undefined> {
   const parsed = parseCommand(event.body);
@@ -252,36 +345,25 @@ async function prefetchTicket(
       .where(and(eq(rules.projectId, projectId), eq(rules.command, parsed.command)))
       .limit(1);
     if (!rule?.enabled) return undefined;
-    const [proj] = await tx
-      .select({
-        repoPath: projects.repoPath,
-        defaultBranch: projects.defaultBranch,
-        boardProvider: connections.provider,
-        boardExternalId: connections.externalId,
-      })
-      .from(projects)
-      .innerJoin(connections, eq(connections.id, projects.boardConnectionId))
-      .where(eq(projects.id, projectId))
-      .limit(1);
+    const proj = await loadProjectContext(tx, projectId);
     if (!proj) return undefined;
+    // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
+    if (connectionProblem(deps.host, proj) !== null || sideUnsupported(event.side, proj)) return undefined;
     // The desk's own bot is trusted to cause a fetch: its owner comes from the PR's links, which need the ticket.
     if (event.author === deps.botLogin) return proj;
-    // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the board.
+    // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the provider.
     const owner = await resolveRunOwner(tx, {
       projectId,
-      boardProvider: proj.boardProvider,
+      boardProvider: event.provider,
       event,
       botLogin: deps.botLogin,
     });
     return owner.kind === 'owner' ? proj : undefined;
   });
   if (!pre) return undefined;
-  const provider = Provider.safeParse(pre.boardProvider);
-  if (!provider.success) return undefined;
-  const board = deps.registry.board(provider.data);
   try {
     const ticket = await withTimeout(
-      board.getTicket(toAdapterProject(pre, pre.boardExternalId), event.ticketRef),
+      fetchBySide(deps, pre, event.side, event.ticketRef),
       deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS,
     );
     return { ok: true, ticket };
@@ -313,7 +395,7 @@ async function linkedIssueRefsOf(fetchTicket: () => Promise<Ticket>, log: Intake
 
 async function recordUnknownProject(
   deps: IntakeDeps,
-  event: TicketEvent,
+  event: IntakeTicketEvent,
   channel: IntakeChannel,
 ): Promise<IntakeResult> {
   // One insert with the final values and no RETURNING: the row is invisible to every tenant afterwards.
@@ -338,7 +420,7 @@ async function recordUnknownProject(
 async function routeInTx(
   deps: IntakeDeps,
   tx: Tx,
-  event: TicketEvent,
+  event: IntakeTicketEvent,
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
   prefetched: Prefetched | undefined,
@@ -378,7 +460,7 @@ async function routeInTx(
 async function decideInTx(
   deps: IntakeDeps,
   tx: Tx,
-  event: TicketEvent,
+  event: IntakeTicketEvent,
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
   inboundId: string,
@@ -393,6 +475,15 @@ async function decideInTx(
   // A suspended org starts nothing (ADR-0038, BR-39). Read by the resolved org id in this transaction; the event is
   // recorded and the poll cursor moves past it, so nothing replays after reactivation. A missing row is not suspended.
   if (await isOrgSuspended(tx, orgId)) return finish('ignored_org_suspended', 'organization suspended');
+
+  const proj = await loadProjectContext(tx, projectId);
+  if (!proj) return finish('ignored_unknown_project', 'project no longer exists');
+  // A connection that needs reconnecting, or whose plugin is not installed, takes no events: nothing is read or posted.
+  const problem = connectionProblem(deps.host, proj);
+  if (problem !== null) return finish('ignored_connection', problem);
+  if (sideUnsupported(event.side, proj)) {
+    return finish('ignored_target', 'code-side events need the board and code connection to be one connection');
+  }
 
   // Serialise deliveries of the same comment: the loser waits here until the winner commits, then sees its run below
   // (otherwise its guards could see the winner's fresh run first and report ignored_active_run).
@@ -432,23 +523,6 @@ async function decideInTx(
     .limit(1);
   if (sameComment) return finish('duplicate_comment', 'a run already exists for this comment');
 
-  const [proj] = await tx
-    .select({
-      repoPath: projects.repoPath,
-      defaultBranch: projects.defaultBranch,
-      maxRunsPerTicket: projects.maxRunsPerTicket,
-      boardProvider: connections.provider,
-      boardExternalId: connections.externalId,
-    })
-    .from(projects)
-    .innerJoin(connections, eq(connections.id, projects.boardConnectionId))
-    .where(eq(projects.id, projectId))
-    .limit(1);
-  if (!proj) return finish('ignored_unknown_project', 'project no longer exists');
-
-  const provider = Provider.parse(proj.boardProvider);
-  const board = deps.registry.board(provider);
-  const adapterProject = toAdapterProject(proj, proj.boardExternalId);
   /** The prefetched ticket (or its failure); a lazy, bounded fetch only when nothing was prefetched. */
   let fetched: Promise<Ticket> | undefined;
   const fetchTicket = (): Promise<Ticket> =>
@@ -456,7 +530,7 @@ async function decideInTx(
       ? prefetched.ok
         ? Promise.resolve(prefetched.ticket)
         : Promise.reject(prefetched.err)
-      : withTimeout(board.getTicket(adapterProject, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS));
+      : withTimeout(fetchBySide(deps, proj, event.side, event.ticketRef), deps.ticketTimeoutMs ?? TICKET_TIMEOUT_MS));
 
   const ruleRows = await tx.select().from(rules).where(eq(rules.projectId, projectId));
   const ruleList: RuleRow[] = ruleRows.map((r) => ({
@@ -472,7 +546,11 @@ async function decideInTx(
     enabled: r.enabled,
   }));
 
-  const onTicket = and(eq(runs.projectId, projectId), eq(runs.ticketRef, event.ticketRef));
+  const onTicket = and(
+    eq(runs.projectId, projectId),
+    eq(runs.ticketRef, event.ticketRef),
+    eq(runs.ticketSide, event.side),
+  );
   const [counted] = await tx
     .select({ total: sql<number>`count(*)::int` })
     .from(runs)
@@ -497,7 +575,7 @@ async function decideInTx(
     owner: async () => {
       const owner = await resolveRunOwner(tx, {
         projectId,
-        boardProvider: proj.boardProvider,
+        boardProvider: event.provider,
         event,
         botLogin: deps.botLogin,
         ...(event.author === deps.botLogin ? { linkedIssueRefs: await linkedIssueRefsOf(fetchTicket, deps.log) } : {}),
@@ -532,7 +610,7 @@ async function decideInTx(
       )
       .limit(1);
     if (earlier) return result;
-    return { ...result, notice: { provider, project: adapterProject, ticketRef: event.ticketRef } };
+    return { ...result, notice: { side: event.side, project: proj, ticketRef: event.ticketRef } };
   }
 
   // The router fetches the ticket only when it needs it; the run's snapshot columns always want it.
@@ -547,11 +625,14 @@ async function decideInTx(
   const kind = ticket?.kind ?? event.ticketKind;
   if (!kind) return finish('ignored_target', 'ticket kind unknown');
   const refNumber = Number(event.ticketRef);
-  const number = ticket?.number ?? (Number.isInteger(refNumber) ? refNumber : undefined);
+  const number = Number.isInteger(refNumber) ? refNumber : undefined;
   if (number === undefined && kind === 'pr') return finish('ignored_target', 'pull request number unknown');
-  const checkoutRef = deps.registry.codeHost(provider).checkoutRef({
+  // The checkout ref is the code connection's plugin's call, whichever side the trigger came from; it needs no credential.
+  const codePart = deps.host.registry.get(proj.code.provider)?.runtime().code;
+  if (!codePart) throw new ConnectionUnavailableError('no installed plugin serves code for this project');
+  const checkoutRef = codePart.checkoutRef({
     kind,
-    number: number ?? 0,
+    ref: ticket?.ref ?? event.ticketRef,
     ...(proj.defaultBranch !== null ? { defaultBranch: proj.defaultBranch } : {}),
   });
 
@@ -588,6 +669,7 @@ async function decideInTx(
           skillName: decision.rule.skillName,
           prompt: decision.rule.prompt,
           ticketRef: event.ticketRef,
+          ticketSide: event.side,
           ticketKind: kind,
           ticketNumber: number ?? null,
           ticketTitle: ticket?.title ?? null,

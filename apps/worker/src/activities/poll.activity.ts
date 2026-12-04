@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { Provider } from '@agentdesk/contracts';
 import {
+  fromLegacyEvent,
   processTicketEvent,
   makeDeliverReply,
   startRunWorkflow,
@@ -10,6 +11,7 @@ import {
   type Clock,
   type Config,
   type IntakeDeps,
+  type PluginHost,
   type PollResult,
   type ReplyUpdater,
   type WorkflowStarter,
@@ -67,6 +69,8 @@ export interface PollScheduleOps {
 export interface PollDeps {
   db: Db;
   registry: AdapterRegistry;
+  /** The plugin host the intake routes through; the old adapters still do the polling until Task 20. */
+  host: PluginHost;
   starter: WorkflowStarter & ReplyUpdater;
   clock: Clock;
   config: Pick<Config, 'POLL_MAX_BACKOFF_SECONDS' | 'BOT_NAME'>;
@@ -180,7 +184,7 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
       };
       const intake: IntakeDeps = {
         db: deps.db,
-        registry: deps.registry,
+        host: deps.host,
         clock: deps.clock,
         botLogin: deps.config.BOT_NAME,
         ...(log ? { log } : {}),
@@ -188,7 +192,7 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
         deliverReply: makeDeliverReply(deps.starter, log),
       };
       try {
-        for (const event of result.events) await processTicketEvent(intake, event, 'poll', input);
+        for (const event of result.events) await processTicketEvent(intake, fromLegacyEvent(event), 'poll', input);
       } catch {
         return backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now);
       }

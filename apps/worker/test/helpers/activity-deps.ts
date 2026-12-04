@@ -1,4 +1,14 @@
-import { createAdapterRegistry, parseConfig, type KubeGateway } from '@agentdesk/core';
+import {
+  MemorySecretStore,
+  createAdapterRegistry,
+  createPluginHost,
+  createProviderRegistry,
+  parseConfig,
+  stubProviderPackage,
+  type Clock,
+  type KubeGateway,
+  type PluginHost,
+} from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
 import { createActivities } from '../../src/activities';
 
@@ -34,6 +44,29 @@ export interface Recorded {
 
 export const newRecorded = (): Recorded => ({ gate: [], handleSignals: [], schedules: [] });
 
+/** A plugin host over a stub `fake` provider with no runtime: tests that never reach the intake just need one to exist. */
+export function stubPluginHost(db: Db, clock: Clock): PluginHost {
+  const log = { warn: () => undefined };
+  return createPluginHost({
+    db,
+    secrets: new MemorySecretStore(),
+    registry: createProviderRegistry({
+      enabled: ['fake-code', 'fake-board'],
+      packages: [stubProviderPackage({ id: 'fake' })],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: 'http://localhost',
+        log,
+      }),
+      log,
+    }),
+    clock,
+    log,
+  });
+}
+
 export function build(warnings?: string[], rec: Recorded = newRecorded(), db?: Db) {
   const config = parseConfig({
     NODE_ENV: 'test',
@@ -49,11 +82,13 @@ export function build(warnings?: string[], rec: Recorded = newRecorded(), db?: D
     FAKE_STATE_DIR: 'unused',
   });
   const clock = { now: () => new Date('2026-01-01T00:00:00Z') };
+  // The default pool is lazy: nothing reads the database unless a test passes a real one.
+  const pool = db ?? createDb('postgres://nobody@127.0.0.1:1/none');
   return createActivities({
-    // The default pool is lazy: nothing reads the database unless a test passes a real one.
-    db: db ?? createDb('postgres://nobody@127.0.0.1:1/none'),
+    db: pool,
     kube,
     adapters: createAdapterRegistry(config, clock),
+    host: stubPluginHost(pool, clock),
     secrets: { get: async () => null, put: async () => undefined, delete: async () => undefined },
     signaller: { signalRun: async () => undefined },
     clock,

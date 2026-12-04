@@ -18,6 +18,7 @@ import {
   FAKE_SIGNATURE_HEADER,
   FakeStore,
   fakeSignature,
+  fromLegacyEvent,
   systemClock,
   type AdapterRegistry,
   type PostedComment,
@@ -159,7 +160,7 @@ export class FakeController {
     const headers = { [FAKE_SIGNATURE_HEADER]: fakeSignature(payload, this.config.FAKE_WEBHOOK_SECRET) };
     const event = await this.registry.board('fake').verifyAndParseWebhook(headers, payload, async () => undefined);
     if (event === 'bad_signature' || event === null) throw new BadRequestException('Could not build a webhook event');
-    const result = await this.intake.process(event, 'webhook');
+    const result = await this.intake.process(fromLegacyEvent(event), 'webhook');
     return { commentId: comment.id, outcome: result.outcome, ...(result.runId ? { runId: result.runId } : {}) };
   }
 

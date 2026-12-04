@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Provider } from '@agentdesk/contracts';
-import type { AdapterRegistry, BoardAdapter } from '@agentdesk/core';
+import { fromLegacyEvent, type AdapterRegistry, type BoardAdapter } from '@agentdesk/core';
 import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
 import { IntakeService } from './intake.service';
 
@@ -51,7 +51,7 @@ export class WebhooksController {
     if (event === 'bad_signature') throw new UnauthorizedException('Invalid signature');
     if (event === null) return { outcome: 'ignored' };
 
-    const result = await this.intake.process(event, 'webhook');
+    const result = await this.intake.process(fromLegacyEvent(event), 'webhook');
     if (result.outcome === 'run_created') void reply.status(202);
     // A suspension is not revealed to the sender: same body as an event with no command (ADR-0038).
     if (result.outcome === 'ignored_org_suspended') return { outcome: 'ignored' };

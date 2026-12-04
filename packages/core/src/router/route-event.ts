@@ -1,5 +1,5 @@
 import type { RuleDto, TicketKind } from '@agentdesk/contracts';
-import type { Ticket, TicketEvent } from '../adapters/types';
+import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
 import { parseCommand } from './parse-command';
 
 /** The slice of a rule the router reads. Structural, so a parsed DB row or a RuleDto both fit. */
@@ -48,15 +48,10 @@ export type RouteDecision =
     }
   | { kind: 'ignored'; outcome: IgnoredOutcome; detail: string };
 
-const AUTHORIZED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
-
-/** The comment author may trigger runs: the desk's own bot, or an OWNER / MEMBER / COLLABORATOR. */
-export function isAuthorizedAuthor(
-  event: Pick<TicketEvent, 'author' | 'authorAssociation'>,
-  botLogin: string,
-): boolean {
+/** The comment author may trigger runs: the desk's own bot, or an author the plugin marked trusted. */
+export function isAuthorizedAuthor(event: Pick<TicketEvent, 'author' | 'authorTrusted'>, botLogin: string): boolean {
   const isBot = botLogin !== '' && event.author === botLogin;
-  return isBot || AUTHORIZED_ASSOCIATIONS.has(event.authorAssociation);
+  return isBot || event.authorTrusted;
 }
 
 const ignored = (outcome: IgnoredOutcome, detail: string): RouteDecision => ({ kind: 'ignored', outcome, detail });
@@ -69,7 +64,7 @@ export async function routeEvent(input: RouteInput): Promise<RouteDecision> {
   if (!parsed) return ignored('ignored_no_command', 'first line is not a command');
 
   if (!isAuthorizedAuthor(event, botLogin)) {
-    return ignored('ignored_unauthorized', `author association ${event.authorAssociation || 'unknown'} is not allowed`);
+    return ignored('ignored_unauthorized', 'the comment author is not trusted on this ticket');
   }
 
   const owner = await input.owner();

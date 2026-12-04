@@ -13,6 +13,7 @@ import {
   type AdapterRegistry,
   type Config,
   type KubeGateway,
+  type PluginHost,
   type PriceSourceRegistry,
   type SecretStore,
 } from '@agentdesk/core';
@@ -22,7 +23,7 @@ import { pollScheduleOps } from './activities/poll-ops';
 import { temporalOps } from './activities/temporal-ops';
 import { ensureResourceGate } from './resource-gate-boot';
 import { ensureSchedules } from './schedules';
-import { ADAPTERS, CONFIG, DB, KUBE, PRICE_SOURCES, SECRET_STORE, WorkerModule } from './worker.module';
+import { ADAPTERS, CONFIG, DB, KUBE, PLUGIN_HOST, PRICE_SOURCES, SECRET_STORE, WorkerModule } from './worker.module';
 
 async function main(): Promise<void> {
   const app = await NestFactory.createApplicationContext(WorkerModule);
@@ -48,6 +49,7 @@ async function main(): Promise<void> {
         gate: client.workflow,
         kube: app.get<KubeGateway>(KUBE),
         adapters: app.get<AdapterRegistry>(ADAPTERS),
+        host: app.get<PluginHost>(PLUGIN_HOST),
         secrets: app.get<SecretStore>(SECRET_STORE),
         signaller: ops,
         temporal: ops,

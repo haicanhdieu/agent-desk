@@ -23,6 +23,7 @@ export * from './router/parse-reply';
 export * from './router/route-event';
 export * from './router/prompt';
 export * from './intake/process-ticket-event';
+export * from './intake/legacy-event';
 export * from './intake/start-run';
 export * from './intake/deliver-reply';
 export * from './intake/sweep';

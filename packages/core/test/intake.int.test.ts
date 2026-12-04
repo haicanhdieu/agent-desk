@@ -17,16 +17,21 @@ import {
   type Db,
 } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
-import type { AdapterRegistry, BoardAdapter, CodeHostAdapter, Ticket, TicketEvent } from '../src';
+import type { BoardPart, CodePart, ProviderRuntime, Ticket } from '@agentdesk/plugin-sdk';
 import {
   copyRoleTemplates,
+  createPluginHost,
+  createProviderRegistry,
   isUniqueViolation,
+  MemorySecretStore,
   OWNER_UNDETECTED_NOTICE,
   processTicketEvent,
   startRunWorkflow,
+  stubProviderPackage,
   sweepOutbox,
   type DeliverReply,
   type IntakeDeps,
+  type IntakeTicketEvent as TicketEvent,
   type WorkflowStarter,
 } from '../src';
 import { botTriggerEvent } from './fixtures/bot-comment';
@@ -53,6 +58,8 @@ interface Seed {
   orgId: string;
   projectId: string;
   externalId: string;
+  /** External id of the code connection when `separateCode` is set; otherwise unused. */
+  codeExternalId: string;
   repoPath: string;
   /** Login of the linked commenter (account ('fake', author)); unique per seed, so the link is never ambiguous. */
   author: string;
@@ -91,6 +98,10 @@ async function seed(
     extraAccountIds?: string[];
     /** A new org that links the same installation and repo as `like`, with the same commenter (ADR-0039). */
     like?: Seed;
+    /** Status of the board connection row (`revoked` reads as needs_reconnect). */
+    connectionStatus?: string;
+    /** The code connection is a second connection (own external id) instead of the board connection. */
+    separateCode?: boolean;
   } = {},
 ): Promise<Seed> {
   seq += 1;
@@ -105,6 +116,7 @@ async function seed(
   const orgId = randomUUID();
   const externalId = over.like?.externalId ?? `fake-${orgId}`;
   const repoPath = over.like?.repoPath ?? `acme/app-${seq}`;
+  const codeExternalId = `fake-code-${orgId}`;
   const roleIds: Record<string, string> = {};
   const projectId = await withOrg(db, orgId, async (tx) => {
     await copyRoleTemplates(tx, orgId);
@@ -117,15 +129,28 @@ async function seed(
         externalId,
         accountName: 'acme',
         capabilities: { code: true, board: true },
+        ...(over.connectionStatus !== undefined ? { status: over.connectionStatus } : {}),
       })
       .returning({ id: connections.id });
+    const [codeConn] = over.separateCode
+      ? await tx
+          .insert(connections)
+          .values({
+            orgId,
+            provider: 'fake',
+            externalId: codeExternalId,
+            accountName: 'acme-code',
+            capabilities: { code: true, board: true },
+          })
+          .returning({ id: connections.id })
+      : [conn];
     const [p] = await tx
       .insert(projects)
       .values({
         orgId,
         name: repoPath,
         repoPath,
-        codeConnectionId: conn!.id,
+        codeConnectionId: codeConn!.id,
         boardConnectionId: conn!.id,
         ...(over.maxRunsPerTicket ? { maxRunsPerTicket: over.maxRunsPerTicket } : {}),
       })
@@ -157,55 +182,93 @@ async function seed(
     }
     return p!.id;
   });
-  return { orgId, projectId, externalId, repoPath, author, ownerId, roleIds };
+  return { orgId, projectId, externalId, codeExternalId, repoPath, author, ownerId, roleIds };
 }
 
 const ticket = (n: number): Ticket => ({
   ref: String(n),
   kind: 'issue',
-  number: n,
   title: `Ticket ${n}`,
   url: `http://fake.invalid/issues/${n}`,
   labels: [{ name: 'bug', color: 'ff0000' }],
   linkedRefs: [],
 });
 
-function harness(over: Partial<IntakeDeps> = {}, getTicketImpl?: (ref: string) => Promise<Ticket>) {
-  const getTicket = vi.fn(async (_p: unknown, ref: string) => (getTicketImpl ?? (async (r) => ticket(Number(r))))(ref));
-  const comment = vi.fn(async (_p: unknown, _ref: string, _text: string) => 'posted-1');
-  const board = { getTicket, comment } as unknown as BoardAdapter; // only getTicket and comment are exercised by the intake
-  const host = {
-    checkoutRef: (t: { kind: string; number: number }) => (t.kind === 'pr' ? `refs/pull/${t.number}/head` : 'main'),
-  } as unknown as CodeHostAdapter; // only checkoutRef is exercised by the intake
-  const registry: AdapterRegistry = { board: () => board, codeHost: () => host, providers: () => ['fake'] };
+/** A real plugin host over one stub `fake` provider whose board and code parts are the given doubles. */
+function makeHost(parts: { board: BoardPart; code: CodePart }, installed = true) {
+  const runtime: Partial<ProviderRuntime> = { board: parts.board, code: parts.code };
+  const registry = createProviderRegistry({
+    enabled: installed ? ['fake-code', 'fake-board'] : [],
+    packages: [stubProviderPackage({ id: 'fake', runtime })],
+    deps: () => ({
+      config: {},
+      fetch: globalThis.fetch,
+      now: () => new Date(),
+      publicOrigin: 'http://localhost',
+      log: { warn: () => undefined },
+    }),
+    log: { warn: () => undefined },
+  });
+  return createPluginHost({
+    db,
+    secrets: new MemorySecretStore(),
+    registry,
+    clock: { now: () => new Date('2026-11-12T00:00:00Z') },
+    log: { warn: () => undefined },
+  });
+}
+
+function harness(
+  over: Partial<IntakeDeps> = {},
+  getTicketImpl?: (ref: string) => Promise<Ticket>,
+  opts: { installed?: boolean } = {},
+) {
+  const impl = getTicketImpl ?? (async (r: string) => ticket(Number(r)));
+  const getTicket = vi.fn(async (_ctx: unknown, i: { boardPath: string; ref: string }) => impl(i.ref));
+  const comment = vi.fn(async (_ctx: unknown, _i: { boardPath: string; ref: string; text: string }) => ({
+    commentId: 'posted-1',
+  }));
+  const getChangeRequest = vi.fn(async (_ctx: unknown, i: { repoPath: string; ref: string }) => impl(i.ref));
+  const commentOnChangeRequest = vi.fn(async (_ctx: unknown, _i: { repoPath: string; ref: string; text: string }) => ({
+    commentId: 'posted-cr',
+  }));
+  // Only the methods the intake calls are given; the rest of each part is never reached.
+  const board = { getTicket, comment } as unknown as BoardPart;
+  const code = {
+    getChangeRequest,
+    commentOnChangeRequest,
+    checkoutRef: (t: { kind: string; ref: string }) => (t.kind === 'pr' ? `refs/pull/${t.ref}/head` : 'main'),
+  } as unknown as CodePart;
+  const host = makeHost({ board, code }, opts.installed ?? true);
   const startRun = vi.fn(async (_orgId: string, _runId: string) => {});
   const deliverReply = vi.fn<DeliverReply>(async () => 'delivered');
   const deps: IntakeDeps = {
     db,
-    registry,
+    host,
     startRun,
     deliverReply,
     clock: { now: () => new Date('2026-11-12T00:00:00Z') },
     botLogin: 'agentdesk[bot]',
     ...over,
   };
-  return { deps, startRun, getTicket, comment, deliverReply };
+  return { deps, startRun, getTicket, comment, getChangeRequest, commentOnChangeRequest, deliverReply };
 }
 
 const eventFor = (s: Seed, over: Partial<TicketEvent> = {}): TicketEvent => {
   const id = randomUUID();
   return {
     provider: 'fake',
+    side: 'board',
     deliveryId: `d-${id}`,
     commentId: `c-${id}`,
     externalId: s.externalId,
-    repoPath: s.repoPath,
+    path: s.repoPath,
     ticketRef: '7',
     ticketKind: 'issue',
     body: '/code-review fast',
     author: s.author,
     authorId: s.author,
-    authorAssociation: 'MEMBER',
+    authorTrusted: true,
     createdAt: '2026-11-12T00:00:00Z',
     ...over,
   };
@@ -281,7 +344,7 @@ describe('processTicketEvent', () => {
     const s = await seed();
     const h = harness();
     const noCmd = eventFor(s, { body: 'hi\n/code-review' });
-    const contrib = eventFor(s, { authorAssociation: 'CONTRIBUTOR', author: 'mallory' });
+    const contrib = eventFor(s, { authorTrusted: false, author: 'mallory' });
     expect((await processTicketEvent(h.deps, noCmd, 'webhook')).outcome).toBe('ignored_no_command');
     expect((await processTicketEvent(h.deps, contrib, 'webhook')).outcome).toBe('ignored_unauthorized');
     const rows = await inboundOf(s);
@@ -292,7 +355,7 @@ describe('processTicketEvent', () => {
       ticketRef: '7',
       command: 'code-review',
     });
-    expect(byOutcome('ignored_unauthorized')?.detail).toContain('CONTRIBUTOR');
+    expect(byOutcome('ignored_unauthorized')?.detail).toContain('not trusted');
     expect(await runsOf(s)).toHaveLength(0);
     expect(h.startRun).not.toHaveBeenCalled();
   });
@@ -324,7 +387,7 @@ describe('processTicketEvent', () => {
   it('skips resolution when the project is known', async () => {
     const s = await seed();
     const h = harness();
-    const e = eventFor(s, { externalId: 'whatever', repoPath: 'elsewhere/x' });
+    const e = eventFor(s, { externalId: 'whatever', path: 'elsewhere/x' });
     const r = await processTicketEvent(h.deps, e, 'poll', { orgId: s.orgId, projectId: s.projectId });
     expect(r.outcome).toBe('run_created');
     expect((await runsOf(s))[0]?.triggerSource).toBe('polling');
@@ -846,11 +909,11 @@ describe('processTicketEvent: run owner', () => {
       const h = harness();
       const e = botTriggerEvent(eventFor(s), BOT_AT);
       expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
-      expect(h.comment).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ repoPath: s.repoPath }),
-        '7',
-        OWNER_UNDETECTED_NOTICE,
-      );
+      expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        boardPath: s.repoPath,
+        ref: '7',
+        text: OWNER_UNDETECTED_NOTICE,
+      });
       expect(await runsOf(s)).toHaveLength(0);
       expect(h.startRun).not.toHaveBeenCalled();
     });
@@ -898,7 +961,7 @@ describe('processTicketEvent: run owner', () => {
       });
       expect(warn).toHaveBeenCalledWith({ err: 'Error' }, 'owner notice not posted');
 
-      h.comment.mockImplementationOnce(() => new Promise<string>(() => {}));
+      h.comment.mockImplementationOnce(() => new Promise<{ commentId: string }>(() => {}));
       expect((await processTicketEvent(h.deps, botTriggerEvent(eventFor(s), BOT_AT), 'webhook')).outcome).toBe(
         'ignored_owner_unlinked',
       );
@@ -1138,7 +1201,7 @@ describe('processTicketEvent: the ticket fetch holds no database connection', ()
     const s = await seed();
     const h = harness();
     await processTicketEvent(h.deps, eventFor(s, { body: 'just chatting' }), 'webhook');
-    await processTicketEvent(h.deps, eventFor(s, { authorAssociation: 'NONE' }), 'webhook');
+    await processTicketEvent(h.deps, eventFor(s, { authorTrusted: false }), 'webhook');
     await processTicketEvent(h.deps, eventFor(s, { body: '/unknown-cmd' }), 'webhook');
     expect(h.getTicket).not.toHaveBeenCalled();
     const first = eventFor(s);
@@ -1343,11 +1406,11 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('ignored_reply_no_run');
   });
 
-  it.each(['NONE', 'CONTRIBUTOR', 'FIRST_TIMER'])('association %s is ignored', async (association) => {
+  it('an untrusted author is ignored', async () => {
     const s = await seed();
     await waitingRun(s);
     const h = harness();
-    const r = await processTicketEvent(h.deps, reply(s, 'x', { authorAssociation: association }), 'webhook');
+    const r = await processTicketEvent(h.deps, reply(s, 'x', { authorTrusted: false }), 'webhook');
     expect(r.outcome).toBe('ignored_unauthorized');
     expect(h.deliverReply).not.toHaveBeenCalled();
   });
@@ -1426,7 +1489,7 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     const s = await seed();
     await waitingRun(s);
     const h = harness();
-    const e = reply(s, 'x', { author: 'agentdesk[bot]', authorId: 'agentdesk[bot]', authorAssociation: 'NONE' });
+    const e = reply(s, 'x', { author: 'agentdesk[bot]', authorId: 'agentdesk[bot]', authorTrusted: false });
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_reply_bot');
     expect(h.deliverReply).not.toHaveBeenCalled();
   });
@@ -1508,5 +1571,169 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     expect(JSON.stringify(rows)).not.toContain('SECRET-');
     const events = await admin.query(`select * from run_events where org_id = $1`, [s.orgId]);
     expect(JSON.stringify(events.rows)).not.toContain('SECRET-');
+  });
+});
+
+describe('processTicketEvent: intake on the plugin host, by ticket side', () => {
+  const codeEvent = (s: Seed, over: Partial<TicketEvent> = {}) =>
+    eventFor(s, { side: 'code', ticketRef: '8', ticketKind: 'pr', ...over });
+
+  it('a board comment creates a run with ticket_side board and the checkout ref from the code plugin', async () => {
+    const s = await seed();
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const r = await processTicketEvent(h.deps, eventFor(s, { ticketRef: '8', ticketKind: 'pr' }), 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'board', checkoutRef: 'refs/pull/8/head' }]);
+    expect(h.getTicket).toHaveBeenCalledWith(expect.anything(), { boardPath: s.repoPath, ref: '8' });
+    expect(h.getChangeRequest).not.toHaveBeenCalled();
+  });
+
+  it('same comment twice by webhook then poll creates one run (BR-16)', async () => {
+    const s = await seed();
+    const h = harness();
+    const first = eventFor(s);
+    expect((await processTicketEvent(h.deps, first, 'webhook')).outcome).toBe('run_created');
+    const polled = { ...first, deliveryId: `d-${randomUUID()}` };
+    const r = await processTicketEvent(h.deps, polled, 'poll', { orgId: s.orgId, projectId: s.projectId });
+    expect(r.outcome).toBe('duplicate_comment');
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(h.startRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('an untrusted author creates no run (BR-15)', async () => {
+    const s = await seed();
+    const h = harness();
+    const r = await processTicketEvent(h.deps, eventFor(s, { authorTrusted: false }), 'webhook');
+    expect(r.outcome).toBe('ignored_unauthorized');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('a needs-reconnect board connection records ignored_connection and posts nothing (BR-4, FR-12)', async () => {
+    const s = await seed({ connectionStatus: 'revoked' });
+    const h = harness();
+    const r = await processTicketEvent(h.deps, botTriggerEvent(eventFor(s), '2026-11-12T00:00:00Z'), 'webhook');
+    expect(r.outcome).toBe('ignored_connection');
+    expect(await inboundOf(s)).toMatchObject([{ outcome: 'ignored_connection', detail: 'needs_reconnect' }]);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getTicket).not.toHaveBeenCalled();
+    expect(h.comment).not.toHaveBeenCalled();
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('an unavailable provider records ignored_connection', async () => {
+    const s = await seed();
+    const h = harness({}, undefined, { installed: false });
+    const r = await processTicketEvent(h.deps, eventFor(s), 'webhook');
+    expect(r.outcome).toBe('ignored_connection');
+    expect(await inboundOf(s)).toMatchObject([{ outcome: 'ignored_connection', detail: 'unavailable' }]);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('a project created before 0055 (migrated: one connection for board and code, board path = repo path) resolves and starts a run (BR-28)', async () => {
+    const s = await seed();
+    const [row] = await admin
+      .query<{ board: string; code: string; board_path: string }>(
+        `select board_connection_id as board, code_connection_id as code, board_path from projects where id = $1`,
+        [s.projectId],
+      )
+      .then((r) => r.rows);
+    expect(row).toMatchObject({ board_path: s.repoPath });
+    expect(row!.board).toBe(row!.code);
+    const h = harness();
+    const r = await processTicketEvent(h.deps, eventFor(s), 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'board' }]);
+    expect(h.getTicket).toHaveBeenCalledWith(expect.anything(), { boardPath: s.repoPath, ref: '7' });
+  });
+
+  it('a code-side comment reads the change request through the code connection and records ticket_side code', async () => {
+    const s = await seed();
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const r = await processTicketEvent(h.deps, codeEvent(s), 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ticketRef: '8', checkoutRef: 'refs/pull/8/head' }]);
+    expect(h.getChangeRequest).toHaveBeenCalledWith(expect.anything(), { repoPath: s.repoPath, ref: '8' });
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('a code-side comment in a project whose board connection differs is recorded ignored_target', async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness();
+    const r = await processTicketEvent(h.deps, codeEvent(s, { externalId: s.codeExternalId }), 'webhook');
+    expect(r.outcome).toBe('ignored_target');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getChangeRequest).not.toHaveBeenCalled();
+  });
+
+  describe('the reply is delivered to the ticket side', () => {
+    const waiting = (s: Seed, ticketSide: 'board' | 'code') =>
+      withOrg(db, s.orgId, async (tx) => {
+        const [r] = await tx
+          .insert(runs)
+          .values({
+            orgId: s.orgId,
+            projectId: s.projectId,
+            command: 'code-review',
+            ticketRef: '7',
+            ticketKind: 'issue',
+            ticketSide,
+            checkoutRef: 'main',
+            triggerSource: 'webhook',
+            status: 'idle',
+            idleSince: new Date('2026-11-11T00:00:00Z'),
+            ownerUserId: s.ownerId,
+          })
+          .returning({ id: runs.id });
+        return r!.id;
+      });
+
+    it('a code-side reply answers the code-side run and a board-side reply on the same ref does not', async () => {
+      const s = await seed();
+      const runId = await waiting(s, 'code');
+      const h = harness();
+      const board = replyEvent(eventFor(s), 'Use Postgres');
+      expect((await processTicketEvent(h.deps, board, 'webhook')).outcome).toBe('ignored_reply_no_run');
+      expect(h.deliverReply).not.toHaveBeenCalled();
+      const code = replyEvent(eventFor(s, { side: 'code' }), 'Use Postgres');
+      expect((await processTicketEvent(h.deps, code, 'webhook')).outcome).toBe('reply_delivered');
+      expect(h.deliverReply).toHaveBeenCalledExactlyOnceWith(
+        s.orgId,
+        runId,
+        expect.objectContaining({ text: 'Use Postgres' }),
+      );
+    });
+  });
+
+  describe('the owner notice', () => {
+    it('comments through the board connection for a board-side trigger', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(eventFor(s), '2026-11-12T00:00:00Z');
+      expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+      expect(h.comment).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        boardPath: s.repoPath,
+        ref: '7',
+        text: OWNER_UNDETECTED_NOTICE,
+      });
+      expect(h.commentOnChangeRequest).not.toHaveBeenCalled();
+    });
+
+    it('comments on the change request through the code connection for a code-side trigger', async () => {
+      const s = await seed();
+      const h = harness();
+      const e = botTriggerEvent(
+        eventFor(s, { side: 'code', ticketRef: '8', ticketKind: 'pr' }),
+        '2026-11-12T00:00:00Z',
+      );
+      expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+      expect(h.commentOnChangeRequest).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        repoPath: s.repoPath,
+        ref: '8',
+        text: OWNER_UNDETECTED_NOTICE,
+      });
+      expect(h.comment).not.toHaveBeenCalled();
+    });
   });
 });

@@ -6,15 +6,15 @@ import {
   makeDeliverReply,
   startRunWorkflow,
   systemClock,
-  type AdapterRegistry,
   type IntakeChannel,
   type IntakeDeps,
   type IntakeResult,
-  type TicketEvent,
+  type IntakeTicketEvent,
+  type PluginHost,
 } from '@agentdesk/core';
-import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 
 /** The shared intake pipeline (webhook and dev routes) wired to this process's database, adapters and Temporal. */
@@ -25,7 +25,7 @@ export class IntakeService {
 
   constructor(
     @Inject(DB) db: Db,
-    @Inject(ADAPTER_REGISTRY) registry: AdapterRegistry,
+    @Inject(PLUGIN_HOST) host: PluginHost,
     @Inject(TEMPORAL_CLIENT) temporal: Client,
     @Inject(CONFIG) config: Config,
   ) {
@@ -35,7 +35,7 @@ export class IntakeService {
     };
     this.deps = {
       db,
-      registry,
+      host,
       clock: systemClock,
       botLogin: config.BOT_NAME,
       log,
@@ -44,7 +44,7 @@ export class IntakeService {
     };
   }
 
-  process(event: TicketEvent, channel: IntakeChannel): Promise<IntakeResult> {
+  process(event: IntakeTicketEvent, channel: IntakeChannel): Promise<IntakeResult> {
     return processTicketEvent(this.deps, event, channel);
   }
 }

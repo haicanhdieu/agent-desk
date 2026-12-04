@@ -3,6 +3,7 @@ import {
   resourceGateWorkflowId,
   sweepOutbox,
   type Config,
+  type PluginHost,
   type PriceSourceRegistry,
   type ReplyUpdater,
   type WorkflowStarter,
@@ -26,6 +27,8 @@ export interface ActivityDeps extends Omit<RunActivityDeps, 'db' | 'config'> {
   gate: GateSignaller;
   temporal: ReconcileTemporal;
   pollSchedules: PollScheduleOps;
+  /** The plugin host the intake routes through. */
+  host: PluginHost;
   priceSources: PriceSourceRegistry;
   log?: ReconcileLogger;
 }
@@ -35,6 +38,7 @@ export function createActivities(deps: ActivityDeps): Activities {
   const pollDeps: PollDeps = {
     db: deps.db,
     registry: deps.adapters,
+    host: deps.host,
     starter: deps.starter,
     clock: deps.clock,
     config: deps.config,

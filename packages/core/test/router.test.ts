@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Ticket, TicketEvent } from '../src/adapters/types';
+import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
 import {
   PROMPT_PREVIEW_ARGS,
   PROMPT_PREVIEW_TICKET,
@@ -26,16 +26,15 @@ const rule = (over: Partial<RuleRow> = {}): RuleRow => ({
 });
 
 const event = (over: Partial<TicketEvent> = {}): TicketEvent => ({
-  provider: 'fake',
   deliveryId: 'd1',
   commentId: 'c1',
   externalId: 'x1',
-  repoPath: 'acme/app',
+  path: 'acme/app',
   ticketRef: 'acme/app#7',
   ticketKind: 'issue',
   body: '/code-review fast',
   author: 'alice',
-  authorAssociation: 'MEMBER',
+  authorTrusted: true,
   createdAt: '2026-11-12T00:00:00Z',
   ...over,
 });
@@ -43,7 +42,6 @@ const event = (over: Partial<TicketEvent> = {}): TicketEvent => ({
 const ticketOf = (over: Partial<Ticket> = {}): Ticket => ({
   ref: 'acme/app#7',
   kind: 'issue',
-  number: 7,
   title: 't',
   url: 'u',
   labels: [],
@@ -132,35 +130,32 @@ describe('routeEvent', () => {
   });
 
   it('checks the command before authorization', async () => {
-    const d = await routeEvent(input({ event: event({ body: 'hello', authorAssociation: 'NONE' }) }).base);
+    const d = await routeEvent(input({ event: event({ body: 'hello', authorTrusted: false }) }).base);
     expect(d).toMatchObject({ outcome: 'ignored_no_command' });
   });
 
-  it.each(['CONTRIBUTOR', 'NONE', 'FIRST_TIMER', 'FIRST_TIME_CONTRIBUTOR', 'MANNEQUIN', 'owner', ''])(
-    'rejects association %j',
-    async (authorAssociation) => {
-      const d = await routeEvent(input({ event: event({ authorAssociation }) }).base);
-      expect(d).toMatchObject({ kind: 'ignored', outcome: 'ignored_unauthorized' });
-    },
-  );
+  it('rejects an author the plugin did not mark trusted', async () => {
+    const d = await routeEvent(input({ event: event({ authorTrusted: false }) }).base);
+    expect(d).toMatchObject({ kind: 'ignored', outcome: 'ignored_unauthorized' });
+  });
 
-  it.each(['OWNER', 'MEMBER', 'COLLABORATOR'])('accepts association %s', async (authorAssociation) => {
-    const d = await routeEvent(input({ event: event({ authorAssociation }) }).base);
+  it('accepts an author the plugin marked trusted', async () => {
+    const d = await routeEvent(input({ event: event({ authorTrusted: true }) }).base);
     expect(d.kind).toBe('run');
   });
 
-  it('accepts the bot author with association NONE', async () => {
-    const d = await routeEvent(input({ event: event({ author: 'agentdesk[bot]', authorAssociation: 'NONE' }) }).base);
+  it('accepts the bot author when it is not trusted', async () => {
+    const d = await routeEvent(input({ event: event({ author: 'agentdesk[bot]', authorTrusted: false }) }).base);
     expect(d.kind).toBe('run');
   });
 
   it('does not treat an empty botLogin as matching an empty author', async () => {
-    const d = await routeEvent(input({ event: event({ author: '', authorAssociation: 'NONE' }), botLogin: '' }).base);
+    const d = await routeEvent(input({ event: event({ author: '', authorTrusted: false }), botLogin: '' }).base);
     expect(d).toMatchObject({ outcome: 'ignored_unauthorized' });
   });
 
   it('checks authorization before rule lookup', async () => {
-    const d = await routeEvent(input({ event: event({ authorAssociation: 'NONE' }), rules: [] }).base);
+    const d = await routeEvent(input({ event: event({ authorTrusted: false }), rules: [] }).base);
     expect(d).toMatchObject({ outcome: 'ignored_unauthorized' });
   });
 
@@ -334,16 +329,16 @@ describe('routeEvent', () => {
 
   it('does not call ticket() for events rejected before the target step', async () => {
     const { base, ticket } = input({
-      event: event({ ticketKind: undefined, authorAssociation: 'NONE' }),
+      event: event({ ticketKind: undefined, authorTrusted: false }),
       rules: [rule({ labelFilter: ['x'] })],
     });
     await routeEvent(base);
     expect(ticket).not.toHaveBeenCalled();
   });
 
-  it('association NONE is ignored_unauthorized and the owner lookup never runs', async () => {
+  it('an untrusted author is ignored_unauthorized and the owner lookup never runs', async () => {
     const owner = vi.fn(async () => OWNER_OK);
-    const d = await routeEvent(input({ event: event({ authorAssociation: 'NONE' }), owner }).base);
+    const d = await routeEvent(input({ event: event({ authorTrusted: false }), owner }).base);
     expect(d).toMatchObject({ kind: 'ignored', outcome: 'ignored_unauthorized' });
     expect(owner).not.toHaveBeenCalled();
   });

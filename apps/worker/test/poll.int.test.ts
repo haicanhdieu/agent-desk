@@ -14,12 +14,17 @@ import {
   TASK_QUEUE,
   copyRoleTemplates,
   WORKFLOW,
+  MemorySecretStore,
   createAdapterRegistry,
+  createPluginHost,
+  createProviderRegistry,
   parseConfig,
   pollScheduleId,
+  stubProviderPackage,
   type AdapterRegistry,
   type Clock,
   type Config,
+  type PluginHost,
   type PollCursor,
   type PollResult,
   type ReplyUpdater,
@@ -90,9 +95,49 @@ const schedules: PollScheduleOps = {
   startResume: async (i) => void scheduleCalls.push(`resume:${i.projectId}:${i.until}`),
 };
 
+/** A real plugin host over a stub `fake` provider; the old adapters still do the polling until Task 20. */
+function stubHost(): PluginHost {
+  const log = { warn: () => undefined };
+  type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
+  // Only the methods the intake calls are given; the rest of each part is never reached (as in core's intake test).
+  const runtime: Runtime = {
+    board: {
+      getTicket: async (_ctx: unknown, i: { ref: string }) => ({
+        ref: i.ref,
+        kind: 'issue',
+        title: 'T',
+        url: `http://fake.invalid/issues/${i.ref}`,
+        labels: [],
+        linkedRefs: [],
+      }),
+      comment: async () => ({ commentId: 'posted-1' }),
+    } as unknown as Runtime['board'],
+    code: { checkoutRef: () => 'main' } as unknown as Runtime['code'],
+  };
+  return createPluginHost({
+    db,
+    secrets: new MemorySecretStore(),
+    registry: createProviderRegistry({
+      enabled: ['fake-code', 'fake-board'],
+      packages: [stubProviderPackage({ id: 'fake', runtime })],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: 'http://localhost',
+        log,
+      }),
+      log,
+    }),
+    clock,
+    log,
+  });
+}
+
 const deps = (over: Partial<PollDeps> = {}): PollDeps => ({
   db,
   registry,
+  host: stubHost(),
   starter,
   clock,
   config,
