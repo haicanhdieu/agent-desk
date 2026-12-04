@@ -1,0 +1,222 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { eq } from 'drizzle-orm';
+import { runs, withOrg } from '@agentdesk/db';
+import { FakeStore } from '@agentdesk/plugin-fake/dev';
+import { createTestApp, type TestApp } from './helpers/app';
+import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
+import { freshStateDir, installFake } from './helpers/fixtures';
+
+const PLUGINS = 'github-code,github-board,fake-code,fake-board,fake-board-board';
+
+let t: TestApp;
+let admin: pg.Pool;
+let stateDir: string;
+let orgId: string;
+let alice: string;
+let codeConnectionId: string;
+let boardConnectionId: string;
+let projectId: string;
+
+const post = (url: string, payload: object = {}, cookie: string | null = alice) =>
+  t.app.inject({ method: 'POST', url, headers: cookie === null ? {} : { cookie }, payload });
+const get = (url: string, cookie: string | null = alice) =>
+  t.app.inject({ method: 'GET', url, headers: cookie === null ? {} : { cookie } });
+
+async function externalIdOf(id: string): Promise<string> {
+  const r = await admin.query<{ external_id: string }>('select external_id from connections where id = $1', [id]);
+  return r.rows[0]?.external_id ?? '';
+}
+
+async function healthOf(id: string): Promise<string | undefined> {
+  const res = await get('/api/connections');
+  return (res.json() as { id: string; health: string }[]).find((c) => c.id === id)?.health;
+}
+
+beforeAll(async () => {
+  stateDir = freshStateDir();
+  t = await createTestApp({ env: { FAKE_STATE_DIR: stateDir, PROVIDER_PLUGINS: PLUGINS } });
+  const u = new URL(t.pg.adminUrl);
+  u.pathname = '/agentdesk';
+  admin = new pg.Pool({ connectionString: u.toString() });
+  orgId = (await createOrg(t, 'Alice', 'alice')).id;
+  alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
+  // Alice's login on the fake board, so a comment by her has an Agent Desk owner (account links arrive with Task 41).
+  await admin.query(
+    `insert into account (id, account_id, provider_id, user_id, created_at, updated_at)
+     values (gen_random_uuid()::text, 'alice', 'fake-board', $1, now(), now())`,
+    [await userIdOf(t, 'alice')],
+  );
+  codeConnectionId = await installFake(t, alice);
+  const board = await post('/api/connections/fake-board', {
+    method: 'key',
+    fields: { site: 'https://fake-board.example.test', email: 'kim@example.test', apiKey: 'fake-secret-board1' },
+  });
+  boardConnectionId = (board.json() as { id: string }).id;
+  const project = await post('/api/projects', {
+    codeConnectionId,
+    repoPath: 'dev/demo',
+    boardConnectionId,
+    boardPath: 'dev/demo',
+    triggerMode: 'webhook',
+  });
+  if (project.statusCode !== 201) throw new Error(`project create failed: ${project.body}`);
+  projectId = (project.json() as { id: string }).id;
+  const skill = await t.app.inject({
+    method: 'PUT',
+    url: `/api/projects/${projectId}/skills/fix`,
+    headers: { cookie: alice },
+    payload: { body: 'x', message: 'm' },
+  });
+  if (skill.statusCode >= 300) throw new Error(`skill create failed: ${skill.body}`);
+  const rule = await post(`/api/projects/${projectId}/rules`, {
+    command: 'fix',
+    labelFilter: [],
+    target: 'any',
+    kind: 'skill',
+    skillName: 'fix',
+    enabled: true,
+  });
+  if (rule.statusCode !== 201) throw new Error(`rule create failed: ${rule.body}`);
+});
+afterAll(async () => {
+  await admin.end();
+  await t.close();
+});
+
+describe('dev fake routes on the fake plugin package', () => {
+  it('fake-board comment by webhook reaches intake with ref FB-12', async () => {
+    const ticket = await post('/dev/fake/tickets', {
+      repoPath: 'dev/demo',
+      number: 12,
+      kind: 'issue',
+      title: 'Board ticket',
+      refStyle: 'key',
+    });
+    expect(ticket.statusCode).toBe(201);
+    const res = await post('/dev/fake/comments', {
+      provider: 'fake-board',
+      repoPath: 'dev/demo',
+      ticketRef: 'FB-12',
+      body: '/fix please',
+      author: 'alice',
+      deliver: 'webhook',
+      projectId,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const body = res.json() as { outcome: string; runId: string };
+    expect(body.outcome).toBe('run_created');
+    const [row] = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.id, body.runId)));
+    expect(row).toMatchObject({ ticketRef: 'FB-12', ticketTitle: 'Board ticket' });
+  });
+
+  it('a fake comment from an untrusted author reaches intake as untrusted and starts no run', async () => {
+    const own = await post('/api/projects', {
+      connectionId: codeConnectionId,
+      repoPath: 'dev/demo-2',
+      triggerMode: 'webhook',
+    });
+    expect(own.statusCode, own.body).toBe(201);
+    const ownId = (own.json() as { id: string }).id;
+    await post('/dev/fake/tickets', { repoPath: 'dev/demo-2', number: 5, kind: 'issue', title: 'Hash ticket' });
+    const send = (trusted: boolean) =>
+      post('/dev/fake/comments', {
+        repoPath: 'dev/demo-2',
+        ticketNumber: 5,
+        body: '/fix please',
+        deliver: 'webhook',
+        trusted,
+        projectId: ownId,
+      });
+    const untrusted = await send(false);
+    expect(untrusted.statusCode, untrusted.body).toBe(201);
+    expect((untrusted.json() as { runId?: string }).runId).toBeUndefined();
+    expect((untrusted.json() as { outcome: string }).outcome).toBe('ignored_unauthorized');
+  });
+
+  it('lists the bot comments of a repo, filtered by ticketRef', async () => {
+    const store = new FakeStore(stateDir);
+    await store.postBotComment('dev/demo', 'FB-12', 'Run finished');
+    await store.postBotComment('dev/demo', '#3', 'Other ticket');
+    const res = await get('/dev/fake/posted?repoPath=dev/demo&ticketRef=FB-12');
+    expect(res.statusCode).toBe(200);
+    expect((res.json() as { body: string }[]).map((c) => c.body)).toEqual(['Run finished']);
+    expect((await get('/dev/fake/posted?repoPath=dev/demo&ticketRef=../x')).statusCode).toBe(400);
+  });
+
+  it('revoke then restore flips connection health', async () => {
+    const externalId = await externalIdOf(codeConnectionId);
+    expect(await healthOf(codeConnectionId)).toBe('working');
+
+    expect((await post(`/dev/fake/connections/${externalId}/revoke`)).statusCode).toBe(204);
+    expect(await new FakeStore(stateDir).isRevoked(externalId)).toBe(true);
+    await get(`/api/projects/${projectId}/skills`); // the next call through the connection meets the revoked credential
+    expect(await healthOf(codeConnectionId)).toBe('needs_reconnect');
+
+    expect((await post(`/dev/fake/connections/${externalId}/restore`)).statusCode).toBe(204);
+    expect(await new FakeStore(stateDir).isRevoked(externalId)).toBe(false);
+    await installFake(t, alice); // reconnecting the restored credential
+    expect(await healthOf(codeConnectionId)).toBe('working');
+  });
+
+  it('revoke refuses an external id that is no connection of the session org', async () => {
+    expect((await post('/dev/fake/connections/fake-nobody/revoke')).statusCode).toBe(404);
+    expect((await post('/dev/fake/connections/a%2Fb/revoke')).statusCode).toBe(400);
+  });
+
+  it('authorize redirects to the callback with the state unchanged and account n', async () => {
+    const redirectUri = `${t.config.PUBLIC_ORIGIN}/api/connections/fake/callback`;
+    const q = new URLSearchParams({ kind: 'connect', state: 'st.ate-1', redirect_uri: redirectUri, account: '3' });
+    const page = await get(`/dev/fake/authorize?${q.toString()}`);
+    expect(page.statusCode).toBe(200);
+    expect(page.headers['content-type']).toContain('text/html');
+    expect(page.body).toContain('Continue');
+
+    const go = await get(`/dev/fake/authorize?${q.toString()}&continue=1`);
+    expect(go.statusCode).toBe(302);
+    const to = new URL(String(go.headers['location']));
+    expect(`${to.origin}${to.pathname}`).toBe(redirectUri);
+    expect(to.searchParams.get('state')).toBe('st.ate-1');
+    expect(to.searchParams.get('account')).toBe('3');
+  });
+
+  it('authorize refuses a bad account, a foreign redirect and a missing state', async () => {
+    const redirectUri = `${t.config.PUBLIC_ORIGIN}/cb`;
+    const base = { state: 's', redirect_uri: redirectUri, continue: '1' };
+    const url = (over: Record<string, string>) => `/dev/fake/authorize?${new URLSearchParams({ ...base, ...over })}`;
+    expect((await get(url({ account: '0' }))).statusCode).toBe(400);
+    expect((await get(url({ account: 'x' }))).statusCode).toBe(400);
+    expect((await get(url({ redirect_uri: 'https://evil.example/cb' }))).statusCode).toBe(400);
+    expect((await get('/dev/fake/authorize?redirect_uri=' + encodeURIComponent(redirectUri))).statusCode).toBe(400);
+  });
+
+  it('every dev route needs a session', async () => {
+    expect((await post('/dev/fake/tickets', {}, null)).statusCode).toBe(401);
+    expect((await post('/dev/fake/connections/fake-1/revoke', {}, null)).statusCode).toBe(401);
+    expect((await get('/dev/fake/authorize', null)).statusCode).toBe(401);
+  });
+
+  it('every /dev route answers 404 when dev routes are off', async () => {
+    const off = await createTestApp({ env: { ENABLE_FAKE_PROVIDER: 'false' } });
+    try {
+      const offOrg = await createOrg(off, 'Carol', 'carol');
+      const cookie = await inviteAndLogin(off, offOrg.id, 'carol', 'owner', { type: 'org' });
+      const call = (method: 'GET' | 'POST', url: string, payload?: object) =>
+        off.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
+      const answers = [
+        await call('POST', '/dev/fake/tickets', { repoPath: 'a/b', number: 1, kind: 'issue', title: 't' }),
+        await call('POST', '/dev/fake/tickets', {}),
+        await call('POST', '/dev/fake/comments', {}),
+        await call('GET', '/dev/fake/posted?repoPath=a/b'),
+        await call('GET', '/dev/fake/posted'),
+        await call('POST', '/dev/fake/connections/fake-1/revoke'),
+        await call('POST', '/dev/fake/connections/fake-1/restore'),
+        await call('GET', '/dev/fake/authorize?state=s&redirect_uri=http://localhost/cb&continue=1'),
+        await call('GET', '/dev/fake/authorize'),
+      ];
+      expect(answers.map((r) => r.statusCode)).toEqual(answers.map(() => 404));
+    } finally {
+      await off.close();
+    }
+  });
+});

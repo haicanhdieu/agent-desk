@@ -1015,11 +1015,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: `@agentdesk/plugin-fake/dev` (`fakeDevControls`), Task 14 intake.
 - Produces (dev only, refused in production as today): existing `POST /dev/fake/tickets`, `POST /dev/fake/comments` (adds `provider: 'fake' | 'fake-board'`, `trusted?: boolean`, `ticketRef?` for `FB-…`; `ticketNumber` still accepted for `fake`), `GET /dev/fake/posted` (adds `provider`, `ticketRef`); new `POST /dev/fake/connections/:externalId/revoke` and `/restore`; `GET /dev/fake/authorize` (renders a minimal page with a "Continue" button per `account` number, then redirects to the connect or link callback with `code`); all inputs Zod-validated, refs and paths strict regexes.
 
-- [ ] **Step 1: Write failing tests**: `fake-board comment by webhook reaches intake with ref FB-12`, `revoke then restore flips connection health`, `authorize redirects to the callback with the state unchanged and account n`, `every /dev route answers 404 when dev routes are off`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- dev-fake`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): drive the fake plugins from dev routes`.
+- [x] **Step 1: Write failing tests**: `fake-board comment by webhook reaches intake with ref FB-12`, `revoke then restore flips connection health`, `authorize redirects to the callback with the state unchanged and account n`, `every /dev route answers 404 when dev routes are off`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- dev-fake`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(api): drive the fake plugins from dev routes`.
 
 ### Task 20: Worker polling and setup tests on the plugin host
 

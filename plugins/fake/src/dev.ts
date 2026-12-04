@@ -2,6 +2,10 @@ import { PluginError } from '@agentdesk/plugin-sdk';
 import type { FakeStore, NewComment, PostedComment, StoredComment, StoredTicket } from './store';
 import { accountNumber } from './identity';
 
+/** The state store the controls act on: the api builds one over the same folder and clock as the plugins. */
+export { FakeStore, parseTicketNumber } from './store';
+export type { NewComment, PostedComment, RefStyle, StoredComment, StoredTicket } from './store';
+
 /**
  * Dev-only controls over the fake state, for the API's `/dev/fake` routes and e2e helpers. Not part of the plugin
  * contract: the host never calls them.
