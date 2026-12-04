@@ -91,20 +91,22 @@ const LIST_SKILLS_CONCURRENCY = 8;
 /** Maps `items` with at most `limit` calls in flight; results keep the order of `items`. The first error rejects. */
 async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
-  let next = 0;
+  const queue = items.entries(); // one shared iterator: each worker takes the next [index, item] pair
   let failed = false; // once one read rejects, the others stop taking new items instead of draining the list
   const worker = async (): Promise<void> => {
-    while (!failed && next < items.length) {
-      const i = next++;
+    while (!failed) {
+      const step = queue.next();
+      if (step.done) return;
+      const [i, item] = step.value;
       try {
-        results[i] = await fn(items[i] as T);
+        results[i] = await fn(item);
       } catch (e) {
         failed = true;
         throw e;
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
   return results;
 }
 
