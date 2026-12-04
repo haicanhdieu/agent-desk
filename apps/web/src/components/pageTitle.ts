@@ -17,6 +17,7 @@ export const ORG_SETTINGS_CRUMB: Record<OrgSettingsTabKey, string> = {
   general: 'General',
   members: 'Members',
   invitations: 'Invitations',
+  connections: 'Connections',
   audit: 'Audit log',
   resources: 'Resources',
 };

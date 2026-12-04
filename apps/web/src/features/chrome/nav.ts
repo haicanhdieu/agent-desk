@@ -18,6 +18,7 @@ export interface MenuModel {
 const SETTINGS_ITEM: Record<(typeof ORG_SETTINGS_ORDER)[number], Pick<SubNavItem, 'label' | 'icon'>> = {
   members: { label: 'Members', icon: 'users' },
   invitations: { label: 'Invitations', icon: 'mail' },
+  connections: { label: 'Connections', icon: 'key' },
   audit: { label: 'Audit log', icon: 'clock' },
   general: { label: 'General', icon: 'sliders' },
   resources: { label: 'Resources', icon: 'panel' },

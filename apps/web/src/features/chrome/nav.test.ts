@@ -40,24 +40,36 @@ describe('orgMenu', () => {
     orgMenu({ slug: SLUG, state: 'ready', access: accessOf(dto), ...extra });
 
   it('orders the Settings group with ORG_SETTINGS_ORDER', () => {
-    expect(ORG_SETTINGS_ORDER).toEqual(['members', 'invitations', 'audit', 'general', 'resources']);
+    expect(ORG_SETTINGS_ORDER).toEqual(['members', 'invitations', 'connections', 'audit', 'general', 'resources']);
   });
 
-  it.each(['owner', 'admin'] as const)('gives the %s Projects then Settings with five items', (role) => {
-    const m = menu(tenantAccessFixtures[role]);
-    expect(m.label).toBe('Organization menu');
-    expect(m.state).toBe('ready');
-    expect(headings(m.groups)).toEqual([undefined, 'Settings']);
-    expect(labels(m.groups)).toEqual(['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources']);
-    expect(itemsOf(m).map((i) => i.href)).toEqual([
-      `/o/${SLUG}/projects`,
-      `/o/${SLUG}/settings/members`,
-      `/o/${SLUG}/settings/invitations`,
-      `/o/${SLUG}/settings/audit`,
-      `/o/${SLUG}/settings/general`,
-      `/o/${SLUG}/settings/resources`,
-    ]);
-  });
+  it.each(['owner', 'admin'] as const)(
+    'gives the %s Projects then Settings with six items, Connections after Invitations',
+    (role) => {
+      const m = menu(tenantAccessFixtures[role]);
+      expect(m.label).toBe('Organization menu');
+      expect(m.state).toBe('ready');
+      expect(headings(m.groups)).toEqual([undefined, 'Settings']);
+      expect(labels(m.groups)).toEqual([
+        'Projects',
+        'Members',
+        'Invitations',
+        'Connections',
+        'Audit log',
+        'General',
+        'Resources',
+      ]);
+      expect(itemsOf(m).map((i) => i.href)).toEqual([
+        `/o/${SLUG}/projects`,
+        `/o/${SLUG}/settings/members`,
+        `/o/${SLUG}/settings/invitations`,
+        `/o/${SLUG}/settings/connections`,
+        `/o/${SLUG}/settings/audit`,
+        `/o/${SLUG}/settings/general`,
+        `/o/${SLUG}/settings/resources`,
+      ]);
+    },
+  );
 
   it.each(['member', 'viewer', 'noRole'] as const)('gives a %s Projects only with no heading', (role) => {
     const m = menu(tenantAccessFixtures[role]);
@@ -82,6 +94,10 @@ describe('orgMenu', () => {
     const m = menu(tenantAccessFixtures.projectAdmin);
     expect(labels(m.groups)).toEqual(['Projects', 'Invitations']);
     expect(headings(m.groups)).toEqual([undefined, 'Settings']);
+  });
+
+  it('gives a connection:read grant just Connections', () => {
+    expect(labels(menu(orgOnly('connection:read')).groups)).toEqual(['Projects', 'Connections']);
   });
 
   it('gives an audit-only grant just Audit log', () => {

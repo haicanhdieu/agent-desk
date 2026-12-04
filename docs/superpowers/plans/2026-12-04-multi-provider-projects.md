@@ -1280,11 +1280,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 - Consumes: Task 23 `OrgConnections`, `ConnectDialog`; Task 3 routes.
 - Produces: query keys `['org', slug, 'providers']` and `['org', slug, 'connections']` (refetch on focus); mutations `connectForm`, `startConnect` (navigates to the returned URL), `reconnect`; all invalidate the connections list, no optimistic add; `connectFormSchema(provider)` builds the request schema from declared fields with the spec's field errors ("Enter a full URL, like {example}.", "Enter an email address.", "Enter the {field label}."); `fieldErrorsFromProblem` for server errors. Nav: `ORG_SETTINGS_ORDER` = members, invitations, connections, audit, general, resources; tab gated by `connection:read`; Connect/Reconnect hidden without `connection:create`. Redirect return focuses the heading and announces in a live `Banner`.
 
-- [ ] **Step 1: Write failing tests**: route test (MSW): `lists installed providers and connections`, `hides Connect without connection:create`, `shows the forbidden state without connection:read`, `a form error keeps text fields and clears the secret`, `the tab sits after Invitations`; form: `url field error uses the example`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- connections nav`; expect FAIL.
-- [ ] **Step 3: Implement** the route, queries, mutations and nav.
-- [ ] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add the org Connections page`.
+- [x] **Step 1: Write failing tests**: route test (MSW): `lists installed providers and connections`, `hides Connect without connection:create`, `shows the forbidden state without connection:read`, `a form error keeps text fields and clears the secret`, `the tab sits after Invitations`; form: `url field error uses the example`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- connections nav`; expect FAIL.
+- [x] **Step 3: Implement** the route, queries, mutations and nav.
+- [x] **Step 4: Run** the tests and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add the org Connections page`.
 
 ### Task 27: Web: repository and board setup step
 
