@@ -1,0 +1,355 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+import type { ConnectionContext, ConnectPart, PluginDeps } from '@agentdesk/plugin-sdk';
+import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
+import { describe, expect, it } from 'vitest';
+import { githubManifest, githubProvider } from '../src/index';
+
+const PEM = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  .privateKey.export({ type: 'pkcs8', format: 'pem' })
+  .toString();
+const NOW = new Date('2026-11-12T10:00:00Z');
+const API = 'https://api.github.com';
+const OAUTH = 'https://github.com/login/oauth/access_token';
+const REDIRECT = 'https://desk.test/api/connections/github/callback';
+
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
+
+interface Seen {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: string | null;
+}
+
+function spied(exchanges: RecordedExchange[]): { fetch: typeof fetch; seen: Seen[] } {
+  const t = recordedTransport(exchanges);
+  const seen: Seen[] = [];
+  const spy: typeof fetch = (input, init) => {
+    seen.push({
+      method: (init?.method ?? 'GET').toUpperCase(),
+      url: input instanceof Request ? input.url : String(input),
+      headers: Object.fromEntries(new Headers(init?.headers).entries()),
+      body: typeof init?.body === 'string' ? init.body : null,
+    });
+    return t.fetch(input, init);
+  };
+  return { fetch: spy, seen };
+}
+
+function connectOf(fetchFn: typeof fetch, config: Record<string, unknown> = {}): ConnectPart {
+  const deps: PluginDeps = {
+    config: {
+      GITHUB_APP_ID: '123',
+      GITHUB_APP_SLUG: 'agent-desk',
+      GITHUB_WEBHOOK_SECRET: 'whsec',
+      GITHUB_CLIENT_ID: 'cid',
+      GITHUB_CLIENT_SECRET: 'csecret',
+      ...config,
+    },
+    fetch: fetchFn,
+    now: () => NOW,
+    publicOrigin: 'https://desk.test',
+    log: { warn: () => undefined },
+  };
+  return githubProvider.create(deps).connect;
+}
+
+const oauthOk: RecordedExchange = { method: 'POST', url: OAUTH, status: 200, body: fixture('oauth.token.json') };
+const user: RecordedExchange = { method: 'GET', url: `${API}/user`, status: 200, body: fixture('user.json') };
+const installations: RecordedExchange = {
+  method: 'GET',
+  url: `${API}/user/installations?per_page=100`,
+  status: 200,
+  body: { total_count: 1, installations: [{ id: 4242, account: { login: 'acme', type: 'Organization' } }] },
+};
+const sentJson = (s: Seen | undefined): unknown => JSON.parse(s?.body ?? 'null');
+
+describe('manifest', () => {
+  it('offers the App, a pasted token and a person sign-in', () => {
+    expect(githubManifest.id).toBe('github');
+    expect(githubManifest.changeRequestLabel).toBe('Pull request');
+    expect(githubManifest.intake).toEqual(['webhook', 'polling']);
+    expect(githubManifest.offers).toEqual({ code: true, board: true, identity: true });
+    expect(githubManifest.connect.map((m) => [m.id, m.kind, m.actsAsPerson])).toEqual([
+      ['app', 'redirect', false],
+      ['token', 'form', false],
+      ['person', 'redirect', true],
+    ]);
+    const token = githubManifest.connect.find((m) => m.id === 'token');
+    expect(token).toMatchObject({ fields: [{ key: 'token', type: 'secret' }] });
+    expect(githubManifest.connect.find((m) => m.id === 'app')?.label).toBe('Install the GitHub App');
+    expect(githubManifest.connect.find((m) => m.id === 'token')?.label).toBe('Use a personal access token');
+  });
+
+  it('declares the deployment config keys and the token shapes it redacts', () => {
+    expect(Object.keys(githubProvider.config.shape).sort()).toEqual([
+      'GITHUB_APP_ID',
+      'GITHUB_APP_SLUG',
+      'GITHUB_CLIENT_ID',
+      'GITHUB_CLIENT_SECRET',
+      'GITHUB_PRIVATE_KEY',
+      'GITHUB_WEBHOOK_SECRET',
+    ]);
+    const shapes = githubManifest.secretShapes.map((s) => new RegExp(s));
+    for (const sample of [
+      `ghp_${'a'.repeat(36)}`,
+      `gho_${'a'.repeat(36)}`,
+      `ghu_${'a'.repeat(36)}`,
+      `ghs_${'a'.repeat(36)}`,
+      `github_pat_${'a'.repeat(30)}`,
+    ]) {
+      expect(shapes.some((r) => r.test(sample))).toBe(true);
+    }
+  });
+});
+
+describe('startConnect', () => {
+  it('sends the App install to the installation page with the state', async () => {
+    const out = await connectOf(spied([]).fetch).startConnect({ methodId: 'app', state: 'S1', redirectUri: REDIRECT });
+    const url = new URL(out.url);
+    expect(`${url.origin}${url.pathname}`).toBe('https://github.com/apps/agent-desk/installations/new');
+    expect(url.searchParams.get('state')).toBe('S1');
+  });
+
+  it('sends a person sign-in to GitHub authorization with the redirect and state', async () => {
+    const out = await connectOf(spied([]).fetch).startConnect({
+      methodId: 'person',
+      state: 'S2',
+      redirectUri: REDIRECT,
+    });
+    const url = new URL(out.url);
+    expect(`${url.origin}${url.pathname}`).toBe('https://github.com/login/oauth/authorize');
+    expect(url.searchParams.get('client_id')).toBe('cid');
+    expect(url.searchParams.get('redirect_uri')).toBe(REDIRECT);
+    expect(url.searchParams.get('state')).toBe('S2');
+  });
+
+  it('refuses a method that is not a redirect method', async () => {
+    await expect(
+      connectOf(spied([]).fetch).startConnect({ methodId: 'token', state: 'S', redirectUri: REDIRECT }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('is unavailable when the deployment has no App configured', async () => {
+    const bare = connectOf(spied([]).fetch, { GITHUB_APP_SLUG: undefined });
+    await expect(bare.startConnect({ methodId: 'app', state: 'S', redirectUri: REDIRECT })).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+  });
+});
+
+describe('completeConnect', () => {
+  it('completeConnect(app) exchanges the callback code and returns the installation as externalId with an empty credential', async () => {
+    const t = spied([oauthOk, installations]);
+    const done = await connectOf(t.fetch).completeConnect({
+      methodId: 'app',
+      params: { code: 'the-code', installation_id: '4242', setup_action: 'install' },
+      redirectUri: REDIRECT,
+    });
+    expect(done).toEqual({
+      externalId: '4242',
+      accountName: 'acme',
+      capabilities: { code: true, board: true },
+      config: {},
+      credential: {},
+      actingAs: null,
+      manageUrl: 'https://github.com/organizations/acme/settings/installations/4242',
+    });
+    expect(sentJson(t.seen.find((s) => s.url === OAUTH))).toMatchObject({
+      client_id: 'cid',
+      client_secret: 'csecret',
+      code: 'the-code',
+      redirect_uri: REDIRECT,
+    });
+    // The user token proves access and is dropped: it is never stored or returned.
+    expect(JSON.stringify(done)).not.toContain('ghu_');
+  });
+
+  it('completeConnect(app) refuses an installation the signed-in GitHub user cannot see', async () => {
+    const t = spied([oauthOk, installations]);
+    await expect(
+      connectOf(t.fetch).completeConnect({
+        methodId: 'app',
+        params: { code: 'the-code', installation_id: '9999' },
+        redirectUri: REDIRECT,
+      }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it.each<Record<string, string>>([
+    {},
+    { code: 'c' },
+    { installation_id: '4242' },
+    { code: 'c', installation_id: 'x' },
+  ])('completeConnect(app) refuses a callback without a usable code and installation (%j)', async (params) => {
+    const t = spied([oauthOk, installations]);
+    await expect(
+      connectOf(t.fetch).completeConnect({ methodId: 'app', params, redirectUri: REDIRECT }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+    expect(t.seen).toEqual([]);
+  });
+
+  it('completeConnect(app) refuses a code GitHub does not accept', async () => {
+    const t = spied([
+      { method: 'POST', url: OAUTH, status: 200, body: { error: 'bad_verification_code', error_description: 'x' } },
+    ]);
+    await expect(
+      connectOf(t.fetch).completeConnect({
+        methodId: 'app',
+        params: { code: 'old', installation_id: '4242' },
+        redirectUri: REDIRECT,
+      }),
+    ).rejects.toMatchObject({ code: 'reauth', message: 'reauth' });
+  });
+
+  it('completeConnect(token) checks the token and stores it as credential.token', async () => {
+    const token = 'ghp_0123456789abcdefghijklmnopqrstuvwxyz';
+    const t = spied([user]);
+    const done = await connectOf(t.fetch).completeConnect({
+      methodId: 'token',
+      fields: { token },
+      redirectUri: REDIRECT,
+    });
+    expect(done).toMatchObject({
+      externalId: '583231',
+      accountName: 'octocat',
+      capabilities: { code: true, board: true },
+      credential: { token },
+      actingAs: null,
+    });
+    expect(t.seen[0]?.headers.authorization).toBe(`Bearer ${token}`);
+  });
+
+  it('completeConnect(token) refuses a token GitHub rejects, and an empty one', async () => {
+    const rejected = spied([{ method: 'GET', url: `${API}/user`, status: 401 }]);
+    await expect(
+      connectOf(rejected.fetch).completeConnect({
+        methodId: 'token',
+        fields: { token: 'ghp_bad' },
+        redirectUri: REDIRECT,
+      }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+    const empty = spied([user]);
+    await expect(
+      connectOf(empty.fetch).completeConnect({ methodId: 'token', fields: { token: ' ' }, redirectUri: REDIRECT }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+    expect(empty.seen).toEqual([]);
+  });
+
+  it('completeConnect(person) returns actingAs login and a refresh token credential', async () => {
+    const t = spied([oauthOk, user]);
+    const done = await connectOf(t.fetch).completeConnect({
+      methodId: 'person',
+      params: { code: 'the-code' },
+      redirectUri: REDIRECT,
+    });
+    expect(done).toMatchObject({
+      externalId: '583231',
+      accountName: 'octocat',
+      actingAs: { login: 'octocat' },
+      credential: {
+        token: 'ghu_0123456789abcdefghijklmnopqrstuvwxyz',
+        refreshToken: expect.stringMatching(/^ghr_/) as unknown,
+        expiresAt: new Date(NOW.getTime() + 28_800_000).toISOString(),
+      },
+    });
+    expect(t.seen.find((s) => s.url === `${API}/user`)?.headers.authorization).toBe(
+      'Bearer ghu_0123456789abcdefghijklmnopqrstuvwxyz',
+    );
+  });
+
+  it('completeConnect refuses an unknown method', async () => {
+    await expect(
+      connectOf(spied([]).fetch).completeConnect({ methodId: 'nope', redirectUri: REDIRECT }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
+describe('credential lifecycle', () => {
+  const person: ConnectionContext = {
+    connectionId: 'c3',
+    externalId: '583231',
+    config: {},
+    credential: { token: 'ghu_old', refreshToken: 'ghr_old', expiresAt: '2026-11-12T09:00:00.000Z' },
+  };
+
+  it('refreshes a person token with the refresh token and returns the new credential and expiry', async () => {
+    const t = spied([oauthOk]);
+    const out = await connectOf(t.fetch).refreshCredential?.(person);
+    const expiresAt = new Date(NOW.getTime() + 28_800_000).toISOString();
+    expect(out).toEqual({
+      credential: {
+        token: 'ghu_0123456789abcdefghijklmnopqrstuvwxyz',
+        refreshToken: z.object({ refresh_token: z.string() }).parse(fixture('oauth.token.json')).refresh_token,
+        expiresAt,
+      },
+      expiresAt,
+    });
+    expect(sentJson(t.seen[0])).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'ghr_old' });
+  });
+
+  it('asks to reconnect when there is no refresh token or GitHub refuses it', async () => {
+    const part = connectOf(
+      spied([{ method: 'POST', url: OAUTH, status: 200, body: { error: 'bad_refresh_token' } }]).fetch,
+    );
+    await expect(part.refreshCredential?.({ ...person, credential: { token: 'ghu_old' } })).rejects.toMatchObject({
+      code: 'reauth',
+    });
+    await expect(part.refreshCredential?.(person)).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it('reports the credential expiry only when it has one', () => {
+    const part = connectOf(spied([]).fetch);
+    expect(part.credentialExpiresAt?.(person.credential)).toBe('2026-11-12T09:00:00.000Z');
+    expect(part.credentialExpiresAt?.({ token: 'ghp_x' })).toBeNull();
+  });
+});
+
+describe('checkConnection', () => {
+  const token: ConnectionContext = {
+    connectionId: 'c2',
+    externalId: '583231',
+    config: {},
+    credential: { token: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz' },
+  };
+  const app: ConnectionContext = { connectionId: 'c1', externalId: '4242', config: {}, credential: {} };
+
+  it.each([
+    [200, 'ok'],
+    [401, 'reauth'],
+    [500, 'unavailable'],
+  ] as const)('a token connection answering %i is %s', async (status, expected) => {
+    const t = spied([{ method: 'GET', url: `${API}/user`, status, body: fixture('user.json') }]);
+    await expect(connectOf(t.fetch).checkConnection(token)).resolves.toBe(expected);
+  });
+
+  it('a network failure is unavailable', async () => {
+    await expect(connectOf(() => Promise.reject(new TypeError('down'))).checkConnection(token)).resolves.toBe(
+      'unavailable',
+    );
+  });
+
+  const mintUrl = `${API}/app/installations/4242/access_tokens`;
+
+  it('an App connection whose installation is gone needs reconnect', async () => {
+    const t = spied([{ method: 'POST', url: mintUrl, status: 404 }]);
+    await expect(connectOf(t.fetch, { GITHUB_PRIVATE_KEY: PEM }).checkConnection(app)).resolves.toBe('reauth');
+  });
+
+  it('an App connection that can mint a token and list its repositories is ok', async () => {
+    const t = spied([
+      { method: 'POST', url: mintUrl, status: 201, body: fixture('installation.token.json') },
+      { method: 'GET', url: `${API}/installation/repositories?per_page=1`, status: 200, body: { repositories: [] } },
+    ]);
+    await expect(connectOf(t.fetch, { GITHUB_PRIVATE_KEY: PEM }).checkConnection(app)).resolves.toBe('ok');
+  });
+
+  it('an App connection is unavailable when the deployment has no App key', async () => {
+    await expect(connectOf(spied([]).fetch, { GITHUB_PRIVATE_KEY: undefined }).checkConnection(app)).resolves.toBe(
+      'unavailable',
+    );
+  });
+});

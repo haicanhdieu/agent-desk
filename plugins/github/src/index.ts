@@ -1,32 +1,27 @@
-import { notImplementedPackage, type ProviderManifest } from '@agentdesk/plugin-sdk';
+import type { ProviderPackage } from '@agentdesk/plugin-sdk';
+import { createBoardPart } from './board';
+import { GithubClient } from './client';
+import { GithubConfigSchema, readGithubConfig } from './config';
+import { createConnectPart } from './connect';
+import { createIdentityPart } from './identity';
+import { githubManifest } from './manifest';
+import { createWebhookPart } from './webhook';
 
-export const githubManifest: ProviderManifest = {
-  id: 'github',
-  contractVersion: '1.0.0',
-  displayName: 'GitHub',
-  logo: null,
-  changeRequestLabel: 'Pull request',
-  connect: [
-    {
-      id: 'app',
-      label: 'Install the GitHub App',
-      description: 'Agent Desk acts as an app on the repositories you choose. Best for teams.',
-      kind: 'redirect',
-      actsAsPerson: false,
-    },
-    {
-      id: 'token',
-      label: 'Use a personal access token',
-      description: 'Agent Desk acts as you. Comments and pull requests show your login.',
-      kind: 'form',
-      fields: [{ key: 'token', label: 'Personal access token', type: 'secret' }],
-      actsAsPerson: false,
-    },
-  ],
-  intake: ['webhook', 'polling'],
-  offers: { code: true, board: true, identity: true },
-  secretShapes: ['gh[pousr]_[A-Za-z0-9]{36,}', 'github_pat_[A-Za-z0-9_]{22,}'],
+export { githubManifest };
+export { normalizeLinkedRefs, parseGithubRef } from './refs';
+
+/** The code part (`code`) is added by the GitHub code-host task; the manifest already offers it. */
+export const githubProvider: ProviderPackage = {
+  manifest: githubManifest,
+  config: GithubConfigSchema,
+  create(deps) {
+    const config = readGithubConfig(deps.config);
+    const client = new GithubClient(deps, config);
+    return {
+      connect: createConnectPart(client),
+      webhook: createWebhookPart(config.GITHUB_WEBHOOK_SECRET),
+      board: createBoardPart(deps, client),
+      identity: createIdentityPart(client),
+    };
+  },
 };
-
-/** Placeholder until the GitHub plugin tasks replace it. */
-export const githubProvider = notImplementedPackage(githubManifest, 'Task 6 and Task 7');

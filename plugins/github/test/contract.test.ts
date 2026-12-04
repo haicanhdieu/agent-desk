@@ -1,0 +1,79 @@
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import type { PluginDeps, ProviderPackage } from '@agentdesk/plugin-sdk';
+import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
+import { describe, expect, it } from 'vitest';
+import { githubProvider } from '../src/index';
+
+const API = 'https://api.github.com';
+const SECRET = 'whsec-contract';
+const text = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+const json = (name: string): unknown => JSON.parse(text(name));
+
+describe('GitHub provider contract', () => {
+  it('runContractChecks passes', async () => {
+    const t = recordedTransport([
+      { method: 'GET', url: `${API}/user`, status: 200, body: json('user.json') },
+      {
+        method: 'GET',
+        url: `${API}/user/repos?per_page=100`,
+        status: 200,
+        body: [{ full_name: 'acme/widgets', open_issues_count: 2 }],
+      },
+      {
+        method: 'GET',
+        url: /^https:\/\/api\.github\.com\/repos\/acme\/widgets\/issues\/comments\?/,
+        status: 200,
+        body: json('comments.list.json'),
+      },
+      { method: 'GET', url: `${API}/repos/acme/widgets/issues/5`, status: 200, body: json('issue.json') },
+    ]);
+    const deps: PluginDeps = {
+      config: { GITHUB_WEBHOOK_SECRET: SECRET, GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' },
+      fetch: t.fetch,
+      now: () => new Date('2026-11-12T10:00:00Z'),
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    };
+    const rawBody = text('issue_comment.created.json');
+    const sig = (body: string): string => `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}`;
+    const headers = {
+      'x-github-event': 'issue_comment',
+      'x-github-delivery': 'd-1',
+      'x-hub-signature-256': sig(rawBody),
+    };
+    // The code part arrives with the code-host task: until then the contract is checked for what exists, so the
+    // manifest is read without the code offer here.
+    const pkg: ProviderPackage = {
+      ...githubProvider,
+      manifest: { ...githubProvider.manifest, offers: { ...githubProvider.manifest.offers, code: false } },
+    };
+
+    const report = await runContractChecks({
+      pkg,
+      deps,
+      fixtures: {
+        connection: {
+          connectionId: 'c1',
+          externalId: '583231',
+          config: {},
+          // One sample per declared secret shape, so the redaction patterns are proven against real-looking values.
+          credential: { token: `ghp_${'a'.repeat(36)}`, refreshToken: `github_pat_${'B'.repeat(30)}` },
+        },
+        webhook: {
+          headers,
+          rawBody,
+          secret: SECRET,
+          expectSide: 'board',
+          badHeaders: { ...headers, 'x-hub-signature-256': `sha256=${'0'.repeat(64)}` },
+        },
+        boardPath: 'acme/widgets',
+        ticketRef: '#5',
+        form: { methodId: 'token', fields: { token: `ghp_${'a'.repeat(36)}` } },
+      },
+    });
+
+    expect(report.failures).toEqual([]);
+    expect(report.checks.length).toBeGreaterThan(10);
+  });
+});
