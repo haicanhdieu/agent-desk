@@ -11,6 +11,7 @@ import {
   type PlatformAuditListQuery,
 } from '@agentdesk/contracts';
 import { DB } from '../db/db.module';
+import { recordedChanges } from './audit-changes';
 import { redactBody } from './redact-body';
 
 type Row = typeof platformAuditLog.$inferSelect;
@@ -28,7 +29,8 @@ function str(v: unknown): string | null {
  * role key of a role given (`assignment.granted`, `invitation.created`) or taken (`assignment.revoked`), so the
  * sentence can name the role. No other action carries changes.
  */
-function changesOf(action: PlatformAuditAction, payload: Record<string, unknown>): AuditChange[] {
+export function changesOf(action: PlatformAuditAction, payload: Record<string, unknown>): AuditChange[] {
+  if (action === 'resource_allocation.updated') return recordedChanges(action, payload);
   if (action === 'assignment.granted' || action === 'invitation.created') {
     const role = str(payload['roleKey']);
     return role === null ? [] : [{ field: 'role', from: null, to: role }];

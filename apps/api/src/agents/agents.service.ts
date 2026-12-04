@@ -31,6 +31,7 @@ import {
   type Clock,
   type SecretStore,
 } from '@agentdesk/core';
+import { recordAuditChange } from '../audit/audit-changes';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
 import { CLOCK } from '../common/clock';
@@ -275,6 +276,7 @@ export class AgentsService {
         if (Object.keys(set).length === 0) return dtoOf(tx, row);
         const [saved] = await tx.update(agents).set(set).where(eq(agents.id, agentId)).returning();
         if (!saved) throw new NotFoundException('Agent not found');
+        recordAuditChange(row, saved);
         return dtoOf(tx, saved);
       });
     } catch (err) {

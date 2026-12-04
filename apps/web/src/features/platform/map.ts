@@ -8,6 +8,7 @@ import type {
 } from '@agentdesk/contracts';
 import type { PlatformAdminRowView, PlatformMemberRowView, PlatformOrgOverviewView, PlatformOrgRowView } from '@/mocks';
 import type { AuditRowView, AuditTextPart } from '@/mocks/types';
+import { changeRowsOf } from '../audit/changeRows';
 import { formatFullDate } from '../invitations/dates';
 import { relativeTime } from '../relativeTime';
 
@@ -170,12 +171,14 @@ export function toPlatformAuditRow(dto: PlatformAuditEntryDto, now: Date, timeZo
   const actor = dto.actor?.name ?? 'Deleted user';
   const parts = [strong(actor), ...platformAuditTail(dto)].filter((p) => p.text !== '');
   const hasNote = (dto.action === 'org.suspended' || dto.action === 'org.reactivated') && dto.reason !== null;
+  const changeRows = changeRowsOf(dto.action, dto.changes);
   return {
     id: dto.id,
     when: { label: relativeTime(dto.at, now), exact: formatFullDate(dto.at, timeZone), iso: dto.at },
     who: { label: actor, tag: dto.actor === null ? 'deleted' : null },
     what: { kind: 'sentence', parts, title: parts.map((p) => p.text).join('') },
     ...(hasNote && { note: `Reason: ${dto.reason}` }),
+    ...(changeRows.length > 0 && { changes: changeRows }),
   };
 }
 

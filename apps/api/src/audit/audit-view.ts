@@ -7,6 +7,7 @@ import {
   type AuditChange,
   type AuditEntryDto,
 } from '@agentdesk/contracts';
+import { recordedChanges } from './audit-changes';
 import { redactBody } from './redact-body';
 
 /** One stored `audit_log` row as the view reads it. */
@@ -126,7 +127,7 @@ function changesOf(action: string, payload: Record<string, unknown>, lookups: Au
       return key === null ? [] : [{ field: 'role', from: null, to: roleName(key) }];
     }
     default:
-      return [];
+      return recordedChanges(action, payload);
   }
 }
 

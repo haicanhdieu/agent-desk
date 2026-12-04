@@ -51,6 +51,7 @@ import {
   type SecretStore,
 } from '@agentdesk/core';
 import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
+import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { ValidationProblemException } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
@@ -493,6 +494,7 @@ export class ProjectsService {
         Object.keys(set).length === 0
           ? before
           : ((await tx.update(projects).set(set).where(eq(projects.id, projectId)).returning())[0] ?? before);
+      recordAuditChange(before, after);
       const was = runnerSizeOf(before);
       const now = runnerSizeOf(after);
       if (

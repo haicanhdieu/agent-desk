@@ -1,0 +1,112 @@
+import { requestContext } from '../common/request-context';
+
+export type ChangeValue = string | number | boolean | null;
+export type FieldValues = Record<string, ChangeValue>;
+
+/**
+ * The explicit allowlist of fields whose old and new value may be written to an audit row, per request action
+ * (`METHOD route-key`). Everything else is dropped at the writer: free text (rule prompts), ids, credentials, secrets
+ * and env values are never listed. A new field needs a line here.
+ */
+export const AUDIT_CHANGE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  'PATCH projects.update': [
+    'name',
+    'triggerMode',
+    'pollIntervalSeconds',
+    'maxRunsPerTicket',
+    'timeoutSeconds',
+    'pausedKeepSeconds',
+    'doneKeepSeconds',
+    'idleEndSeconds',
+    'autoResumeMax',
+  ],
+  'PATCH rules.update': ['command', 'labelFilter', 'target', 'enabled', 'kind', 'skillName', 'model', 'effort'],
+  'PATCH agents.update': ['name', 'accountLabel', 'model', 'maxTurns'],
+  // typed entries whose writers already record before and after (numbers only)
+  'project.runner_size.updated': ['cpuMillicores', 'memoryMiB'],
+  'resource_allocation.updated': ['cpuGuaranteed', 'cpuMaximum', 'memoryGuaranteed', 'memoryMaximum'],
+};
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** `{ cpu: { guaranteed, maximum }, memory: {...} }` as the flat allowlisted names; null when it is not that shape. */
+function flatLimits(v: unknown): Record<string, unknown> | null {
+  if (!isRecord(v) || !isRecord(v['cpu']) || !isRecord(v['memory'])) return null;
+  return {
+    cpuGuaranteed: v['cpu']['guaranteed'],
+    cpuMaximum: v['cpu']['maximum'],
+    memoryGuaranteed: v['memory']['guaranteed'],
+    memoryMaximum: v['memory']['maximum'],
+  };
+}
+
+/**
+ * The changes a stored payload recorded, as text for the audit view: request actions carry `{ from, to }`, the typed
+ * runner-size and allocation entries `{ before, after }`. Allowlisted fields only; a row without old values (legacy,
+ * or a first save) has no changes, an old value is never guessed.
+ */
+export function recordedChanges(
+  action: string,
+  payload: Record<string, unknown>,
+): { field: string; from: string | null; to: string | null }[] {
+  let before: unknown = payload['from'];
+  let after: unknown = payload['to'];
+  if (action === 'project.runner_size.updated') {
+    before = payload['before'];
+    after = payload['after'];
+  } else if (action === 'resource_allocation.updated') {
+    before = flatLimits(payload['before']);
+    after = flatLimits(payload['after']);
+  }
+  if (!isRecord(before) || !isRecord(after)) return [];
+  const changed = changedFields(action, before, after);
+  if (changed === null) return [];
+  const text = (v: ChangeValue | undefined): string | null => (v === null || v === undefined ? null : String(v));
+  return Object.keys(changed.to).map((field) => ({
+    field,
+    from: text(changed.from[field]),
+    to: text(changed.to[field]),
+  }));
+}
+
+function scalar(v: unknown): ChangeValue | undefined {
+  if (v === undefined || v === null) return null;
+  return typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined;
+}
+
+/**
+ * The allowlisted fields of `action` whose value differs between `from` and `to`, scalars only (a cleared value is
+ * null); null when nothing changed or the action has no allowlist. Both sides were recorded by the writer, never read
+ * back from current state.
+ */
+export function changedFields(
+  action: string,
+  from: Record<string, unknown>,
+  to: Record<string, unknown>,
+): { from: FieldValues; to: FieldValues } | null {
+  const allowed = AUDIT_CHANGE_FIELDS[action];
+  if (allowed === undefined) return null;
+  const out = { from: {} as FieldValues, to: {} as FieldValues };
+  for (const field of allowed) {
+    const before = scalar(from[field]);
+    const after = scalar(to[field]);
+    if (before === undefined || after === undefined || before === after) continue;
+    out.from[field] = before;
+    out.to[field] = after;
+  }
+  return Object.keys(out.to).length === 0 ? null : out;
+}
+
+/** A service hands over the values before and after its update; the audit interceptor writes the allowlisted part. */
+export function recordAuditChange(from: Record<string, unknown>, to: Record<string, unknown>): void {
+  requestContext.set({ auditChange: { from, to } });
+}
+
+/** The recorded change of this request, removed so it is written once. */
+export function takeAuditChange(): { from: Record<string, unknown>; to: Record<string, unknown> } | undefined {
+  const change = requestContext.get()?.auditChange;
+  requestContext.set({ auditChange: undefined });
+  return change;
+}

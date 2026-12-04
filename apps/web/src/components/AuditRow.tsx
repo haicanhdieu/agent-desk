@@ -1,3 +1,4 @@
+import { useId, useState } from 'react';
 import type { AuditRowView } from '@/mocks/types';
 import type { DataTableColumn } from './DataTable';
 import styles from './AuditRow.module.css';
@@ -10,7 +11,9 @@ export const auditColumns: DataTableColumn[] = [
 
 /** One audit entry: time, actor, and what happened. Every string renders as React text only. */
 export function AuditRow({ row }: { row: AuditRowView }) {
-  const { when, who, what, note } = row;
+  const { when, who, what, note, changes } = row;
+  const [open, setOpen] = useState(false);
+  const regionId = useId();
   return (
     <tr>
       <td className={styles.when} data-label="When">
@@ -47,6 +50,41 @@ export function AuditRow({ row }: { row: AuditRowView }) {
           <span className={styles.note} title={note}>
             {note}
           </span>
+        )}
+        {changes && changes.length > 0 && (
+          <>
+            <button
+              type="button"
+              className={styles.toggle}
+              aria-expanded={open}
+              aria-controls={regionId}
+              onClick={() => setOpen((v) => !v)}
+            >
+              {open ? 'Hide changes' : 'Show changes'}
+            </button>
+            <div id={regionId} className={styles.changes}>
+              {open && (
+                <table className={styles.changeTable} aria-label="Changes">
+                  <thead>
+                    <tr>
+                      <th scope="col">Field</th>
+                      <th scope="col">Old value</th>
+                      <th scope="col">New value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {changes.map((c, i) => (
+                      <tr key={i}>
+                        <td>{c.label}</td>
+                        <td>{c.from ?? 'None'}</td>
+                        <td>{c.to ?? 'None'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </>
         )}
       </td>
     </tr>

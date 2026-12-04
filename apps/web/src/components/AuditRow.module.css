@@ -55,9 +55,52 @@
     flex-wrap: wrap;
   }
   .what,
-  .note {
+  .note,
+  .toggle,
+  .changes {
     flex: 1 1 100%;
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+
+/* Change details: a toggle under the sentence opens a Field / Old value / New value table. Values wrap. */
+.toggle {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-12);
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.toggle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.changes {
+  white-space: normal;
+}
+.changeTable {
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: var(--fs-12);
+  width: 100%;
+  table-layout: fixed;
+}
+.changeTable th,
+.changeTable td {
+  padding: 4px 8px 4px 0;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.changeTable th {
+  color: var(--muted);
+  font-weight: 600;
 }

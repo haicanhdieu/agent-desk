@@ -48,3 +48,33 @@ export const InvitationOrgScope: Story = { args: { row: at(9) } };
 export const InvitationExpired: Story = { args: { row: at(12) } };
 export const InvitationExpiredNoEmail: Story = { args: { row: expiredNoEmail } };
 export const WithNote: Story = { args: { row: withNote } };
+
+const updatedProject: AuditRowView = {
+  ...at(0),
+  id: 'story-changes',
+  what: {
+    kind: 'sentence',
+    parts: [
+      { text: 'Alice Doe', strong: true },
+      { text: ' updated the settings of ' },
+      { text: 'Harbor API', strong: true },
+    ],
+    title: 'Alice Doe updated the settings of Harbor API',
+  },
+  changes: [
+    { label: 'Name', from: 'API', to: 'Harbor API' },
+    { label: 'Run time limit (seconds)', from: '3600', to: '7200' },
+    { label: 'Max turns', from: '5', to: null },
+  ],
+};
+/** Collapsed: a "Show changes" toggle under the sentence; press it for the Field / Old value / New value table. */
+export const WithChanges: Story = { args: { row: updatedProject } };
+export const WithLongChangedValues: Story = {
+  args: {
+    row: {
+      ...updatedProject,
+      id: 'story-changes-long',
+      changes: [{ label: 'Command', from: 'fix '.repeat(60).trim(), to: 'implement '.repeat(60).trim() }],
+    },
+  },
+};

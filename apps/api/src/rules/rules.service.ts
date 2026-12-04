@@ -16,6 +16,7 @@ import {
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
 import { PROMPT_PREVIEW_ARGS, PROMPT_PREVIEW_TICKET, promptSystemLines, SkillNotFoundError } from '@agentdesk/core';
+import { recordAuditChange } from '../audit/audit-changes';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
 import { foreignKeyViolationConstraint, isUniqueViolation } from '../common/pg-errors';
@@ -279,6 +280,9 @@ export class RulesService {
             ? (await tx.select().from(rules).where(eq(rules.id, ruleId)))[0]
             : (await tx.update(rules).set(set).where(eq(rules.id, ruleId)).returning())[0];
         if (!row) throw new NotFoundException('Rule not found');
+        // The audit row gets the old and new values from here (allowlisted by the audit interceptor, no prompt text).
+        const kindOf = (r: { prompt: string | null }): string => (r.prompt !== null ? 'prompt' : 'skill');
+        recordAuditChange({ ...existing, kind: kindOf(existing) }, { ...row, kind: kindOf(row) });
         return this.dtoOf(tx, row);
       });
     } catch (err) {

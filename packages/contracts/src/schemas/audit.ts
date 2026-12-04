@@ -24,7 +24,8 @@ export const AuditAction = z.enum([
 export type AuditAction = z.infer<typeof AuditAction>;
 
 export const AuditChange = z.object({
-  field: z.enum(['role', 'name', 'slug', 'status']),
+  /** A field key such as `role`, `name`, `slug`, `status`, `timeoutSeconds`; the web app names it for people. */
+  field: z.string().min(1).max(64),
   from: z.string().nullable(),
   to: z.string().nullable(),
 });
