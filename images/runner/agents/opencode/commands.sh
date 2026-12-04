@@ -1,7 +1,7 @@
 # Sourced by entrypoint.sh. Each value is the tmux command; $PROMPT and $RESUME_NOTE are expanded by the shell tmux
 # starts, as quoted values (each is joined to its flag as one `--prompt=<value>` element, so a value with spaces, quotes,
 # shell metacharacters or a leading dash stays one argv element). The TUI's flags are --prompt <text>, --continue, --session,
-# --standalone, --auto (checked against `opencode --help` and run under tmux, CLI 2.4.4; `--prompt=<text>` submitted the
+# --standalone, --auto (checked against `opencode --help` and run under tmux, CLI 2.4.1; `--prompt=<text>` submitted the
 # text). It has NO --model flag: `opencode --model=x` exits 1 with "Unrecognized flag: --model" (--model exists only on
 # `opencode run`), so the model is not passed here: prepare.sh writes it as the `model` key of the user config file
 # ($XDG_CONFIG_HOME/opencode/opencode.json), which the TUI starts on.

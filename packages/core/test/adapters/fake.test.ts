@@ -228,7 +228,10 @@ describe('fake code host', () => {
 
   describe('skill folders', () => {
     const codex: AdapterProject = { ...project, skillFolders: ['.agents/skills'] };
-    const opencode: AdapterProject = { ...project, skillFolders: ['.opencode/skills', '.agents/skills'] };
+    const opencode: AdapterProject = {
+      ...project,
+      skillFolders: ['.opencode/skills', '.agents/skills', '.claude/skills'],
+    };
     const make = () => {
       const store = new FakeStore(dir, clock);
       return { store, host: new FakeCodeHostAdapter(store, clock, 'http://localhost:3000') };
@@ -250,11 +253,14 @@ describe('fake code host', () => {
       await store.writeSkillFile(project.repoPath, '.agents/skills', 'deploy', 'generic deploy');
       await store.writeSkillFile(project.repoPath, '.opencode/skills', 'fix', 'own fix');
       await store.writeSkillFile(project.repoPath, '.opencode/skills', 'review', 'own review');
+      await store.writeSkillFile(project.repoPath, '.claude/skills', 'fix', 'claude fix');
+      await store.writeSkillFile(project.repoPath, '.claude/skills', 'audit', 'claude audit');
       const list = await host.listSkills(opencode);
       expect(list.map((s) => [s.name, s.path])).toEqual([
         ['fix', '.opencode/skills/fix/SKILL.md'],
         ['review', '.opencode/skills/review/SKILL.md'],
         ['deploy', '.agents/skills/deploy/SKILL.md'],
+        ['audit', '.claude/skills/audit/SKILL.md'],
       ]);
       expect((await host.readSkill(opencode, 'fix')).body).toBe('own fix');
     });

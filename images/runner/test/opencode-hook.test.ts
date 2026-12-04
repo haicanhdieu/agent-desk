@@ -45,10 +45,10 @@ const declare = async (state: string, summary: string) => {
   await mkdir(env.AGENTDESK_STATE_DIR!, { recursive: true });
   await writeFile(join(env.AGENTDESK_STATE_DIR!, 'state.json'), JSON.stringify({ declared: { state, summary } }));
 };
-// The shape the pinned CLI (opencode v2.4.4) sends: the Job.Info sits under `info` (recorded in background-jobs.jsonl).
+// The shape the pinned CLI (opencode v2.4.1) sends: the Job.Info sits under `info` (recorded in background-jobs.jsonl).
 const job = (id: string, status: string, sessionID = 'ses_1'): Event =>
   ev('experimental.job.updated', { info: { kind: 'shell', id, sessionID, status, shellID: id } });
-// The Job.Subagent schema compiled into the pinned CLI (2.4.4): { kind: 'subagent', ...base, childSessionID, agent, description }.
+// The Job.Subagent schema compiled into the pinned CLI (2.4.1): { kind: 'subagent', ...base, childSessionID, agent, description }.
 const sub = (id: string, sessionID: string, childSessionID: string, status = 'running'): Event =>
   ev('experimental.job.updated', { info: { kind: 'subagent', id, sessionID, childSessionID, status } });
 

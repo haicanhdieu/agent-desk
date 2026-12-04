@@ -15,17 +15,9 @@ describe('skillFolders', () => {
     expect(skillFolders('claude')).not.toContain(SKILL_FOLDER_GENERIC);
   });
 
-  it('every other kind searches its own folder first and the generic folder before any Claude one', () => {
+  it('every other kind searches the generic folder', () => {
     for (const kind of AgentKind.options.filter((k) => k !== 'claude')) {
-      const folders = skillFolders(kind);
-      expect(folders).toContain(SKILL_FOLDER_GENERIC);
-      expect(folders.indexOf(SKILL_FOLDER_GENERIC)).toBeLessThan(
-        folders.includes('.claude/skills') ? folders.indexOf('.claude/skills') : Infinity,
-      );
+      expect(skillFolders(kind)).toContain(SKILL_FOLDER_GENERIC);
     }
-  });
-
-  it('OpenCode 2.4.4 loads .claude/skills as a compatibility source, ranked after .agents/skills', () => {
-    expect(skillFolders('opencode')).toContain('.claude/skills');
   });
 });

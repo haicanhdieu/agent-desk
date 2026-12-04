@@ -1308,7 +1308,10 @@ describe('github code host', () => {
   describe('skill folders', () => {
     const base = '/repos/acme/widgets/contents';
     const asCodex: AdapterProject = { ...project, skillFolders: ['.agents/skills'] };
-    const asOpencode: AdapterProject = { ...project, skillFolders: ['.opencode/skills', '.agents/skills'] };
+    const asOpencode: AdapterProject = {
+      ...project,
+      skillFolders: ['.opencode/skills', '.agents/skills', '.claude/skills'],
+    };
     // The adapter takes the folders it searches; this project has two, as OpenCode does with its own folder first.
     const twoFolders: AdapterProject = { ...project, skillFolders: ['.claude/skills', '.agents/skills'] };
     const bodyIn = (folder: string, name: string) => `---\ndescription: from ${folder}\n---\n${name}\n`;
@@ -1442,7 +1445,22 @@ describe('github code host', () => {
       missing('.opencode/skills');
       dir('.agents/skills', ['fix']);
       skillFile('.agents/skills', 'fix');
+      missing('.claude/skills');
       expect((await host().listSkills(asOpencode)).map((s) => s.path)).toEqual(['.agents/skills/fix/SKILL.md']);
+    });
+
+    it('lists a skill that exists only in .claude/skills for an OpenCode project, after the other folders', async () => {
+      mockInstallationToken();
+      commits();
+      missing('.opencode/skills');
+      dir('.agents/skills', ['fix']);
+      skillFile('.agents/skills', 'fix');
+      dir('.claude/skills', ['audit']);
+      skillFile('.claude/skills', 'audit');
+      expect((await host().listSkills(asOpencode)).map((s) => s.path)).toEqual([
+        '.agents/skills/fix/SKILL.md',
+        '.claude/skills/audit/SKILL.md',
+      ]);
     });
 
     it('searches only .agents/skills for a Codex project', async () => {
