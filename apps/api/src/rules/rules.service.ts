@@ -274,8 +274,8 @@ export class RulesService {
           await this.assertEffortSupported(
             tx,
             existing.projectId,
-            set.agentId !== undefined ? set.agentId : existing.agentId,
-            set.effort !== undefined ? set.effort : existing.effort,
+            set.agentId !== undefined ? set.agentId : locked.agentId,
+            set.effort !== undefined ? set.effort : locked.effort,
           );
         }
         const row =

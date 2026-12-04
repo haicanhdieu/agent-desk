@@ -161,6 +161,9 @@ describe('target labels of run, project, rule and agent rows', () => {
   });
 
   it('gives an admin of P1 no label for a P2 project target, and the owner sees it in the org feed', async () => {
+    const p1Feed = await projectEntries(p1, p1admin);
+    expect(p1Feed.some((e) => e.target.id === p2)).toBe(false);
+    expect(JSON.stringify(p1Feed)).not.toContain('P2 renamed by audit');
     const own = (await orgEntries(owner)).find((e) => e.action === 'PATCH projects.update' && e.target.id === p2);
     expect(own?.target.label).toBe('P2 renamed by audit');
     expect(own?.changes).toEqual([expect.objectContaining({ field: 'name', to: 'P2 renamed by audit' })]);

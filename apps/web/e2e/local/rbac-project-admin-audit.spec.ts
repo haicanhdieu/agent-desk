@@ -432,6 +432,10 @@ test.describe('BR-18: project changes are audited', () => {
     expect(cancelled.ok(), `runs.cancel as A: ${cancelled.status()} ${await cancelled.text()}`).toBe(true);
     await openLog(a.page, auditUrl(cast, cast.p1));
     await expectEntry(a.page, 'POST runs.cancel');
+    // the run is a labelled target: the sentence names it ("A cancelled run #12"), not just "cancelled a run"
+    await expect(
+      a.page.locator('tbody tr').filter({ has: a.page.locator(WHAT, { hasText: /cancelled run #\d+/ }) }),
+    ).toHaveCount(1);
   });
 
   test('TC-18.9: A renames P1 and changes a limit; the entry names the project and its Show changes table has the old and new values, in the P1 and the org logs', async () => {
