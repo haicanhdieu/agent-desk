@@ -170,6 +170,7 @@ describe('buildRunJob', () => {
       AGENT_MODEL: 'claude-opus-4-1',
       ANTHROPIC_MODEL: 'claude-opus-4-1',
       PLUGIN_MARKETPLACES: '{"claude-plugins-official":"anthropics/claude-plugins-official"}',
+      AGENTDESK_RUNNER_TOOLS: '[]',
       SETUP_TIMEOUT_SECONDS: '600',
       AGENTDESK_TOKEN_FILE: '/var/run/agentdesk/workspace-token/token',
       AGENTDESK_GIT_USERNAME: 'x-access-token',
@@ -322,6 +323,67 @@ describe('buildRunJob', () => {
       workspaceSizeLimit: '3Gi',
       runtimeClassName: 'kata',
     });
+  });
+});
+
+describe('runner tools in the run Job', () => {
+  const SHA = 'a'.repeat(64);
+  const tool = (over: Record<string, unknown> = {}) => ({
+    name: 'glab',
+    version: '1.50.0',
+    tokenEnv: 'GITLAB_TOKEN',
+    artifacts: [
+      { arch: 'amd64' as const, url: 'https://example.invalid/glab-amd64.tar.gz', sha256: SHA },
+      { arch: 'arm64' as const, url: 'https://example.invalid/glab-arm64.tar.gz', sha256: SHA },
+    ],
+    ...over,
+  });
+  const envOf = (job: V1Job) => job.spec?.template.spec?.containers[0]?.env ?? [];
+
+  it('runnerTools land in AGENTDESK_RUNNER_TOOLS as validated JSON', () => {
+    const tools = [tool()];
+    const entry = envOf(buildRunJob(input({ runnerTools: tools }))).find((e) => e.name === 'AGENTDESK_RUNNER_TOOLS');
+    expect(JSON.parse(entry?.value ?? 'null')).toEqual(tools);
+  });
+
+  it('no runnerTools means an empty list', () => {
+    const entry = envOf(buildRunJob(input())).find((e) => e.name === 'AGENTDESK_RUNNER_TOOLS');
+    expect(entry?.value).toBe('[]');
+  });
+
+  it('a tool name with a shell metacharacter throws', () => {
+    for (const name of ['glab; id', '$(id)', 'Glab', '-glab', '', 'a'.repeat(33)]) {
+      expect(() => buildRunJob(input({ runnerTools: [tool({ name })] }))).toThrow();
+    }
+  });
+
+  it('a bad version, token env name or sha256 throws', () => {
+    expect(() => buildRunJob(input({ runnerTools: [tool({ version: '1.0 && id' })] }))).toThrow();
+    expect(() => buildRunJob(input({ runnerTools: [tool({ tokenEnv: 'gitlab_token' })] }))).toThrow();
+    const bad = [{ arch: 'amd64' as const, url: 'https://example.invalid/x.tar.gz', sha256: 'abc' }];
+    expect(() => buildRunJob(input({ runnerTools: [tool({ artifacts: bad })] }))).toThrow();
+  });
+
+  it('an http URL throws', () => {
+    const bad = [{ arch: 'amd64' as const, url: 'http://example.invalid/x.tar.gz', sha256: SHA }];
+    expect(() => buildRunJob(input({ runnerTools: [tool({ artifacts: bad })] }))).toThrow();
+  });
+
+  it('no ticket or comment text reaches env or args', () => {
+    const text = 'TICKET-TEXT-MARKER';
+    const job = buildRunJob(input({ runnerTools: [tool()], prompt: text }));
+    const c = job.spec?.template.spec?.containers[0];
+    const tools = envOf(job).find((e) => e.name === 'AGENTDESK_RUNNER_TOOLS');
+    expect(tools?.value).not.toContain(text);
+    expect(JSON.stringify(c?.args ?? [])).not.toContain(text);
+    expect(JSON.stringify(c?.command ?? [])).not.toContain(text);
+  });
+
+  it('board credentials never enter the pod Secret', () => {
+    const job = buildRunJob(input({ runnerTools: [tool()] }));
+    const env = envOf(job);
+    expect(env.some((e) => e.name === 'GITLAB_TOKEN')).toBe(false);
+    expect(JSON.stringify(job)).not.toContain('"key":"GITLAB_TOKEN"');
   });
 });
 

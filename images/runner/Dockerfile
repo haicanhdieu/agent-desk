@@ -35,6 +35,9 @@ RUN groupadd -g 10001 runner \
 COPY --chown=10001:10001 settings.json /home/runner/.claude/settings.json
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY select-plugins.mjs /usr/local/lib/agentdesk/select-plugins.mjs
+# Plugin-declared CLI tools (e.g. glab) installed at pod start, and the wrapper linked on PATH as each tool (ADR 0046).
+COPY install-tools.mjs /usr/local/lib/agentdesk/install-tools.mjs
+COPY bin/agentdesk-tool /usr/local/lib/agentdesk/bin/agentdesk-tool
 # Rotating workspace token: git credential helper + `gh` wrapper (first on PATH) read $AGENTDESK_TOKEN_FILE per call.
 COPY git-credential-agentdesk /usr/local/lib/agentdesk/git-credential-agentdesk
 COPY bin/gh /usr/local/lib/agentdesk/bin/gh
@@ -58,11 +61,11 @@ COPY agents/codex/managed-config.toml /etc/codex/requirements.toml
 # inline config can override it; OPENCODE_DISABLE_AUTOUPDATE=1 is the update guard that is verified.
 COPY agents/opencode/managed-config.json /etc/opencode/opencode.json
 RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/lib/agentdesk/git-credential-agentdesk \
-    /usr/local/lib/agentdesk/bin/gh /usr/local/lib/agentdesk/hooks/prepare-commit-msg \
+    /usr/local/lib/agentdesk/bin/gh /usr/local/lib/agentdesk/bin/agentdesk-tool /usr/local/lib/agentdesk/hooks/prepare-commit-msg \
     /usr/local/lib/agentdesk/bin/agentdesk-attach \
     /usr/local/lib/agentdesk/bin/agentdesk-detach /usr/local/lib/agentdesk/bin/agentdesk-session \
     /usr/local/lib/agentdesk/bin/agentdesk-end \
- && chmod 0644 /usr/local/lib/agentdesk/select-plugins.mjs /usr/local/lib/agentdesk/agentdesk-status.mjs \
+ && chmod 0644 /usr/local/lib/agentdesk/select-plugins.mjs /usr/local/lib/agentdesk/install-tools.mjs/usr/local/lib/agentdesk/agentdesk-status.mjs \
     /etc/claude-code/managed-settings.json /etc/codex/requirements.toml /etc/opencode/opencode.json \
  && find /usr/local/lib/agentdesk/agents -type d -exec chmod 0755 {} + -o -type f -exec chmod 0644 {} + \
  && chown -R root:root /usr/local/lib/agentdesk/agents \

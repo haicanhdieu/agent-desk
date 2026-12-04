@@ -24,6 +24,9 @@ if [ -d "$HOME_SKEL" ]; then
   cp -R -n "$HOME_SKEL/." "$HOME/" || true
 fi
 
+# Tools installed at pod start are linked here (install-tools.mjs); a resumed pod finds them on the volume too.
+export PATH="$HOME/.agentdesk/bin:$PATH"
+
 # The agent name picks a command file from a fixed list; the value is never used as a path.
 case "${AGENT:-claude}" in
   claude) AGENT_DIR=claude ;;
@@ -220,6 +223,17 @@ while IFS=$'\t' read -r kind plugin store source extra; do
   esac
 done <<< "$selection"
 echo 'agentdesk: plugins end'
+
+# Runner tools phase (ADR 0046): CLI tools the connection plugins declare, installed into $HOME/.agentdesk/tools before
+# the agent runs. The installer prints only `agentdesk: tool <name> failed` (no URL, no tool output) and exits 86, which
+# ends the pod here, at the setup stage, like any setup failure.
+if [ -n "${AGENTDESK_RUNNER_TOOLS:-}" ] && [ "$AGENTDESK_RUNNER_TOOLS" != '[]' ]; then
+  tools_rc=0
+  node "$LIB_DIR/install-tools.mjs" </dev/null || tools_rc=$?
+  if [ "$tools_rc" != 0 ]; then
+    exit "$tools_rc"
+  fi
+fi
 
 # Setup phase (workspace-setup spec 5.1). SETUP_SCRIPT is untrusted text: it is only written to a file with printf '%s'
 # and run as `bash <file>`; the entrypoint never evals, sources or interpolates it. Output is prefixed "setup| ".
