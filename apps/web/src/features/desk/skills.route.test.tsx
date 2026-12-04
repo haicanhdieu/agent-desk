@@ -410,10 +410,12 @@ describe('desk skills folders follow the default agent', () => {
     expect(empty.parentElement).not.toHaveTextContent('.claude/skills/');
   });
 
-  it('an OpenCode project names its folder first, then .agents/skills/', async () => {
+  it('an OpenCode project names its folder first, then .agents/skills/ and .claude/skills/', async () => {
     setDefaultProvider('opencode');
     await renderRoute(`${base}/skills`);
-    expect(await screen.findByText('.opencode/skills/ or .agents/skills/ on main')).toBeInTheDocument();
+    expect(
+      await screen.findByText('.opencode/skills/ or .agents/skills/ or .claude/skills/ on main'),
+    ).toBeInTheDocument();
   });
 
   it('names no folder while the agent list loads, then the default agent folders', async () => {
