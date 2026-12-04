@@ -20,7 +20,12 @@ let connectionId: string;
 
 beforeAll(async () => {
   stateDir = freshStateDir();
-  t = await createTestApp({ env: { FAKE_STATE_DIR: stateDir }, wrapAdapters: wideFakeRepos });
+  // The plugin host reads its plugin config from process.env (not the test config), so the fake plugin needs the dir there too.
+  process.env.FAKE_STATE_DIR = stateDir;
+  t = await createTestApp({
+    env: { FAKE_STATE_DIR: stateDir, PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board' },
+    wrapAdapters: wideFakeRepos,
+  });
   const u = new URL(t.pg.adminUrl);
   u.pathname = '/agentdesk';
   admin = new pg.Pool({ connectionString: u.toString() });
@@ -176,7 +181,10 @@ describe('POST /webhooks/:provider', () => {
     const projectB = await makeProject(t, aliceB, connB);
     // Org B links the same installation and the same repo as org A (ADR-0039).
     await admin.query('update connections set external_id = $1 where id = $2', [externalId, connB]);
-    await admin.query('update projects set repo_path = $1 where id = $2', [repoPath, projectB.projectId]);
+    await admin.query('update projects set repo_path = $1, board_path = $1 where id = $2', [
+      repoPath,
+      projectB.projectId,
+    ]);
     await t.app.inject({
       method: 'PUT',
       url: `/api/projects/${projectB.projectId}/skills/fix`,
