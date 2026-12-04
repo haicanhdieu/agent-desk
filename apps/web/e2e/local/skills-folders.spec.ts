@@ -168,7 +168,7 @@ test('TC-299.4: a skill that is a symlink in .claude/skills is listed, edited an
   }
 });
 
-test('TC-299.4: a project whose .claude/skills folder is a symlink lists, reads, edits, creates and deletes in the real folder', async ({
+test('TC-299.5: a project whose .claude/skills folder is a symlink lists, reads, edits, creates and deletes in the real folder', async ({
   page,
 }) => {
   // A folder link changes what every project on its repo lists, so this case uses dev/demo-3, which no skill test shares.
