@@ -5,7 +5,7 @@ import { answerJson, answerRequest, cores, gb, ORG, resourcesOf, seedTenantAdmin
 
 /*
  * The org Resources tab (spec 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements": TC-2.1 to
- * TC-2.3, TC-4.1, TC-5.3, TC-6.1 to TC-6.3, TC-7.1 to TC-7.3, TC-29.1 to TC-29.3).
+ * TC-2.3, TC-4.1, TC-5.3, TC-6.1 to TC-6.3, TC-7.1 to TC-7.3, TC-29.1 to TC-29.3, TC-29.9).
  *
  * The mock store (src/mocks/dto/resources.ts) holds the org (16 CPU and 64 GB guaranteed, 24 CPU and 96 GB maximum) and
  * four projects: invoicer-api, invoicer-web, docs-site with limits and billing-jobs at 0 and 0, the project "P1" of the
@@ -321,7 +321,7 @@ test.describe('BR-29: the org figures', () => {
     await expect(page.getByRole('columnheader', { name: MEM, exact: true })).toHaveCount(4);
   });
 
-  test('TC-29.4: at phone width the table scrolls sideways inside its wrapper and keeps its CPU and Memory headers', async ({
+  test('TC-29.9: at phone width the table scrolls sideways inside its wrapper and keeps its CPU and Memory headers', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
