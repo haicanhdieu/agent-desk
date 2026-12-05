@@ -81,6 +81,7 @@ RUN mkdir -p /usr/local/share/agentdesk \
 
 USER 10001:10001
 ENV HOME=/home/runner
+ENV AGENTDESK_STATE_DIR=/home/runner/.agentdesk
 ENV PATH=/usr/local/lib/agentdesk/bin:$PATH
 ENV DISABLE_AUTOUPDATER=1
 WORKDIR /workspace

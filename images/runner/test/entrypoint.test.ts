@@ -144,6 +144,16 @@ describe('entrypoint plugins phase', () => {
     );
   });
 
+  it('writes the baseline under AGENTDESK_STATE_DIR, the path agentdesk-status reads', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'entrypoint-home-'));
+    const stateDir = join(mkdtempSync(join(tmpdir(), 'entrypoint-state-')), 'state');
+    await runEntrypoint({ HOME: home, AGENTDESK_STATE_DIR: stateDir }, {});
+    expect(readFileSync(join(stateDir, 'branches-baseline'), 'utf8')).toBe(
+      '0123456789abcdef0123456789abcdef01234567 main\n',
+    );
+    expect(existsSync(join(home, '.agentdesk', 'branches-baseline'))).toBe(false);
+  });
+
   it('leaves no baseline file when listing the branches fails', async () => {
     const home = mkdtempSync(join(tmpdir(), 'entrypoint-home-'));
     const r = await runEntrypoint({ HOME: home, STUB_GIT_FOR_EACH_REF_FAIL: '1' }, {});

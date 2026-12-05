@@ -394,8 +394,11 @@ export function buildRunJob(input: RunJobInput): V1Job {
   const runnerTools = runnerToolsSchema.parse(input.runnerTools ?? []);
   // The agent's home lives on the volume so a resumed pod finds the conversation.
   const home: V1EnvVar = { name: 'HOME', value: '/workspace/home' };
+  // Where the runner scripts keep their state (agentdesk-status, hooks, the branches baseline): one path for writer and readers.
+  const stateDir: V1EnvVar = { name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' };
   const common: V1EnvVar[] = [
     home,
+    stateDir,
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
     { name: 'RUN_AUTHOR_NAME', value: input.author.name },

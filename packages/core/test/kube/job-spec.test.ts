@@ -150,6 +150,14 @@ describe('buildRunJob', () => {
     }
   });
 
+  it('points the runner state dir at the agent home on the volume, where the entrypoint writes the baseline', () => {
+    for (const resume of [false, true]) {
+      const env = buildRunJob(input({ resume })).spec?.template.spec?.containers[0]?.env ?? [];
+      const get = (n: string) => env.find((e) => e.name === n)?.value;
+      expect(get('AGENTDESK_STATE_DIR')).toBe(`${get('HOME')}/.agentdesk`);
+    }
+  });
+
   it('passes the prompt and other values only as env values (no command, no shell)', () => {
     const job = buildRunJob(input());
     const c = job.spec?.template.spec?.containers[0];
@@ -160,6 +168,7 @@ describe('buildRunJob', () => {
       CHECKOUT_REF: 'main',
       PROMPT: 'Use the skill "fix" on issue #1 in dev/demo.\n$$(rm -rf /); `id`',
       HOME: '/workspace/home',
+      AGENTDESK_STATE_DIR: '/workspace/home/.agentdesk',
       BOT_NAME: 'agentdesk[bot]',
       BOT_EMAIL: 'bot@example.invalid',
       MAX_TURNS: '30',

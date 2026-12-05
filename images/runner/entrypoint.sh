@@ -27,6 +27,9 @@ fi
 # Tools installed at pod start are linked here (install-tools.mjs); a resumed pod finds them on the volume too.
 export PATH="$HOME/.agentdesk/bin:$PATH"
 
+# The one place agentdesk-status and the hooks read state from; the job spec and the image set it, this is the fallback.
+export AGENTDESK_STATE_DIR="${AGENTDESK_STATE_DIR:-$HOME/.agentdesk}"
+
 # The agent name picks a command file from a fixed list; the value is never used as a path.
 case "${AGENT:-claude}" in
   claude) AGENT_DIR=claude ;;
@@ -153,12 +156,12 @@ if [ -n "${CHECKOUT_REF:-}" ]; then
 fi
 echo "agentdesk: checkout $(git rev-parse HEAD)"
 # The origin branches that exist at clone time: agentdesk-status reports only branches that are new or moved after this.
-mkdir -p "$HOME/.agentdesk"
+mkdir -p "$AGENTDESK_STATE_DIR"
 # Written to a temp file and moved only on success: no file (nothing reported) beats an empty one (everything reported).
-if git for-each-ref --format='%(objectname) %(refname:lstrip=3)' refs/remotes/origin > "$HOME/.agentdesk/branches-baseline.tmp"; then
-  mv "$HOME/.agentdesk/branches-baseline.tmp" "$HOME/.agentdesk/branches-baseline"
+if git for-each-ref --format='%(objectname) %(refname:lstrip=3)' refs/remotes/origin > "$AGENTDESK_STATE_DIR/branches-baseline.tmp"; then
+  mv "$AGENTDESK_STATE_DIR/branches-baseline.tmp" "$AGENTDESK_STATE_DIR/branches-baseline"
 else
-  rm -f "$HOME/.agentdesk/branches-baseline.tmp"
+  rm -f "$AGENTDESK_STATE_DIR/branches-baseline.tmp"
 fi
 
 # Skip Claude Code's first-run onboarding and folder-trust prompts. (`claude plugin ...` with stdin closed needs no
