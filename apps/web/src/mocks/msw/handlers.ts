@@ -59,6 +59,7 @@ import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
 import { listLinkedAccounts, signInMethods, startLink, unlinkAccount } from './profile';
 import type { MockRun } from '../dto/runs';
 import { assignmentFixtures, roleFixtures } from '../dto/access';
+import { boardFixtures } from '../dto/boards';
 import { checklistFixtures } from '../dto/invitations';
 import { promptPreviewFixture } from '../dto/rules';
 import { slowActionRuns, transcriptBehaviours } from '../dto/sessionRuns';
@@ -779,11 +780,10 @@ const impl: Impl = {
     const { orgId } = session();
     return reconnectConnection(orgId, params.connectionId, body);
   },
-  // Placeholder until the repository and board setup task builds the boards.
   'connections.boards': ({ params }) => {
     const { orgId } = session();
     if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
-    return [];
+    return boardFixtures[params.connectionId] ?? [];
   },
   'connections.repos': ({ params }) => {
     const { orgId } = session();
@@ -809,6 +809,11 @@ const impl: Impl = {
     const codeConnectionId = body.codeConnectionId ?? body.connectionId;
     const conn = db().connections.find((c) => c.id === codeConnectionId && c.orgId === orgId);
     if (!conn) throw invalid('/connectionId', 'Unknown connection.');
+    const boardConn =
+      body.boardConnectionId === undefined
+        ? conn
+        : db().connections.find((c) => c.id === body.boardConnectionId && c.orgId === orgId);
+    if (!boardConn) throw invalid('/boardConnectionId', 'Unknown connection.');
     if (!(db().repos[conn.id] ?? []).some((r) => r.repoPath === body.repoPath)) {
       throw invalid('/repoPath', 'The connection cannot see this repository.');
     }
@@ -828,10 +833,10 @@ const impl: Impl = {
       defaultBranch: branch,
       codeProvider: conn.provider,
       codeConnectionId: conn.id,
-      boardConnectionId: conn.id,
-      // The board is the code host's own until the setup task adds a separate board.
-      boardProvider: conn.provider,
-      boardPath: body.repoPath,
+      // The board the person picked; the code host's own when none is named.
+      boardConnectionId: boardConn.id,
+      boardProvider: boardConn.provider,
+      boardPath: body.boardPath ?? body.repoPath,
       codeHealth: 'working',
       boardHealth: 'working',
       boardAccountName: null,

@@ -604,6 +604,21 @@ describe('MSW handler semantics', () => {
     expect(agent.id).toBe(ids.created(2));
   });
 
+  it('lists the boards of the seeded GitHub connection and keeps the board a project is created with', async () => {
+    const boards = await api.connections.boards({ params: { connectionId: ids.connection.harbor } });
+    expect(boards.map((b) => b.path)).toContain('harbor-labs/invoicer-web');
+    const p = await api.projects.create({
+      body: {
+        codeConnectionId: ids.connection.harbor,
+        repoPath: 'harbor-labs/payments-ledger',
+        boardConnectionId: ids.connection.harbor,
+        boardPath: 'harbor-labs/invoicer-web',
+        triggerMode: 'webhook',
+      },
+    });
+    expect(p).toMatchObject({ repoPath: 'harbor-labs/payments-ledger', boardPath: 'harbor-labs/invoicer-web' });
+  });
+
   it('creates a project at setup step agent with an agent and a connection', async () => {
     const p = await api.projects.create({
       body: {
