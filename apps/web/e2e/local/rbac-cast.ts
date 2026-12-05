@@ -101,7 +101,12 @@ export async function installFake(who: Pick<Actor, 'api'>): Promise<string> {
     await ok(await who.api.post('/api/connections/fake/install'), 201, 'install fake connection'),
   );
   const url = new URL(install.url);
-  const callback = await who.api.get(`${url.pathname}${url.search}`, { maxRedirects: 0 });
+  const params = new URLSearchParams(url.search);
+  params.set('continue', '1');
+  const authorize = await who.api.get(`${url.pathname}?${params.toString()}`, { maxRedirects: 0 });
+  expect(authorize.status(), 'fake authorize continue').toBe(302);
+  const next = new URL(authorize.headers()['location'] ?? '', url);
+  const callback = await who.api.get(`${next.pathname}${next.search}`, { maxRedirects: 0 });
   expect(callback.status(), 'fake install callback').toBe(302);
   const connection = new URL(callback.headers()['location'] ?? '', 'http://localhost').searchParams.get('connection');
   expect(connection, 'fake install callback location').toBeTruthy();

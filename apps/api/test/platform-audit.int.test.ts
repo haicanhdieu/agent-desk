@@ -46,7 +46,7 @@ interface Prepared {
   write: () => Promise<Res>;
   status: number;
   action: PlatformAuditAction;
-  targetType: 'platform_admin' | 'org' | 'assignment' | 'invitation';
+  targetType: 'platform_admin' | 'org' | 'assignment' | 'invitation' | 'prompt_template';
   targetId: (res: Res) => string;
   payload: Record<string, unknown>;
   /** A write the API refuses with a 4xx. */
@@ -93,6 +93,20 @@ async function orgWithMember(): Promise<{ orgId: string; userId: string }> {
 }
 
 /** Every mutating `scope: 'platform'` route key, with how to make it write, be refused and (when it can) repeat. */
+/** The platform prompt template table holds one row per purpose and is shared: each case starts from an empty one. */
+const PROMPT_TOKENS = '{{ticket_url}} {{repository}} {{user_args}}';
+async function resetPromptTemplates(): Promise<void> {
+  const owner = new pg.Client({ connectionString: t.pg.ownerUrl });
+  await owner.connect();
+  try {
+    await owner.query('delete from platform_prompt_templates');
+  } finally {
+    await owner.end();
+  }
+}
+const promptTemplateCall = (method: 'POST' | 'PUT', url: string, template: string): Promise<Res> =>
+  t.app.inject({ method, url, headers: { cookie: admin }, payload: { purpose: 'ticket-execution', template } });
+
 const CASES: Record<string, () => Promise<Prepared>> = {
   'platform.createOrg': async () => {
     const n = next();
@@ -328,6 +342,57 @@ const CASES: Record<string, () => Promise<Prepared>> = {
       targetId: () => granted.entry.id,
       payload: { email, userId },
       refused: () => platformDelete(`/api/platform/admins/${randomUUID()}`),
+      refusedStatus: 404,
+    };
+  },
+  'platformPromptTemplates.create': async () => {
+    await resetPromptTemplates();
+    const template = `audited create ${PROMPT_TOKENS}`;
+    return {
+      orgId: null,
+      write: () => promptTemplateCall('POST', '/api/platform/prompt-templates', template),
+      status: 201,
+      action: 'system_prompt.updated',
+      targetType: 'prompt_template',
+      targetId: idOf,
+      payload: { action: 'updated', length: template.length },
+      refused: () => promptTemplateCall('POST', '/api/platform/prompt-templates', '   '),
+      refusedStatus: 400,
+    };
+  },
+  'platformPromptTemplates.update': async () => {
+    await resetPromptTemplates();
+    const saved = await promptTemplateCall('POST', '/api/platform/prompt-templates', `before ${PROMPT_TOKENS}`);
+    expect(saved.statusCode, saved.body).toBe(201);
+    const id = idOf(saved);
+    const template = `audited update ${PROMPT_TOKENS}`;
+    return {
+      orgId: null,
+      write: () => promptTemplateCall('PUT', `/api/platform/prompt-templates/${id}`, template),
+      status: 200,
+      action: 'system_prompt.updated',
+      targetType: 'prompt_template',
+      targetId: () => id,
+      payload: { action: 'updated', length: template.length },
+      refused: () => promptTemplateCall('PUT', `/api/platform/prompt-templates/${id}`, '   '),
+      refusedStatus: 400,
+    };
+  },
+  'platformPromptTemplates.remove': async () => {
+    await resetPromptTemplates();
+    const template = `audited remove ${PROMPT_TOKENS}`;
+    const saved = await promptTemplateCall('POST', '/api/platform/prompt-templates', template);
+    expect(saved.statusCode, saved.body).toBe(201);
+    const id = idOf(saved);
+    return {
+      orgId: null,
+      write: () => platformDelete(`/api/platform/prompt-templates/${id}`),
+      status: 204,
+      action: 'system_prompt.restored',
+      targetType: 'prompt_template',
+      targetId: () => id,
+      payload: { action: 'restored', length: template.length },
+      refused: () => platformDelete(`/api/platform/prompt-templates/${randomUUID()}`),
       refusedStatus: 404,
     };
   },

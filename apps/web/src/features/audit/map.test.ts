@@ -244,6 +244,28 @@ describe('toAuditRow: what, actions without a dedicated sentence (TC-20.7)', () 
       entry({ action: 'member.role_changed', target: user('Ben Okafor') }),
       " changed Ben Okafor's role",
     ],
+    ['system_prompt.updated', entry({ action: 'system_prompt.updated' }), ' updated the system prompt'],
+    ['system_prompt.restored', entry({ action: 'system_prompt.restored' }), ' restored the default system prompt'],
+    [
+      'POST platformPromptTemplates.create',
+      entry({ action: 'POST platformPromptTemplates.create' }),
+      ' created a system prompt',
+    ],
+    [
+      'PUT platformPromptTemplates.update',
+      entry({ action: 'PUT platformPromptTemplates.update' }),
+      ' updated a system prompt',
+    ],
+    [
+      'DELETE platformPromptTemplates.remove',
+      entry({ action: 'DELETE platformPromptTemplates.remove' }),
+      ' removed a system prompt',
+    ],
+    [
+      'POST platformPromptPreviews.create',
+      entry({ action: 'POST platformPromptPreviews.create' }),
+      ' created a system prompt preview',
+    ],
     [
       'an unknown request',
       entry({ action: 'PUT widgets.frobnicateAll' }),

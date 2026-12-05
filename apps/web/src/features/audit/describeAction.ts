@@ -73,6 +73,8 @@ const GROUP_NOUN: Record<string, string> = {
   invitations: 'invitation',
   resources: 'resource limits',
   me: 'invitation',
+  platformPromptTemplates: 'system prompt',
+  platformPromptPreviews: 'system prompt preview',
 };
 
 const words = (s: string): string[] =>
@@ -144,6 +146,10 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
       return label === null
         ? [plain(' revoked Platform admin access')]
         : [plain(' revoked Platform admin access from '), strong(label)];
+    case 'system_prompt.updated':
+      return [plain(' updated the system prompt')];
+    case 'system_prompt.restored':
+      return [plain(' restored the default system prompt')];
     default: {
       const request = /^(?:POST|PUT|PATCH|DELETE) (\S+)$/.exec(dto.action);
       const phrase = request?.[1] === undefined ? null : requestPhrase(request[1], label);
