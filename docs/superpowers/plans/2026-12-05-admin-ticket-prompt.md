@@ -246,11 +246,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: routes and schemas (Task 1), table (Task 2), `renderPromptTemplate` (Task 3), the platform audit writer used by `platform-resources.service.ts` (Clock-stamped).
 - Produces: five handlers, each with a comment naming its routes key, built like `platform-resources.controller.ts` (`ZodPipe`, `routePath`); `PromptTemplatesService` with `list(purpose, page)`, `create(admin, body)` (409 on the unique violation, including two concurrent POSTs), `update(admin, id, body)` (404 unknown id), `remove(admin, id)` (204; 404 on repeat), and `preview(body)` rendering `PROMPT_PREVIEW_VALUES` and storing nothing. Each write audits `system_prompt.updated` or `system_prompt.restored` with the length only.
 
-- [ ] **Step 1: Write failing tests** through the real guard: platform admin allowed on all five (201 / 200 / 204 / list / preview 200); 403 for org admin, member, viewer and a project-role user on all five, including a random uuid on PUT and DELETE; 401 signed out; preview needs read only and writes no row and no run; 400 with pointer `/template` for missing placeholders, blank, 8001 chars (8000 saves); second POST 409; two concurrent POSTs give one 201 and one 409; PUT or DELETE of an unknown id 404; second DELETE 404; list empty then one item; audit rows carry action and length and no body; two saves are both audited (last write wins); response bodies for a tenant user hold no template text; an org context cannot select the table beyond the intended server path.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- platform-prompt-templates`. Expected: FAIL.
-- [ ] **Step 3: Implement** the module and register it in `app.module.ts`.
-- [ ] **Step 4: Run** the same plus `pnpm --filter @agentdesk/api typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(api): platform prompt templates and previews`.
+- [x] **Step 1: Write failing tests** through the real guard: platform admin allowed on all five (201 / 200 / 204 / list / preview 200); 403 for org admin, member, viewer and a project-role user on all five, including a random uuid on PUT and DELETE; 401 signed out; preview needs read only and writes no row and no run; 400 with pointer `/template` for missing placeholders, blank, 8001 chars (8000 saves); second POST 409; two concurrent POSTs give one 201 and one 409; PUT or DELETE of an unknown id 404; second DELETE 404; list empty then one item; audit rows carry action and length and no body; two saves are both audited (last write wins); response bodies for a tenant user hold no template text; an org context cannot select the table beyond the intended server path.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- platform-prompt-templates`. Expected: FAIL.
+- [x] **Step 3: Implement** the module and register it in `app.module.ts`.
+- [x] **Step 4: Run** the same plus `pnpm --filter @agentdesk/api typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(api): platform prompt templates and previews`.
 
 ### Task 7: Org rules preview renders the active template
 
