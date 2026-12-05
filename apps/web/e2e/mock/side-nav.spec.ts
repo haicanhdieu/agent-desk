@@ -129,16 +129,18 @@ test.describe('BR-5: back to the Organizations directory', () => {
 });
 
 test.describe('BR-31: the Platform menu', () => {
-  test('TC-31.1: Organizations, Platform admins and Audit log each mark only the matching item current', async ({
+  test('TC-31.1: Organizations, Platform admins, Capacity and Audit log each mark only the matching item current', async ({
     page,
   }) => {
     await openPlatform(page, 'platformAdminOrgs', ORGS);
     const menu = platformMenu(page);
-    const links = ['Organizations', 'Platform admins', 'Audit log'];
+    const links = ['Organizations', 'Platform admins', 'Capacity', 'Audit log'];
     for (const [i, current] of links.entries()) {
       if (i > 0) {
         await menu.getByRole('link', { name: current, exact: true }).click();
-        await expect(page).toHaveURL(i === 1 ? /\/platform\/admins$/ : /\/platform\/audit$/);
+        await expect(page).toHaveURL(
+          i === 1 ? /\/platform\/admins$/ : i === 2 ? /\/platform\/capacity$/ : /\/platform\/audit$/,
+        );
       }
       await expect(menu.getByRole('link')).toHaveText(links);
       for (const name of links) {
@@ -149,7 +151,7 @@ test.describe('BR-31: the Platform menu', () => {
     }
   });
 
-  test('TC-31.2: the create organization form shows the same three items with Organizations current', async ({
+  test('TC-31.2: the create organization form shows the same four items with Organizations current', async ({
     page,
   }) => {
     await openPlatform(page, 'platformAdminOrgs', ORGS);
@@ -157,7 +159,7 @@ test.describe('BR-31: the Platform menu', () => {
     await expect(page).toHaveURL(/\/platform\/orgs\/new$/);
 
     const menu = platformMenu(page);
-    await expect(menu.getByRole('link')).toHaveText(['Organizations', 'Platform admins', 'Audit log']);
+    await expect(menu.getByRole('link')).toHaveText(['Organizations', 'Platform admins', 'Capacity', 'Audit log']);
     await expect(menu.getByRole('link', { name: 'Organizations', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
@@ -306,7 +308,7 @@ test.describe('BR-35: the platform org menu while the org read loads, fails or f
       'aria-current',
       'page',
     );
-    await expect(menu.getByRole('link')).toHaveText(['Organizations', 'Platform admins', 'Audit log']);
+    await expect(menu.getByRole('link')).toHaveText(['Organizations', 'Platform admins', 'Capacity', 'Audit log']);
   });
 });
 
@@ -317,7 +319,7 @@ test.describe('BR-35: the platform org menu while the org read loads, fails or f
  */
 const ALICE_SLUG = ORG;
 const orgMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Organization menu' });
-const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General'];
+const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
 const settingsHeading = (page: Page): Locator => orgMenu(page).getByText('Settings', { exact: true });
 
 async function openOrgAs(page: Page, scenario: TenantAdminScenario, path = `/o/${ALICE_SLUG}/projects`): Promise<void> {
@@ -326,7 +328,7 @@ async function openOrgAs(page: Page, scenario: TenantAdminScenario, path = `/o/$
 }
 
 test.describe('BR-17: owner and admin org menu', () => {
-  test('TC-17.1: an owner, then an org admin, see Projects and a Settings group of Members, Invitations, Audit log, General', async ({
+  test('TC-17.1: an owner, then an org admin, see Projects and a Settings group of Members, Invitations, Connections, Audit log, General, Resources', async ({
     page,
   }) => {
     for (const scenario of ['twoOwners', 'admin'] as const) {
@@ -632,7 +634,11 @@ test.describe('BR-22: the project menu by role', () => {
       else await expect(danger).toBeVisible();
       const text = await menu.innerText();
       const at = (needle: string) => text.indexOf(needle);
-      const order = ['Runs', 'Configure', 'Routing rules', 'Access', 'Members', 'Repository'].map(at);
+      // The repository block is the last "Repository": the Configure item "Repository and board" comes earlier.
+      const order = [
+        ...['Runs', 'Configure', 'Routing rules', 'Access', 'Members'].map(at),
+        text.lastIndexOf('Repository'),
+      ];
       expect(order.every((i) => i >= 0)).toBe(true);
       expect([...order].sort((a, b) => a - b)).toEqual(order);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
@@ -662,8 +668,9 @@ test.describe('BR-22: the project menu by role', () => {
       const menu = projectMenu(page);
       await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
-      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-      await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
+      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
+      // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
+      await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
       await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
     }
   });
@@ -676,8 +683,9 @@ test.describe('BR-22: the project menu by role', () => {
     await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
     const menu = projectMenu(page);
     await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
-    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
+    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
+    // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
+    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
     await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
   });
 });
@@ -697,8 +705,9 @@ test.describe('BR-24: the project menu follows each project and org grant', () =
     await page.getByRole('dialog', { name: 'Projects' }).getByRole('link', { name: 'invoicer-web' }).click();
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/runs$`));
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
+    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
+    // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
+    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
     await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
   });
 
@@ -716,7 +725,8 @@ test.describe('BR-24: the project menu follows each project and org grant', () =
     await expect(page).toHaveURL(/\/o\/acme\/p\/[^/]+\/runs/);
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
+    // A member reads Limits (BR-5, resource limits): the Configure group holds only it, with no Access group.
+    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
     await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: /^Switch scope, currently organization/ }).click();
@@ -852,11 +862,22 @@ test('TC-27.2: the top bar has no repository button or link on Runs, a run page 
 });
 
 test('TC-44.3: a skill open on Skills, with no repository file URL, has no History control', async ({ page }) => {
-  await page.route(`**/api/projects/${P1}`, async (route) => {
-    const response = await route.fetch();
-    const project = (await response.json()) as Record<string, unknown>;
-    await route.fulfill({ response, json: { ...project, skillFileBaseUrl: null } });
-  });
+  // The mock API is answered inside the page by a service worker that `page.route` never sees: wrap the page's fetch.
+  await page.addInitScript((projectId) => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await original(input, init);
+      const req = input instanceof Request ? input : undefined;
+      const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+      const url = new URL(req ? req.url : String(input), window.location.href);
+      if (method !== 'GET' || url.pathname !== `/api/projects/${projectId}`) return response;
+      const project: unknown = await response.json();
+      return new Response(JSON.stringify({ ...(project as object), skillFileBaseUrl: null }), {
+        status: response.status,
+        headers: response.headers,
+      });
+    };
+  }, P1);
   await page.goto(deskUrl('skills'));
   // The skill is open: its source editor and its h2 are there before the absence checks mean anything.
   await expect(page.getByRole('textbox', { name: 'SKILL.md source' })).toBeVisible();
@@ -1931,8 +1952,9 @@ test.describe('BR-7, BR-23 and BR-24 on the run page', () => {
       await expandButton(page).click();
       const menu = projectMenu(page);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
-      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-      await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
+      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
+      // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
+      await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
       await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
     }
   });
@@ -1947,8 +1969,9 @@ test.describe('BR-7, BR-23 and BR-24 on the run page', () => {
     await expandButton(page).click();
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
+    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
+    // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
+    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
     await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
   });
 });
@@ -2104,7 +2127,12 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
     await seedPlatform(page, 'platformAdminOrgs');
     await openAsPlatformOwner(page, ORGS);
     await expect(anySideMenu(page)).toHaveCount(1);
-    await expect(platformMenu(page).getByRole('link')).toHaveText(['Organizations', 'Platform admins', 'Audit log']);
+    await expect(platformMenu(page).getByRole('link')).toHaveText([
+      'Organizations',
+      'Platform admins',
+      'Capacity',
+      'Audit log',
+    ]);
     await page.getByRole('main').getByRole('link', { name: 'Acme', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${ORG_BASE}$`));
     const menu = platformMenu(page);

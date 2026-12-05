@@ -6,13 +6,29 @@ import { INVOICER_API, ORG } from './mock';
 const SKILLS = `/o/${ORG}/p/${INVOICER_API}/desk/skills`;
 const REPO = 'https://github.com/harbor-labs/invoicer-api/blob/main';
 
-/** Changes only the project response, leaving the app and the rest of the mock API untouched. */
-async function withProject(page: Page, patch: (project: Record<string, unknown>) => Record<string, unknown>) {
-  await page.route(`**/api/projects/${INVOICER_API}`, async (route) => {
-    const response = await route.fetch();
-    const project = (await response.json()) as Record<string, unknown>;
-    await route.fulfill({ response, json: patch(project) });
-  });
+/**
+ * Changes only the project response, leaving the app and the rest of the mock API untouched. The mock API is answered
+ * inside the page by a service worker, which `page.route` never sees, so the fetch of the page is wrapped instead.
+ */
+async function withProject(page: Page, fields: Record<string, unknown>) {
+  await page.addInitScript(
+    ([projectId, patch]) => {
+      const original = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const response = await original(input, init);
+        const req = input instanceof Request ? input : undefined;
+        const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+        const url = new URL(req ? req.url : String(input), window.location.href);
+        if (method !== 'GET' || url.pathname !== `/api/projects/${projectId}`) return response;
+        const project: unknown = await response.json();
+        return new Response(JSON.stringify({ ...(project as object), ...(patch as object) }), {
+          status: response.status,
+          headers: response.headers,
+        });
+      };
+    },
+    [INVOICER_API, fields] as const,
+  );
 }
 
 test('History follows the selected skill to its file on the repo default branch', async ({ page }) => {
@@ -28,11 +44,10 @@ test('History follows the selected skill to its file on the repo default branch'
 });
 
 test('History uses the file prefix of the connected provider', async ({ page }) => {
-  await withProject(page, (project) => ({
-    ...project,
+  await withProject(page, {
     codeProvider: 'fake',
     skillFileBaseUrl: 'https://git.example.com/harbor-labs/invoicer-api/-/blob/trunk/',
-  }));
+  });
   await page.goto(SKILLS);
   await expect(page.getByRole('link', { name: 'History' })).toHaveAttribute(
     'href',
@@ -41,7 +56,7 @@ test('History uses the file prefix of the connected provider', async ({ page }) 
 });
 
 test('History is absent when the connected repo has no file prefix', async ({ page }) => {
-  await withProject(page, (project) => ({ ...project, skillFileBaseUrl: null }));
+  await withProject(page, { skillFileBaseUrl: null });
   await page.goto(SKILLS);
   await expect(page.getByRole('textbox', { name: 'SKILL.md source' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'History' })).toHaveCount(0);
