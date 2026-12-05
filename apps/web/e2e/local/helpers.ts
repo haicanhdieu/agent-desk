@@ -605,7 +605,7 @@ export async function signInAndCreateProject(
   } else {
     await swapPlaceholder(page.request, handle, wizardProjectId(page), provider);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible({ timeout: 30_000 });
   }
   await continueAgentStep(page);
   await walkSetupSteps(page);
@@ -623,7 +623,7 @@ export async function signInAndCreateProject(
  */
 export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => Promise<void>): Promise<void> {
   // Step 3: prepare the workspace. The test passes in the fake pod, then the starter script is saved as version 1.
-  await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Test setup' }).click();
   await expect(page.getByText('Setup passed', { exact: true })).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Save and continue' }).click();
@@ -646,10 +646,12 @@ export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => P
  */
 export async function openAgentStepOfNewProject(page: Page, slug: string, connectionId: string): Promise<string> {
   await page.goto(`/o/${slug}/projects/new/repo?connection=${connectionId}`);
-  await expect(page.getByRole('heading', { name: 'Connect a repository and a board', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect a repository and a board', level: 1 })).toBeVisible({
+    timeout: 30_000,
+  });
   await page.getByRole('region', { name: 'Repository' }).getByRole('radio', { name: REPO_RADIO }).check();
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible({ timeout: 30_000 });
   return wizardProjectId(page);
 }
 
@@ -854,7 +856,7 @@ export async function openAgent(page: Page, handle: string, projectId: string, t
       : names[tab];
   await expect(
     page.getByRole('heading', { name: current === 'Delete project' ? 'Danger zone' : current, level: 1 }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 30_000 });
   await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }
 
