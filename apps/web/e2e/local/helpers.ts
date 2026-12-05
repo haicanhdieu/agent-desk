@@ -523,11 +523,16 @@ async function startWizard(page: Page): Promise<string> {
   const handle = await newOwner(page);
 
   // The fake connection: the app's Connect button installs GitHub only, so the install starts over the API. Its URL is
-  // the fake callback, which records the connection and lands on the setup's repository step.
+  // the fake provider's consent page; continuing records the connection and returns to Connections, from where the
+  // wizard's repository step is opened on it.
   const install = InstallResponse.parse(
     await ok(await page.request.post('/api/connections/fake/install'), 201, 'install'),
   );
   await page.goto(install.url);
+  await finishFakeAuthorize(page);
+  const connection = (await listConnections(page))[0];
+  if (!connection) throw new Error('the fake connection was not recorded');
+  await page.goto(`/o/${handle}/projects/new/repo?connection=${connection.id}`);
   await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects/new/repo\\?connection=`));
 
   // Step 1: repository dev/demo, webhook trigger (the default).
@@ -1140,7 +1145,7 @@ export async function addFakeBoardTicket(page: Page, boardPath: string): Promise
 export async function commentOnFakeBoard(
   page: Page,
   opts: { projectId: string; ticketRef: string; body: string; author: string; deliver: 'webhook' | 'poll' },
-): Promise<{ outcome: string; runId?: string }> {
+): Promise<z.infer<typeof CommentResult>> {
   const project = ProjectDto.parse(await ok(await page.request.get(`/api/projects/${opts.projectId}`), 200, 'project'));
   return CommentResult.parse(
     await ok(

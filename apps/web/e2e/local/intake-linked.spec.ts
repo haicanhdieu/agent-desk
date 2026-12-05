@@ -206,7 +206,10 @@ test.beforeAll(async ({ browser, request }) => {
     const codeA = await connectFake(a.owner.page, 'app', accountNo());
     const codeA2 = await connectFake(a.owner.page, 'app', accountNo());
     const boardA = await connectFakeBoard(a.owner.page, { email: a.boardEmail });
-    const board = (name: string): string => `lk-${TAG}/${name}`;
+    // The fake-board connection lists only the fake plugin's fixed boards (dev/demo, dev/demo-2, dev/demo-3), so each
+    // project of org A takes its own; org B's lives on its own connection, so it may reuse one.
+    const board = (name: 'p1' | 'p2' | 'pl' | 'pb'): string =>
+      ({ p1: 'dev/demo', p2: 'dev/demo-2', pl: 'dev/demo-3', pb: 'dev/demo' })[name];
     const p1 = await makeProject(a.owner, a.id, { code: codeA, repo: REPO_P1, board: boardA, boardPath: board('p1') });
     const p2 = await makeProject(a.owner, a.id, { code: codeA, repo: REPO_P2, board: boardA, boardPath: board('p2') });
     const pl = await makeProject(a.owner, a.id, {

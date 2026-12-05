@@ -10,10 +10,11 @@ describe('account menu fed by the session', () => {
     expect(within(menu).getByText('Alice')).toBeInTheDocument();
     expect(within(menu).getByText('alice@example.com')).toHaveClass('mono');
     expect(within(menu).getByRole('menuitem', { name: 'My invitations' })).toHaveAttribute('href', '/invitations');
+    expect(within(menu).getByRole('menuitem', { name: 'Profile' })).toHaveAttribute('href', '/profile');
     expect(
       within(menu)
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
-    ).toEqual(['My invitations', 'Logout']);
+    ).toEqual(['Profile', 'My invitations', 'Logout']);
   });
 });

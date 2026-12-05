@@ -810,6 +810,10 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'me.getInvitation': { none: 404, viewer: 404, pa: 404 },
   'me.acceptInvitation': { none: 404, viewer: 404, pa: 404 },
   'me.declineInvitation': { none: 404, viewer: 404, pa: 404 },
+  // user scope: open to every signed-in user; unlinking a row that is not theirs is 404
+  'me.linkedAccounts': { none: 200, viewer: 200, pa: 200 },
+  'me.startLink': { none: 200, viewer: 200, pa: 200 },
+  'me.unlink': { none: 404, viewer: 404, pa: 404 },
   'platform.createOrg': platformRoute(201),
   'platform.listOrgs': platformRoute(200),
   'platform.getOrg': platformRoute(200),
@@ -1118,6 +1122,7 @@ describe('denial table over every route, stream and terminal', () => {
       userId: spareId,
       connectionId: connA,
       provider: 'fake',
+      linkedAccountId: '5b0f5d6e-8f4e-4c55-9d52-0c2f3a9a1e11',
       name: 'fix',
       version: '1',
       number: '1',
