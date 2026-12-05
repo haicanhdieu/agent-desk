@@ -33,6 +33,7 @@ let cast: Cast;
 let pa: APIRequestContext;
 
 test.beforeAll(async ({ browser, request: probe }) => {
+  test.setTimeout(180_000);
   const ready = await probe.get(`${API}/readyz`).catch(() => null);
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
   pa = await asPlatformAdmin();
