@@ -21,7 +21,7 @@ import {
   suspendedOrgApp,
   userIdOf,
 } from './helpers/auth';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 const REASON = 'Unpaid invoice 4711';
 const FIXED_DETAIL = 'This organization is suspended.';
@@ -124,7 +124,7 @@ beforeAll(async () => {
   real = new FakeKubeGateway(join(stateDir, 'kube'), { turnMs: 100 });
   t = await createTestApp({
     env: { FAKE_STATE_DIR: stateDir, TERMINAL_PING_MS: '150', TERMINAL_REAUTH_MS: '200' },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
     kube: real,
   });
   await t.app.listen({ port: 0, host: '127.0.0.1' });

@@ -9,7 +9,7 @@ import { FORBIDDEN_DETAIL } from '../src/access/authorize';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { customRole, loginWithRole, seedEnvRows, slowStore } from './helpers/project-env';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -83,7 +83,7 @@ let a: Cast;
 let bobOrgOwner: string;
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
   a = await buildCast(t, 'pe-a');
   const bobOrg = await createOrg(t, 'Org pe-b', 'pe-b');
   bobOrgOwner = await inviteAndLogin(t, bobOrg.id, 'pe-b-owner', 'owner', { type: 'org' });
@@ -817,7 +817,7 @@ describe('entry cap lowered by config', () => {
   beforeAll(async () => {
     t2 = await createTestApp({
       env: { FAKE_STATE_DIR: freshStateDir(), PROJECT_ENV_MAX_ENTRIES: '3' },
-      wrapAdapters: wideFakeRepos,
+      wideFakeRepos: true,
     });
     c = await buildCast(t2, 'pe-cap');
   });

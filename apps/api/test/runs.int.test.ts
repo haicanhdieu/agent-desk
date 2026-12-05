@@ -19,7 +19,7 @@ import type {
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { insertManyUsage, insertUsage, makeUsageEntry, type UsageInsert } from './helpers/usage';
 import { usageFor } from '../src/runs/run-usage';
 
@@ -31,7 +31,7 @@ let orgId: string;
 let bobOrgId: string;
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
   orgId = (await createOrg(t, 'Alice', 'alice')).id;
   bobOrgId = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });

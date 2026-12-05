@@ -3,7 +3,7 @@ import { AGENT_KIND_CAPABILITIES } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { makeAgent } from './helpers/agents';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 let t: TestApp;
 let owner: string;
@@ -11,7 +11,7 @@ let projectId: string;
 const ids: Record<string, string> = {};
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
   const org = await createOrg(t, 'Addr Org', 'addr-org');
   owner = await inviteAndLogin(t, org.id, 'addr-owner', 'owner', { type: 'org' });
   projectId = (await makeProject(t, owner, await installFake(t, owner))).projectId;

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { flattenRoutes, routeAccess, routes, type PlatformAuditAction, type RoleDto } from '@agentdesk/contracts';
 import { auditLog, invitations, organization, platformAuditLog, roleAssignments, roles, withOrg } from '@agentdesk/db';
 import { createTestApp, type TestApp } from './helpers/app';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import {
   asPlatformAdmin,
   createOrg,
@@ -28,7 +28,7 @@ const SECRET = `ghp_${'a'.repeat(36)}`;
 beforeAll(async () => {
   t = await createTestApp({
     env: { FAKE_STATE_DIR: freshStateDir(), RESOURCE_POOL_CPU_MILLICORES: '10000', RESOURCE_POOL_MEMORY_MIB: '20000' },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
   });
   admin = await asPlatformAdmin(t);
   adminId = await userIdOf(t, 'admin');

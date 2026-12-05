@@ -6,7 +6,7 @@ import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, makeProject } from './helpers/fixtures';
 
 const PLUGINS = 'github-code,github-board,fake-code,fake-board,fake-board-board';
 type InstalledConnect = ReturnType<InstalledProvider['runtime']>['connect'];
@@ -27,7 +27,7 @@ let projectAdmin: string;
 beforeAll(async () => {
   t = await createTestApp({
     env: { FAKE_STATE_DIR: freshStateDir(), PROVIDER_PLUGINS: PLUGINS },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
   });
   host = t.app.get<PluginHost>(PLUGIN_HOST);
   orgId = (await createOrg(t, 'Prov', 'prov')).id;

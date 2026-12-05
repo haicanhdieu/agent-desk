@@ -9,7 +9,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { makeAgent } from './helpers/agents';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 const KEY = 'sk-multi-secret-0001';
 let t: TestApp;
@@ -29,7 +29,7 @@ beforeAll(async () => {
   });
   t = await createTestApp({
     env: { FAKE_STATE_DIR: freshStateDir() },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
     logger: pino({ level: 'debug' }, stream),
     agentHttp,
   });

@@ -5,7 +5,7 @@ import type { AgentDto, OrgChecklistDto } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 let t: TestApp;
 let orgId: string;
@@ -13,7 +13,7 @@ let otherOrgId: string;
 let owner: string;
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
   orgId = (await createOrg(t, 'Check Org', 'check-org')).id;
   otherOrgId = (await createOrg(t, 'Check Other', 'check-other')).id;
   owner = await inviteAndLogin(t, orgId, 'check-owner', 'owner', { type: 'org' });

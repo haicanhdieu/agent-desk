@@ -21,7 +21,7 @@ import { expectContract } from './helpers/contract';
 import { routeEntryFor } from '../src/access/route-entry';
 import { registeredRoutes } from './helpers/routes';
 import { makeUsageEntry } from './helpers/usage';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 /**
  * Project scope of the caller (BR-27, BR-28, BR-42, BR-44). Cast: O org owner, A admin on P1, B member on P1 and P2,
@@ -79,7 +79,7 @@ const listOf = async (cookie: string, query = ''): Promise<Page<ProjectDto>> =>
 const ids = (page: Page<ProjectDto>): string[] => page.items.map((p) => p.id).sort();
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
   orgId = (await createOrg(t, 'Scope', 'scope-int')).id;
   owner = await inviteAndLogin(t, orgId, 'sco-owner', 'owner', { type: 'org' });
   connectionId = await installFake(t, owner);
