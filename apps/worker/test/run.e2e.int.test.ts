@@ -6,7 +6,7 @@ import pg from 'pg';
 import { eq } from 'drizzle-orm';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { createLocalTestEnv } from './helpers/temporal-env';
-import { stubPluginHost } from './helpers/activity-deps';
+import { runPluginHost } from './helpers/activity-deps';
 import { ApplicationFailure, WorkflowUpdateFailedError } from '@temporalio/client';
 import { Worker } from '@temporalio/worker';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -17,7 +17,6 @@ import {
   TASK_QUEUE,
   UPDATE,
   WORKFLOW,
-  createAdapterRegistry,
   parseConfig,
   runWorkflowId,
   systemClock,
@@ -120,8 +119,7 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
         starter: env.client.workflow,
         gate: env.client.workflow,
         kube,
-        adapters: createAdapterRegistry(config, systemClock),
-        host: stubPluginHost(db, systemClock),
+        host: runPluginHost({ db, secrets, clock: systemClock, store: new FakeStore(config.FAKE_STATE_DIR) }),
         secrets,
         signaller: ops,
         temporal: ops,

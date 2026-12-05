@@ -1,9 +1,10 @@
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { FakeKubeGateway, MemorySecretStore, createAdapterRegistry, parseConfig, type Config } from '@agentdesk/core';
+import { FakeKubeGateway, MemorySecretStore, parseConfig, type Config } from '@agentdesk/core';
 import { createDb, runEvents, runs, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
+import { stubPluginHost } from './helpers/activity-deps';
 import type { RunContext } from '../src/activities/run.activities';
 import { setRunStatus } from '../src/activities/run-status.activity';
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
@@ -82,7 +83,7 @@ function deps(over: Partial<RunActivityDeps> = {}): RunActivityDeps {
   return {
     db,
     kube,
-    adapters: createAdapterRegistry(config, { now: () => new Date() }),
+    host: stubPluginHost(db, { now: () => new Date() }),
     secrets,
     signaller,
     clock: { now: () => new Date(AT) },

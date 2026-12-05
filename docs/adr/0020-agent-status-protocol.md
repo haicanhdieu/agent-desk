@@ -2,6 +2,7 @@
 
 - Status: Accepted. Amended by [0022](0022-pause-and-resume-runs-on-a-per-run-volume.md): the idle timer now pauses a waiting run instead of ending it as `succeeded`.
 - Amended 2026-11-17: the runner entrypoint prints `needs_input startup` when no hook has fired 5 minutes after the agent starts (a startup screen no hook reports, such as an API-key prompt). The first hook of any kind switches the check off for that pod, so it never fires during a long session. It reads no terminal text, so the "screen scraping" rejection below still stands.
+- Amended 2026-12-05: the protocol gains one additive line, `agentdesk: pushed <base64 JSON array of branch names>` (at most 20 plain ref names), printed just before a declared `done`/`needs_input` state line. `agentdesk-status` records the branches under `origin` when the agent declares; the worker finds each branch's change request through the code plugin. Old lines parse as before, and a parser that does not know the line reads it as plain text.
 - Date: 2026-11-14
 - Source: [Agent run status design](../superpowers/specs/2026-11-14-agent-run-status-design.md) §4, §5, §6
 

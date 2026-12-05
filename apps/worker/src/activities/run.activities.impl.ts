@@ -7,7 +7,6 @@ import {
   isEffortSupported,
   AgentKind,
   CredentialType,
-  Provider,
   RunStatus,
   TicketKind,
   toAgentNote,
@@ -44,9 +43,10 @@ import {
   resumeNoteText,
   usablePodReason,
   runVolumeName,
-  toAdapterProject,
-  type AdapterProject,
-  type AdapterRegistry,
+  ConnectionUnavailableError,
+  ProviderReauthRequiredError,
+  type BoundCode,
+  type PluginHost,
   type ResumeNoteInput,
   type Clock,
   type EndReason,
@@ -157,7 +157,8 @@ export interface RunActivityTiming {
 export interface RunActivityDeps {
   db: Db;
   kube: KubeGateway;
-  adapters: AdapterRegistry;
+  /** The connections' plugins: the code part mints, clones and finds change requests; the board part comments. */
+  host: PluginHost;
   secrets: SecretStore;
   signaller: RunSignaller;
   clock: Clock;
@@ -281,8 +282,15 @@ interface RunDetails {
   /** The project's runner size; null means the RUN_POD_* defaults. */
   runnerSize: ResourceVector | null;
   orgSlug: string | null;
-  code: { provider: string; externalId: string };
-  board: { provider: string; externalId: string };
+  /** The project's connections: the plugins behind them do the provider work. */
+  codeConnectionId: string;
+  boardConnectionId: string;
+  /** Where tickets live on the board connection. */
+  boardPath: string;
+  /** Which connection the ticket came from: results and status comments go there. */
+  ticketSide: 'board' | 'code';
+  /** The change request already recorded for the run (https only); null until a pushed branch finds one. */
+  changeRequestUrl: string | null;
   maxTurns: number | null;
   /** The model the run was queued with, else the agent's default; empty when neither exists (agent gone, old run). */
   model: string;
@@ -391,10 +399,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         defaultBranch: projects.defaultBranch,
         runnerCpuMillicores: projects.runnerCpuMillicores,
         runnerMemoryMib: projects.runnerMemoryMib,
-        codeProvider: code.provider,
-        codeExternalId: code.externalId,
-        boardProvider: board.provider,
-        boardExternalId: board.externalId,
+        codeConnectionId: code.id,
+        boardConnectionId: board.id,
+        boardPath: projects.boardPath,
+        ticketSide: runs.ticketSide,
+        changeRequestUrl: runs.changeRequestUrl,
         maxTurns: agents.maxTurns,
         runModel: runs.model,
         runEffort: runs.effort,
@@ -445,8 +454,11 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       runnerSize: runnerSizeOf(r),
       orgSlug: o?.slug ?? null,
       orgStatus: o?.status === 'suspended' ? 'suspended' : 'active',
-      code: { provider: r.codeProvider, externalId: r.codeExternalId },
-      board: { provider: r.boardProvider, externalId: r.boardExternalId },
+      codeConnectionId: r.codeConnectionId,
+      boardConnectionId: r.boardConnectionId,
+      boardPath: r.boardPath,
+      ticketSide: r.ticketSide === 'code' ? 'code' : 'board',
+      changeRequestUrl: r.changeRequestUrl,
       maxTurns: r.maxTurns,
       model: r.runModel ?? r.agentModel ?? '',
       effort: r.runEffort,
@@ -467,10 +479,30 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     return d;
   };
 
-  const providerOf = (p: string): Provider => {
-    const parsed = Provider.safeParse(p);
-    if (!parsed.success) throw ApplicationFailure.nonRetryable(`unknown provider "${oneLine(p).slice(0, 40)}"`);
-    return parsed.data;
+  const codeOf = async (orgId: string, d: RunDetails): Promise<BoundCode> => {
+    const connection = await deps.host.load(orgId, d.codeConnectionId);
+    if (!connection) throw ApplicationFailure.nonRetryable('the code connection of the project was not found');
+    return connection.code();
+  };
+
+  /**
+   * A plugin failure as the activity error it should be. A rejected credential (reauth) or a plugin that is gone never
+   * clears by retrying, so those fail for good; everything else keeps the redacted, retryable form.
+   */
+  const pluginFailure = (err: unknown, secrets: string[], what: string): Error => {
+    if (err instanceof ProviderReauthRequiredError) {
+      return ApplicationFailure.nonRetryable(
+        `${what}: the connection needs to be reconnected`,
+        'ProviderReauthRequired',
+      );
+    }
+    if (err instanceof ConnectionUnavailableError) {
+      return ApplicationFailure.nonRetryable(
+        `${what}: no installed plugin serves the connection`,
+        'ConnectionUnavailable',
+      );
+    }
+    return safeError(err, secrets, what);
   };
 
   /**
@@ -631,17 +663,17 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const name = runJobName(ctx.runId);
     let known: string[] = [];
     try {
-      const codeHost = deps.adapters.codeHost(providerOf(d.code.provider));
+      const codeHost = await codeOf(ctx.orgId, d);
       // The token stays inside this activity (ruling R19); a failure message must not carry it either.
-      const { token, expiresAt } = await codeHost.mintWorkspaceToken(toAdapterProject(d, d.code.externalId));
+      const { token, expiresAt } = await codeHost.mintWorkspaceToken({ repoPath: d.repoPath });
       known = [token];
       if ((await kube.readSecret(name)) === null) {
         throw ApplicationFailure.nonRetryable('the run Secret is gone, so there is nothing to refresh');
       }
       await kube.replaceSecretData(name, { [WORKSPACE_TOKEN_KEY]: token });
-      return { nextRefreshSeconds: nextRefreshDelaySeconds(expiresAt, clock.now()) };
+      return { nextRefreshSeconds: nextRefreshDelaySeconds(new Date(expiresAt), clock.now()) };
     } catch (err) {
-      throw safeError(err, known, 'refresh workspace token');
+      throw pluginFailure(err, known, 'refresh workspace token');
     }
   }
 
@@ -706,7 +738,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         });
       }
     }
-    const project: AdapterProject = toAdapterProject(d, d.code.externalId);
     // An endpoint-type credential needs a model: the endpoint has no default to fall back to.
     if (stored && d.model === '' && AGENT_KIND_CAPABILITIES[d.agentKind].baseUrl?.requiredFor.includes(stored.type)) {
       throw ApplicationFailure.nonRetryable('choose a model for this endpoint');
@@ -728,11 +759,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const setupScript = resume ? null : await recordedSetupScript(ctx);
       // The script is untrusted text: keep it out of an error too (the failure reason is posted to the ticket).
       if (setupScript !== null && setupScript.length >= MIN_SECRET_LENGTH) known = [...known, setupScript];
-      const codeHost = deps.adapters.codeHost(providerOf(d.code.provider));
+      const codeHost = await codeOf(ctx.orgId, d);
       // The token stays inside this activity: it goes into the run Secret and nowhere else (ruling R19).
-      const { token, expiresAt } = await codeHost.mintWorkspaceToken(project);
+      const { token, expiresAt } = await codeHost.mintWorkspaceToken({ repoPath: d.repoPath });
       known = [...known, token];
-      plan = { nextRefreshSeconds: nextRefreshDelaySeconds(expiresAt, clock.now()) };
+      plan = { nextRefreshSeconds: nextRefreshDelaySeconds(new Date(expiresAt), clock.now()) };
+      const repoUrl = await codeHost.repoUrl({ repoPath: d.repoPath });
       // Read fresh on every attempt and on resume. A value saved between attempts is picked up only for keys the
       // surviving Secret lacks; keys it already has keep their first value, so the Secret always matches what a live pod
       // already read (and what redaction knows). The values stay in this activity: secrets go into the run Secret,
@@ -740,7 +772,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const projectEnv = await loadProjectEnv(db, deps.secrets, { orgId: ctx.orgId, projectId: ctx.projectId });
       known = [...known, ...secretValues(projectEnv.secrets)];
       const secretData: Record<string, string> = {
-        [REPO_URL_KEY]: codeHost.repoUrl(project),
+        [REPO_URL_KEY]: repoUrl,
         [WORKSPACE_TOKEN_KEY]: token,
         ...cred,
       };
@@ -783,7 +815,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         checkoutRef: d.checkoutRef,
         credentialEnvKeys: Object.keys(cred),
         gitUsername: codeHost.gitCredentialUsername(),
-        gitHost: new URL(codeHost.repoUrl(project)).host,
+        gitHost: new URL(repoUrl).host,
         cliTokenEnvName: codeHost.cliTokenEnvName(),
         maxTurns: d.maxTurns,
         agentEnv: adapter.launchEnv({
@@ -801,6 +833,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         pluginMarketplaces: deps.config.RUN_PLUGIN_MARKETPLACES,
         setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         setupScript,
+        runnerTools: codeHost.runnerTools,
         pod: runPodConfigFrom(deps.config),
         // The size the run reserved at the gate (read when it loaded), so the pod never outgrows its reservation. A
         // context recorded before the resource gate has none: it uses the project's current size.
@@ -832,7 +865,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
           'ProjectEnvClash',
         );
       }
-      throw safeError(err, known, 'create run Job');
+      throw pluginFailure(err, known, 'create run Job');
     }
     await withOrg(db, ctx.orgId, (tx) => tx.update(runs).set({ jobName: name }).where(eq(runs.id, ctx.runId)));
     return plan;
@@ -935,10 +968,17 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const text = commentText(ctx, d, kind, fd, secrets);
     let commentId: string;
     try {
-      const board = deps.adapters.board(providerOf(d.board.provider));
-      commentId = await board.comment(toAdapterProject(d, d.board.externalId), d.ticketRef, text);
+      // The result goes where the ticket came from: the board connection, or the change request on the code one.
+      if (d.ticketSide === 'code') {
+        const code = await codeOf(ctx.orgId, d);
+        ({ commentId } = await code.commentOnChangeRequest({ repoPath: d.repoPath, ref: d.ticketRef, text }));
+      } else {
+        const connection = await deps.host.load(ctx.orgId, d.boardConnectionId);
+        if (!connection) throw ApplicationFailure.nonRetryable('the board connection of the project was not found');
+        ({ commentId } = await connection.board().comment({ boardPath: d.boardPath, ref: d.ticketRef, text }));
+      }
     } catch (err) {
-      throw safeError(err, secrets, `post ${kind} comment`);
+      throw pluginFailure(err, secrets, `post ${kind} comment`);
     }
     // At least once: a crash between the post and this write posts again on retry.
     await withOrg(db, ctx.orgId, async (tx) => {
@@ -1102,6 +1142,41 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         ),
     );
     return outputBudget(rows.map((r) => r.payload));
+  }
+
+  /**
+   * The agent reported pushed branches (ADR 0020): the first one the code plugin knows a change request for fills
+   * `change_request_url`, once. The checkout ref is skipped (the branch the run started from is not its own work), and
+   * so is everything once a URL is stored. A plugin answer that is not an https URL is ignored, and a failed lookup
+   * only loses the link (the run goes on), so nothing about it reaches the log but a fixed line.
+   */
+  async function recordChangeRequest(ctx: RunContext, branches: string[]): Promise<void> {
+    const d = await mustDetails(ctx.orgId, ctx.runId);
+    if (d.changeRequestUrl !== null) return;
+    const wanted = branches.filter((b) => b !== d.checkoutRef);
+    if (wanted.length === 0) return;
+    let url: string | null = null;
+    try {
+      const code = await codeOf(ctx.orgId, d);
+      for (const branch of wanted) {
+        const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
+        if (found && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
+          url = found.url;
+          break;
+        }
+      }
+    } catch {
+      log.warn('find change request failed', { runId: ctx.runId });
+      return;
+    }
+    if (url === null) return;
+    const stored = url;
+    await withOrg(db, ctx.orgId, (tx) =>
+      tx
+        .update(runs)
+        .set({ changeRequestUrl: stored })
+        .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
+    );
   }
 
   async function followPodLogs(ctx: RunContext, opts: { resume?: boolean } = {}): Promise<FollowPodLogsResult> {
@@ -1285,6 +1360,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
             // the status this line mapped to; the workflow ignores a signal that does not apply to its phase.
             if (inserted || status === mapped.status)
               await deps.signaller.signalRun(ctx.runId, SIGNAL.agentState, agent.state);
+          } else if (parsed.kind === 'pushed_branches' && parsed.pushedBranches) {
+            await recordChangeRequest(ctx, parsed.pushedBranches);
           } else if (parsed.kind === 'scrollback_begin') {
             block = new ScrollbackBlock(index, SCROLLBACK_MAX_CHARS);
             return 'skipDurable';

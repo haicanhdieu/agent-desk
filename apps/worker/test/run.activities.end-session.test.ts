@@ -6,7 +6,6 @@ import {
   FakeKubeGateway,
   MemorySecretStore,
   TMUX_KILL,
-  createAdapterRegistry,
   parseConfig,
   type ExecSession,
   type KubeGateway,
@@ -15,6 +14,7 @@ import {
 import { createDb, type Db } from '@agentdesk/db';
 import type { RunContext } from '../src/activities/run.activities';
 import { createRunActivities } from '../src/activities/run.activities.impl';
+import { stubPluginHost } from './helpers/activity-deps';
 
 const ORG = '44444444-4444-4444-8444-444444444444';
 const CTX: RunContext = {
@@ -67,7 +67,7 @@ function activities(db: Db, kube: KubeGateway = new FakeKubeGateway(join(tmpdir(
   return createRunActivities({
     db,
     kube, // the default has no pod: endSession then has nothing to exec
-    adapters: createAdapterRegistry(config, clock),
+    host: stubPluginHost(db, clock),
     secrets: new MemorySecretStore(),
     signaller: { signalRun: async () => undefined },
     clock,

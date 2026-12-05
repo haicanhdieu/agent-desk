@@ -417,3 +417,32 @@ describe('opencode status plugin: recorded spike events map to the Claude hook s
     }
   });
 });
+
+describe('opencode status plugin pushed branches (ADR-0020 amendment)', () => {
+  const declareWith = async (pushedBranches: unknown) => {
+    await mkdir(env.AGENTDESK_STATE_DIR!, { recursive: true });
+    await writeFile(
+      join(env.AGENTDESK_STATE_DIR!, 'state.json'),
+      JSON.stringify({ declared: { state: 'done', summary: 'All finished', pushedBranches } }),
+    );
+  };
+
+  it('prints the pushed line just before the declared line', async () => {
+    await run([ev('session.execution.started')]);
+    await declareWith(['fix/login']);
+    await run([ev('session.execution.succeeded')]);
+    expect((await lines()).slice(-2)).toEqual([
+      `agentdesk: pushed ${b64(JSON.stringify(['fix/login']))}`,
+      `agentdesk: state done declared ${b64('All finished')}`,
+    ]);
+  });
+
+  it('prints nothing extra without pushedBranches, or when none is a plain ref name', async () => {
+    await run([ev('session.execution.started')]);
+    await declare('done', 'All finished');
+    await run([ev('session.execution.succeeded')]);
+    await declareWith(['a b', 5]);
+    await run([ev('session.execution.succeeded')]);
+    expect((await lines()).filter((l) => l.startsWith('agentdesk: pushed'))).toEqual([]);
+  });
+});

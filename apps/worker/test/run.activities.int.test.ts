@@ -6,14 +6,14 @@ import { eq } from 'drizzle-orm';
 import type { V1Job } from '@kubernetes/client-node';
 import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   FakeKubeGateway,
   FakeStore,
   FileSecretStore,
   MemorySecretStore,
+  ProviderReauthRequiredError,
   cpuQuantityToMillicores,
-  createAdapterRegistry,
   gateWorkflowId,
   memoryQuantityToMiB,
   parseConfig,
@@ -21,6 +21,7 @@ import {
   type Clock,
   type Config,
   type KubeGateway,
+  type PluginHost,
   type RunPod,
 } from '@agentdesk/core';
 import {
@@ -36,6 +37,7 @@ import {
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/activities/run.activities';
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
+import { runPluginHost } from './helpers/activity-deps';
 import { appendRunEvent } from '../src/activities/run-events';
 import { setRunStatus } from '../src/activities/run-status.activity';
 import { reconcile, type ReconcileTemporal } from '../src/activities/reconcile.activity';
@@ -118,11 +120,49 @@ async function seedPromptRun(prompt: string, args: string, ruleId: string | null
   });
 }
 
+/** What the stub plugin saw, by connection, and what its change-request lookup and tool list answer. */
+const seen = {
+  mints: [] as { connectionId: string; repoPath: string }[],
+  boardComments: [] as { connectionId: string; boardPath: string; ref: string }[],
+  changeRequestComments: [] as { connectionId: string; repoPath: string; ref: string }[],
+  finds: [] as { connectionId: string; repoPath: string; branch: string }[],
+};
+let foundChangeRequests: Record<string, { ref: string; url: string }> = {};
+let pluginRunnerTools: {
+  name: string;
+  version: string;
+  tokenEnv: string;
+  artifacts: { arch: 'amd64' | 'arm64'; url: string; sha256: string }[];
+}[] = [];
+let mintFailure: Error | null = null;
+
+/** A real plugin host over the stub `fake` provider (see `runPluginHost`), recording what the run asked of it. */
+function pluginHost(mint?: () => { token: string; expiresAt: string }): PluginHost {
+  return runPluginHost({
+    db,
+    secrets,
+    clock: { now: () => new Date() },
+    store,
+    mint: (connectionId, repoPath) => {
+      if (mintFailure) throw mintFailure;
+      seen.mints.push({ connectionId, repoPath });
+      return mint?.() ?? { token: 'fake-workspace-token', expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+    },
+    findChangeRequest: (connectionId, repoPath, branch) => {
+      seen.finds.push({ connectionId, repoPath, branch });
+      return foundChangeRequests[branch] ?? null;
+    },
+    onBoardComment: (c) => seen.boardComments.push(c),
+    onChangeRequestComment: (c) => seen.changeRequestComments.push(c),
+    runnerTools: () => pluginRunnerTools,
+  });
+}
+
 function deps(over: Partial<RunActivityDeps> = {}): RunActivityDeps {
   return {
     db,
     kube,
-    adapters: createAdapterRegistry(config, { now: () => new Date() }),
+    host: pluginHost(),
     secrets,
     signaller,
     clock: { now: () => new Date() },
@@ -482,22 +522,15 @@ describe('recordEndingDeadline', () => {
   });
 });
 
-/** Adapters whose workspace token changes on every mint, to prove a refresh rotates it. */
-function rotatingAdapters(ttlMs = 0): { adapters: RunActivityDeps['adapters']; mints: () => number } {
-  const base = createAdapterRegistry(config, { now: () => new Date() });
+/** A host whose workspace token changes on every mint, to prove a refresh rotates it. */
+function rotatingHost(ttlMs = 0): { host: PluginHost; mints: () => number } {
   let n = 0;
   return {
     mints: () => n,
-    adapters: {
-      ...base,
-      codeHost: (provider) =>
-        Object.assign(Object.create(base.codeHost(provider)) as object, {
-          mintWorkspaceToken: async () => ({
-            token: `ghs_rotated${++n}ABCDEFGHIJKLMNOPQRST`,
-            expiresAt: new Date(Date.now() + ttlMs),
-          }),
-        }) as unknown as ReturnType<RunActivityDeps['adapters']['codeHost']>,
-    },
+    host: pluginHost(() => ({
+      token: `ghs_rotated${++n}ABCDEFGHIJKLMNOPQRST`,
+      expiresAt: new Date(Date.now() + ttlMs).toISOString(),
+    })),
   };
 }
 
@@ -505,7 +538,7 @@ describe('run volume', () => {
   it('createRunSecretAndJob makes the per-run claim before the Job, and the Job mounts it', async () => {
     const runId = await seedRun('x');
     const ctx = await ctxFor(runId);
-    const acts = createRunActivities(deps({ adapters: rotatingAdapters().adapters }));
+    const acts = createRunActivities(deps({ host: rotatingHost().host }));
     await acts.createRunSecretAndJob(ctx);
     const claims = await kube.listRunVolumeClaims();
     expect(claims).toContainEqual({ name: `run-${runId}`, runId, orgId: ORG, projectId });
@@ -530,7 +563,7 @@ describe('run volume', () => {
           await kube.ensureJob(spec);
         },
       });
-      const acts = createRunActivities(deps({ adapters: rotatingAdapters().adapters, kube: sizing }));
+      const acts = createRunActivities(deps({ host: rotatingHost().host, kube: sizing }));
       await acts.createRunSecretAndJob(ctx);
       const limits = jobs[0]?.spec?.template.spec?.containers[0]?.resources?.limits;
       expect({
@@ -551,7 +584,7 @@ describe('run volume', () => {
   it('deleteJob keeps the claim; deleteRunVolume removes it, twice is fine', async () => {
     const runId = await seedRun('x');
     const ctx = await ctxFor(runId);
-    const acts = createRunActivities(deps({ adapters: rotatingAdapters().adapters }));
+    const acts = createRunActivities(deps({ host: rotatingHost().host }));
     await acts.createRunSecretAndJob(ctx);
     await acts.deleteJob(ctx);
     expect((await kube.listRunVolumeClaims()).some((c) => c.runId === runId)).toBe(true);
@@ -565,8 +598,8 @@ describe('refreshWorkspaceToken', () => {
   it('reports the next refresh as about 75% of the token life left, for the mint and for each refresh', async () => {
     const runId = await seedRun('x');
     const ctx = await ctxFor(runId);
-    const { adapters } = rotatingAdapters(3_600_000);
-    const acts = createRunActivities(deps({ adapters }));
+    const { host } = rotatingHost(3_600_000);
+    const acts = createRunActivities(deps({ host }));
     const created = await acts.createRunSecretAndJob(ctx);
     const refreshed = await acts.refreshWorkspaceToken(ctx);
     for (const plan of [created, refreshed]) {
@@ -580,8 +613,8 @@ describe('refreshWorkspaceToken', () => {
   it('mints a new token into the existing run Secret and leaves the rest and the pod env alone', async () => {
     const runId = await seedRun('x');
     const ctx = await ctxFor(runId);
-    const { adapters, mints } = rotatingAdapters();
-    const acts = createRunActivities(deps({ adapters }));
+    const { host, mints } = rotatingHost();
+    const acts = createRunActivities(deps({ host }));
     await acts.createRunSecretAndJob(ctx);
     const name = `run-${runId}`;
     const before = await kube.readSecret(name);
@@ -597,9 +630,9 @@ describe('refreshWorkspaceToken', () => {
   it('does nothing for a finished run and never creates a Secret', async () => {
     const runId = await seedRun('x');
     const ctx = await ctxFor(runId);
-    const { adapters, mints } = rotatingAdapters();
+    const { host, mints } = rotatingHost();
     await withOrg(db, ORG, (tx) => tx.update(runs).set({ status: 'succeeded' }).where(eq(runs.id, runId)));
-    await createRunActivities(deps({ adapters })).refreshWorkspaceToken(ctx);
+    await createRunActivities(deps({ host })).refreshWorkspaceToken(ctx);
     expect(mints()).toBe(0);
     expect(await kube.readSecret(`run-${runId}`)).toBeNull();
   });
@@ -607,8 +640,8 @@ describe('refreshWorkspaceToken', () => {
   it('fails non-retryably, without a token in the message, when the run Secret is gone', async () => {
     const runId = await seedRun('x');
     const ctx = await ctxFor(runId);
-    const { adapters } = rotatingAdapters();
-    const err = await createRunActivities(deps({ adapters }))
+    const { host } = rotatingHost();
+    const err = await createRunActivities(deps({ host }))
       .refreshWorkspaceToken(ctx)
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApplicationFailure);
@@ -759,8 +792,8 @@ describe('createRunSecretAndJob in a suspended organization', () => {
     const ctx = await ctxFor(runId);
     await setOrgStatus(ORG, 'suspended');
     const { calls, gw } = counting();
-    const minting = rotatingAdapters();
-    const err = await createRunActivities(deps({ kube: gw, adapters: minting.adapters }))
+    const minting = rotatingHost();
+    const err = await createRunActivities(deps({ kube: gw, host: minting.host }))
       .createRunSecretAndJob(ctx)
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApplicationFailure);
@@ -1540,12 +1573,12 @@ describe('followPodLogs', () => {
     const current = 'ghs_rotated2ABCDEFGHIJKLMNOPQRST';
     const runId = await seedRun(`echo ${old} then ${current}`);
     const ctx = await ctxFor(runId);
-    const { adapters } = rotatingAdapters();
-    const acts = createRunActivities(deps({ adapters }));
+    const { host } = rotatingHost();
+    const acts = createRunActivities(deps({ host }));
     await acts.createRunSecretAndJob(ctx);
     await acts.refreshWorkspaceToken(ctx);
     expect((await kube.readSecret(`run-${runId}`))?.['workspace-token']).toBe(current);
-    const f = follow(ctx, deps({ adapters }));
+    const f = follow(ctx, deps({ host }));
     await until(async () => (await load(runId)).run?.status === 'idle');
     await acts.endSession(ctx);
     const result = await f.promise;
@@ -2500,6 +2533,183 @@ describe('postComment', () => {
     const body = (await store.listPosted()).slice(before)[0]?.body ?? '';
     expect(body).toContain('(`/fix`, custom prompt)');
     expect(body).not.toContain('skill');
+  });
+});
+
+describe('run activities on the plugin host', () => {
+  let splitProject: string;
+  let codeConnection: string;
+  let boardConnection: string;
+
+  beforeAll(async () => {
+    await asOwner(async (c) => {
+      const conn = async (externalId: string, caps: string) =>
+        (
+          await c.query<{ id: string }>(
+            `insert into connections (org_id, provider, capabilities, external_id, account_name)
+             values ($1, 'fake', $2, $3, 'dev') returning id`,
+            [ORG, caps, externalId],
+          )
+        ).rows[0]?.id ?? '';
+      codeConnection = await conn(`split-code-${ORG}`, '{"code":true,"board":false}');
+      boardConnection = await conn(`split-board-${ORG}`, '{"code":false,"board":true}');
+      const proj = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id,
+           max_concurrent_runs, timeout_seconds)
+         values ($1, 'split', 'dev/demo', 'board/demo', $2, $3, 3, 900) returning id`,
+        [ORG, codeConnection, boardConnection],
+      );
+      splitProject = proj.rows[0]?.id ?? '';
+    });
+  });
+
+  // Earlier tests in the file also call the stub plugin: start each of these from nothing.
+  const resetStub = () => {
+    seen.mints.length = 0;
+    seen.boardComments.length = 0;
+    seen.changeRequestComments.length = 0;
+    seen.finds.length = 0;
+    foundChangeRequests = {};
+    pluginRunnerTools = [];
+    mintFailure = null;
+  };
+  beforeEach(resetStub);
+  afterEach(resetStub);
+
+  const seedSplitRun = (side: 'board' | 'code', ticketRef: string): Promise<string> =>
+    asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, ticket_number,
+           checkout_ref, args, status, trigger_source, ticket_side)
+         values ($1, $2, $3, 'fix', 'fix', $4, $5, $6, 'main', 'x', 'starting', 'manual', $7) returning id`,
+        [ORG, splitProject, AGENT, ticketRef, side === 'code' ? 'pr' : 'issue', side === 'code' ? 12 : null, side],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+
+  const logging = (lines: string[]): KubeGateway =>
+    wrapKube({
+      getRunPod: async (name) => ({ name, phase: 'Succeeded', pendingSince: null, reason: null, exitCode: 0 }),
+      streamLogs: async function* () {
+        for (const l of lines) yield l;
+      },
+      readSecret: async () => ({ x: 'y' }),
+    });
+  const pushedLine = (branches: string[]) =>
+    `agentdesk: pushed ${Buffer.from(JSON.stringify(branches), 'utf8').toString('base64')}`;
+  const urlOf = async (runId: string) => (await load(runId)).run?.changeRequestUrl ?? null;
+
+  it('a fake-board run mints from the fake code connection and posts the result on the FB ticket', async () => {
+    const runId = await seedSplitRun('board', 'FB-1');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    await acts.postComment(ctx, 'finish', { status: 'succeeded' });
+    expect(seen.mints).toEqual([{ connectionId: codeConnection, repoPath: 'dev/demo' }]);
+    expect(seen.boardComments).toEqual([{ connectionId: boardConnection, boardPath: 'board/demo', ref: 'FB-1' }]);
+    expect(seen.changeRequestComments).toEqual([]);
+    await acts.deleteJob(ctx);
+    await acts.deleteRunVolume(ctx);
+  });
+
+  it('a code-side run posts on the change request', async () => {
+    const runId = await seedSplitRun('code', '12');
+    const ctx = await ctxFor(runId);
+    await createRunActivities(deps()).postComment(ctx, 'finish', { status: 'succeeded' });
+    expect(seen.changeRequestComments).toEqual([{ connectionId: codeConnection, repoPath: 'dev/demo', ref: '12' }]);
+    expect(seen.boardComments).toEqual([]);
+  });
+
+  it('a pushed branch fills change_request_url with the https URL', async () => {
+    const runId = await seedSplitRun('board', 'FB-2');
+    const ctx = await ctxFor(runId);
+    foundChangeRequests = { 'feature/x': { ref: '5', url: 'https://git.example/dev/demo/pull/5' } };
+    const lines = ['agentdesk: session started', pushedLine(['feature/x'])];
+    await follow(ctx, deps({ kube: logging(lines) })).promise;
+    expect(await urlOf(runId)).toBe('https://git.example/dev/demo/pull/5');
+    expect(seen.finds).toEqual([{ connectionId: codeConnection, repoPath: 'dev/demo', branch: 'feature/x' }]);
+  });
+
+  it('a non-https URL from a plugin is not stored, and the first https one is', async () => {
+    const runId = await seedSplitRun('board', 'FB-3');
+    const ctx = await ctxFor(runId);
+    foundChangeRequests = {
+      a: { ref: '1', url: 'http://git.example/dev/demo/pull/1' },
+      b: { ref: '2', url: 'javascript:alert(1)' },
+      c: { ref: '3', url: 'https://git.example/dev/demo/pull/3' },
+    };
+    await follow(ctx, deps({ kube: logging(['agentdesk: session started', pushedLine(['a', 'b', 'c'])]) })).promise;
+    expect(await urlOf(runId)).toBe('https://git.example/dev/demo/pull/3');
+    const noneRun = await seedSplitRun('board', 'FB-4');
+    foundChangeRequests = { a: { ref: '1', url: 'http://git.example/dev/demo/pull/1' } };
+    await follow(await ctxFor(noneRun), deps({ kube: logging(['agentdesk: session started', pushedLine(['a'])]) }))
+      .promise;
+    expect(await urlOf(noneRun)).toBeNull();
+  });
+
+  it('skips the checkout ref and, once a URL is stored, every later lookup', async () => {
+    const runId = await seedSplitRun('board', 'FB-5');
+    const ctx = await ctxFor(runId);
+    foundChangeRequests = {
+      main: { ref: '9', url: 'https://git.example/dev/demo/pull/9' },
+      'fix/y': { ref: '6', url: 'https://git.example/dev/demo/pull/6' },
+    };
+    const lines = ['agentdesk: session started', pushedLine(['main', 'fix/y']), pushedLine(['main', 'fix/y', 'other'])];
+    await follow(ctx, deps({ kube: logging(lines) })).promise;
+    expect(seen.finds.map((f) => f.branch)).toEqual(['fix/y']);
+    expect(await urlOf(runId)).toBe('https://git.example/dev/demo/pull/6');
+  });
+
+  it('a plugin failure while looking up a branch does not fail the run log follow', async () => {
+    const runId = await seedSplitRun('board', 'FB-6');
+    const ctx = await ctxFor(runId);
+    const host = pluginHost();
+    const broken: PluginHost = {
+      ...host,
+      load: async () => {
+        throw new Error('lookup down');
+      },
+    };
+    const result = await follow(
+      ctx,
+      deps({ host: broken, kube: logging(['agentdesk: session started', pushedLine(['z'])]) }),
+    ).promise;
+    expect(result).toMatchObject({ exitCode: 0, agentStarted: true });
+    expect(await urlOf(runId)).toBeNull();
+  });
+
+  it('runner tools from the code plugin reach the job spec', async () => {
+    const runId = await seedSplitRun('board', 'FB-7');
+    const ctx = await ctxFor(runId);
+    pluginRunnerTools = [
+      {
+        name: 'glab',
+        version: '1.2.3',
+        tokenEnv: 'GITLAB_TOKEN',
+        artifacts: [{ arch: 'amd64', url: 'https://dl.example/glab.tgz', sha256: 'a'.repeat(64) }],
+      },
+    ];
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    const env = await kube.podEnv(`run-${runId}`);
+    expect(JSON.parse(env?.AGENTDESK_RUNNER_TOOLS ?? 'null')).toEqual(pluginRunnerTools);
+    await acts.deleteJob(ctx);
+    await acts.deleteRunVolume(ctx);
+  });
+
+  it('reauth fails the activity non-retryably and creates no Secret', async () => {
+    const runId = await seedSplitRun('board', 'FB-8');
+    const ctx = await ctxFor(runId);
+    mintFailure = new ProviderReauthRequiredError();
+    const acts = createRunActivities(deps());
+    for (const err of [
+      await acts.createRunSecretAndJob(ctx).catch((e: unknown) => e),
+      await acts.refreshWorkspaceToken(ctx).catch((e: unknown) => e),
+    ]) {
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    }
+    expect(await kube.readSecret(`run-${runId}`)).toBeNull();
   });
 });
 

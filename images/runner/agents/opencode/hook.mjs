@@ -40,6 +40,14 @@ const toNote = (raw) =>
         .trim()
         .slice(0, NOTE_MAX)
     : '';
+// Branches the agent pushed (recorded by agentdesk-status): one extra line before the state line, so older parsers
+// ignore it as plain text. Only plain ref names go out; the worker decides which of them are new.
+const pushedLine = (d) => {
+  const list = Array.isArray(d?.pushedBranches)
+    ? d.pushedBranches.filter((b) => typeof b === 'string' && /^[A-Za-z0-9._/-]{1,200}$/.test(b)).slice(0, 20)
+    : [];
+  return list.length > 0 ? `agentdesk: pushed ${Buffer.from(JSON.stringify(list), 'utf8').toString('base64')}\n` : '';
+};
 /** @param {unknown} raw @returns {string} */
 const noteArg = (raw) => {
   const note = toNote(raw);
@@ -245,6 +253,8 @@ export async function consume(events, env = process.env) {
         case 'session.execution.interrupted': {
           const declared = takeDeclared();
           if (isRecord(declared) && (declared.state === 'done' || declared.state === 'needs_input')) {
+            const pushed = pushedLine(declared);
+            if (pushed) appendFileSync(p.out, pushed);
             emit(declared.state, `declared ${noteArg(declared.summary)}`);
           } else if (hasJobs()) {
             emit('waiting', 'background');

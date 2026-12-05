@@ -1064,11 +1064,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: Task 5 host; Task 13 `runnerTools` job-spec input; Task 4 `runs.ticketSide`, `runs.changeRequestUrl`.
 - Produces: run deps `{ host }` replace `adapters`; token mint, `repoUrl`, `gitCredentialUsername`, `cliTokenEnvName`, `checkoutRef` and `commitIdentity` from the code connection; job spec gets `runnerTools` from the code plugin; result and status comments go to `runs.ticket_side` (board connection `comment` or code connection `commentOnChangeRequest`); the status protocol (ADR-0020) adds `pushedBranches: string[]` from the runner, and the worker calls `findChangeRequest(branch)` for each new branch and stores the first https `url` in `runs.change_request_url` (never a non-https URL); `PluginError{reauth}` fails non-retryably.
 
-- [ ] **Step 1: Write failing tests**: `a fake-board run mints from the fake code connection and posts the result on the FB ticket` (BR-12 at activity level), `a code-side run posts on the change request`, `a pushed branch fills change_request_url with the https URL`, `a non-https URL from a plugin is not stored`, `runner tools from the code plugin reach the job spec`, `reauth fails the activity non-retryably`; runner: `status reports pushed branches`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test:integration -- run.activities` and `pnpm --filter @agentdesk/runner test -- agentdesk-status`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `refactor(worker): run activities use the plugin host and report change requests`.
+- [x] **Step 1: Write failing tests**: `a fake-board run mints from the fake code connection and posts the result on the FB ticket` (BR-12 at activity level), `a code-side run posts on the change request`, `a pushed branch fills change_request_url with the https URL`, `a non-https URL from a plugin is not stored`, `runner tools from the code plugin reach the job spec`, `reauth fails the activity non-retryably`; runner: `status reports pushed branches`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test:integration -- run.activities` and `pnpm --filter @agentdesk/runner test -- agentdesk-status`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `refactor(worker): run activities use the plugin host and report change requests`.
 
 ### Task 22: Wire the plugins and remove the old adapters
 

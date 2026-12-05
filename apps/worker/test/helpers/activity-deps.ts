@@ -1,13 +1,14 @@
 import {
   MemorySecretStore,
-  createAdapterRegistry,
   createPluginHost,
   createProviderRegistry,
   parseConfig,
   stubProviderPackage,
   type Clock,
+  type FakeStore,
   type KubeGateway,
   type PluginHost,
+  type SecretStore,
 } from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
 import { createActivities } from '../../src/activities';
@@ -67,6 +68,83 @@ export function stubPluginHost(db: Db, clock: Clock): PluginHost {
   });
 }
 
+type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
+
+export interface RunHostOptions {
+  db: Db;
+  secrets: SecretStore;
+  clock: Clock;
+  /** Where comments (board or change request) land, so a test can read what a run posted. */
+  store: FakeStore;
+  /** Mints the workspace token (default: a fixed token that lives an hour). */
+  mint?: (connectionId: string, repoPath: string) => { token: string; expiresAt: string };
+  /** The change request a pushed branch maps to (default: none). */
+  findChangeRequest?: (connectionId: string, repoPath: string, branch: string) => { ref: string; url: string } | null;
+  onBoardComment?: (c: { connectionId: string; boardPath: string; ref: string }) => void;
+  onChangeRequestComment?: (c: { connectionId: string; repoPath: string; ref: string }) => void;
+  /** Read when each connection is bound, so a test can change the answer between calls. */
+  runnerTools?: () => unknown[];
+}
+
+/**
+ * A real plugin host over a stub `fake` provider that behaves like the old fake code host: a fixed token and clone
+ * URL, commit identity from the login, and comments written to the fake store.
+ */
+export function runPluginHost(o: RunHostOptions): PluginHost {
+  const log = { warn: () => undefined };
+  // The stub implements only the methods the run activities call; the cast stands for the rest of the part.
+  const code = {
+    mintWorkspaceToken: async (ctx: { connectionId: string }, i: { repoPath: string }) =>
+      o.mint?.(ctx.connectionId, i.repoPath) ?? {
+        token: 'fake-workspace-token',
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      },
+    repoUrl: async (_ctx: unknown, i: { repoPath: string }) => `https://fake.invalid/${i.repoPath}.git`,
+    gitCredentialUsername: () => 'x-access-token',
+    cliTokenEnvName: () => 'GH_TOKEN',
+    commitIdentity: (u: { login: string }) =>
+      /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(u.login)
+        ? { name: u.login, email: `${u.login}@users.noreply.fake.invalid` }
+        : null,
+    findChangeRequest: async (ctx: { connectionId: string }, i: { repoPath: string; branch: string }) =>
+      o.findChangeRequest?.(ctx.connectionId, i.repoPath, i.branch) ?? null,
+    commentOnChangeRequest: async (
+      ctx: { connectionId: string },
+      i: { repoPath: string; ref: string; text: string },
+    ) => {
+      o.onChangeRequestComment?.({ connectionId: ctx.connectionId, repoPath: i.repoPath, ref: i.ref });
+      return { commentId: await o.store.postBotComment(i.repoPath, i.ref, i.text) };
+    },
+    get runnerTools() {
+      return o.runnerTools?.() ?? [];
+    },
+  } as unknown as Runtime['code'];
+  const board = {
+    comment: async (ctx: { connectionId: string }, i: { boardPath: string; ref: string; text: string }) => {
+      o.onBoardComment?.({ connectionId: ctx.connectionId, boardPath: i.boardPath, ref: i.ref });
+      return { commentId: await o.store.postBotComment(i.boardPath, i.ref, i.text) };
+    },
+  } as unknown as Runtime['board'];
+  return createPluginHost({
+    db: o.db,
+    secrets: o.secrets,
+    registry: createProviderRegistry({
+      enabled: ['fake-code', 'fake-board'],
+      packages: [stubProviderPackage({ id: 'fake', runtime: { code, board } })],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: 'http://localhost',
+        log,
+      }),
+      log,
+    }),
+    clock: o.clock,
+    log,
+  });
+}
+
 export function build(warnings?: string[], rec: Recorded = newRecorded(), db?: Db) {
   const config = parseConfig({
     NODE_ENV: 'test',
@@ -87,7 +165,6 @@ export function build(warnings?: string[], rec: Recorded = newRecorded(), db?: D
   return createActivities({
     db: pool,
     kube,
-    adapters: createAdapterRegistry(config, clock),
     host: stubPluginHost(pool, clock),
     secrets: { get: async () => null, put: async () => undefined, delete: async () => undefined },
     signaller: { signalRun: async () => undefined },

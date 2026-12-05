@@ -2,6 +2,7 @@
 // Agent-neutral declare command: `agentdesk-status <done|needs_input> "<summary>"`.
 // Records the agent's declaration for the current turn; the per-agent adapter
 // turns it into a protocol line when the turn ends. Never writes protocol lines.
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -14,6 +15,25 @@ if (!STATES.includes(state) || typeof summary !== 'string' || extra.length > 0) 
   process.exit(2);
 }
 
+// Branches the agent has pushed: the remote-tracking refs git keeps for origin (offline; `git push` updates them).
+// Capped, and only plain ref names; the worker decides which of them are new. A failure just reports none.
+const PUSHED_MAX = 20;
+const pushedBranches = () => {
+  try {
+    const r = spawnSync('git', ['for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin'], {
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+    if (r.status !== 0 || typeof r.stdout !== 'string') return [];
+    return r.stdout
+      .split('\n')
+      .filter((b) => b && b !== 'HEAD' && b.length <= 200 && /^[A-Za-z0-9._/-]+$/.test(b))
+      .slice(0, PUSHED_MAX);
+  } catch {
+    return [];
+  }
+};
+
 const file = join(stateDir, 'state.json');
 let current = {};
 try {
@@ -23,7 +43,14 @@ try {
   // missing or unreadable state starts fresh
 }
 mkdirSync(stateDir, { recursive: true });
+const pushed = pushedBranches();
 const tmp = `${file}.${process.pid}.tmp`;
-writeFileSync(tmp, JSON.stringify({ ...current, declared: { state, summary } }));
+writeFileSync(
+  tmp,
+  JSON.stringify({
+    ...current,
+    declared: { state, summary, ...(pushed.length > 0 ? { pushedBranches: pushed } : {}) },
+  }),
+);
 renameSync(tmp, file);
 process.stdout.write(`status recorded: ${state}\n`);

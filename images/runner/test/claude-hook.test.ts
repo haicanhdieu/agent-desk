@@ -245,3 +245,33 @@ describe('claude hook transcript step', () => {
     expect(await lines()).toEqual(['agentdesk: state working']);
   });
 });
+
+describe('claude hook pushed branches (ADR-0020 amendment)', () => {
+  const declareWith = async (pushedBranches: unknown) => {
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(
+      join(stateDir, 'state.json'),
+      JSON.stringify({ declared: { state: 'done', summary: 'Fixed it', pushedBranches } }),
+    );
+  };
+
+  it('prints the pushed line just before the declared line', async () => {
+    await declareWith(['fix/login', 'main']);
+    await send('stop-plain');
+    expect(await lines()).toEqual([
+      `agentdesk: pushed ${b64(JSON.stringify(['fix/login', 'main']))}`,
+      `agentdesk: state done declared ${b64('Fixed it')}`,
+    ]);
+  });
+
+  it('prints nothing extra without pushedBranches, or when none is a plain ref name', async () => {
+    await declare('done', 'Fixed it');
+    await send('stop-plain');
+    await declareWith(['a b', 'x;rm -rf /', 5]);
+    await send('stop-plain');
+    expect(await lines()).toEqual([
+      `agentdesk: state done declared ${b64('Fixed it')}`,
+      `agentdesk: state done declared ${b64('Fixed it')}`,
+    ]);
+  });
+});

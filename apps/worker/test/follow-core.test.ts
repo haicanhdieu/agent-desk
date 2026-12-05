@@ -2,13 +2,7 @@ import { ApplicationFailure, CancelledFailure } from '@temporalio/common';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { ApiException } from '@kubernetes/client-node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  CLUSTER_PERMANENT_ERROR,
-  createAdapterRegistry,
-  parseConfig,
-  type KubeGateway,
-  type RunPod,
-} from '@agentdesk/core';
+import { CLUSTER_PERMANENT_ERROR, parseConfig, type KubeGateway, type RunPod } from '@agentdesk/core';
 import { createDb, type Tx } from '@agentdesk/db';
 import {
   REDACTION_EXTRA_KEEP,
@@ -25,6 +19,7 @@ import {
 } from '../src/activities/follow-core';
 import { POD_PENDING_TIMEOUT } from '../src/activities/run.activities';
 import { createRunActivities } from '../src/activities/run.activities.impl';
+import { stubPluginHost } from './helpers/activity-deps';
 
 const pod = (phase: RunPod['phase'], pendingSince: Date | null = null): RunPod => ({
   name: 'p',
@@ -109,7 +104,7 @@ describe('run followPodLogs pending limit', () => {
       const acts = createRunActivities({
         db,
         kube: kubeWith({ getRunPod: async () => null }),
-        adapters: createAdapterRegistry(config, { now: () => new Date() }),
+        host: stubPluginHost(db, { now: () => new Date() }),
         secrets: { get: async () => null, put: async () => undefined, delete: async () => undefined },
         signaller: { signalRun: async () => undefined },
         clock: { now: () => new Date() },
