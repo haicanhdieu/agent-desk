@@ -1146,7 +1146,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   /**
    * The agent reported pushed branches (ADR 0020): the first one the code plugin knows a change request for fills
-   * `change_request_url`, once. The checkout ref is skipped (the branch the run started from is not its own work), and
+   * `change_request_url` and `change_request_ref` (the provider's own ref string), once. The checkout ref is skipped (the branch the run started from is not its own work), and
    * so is everything once a URL is stored. A plugin answer that is not an https URL is ignored, and a failed lookup
    * only loses the link (the run goes on), so nothing about it reaches the log but a fixed line.
    */
@@ -1156,12 +1156,14 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const wanted = branches.filter((b) => b !== d.checkoutRef);
     if (wanted.length === 0) return;
     let url: string | null = null;
+    let ref: string | null = null;
     try {
       const code = await codeOf(ctx.orgId, d);
       for (const branch of wanted) {
         const found = await code.findChangeRequest({ repoPath: d.repoPath, branch });
-        if (found && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
+        if (found && found.ref !== '' && URL.canParse(found.url) && new URL(found.url).protocol === 'https:') {
           url = found.url;
+          ref = found.ref;
           break;
         }
       }
@@ -1169,12 +1171,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       log.warn('find change request failed', { runId: ctx.runId });
       return;
     }
-    if (url === null) return;
-    const stored = url;
+    if (url === null || ref === null) return;
+    const stored = { changeRequestUrl: url, changeRequestRef: ref };
     await withOrg(db, ctx.orgId, (tx) =>
       tx
         .update(runs)
-        .set({ changeRequestUrl: stored })
+        .set(stored)
         .where(and(eq(runs.id, ctx.runId), isNull(runs.changeRequestUrl))),
     );
   }

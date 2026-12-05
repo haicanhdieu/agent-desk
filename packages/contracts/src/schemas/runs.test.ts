@@ -18,7 +18,7 @@ const run = {
   finalPrompt: null,
   agent: { id: ID, name: 'a', model: 'm', provider: 'claude' },
   effort: null,
-  ticket: { ref: 'r#1', kind: 'issue', number: 1, title: 't', url: 'https://example.test/1', labels: [] },
+  ticket: { ref: '#1', kind: 'issue', title: 't', url: 'https://example.test/1', labels: [] },
   args: null,
   status: 'paused',
   triggerSource: 'manual',
@@ -48,7 +48,8 @@ const run = {
   waitReason: null,
   queuePosition: null,
   ticketSide: 'board',
-  changeRequestUrl: null,
+  ticketProvider: 'github',
+  changeRequest: null,
 };
 
 const event = {
@@ -67,20 +68,40 @@ const event = {
   reopenedAt: null,
 };
 
-describe('RunDto ticket side and change request', () => {
-  it('requires ticketSide and changeRequestUrl and accepts an https URL', () => {
-    expect(RunDto.safeParse({ ...run, ticketSide: 'code' }).success).toBe(true);
-    expect(RunDto.safeParse({ ...run, ticketSide: 'other' }).success).toBe(false);
-    expect(RunDto.safeParse({ ...run, changeRequestUrl: 'https://git.example.com/a/b/pull/1' }).success).toBe(true);
-    const { ticketSide: _s, ...noSide } = run;
-    const { changeRequestUrl: _u, ...noUrl } = run;
-    expect(RunDto.safeParse(noSide).success).toBe(false);
-    expect(RunDto.safeParse(noUrl).success).toBe(false);
+describe('RunDto ticket ref, side and change request', () => {
+  const changeRequest = { ref: '!7', url: 'https://git.example.com/a/b/-/merge_requests/7', provider: 'gitlab' };
+
+  it('carries the ticket ref as the provider gives it and no ticket number', () => {
+    const r = RunDto.safeParse({ ...run, ticket: { ...run.ticket, ref: 'FB-12', number: 12 } });
+    expect(r.success && r.data.ticket.ref).toBe('FB-12');
+    expect(r.success && 'number' in r.data.ticket).toBe(false);
   });
 
-  it('changeRequestUrl rejects http and javascript URLs', () => {
-    expect(RunDto.safeParse({ ...run, changeRequestUrl: 'http://git.example.com/a/b/pull/1' }).success).toBe(false);
-    expect(RunDto.safeParse({ ...run, changeRequestUrl: 'javascript:alert(1)' }).success).toBe(false);
+  it('requires ticketSide and ticketProvider', () => {
+    expect(RunDto.safeParse({ ...run, ticketSide: 'code', ticketProvider: 'gitlab' }).success).toBe(true);
+    expect(RunDto.safeParse({ ...run, ticketSide: 'other' }).success).toBe(false);
+    const { ticketSide: _s, ...noSide } = run;
+    const { ticketProvider: _p, ...noProvider } = run;
+    expect(RunDto.safeParse(noSide).success).toBe(false);
+    expect(RunDto.safeParse(noProvider).success).toBe(false);
+  });
+
+  it('requires changeRequest and accepts null or a ref, an https URL and a provider', () => {
+    expect(RunDto.safeParse({ ...run, changeRequest }).success).toBe(true);
+    const { changeRequest: _c, ...noCr } = run;
+    expect(RunDto.safeParse(noCr).success).toBe(false);
+  });
+
+  it('changeRequest rejects http and javascript URLs and a missing ref', () => {
+    expect(
+      RunDto.safeParse({ ...run, changeRequest: { ...changeRequest, url: 'http://git.example.com/a/b/1' } }).success,
+    ).toBe(false);
+    expect(RunDto.safeParse({ ...run, changeRequest: { ...changeRequest, url: 'javascript:alert(1)' } }).success).toBe(
+      false,
+    );
+    expect(RunDto.safeParse({ ...run, changeRequest: { url: changeRequest.url, provider: 'gitlab' } }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -201,9 +222,8 @@ describe('RunListItem ticketRunCount', () => {
 describe('LinkedTicketDto and RunListItem.linkedTickets', () => {
   const { prompt: _p, finalPrompt: _f, ...item } = run;
   const entry = {
-    ref: 'r#142',
+    ref: '#142',
     kind: 'issue',
-    number: 142,
     title: 'Group runs',
     url: 'https://example.test/142',
     labels: [{ name: 'user-story', color: '0e8a16' }],
@@ -214,13 +234,10 @@ describe('LinkedTicketDto and RunListItem.linkedTickets', () => {
     expect(LinkedTicketDto.safeParse(entry).success).toBe(true);
   });
 
-  it.each(['ref', 'kind', 'number', 'title', 'url', 'labels', 'ticketRunCount'])(
-    'rejects an entry without %s',
-    (key) => {
-      const { [key]: _omit, ...rest } = entry as Record<string, unknown>;
-      expect(LinkedTicketDto.safeParse(rest).success).toBe(false);
-    },
-  );
+  it.each(['ref', 'kind', 'title', 'url', 'labels', 'ticketRunCount'])('rejects an entry without %s', (key) => {
+    const { [key]: _omit, ...rest } = entry as Record<string, unknown>;
+    expect(LinkedTicketDto.safeParse(rest).success).toBe(false);
+  });
 
   it('rejects a ticketRunCount of 0', () => {
     expect(LinkedTicketDto.safeParse({ ...entry, ticketRunCount: 0 }).success).toBe(false);

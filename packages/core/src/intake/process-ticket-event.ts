@@ -624,9 +624,8 @@ async function decideInTx(
   }
   const kind = ticket?.kind ?? event.ticketKind;
   if (!kind) return finish('ignored_target', 'ticket kind unknown');
-  const refNumber = Number(event.ticketRef);
-  const number = Number.isInteger(refNumber) ? refNumber : undefined;
-  if (number === undefined && kind === 'pr') return finish('ignored_target', 'pull request number unknown');
+  // The ref is the provider's own string (#12, !5); it is used as given, and a PR ref with no digit cannot name a checkout.
+  if (kind === 'pr' && !/\d/.test(event.ticketRef)) return finish('ignored_target', 'pull request ref unknown');
   // The checkout ref is the code connection's plugin's call, whichever side the trigger came from; it needs no credential.
   const codePart = deps.host.registry.get(proj.code.provider)?.runtime().code;
   if (!codePart) throw new ConnectionUnavailableError('no installed plugin serves code for this project');
@@ -671,7 +670,6 @@ async function decideInTx(
           ticketRef: event.ticketRef,
           ticketSide: event.side,
           ticketKind: kind,
-          ticketNumber: number ?? null,
           ticketTitle: ticket?.title ?? null,
           ticketUrl: ticket?.url ?? null,
           ticketLabels: ticket?.labels ?? [],

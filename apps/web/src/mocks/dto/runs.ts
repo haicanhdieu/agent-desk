@@ -18,7 +18,6 @@ const repoPath = 'harbor-labs/invoicer-api';
 const ticketDto = (t: Ticket, repo = repoPath): TicketDto => ({
   ref: String(t.number),
   kind: t.kind,
-  number: t.number,
   title: t.title,
   url: `https://github.com/${repo}/${t.kind === 'pr' ? 'pull' : 'issues'}/${t.number}`,
   labels: t.labels.map((l) => ({ name: l.name, color: l.color.replace('#', '').toLowerCase() })),
@@ -106,7 +105,8 @@ function fromSummary(r: RunSummary): MockRun {
     waitReason: null,
     queuePosition: null,
     ticketSide: 'board',
-    changeRequestUrl: null,
+    ticketProvider: 'github',
+    changeRequest: null,
   };
 }
 
@@ -164,7 +164,8 @@ const ended = (
   waitReason: null,
   queuePosition: null,
   ticketSide: 'board',
-  changeRequestUrl: null,
+  ticketProvider: 'github',
+  changeRequest: null,
 });
 
 /** Run 52 ran the custom prompt rule /triage: no skill, the prompt and the final prompt as recorded. */

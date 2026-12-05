@@ -282,6 +282,7 @@ RLS: unchanged.
 | ----- | ---- | ---- | ------- | ----------- | ------ | ----- |
 | ticket_side | text | no | `'board'` | — | added | `board` or `code`: where the trigger ticket lives, so the reply goes back there (T6). |
 | change_request_url | text | yes | — | — | added | https URL on the code host only (FR-15). |
+| change_request_ref | text | yes | — | — | added | The change request's ref as its provider gives it (`#7`, `!7`); set with `change_request_url` (migration 0056, Task 29), shown with its provider (FR-15). |
 | ticket_ref | text | no | — | existing | changed (data only) | Existing GitHub/fake digit refs rewritten to `#N`. |
 | linked_issue_refs | text[] | — | — | existing | changed (data only) | Existing digit refs rewritten to `#N`. |
 | ticket_number | integer | yes | — | — | changed (no longer written or read) | Kept; dropped in a later cleanup migration, never edited in place. |

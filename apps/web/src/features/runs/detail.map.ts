@@ -23,6 +23,7 @@ import {
   idleSlotNote,
   isFinal,
   linkedTicketOf,
+  numberOfRef,
   safeHref,
   toRunSummary,
   withPrState,
@@ -290,7 +291,7 @@ function chain(run: RunCore, ticketRuns: RunCore[], runsHref: string, now: Date)
       return {
         runId: r.number,
         command: `/${r.command}`,
-        ticket: { kind: r.ticket.kind, number: r.ticket.number },
+        ticket: { kind: r.ticket.kind, number: numberOfRef(r.ticket.ref) },
         note: here ? 'This run' : chainNote(r, now),
         status: r.status,
         ...(here ? { here: true } : { href: `${runsHref}/${r.number}` }),
@@ -330,7 +331,7 @@ function setupEndNote(run: RunCore, took: string, links: RunDetailLinks): EndNot
       : `the setup script exited with code ${run.exitCode}`;
   const version = run.setupScriptVersion === null ? 'The setup script' : `Setup version ${run.setupScriptVersion}`;
   const href = safeHref(run.ticket.url);
-  const ticket = `${run.ticket.kind === 'pr' ? 'PR' : 'issue'} #${run.ticket.number}`;
+  const ticket = `${run.ticket.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(run.ticket.ref)}`;
   return {
     title: `Setup failed after ${took}: ${cause}`,
     body: `The agent did not start. ${version} failed. Fix the script and test it, then comment the command again on the ${run.ticket.kind === 'pr' ? 'PR' : 'issue'}.`,
@@ -384,7 +385,7 @@ function endNote(
     }
     case 'failed': {
       const href = safeHref(run.ticket.url);
-      const ticket = `${run.ticket.kind === 'pr' ? 'PR' : 'issue'} #${run.ticket.number}`;
+      const ticket = `${run.ticket.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(run.ticket.ref)}`;
       return {
         title: run.failureReason ? `Failed after ${took}: ${run.failureReason}` : `Failed after ${took}`,
         body: run.exitCode === null ? '' : `Claude Code exited with code ${run.exitCode}.`,
@@ -650,7 +651,10 @@ export function toRunDetail(
   const resumed = resumedNote(run, events);
   const linkedPr = linkedTickets
     .filter((t) => t.kind === 'pr')
-    .reduce<LinkedTicketDto | undefined>((top, t) => (top === undefined || t.number > top.number ? t : top), undefined);
+    .reduce<LinkedTicketDto | undefined>(
+      (top, t) => (top === undefined || numberOfRef(t.ref) > numberOfRef(top.ref) ? t : top),
+      undefined,
+    );
   return {
     run: toRunSummary(run, now),
     usage: toRunUsage(run.usage),

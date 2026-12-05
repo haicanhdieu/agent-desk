@@ -10,12 +10,11 @@ import { runs } from '@agentdesk/db';
 /** Ticket columns as SQL, so one predicate serves the run rows and the newest-snapshot-per-ref CTE. */
 interface TicketColumns {
   ref: SQL;
-  number: SQL;
   title: SQL;
   labels: SQL;
 }
 
-/** A number-only query (`42`, `#42`): matched exactly against numbers, never as text. Nine digits keeps it an int4. */
+/** A number-only query (`42`, `#42`): matched exactly against the run number and the ticket ref, never as text. */
 function numericQuery(q: string): number | undefined {
   const m = /^#?(\d{1,9})$/.exec(q);
   return m?.[1] === undefined ? undefined : Number(m[1]);
@@ -23,10 +22,16 @@ function numericQuery(q: string): number | undefined {
 
 const contains = (column: SQL, q: string): SQL => sql`strpos(lower(${column}), lower(${q})) > 0`;
 
-/** The ticket number, ticket reference, title and label names (numeric query: number and exact reference only). */
+/**
+ * The ticket reference as its provider gives it (`#12`, `FB-12`), title and label names. A numeric query matches a
+ * reference exactly: `12`, `#12` or a key ending in `-12`; never as a prefix or substring (`#121` is not `12`).
+ */
 function ticketMatches(c: TicketColumns, q: string): SQL {
   const n = numericQuery(q);
-  if (n !== undefined) return sql`(${c.number} = ${n} or ${c.ref} = ${String(n)})`;
+  if (n !== undefined) {
+    const digits = String(n);
+    return sql`(${c.ref} in (${digits}, ${`#${digits}`}) or right(${c.ref}, ${digits.length + 1}) = ${`-${digits}`})`;
+  }
   return sql`(${contains(c.title, q)} or ${contains(c.ref, q)} or exists (
     select 1 from jsonb_array_elements(${c.labels}) as label where ${contains(sql`label ->> 'name'`, q)}
   ))`;
@@ -57,7 +62,7 @@ function runMatches(q: string): SQL {
 function matchingGroupRefs(projectId: string, q: string): SQL {
   return sql`(
     with snap as (
-      select distinct on (ticket_ref) ticket_ref, ticket_number, ticket_title, ticket_labels
+      select distinct on (ticket_ref) ticket_ref, ticket_title, ticket_labels
       from runs
       where project_id = ${projectId}
       order by ticket_ref, queued_at desc, id desc
@@ -67,7 +72,6 @@ function matchingGroupRefs(projectId: string, q: string): SQL {
       where ${ticketMatches(
         {
           ref: sql`s.ticket_ref`,
-          number: sql`s.ticket_number`,
           title: sql`s.ticket_title`,
           labels: sql`s.ticket_labels`,
         },
@@ -101,7 +105,6 @@ export function runSearchCondition(projectId: string, q: string | undefined): SQ
     ticketMatches(
       {
         ref: sql`${runs.ticketRef}`,
-        number: sql`${runs.ticketNumber}`,
         title: sql`${runs.ticketTitle}`,
         labels: sql`${runs.ticketLabels}`,
       },

@@ -37,7 +37,13 @@ async function waitingRun(page: Page) {
   const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
   await waitForStatus(page, runId, 'idle');
   const run = await runOf(page, runId);
-  return { handle, projectId, runId, number: run.number, ticket: run.ticket.number };
+  return {
+    handle,
+    projectId,
+    runId,
+    number: run.number,
+    ticket: Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+  };
 }
 
 interface Post {
@@ -195,7 +201,7 @@ test('TC-8.3: a linked MEMBER with the viewer role cannot answer', async ({ brow
     await post(o.page, {
       projectId: p1,
       repoPath: REPO_P1,
-      ticket: run.ticket.number,
+      ticket: Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
       body: '/reply Viewer-marker',
       author: v.handle,
       association: 'MEMBER',

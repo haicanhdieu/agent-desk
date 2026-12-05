@@ -1117,9 +1117,8 @@ describe('withDetailPrStates', () => {
 
 describe('toRunDetail, linked pull request', () => {
   const linked = (kind: 'issue' | 'pr', number: number, over: Partial<LinkedTicketDto> = {}): LinkedTicketDto => ({
-    ref: `${kind}:${number}`,
+    ref: `#${number}`,
     kind,
-    number,
     title: `${kind} ${number} title`,
     url: `https://github.com/acme/app/${kind === 'pr' ? 'pull' : 'issues'}/${number}`,
     labels: [],

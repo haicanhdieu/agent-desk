@@ -142,7 +142,7 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
     ...(dto.effort !== null && { effort: dto.effort }),
     ticket: {
       kind: dto.ticket.kind,
-      number: dto.ticket.number,
+      number: numberOfRef(dto.ticket.ref),
       title: dto.ticket.title,
       labels,
       href: safeHref(dto.ticket.url),
@@ -154,13 +154,26 @@ export function toRunSummary(dto: RunCore & { statusNote?: string }, now: Date):
   };
 }
 
+/**
+ * The trailing digits of a ref as its provider gives it (`#142`, `!5`, `FB-12`, `owner/repo#7`); 0 when it has none.
+ * The ticket models the screens still draw from carry a number, so it is read from the ref and never stored or sent.
+ */
+export const numberOfRef = (ref: string): number => {
+  const m = /(\d+)$/.exec(ref);
+  return m?.[1] === undefined ? 0 : Number(m[1]);
+};
+
 /** Identity of a ticket within a project (an issue and a PR can share a number on some hosts). */
 export const ticketKey = (t: { kind: string; number: number }): string => `${t.kind}:${t.number}`;
+
+/** `ticketKey` of a ticket the API sent: its kind and the ref's number. */
+const refKey = (t: { kind: TicketKind; ref: string }): string =>
+  ticketKey({ kind: t.kind, number: numberOfRef(t.ref) });
 
 /** Runs each ticket has had, by ticket key, as the server counted them (`ticketRunCount`, all statuses). */
 export function ticketRunCounts(items: RunListItem[]): Map<string, number> {
   const used = new Map<string, number>();
-  for (const r of items) used.set(ticketKey(r.ticket), r.ticketRunCount);
+  for (const r of items) used.set(refKey(r.ticket), r.ticketRunCount);
   return used;
 }
 
@@ -168,7 +181,7 @@ export function ticketRunCounts(items: RunListItem[]): Map<string, number> {
 export function linkedTicketOf(entry: LinkedTicketDto): Ticket {
   return {
     kind: entry.kind,
-    number: entry.number,
+    number: numberOfRef(entry.ref),
     title: entry.title,
     labels: entry.labels.map((l) => ({ name: l.name, color: labelColor(l.color) })),
     href: safeHref(entry.url),
@@ -186,7 +199,7 @@ export function linkedTicketsByRun(items: RunListItem[]): Map<number, LinkedTick
  */
 export function groupKeyOf(run: Pick<RunSummary, 'ticket'>, linked: readonly LinkedTicketDto[]): string {
   if (run.ticket.kind !== 'pr') return ticketKey(run.ticket);
-  const issues = linked.filter((t) => t.kind === 'issue').map((t) => t.number);
+  const issues = linked.filter((t) => t.kind === 'issue').map((t) => numberOfRef(t.ref));
   return issues.length > 0 ? ticketKey({ kind: 'issue', number: Math.min(...issues) }) : ticketKey(run.ticket);
 }
 
@@ -231,7 +244,7 @@ export function groupByTicket(
     const sorted = [...bucket].sort((a, b) => a.id - b.id);
     const entries = sorted.flatMap((r) => linked?.get(r.id) ?? []);
     const leadRun = sorted.find((r) => ticketKey(r.ticket) === key);
-    const leadEntry = entries.find((e) => ticketKey(e) === key);
+    const leadEntry = entries.find((e) => refKey(e) === key);
     const ticket: Ticket | undefined = leadRun?.ticket ?? (leadEntry && linkedTicketOf(leadEntry));
     // A group is keyed by its lead: a run's own ticket or the lead entry its snapshot carries.
     if (!ticket) throw new Error(`group ${key} has no lead ticket`);
@@ -243,8 +256,8 @@ export function groupByTicket(
       if (k !== key) prs.set(k, { kind: r.ticket.kind, number: r.ticket.number, count: undefined });
     }
     for (const e of entries) {
-      const k = ticketKey(e);
-      if (e.kind === 'pr' && k !== key) prs.set(k, { kind: 'pr', number: e.number, count: e.ticketRunCount });
+      const k = refKey(e);
+      if (e.kind === 'pr' && k !== key) prs.set(k, { kind: 'pr', number: numberOfRef(e.ref), count: e.ticketRunCount });
     }
     const linkedPrs = [...prs]
       .map(([k, p]) => ({

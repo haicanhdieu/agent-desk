@@ -296,6 +296,8 @@ export const runs = pgTable(
     ticketSide: text('ticket_side').notNull().default('board'),
     /** The change request (PR or MR) the run opened or works on; https only. Null otherwise. */
     changeRequestUrl: text('change_request_url'),
+    /** The change request's ref as its provider gives it (`#7`, `!7`); set with `change_request_url`, null otherwise. */
+    changeRequestRef: text('change_request_ref'),
     ticketNumber: integer('ticket_number'),
     ticketTitle: text('ticket_title'),
     ticketUrl: text('ticket_url'),

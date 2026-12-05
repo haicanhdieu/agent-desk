@@ -50,7 +50,13 @@ async function startRun(page: Page, flags = ''): Promise<Started> {
   const runId = await commentOnNewTicket(page, handle, projectId, `/code-review ${flags}`.trim());
   startedRuns.push(runId);
   const run = await runOf(page, runId);
-  return { handle, projectId, runId, number: run.number, ticketNumber: run.ticket.number };
+  return {
+    handle,
+    projectId,
+    runId,
+    number: run.number,
+    ticketNumber: Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+  };
 }
 
 test.afterEach(async ({ page }) => {

@@ -2626,6 +2626,7 @@ describe('run activities on the plugin host', () => {
     const lines = ['agentdesk: session started', pushedLine(['feature/x'])];
     await follow(ctx, deps({ kube: logging(lines) })).promise;
     expect(await urlOf(runId)).toBe('https://git.example/dev/demo/pull/5');
+    expect((await load(runId)).run?.changeRequestRef).toBe('5');
     expect(seen.finds).toEqual([{ connectionId: codeConnection, repoPath: 'dev/demo', branch: 'feature/x' }]);
   });
 

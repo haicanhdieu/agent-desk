@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   AgentKind,
   PauseReason,
+  Provider,
   RuleKind,
   RunListFilter,
   RunStatus,
@@ -19,7 +20,6 @@ import { RunUsageDetail, RunUsageSummary } from './usage';
 export const TicketDto = z.object({
   ref: z.string(),
   kind: TicketKind,
-  number: z.number().int(),
   title: z.string(),
   url: z.string(),
   labels: z.array(z.object({ name: z.string(), color: z.string() })),
@@ -94,11 +94,18 @@ export const RunDto = z.object({
   queuePosition: z.number().int().min(1).nullable(),
   /** Which of the project's connections the ticket came from. */
   ticketSide: TicketSide,
-  /** The change request the run opened (https only); null when it opened none. */
-  changeRequestUrl: z
-    .string()
-    .url()
-    .refine((u) => u.startsWith('https://'), 'must be an https URL')
+  /** The provider of the connection the ticket came from (the board's or the code host's, by `ticketSide`). */
+  ticketProvider: Provider,
+  /** The change request the run opened, as its provider gives the ref (https URL only); null when it opened none. */
+  changeRequest: z
+    .object({
+      ref: z.string().min(1),
+      url: z
+        .string()
+        .url()
+        .refine((u) => u.startsWith('https://'), 'must be an https URL'),
+      provider: Provider,
+    })
     .nullable(),
 });
 export type RunDto = z.infer<typeof RunDto>;
@@ -107,7 +114,6 @@ export type RunDto = z.infer<typeof RunDto>;
 export const LinkedTicketDto = z.object({
   ref: z.string(),
   kind: TicketKind,
-  number: z.number().int(),
   title: z.string(),
   url: z.string(),
   labels: TicketDto.shape.labels,
@@ -122,7 +128,7 @@ export const RunListItem = RunDto.omit({ prompt: true, finalPrompt: true, usage:
   usage: RunUsageSummary.nullable(),
   /** Runs this ticket has had in the project, all statuses. */
   ticketRunCount: z.number().int().min(1),
-  /** The other tickets of this run's merged group: the lead issue first, then PRs by number; [] when none. */
+  /** The other tickets of this run's merged group: the lead issue first, then PRs by ref (digits in natural order); [] when none. */
   linkedTickets: z.array(LinkedTicketDto),
 });
 export type RunListItem = z.infer<typeof RunListItem>;
@@ -147,7 +153,7 @@ export const RUN_SEARCH_MAX = 200;
 // Strict: the retired `cursor` and `limit` parameters are a 400, not silently ignored.
 export const RunListQuery = PageQuery.extend({
   filter: RunListFilter.optional(),
-  /** Exact ticket ref (the provider-local ticket number like `12`): the runs on that one ticket. ANDed with `q`. */
+  /** Exact ticket ref as its provider gives it (`#12`, `FB-12`): the runs on that one ticket. ANDed with `q`. */
   ticket: z.string().optional(),
   /** Free-text search over the run's identifying fields and its (linked) tickets; matched on the server. */
   q: z.string().trim().max(RUN_SEARCH_MAX).optional(),
