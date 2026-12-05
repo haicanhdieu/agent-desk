@@ -1375,7 +1375,6 @@ describe('runs.list linkedTickets follow the API rules', () => {
       ticket: {
         ref: String(number),
         kind,
-        number,
         title: `${kind} ${number}`,
         url: `https://github.com/o/r/${kind === 'pr' ? 'pull' : 'issues'}/${number}`,
         labels: [],
@@ -1383,13 +1382,13 @@ describe('runs.list linkedTickets follow the API rules', () => {
       ...(linked ? { linkedIssueRefs: linked.map(String) } : {}),
     };
   };
-  const refs = (run: MockRun, all: MockRun[]) => linkedTicketsFor(run, all).map((t) => `${t.kind}:${t.number}`);
+  const refs = (run: MockRun, all: MockRun[]) => linkedTicketsFor(run, all).map((t) => `${t.kind}:${t.ref}`);
 
   it('with the default fixtures, run 62 (PR #148) lists issue 142 and run 60 lists PR 148', async () => {
     const list = await api.runs.list({ params: { projectId: P } });
     const of = (n: number) => list.items.find((r) => r.number === n)?.linkedTickets;
-    expect(of(62)).toMatchObject([{ kind: 'issue', number: 142, ticketRunCount: 1 }]);
-    expect(of(60)).toMatchObject([{ kind: 'pr', number: 148, ticketRunCount: 1 }]);
+    expect(of(62)).toMatchObject([{ kind: 'issue', ref: '142', ticketRunCount: 1 }]);
+    expect(of(60)).toMatchObject([{ kind: 'pr', ref: '148', ticketRunCount: 1 }]);
   });
 
   it('a PR whose linked issue has no runs gives []', () => {
@@ -1445,7 +1444,7 @@ describe('runs.list linkedTickets follow the API rules', () => {
     const i2 = mk('issue', 5, 1);
     const pr = mk('pr', 10, 2, [5]);
     expect(linkedTicketsFor(pr, [i1, i2, pr])).toEqual([
-      { ref: '5', kind: 'issue', number: 5, title: 'issue 5', url: i2.ticket.url, labels: [], ticketRunCount: 2 },
+      { ref: '5', kind: 'issue', title: 'issue 5', url: i2.ticket.url, labels: [], ticketRunCount: 2 },
     ]);
   });
 
