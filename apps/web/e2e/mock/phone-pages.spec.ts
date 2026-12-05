@@ -243,8 +243,8 @@ async function expectPageFits(page: Page, width: number): Promise<void> {
     // A control inside a row that scrolls sideways (the status chips) is checked through that row: the part scrolled
     // out of view is reached by scrolling, and the row itself must keep the gutters.
     const b = await handle.evaluate((el) => {
-      if (!el.isConnected) return null;
-      let box = el;
+      if (!el.isConnected || !(el instanceof Element)) return null;
+      let box: Element = el;
       for (let p = el.parentElement; p && p.tagName !== 'MAIN'; p = p.parentElement) {
         const ox = getComputedStyle(p).overflowX;
         if ((ox === 'auto' || ox === 'scroll') && p.scrollWidth > p.clientWidth) {
