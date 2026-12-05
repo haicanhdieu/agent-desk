@@ -81,7 +81,6 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/')({
   component: RunsRoute,
 });
 
-/** What both views share: the project page, and the numbers (chips, Today, slots) from the server. */
 /** Providers of this project the viewer has no linked account at: the board's, then the code host's when it differs. */
 function unlinkedProvidersOf(
   dto: Pick<ProjectDto, 'boardProvider' | 'codeProvider' | 'boardLinkRequired' | 'codeLinkRequired'>,
@@ -94,6 +93,7 @@ function unlinkedProvidersOf(
   return wanted.flatMap((id) => providers.find((p) => p.id === id) ?? []);
 }
 
+/** What both views share: the project page, and the numbers (chips, Today, slots) from the server. */
 function useRunsCommon(org: string, projectId: string, q: string | undefined, now: Date) {
   const page = useProjectPage(org, projectId, now);
   const { paths, dto } = page;

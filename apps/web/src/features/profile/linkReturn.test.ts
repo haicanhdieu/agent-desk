@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLinkReturn } from './linkReturn';
+import { ownLoginOf, parseLinkReturn } from './linkReturn';
 
 describe('parseLinkReturn', () => {
   it('reads a linked return with the account name', () => {
@@ -33,5 +33,24 @@ describe('parseLinkReturn', () => {
   it('ignores a login that is not a short plain string', () => {
     expect(parseLinkReturn({ link: 'linked', login: 'x'.repeat(300) })).toEqual({ result: 'linked' });
     expect(parseLinkReturn({ link: 'linked', login: 7 })).toEqual({ result: 'linked' });
+  });
+});
+
+describe('ownLoginOf', () => {
+  const groups = [{ accounts: [{ login: 'kim-hale' }] }, { accounts: [{ login: 'kim-lab' }] }];
+
+  it("keeps a name that is one of the person's own linked accounts, at any provider", () => {
+    expect(ownLoginOf('kim-hale', groups)).toBe('kim-hale');
+    expect(ownLoginOf('kim-lab', groups)).toBe('kim-lab');
+  });
+
+  it('drops a name that matches no linked account, so a crafted address shows no chosen words', () => {
+    expect(ownLoginOf('click here to win', groups)).toBeUndefined();
+    expect(ownLoginOf('kim-hale', [])).toBeUndefined();
+    expect(ownLoginOf('kim-hale', undefined)).toBeUndefined();
+  });
+
+  it('is undefined when there is no name', () => {
+    expect(ownLoginOf(undefined, groups)).toBeUndefined();
   });
 });

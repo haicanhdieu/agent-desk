@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import pg from 'pg';
-import { AccessDto } from '@agentdesk/contracts';
+import { AccessDto, SignInMethodsDto } from '@agentdesk/contracts';
 import { API, asPlatformAdmin, createOrg, inviteAndSignIn, inviteViaApi, ok } from './helpers';
 
 /*
@@ -9,8 +9,9 @@ import { API, asPlatformAdmin, createOrg, inviteAndSignIn, inviteViaApi, ok } fr
  * BR-40). The stack configures the built-in fake issuer as the operator's provider, "Dev SSO" (the commented
  * AUTH_OIDC_PROVIDERS line of .env.example). Its page asks for an email and has an "Email not verified" box that makes
  * the id token carry email_verified=false. BR-40's zero and several providers are in the mock spec.
- * Stack needs: exactly this one OIDC entry (a second one makes "Sign in with Dev SSO" ambiguous) and the GitHub keys of
- * .env.example, all six or none (TC-40.1 expects the GitHub link; placeholder values do, nothing calls GitHub).
+ * Stack needs: the "Dev SSO" entry (more entries are fine: profile-links.spec.ts TC-23.3 needs two, and every case here
+ * matches its button by the exact name "Dev SSO") and the GitHub keys of .env.example, all six or none (TC-40.1 expects
+ * the GitHub link; placeholder values do, nothing calls GitHub).
  */
 
 test.describe.configure({ timeout: 180_000 });
@@ -67,7 +68,7 @@ async function usersWithEmail(email: string): Promise<number> {
 /** The "Sign in with Dev SSO" round trip: press it, then answer the issuer's form with `email`. */
 async function signInWithDevSso(page: Page, email: string, opts: { unverified?: boolean } = {}): Promise<void> {
   await page.goto('/sign-in');
-  await page.getByRole('button', { name: `Sign in with ${DEV_SSO}` }).click();
+  await page.getByRole('button', { name: `Sign in with ${DEV_SSO}`, exact: true }).click();
   await page.waitForURL(/\/dev\/oidc\/authorize/);
   await page.getByLabel('Email', { exact: true }).fill(email);
   if (opts.unverified) await page.getByLabel('Email not verified').check();
@@ -81,11 +82,22 @@ test.describe('BR-40: Sign-in page methods', () => {
     browser,
   }) => {
     const page = await newPage(browser);
+    // The methods the stack configures: no method is on the page that the stack does not configure.
+    const methods = SignInMethodsDto.parse(
+      await ok(await page.request.get('/api/auth-methods'), 200, 'sign-in methods'),
+    );
+    expect(
+      methods.oidc.map((m) => m.name),
+      'the stack configures the fake issuer',
+    ).toContain(DEV_SSO);
     await page.goto('/sign-in');
     await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
-    await expect(page.getByRole('button', { name: `Sign in with ${DEV_SSO}` })).toBeVisible();
+    await expect(page.getByRole('button', { name: `Sign in with ${DEV_SSO}`, exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: /^Sign in with / })).toHaveCount(1);
-    await expect(page.getByRole('button', { name: /^Sign in with / })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /^Sign in with / })).toHaveCount(methods.oidc.length);
+    for (const m of methods.oidc) {
+      await expect(page.getByRole('button', { name: `Sign in with ${m.name}`, exact: true })).toBeVisible();
+    }
   });
 });
 
@@ -104,6 +116,10 @@ test.describe('BR-25: OIDC sign-in with invitation', () => {
 
     const access = AccessDto.parse(await ok(await page.request.get('/api/me/access'), 200, 'access'));
     expect(access.userId, 'the person is signed in with an Agent Desk identity').toBeTruthy();
+    expect(
+      access.assignments.some((a) => a.roleKey === 'member' && a.scope.type === 'org'),
+      'the person joined the org as a member through the invitation',
+    ).toBe(true);
     expect(await usersWithEmail(email), 'exactly one identity exists').toBe(1);
   });
 });

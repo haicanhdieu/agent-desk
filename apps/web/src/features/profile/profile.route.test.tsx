@@ -16,14 +16,26 @@ const openProfile = (search = '') => renderRoute(`/profile${search}`);
 const group = async (name: string) => within(await screen.findByRole('region', { name }));
 
 describe('Profile page: the link return', () => {
-  it('link=linked shows "Linked @{login}" and focuses the heading', async () => {
-    const { router } = await openProfile('?link=linked&login=kim-hale-new');
+  it('link=linked shows "Linked @{login}" for one of the person\'s own accounts and focuses the heading', async () => {
+    const { router } = await openProfile('?link=linked&login=kim-hale-work');
     const heading = await screen.findByRole('heading', { level: 1, name: 'Profile' });
-    expect(await screen.findByText('Linked @kim-hale-new')).toBeInTheDocument();
+    expect(await screen.findByText('Linked @kim-hale-work')).toBeInTheDocument();
     await waitFor(() => expect(heading).toHaveFocus());
     // The query is cleared, the result stays on screen.
     await waitFor(() => expect(router.state.location.search).toEqual({}));
-    expect(screen.getByText('Linked @kim-hale-new')).toBeInTheDocument();
+    expect(screen.getByText('Linked @kim-hale-work')).toBeInTheDocument();
+  });
+
+  it('link=linked with a name that is not one of the person\'s accounts shows only "Linked"', async () => {
+    await openProfile('?link=linked&login=Your%20account%20is%20locked');
+    expect(await screen.findByText('Linked')).toBeInTheDocument();
+    expect(screen.queryByText(/locked/)).toBeNull();
+  });
+
+  it("link=already_yours with a name that is not one of the person's accounts shows no chosen words", async () => {
+    await openProfile('?link=already_yours&login=Call%20us%20now');
+    expect(await screen.findByText('That account is already linked to you.')).toBeInTheDocument();
+    expect(screen.queryByText(/Call us now/)).toBeNull();
   });
 
   it('link=linked_to_other shows the refusal with no name', async () => {

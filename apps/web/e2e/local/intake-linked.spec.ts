@@ -48,8 +48,11 @@ import { REPO_NEW, REPO_P1, REPO_P2 } from './rbac-cast';
  * the numbers are global, so each one is drawn at random). Comments come in through the dev fake endpoints with an
  * explicit author; the session is only the way in.
  *
- * Not proved here: the "change request opens" part of TC-12.2. The local fake pod runs the agent but opens no pull
- * request, so the case asserts the run (right project, owner), and the "started" comment on the board ticket.
+ * Not proved here: the "change request opens and the result comment appears" part of TC-12.2. The local fake pod
+ * (packages/core/src/kube/fake-pod.mjs) runs the agent but opens no change request and posts no result comment, so the
+ * case asserts the run (right project, owner) and the "started" comment on the board ticket. The lower tests that prove
+ * the rest are in apps/worker/test/run.activities.int.test.ts ("a code-side run posts on the change request", "posts a
+ * finish comment again when the end status differs, and once per status").
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -600,6 +603,13 @@ test.describe('BR-29: one person in two orgs is checked in each project only', (
     await expectRun(b, pb, await boardComment(b, pb, author), xorg.userId);
 
     const asXorg = (org: Side, path: string) => xorg.page.request.get(path, { headers: { [ORG_HEADER]: org.id } });
+    // What each org's Connections shows its own owner: the names that must never appear in the other org's pages.
+    const connectionNames = async (side: Side): Promise<string[]> =>
+      z
+        .array(z.object({ accountName: z.string().min(1) }))
+        .parse(await ok(await side.owner.page.request.get('/api/connections'), 200, `${side.slug} connections`))
+        .map((c) => c.accountName);
+    const namesOf = { [a.id]: await connectionNames(a), [b.id]: await connectionNames(b) };
     const mine: [Side, Proj, Side, Proj][] = [
       [a, p1, b, pb],
       [b, pb, a, p1],
@@ -626,6 +636,17 @@ test.describe('BR-29: one person in two orgs is checked in each project only', (
       await xorg.page.goto(`/o/${org.slug}/p/${own.id}/runs`);
       await expect(xorg.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
       await expect(xorg.page.locator(`a[href*="${foreign.id}"]`)).toHaveCount(0);
+
+      // Step 2 "open ... Connections": the page itself, in the browser, shows nothing of the other org.
+      await xorg.page.goto(`/o/${org.slug}/settings/connections`);
+      await expect(xorg.page.locator('#main')).toBeVisible();
+      await expect(xorg.page.locator(`a[href*="${foreign.id}"]`)).toHaveCount(0);
+      const main = (await xorg.page.locator('#main').innerText()).toLowerCase();
+      for (const name of (namesOf[other.id] ?? []).filter((n) => !(namesOf[org.id] ?? []).includes(n))) {
+        expect(main, `${org.slug}'s Connections page does not show ${other.slug}'s connection "${name}"`).not.toContain(
+          name.toLowerCase(),
+        );
+      }
     }
   });
 });

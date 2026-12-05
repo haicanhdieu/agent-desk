@@ -9,6 +9,7 @@ import {
   forgetLinkingProvider,
   parseLinkReturn,
   readLinkingProvider,
+  ownLoginOf,
   type LinkReturn,
 } from '@/features/profile/linkReturn';
 import {
@@ -51,10 +52,13 @@ export const Route = createFileRoute('/profile')({
 
 const requestIdOf = (e: unknown): string | undefined => (e instanceof ApiError ? e.requestId : undefined);
 
-/** What the return shows above the sections; a refusal names the provider the person asked for. */
-function bannerOf(ret: LinkReturn, providerId: string): ProfileBanner | null {
-  if (ret.result === 'linked' && ret.login !== undefined) return { kind: 'linked', login: ret.login };
-  if (ret.result === 'already_yours' && ret.login !== undefined) return { kind: 'already_yours', login: ret.login };
+/**
+ * What the return shows above the sections; a refusal names the provider the person asked for. A name from the address
+ * is shown only when it is one of the person's own accounts (`own`).
+ */
+function bannerOf(ret: LinkReturn, providerId: string, own: string | undefined): ProfileBanner | null {
+  if (ret.result === 'linked') return { kind: 'linked', login: own };
+  if (ret.result === 'already_yours') return { kind: 'already_yours', login: own };
   if (ret.result === 'linked_to_other') return { kind: 'linked_to_other', providerId };
   return null;
 }
@@ -84,7 +88,7 @@ function ProfilePage() {
       ? notice
       : returned.ret === null
         ? null
-        : bannerOf(returned.ret, returned.providerId ?? firstProvider);
+        : bannerOf(returned.ret, returned.providerId ?? firstProvider, ownLoginOf(returned.ret.login, linked.data));
 
   useEffect(() => {
     if (returned.ret === null) return;

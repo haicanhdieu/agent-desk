@@ -120,7 +120,7 @@ test.describe('BR-18: Profile content', () => {
   test('TC-18.1: the account menu leads to Profile, which lists the linked accounts per provider and the sign-in methods', async ({
     browser,
   }) => {
-    const { page, email } = await person(browser, 'member');
+    const { page, email, handle } = await person(browser, 'member');
     await clearFakeLink(page);
     const boardName = await providerNameOf(page, 'fake-board');
     const fakeName = await providerNameOf(page, 'fake');
@@ -132,6 +132,8 @@ test.describe('BR-18: Profile content', () => {
     await page.goto('/');
     await accountMenu(page).click();
     const menu = page.getByRole('menu', { name: 'Account' });
+    // A dev login names the person by the handle.
+    await expect(menu.getByText(handle, { exact: true })).toBeVisible();
     await expect(menu.getByText(email, { exact: true })).toBeVisible();
     await expect(menu.getByRole('menuitem')).toHaveText(['Profile', 'My invitations', 'Logout']);
     await menu.getByRole('menuitem', { name: 'Profile' }).click();
@@ -141,7 +143,7 @@ test.describe('BR-18: Profile content', () => {
     const board = linkedGroup(page, boardName);
     for (const n of [a, b]) {
       const row = board.getByRole('listitem').filter({ hasText: `@e2e-${n}` });
-      await expect(row).toContainText('Linked');
+      await expect(row).toContainText(/Linked \d{1,2} [A-Z][a-z]{2} \d{4}/);
       await expect(row.getByRole('button', { name: `Unlink @e2e-${n} (${boardName})` })).toBeVisible();
     }
     await expect(board.getByRole('button', { name: `Link another ${boardName} account` })).toBeVisible();
@@ -149,6 +151,14 @@ test.describe('BR-18: Profile content', () => {
     await expect(fake).toContainText('Not linked');
     await expect(fake.getByRole('button', { name: 'Link', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Sign-in methods' })).toBeVisible();
+    // The section lists the methods the stack offers (GitHub and each configured OIDC provider), each with a name.
+    const offered = SignInMethodsDto.parse(
+      await ok(await page.request.get('/api/auth-methods'), 200, 'sign-in methods'),
+    );
+    const methodRows = page.getByRole('region', { name: 'Sign-in methods' }).getByRole('listitem');
+    expect(offered.oidc.length + (offered.github ? 1 : 0), 'the stack offers a sign-in method').toBeGreaterThan(0);
+    await expect(methodRows.first()).toBeVisible();
+    for (const m of offered.oidc) await expect(methodRows.filter({ hasText: m.name }).first()).toBeVisible();
   });
 });
 
@@ -223,6 +233,7 @@ test.describe('BR-22: unlink one account', () => {
     contexts.push(ctx);
     const page = await ctx.newPage();
     const { handle, projectId } = await signInAndCreateProject(page);
+    const runsUrl = page.url();
     const me = AccessDto.parse(await ok(await page.request.get('/api/me/access'), 200, 'access'));
     const runId = await commentOnNewTicket(page, handle, projectId, '/code-review', handle);
     expect((await runOf(page, runId)).ownerUserId, 'the person owns the run').toBe(me.userId);
@@ -244,6 +255,12 @@ test.describe('BR-22: unlink one account', () => {
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText(`@e2e-${b}`);
       expect((await runOf(page, runId)).ownerUserId, 'the earlier run keeps the person as owner').toBe(me.userId);
+      // The run page is still the person's own: it opens for them and it is the run they started.
+      await page.goto(`${runsUrl}/${runId}`);
+      await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+      await expect(page.getByRole('heading', { name: "You don't have access" })).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`/runs/${runId}`));
+      expect((await runOf(page, runId)).ownerUserId, 'the run page shows the person as owner').toBe(me.userId);
     } finally {
       await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
     }

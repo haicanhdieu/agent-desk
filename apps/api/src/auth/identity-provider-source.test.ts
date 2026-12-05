@@ -73,7 +73,8 @@ describe('bootIdentityProviderSource', () => {
     const inner = new MemorySecretStore();
     await inner.put('oidc-okta', { value: 'okta-secret' });
     const counting: SecretStore = {
-      ...inner,
+      put: (name, value) => inner.put(name, value),
+      delete: (name) => inner.delete(name),
       get: (name) => {
         reads += 1;
         return inner.get(name);
@@ -92,7 +93,8 @@ describe('bootIdentityProviderSource', () => {
     await inner.put('oidc-okta', { value: 'okta-secret' });
     let failing = false;
     const flaky: SecretStore = {
-      ...inner,
+      put: (name, value) => inner.put(name, value),
+      delete: (name) => inner.delete(name),
       get: (name) => (failing ? Promise.reject(new Error('store down')) : inner.get(name)),
     };
     const source = await bootIdentityProviderSource(configIdentityProviderSource(config, flaky));

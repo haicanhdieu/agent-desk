@@ -11,8 +11,8 @@ import styles from './Screens.module.css';
 
 /** What a link attempt or a removal says above the sections; the rows below are the truth and stay as they are. */
 export type ProfileBanner =
-  | { kind: 'linked'; login: string }
-  | { kind: 'already_yours'; login: string }
+  | { kind: 'linked'; login?: string | undefined }
+  | { kind: 'already_yours'; login?: string | undefined }
   | { kind: 'linked_to_other'; providerId: string }
   | { kind: 'removeFailed'; method: string; requestId?: string | undefined };
 
@@ -218,14 +218,24 @@ function ProfileNotice({ banner, providerOf }: { banner: ProfileBanner; provider
         icon={<Icon name="check" size={16} />}
         live="polite"
         centered
-        title={`Linked @${banner.login}`}
+        title={banner.login === undefined ? 'Linked' : `Linked @${banner.login}`}
       />
     );
   }
   const icon = <Icon name="warning" size={16} />;
   if (banner.kind === 'already_yours') {
     return (
-      <Banner tone="err" icon={icon} live="assertive" centered title={`@${banner.login} is already linked to you.`} />
+      <Banner
+        tone="err"
+        icon={icon}
+        live="assertive"
+        centered
+        title={
+          banner.login === undefined
+            ? 'That account is already linked to you.'
+            : `@${banner.login} is already linked to you.`
+        }
+      />
     );
   }
   if (banner.kind === 'linked_to_other') {

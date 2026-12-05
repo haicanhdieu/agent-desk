@@ -29,6 +29,18 @@ export function parseLinkReturn(search: unknown): LinkReturn | null {
   return login.success ? { result: result.data, login: login.data } : { result: result.data };
 }
 
+/**
+ * The returned account name, only when it is one of the person's own linked accounts. The address can be written by
+ * anyone, so a name that matches no row is dropped and the banner says only that the account was linked.
+ */
+export function ownLoginOf(
+  login: string | undefined,
+  groups: readonly { accounts: readonly { login: string }[] }[] | undefined,
+): string | undefined {
+  if (login === undefined) return undefined;
+  return groups?.some((g) => g.accounts.some((a) => a.login === login)) === true ? login : undefined;
+}
+
 /** The provider remembered at link start, or null (storage may be unavailable). */
 export function readLinkingProvider(): string | null {
   try {
