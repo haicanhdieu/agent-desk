@@ -1474,9 +1474,9 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Covers BR-6: TC-6.1, TC-6.2, TC-6.3 (local, pattern `resources-over-allocated.spec.ts`: phase 1 creates the fake-board project and run; phase 2 gated by `E2E_REQUIRE_PLUGIN_REMOVED=1` after restarting with `PROVIDER_PLUGINS=fake-code,fake-board`; phase 3 gated by `E2E_REQUIRE_PLUGIN_RESTORED=1` after restarting with `fake-board-board` back), TC-6.4 (mock, scenario `connections-uninstalled-provider`). The runbook §3a gains the restart steps.
 
-- [ ] **Step 1: Write** both specs and the runbook note.
-- [ ] **Step 2: Run** phase 1, restart without `fake-board-board`, run phase 2 with the env var, restart with it, run phase 3; run the mock spec; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for a removed provider plugin`.
+- [x] **Step 1: Write** both specs and the runbook note.
+- [x] **Step 2: Run** phase 1, restart without `fake-board-board`, run phase 2 with the env var, restart with it, run phase 3; run the mock spec; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for a removed provider plugin`.
 
 ### Task 35: CI rows and coverage floors for the new packages
 
