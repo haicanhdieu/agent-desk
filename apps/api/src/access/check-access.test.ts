@@ -25,6 +25,18 @@ describe('checkTenantAccess on a user route', () => {
   });
 });
 
+describe('checkTenantAccess on a public route', () => {
+  it('refuses an org member with 403 public-route, before any permission lookup', async () => {
+    const res = await checkTenantAccess(dbWithMembers([{ id: 'm' }]), who, { scope: 'public' }, {});
+    expect(res).toEqual({ ok: false, status: 403, reason: 'public-route' });
+  });
+
+  it('refuses a non-member with 403 not-a-member, as membership is checked first', async () => {
+    const res = await checkTenantAccess(dbWithMembers([]), who, { scope: 'public' }, {});
+    expect(res).toEqual({ ok: false, status: 403, reason: 'not-a-member' });
+  });
+});
+
 describe('orgMembership', () => {
   it('is none for a non-member, active or suspended for a member by the org status', async () => {
     expect(await orgMembership(dbWithMembers([]), who)).toBe('none');

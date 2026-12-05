@@ -260,7 +260,7 @@ test.describe('BR-22: unlink one account', () => {
       await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
       await expect(page.getByRole('heading', { name: "You don't have access" })).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`/runs/${runId}`));
-      expect((await runOf(page, runId)).ownerUserId, 'the run page shows the person as owner').toBe(me.userId);
+      expect((await runOf(page, runId)).ownerUserId, 'the earlier run keeps the person as owner (API)').toBe(me.userId);
     } finally {
       await page.request.post(`/api/runs/${runId}/cancel`).catch(() => null);
     }
