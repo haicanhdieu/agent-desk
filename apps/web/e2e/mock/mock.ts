@@ -4,6 +4,7 @@ import { AGENT_SCENARIO_KEY, type AgentScenario } from '../../src/mocks/msw/agen
 import { SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
 import { GITHUB_SYNC_SCENARIO_KEY, type GithubSyncScenario } from '../../src/mocks/msw/githubSync';
 import { PR_STATES_SCENARIO_KEY, type PrStatesScenario } from '../../src/mocks/msw/prStates';
+import { PROFILE_SCENARIO_KEY, type ProfileScenario } from '../../src/mocks/msw/profile';
 import {
   BOARD_SETUP_SCENARIO_KEY,
   UNINSTALLED_PROVIDER_SCENARIO_KEY,
@@ -233,6 +234,20 @@ export async function setUninstalledProvider(page: Page): Promise<void> {
       sessionStorage.setItem(key, '1');
     },
     [UNINSTALLED_PROVIDER_SCENARIO_KEY] as const,
+  );
+}
+
+/**
+ * Profile and sign-in scenarios (`profile-empty`, `profile-link-already-yours`, `sign-in-no-oidc`, `sign-in-several-oidc`;
+ * src/mocks/msw/profile.ts `applyProfileScenario`). Call before the first `page.goto`: browser.ts reads the key once when
+ * the mock worker starts.
+ */
+export async function seedProfile(page: Page, scenario: ProfileScenario): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [PROFILE_SCENARIO_KEY, scenario] as const,
   );
 }
 

@@ -1785,9 +1785,9 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 - Covers BR-18, BR-19, BR-20, BR-21, BR-22 (UI part), BR-23, BR-24: TC-18.1, TC-19.1, TC-19.2, TC-20.1, TC-20.2, TC-22.1, TC-22.4, TC-23.1, TC-23.2, TC-23.3, TC-24.1, TC-24.2, TC-24.3 (local); TC-18.2, TC-21.1, TC-21.2 (mock). TC-24.2 is the lower-role case.
 - Agent call: TC-18.2 runs in mock (`ProfileEmpty` scenario) instead of local, because a local stack that runs the fake plugins always has identity-capable providers installed.
 
-- [ ] **Step 1: Write** both specs.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/profile-links.spec.ts` and the mock spec; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for linking accounts on the Profile page`.
+- [x] **Step 1: Write** both specs.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/profile-links.spec.ts` and the mock spec; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for linking accounts on the Profile page`.
 
 ### Task 47: E2E: OIDC sign-in (local and mock)
 
