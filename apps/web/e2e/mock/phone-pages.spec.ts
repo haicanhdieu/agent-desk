@@ -16,6 +16,7 @@ import {
   expectAgentDestination,
   holdReads,
   openAgentDestination,
+  pickRepoAndBoard,
   seedAgents,
   seedOnboarding,
   seedPlatform,
@@ -415,7 +416,7 @@ async function toAgentStep(page: Page): Promise<void> {
   await page.getByRole('link', { name: 'New project' }).click();
   await expect(heading(page, 'Connect a repository')).toBeVisible();
   await expectPageFits(page, 390);
-  await page.getByRole('radio', { name: 'dev/demo' }).check();
+  await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(heading(page, 'Add your agent')).toBeVisible();
 }

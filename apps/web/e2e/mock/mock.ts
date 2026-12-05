@@ -398,6 +398,21 @@ export async function holdReads(page: Page, config: HoldConfig): Promise<void> {
   );
 }
 
+/**
+ * Step 1 of the new-project wizard picks from the org's default GitHub connection (harbor-labs): a repository no seeded
+ * project uses, and a board. The repository and the board each list their own radios, so each pick stays in its group.
+ */
+export async function pickRepoAndBoard(page: Page): Promise<void> {
+  await page
+    .getByRole('radiogroup', { name: 'Repository' })
+    .getByRole('radio', { name: 'harbor-labs/payments-ledger' })
+    .check();
+  await page
+    .getByRole('radiogroup', { name: 'Board' })
+    .getByRole('radio', { name: 'harbor-labs/invoicer-web' })
+    .check();
+}
+
 /** Lets a read held with `hold` go on (`ok`, the default) or answer 500 (`fail`), after the page has loaded. */
 export async function release(page: Page, read: HeldRead, outcome: 'ok' | 'fail' = 'ok'): Promise<void> {
   await page.evaluate(
