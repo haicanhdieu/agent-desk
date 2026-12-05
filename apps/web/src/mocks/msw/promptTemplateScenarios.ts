@@ -130,9 +130,10 @@ export function updatePromptTemplate(templateId: string, body: PromptTemplateBod
 export function removePromptTemplate(templateId: string): null {
   const name = active();
   if (name === 'deleteServerError') throw serverError();
-  if (name === 'deleteNotFound') throw notFound('Prompt template');
   const row = rowOf(templateId);
   rows = rows.filter((r) => r.id !== row.id);
+  // The row is already gone for someone else: it is dropped, then the server answers 404.
+  if (name === 'deleteNotFound') throw notFound('Prompt template');
   return null;
 }
 
