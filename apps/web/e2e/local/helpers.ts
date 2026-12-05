@@ -650,6 +650,7 @@ export async function openAgentStepOfNewProject(page: Page, slug: string, connec
     timeout: 30_000,
   });
   await page.getByRole('region', { name: 'Repository' }).getByRole('radio', { name: REPO_RADIO }).check();
+  await page.getByRole('region', { name: 'Board' }).getByRole('radio', { name: REPO_RADIO }).check();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible({ timeout: 30_000 });
   return wizardProjectId(page);
