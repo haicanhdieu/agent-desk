@@ -1418,10 +1418,10 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 - Produces helpers: `connectFake(page, method: 'app' | 'token' | 'person', account?: number): Promise<ConnectionDto>`, `connectFakeBoard(page, fields?): Promise<ConnectionDto>`, `revokeConnection(page, externalId)`, `restoreConnection(page, externalId)`, `createProjectWith(page, { code: ConnectionDto; repo: string; board?: ConnectionDto; boardPath?: string; triggerMode? }): Promise<{ projectId: string }>`, `addFakeBoardTicket(page, boardPath): Promise<string /* FB-n */>`, `commentOnFakeBoard(page, { projectId, ticketRef, body, author, deliver })`.
 - Covers BR-1, BR-2, BR-3, BR-11 (part), BR-37, BR-38: TC-1.1, TC-1.2, TC-2.1, TC-2.2, TC-2.3, TC-2.4, TC-3.1, TC-3.2, TC-3.3, TC-3.4, TC-3.5, TC-11.1, TC-37.1, TC-37.2, TC-37.3, TC-38.1.
 
-- [ ] **Step 1: Write** the spec with one `test()` per TC id in its title; role cases use `freshUser` + `grant` (TC-3.x are the lower-role e2e).
-- [ ] **Step 2: Run** with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/connections.spec.ts e2e/local/connections-sync-access.spec.ts`; fix only real bugs (a bug fix starts with a failing unit/int test in the owning package).
-- [ ] **Step 3: Run** again; expect PASS.
-- [ ] **Step 4: Commit** `test(web): e2e for connecting providers and Connections access`.
+- [x] **Step 1: Write** the spec with one `test()` per TC id in its title; role cases use `freshUser` + `grant` (TC-3.x are the lower-role e2e).
+- [x] **Step 2: Run** with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/connections.spec.ts e2e/local/connections-sync-access.spec.ts`; fix only real bugs (a bug fix starts with a failing unit/int test in the owning package).
+- [x] **Step 3: Run** again; expect PASS.
+- [x] **Step 4: Commit** `test(web): e2e for connecting providers and Connections access`.
 
 ### Task 32: E2E: connection health and reconnect (local)
 
