@@ -293,11 +293,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `PROMPT_PLACEHOLDERS` (Task 1); ds `Button`, `Dialog`, `Banner`.
 - Produces: `PlaceholderList({ missing: readonly PromptPlaceholderToken[]; onInsert: (token: PromptPlaceholderToken) => void })` (rows with token, text status "present"/"missing", meaning, "Sample: <value>", button labelled `Insert {{token}}`; controlled); `RestoreDefaultDialog({ open: boolean; state: 'idle' | 'restoring' | 'error'; onConfirm: () => void; onCancel: () => void })` (title "Restore the default prompt?", body, buttons "Restore default" / "Cancel", "Restoring…", error "Could not restore. Nothing was applied." with "Try again.").
 
-- [ ] **Step 1: Write failing tests**: all three rows render with meaning and sample; `missing=['{{ticket_url}}']` shows exactly that row "missing" and the others "present"; clicking Insert calls `onInsert` with the token; dialog texts per state; Confirm and Cancel callbacks; Confirm disabled while `restoring`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- PlaceholderList RestoreDefaultDialog`. Expected: FAIL.
-- [ ] **Step 3: Implement** both components and stories (PlaceholderList: AllPresent, SomeMissing; dialog: Confirm, Restoring, Error) with tokens only.
-- [ ] **Step 4: Run** the same plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): placeholder list and restore-default dialog`.
+- [x] **Step 1: Write failing tests**: all three rows render with meaning and sample; `missing=['{{ticket_url}}']` shows exactly that row "missing" and the others "present"; clicking Insert calls `onInsert` with the token; dialog texts per state; Confirm and Cancel callbacks; Confirm disabled while `restoring`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- PlaceholderList RestoreDefaultDialog`. Expected: FAIL.
+- [x] **Step 3: Implement** both components and stories (PlaceholderList: AllPresent, SomeMissing; dialog: Confirm, Restoring, Error) with tokens only.
+- [x] **Step 4: Run** the same plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): placeholder list and restore-default dialog`.
 
 ### Task 9: Web mocks for platform prompt templates
 
