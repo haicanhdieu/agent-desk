@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { flattenRoutes, routeAccess, routes, type RouteKey } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { asPlatformAdmin, createOrg, inviteAndLogin } from './helpers/auth';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 /** The header every org-scoped request carries (`ORG_HEADER`), written out so the test does not read it back. */
 const withOrgHeader = (headers: Record<string, string>, orgId: string): Record<string, string> => ({
@@ -69,7 +69,7 @@ describe('the org header must be the active org', () => {
     );
     t = await createTestApp({
       env: { FAKE_STATE_DIR: freshStateDir() },
-      wrapAdapters: wideFakeRepos,
+      wideFakeRepos: true,
       logger,
     });
     orgA = (await createOrg(t, 'Check A', 'check-a')).id;

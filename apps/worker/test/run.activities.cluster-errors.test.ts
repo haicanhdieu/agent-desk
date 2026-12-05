@@ -3,18 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
-import {
-  FakeKubeGateway,
-  MemorySecretStore,
-  createAdapterRegistry,
-  parseConfig,
-  type KubeGateway,
-  type RunPod,
-} from '@agentdesk/core';
+import { FakeKubeGateway, MemorySecretStore, parseConfig, type KubeGateway, type RunPod } from '@agentdesk/core';
 import { ApplicationFailure } from '@temporalio/activity';
 import { createDb, type Db } from '@agentdesk/db';
 import type { RunContext } from '../src/activities/run.activities';
 import { createRunActivities } from '../src/activities/run.activities.impl';
+import { stubPluginHost } from './helpers/activity-deps';
 
 const ORG = '44444444-4444-4444-8444-444444444444';
 const CTX: RunContext = {
@@ -60,14 +54,14 @@ function activities(db: Db, kube: KubeGateway = new FakeKubeGateway(join(tmpdir(
     TEMPORAL_NAMESPACE: 'default',
     BETTER_AUTH_SECRET: 'x'.repeat(32),
     RUNNER_IMAGE: 'img',
-    ENABLE_FAKE_PROVIDER: 'true',
+    PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: 'unused',
   });
   const clock = { now: () => new Date('2026-01-01T00:00:00Z') };
   return createRunActivities({
     db,
     kube, // the default has no pod: endSession then has nothing to exec
-    adapters: createAdapterRegistry(config, clock),
+    host: stubPluginHost(db, clock),
     secrets: new MemorySecretStore(),
     signaller: { signalRun: async () => undefined },
     clock,

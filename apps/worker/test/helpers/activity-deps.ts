@@ -1,4 +1,14 @@
-import { createAdapterRegistry, parseConfig, type KubeGateway } from '@agentdesk/core';
+import {
+  MemorySecretStore,
+  createPluginHost,
+  createProviderRegistry,
+  parseConfig,
+  stubProviderPackage,
+  type Clock,
+  type KubeGateway,
+  type PluginHost,
+  type SecretStore,
+} from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
 import { createActivities } from '../../src/activities';
 
@@ -34,6 +44,130 @@ export interface Recorded {
 
 export const newRecorded = (): Recorded => ({ gate: [], handleSignals: [], schedules: [] });
 
+/** A plugin host over a stub `fake` provider with no runtime: tests that never reach the intake just need one to exist. */
+export function stubPluginHost(db: Db, clock: Clock): PluginHost {
+  const log = { warn: () => undefined };
+  return createPluginHost({
+    db,
+    secrets: new MemorySecretStore(),
+    registry: createProviderRegistry({
+      enabled: ['fake-code', 'fake-board'],
+      packages: [stubProviderPackage({ id: 'fake' })],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: 'http://localhost',
+        log,
+      }),
+      log,
+    }),
+    clock,
+    log,
+  });
+}
+
+type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
+
+/** A comment a run posted through the stub host. */
+export interface PostedComment {
+  repoPath: string;
+  ticketRef: string;
+  body: string;
+}
+
+/** The comments a stub host received, in order; a test reads them to see what a run posted. */
+export class PostedComments {
+  private readonly posted: PostedComment[] = [];
+
+  async postBotComment(repoPath: string, ticketRef: string, body: string): Promise<string> {
+    this.posted.push({ repoPath, ticketRef, body });
+    return String(this.posted.length);
+  }
+
+  async listPosted(): Promise<PostedComment[]> {
+    return [...this.posted];
+  }
+}
+
+export interface RunHostOptions {
+  db: Db;
+  secrets: SecretStore;
+  clock: Clock;
+  /** Where comments (board or change request) land, so a test can read what a run posted. */
+  store: PostedComments;
+  /** Mints the workspace token (default: a fixed token that lives an hour). */
+  mint?: (connectionId: string, repoPath: string) => { token: string; expiresAt: string };
+  /** The change request a pushed branch maps to (default: none). */
+  findChangeRequest?: (connectionId: string, repoPath: string, branch: string) => { ref: string; url: string } | null;
+  onBoardComment?: (c: { connectionId: string; boardPath: string; ref: string }) => void;
+  onChangeRequestComment?: (c: { connectionId: string; repoPath: string; ref: string }) => void;
+  /** Read when each connection is bound, so a test can change the answer between calls. */
+  runnerTools?: () => unknown[];
+  /** The CLI the plugin names in the prompt (default `gh`). */
+  cliName?: () => string;
+}
+
+/**
+ * A real plugin host over a stub `fake` provider that behaves like the old fake code host: a fixed token and clone
+ * URL, commit identity from the login, and comments written to the fake store.
+ */
+export function runPluginHost(o: RunHostOptions): PluginHost {
+  const log = { warn: () => undefined };
+  // The stub implements only the methods the run activities call; the cast stands for the rest of the part.
+  const code = {
+    mintWorkspaceToken: async (ctx: { connectionId: string }, i: { repoPath: string }) =>
+      o.mint?.(ctx.connectionId, i.repoPath) ?? {
+        token: 'fake-workspace-token',
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      },
+    repoUrl: async (_ctx: unknown, i: { repoPath: string }) => `https://fake.invalid/${i.repoPath}.git`,
+    gitCredentialUsername: () => 'x-access-token',
+    cliTokenEnvName: () => 'GH_TOKEN',
+    cliName: () => o.cliName?.() ?? 'gh',
+    commitIdentity: (u: { login: string }) =>
+      /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(u.login)
+        ? { name: u.login, email: `${u.login}@users.noreply.fake.invalid` }
+        : null,
+    findChangeRequest: async (ctx: { connectionId: string }, i: { repoPath: string; branch: string }) =>
+      o.findChangeRequest?.(ctx.connectionId, i.repoPath, i.branch) ?? null,
+    commentOnChangeRequest: async (
+      ctx: { connectionId: string },
+      i: { repoPath: string; ref: string; text: string },
+    ) => {
+      o.onChangeRequestComment?.({ connectionId: ctx.connectionId, repoPath: i.repoPath, ref: i.ref });
+      return { commentId: await o.store.postBotComment(i.repoPath, i.ref, i.text) };
+    },
+    get runnerTools() {
+      return o.runnerTools?.() ?? [];
+    },
+  } as unknown as Runtime['code'];
+  const board = {
+    comment: async (ctx: { connectionId: string }, i: { boardPath: string; ref: string; text: string }) => {
+      o.onBoardComment?.({ connectionId: ctx.connectionId, boardPath: i.boardPath, ref: i.ref });
+      return { commentId: await o.store.postBotComment(i.boardPath, i.ref, i.text) };
+    },
+  } as unknown as Runtime['board'];
+  return createPluginHost({
+    db: o.db,
+    secrets: o.secrets,
+    registry: createProviderRegistry({
+      enabled: ['fake-code', 'fake-board'],
+      packages: [stubProviderPackage({ id: 'fake', runtime: { code, board } })],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: 'http://localhost',
+        log,
+      }),
+      log,
+    }),
+    clock: o.clock,
+    log,
+  });
+}
+
 export function build(warnings?: string[], rec: Recorded = newRecorded(), db?: Db) {
   const config = parseConfig({
     NODE_ENV: 'test',
@@ -45,15 +179,16 @@ export function build(warnings?: string[], rec: Recorded = newRecorded(), db?: D
     TEMPORAL_NAMESPACE: 'default',
     BETTER_AUTH_SECRET: 'x'.repeat(32),
     RUNNER_IMAGE: 'img',
-    ENABLE_FAKE_PROVIDER: 'true',
+    PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: 'unused',
   });
   const clock = { now: () => new Date('2026-01-01T00:00:00Z') };
+  // The default pool is lazy: nothing reads the database unless a test passes a real one.
+  const pool = db ?? createDb('postgres://nobody@127.0.0.1:1/none');
   return createActivities({
-    // The default pool is lazy: nothing reads the database unless a test passes a real one.
-    db: db ?? createDb('postgres://nobody@127.0.0.1:1/none'),
+    db: pool,
     kube,
-    adapters: createAdapterRegistry(config, clock),
+    host: stubPluginHost(pool, clock),
     secrets: { get: async () => null, put: async () => undefined, delete: async () => undefined },
     signaller: { signalRun: async () => undefined },
     clock,

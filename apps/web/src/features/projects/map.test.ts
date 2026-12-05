@@ -1,6 +1,15 @@
 import type { ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
-import { pollIntervalLabel, toConnectionStatus, toProject, toProjectMenuItems } from './map';
+import { providerFixtures } from '@/mocks/dto/providers';
+import {
+  boardLineOf,
+  connectionPanelOf,
+  pollIntervalLabel,
+  projectNoticesOf,
+  toConnectionStatus,
+  toProject,
+  toProjectMenuItems,
+} from './map';
 
 const now = new Date('2026-11-12T12:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -95,6 +104,12 @@ describe('toProject', () => {
     codeProvider: 'github',
     codeConnectionId: 'c1',
     boardConnectionId: 'c1',
+    boardProvider: 'github',
+    boardPath: 'harbor-labs/invoicer-api',
+    codeHealth: 'working',
+    boardHealth: 'working',
+    boardAccountName: null,
+    codeAccountName: null,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
     maxConcurrentRuns: 2,
@@ -136,6 +151,12 @@ describe('toProjectMenuItems', () => {
   const base = {
     codeConnectionId: 'c1',
     boardConnectionId: 'c1',
+    boardProvider: 'github',
+    boardPath: 'harbor-labs/invoicer-api',
+    codeHealth: 'working',
+    boardHealth: 'working',
+    boardAccountName: null,
+    codeAccountName: null,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
     maxConcurrentRuns: 2,
@@ -183,5 +204,74 @@ describe('toProjectMenuItems', () => {
 
   it('gives an empty list for no projects', () => {
     expect(toProjectMenuItems([], 'p1', (id) => id)).toEqual([]);
+  });
+});
+
+describe('project health from its two connections', () => {
+  const sides = (over: Partial<ProjectDto> = {}) =>
+    ({
+      codeProvider: 'github',
+      boardProvider: 'jira',
+      codeHealth: 'working',
+      boardHealth: 'working',
+      boardPath: 'OPS',
+      boardAccountName: 'ops-bot',
+      codeAccountName: 'harbor-labs',
+      repoPath: 'harbor-labs/invoicer-api',
+      defaultBranch: 'main',
+      ...over,
+    }) satisfies Parameters<typeof projectNoticesOf>[0];
+  const names = (list: readonly { displayName: string }[]) => list.map((p) => p.displayName);
+
+  it('has no notice while both sides work', () => {
+    expect(projectNoticesOf(sides(), providerFixtures)).toEqual({ needsReconnect: [], unavailable: [] });
+  });
+
+  it('names the provider of a side that needs reconnect', () => {
+    const notices = projectNoticesOf(sides({ boardHealth: 'needs_reconnect' }), providerFixtures);
+    expect(names(notices.needsReconnect)).toEqual(['Jira']);
+    expect(notices.unavailable).toEqual([]);
+  });
+
+  it('names a provider once when both sides are one connection', () => {
+    const both = sides({ boardProvider: 'github', codeHealth: 'needs_reconnect', boardHealth: 'needs_reconnect' });
+    expect(names(projectNoticesOf(both, providerFixtures).needsReconnect)).toEqual(['GitHub']);
+  });
+
+  it('marks only the side whose plugin is gone as unavailable, named from its id when it is not installed', () => {
+    const gone = providerFixtures.filter((p) => p.id !== 'trello');
+    const notices = projectNoticesOf(sides({ boardProvider: 'trello', boardHealth: 'unavailable' }), gone);
+    expect(names(notices.unavailable)).toEqual(['Trello']);
+    expect(notices.needsReconnect).toEqual([]);
+  });
+
+  it('reads the board line from the board connection', () => {
+    expect(boardLineOf(sides(), providerFixtures)).toEqual({
+      provider: 'Jira',
+      account: 'ops-bot',
+      name: 'OPS',
+      health: 'working',
+    });
+    expect(boardLineOf(sides({ boardHealth: 'needs_reconnect' }), providerFixtures)?.health).toBe('needs_reconnect');
+  });
+
+  it('has no board line when the board connection is missing', () => {
+    expect(boardLineOf(sides({ boardProvider: null }), providerFixtures)).toBeUndefined();
+  });
+
+  it('fills the Repository and board panel with both sides and their health', () => {
+    const panel = connectionPanelOf(sides({ boardHealth: 'unavailable' }), providerFixtures, 'issue_comment, 14:12');
+    expect(panel.repository).toEqual({
+      connection: 'GitHub, harbor-labs',
+      health: 'working',
+      repo: 'harbor-labs/invoicer-api',
+      defaultBranch: 'main',
+    });
+    expect(panel.board).toEqual({
+      connection: 'Jira, ops-bot',
+      health: 'unavailable',
+      name: 'OPS',
+      lastEvent: 'issue_comment, 14:12',
+    });
   });
 });

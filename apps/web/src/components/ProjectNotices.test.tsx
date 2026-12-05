@@ -1,0 +1,56 @@
+import { render, screen, within } from '@testing-library/react';
+import type { ProviderDto } from '@agentdesk/contracts';
+import { describe, expect, it } from 'vitest';
+import { providerFixtures } from '@/mocks/dto/providers';
+import { ProjectNotices } from './ProjectNotices';
+
+const pick = (id: string): ProviderDto => {
+  const found = providerFixtures.find((p) => p.id === id);
+  if (!found) throw new Error(`no provider fixture ${id}`);
+  return found;
+};
+const jira = pick('jira');
+const trello = pick('trello');
+const none = { needsReconnect: [], unavailable: [], unlinked: [] } as const;
+
+describe('ProjectNotices', () => {
+  it('renders nothing when every connection works', () => {
+    const { container } = render(<ProjectNotices {...none} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('needs-reconnect banner says what happened and has "Open Connections"', () => {
+    render(<ProjectNotices {...none} needsReconnect={[jira]} connectionsHref="/o/harbor-labs/settings/connections" />);
+    const banner = screen.getByRole('status');
+    expect(within(banner).getByText('Needs reconnect')).toBeInTheDocument();
+    expect(
+      within(banner).getByText('Jira no longer accepts this connection. Reconnect it to keep runs starting.'),
+    ).toBeInTheDocument();
+    expect(within(banner).getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
+      'href',
+      '/o/harbor-labs/settings/connections',
+    );
+  });
+
+  it('has no "Open Connections" without the right to connect (no link given)', () => {
+    render(<ProjectNotices {...none} needsReconnect={[jira]} />);
+    expect(screen.getByText('Needs reconnect')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
+  });
+
+  it('unavailable banner names the provider and offers no action', () => {
+    render(<ProjectNotices {...none} unavailable={[trello]} connectionsHref="/c" />);
+    expect(screen.getByText('Trello is unavailable')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Trello is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('shows one banner per provider and both kinds together', () => {
+    render(<ProjectNotices {...none} needsReconnect={[jira]} unavailable={[trello]} connectionsHref="/c" />);
+    expect(screen.getAllByRole('status')).toHaveLength(2);
+  });
+});

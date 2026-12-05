@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
+import type { BoardDto, RepoDto } from '@agentdesk/contracts';
 import { ShellFrame } from './shellFrame';
 import { CommandChip } from '@/ds';
 import {
@@ -16,7 +17,10 @@ import {
   TRIAGE_PROMPT,
   user,
 } from '@/mocks';
-import { Setup1 as Setup1Screen } from './Setup1';
+import type { TriggerMode } from '@/mocks/types';
+import { setupBoards, setupConnections, setupRepos } from '@/mocks/dto/boards';
+import { providerFixtures } from '@/mocks/dto/providers';
+import { Setup1 as Setup1Screen, type ListState } from './Setup1';
 import { Setup2 as Setup2Screen, type Setup2Props } from './Setup2';
 import { Setup3 as Setup3Screen } from './Setup3';
 import { toModelList } from '@/components';
@@ -156,6 +160,211 @@ export const Setup1PollingFailed: Story = {
       {...setup1}
       mode="polling"
       polling={{ state: 'failed', reason: connectionCopy.reasons.tokenRevoked }}
+    />
+  ),
+};
+
+// Step 1 with a repository and a board picked from connections. A story passes `onContinue` so Continue is the button
+// the route draws; its play function says whether Continue may be pressed.
+const REQUEST_ID = 'req_01JD7Q3M8V2K';
+const noop = () => undefined;
+const { githubWorking, gitlabWorking, jiraWorking, trelloWorking, githubNeedsReconnect } = setupConnections;
+const connectionsHref = '/o/harbor-labs/settings/connections';
+const bothModes: TriggerMode[] = ['webhook', 'polling'];
+
+const split = {
+  projectName,
+  orgName: harbor.name,
+  providers: providerFixtures,
+  codeConnections: [githubWorking, gitlabWorking],
+  boardConnections: [jiraWorking, githubWorking, gitlabWorking, trelloWorking],
+  codeConnectionId: githubWorking.id,
+  boardConnectionId: jiraWorking.id,
+  repos: { state: 'ready', items: setupRepos.harbor } satisfies ListState<RepoDto>,
+  boards: { state: 'ready', items: setupBoards.jira } satisfies ListState<BoardDto>,
+  selectedRepo: repo,
+  selectedBoard: 'ACME',
+  triggerModes: bothModes,
+  canConnect: true,
+  connectionsHref,
+  onContinue: noop,
+  nextHref: '#',
+};
+/** The sides that have not loaded or have nothing to pick leave the trigger choice out, as the boards do. */
+const noTrigger = { triggerModes: [] as TriggerMode[], selectedRepo: '', selectedBoard: '' };
+
+const continueIs =
+  (enabled: boolean): Story['play'] =>
+  async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole('button', { name: 'Continue' });
+    if (enabled) await expect(button).toBeEnabled();
+    else await expect(button).toBeDisabled();
+  };
+
+export const Setup1Mixed: Story = {
+  name: 'Setup 1, repository on GitHub, board on Jira',
+  ...tall,
+  render: () => <Setup1Screen {...split} />,
+  play: continueIs(true),
+};
+
+export const Setup1SameConnection: Story = {
+  name: 'Setup 1, repository and board on the same connection',
+  ...tall,
+  render: () => (
+    <Setup1Screen
+      {...split}
+      boardConnectionId={githubWorking.id}
+      boards={{ state: 'ready', items: setupBoards.github }}
+      selectedBoard="harbor-labs/invoicer-api"
+    />
+  ),
+  play: continueIs(true),
+};
+
+export const Setup1NoConnection: Story = {
+  name: 'Setup 1, no tool connected, owner or admin',
+  ...tall,
+  render: () => (
+    <Setup1Screen
+      {...split}
+      {...noTrigger}
+      codeConnections={[]}
+      boardConnections={[]}
+      codeConnectionId=""
+      boardConnectionId=""
+      repos={{ state: 'ready', items: [] }}
+      boards={{ state: 'ready', items: [] }}
+    />
+  ),
+  play: continueIs(false),
+};
+
+export const Setup1NoConnectionMember: Story = {
+  name: 'Setup 1, no tool connected, member: ask an admin',
+  ...tall,
+  render: () => (
+    <Setup1Screen
+      {...split}
+      {...noTrigger}
+      canConnect={false}
+      codeConnections={[]}
+      boardConnections={[]}
+      codeConnectionId=""
+      boardConnectionId=""
+      repos={{ state: 'ready', items: [] }}
+      boards={{ state: 'ready', items: [] }}
+    />
+  ),
+  play: continueIs(false),
+};
+
+export const Setup1NoBoardConnection: Story = {
+  name: 'Setup 1, no connected tool offers a board',
+  ...tall,
+  render: () => (
+    <Setup1Screen
+      {...split}
+      triggerModes={[]}
+      selectedBoard=""
+      boardConnections={[]}
+      boardConnectionId=""
+      boards={{ state: 'ready', items: [] }}
+    />
+  ),
+  play: continueIs(false),
+};
+
+export const Setup1NeedsReconnect: Story = {
+  name: 'Setup 1, the repository connection needs reconnect',
+  ...tall,
+  render: () => (
+    <Setup1Screen
+      {...split}
+      {...noTrigger}
+      selectedBoard="ACME"
+      codeConnections={[githubNeedsReconnect, gitlabWorking]}
+      codeConnectionId={githubNeedsReconnect.id}
+    />
+  ),
+  play: continueIs(false),
+};
+
+export const Setup1RepoLoading: Story = {
+  name: 'Setup 1, repositories loading',
+  ...tall,
+  render: () => <Setup1Screen {...split} {...noTrigger} selectedBoard="ACME" repos={{ state: 'loading' }} />,
+  play: continueIs(false),
+};
+
+export const Setup1RepoEmpty: Story = {
+  name: 'Setup 1, no repositories on the connection',
+  ...tall,
+  render: () => (
+    <Setup1Screen
+      {...split}
+      {...noTrigger}
+      selectedBoard="ACME"
+      codeConnections={[{ ...githubWorking, manageUrl }, gitlabWorking]}
+      repos={{ state: 'ready', items: [] }}
+    />
+  ),
+  play: continueIs(false),
+};
+
+export const Setup1RepoError: Story = {
+  name: 'Setup 1, repositories failed to load',
+  ...tall,
+  render: () => (
+    <Setup1Screen
+      {...split}
+      {...noTrigger}
+      selectedBoard="ACME"
+      repos={{ state: 'error', requestId: REQUEST_ID }}
+      onRetryRepos={noop}
+    />
+  ),
+  play: continueIs(false),
+};
+
+export const Setup1BoardLoading: Story = {
+  name: 'Setup 1, boards loading',
+  ...tall,
+  render: () => <Setup1Screen {...split} {...noTrigger} selectedRepo={repo} boards={{ state: 'loading' }} />,
+  play: continueIs(false),
+};
+
+export const Setup1BoardEmpty: Story = {
+  name: 'Setup 1, no boards on the connection',
+  ...tall,
+  render: () => <Setup1Screen {...split} {...noTrigger} selectedRepo={repo} boards={{ state: 'ready', items: [] }} />,
+  play: continueIs(false),
+};
+
+export const Setup1BoardError: Story = {
+  name: 'Setup 1, boards failed to load',
+  ...tall,
+  render: () => (
+    <Setup1Screen
+      {...split}
+      {...noTrigger}
+      selectedRepo={repo}
+      boards={{ state: 'error', requestId: REQUEST_ID }}
+      onRetryBoards={noop}
+    />
+  ),
+  play: continueIs(false),
+};
+
+export const Setup1FieldErrors: Story = {
+  name: 'Setup 1, no repository or board picked',
+  ...tall,
+  render: () => (
+    <Setup1Screen
+      {...split}
+      selectedRepo=""
+      selectedBoard=""
+      fieldErrors={{ repo: 'Pick a repository.', board: 'Pick a board.' }}
     />
   ),
 };

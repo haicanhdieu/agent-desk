@@ -1,0 +1,236 @@
+import { readFileSync } from 'node:fs';
+import { PluginError, type CodePart, type ConnectionContext, type PluginDeps } from '@agentdesk/plugin-sdk';
+import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
+import { describe, expect, it } from 'vitest';
+import { gitlabProvider } from '../src/index';
+
+const API = 'https://gitlab.com/api/v4';
+const json = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
+
+const ctx: ConnectionContext = {
+  connectionId: 'c1',
+  externalId: '1',
+  config: {},
+  credential: { token: `glpat-${'a'.repeat(20)}` },
+};
+
+function setup(exchanges: RecordedExchange[] = []): { code: CodePart; calls: string[] } {
+  const t = recordedTransport(exchanges);
+  const calls: string[] = [];
+  const deps: PluginDeps = {
+    config: {},
+    fetch: (input, init) => {
+      calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+      return t.fetch(input, init);
+    },
+    now: () => new Date('2026-11-12T10:00:00Z'),
+    publicOrigin: 'https://desk.test',
+    log: { warn: () => undefined },
+  };
+  const code = gitlabProvider.create(deps).code;
+  if (!code) throw new Error('the GitLab provider has no code part');
+  return { code, calls };
+}
+
+describe('GitLab code part', () => {
+  it('listRepos maps projects to RepoInfo with default branch', async () => {
+    const { code } = setup([{ method: 'GET', url: /\/api\/v4\/projects\?/, status: 200, body: json('projects.json') }]);
+    expect(await code.listRepos(ctx)).toEqual([
+      { repoPath: 'acme/widgets', private: true, defaultBranch: 'main', updatedAt: '2026-11-10T09:30:00.000Z' },
+      { repoPath: 'acme/tools/cli', private: false, defaultBranch: 'trunk', updatedAt: '2026-11-01T08:00:00.000Z' },
+      { repoPath: 'acme/empty', private: true, defaultBranch: 'main', updatedAt: null },
+    ]);
+  });
+
+  it('mintWorkspaceToken returns the stored token with the credential expiry', async () => {
+    const { code } = setup();
+    const withExpiry = { ...ctx, credential: { ...ctx.credential, expiresAt: '2026-11-12T12:00:00.000Z' } };
+    expect(await code.mintWorkspaceToken(withExpiry, { repoPath: 'acme/widgets' })).toEqual({
+      token: ctx.credential.token,
+      expiresAt: '2026-11-12T12:00:00.000Z',
+    });
+    expect((await code.mintWorkspaceToken(ctx, { repoPath: 'acme/widgets' })).expiresAt).toBe(
+      '2026-11-12T11:00:00.000Z',
+    );
+    await expect(
+      code.mintWorkspaceToken({ ...ctx, credential: {} }, { repoPath: 'acme/widgets' }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it('repoUrl and fileUrlBase point at the configured host', async () => {
+    const { code } = setup();
+    expect(await code.repoUrl(ctx, { repoPath: 'acme/tools/cli' })).toBe('https://gitlab.com/acme/tools/cli.git');
+    expect(await code.fileUrlBase(ctx, { repoPath: 'acme/widgets', ref: 'feat/x' })).toBe(
+      'https://gitlab.com/acme/widgets/-/blob/feat/x/',
+    );
+    expect(await code.fileUrlBase(ctx, { repoPath: 'acme/widgets', ref: '' })).toBeNull();
+    await expect(code.repoUrl(ctx, { repoPath: '../x' })).rejects.toBeInstanceOf(PluginError);
+  });
+
+  it('names the git user and the CLI token variable', () => {
+    const { code } = setup();
+    expect(code.gitCredentialUsername()).toBe('oauth2');
+    expect(code.cliTokenEnvName()).toBe('GITLAB_TOKEN');
+    expect(code.cliName()).toBe('glab');
+  });
+
+  it('checkoutRef handles !5', () => {
+    const { code } = setup();
+    expect(code.checkoutRef({ kind: 'pr', ref: '!5' })).toBe('refs/merge-requests/5/head');
+    expect(code.checkoutRef({ kind: 'issue', ref: '#9', defaultBranch: 'trunk' })).toBe('trunk');
+    expect(code.checkoutRef({ kind: 'issue', ref: '#9' })).toBe('main');
+    expect(() => code.checkoutRef({ kind: 'pr', ref: '#5' })).toThrow(PluginError);
+    expect(() => code.checkoutRef({ kind: 'issue', ref: '#9', defaultBranch: '--upload-pack=x' })).toThrow(PluginError);
+  });
+
+  it('findChangeRequest returns !N and https URL', async () => {
+    const mrs = json('merge_requests.json') as unknown[];
+    const { code, calls } = setup([
+      {
+        method: 'GET',
+        url: /projects\/acme%2Fwidgets\/merge_requests\?.*source_branch=agent-desk%2Frun-5/,
+        status: 200,
+        body: [mrs[0]],
+      },
+      { method: 'GET', url: /source_branch=gone/, status: 200, body: [] },
+      {
+        method: 'GET',
+        url: /source_branch=plain/,
+        status: 200,
+        body: [{ iid: 9, web_url: 'http://gitlab.com/acme/widgets/-/merge_requests/9' }],
+      },
+    ]);
+    expect(await code.findChangeRequest(ctx, { repoPath: 'acme/widgets', branch: 'agent-desk/run-5' })).toEqual({
+      ref: '!5',
+      url: 'https://gitlab.com/acme/widgets/-/merge_requests/5',
+    });
+    expect(await code.findChangeRequest(ctx, { repoPath: 'acme/widgets', branch: 'gone' })).toBeNull();
+    expect(await code.findChangeRequest(ctx, { repoPath: 'acme/widgets', branch: 'plain' })).toBeNull();
+    const before = calls.length;
+    expect(await code.findChangeRequest(ctx, { repoPath: 'acme/widgets', branch: '--bad' })).toBeNull();
+    expect(calls).toHaveLength(before);
+  });
+
+  it('changeRequestStates maps draft and merged', async () => {
+    const mrs = json('merge_requests.json') as unknown[];
+    const at = (iid: number): RegExp => new RegExp(`merge_requests/${iid}\\?`);
+    const { code } = setup([
+      { method: 'GET', url: at(5), status: 200, body: mrs[0] },
+      { method: 'GET', url: at(6), status: 200, body: mrs[1] },
+      { method: 'GET', url: at(7), status: 200, body: mrs[2] },
+      { method: 'GET', url: at(8), status: 200, body: mrs[3] },
+    ]);
+    const res = await code.changeRequestStates(ctx, {
+      repoPath: 'acme/widgets',
+      refs: ['!5', '!6', '!7', '!8', '!404', '#3', 'junk'],
+    });
+    expect(res.states).toEqual({ '!5': 'open', '!6': 'draft', '!7': 'merged', '!8': 'closed' });
+    expect(res.unresolved.sort()).toEqual(['!404', '#3', 'junk']);
+  });
+
+  it('getChangeRequest reads the merge request and the issues it closes', async () => {
+    const mrs = json('merge_requests.json') as unknown[];
+    const base = `${API}/projects/acme%2Fwidgets/merge_requests/5`;
+    const { code } = setup([
+      { method: 'GET', url: /merge_requests\/5\?/, status: 200, body: mrs[0] },
+      { method: 'GET', url: `${base}/closes_issues`, status: 200, body: [{ iid: 3 }] },
+    ]);
+    expect(await code.getChangeRequest(ctx, { repoPath: 'acme/widgets', ref: '!5' })).toEqual({
+      ref: '!5',
+      kind: 'pr',
+      title: 'Add the widget cache',
+      url: 'https://gitlab.com/acme/widgets/-/merge_requests/5',
+      labels: [{ name: 'backend', color: '' }],
+      linkedRefs: ['#3'],
+    });
+  });
+
+  it('commentOnChangeRequest posts a note on the merge request', async () => {
+    const { code, calls } = setup([
+      { method: 'POST', url: `${API}/projects/acme%2Fwidgets/merge_requests/5/notes`, status: 201, body: { id: 77 } },
+    ]);
+    expect(await code.commentOnChangeRequest(ctx, { repoPath: 'acme/widgets', ref: '!5', text: 'hi' })).toEqual({
+      commentId: '77',
+    });
+    expect(calls).toContain(`POST ${API}/projects/acme%2Fwidgets/merge_requests/5/notes`);
+  });
+
+  it('readRepoFile returns null on 404', async () => {
+    const { code } = setup([
+      {
+        method: 'GET',
+        url: /repository\/files\/docs%2Fguide\.md\?.*ref=main/,
+        status: 200,
+        body: json('repository.files.json'),
+      },
+    ]);
+    const t = { repoPath: 'acme/widgets', defaultBranch: 'main' };
+    expect(await code.readRepoFile(ctx, t, 'docs/guide.md')).toContain('Read the diff.');
+    expect(await code.readRepoFile(ctx, t, 'docs/missing.md')).toBeNull();
+    await expect(code.readRepoFile(ctx, t, '../etc/passwd')).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('commitIdentity refuses a username with spaces', () => {
+    const { code } = setup();
+    expect(code.commitIdentity({ login: 'ada', externalId: '42' })).toEqual({
+      name: 'ada',
+      email: '42-ada@users.noreply.gitlab.com',
+    });
+    expect(code.commitIdentity({ login: 'ada lovelace', externalId: '42' })).toBeNull();
+    expect(code.commitIdentity({ login: 'ada', externalId: '4 2' })).toBeNull();
+    expect(code.commitIdentity({ login: 'ada\nBcc: x', externalId: '42' })).toBeNull();
+  });
+
+  it('runnerTools lists glab with https URLs and 64-hex sha256 for amd64 and arm64', () => {
+    const { code } = setup();
+    expect(code.runnerTools).toHaveLength(1);
+    const glab = code.runnerTools[0];
+    expect(glab).toMatchObject({ name: 'glab', tokenEnv: 'GITLAB_TOKEN' });
+    expect(glab?.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(glab?.artifacts.map((a) => a.arch).sort()).toEqual(['amd64', 'arm64']);
+    for (const a of glab?.artifacts ?? []) {
+      expect(new URL(a.url).protocol).toBe('https:');
+      expect(a.url).toContain(`glab_${glab?.version}_linux_${a.arch}`);
+      expect(a.sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+  });
+
+  it('pollChangeRequestEvents turns merge request notes into events', async () => {
+    const { code } = setup([
+      {
+        method: 'GET',
+        url: /projects\/acme%2Fwidgets\/merge_requests\?.*updated_after=/,
+        status: 200,
+        body: [{ iid: 5, updated_at: '2026-11-12T09:00:00Z' }],
+      },
+      {
+        method: 'GET',
+        url: /merge_requests\/5\/notes\?/,
+        status: 200,
+        body: [
+          {
+            id: 9,
+            body: '@desk go',
+            author: { id: 7, username: 'ada' },
+            created_at: '2026-11-12T09:00:00Z',
+            updated_at: '2026-11-12T09:00:00Z',
+            system: false,
+          },
+        ],
+      },
+      { method: 'GET', url: /members\/all\?/, status: 200, body: [{ id: 7, access_level: 30 }] },
+    ]);
+    const res = await code.pollChangeRequestEvents(ctx, {
+      repoPath: 'acme/widgets',
+      cursor: { since: '2026-11-12T00:00:00Z', etag: null },
+    });
+    expect(res).toMatchObject({
+      kind: 'events',
+      cursor: { since: '2026-11-12T09:00:00Z' },
+      events: [
+        { commentId: '9', ticketRef: '!5', ticketKind: 'pr', author: 'ada', authorId: '7', authorTrusted: true },
+      ],
+    });
+  });
+});

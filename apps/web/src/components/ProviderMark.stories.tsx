@@ -40,3 +40,38 @@ export const MutedTint: Story = {
   render: () => <Grid size="md" tint="muted" items={comingSoon} />,
 };
 export const MonogramFallback: Story = { args: { kind: 'not-a-provider', label: 'Future agent', size: 'lg' } };
+
+const drawn = { id: 'fake', displayName: 'Fake', logo: { viewBox: '0 0 24 24', paths: ['M4 4h16v16H4z M9 9v6h6V9z'] } };
+const noLogo = { id: 'jira', displayName: 'Jira', logo: null };
+
+/** A connection provider that sends path data: painted in the current colour. */
+export const ConnectionProviderLogo: Story = {
+  args: { kind: 'claude', label: 'Claude Code', size: 'md' },
+  render: () => <ProviderMark provider={drawn} size="lg" />,
+};
+/** Without a logo: the initials of the name ("GitHub" is GH, "Jira" is JI, "Fake Board" is FB). */
+export const ConnectionProviderMonogram: Story = {
+  args: { kind: 'claude', label: 'Claude Code', size: 'md' },
+  render: () => (
+    <ul style={{ display: 'flex', gap: 16, listStyle: 'none', margin: 0, padding: 0 }}>
+      {[
+        { id: 'github', displayName: 'GitHub', logo: null },
+        { id: 'gitlab', displayName: 'GitLab', logo: null },
+        noLogo,
+        { id: 'trello', displayName: 'Trello', logo: null },
+        { id: 'fake-board', displayName: 'Fake Board', logo: null },
+      ].map((p) => (
+        <li key={p.id}>
+          <ProviderMark provider={p} size="lg" />
+        </li>
+      ))}
+    </ul>
+  ),
+};
+/** Path data holding markup is never drawn; the monogram shows instead. */
+export const ConnectionProviderMarkupRefused: Story = {
+  args: { kind: 'claude', label: 'Claude Code', size: 'md' },
+  render: () => (
+    <ProviderMark provider={{ ...drawn, logo: { viewBox: '0 0 24 24', paths: ['M0 0"><script>'] } }} size="lg" />
+  ),
+};

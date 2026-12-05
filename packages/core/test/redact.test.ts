@@ -1,5 +1,21 @@
-import { describe, expect, it } from 'vitest';
-import { MIN_SECRET_LENGTH, maskCacheSize, redact, unfinishedTokenStart } from '../src/redact';
+import { afterEach, describe, expect, it } from 'vitest';
+import { MIN_SECRET_LENGTH, maskCacheSize, redact, setSecretShapes, unfinishedTokenStart } from '../src/redact';
+
+describe('provider secret shapes', () => {
+  afterEach(() => setSecretShapes([]));
+
+  it('a declared secret shape is redacted', () => {
+    expect(redact('token zz-secret-abcdef end', [])).toBe('token zz-secret-abcdef end');
+    setSecretShapes(['zz-secret-[a-z]{6}']);
+    expect(redact('token zz-secret-abcdef end', [])).toBe('token *** end');
+  });
+
+  it('setSecretShapes replaces the earlier shapes', () => {
+    setSecretShapes(['aa-secret-[a-z]{6}']);
+    setSecretShapes(['bb-secret-[a-z]{6}']);
+    expect(redact('aa-secret-abcdef bb-secret-abcdef', [])).toBe('aa-secret-abcdef ***');
+  });
+});
 
 describe('redact', () => {
   it('removes access-token URLs and ghs_ tokens', () => {

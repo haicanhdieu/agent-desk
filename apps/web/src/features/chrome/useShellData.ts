@@ -20,7 +20,14 @@ import { deskRightsOf, projectPaths } from '../desk/frame';
 import { toOrgSwitch, toOrgSwitchList } from '../orgs/orgSwitch';
 import { platformCrumbs, type PlatformOrgCrumb } from '../platform/crumbs';
 import { platformOrgQuery } from '../platform/queries';
-import { toConnectionStatus, toProjectMenuItems } from '../projects/map';
+import { providersQuery } from '../connections/queries';
+import {
+  boardLineOf,
+  repoSideStatus,
+  toConnectionStatus,
+  toProjectMenuItems,
+  type ProjectSides,
+} from '../projects/map';
 import { projectsQueries } from '../projects/queries';
 import { switchTargetHref } from '../projects/switchTarget';
 import { repoUrlOf } from '../runs/map';
@@ -126,17 +133,16 @@ function targetOf(input: ShellInput): Target {
   }
 }
 
-function repoOf(
-  dto: { repoPath: string; defaultBranch: string | null },
-  status: RepoBlockProps['status'],
-): RepoBlockProps {
+function repoOf(dto: ProjectSides, status: RepoBlockProps['status'], board: RepoBlockProps['board']): RepoBlockProps {
   const [owner = '', ...rest] = dto.repoPath.split('/');
+  const shown = repoSideStatus(dto.codeHealth, status);
   return {
     owner,
     name: rest.join('/'),
     branch: dto.defaultBranch ?? null,
     repoUrl: repoUrlOf(dto.repoPath),
-    ...(status !== undefined && { status }),
+    ...(shown !== undefined && { status: shown }),
+    ...(board !== undefined && { board }),
   };
 }
 
@@ -201,6 +207,8 @@ export function useShellData(input: ShellInput): ShellData {
     ...projectsQueries.connection(tenantSlug ?? '', projectId ?? ''),
     enabled: projectOn,
   });
+  // The providers name the board line; it waits for them so a provider never shows under its id first.
+  const providersQ = useQuery({ ...providersQuery(tenantSlug ?? ''), enabled: projectOn });
   const inaccessible = projectOn && detailQ.isError && isStatus(detailQ.error, 403, 404);
   const detail = projectOn && !inaccessible ? detailQ.data : undefined;
   const projectKnown: 'accessible' | 'inaccessible' | 'unknown' =
@@ -316,7 +324,11 @@ export function useShellData(input: ShellInput): ShellData {
         ...(access !== undefined && { access }),
         ...(detail !== undefined && { needsYou: detail.counts.needsYou }),
         ...(detail !== undefined && {
-          repo: repoOf(detail, status === undefined ? undefined : { tone: status.tone, text: status.text }),
+          repo: repoOf(
+            detail,
+            status === undefined ? undefined : { tone: status.tone, text: status.text },
+            providersQ.isPending ? undefined : boardLineOf(detail, providersQ.data ?? []),
+          ),
         }),
         ...(markedItem !== undefined && { item: markedItem }),
         ...(parent && { parent: true }),

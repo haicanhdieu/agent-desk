@@ -136,6 +136,32 @@ describe('entrypoint plugins phase', () => {
     expect(r.stdout.some((l) => /^agentdesk: checkout [0-9a-f]{40}$/.test(l))).toBe(true);
   });
 
+  it('writes the branches baseline that agentdesk-status compares against', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'entrypoint-home-'));
+    await runEntrypoint({ HOME: home }, {});
+    expect(readFileSync(join(home, '.agentdesk', 'branches-baseline'), 'utf8')).toBe(
+      '0123456789abcdef0123456789abcdef01234567 main\n',
+    );
+  });
+
+  it('writes the baseline under AGENTDESK_STATE_DIR, the path agentdesk-status reads', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'entrypoint-home-'));
+    const stateDir = join(mkdtempSync(join(tmpdir(), 'entrypoint-state-')), 'state');
+    await runEntrypoint({ HOME: home, AGENTDESK_STATE_DIR: stateDir }, {});
+    expect(readFileSync(join(stateDir, 'branches-baseline'), 'utf8')).toBe(
+      '0123456789abcdef0123456789abcdef01234567 main\n',
+    );
+    expect(existsSync(join(home, '.agentdesk', 'branches-baseline'))).toBe(false);
+  });
+
+  it('leaves no baseline file when listing the branches fails', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'entrypoint-home-'));
+    const r = await runEntrypoint({ HOME: home, STUB_GIT_FOR_EACH_REF_FAIL: '1' }, {});
+    expect(started(r)).toBe(true);
+    expect(existsSync(join(home, '.agentdesk', 'branches-baseline'))).toBe(false);
+    expect(existsSync(join(home, '.agentdesk', 'branches-baseline.tmp'))).toBe(false);
+  });
+
   it('plugin output is prefixed so it cannot forge a marker', async () => {
     const r = await runEntrypoint({ PLUGIN_MARKETPLACES: market }, settings({ 'a@claude-plugins-official': true }));
     const inside = r.stdout.slice(

@@ -1,15 +1,16 @@
 import { Brand } from '@/components';
 import { StatusBadge } from '@/ds';
+import { DEFAULT_PROVIDER_NAME } from '@/mocks/connection';
 import type { RunStatus } from '@/ds/tokens';
 import tokensCss from '@/ds/tokens.css?raw';
 import { storyHref, type BoardName } from './storyIds';
 import styles from './Overview.module.css';
 
-const groups: { heading: string; items: { board: BoardName; label: string }[] }[] = [
+const groupsFor = (providerName: string): { heading: string; items: { board: BoardName; label: string }[] }[] => [
   {
     heading: 'Entry',
     items: [
-      { board: 'SignIn', label: 'Sign in with GitHub' },
+      { board: 'SignIn', label: `Sign in with ${providerName}` },
       { board: 'ProjectsEmpty', label: 'Projects, first-time empty state' },
       { board: 'Projects', label: 'Projects list' },
     ],
@@ -103,7 +104,12 @@ function tokenValue(name: string): string {
   return m ? m[1] : '';
 }
 
-export function Overview() {
+export interface OverviewProps {
+  /** Display name of the provider the canvas describes (`ProviderDto.displayName`). */
+  providerName?: string;
+}
+
+export function Overview({ providerName = DEFAULT_PROVIDER_NAME }: OverviewProps) {
   return (
     <main className={styles.page}>
       <div className={styles.left}>
@@ -113,12 +119,12 @@ export function Overview() {
         </div>
         <h1 className={styles.title}>Proof-of-concept screens</h1>
         <p className={`muted ${styles.summary}`}>
-          A developer delegates GitHub tickets to Claude Code runs. GitHub stays the board; Agent Desk adds routing
-          rules, one container per run, and the live terminal. Each artboard on this canvas is one screen or state.
-          Click a name to jump to it, or comment on any element.
+          A developer delegates {providerName} tickets to Claude Code runs. {providerName} stays the board; Agent Desk
+          adds routing rules, one container per run, and the live terminal. Each artboard on this canvas is one screen
+          or state. Click a name to jump to it, or comment on any element.
         </p>
         <div className={styles.groups}>
-          {groups.map((g) => (
+          {groupsFor(providerName).map((g) => (
             <section key={g.heading} className={styles.group}>
               <h2 className="h3">{g.heading}</h2>
               <ul className={styles.list}>

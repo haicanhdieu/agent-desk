@@ -3,10 +3,23 @@ import { z } from 'zod';
 
 export const STATE_TTL_MS = 10 * 60 * 1000;
 
-const Payload = z.object({ orgId: z.string().min(1), userId: z.string().min(1), exp: z.number().int() });
+const Payload = z.object({
+  orgId: z.string().min(1),
+  userId: z.string().min(1),
+  provider: z.string().min(1).optional(),
+  methodId: z.string().min(1).optional(),
+  connectionId: z.string().min(1).optional(),
+  exp: z.number().int(),
+});
+
 export interface InstallState {
   orgId: string;
   userId: string;
+  /** The provider and connect method the state was minted for; absent on states minted before methods existed. */
+  provider?: string;
+  methodId?: string;
+  /** Set when the state reconnects this existing connection instead of creating or refreshing one. */
+  connectionId?: string;
 }
 
 const mac = (secret: string, payload: string): Buffer => createHmac('sha256', secret).update(payload).digest();
@@ -33,5 +46,12 @@ export function verifyState(secret: string, state: string, now: Date = new Date(
   }
   const parsed = Payload.safeParse(json);
   if (!parsed.success || parsed.data.exp <= now.getTime()) return null;
-  return { orgId: parsed.data.orgId, userId: parsed.data.userId };
+  const { orgId, userId, provider, methodId, connectionId } = parsed.data;
+  return {
+    orgId,
+    userId,
+    ...(provider ? { provider } : {}),
+    ...(methodId ? { methodId } : {}),
+    ...(connectionId ? { connectionId } : {}),
+  };
 }

@@ -6,7 +6,7 @@ import type { Page, SetupScriptDto, SetupScriptVersionDto } from '@agentdesk/con
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 let t: TestApp;
 let alice: string;
@@ -18,7 +18,7 @@ let connectionId: string;
 let projectId: string;
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
   aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, aliceOrg, 'alice', 'owner', { type: 'org' });

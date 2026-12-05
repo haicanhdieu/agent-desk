@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -8,43 +9,127 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
-import { connections, organization, pollCursors, projects, withOrg, type Db } from '@agentdesk/db';
-import { Provider, can, type ConnectionDto, type InstallResponse, type RepoDto } from '@agentdesk/contracts';
-import { loadAccess, type AdapterRegistry, type NewConnection } from '@agentdesk/core';
+import { connections, organization, pollCursors, projects, user, withOrg, type Db } from '@agentdesk/db';
+import {
+  can,
+  type BoardDto,
+  type ConnectFormRequest,
+  type ConnectionDto,
+  type ConnectionHealth,
+  type InstallRequest,
+  type InstallResponse,
+  type ProviderDto,
+  type ReconnectRequest,
+  type ReconnectResponse,
+  type RepoDto,
+} from '@agentdesk/contracts';
+import {
+  ConnectionUnavailableError,
+  connectionHealth,
+  loadAccess,
+  toProviderDto,
+  translatePluginError,
+  type InstalledProvider,
+  type PluginHost,
+  type ProviderRegistry,
+} from '@agentdesk/core';
 import { orgMembership } from '../access/check-access';
-import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
 import { OrgSuspendedException } from '../common/org-suspended';
 import { isUniqueViolation } from '../common/pg-errors';
+import { ValidationProblemException, type ValidationIssue } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { ProjectSchedules } from '../projects/project-schedules';
-import { ProviderTokens } from './provider-tokens';
 import { signState, verifyState } from './install-state';
 
 type ConnectionRow = typeof connections.$inferSelect;
+type Method = ProviderDto['connect'][number];
+type FormMethod = Extract<Method, { kind: 'form' }>;
+type ConnectPart = ReturnType<InstalledProvider['runtime']>['connect'];
+type Completed = Awaited<ReturnType<ConnectPart['completeConnect']>>;
+
+/** The connect method id and the acting-as login are kept in the connection's `config`. */
+function configString(config: ConnectionRow['config'], key: string): string | null {
+  const value = config[key];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
 
 /** The provider's installation settings page, kept in `config.manageUrl`; null when the provider gave none. */
 function manageUrlOf(config: ConnectionRow['config']): string | null {
-  const url = config['manageUrl'];
-  return typeof url === 'string' ? url : null;
+  return configString(config, 'manageUrl');
 }
 
-export function toConnectionDto(row: ConnectionRow): ConnectionDto {
+/** Health from the stored status alone. Kept for the project reads that Task 17 moves onto the plugin host. */
+export function healthOfStatus(status: string): ConnectionHealth {
+  if (status === 'revoked') return 'needs_reconnect';
+  if (status === 'suspended') return 'unavailable';
+  return 'working';
+}
+
+/**
+ * What a person sees of a connection. Capabilities are limited to what the installed plugin serves; health says
+ * whether it works, needs a reconnect, or its plugin is not installed (the row is kept either way).
+ */
+export function toConnectionDto(
+  row: ConnectionRow,
+  registry: ProviderRegistry,
+  connectedBy: string | null,
+): ConnectionDto {
+  const provider = registry.get(row.provider);
   const status = row.status === 'suspended' || row.status === 'revoked' ? row.status : 'active';
+  const methodId = configString(row.config, 'method');
+  const method = provider?.manifest.connect.find((m) => m.id === methodId);
   return {
     id: row.id,
-    provider: Provider.parse(row.provider),
-    capabilities: row.capabilities,
+    provider: row.provider,
+    capabilities: {
+      code: row.capabilities.code && (provider?.capabilities.code ?? false),
+      board: row.capabilities.board && (provider?.capabilities.board ?? false),
+    },
     accountName: row.accountName,
     status,
+    health: connectionHealth(row, registry),
+    method: method ? { id: method.id, label: method.label } : null,
+    actingAs: configString(row.config, 'actingAs'),
+    connectedBy,
     manageUrl: manageUrlOf(row.config),
     createdAt: row.createdAt.toISOString(),
   };
 }
 
-/** `config` with the provider's manage URL set or, when the provider gave none this time, left as it was. */
-function withManageUrl(config: ConnectionRow['config'], manageUrl: string | null | undefined): ConnectionRow['config'] {
-  return manageUrl ? { ...config, manageUrl } : config;
+/** The stored config after a (re)connect: what the connection had, minus what depends on the method, plus the fresh values. */
+function nextConfig(existing: ConnectionRow['config'], fresh: ConnectionRow['config']): ConnectionRow['config'] {
+  const { method: _method, actingAs: _actingAs, ...kept } = existing;
+  return { ...kept, ...fresh };
+}
+
+const pointerKey = (key: string): string => key.replace(/~/g, '~0').replace(/\//g, '~1');
+
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** A plugin failure as the error callers know; anything else passes through. */
+function pluginFailure(e: unknown): Error {
+  return translatePluginError(e) ?? (e instanceof Error ? e : new Error('provider error'));
+}
+
+/** The `code` of a plugin error, for logs. Never the message: that could carry provider text. */
+function codeOf(e: unknown): string {
+  if (typeof e === 'object' && e !== null && 'code' in e && typeof e.code === 'string') return e.code;
+  return e instanceof Error ? e.name : 'error';
+}
+
+/** The connect could not finish; the person lands back on the Connections page with that said. */
+class ConnectRefused extends Error {
+  constructor(readonly reason: 'provider' | 'account') {
+    super('connect refused');
+  }
 }
 
 @Injectable()
@@ -54,33 +139,128 @@ export class ConnectionsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
-    @Inject(ADAPTER_REGISTRY) private readonly registry: AdapterRegistry,
+    @Inject(PLUGIN_HOST) private readonly host: PluginHost,
     @Inject(ProjectSchedules) private readonly schedules: ProjectSchedules,
-    @Inject(ProviderTokens) private readonly tokens: ProviderTokens,
   ) {}
 
-  private requireProvider(provider: Provider): void {
-    if (!this.registry.providers().includes(provider))
-      throw new BadRequestException(`Provider "${provider}" is not enabled`);
+  private requireProvider(id: string): InstalledProvider {
+    const provider = this.host.registry.get(id);
+    if (!provider) throw new NotFoundException('Provider not found');
+    return provider;
+  }
+
+  private redirectUri(providerId: string): string {
+    return `${this.config.PUBLIC_ORIGIN}/api/connections/${encodeURIComponent(providerId)}/callback`;
+  }
+
+  /** A method of the provider by id, or its first one when none is named. */
+  private method(provider: InstalledProvider, methodId: string | undefined | null): Method {
+    const methods = toProviderDto(provider).connect;
+    const found = methodId ? methods.find((m) => m.id === methodId) : methods[0];
+    if (!found) throw new BadRequestException('Unknown connect method');
+    return found;
+  }
+
+  private redirectMethod(provider: InstalledProvider, methodId: string | undefined | null): Method {
+    const methods = toProviderDto(provider).connect;
+    const found = methodId ? methods.find((m) => m.id === methodId) : methods.find((m) => m.kind === 'redirect');
+    if (found?.kind !== 'redirect') throw new BadRequestException('This connect method is not a redirect');
+    return found;
+  }
+
+  private formMethod(provider: InstalledProvider, methodId: string): FormMethod {
+    const found = toProviderDto(provider).connect.find((m) => m.id === methodId);
+    if (found?.kind !== 'form') throw new BadRequestException('This connect method is not a form');
+    return found;
+  }
+
+  /** The person's fields checked against the manifest's declared ones: no unknown key, every field given, urls over https. */
+  private checkedFields(method: FormMethod, given: Record<string, string>): Record<string, string> {
+    const issues: ValidationIssue[] = [];
+    const declared = new Set(method.fields.map((f) => f.key));
+    for (const key of Object.keys(given)) {
+      if (!declared.has(key))
+        issues.push({ pointer: `/fields/${pointerKey(key)}`, detail: 'Not a field of this method.' });
+    }
+    const fields: Record<string, string> = {};
+    for (const field of method.fields) {
+      const value = given[field.key]?.trim() ?? '';
+      const pointer = `/fields/${pointerKey(field.key)}`;
+      if (value === '') issues.push({ pointer, detail: `Enter ${field.label.toLowerCase()}.` });
+      else if (field.type === 'url' && !isHttpsUrl(value)) {
+        issues.push({ pointer, detail: 'Enter a full URL that starts with https://.' });
+      } else fields[field.key] = value;
+    }
+    if (issues.length > 0) throw new ValidationProblemException(issues);
+    return fields;
   }
 
   async list(orgId: string): Promise<ConnectionDto[]> {
-    const rows = await withOrg(this.db, orgId, (tx) => tx.select().from(connections).orderBy(connections.createdAt));
-    return rows.map(toConnectionDto);
+    const rows = await withOrg(this.db, orgId, (tx) =>
+      tx
+        .select({ row: connections, connectedBy: user.name })
+        .from(connections)
+        .leftJoin(user, eq(user.id, connections.linkedByUserId))
+        .orderBy(connections.createdAt),
+    );
+    return rows.map((r) => toConnectionDto(r.row, this.host.registry, r.connectedBy));
   }
 
-  install(orgId: string, userId: string, provider: Provider): InstallResponse {
-    this.requireProvider(provider);
-    const state = signState(this.config.BETTER_AUTH_SECRET, { orgId, userId });
-    return { url: this.registry.codeHost(provider).installUrl(orgId, state) };
+  private async rowOf(orgId: string, connectionId: string): Promise<ConnectionRow> {
+    const row = await withOrg(this.db, orgId, async (tx) => {
+      const rows = await tx.select().from(connections).where(eq(connections.id, connectionId)).limit(1);
+      return rows[0];
+    });
+    if (!row) throw new NotFoundException('Connection not found');
+    return row;
+  }
+
+  private async dtoOf(orgId: string, connectionId: string): Promise<ConnectionDto> {
+    const found = (await this.list(orgId)).find((c) => c.id === connectionId);
+    if (!found) throw new NotFoundException('Connection not found');
+    return found;
+  }
+
+  /** Signs the state and asks the plugin for the provider's page. */
+  private async start(i: {
+    orgId: string;
+    userId: string;
+    provider: InstalledProvider;
+    method: Method;
+    connectionId?: string;
+  }): Promise<InstallResponse> {
+    const state = signState(this.config.BETTER_AUTH_SECRET, {
+      orgId: i.orgId,
+      userId: i.userId,
+      provider: i.provider.manifest.id,
+      methodId: i.method.id,
+      ...(i.connectionId ? { connectionId: i.connectionId } : {}),
+    });
+    try {
+      const { url } = await i.provider.runtime().connect.startConnect({
+        methodId: i.method.id,
+        state,
+        redirectUri: this.redirectUri(i.provider.manifest.id),
+      });
+      return { url };
+    } catch (e) {
+      throw pluginFailure(e);
+    }
+  }
+
+  async install(orgId: string, userId: string, providerId: string, body: InstallRequest): Promise<InstallResponse> {
+    const provider = this.requireProvider(providerId);
+    const method = this.redirectMethod(provider, body.method);
+    return this.start({ orgId, userId, provider, method });
   }
 
   /**
-   * Verifies the signed state, completes the install at the provider and upserts the connection. Returns the redirect
+   * Verifies the signed state, completes the connect at the provider and saves the connection. Returns the redirect
    * target. The state binds {orgId, userId}: only that user (session) may redeem it, and must still be a member of the
-   * org and still hold connection:create at org scope. Replay by the same user is harmless: the upsert is idempotent (same provider account, same org).
+   * org and still hold connection:create at org scope. Replay by the same user is harmless: the save is idempotent
+   * (same provider account, same org).
    */
-  async complete(provider: Provider, params: Record<string, string>, sessionUserId: string): Promise<string> {
+  async complete(providerId: string, params: Record<string, string>, sessionUserId: string): Promise<string> {
     const identity = verifyState(this.config.BETTER_AUTH_SECRET, params['state'] ?? '');
     if (!identity) throw new BadRequestException('Invalid or expired install state');
     if (identity.userId !== sessionUserId) throw new ForbiddenException('Install state belongs to another user');
@@ -97,21 +277,11 @@ export class ConnectionsService {
     // have changed since: re-check connection:create at org scope now, under the state's org. Fails closed.
     const access = await withOrg(this.db, orgId, (tx) => loadAccess(tx, userId));
     if (!can(access, 'connection:create')) throw new ForbiddenException('Not allowed for your role here');
-    this.requireProvider(provider);
-
-    const linkedAccountToken = await this.tokens.userToken(userId, provider);
-    const fresh = await this.registry.codeHost(provider).completeInstall(params, { userId, orgId, linkedAccountToken });
-
-    let row: ConnectionRow;
-    try {
-      row = await this.upsert(orgId, userId, fresh);
-    } catch (err) {
-      // (org_id, provider, external_id) is unique: a concurrent callback for the same org inserted it first.
-      if (isUniqueViolation(err)) throw new ConflictException('Connection already exists');
-      throw err;
+    const provider = this.requireProvider(providerId);
+    if (identity.provider !== undefined && identity.provider !== providerId) {
+      throw new BadRequestException('Invalid or expired install state');
     }
-
-    await this.resumeRevokedPolling(orgId, row.id);
+    const method = this.redirectMethod(provider, identity.methodId);
 
     const org = await this.db.orm
       .select({ slug: organization.slug })
@@ -120,40 +290,190 @@ export class ConnectionsService {
       .limit(1);
     const slug = org[0]?.slug;
     if (!slug) throw new BadRequestException('Invalid or expired install state');
-    return `${this.config.PUBLIC_ORIGIN}/o/${encodeURIComponent(slug)}/projects/new/repo?connection=${row.id}`;
+    const page = `${this.config.PUBLIC_ORIGIN}/o/${encodeURIComponent(slug)}/settings/connections`;
+
+    try {
+      const { state: _state, ...providerParams } = params;
+      let completed: Completed;
+      try {
+        completed = await provider.runtime().connect.completeConnect({
+          methodId: method.id,
+          params: providerParams,
+          redirectUri: this.redirectUri(providerId),
+        });
+      } catch (e) {
+        this.logger.warn(`connect refused provider=${providerId} method=${method.id} code=${codeOf(e)}`);
+        throw new ConnectRefused('provider');
+      }
+      const row = await this.save({ orgId, userId, provider, method, completed, connectionId: identity.connectionId });
+      return `${page}?connected=${encodeURIComponent(providerId)}&connection=${row.id}`;
+    } catch (e) {
+      if (e instanceof ConnectRefused) return `${page}?connectError=${encodeURIComponent(providerId)}`;
+      throw e;
+    }
+  }
+
+  async connectForm(
+    orgId: string,
+    userId: string,
+    providerId: string,
+    body: ConnectFormRequest,
+  ): Promise<ConnectionDto> {
+    const provider = this.requireProvider(providerId);
+    const method = this.formMethod(provider, body.method);
+    const completed = await this.completeForm(provider, method, this.checkedFields(method, body.fields));
+    const row = await this.save({ orgId, userId, provider, method, completed });
+    return this.dtoOf(orgId, row.id);
+  }
+
+  async reconnect(
+    orgId: string,
+    userId: string,
+    connectionId: string,
+    body: ReconnectRequest,
+  ): Promise<ReconnectResponse> {
+    const row = await this.rowOf(orgId, connectionId);
+    const provider = this.host.registry.get(row.provider);
+    if (!provider) throw new ConflictException('This provider is not installed on this deployment');
+    const method = this.method(provider, body.method ?? configString(row.config, 'method'));
+    if (method.kind === 'redirect') {
+      const { url } = await this.start({ orgId, userId, provider, method, connectionId });
+      return { kind: 'redirect', url };
+    }
+    const completed = await this.completeForm(provider, method, this.checkedFields(method, body.fields ?? {}));
+    try {
+      const saved = await this.save({ orgId, userId, provider, method, completed, connectionId });
+      return { kind: 'connected', connection: await this.dtoOf(orgId, saved.id) };
+    } catch (e) {
+      if (e instanceof ConnectRefused) throw new ConflictException('The details belong to a different account');
+      throw e;
+    }
+  }
+
+  private async completeForm(
+    provider: InstalledProvider,
+    method: FormMethod,
+    fields: Record<string, string>,
+  ): Promise<Completed> {
+    try {
+      return await provider.runtime().connect.completeConnect({
+        methodId: method.id,
+        fields,
+        redirectUri: this.redirectUri(provider.manifest.id),
+      });
+    } catch (e) {
+      throw pluginFailure(e);
+    }
+  }
+
+  /**
+   * Saves a completed connect: the row (created, refreshed, or kept and re-activated on a reconnect), its credential
+   * and its webhook secret (kept on a reconnect, new otherwise) in the SecretStore, the provider's webhook where the connection acts as a person or
+   * with a pasted token, and polling projects that were paused for a revoked token.
+   */
+  private async save(i: {
+    orgId: string;
+    userId: string;
+    provider: InstalledProvider;
+    method: Method;
+    completed: Completed;
+    connectionId?: string | undefined;
+  }): Promise<ConnectionRow> {
+    const { orgId, userId, provider, method, completed } = i;
+    const fresh: ConnectionRow['config'] = {
+      ...completed.config,
+      method: method.id,
+      ...(completed.actingAs ? { actingAs: completed.actingAs.login } : {}),
+      ...(completed.manageUrl ? { manageUrl: completed.manageUrl } : {}),
+    };
+    let row: ConnectionRow;
+    try {
+      row = await this.upsert({
+        orgId,
+        userId,
+        providerId: provider.manifest.id,
+        completed,
+        fresh,
+        connectionId: i.connectionId,
+      });
+    } catch (err) {
+      // (org_id, provider, external_id) is unique: a concurrent connect for the same account inserted it first.
+      if (isUniqueViolation(err)) throw new ConflictException('Connection already exists');
+      throw err;
+    }
+    // A reconnect keeps the webhook secret: a hook registered earlier (or left behind on the provider) still verifies,
+    // and a failed registration cannot strand a secret that matches no hook.
+    const webhookSecret = (await this.host.webhookSecret(orgId, row.id)) ?? randomBytes(32).toString('hex');
+    await this.host.saveCredential(orgId, row.id, completed.credential, webhookSecret);
+    await this.registerWebhook(provider, method, row, completed.credential);
+    await this.resumeRevokedPolling(orgId, row.id);
+    return row;
+  }
+
+  private async registerWebhook(
+    provider: InstalledProvider,
+    method: Method,
+    row: ConnectionRow,
+    credential: Completed['credential'],
+  ): Promise<void> {
+    const connect = provider.runtime().connect;
+    // An App-style connection gets deployment-wide deliveries; a pasted token or a person's own grant needs a hook.
+    if (!connect.registerWebhook || !(method.kind === 'form' || method.actsAsPerson)) return;
+    const secret = await this.host.webhookSecret(row.orgId, row.id);
+    if (secret === null) return;
+    const url = `${this.config.PUBLIC_ORIGIN}/webhooks/${encodeURIComponent(row.provider)}/${row.orgId}/${row.id}`;
+    try {
+      await connect.registerWebhook(
+        { connectionId: row.id, externalId: row.externalId, config: row.config, credential },
+        { url, secret },
+      );
+    } catch (e) {
+      // Polling still works without the hook. Only the code is logged, never the provider's text.
+      this.logger.warn(`webhook registration failed provider=${row.provider} connectionId=${row.id} code=${codeOf(e)}`);
+    }
   }
 
   /** Inserts the connection, or refreshes and re-activates it when this org already has it (idempotent). */
-  private upsert(orgId: string, userId: string, fresh: NewConnection): Promise<ConnectionRow> {
+  private upsert(i: {
+    orgId: string;
+    userId: string;
+    providerId: string;
+    completed: Completed;
+    fresh: ConnectionRow['config'];
+    connectionId?: string | undefined;
+  }): Promise<ConnectionRow> {
+    const { orgId, userId, providerId, completed, fresh } = i;
     return withOrg(this.db, orgId, async (tx) => {
-      const existing = await tx
-        .select()
-        .from(connections)
-        .where(and(eq(connections.provider, fresh.provider), eq(connections.externalId, fresh.externalId)))
-        .limit(1);
-      if (existing[0]) {
+      const where = i.connectionId
+        ? and(eq(connections.id, i.connectionId), eq(connections.provider, providerId))
+        : and(eq(connections.provider, providerId), eq(connections.externalId, completed.externalId));
+      const [existing] = await tx.select().from(connections).where(where).limit(1);
+      if (i.connectionId && !existing) throw new NotFoundException('Connection not found');
+      if (existing) {
+        // A reconnect keeps the row, and projects and webhooks find it by its account: it must be the same account.
+        if (existing.externalId !== completed.externalId) throw new ConnectRefused('account');
         const [updated] = await tx
           .update(connections)
           .set({
-            accountName: fresh.accountName,
-            capabilities: fresh.capabilities,
-            config: withManageUrl(existing[0].config, fresh.manageUrl),
+            accountName: completed.accountName,
+            capabilities: completed.capabilities,
+            config: nextConfig(existing.config, fresh),
             status: 'active',
             linkedByUserId: userId,
           })
-          .where(eq(connections.id, existing[0].id))
+          .where(eq(connections.id, existing.id))
           .returning();
-        return updated ?? existing[0];
+        return updated ?? existing;
       }
       const [inserted] = await tx
         .insert(connections)
         .values({
           orgId,
-          provider: fresh.provider,
-          externalId: fresh.externalId,
-          accountName: fresh.accountName,
-          capabilities: fresh.capabilities,
-          config: withManageUrl({}, fresh.manageUrl),
+          provider: providerId,
+          externalId: completed.externalId,
+          accountName: completed.accountName,
+          capabilities: completed.capabilities,
+          config: fresh,
           linkedByUserId: userId,
         })
         .returning();
@@ -163,24 +483,11 @@ export class ConnectionsService {
   }
 
   /**
-   * Links installations the user's own provider account can already see. The provider only redirects back to
-   * `complete` on a fresh install, so an app installed earlier (e.g. before this org was set up) never gets a
-   * connection that way. An installation another org already linked is linked here too: the user's own provider
-   * account proves access, and each org holds its own connection row.
+   * Without a sign-in token there is nothing to look installations up with: a GitHub App that was installed earlier is
+   * linked by connecting it (its callback runs its own user authorization). This answers the org's connections.
    */
-  async sync(orgId: string, userId: string, provider: Provider): Promise<ConnectionDto[]> {
-    this.requireProvider(provider);
-    const linkedAccountToken = await this.tokens.userToken(userId, provider);
-    const found = await this.registry.codeHost(provider).listInstallations({ userId, orgId, linkedAccountToken });
-    for (const fresh of found) {
-      try {
-        const row = await this.upsert(orgId, userId, fresh);
-        await this.resumeRevokedPolling(orgId, row.id);
-      } catch (err) {
-        // A concurrent sync for this org inserted the same installation first; it is linked either way.
-        if (!isUniqueViolation(err)) throw err;
-      }
-    }
+  async sync(orgId: string, providerId: string): Promise<ConnectionDto[]> {
+    this.requireProvider(providerId);
     return this.list(orgId);
   }
 
@@ -223,12 +530,35 @@ export class ConnectionsService {
     );
   }
 
+  private async bound(orgId: string, connectionId: string) {
+    const bound = await this.host.load(orgId, connectionId);
+    if (!bound) throw new NotFoundException('Connection not found');
+    return bound;
+  }
+
   async repos(orgId: string, connectionId: string): Promise<RepoDto[]> {
-    const row = await withOrg(this.db, orgId, async (tx) => {
-      const rows = await tx.select().from(connections).where(eq(connections.id, connectionId)).limit(1);
-      return rows[0];
-    });
-    if (!row) throw new NotFoundException('Connection not found');
-    return this.registry.codeHost(Provider.parse(row.provider)).listRepos({ externalId: row.externalId });
+    const bound = await this.bound(orgId, connectionId);
+    try {
+      const repos = await bound.code().listRepos();
+      return repos.map((r) => ({ repoPath: r.repoPath, private: r.private, defaultBranch: r.defaultBranch }));
+    } catch (e) {
+      throw this.unavailable(e);
+    }
+  }
+
+  async boards(orgId: string, connectionId: string): Promise<BoardDto[]> {
+    const bound = await this.bound(orgId, connectionId);
+    try {
+      const boards = await bound.board().listBoards();
+      return boards.map((b) => ({ path: b.path, name: b.name, openTickets: b.openTickets }));
+    } catch (e) {
+      throw this.unavailable(e);
+    }
+  }
+
+  /** A connection whose plugin is not installed (or lacks the capability) is a conflict, not a server error. */
+  private unavailable(e: unknown): Error {
+    if (e instanceof ConnectionUnavailableError) return new ConflictException('This provider is not available');
+    return e instanceof Error ? e : new Error('provider error');
   }
 }

@@ -33,6 +33,7 @@ export type LogLineKind =
   | 'plugin_output'
   | 'transcript'
   | 'usage'
+  | 'pushed_branches'
   | 'text';
 
 export interface ParsedLogLine {
@@ -46,6 +47,8 @@ export interface ParsedLogLine {
   transcript?: TranscriptWireEntry;
   /** Only for kind `usage`; `text` is then empty, like `transcript`. */
   usage?: UsageWireEntry;
+  /** Only for kind `pushed_branches` (ADR-0020 amendment); `text` is then empty. Plain ref names, at most 20. */
+  pushedBranches?: string[];
   agent?: { state: AgentState; source?: AgentStateSource; waitingOn?: 'background'; note?: string };
 }
 
@@ -81,6 +84,12 @@ const TRANSCRIPT = /^agentdesk: transcript ([A-Za-z0-9+/]+={0,2})$/;
 
 const USAGE = /^agentdesk: usage ([A-Za-z0-9+/]+={0,2})$/;
 
+const PUSHED = /^agentdesk: pushed ([A-Za-z0-9+/]+={0,2})$/;
+const PUSHED_MAX_BRANCHES = 20;
+const PUSHED_MAX_BASE64 = 8000;
+/** A plain ref name: nothing a shell, a URL or a template would treat specially. */
+const BRANCH_NAME = /^[A-Za-z0-9._/-]{1,200}$/;
+
 const PLUGIN_KINDS = { installed: 'plugin_installed', failed: 'plugin_failed' } as const;
 
 export function parseLogLine(line: string): ParsedLogLine {
@@ -95,6 +104,8 @@ export function parseLogLine(line: string): ParsedLogLine {
   if (transcript) return { kind: 'transcript', text: '', transcript };
   const usage = parseUsage(trimmed);
   if (usage) return { kind: 'usage', text: '', usage };
+  const pushedBranches = parsePushed(trimmed);
+  if (pushedBranches) return { kind: 'pushed_branches', text: '', pushedBranches };
   const checkout = CHECKOUT.exec(trimmed);
   if (checkout?.[1]) return { kind: 'checkout', text: trimmed, sha: checkout[1] };
   const plugin = PLUGIN.exec(trimmed);
@@ -120,6 +131,24 @@ function parseTranscript(trimmed: string): TranscriptWireEntry | undefined {
   try {
     const parsed = TranscriptWireEntry.safeParse(JSON.parse(Buffer.from(body, 'base64').toString('utf8')));
     return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A JSON array of at most 20 plain branch names; anything else is plain text (sandbox output is untrusted). */
+function parsePushed(trimmed: string): string[] | undefined {
+  const body = PUSHED.exec(trimmed)?.[1];
+  if (body === undefined || body.length > PUSHED_MAX_BASE64 || body.length % 4 !== 0) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(body, 'base64').toString('utf8'));
+    if (!Array.isArray(parsed) || parsed.length > PUSHED_MAX_BRANCHES) return undefined;
+    const names: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'string' || !BRANCH_NAME.test(item)) return undefined;
+      names.push(item);
+    }
+    return names;
   } catch {
     return undefined;
   }

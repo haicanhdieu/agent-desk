@@ -1,0 +1,338 @@
+import { z } from 'zod';
+import {
+  PluginError,
+  type CodePart,
+  type ConnectionContext,
+  type PluginDeps,
+  type PollResult,
+  type PrState,
+  type RepoInfo,
+  type TicketEvent,
+} from '@agentdesk/plugin-sdk';
+import { projectSegment, type GitlabClient } from './client';
+import { formatIssueRef, formatMergeRequestRef } from './refs';
+import { glabRunnerTool } from './runner-tools';
+import { REPO_FILE_SEGMENT, FileResponse, createSkillStore, decodeFile, isSafeRef, safeRef } from './skills';
+import { authorTrusted } from './webhook';
+
+const MR_REF = /^!([1-9]\d{0,9})$/;
+const MAX_REF = 2147483647;
+/** What a stored token is worth to a run when the credential names no expiry: the host asks again after this. */
+const STORED_TOKEN_TTL_MS = 3_600_000;
+const MAX_MERGE_REQUESTS = 100;
+// A username and user id become the commit identity in the run pod, so only what GitLab itself issues gets through.
+const GITLAB_USERNAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+const GITLAB_USER_ID = /^[0-9]+$/;
+/** Developer: the lowest role that can push to a project. */
+const DEVELOPER_ACCESS_LEVEL = 30;
+
+const ProjectList = z.array(
+  z.object({
+    path_with_namespace: z.string().min(1),
+    visibility: z.string(),
+    default_branch: z.string().nullish(),
+    last_activity_at: z.string().nullish(),
+  }),
+);
+const MergeRequest = z.object({
+  iid: z.number().int(),
+  title: z.string(),
+  state: z.string(),
+  draft: z.boolean().optional(),
+  web_url: z.string(),
+  labels: z.array(z.union([z.string(), z.object({ name: z.string().min(1), color: z.string().nullish() })])),
+});
+const MergeRequestFound = z.array(z.object({ iid: z.number().int(), web_url: z.string() }));
+const ClosedIssues = z.array(z.object({ iid: z.number().int() }));
+const UpdatedList = z.array(z.object({ iid: z.number().int(), updated_at: z.string() }));
+const NoteList = z.array(
+  z.object({
+    id: z.number().int(),
+    body: z.string().nullable().optional(),
+    author: z.object({ id: z.number().int(), username: z.string().min(1) }).nullable(),
+    created_at: z.string(),
+    updated_at: z.string(),
+    system: z.boolean().optional(),
+  }),
+);
+const MemberList = z.array(z.object({ id: z.number().int(), access_level: z.number().int() }));
+const CreatedNote = z.object({ id: z.number().int() });
+
+const later = (a: string, b: string): string => (Date.parse(b) > Date.parse(a) ? b : a);
+
+function isHttps(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/** The number of a merge request ref (`!5`); an issue ref or anything else is null. */
+function parseMergeRequestRef(ref: string): number | null {
+  const m = MR_REF.exec(ref);
+  if (!m?.[1]) return null;
+  const n = Number(m[1]);
+  return n <= MAX_REF ? n : null;
+}
+
+function mergeRequestNumber(ref: string): number {
+  const n = parseMergeRequestRef(ref);
+  if (n === null) throw new PluginError('not_found');
+  return n;
+}
+
+function stateOf(mr: { state: string; draft?: boolean | undefined }): PrState | undefined {
+  if (mr.state === 'merged') return 'merged';
+  if (mr.state === 'closed') return 'closed';
+  // `locked` is a merge in progress: still open to everyone watching it.
+  if (mr.state === 'opened' || mr.state === 'locked') return mr.draft ? 'draft' : 'open';
+  return undefined;
+}
+
+export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart {
+  const skills = createSkillStore(deps, client);
+  const unreadable = (): PluginError => new PluginError('unavailable', { reason: 'repo_file_unreadable' });
+  const host = new URL(client.config.baseUrl).hostname;
+  /** A URL built from a repo path, which is untrusted: a path that is no project path is a rejected promise. */
+  const checked = <T>(repoPath: string, build: () => T): Promise<T> => {
+    try {
+      projectSegment(repoPath);
+      return Promise.resolve(build());
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new PluginError('not_found'));
+    }
+  };
+
+  async function getMergeRequest(
+    ctx: ConnectionContext,
+    repoPath: string,
+    iid: number,
+  ): Promise<z.infer<typeof MergeRequest>> {
+    const res = await client.request(
+      client.tokenFor(ctx),
+      'GET',
+      `/projects/${projectSegment(repoPath)}/merge_requests/${iid}`,
+      { query: { with_labels_details: true } },
+    );
+    return client.parse(MergeRequest, res.data);
+  }
+
+  async function pollNotes(
+    ctx: ConnectionContext,
+    repoPath: string,
+    cursor: { since: string; etag: string | null },
+  ): Promise<PollResult> {
+    const project = projectSegment(repoPath);
+    const token = client.tokenFor(ctx);
+    const updated = client.parse(
+      UpdatedList,
+      (
+        await client.request(token, 'GET', `/projects/${project}/merge_requests`, {
+          query: {
+            state: 'all',
+            updated_after: cursor.since,
+            order_by: 'updated_at',
+            sort: 'asc',
+            per_page: MAX_MERGE_REQUESTS,
+          },
+        })
+      ).data,
+    );
+    let since = cursor.since;
+    const found: { iid: number; note: z.infer<typeof NoteList>[number] }[] = [];
+    for (const mr of updated) {
+      since = later(since, mr.updated_at);
+      const notes = await client.getPages(
+        token,
+        `/projects/${project}/merge_requests/${mr.iid}/notes`,
+        { order_by: 'created_at', sort: 'asc', per_page: 100 },
+        NoteList,
+      );
+      for (const note of notes) {
+        since = later(since, note.updated_at);
+        if (note.system === true || Date.parse(note.created_at) < Date.parse(cursor.since)) continue;
+        found.push({ iid: mr.iid, note });
+      }
+    }
+    const levels =
+      found.length > 0
+        ? new Map(
+            (await client.getPages(token, `/projects/${project}/members/all`, { per_page: 100 }, MemberList)).map(
+              (m) => [m.id, m.access_level],
+            ),
+          )
+        : new Map<number, number>();
+    const events: TicketEvent[] = found.map(({ iid, note }) => ({
+      deliveryId: `poll-${note.id}`,
+      commentId: String(note.id),
+      externalId: ctx.externalId,
+      path: repoPath,
+      ticketRef: formatMergeRequestRef(iid),
+      ticketKind: 'pr',
+      body: note.body ?? '',
+      author: note.author?.username ?? 'ghost',
+      ...(note.author ? { authorId: String(note.author.id) } : {}),
+      authorTrusted: note.author ? authorTrusted(levels.get(note.author.id)) : false,
+      createdAt: note.created_at,
+    }));
+    return { kind: 'events', events, cursor: { since, etag: null } };
+  }
+
+  return {
+    ...skills,
+    runnerTools: [glabRunnerTool],
+
+    async listRepos(ctx): Promise<RepoInfo[]> {
+      const projects = await client.getPages(
+        client.tokenFor(ctx),
+        '/projects',
+        { membership: true, min_access_level: DEVELOPER_ACCESS_LEVEL, order_by: 'path', sort: 'asc', per_page: 100 },
+        ProjectList,
+      );
+      return projects.map((p) => ({
+        repoPath: p.path_with_namespace,
+        private: p.visibility !== 'public',
+        defaultBranch: p.default_branch ?? 'main',
+        updatedAt: p.last_activity_at ?? null,
+      }));
+    },
+
+    mintWorkspaceToken(ctx) {
+      // The host refreshes an OAuth credential before it hands the connection over, so the stored token is current.
+      const token = ctx.credential.token;
+      if (!token) return Promise.reject(new PluginError('reauth'));
+      const expiresAt = ctx.credential.expiresAt ?? new Date(deps.now().getTime() + STORED_TOKEN_TTL_MS).toISOString();
+      return Promise.resolve({ token, expiresAt });
+    },
+
+    repoUrl(_ctx, { repoPath }) {
+      return checked(repoPath, () => `${client.config.baseUrl}/${repoPath}.git`);
+    },
+
+    fileUrlBase(_ctx, { repoPath, ref }) {
+      return checked(repoPath, () =>
+        ref === ''
+          ? null
+          : `${client.config.baseUrl}/${repoPath}/-/blob/${ref.split('/').map(encodeURIComponent).join('/')}/`,
+      );
+    },
+
+    gitCredentialUsername: () => 'oauth2',
+    cliTokenEnvName: () => 'GITLAB_TOKEN',
+    cliName: () => 'glab',
+
+    checkoutRef({ kind, ref, defaultBranch }) {
+      if (kind === 'pr') return `refs/merge-requests/${mergeRequestNumber(ref)}/head`;
+      return safeRef(defaultBranch ?? 'main');
+    },
+
+    commitIdentity({ login, externalId }) {
+      if (!GITLAB_USERNAME.test(login) || !GITLAB_USER_ID.test(externalId)) return null;
+      return { name: login, email: `${externalId}-${login}@users.noreply.${host}` };
+    },
+
+    async readRepoFile(ctx, t, path) {
+      if (path.split('/').some((s) => !REPO_FILE_SEGMENT.test(s) || s === '.' || s === '..')) throw unreadable();
+      let data: unknown;
+      try {
+        data = (
+          await client.request(
+            client.tokenFor(ctx),
+            'GET',
+            `/projects/${projectSegment(t.repoPath)}/repository/files/${encodeURIComponent(path)}`,
+            { query: { ref: safeRef(t.defaultBranch ?? 'main') } },
+          )
+        ).data;
+      } catch (e) {
+        if (e instanceof PluginError && e.code === 'not_found') return null;
+        throw e;
+      }
+      const file = FileResponse.safeParse(data);
+      if (!file.success || file.data.encoding !== 'base64') throw unreadable();
+      return decodeFile(file.data);
+    },
+
+    async changeRequestStates(ctx, { repoPath, refs }) {
+      const states: Record<string, PrState> = {};
+      // Refs that can never be a merge request are authoritatively absent; they are not sent.
+      const unresolved: string[] = [];
+      const asked = new Map<number, string[]>();
+      for (const ref of refs) {
+        const n = parseMergeRequestRef(ref);
+        if (n === null) unresolved.push(ref);
+        else asked.set(n, [...(asked.get(n) ?? []), ref]);
+      }
+      for (const [iid, askedRefs] of asked) {
+        let state: PrState | undefined;
+        try {
+          state = stateOf(await getMergeRequest(ctx, repoPath, iid));
+        } catch (e) {
+          // A merge request that is gone rules on the ask; any other failure leaves it undecided.
+          if (!(e instanceof PluginError && e.code === 'not_found')) throw e;
+        }
+        for (const ref of askedRefs) {
+          if (state) states[ref] = state;
+          else unresolved.push(ref);
+        }
+      }
+      return { states, unresolved };
+    },
+
+    async findChangeRequest(ctx, { repoPath, branch }) {
+      // The branch comes from the runner: a name that could be read as an option has no merge request to find.
+      if (!isSafeRef(branch)) return null;
+      const res = await client.request(
+        client.tokenFor(ctx),
+        'GET',
+        `/projects/${projectSegment(repoPath)}/merge_requests`,
+        { query: { source_branch: branch, state: 'opened', per_page: 1 } },
+      );
+      const mr = client.parse(MergeRequestFound, res.data)[0];
+      if (!mr || !isHttps(mr.web_url)) return null;
+      return { ref: formatMergeRequestRef(mr.iid), url: mr.web_url };
+    },
+
+    async getChangeRequest(ctx, { repoPath, ref }) {
+      const iid = mergeRequestNumber(ref);
+      const mr = await getMergeRequest(ctx, repoPath, iid);
+      const closes = await client.request(
+        client.tokenFor(ctx),
+        'GET',
+        `/projects/${projectSegment(repoPath)}/merge_requests/${iid}/closes_issues`,
+      );
+      return {
+        ref: formatMergeRequestRef(mr.iid),
+        kind: 'pr',
+        title: mr.title,
+        url: mr.web_url,
+        labels: mr.labels.map((l) =>
+          typeof l === 'string' ? { name: l, color: '' } : { name: l.name, color: (l.color ?? '').replace(/^#/, '') },
+        ),
+        linkedRefs: client.parse(ClosedIssues, closes.data).map((i) => formatIssueRef(i.iid)),
+      };
+    },
+
+    async commentOnChangeRequest(ctx, { repoPath, ref, text }) {
+      const res = await client.request(
+        client.tokenFor(ctx),
+        'POST',
+        `/projects/${projectSegment(repoPath)}/merge_requests/${mergeRequestNumber(ref)}/notes`,
+        { body: { body: text } },
+      );
+      return { commentId: String(client.parse(CreatedNote, res.data).id) };
+    },
+
+    async pollChangeRequestEvents(ctx, { repoPath, cursor }) {
+      try {
+        return await pollNotes(ctx, repoPath, cursor);
+      } catch (e) {
+        // A project the credential can no longer see means the access is gone.
+        if (e instanceof PluginError && e.code === 'not_found' && e.upstreamStatus === 404) {
+          throw new PluginError('reauth', { upstreamStatus: 404 });
+        }
+        throw e;
+      }
+    },
+  };
+}

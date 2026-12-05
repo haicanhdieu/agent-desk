@@ -389,10 +389,13 @@ test.describe('BR-41: a Claude Code agent with no credential', () => {
     await page.goto(runUrl(handle, projectId, run.number));
     await expect(page.getByText('the agent has no credential set').first()).toBeVisible();
     // The ticket: the comment the app posted there.
-    const posted = (await postedComments(page)).filter((c) => c.ticketNumber === run.ticket.number);
-    expect(posted.map((c) => c.body).join('\n'), `comments on ticket ${run.ticket.number}`).toContain(
-      'the agent has no credential set',
+    const posted = (await postedComments(page)).filter(
+      (c) => c.ticketNumber === Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
     );
+    expect(
+      posted.map((c) => c.body).join('\n'),
+      `comments on ticket ${Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10)}`,
+    ).toContain('the agent has no credential set');
   });
 });
 
@@ -469,7 +472,9 @@ async function expectNowhere(
   const transcript = await transcriptOf(page, runId);
   const log = await (await page.request.get(`/api/runs/${runId}/log`)).text();
   const lifecycle = await lifecycleTexts(page, runId);
-  const comments = (await postedComments(page)).filter((c) => c.ticketNumber === run.ticket.number);
+  const comments = (await postedComments(page)).filter(
+    (c) => c.ticketNumber === Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
+  );
   const podLog = (await podLogLines(runId)).join('\n');
   const everything = [
     line,

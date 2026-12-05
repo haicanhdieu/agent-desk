@@ -19,6 +19,10 @@
   "dependencies": {
     "@agentdesk/contracts": "workspace:*",
     "@agentdesk/db": "workspace:*",
+    "@agentdesk/plugin-fake": "workspace:*",
+    "@agentdesk/plugin-github": "workspace:*",
+    "@agentdesk/plugin-gitlab": "workspace:*",
+    "@agentdesk/plugin-sdk": "workspace:*",
     "@kubernetes/client-node": "^2.0.2",
     "@octokit/auth-app": "^8.3.1",
     "@octokit/rest": "^22.0.1",

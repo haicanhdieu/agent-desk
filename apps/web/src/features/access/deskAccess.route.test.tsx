@@ -219,7 +219,7 @@ describe('the project pages in the app shell', () => {
       'Skills',
       'Workspace setup',
       'Agents',
-      'Repository connection',
+      'Repository and board',
       'Limits',
       'Members',
       'Audit log',
@@ -244,7 +244,7 @@ describe('the project pages in the app shell', () => {
   it('adminP1ViewerP2 sees the configuration items on P1 and Runs only on P2', async () => {
     await renderRoute(`/o/alice/p/${P1}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(links()).toEqual(expect.arrayContaining(['Agents', 'Repository connection', 'Limits'])));
+    await waitFor(() => expect(links()).toEqual(expect.arrayContaining(['Agents', 'Repository and board', 'Limits'])));
     cleanup();
     track();
     await renderRoute(`/o/alice/p/${P2}/runs`, { scenario: () => applyShellScenario('adminP1ViewerP2') });

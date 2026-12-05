@@ -1,0 +1,8 @@
+{
+  "type": "file",
+  "name": "settings.json",
+  "path": ".claude/settings.json",
+  "sha": "def456",
+  "encoding": "base64",
+  "content": "eyJwZXJtaXNzaW9ucyI6e319Cg=="
+}

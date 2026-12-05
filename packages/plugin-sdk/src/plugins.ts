@@ -1,0 +1,141 @@
+import { z } from 'zod';
+import type { ProviderManifest } from './manifest';
+import type {
+  BoardInfo,
+  CompletedConnection,
+  ConnectionContext,
+  Credential,
+  ParsedWebhook,
+  PollCursor,
+  PollResult,
+  PrState,
+  RepoInfo,
+  RepoTarget,
+  RunnerTool,
+  SkillChangeResult,
+  Ticket,
+  TicketKind,
+} from './values';
+
+export interface PluginDeps {
+  config: Record<string, unknown>;
+  fetch: typeof fetch;
+  now: () => Date;
+  publicOrigin: string;
+  log: { warn(fields: Record<string, string | number>, msg: string): void };
+}
+
+export interface ConnectPart {
+  startConnect(i: { methodId: string; state: string; redirectUri: string }): Promise<{ url: string }>;
+  completeConnect(i: {
+    methodId: string;
+    params?: Record<string, string>;
+    fields?: Record<string, string>;
+    redirectUri: string;
+  }): Promise<CompletedConnection>;
+  checkConnection(ctx: ConnectionContext): Promise<'ok' | 'reauth' | 'unavailable'>;
+  refreshCredential?(ctx: ConnectionContext): Promise<{ credential: Credential; expiresAt: string | null }>;
+  credentialExpiresAt?(credential: Credential): string | null;
+  registerWebhook?(ctx: ConnectionContext, i: { url: string; secret: string }): Promise<void>;
+}
+
+export interface WebhookPart {
+  verifyWebhook(i: {
+    headers: Record<string, string>;
+    rawBody: string;
+    secret: string | null;
+    /** The URL the delivery was sent to (per-connection route only), for providers that sign it with the body. */
+    callbackUrl?: string;
+    /** The connection's credential (per-connection route only), for providers that sign with an app-level secret. */
+    credential?: Credential;
+  }): Promise<'ok' | 'bad_signature'>;
+  parseWebhook(i: {
+    headers: Record<string, string>;
+    rawBody: string;
+    /** The connection the delivery arrived for (per-connection route only). */
+    connection?: { connectionId: string; externalId: string };
+    /** The connection's credential (per-connection route only), for lookups such as author trust. */
+    credential?: Credential;
+  }): Promise<ParsedWebhook | null>;
+}
+
+export interface BoardPart {
+  listBoards(ctx: ConnectionContext): Promise<BoardInfo[]>;
+  pollEvents(ctx: ConnectionContext, i: { boardPath: string; cursor: PollCursor }): Promise<PollResult>;
+  getTicket(ctx: ConnectionContext, i: { boardPath: string; ref: string }): Promise<Ticket>;
+  comment(ctx: ConnectionContext, i: { boardPath: string; ref: string; text: string }): Promise<{ commentId: string }>;
+}
+
+export interface CodePart {
+  listRepos(ctx: ConnectionContext): Promise<RepoInfo[]>;
+  mintWorkspaceToken(ctx: ConnectionContext, i: { repoPath: string }): Promise<{ token: string; expiresAt: string }>;
+  repoUrl(ctx: ConnectionContext, i: { repoPath: string }): Promise<string>;
+  fileUrlBase(ctx: ConnectionContext, i: { repoPath: string; ref: string }): Promise<string | null>;
+  gitCredentialUsername(): string;
+  cliTokenEnvName(): string;
+  /** The command-line client of the provider that the agent is told to use for tickets (`gh`, `glab`). */
+  cliName(): string;
+  checkoutRef(i: { kind: TicketKind; ref: string; defaultBranch?: string }): string;
+  commitIdentity(i: { login: string; externalId: string }): { name: string; email: string } | null;
+  listSkills(ctx: ConnectionContext, t: RepoTarget): Promise<{ name: string; description: string; folder: string }[]>;
+  readSkill(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    name: string,
+  ): Promise<{ name: string; body: string; sha: string; folder: string }>;
+  writeSkill(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    i: { name: string; body: string; message: string; sha?: string },
+  ): Promise<SkillChangeResult>;
+  deleteSkill(ctx: ConnectionContext, t: RepoTarget, i: { name: string; message: string }): Promise<SkillChangeResult>;
+  readRepoFile(ctx: ConnectionContext, t: RepoTarget, path: string): Promise<string | null>;
+  changeRequestStates(
+    ctx: ConnectionContext,
+    i: { repoPath: string; refs: string[] },
+  ): Promise<{ states: Record<string, PrState>; unresolved: string[] }>;
+  findChangeRequest(
+    ctx: ConnectionContext,
+    i: { repoPath: string; branch: string },
+  ): Promise<{ ref: string; url: string } | null>;
+  getChangeRequest(ctx: ConnectionContext, i: { repoPath: string; ref: string }): Promise<Ticket>;
+  commentOnChangeRequest(
+    ctx: ConnectionContext,
+    i: { repoPath: string; ref: string; text: string },
+  ): Promise<{ commentId: string }>;
+  pollChangeRequestEvents(ctx: ConnectionContext, i: { repoPath: string; cursor: PollCursor }): Promise<PollResult>;
+  runnerTools: RunnerTool[];
+}
+
+export interface IdentityPart {
+  startLink(i: { state: string; redirectUri: string; selectAccount?: boolean }): Promise<{ url: string }>;
+  completeLink(i: {
+    params: Record<string, string>;
+    redirectUri: string;
+  }): Promise<{ externalId: string; login: string }>;
+}
+
+export interface ProviderRuntime {
+  connect: ConnectPart;
+  webhook?: WebhookPart;
+  code?: CodePart;
+  board?: BoardPart;
+  identity?: IdentityPart;
+}
+
+export interface ProviderPackage {
+  manifest: ProviderManifest;
+  config: z.ZodObject<z.ZodRawShape>;
+  create(deps: PluginDeps): ProviderRuntime;
+}
+
+/** A placeholder package: valid manifest, `create()` refuses until the named task replaces it. */
+export function notImplementedPackage(manifest: ProviderManifest, replacedBy: string): ProviderPackage {
+  return {
+    manifest,
+    config: z.object({}),
+    create() {
+      throw new Error(`not implemented: replaced by ${replacedBy}`);
+    },
+  };
+}

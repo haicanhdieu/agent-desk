@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { ProviderDto } from '@agentdesk/contracts';
+import { createProviderRegistry } from '../../src/providers/registry';
+import { stubProviderPackage } from '../../src/providers/testing';
+import { connectionHealth, toProviderDto } from '../../src/providers/to-dto';
+
+const deps = () => ({
+  config: {},
+  fetch: globalThis.fetch,
+  now: () => new Date(),
+  publicOrigin: 'http://localhost',
+  log: { warn: () => undefined },
+});
+
+const registry = () =>
+  createProviderRegistry({
+    enabled: ['alpha-code', 'alpha-board'],
+    packages: [stubProviderPackage({ id: 'alpha' })],
+    deps,
+    log: { warn: () => undefined },
+  });
+
+const caps = { code: true, board: true };
+
+describe('connectionHealth', () => {
+  it('an active connection of an installed provider reads working', () => {
+    expect(connectionHealth({ provider: 'alpha', status: 'active', capabilities: caps }, registry())).toBe('working');
+  });
+
+  it('suspended and revoked read needs_reconnect', () => {
+    for (const status of ['suspended', 'revoked']) {
+      expect(connectionHealth({ provider: 'alpha', status, capabilities: caps }, registry())).toBe('needs_reconnect');
+    }
+  });
+
+  it('a provider not installed reads unavailable', () => {
+    expect(connectionHealth({ provider: 'gone', status: 'active', capabilities: caps }, registry())).toBe(
+      'unavailable',
+    );
+    expect(connectionHealth({ provider: 'gone', status: 'revoked', capabilities: caps }, registry())).toBe(
+      'unavailable',
+    );
+  });
+
+  it('a capability no installed plugin serves reads unavailable', () => {
+    const codeOnly = createProviderRegistry({
+      enabled: ['alpha-code'],
+      packages: [stubProviderPackage({ id: 'alpha' })],
+      deps,
+      log: { warn: () => undefined },
+    });
+    expect(connectionHealth({ provider: 'alpha', status: 'active', capabilities: caps }, codeOnly)).toBe('unavailable');
+  });
+});
+
+describe('toProviderDto', () => {
+  it('copies the manifest logo path data only', () => {
+    const pkg = stubProviderPackage({ id: 'alpha' });
+    const withLogo = {
+      ...pkg,
+      manifest: { ...pkg.manifest, logo: { viewBox: '0 0 8 8', paths: ['M0 0h8v8z'], extra: '<svg/>' } },
+    };
+    const reg = createProviderRegistry({
+      enabled: ['alpha-code'],
+      packages: [withLogo],
+      deps,
+      log: { warn: () => undefined },
+    });
+    const p = reg.get('alpha');
+    if (!p) throw new Error('alpha not installed');
+    const dto = toProviderDto(p);
+    expect(dto.logo).toEqual({ viewBox: '0 0 8 8', paths: ['M0 0h8v8z'] });
+    expect(ProviderDto.safeParse(dto).success).toBe(true);
+    expect(dto.capabilities).toEqual({ code: true, board: false, identity: false });
+  });
+});

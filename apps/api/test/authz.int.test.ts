@@ -28,7 +28,7 @@ import type { Auth } from '../src/auth/auth';
 import { SessionGuard } from '../src/auth/session.guard';
 import { createTestApp, type TestApp } from './helpers/app';
 import { asPlatformAdmin, createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { registeredRoutes } from './helpers/routes';
 import { makeUsageEntry } from './helpers/usage';
 
@@ -464,7 +464,7 @@ describe('permission and project scope', () => {
   }
 
   beforeAll(async () => {
-    t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+    t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
     orgA = (await createOrg(t, 'Scope A', 'scope-a')).id;
     orgB = (await createOrg(t, 'Scope B', 'scope-b')).id;
     owner = await inviteAndLogin(t, orgA, 'sc-owner', 'owner', { type: 'org' });
@@ -722,6 +722,10 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'connections.install': tenant(403),
   'connections.sync': tenant(403),
   'connections.repos': tenant(403),
+  'connections.connectForm': tenant(403),
+  'connections.reconnect': tenant(403),
+  'connections.boards': tenant(403),
+  'providers.list': { none: 200, viewer: 200, pa: 200 },
   'projects.list': tenant(200),
   'projects.create': tenant(403),
   'projects.get': tenant(200),
@@ -1013,7 +1017,7 @@ describe('denial table over every route, stream and terminal', () => {
   beforeAll(async () => {
     t = await createTestApp({
       env: { FAKE_STATE_DIR: freshStateDir(), AGENT_MODELS_SOURCE: 'builtin' },
-      wrapAdapters: wideFakeRepos,
+      wideFakeRepos: true,
     });
     await t.app.listen({ port: 0, host: '127.0.0.1' });
     const addr = t.app.getHttpServer().address();

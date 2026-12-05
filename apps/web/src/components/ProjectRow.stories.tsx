@@ -37,6 +37,11 @@ export const LongRepo: Story = {
   args: { project: { ...projects[1], repo: `harbor-labs/${'very-long-'.repeat(8)}` }, href: '#' },
 };
 
+/** A project whose board is on another tool than its repository: the board reads under the repository. */
+export const WithBoard: Story = {
+  args: { project: projects[1], href: '#', board: { provider: 'Jira', name: 'ACME' } },
+};
+
 /** An unfinished setup: "Resume setup" sits before More. */
 export const WithResume: Story = { args: { project: projects[1], href: '#', resumeHref: '#resume' } };
 /** Without a resume href the button is left out (the other stories). */

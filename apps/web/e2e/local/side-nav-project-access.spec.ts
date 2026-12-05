@@ -31,7 +31,7 @@ import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type C
 test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
-const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository connection', 'Limits'];
+const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 /** A project admin has agent:read but no org-level project:delete, so the Danger zone group is absent for them. */
 const PROJECT_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Open repository'];
@@ -517,10 +517,10 @@ test.describe('The project switcher', () => {
     await expect(forbidden(page)).toHaveCount(0);
   });
 
-  test("TC-51.5: from Repository connection, Limits and Danger zone, P2's Agent & settings opens on Agents with no tab in the address", async () => {
+  test("TC-51.5: from Repository and board, Limits and Danger zone, P2's Agent & settings opens on Agents with no tab in the address", async () => {
     const page = cast.o.page;
     await page.goto(projectUrl(cast.p1, 'desk/agent'));
-    for (const name of ['Repository connection', 'Limits', 'Delete project']) {
+    for (const name of ['Repository and board', 'Limits', 'Delete project']) {
       await projectMenu(page).getByRole('link', { name, exact: true }).click();
       await expect(page).toHaveURL(/tab=/, FIRST);
       await expect(projectMenu(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');

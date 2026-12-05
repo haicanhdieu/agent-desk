@@ -92,6 +92,10 @@ jobs:
           - { pkg: core, dir: packages, script: 'test:unit:coverage' }
           - { pkg: db, dir: packages, script: 'test:unit:coverage' }
           - { pkg: contracts, dir: packages, script: 'test:coverage' }
+          - { pkg: plugin-sdk, dir: packages, script: 'test:coverage' }
+          - { pkg: plugin-github, dir: plugins, path: plugins/github, script: 'test:coverage' }
+          - { pkg: plugin-gitlab, dir: plugins, path: plugins/gitlab, script: 'test:coverage' }
+          - { pkg: plugin-fake, dir: plugins, path: plugins/fake, script: 'test:coverage' }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -99,7 +103,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: coverage-${{ matrix.pkg }}-unit${{ matrix.shard && format('-{0}', matrix.shard) || '' }}
-          path: ${{ matrix.dir }}/${{ matrix.pkg }}/coverage/unit/coverage-final.json
+          path: ${{ matrix.path || format('{0}/{1}', matrix.dir, matrix.pkg) }}/coverage/unit/coverage-final.json
           if-no-files-found: error
           retention-days: 7
 

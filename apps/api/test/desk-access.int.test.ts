@@ -4,7 +4,7 @@ import { rules as rulesTable, runs, setupTests, withOrg } from '@agentdesk/db';
 import { FORBIDDEN_DETAIL } from '../src/access/authorize';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 // Issue 216: a member or viewer holds no Desk configuration read. Every Desk route is 403 for them over HTTP, SSE
 // and WebSocket, before any id lookup; owner and admin keep access; a project admin only on their own project.
@@ -119,7 +119,7 @@ describe('Desk configuration access by role', () => {
   beforeAll(async () => {
     t = await createTestApp({
       env: { FAKE_STATE_DIR: freshStateDir(), AGENT_MODELS_SOURCE: 'builtin' },
-      wrapAdapters: wideFakeRepos,
+      wideFakeRepos: true,
     });
     await t.app.listen({ port: 0, host: '127.0.0.1' });
     const addr = t.app.getHttpServer().address();

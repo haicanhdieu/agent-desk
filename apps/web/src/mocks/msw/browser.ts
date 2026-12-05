@@ -12,6 +12,7 @@ import { handlers } from './handlers';
 import { HOLD_KEY, holdHandlers, parseHoldConfig, type HeldRead, type ReadMode } from './holdScenarios';
 import { GITHUB_SYNC_SCENARIO_KEY, GithubSyncScenario } from './githubSync';
 import { PR_STATES_SCENARIO_KEY } from './prStates';
+import { BOARD_SETUP_SCENARIO_KEY, StoredBoardSetupScenario, UNINSTALLED_PROVIDER_SCENARIO_KEY } from './connections';
 import { SKILL_REVIEW_KEY } from './skillReview';
 import { ONBOARDING_SCENARIO_KEY, parseOnboardingScenario } from './onboardingScenarios';
 import { PLATFORM_SCENARIO_KEY, parsePlatformScenario } from './platformScenarios';
@@ -93,6 +94,25 @@ function loadSkillReview(): void {
 }
 
 const StoredPrStatesScenario = z.enum(['slow', 'error', 'pending', 'partial']);
+
+function loadBoardSetup(): void {
+  try {
+    const raw = sessionStorage.getItem(BOARD_SETUP_SCENARIO_KEY);
+    if (raw === null) return;
+    const parsed = StoredBoardSetupScenario.safeParse(raw);
+    if (parsed.success) scenarios.boardSetup(parsed.data);
+  } catch {
+    // Storage blocked: the normal answer applies.
+  }
+}
+
+function loadUninstalledProvider(): void {
+  try {
+    if (sessionStorage.getItem(UNINSTALLED_PROVIDER_SCENARIO_KEY) === '1') scenarios.connectionsUninstalledProvider();
+  } catch {
+    // Storage blocked: every provider stays installed.
+  }
+}
 
 function loadPrStates(): void {
   try {
@@ -243,6 +263,8 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadProjectSpace();
     loadShell();
     loadAuth();
+    loadBoardSetup();
+    loadUninstalledProvider();
     loadAgentModels();
     loadAgents();
     loadPrStates();

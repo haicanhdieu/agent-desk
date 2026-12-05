@@ -20,6 +20,10 @@ COPY images/runner/package.json images/runner/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
+COPY packages/plugin-sdk/package.json packages/plugin-sdk/
+COPY plugins/fake/package.json plugins/fake/
+COPY plugins/github/package.json plugins/github/
+COPY plugins/gitlab/package.json plugins/gitlab/
 RUN pnpm install --frozen-lockfile --prod --filter @agentdesk/worker...
 
 # @swc/core 1.16 copies a package-provided native addon into a cache directory before loading it, and refuses
@@ -30,6 +34,7 @@ RUN cp /app/node_modules/.pnpm/@swc+core-linux-arm64-gnu@*/node_modules/@swc/cor
 
 COPY tsconfig.base.json ./
 COPY packages packages
+COPY plugins plugins
 COPY apps/worker apps/worker
 
 FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS runtime

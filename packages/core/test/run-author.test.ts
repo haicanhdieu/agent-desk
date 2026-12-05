@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { resolveRunAuthor } from '../src/run-author';
-import type { CodeHostAdapter } from '../src/adapters/types';
+import type { CommitIdentityResolver } from '../src/run-author';
 
 const bot = { name: 'agentdesk[bot]', email: 'bot@users.noreply.github.com' };
 const botAuthor = { ...bot, authorizedBy: bot.name };
 
-type Host = Pick<CodeHostAdapter, 'commitIdentity'>;
+type Host = CommitIdentityResolver;
 // Stands in for an adapter that forgets to validate: the core guard must still hold.
 const trustingHost: Host = {
   commitIdentity: (u) => ({ name: u.login, email: `${u.externalId}+${u.login}@users.noreply.example.com` }),

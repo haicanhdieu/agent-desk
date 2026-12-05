@@ -118,7 +118,17 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(115);
+    expect(Object.keys(flat)).toHaveLength(119);
+    expect(flat['providers.list']).toMatchObject({ method: 'GET', path: '/api/providers' });
+    expect(flat['connections.connectForm']).toMatchObject({ method: 'POST', path: '/api/connections/:provider' });
+    expect(flat['connections.reconnect']).toMatchObject({
+      method: 'POST',
+      path: '/api/connections/:connectionId/reconnect',
+    });
+    expect(flat['connections.boards']).toMatchObject({
+      method: 'GET',
+      path: '/api/connections/:connectionId/boards',
+    });
     expect(flat['assignments.remove']).toMatchObject({
       method: 'DELETE',
       path: '/api/orgs/:orgId/assignments/:assignmentId',

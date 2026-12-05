@@ -252,7 +252,7 @@ describe('ShellHost: the Agent menu item follows the tab in the address', () => 
 
   it.each([
     [undefined, 'Agents', 'Agents'],
-    ['github', 'Repository connection', 'Repository connection'],
+    ['github', 'Repository and board', 'Repository and board'],
     ['limits', 'Limits', 'Limits'],
     ['danger', 'Delete project', 'Danger zone'],
   ] as const)('a deep link with tab=%s marks %s and titles the page %s', async (tab, name, title) => {
@@ -265,7 +265,7 @@ describe('ShellHost: the Agent menu item follows the tab in the address', () => 
   it('keeps the chosen item when Agents-only search params accompany the tab', async () => {
     await renderRoute(`${agentHref}?tab=github&agent=${ids.agent.invoicerApi}&page=2`, org());
     await screen.findByRole('navigation', { name: 'Project menu' });
-    await waitFor(() => expect(currentItems()).toEqual(['Repository connection']));
+    await waitFor(() => expect(currentItems()).toEqual(['Repository and board']));
   });
 
   it('follows a tab change, back and forward without remounting the page', async () => {

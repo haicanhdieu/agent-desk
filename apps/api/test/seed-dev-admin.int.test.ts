@@ -33,7 +33,7 @@ describe('dev platform admin seed gate', () => {
       NODE_ENV: 'production',
       AUTH_DEV_LOGIN: 'true',
       KUBE_MODE: 'incluster',
-      ENABLE_FAKE_PROVIDER: 'false',
+      PROVIDER_PLUGINS: 'github-code,github-board',
       RUN_VOLUME_STORAGE_CLASS: 'standard',
     });
     await expect(runDevAdminSeed(env, seed)).rejects.toThrow(/AUTH_DEV_LOGIN/);

@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { systemClock } from '@agentdesk/core';
-import { AdapterRegistryModule } from './adapters/adapter-registry.module';
 import { AgentsController } from './agents/agents.controller';
 import { agentHttpProvider } from './agents/agent-http.provider';
 import { AgentsService } from './agents/agents.service';
@@ -10,7 +9,7 @@ import { AuthModule } from './auth/auth.module';
 import { ConfigModule } from './config/config.module';
 import { ConnectionsController } from './connections/connections.controller';
 import { ConnectionsService } from './connections/connections.service';
-import { ProviderTokens } from './connections/provider-tokens';
+import { ProvidersController } from './connections/providers.controller';
 import { CLOCK } from './common/clock';
 import { DbModule } from './db/db.module';
 import { IntakeModule } from './intake/intake.module';
@@ -22,6 +21,7 @@ import { PlatformAdminsModule } from './platform-admins/platform-admins.module';
 import { ResourcesModule } from './resources/resources.module';
 import { TerminalModule } from './terminal/terminal.module';
 import { HealthController } from './health/health.controller';
+import { PluginHostModule } from './providers/plugin-host.module';
 import { ProjectSchedules } from './projects/project-schedules';
 import { ProjectsController } from './projects/projects.controller';
 import { ProjectsService } from './projects/projects.service';
@@ -46,8 +46,8 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     ConfigModule,
     DbModule,
     TemporalClientModule,
-    AdapterRegistryModule,
     SecretStoreModule,
+    PluginHostModule,
     AuthModule,
     IntakeModule,
     KubeGatewayModule,
@@ -64,6 +64,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
   controllers: [
     HealthController,
     ConnectionsController,
+    ProvidersController,
     ProjectsController,
     AgentsController,
     RulesController,
@@ -74,7 +75,6 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
   ],
   providers: [
     ConnectionsService,
-    ProviderTokens,
     { provide: CLOCK, useValue: systemClock },
     ProjectSchedules,
     ProjectsService,

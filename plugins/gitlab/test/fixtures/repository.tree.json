@@ -1,0 +1,23 @@
+[
+  {
+    "id": "a1e8f8d745cc87e3a9248358d9352bb7f9a0aeba",
+    "name": "review",
+    "type": "tree",
+    "path": ".claude/skills/review",
+    "mode": "040000"
+  },
+  {
+    "id": "7d6a4c4b1b1b4e6a9a0f0b2f1c9f7a3e5d8c1b20",
+    "name": "README.md",
+    "type": "blob",
+    "path": ".claude/skills/README.md",
+    "mode": "100644"
+  },
+  {
+    "id": "c9f7a3e5d8c1b207d6a4c4b1b1b4e6a9a0f0b2f1",
+    "name": "Not_A_Skill",
+    "type": "tree",
+    "path": ".claude/skills/Not_A_Skill",
+    "mode": "040000"
+  }
+]

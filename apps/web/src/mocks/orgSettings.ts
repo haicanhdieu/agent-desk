@@ -6,8 +6,8 @@ export const orgSettingsFixtures: {
 } = {
   org: { name: 'Harbor Labs', slug: 'harbor-labs' },
   tabs: {
-    owner: ['general', 'members', 'invitations', 'audit'],
-    admin: ['general', 'members', 'invitations', 'audit'],
+    owner: ['general', 'members', 'invitations', 'connections', 'audit'],
+    admin: ['general', 'members', 'invitations', 'connections', 'audit'],
     projectAdmin: ['invitations'],
   },
 };

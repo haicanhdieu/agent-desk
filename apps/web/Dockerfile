@@ -18,6 +18,10 @@ COPY images/runner/package.json images/runner/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/core/package.json packages/core/
 COPY packages/db/package.json packages/db/
+COPY packages/plugin-sdk/package.json packages/plugin-sdk/
+COPY plugins/fake/package.json plugins/fake/
+COPY plugins/github/package.json plugins/github/
+COPY plugins/gitlab/package.json plugins/gitlab/
 RUN pnpm install --frozen-lockfile --filter @agentdesk/web...
 
 COPY tsconfig.base.json ./

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_LINKED_REFS, normalizeLinkedRefs } from '../../src/adapters/linked-refs';
+import { MAX_LINKED_REFS, normalizeLinkedRefs } from '../../src/providers/linked-refs';
 
 describe('normalizeLinkedRefs', () => {
   it('keeps only 1..2147483647 written as plain digits', () => {

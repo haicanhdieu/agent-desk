@@ -49,8 +49,8 @@ describe('config', () => {
     expect(() => parseConfig({ ...validEnv(), NODE_ENV: 'production', AUTH_DEV_LOGIN: 'true' })).toThrow(
       /AUTH_DEV_LOGIN/,
     );
-    expect(() => parseConfig({ ...validEnv(), NODE_ENV: 'production', ENABLE_FAKE_PROVIDER: 'true' })).toThrow(
-      /ENABLE_FAKE_PROVIDER/,
+    expect(() => parseConfig({ ...validEnv(), NODE_ENV: 'production', PROVIDER_PLUGINS: 'fake-code' })).toThrow(
+      /PROVIDER_PLUGINS/,
     );
   });
 });

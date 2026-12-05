@@ -1,11 +1,23 @@
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Page, SkillChangeResponse, SkillDto, SkillSummaryDto } from '@agentdesk/contracts';
-import { FakeStore, SkillBranchExistsError, SkillChangeRequestError, type AdapterRegistry } from '@agentdesk/core';
+import { eq } from 'drizzle-orm';
+import { connections, projects, withOrg } from '@agentdesk/db';
+import {
+  PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
+  type Page,
+  type SkillChangeResponse,
+  type SkillDto,
+  type SkillSummaryDto,
+} from '@agentdesk/contracts';
+import { SkillBranchExistsError, SkillChangeRequestError, type PluginHost } from '@agentdesk/core';
+import { FakeStore } from '@agentdesk/plugin-fake/dev';
+import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { makeAgent } from './helpers/agents';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 let t: TestApp;
 let alice: string;
@@ -13,30 +25,71 @@ let bob: string;
 let projectId: string;
 let aliceOrgId: string;
 let store: FakeStore;
+let stateDir: string;
 let repoPath: string;
-/** When set, the fake code host's skill writes fail with it (raw provider text on purpose). */
+/** When set, the fake code part's skill writes fail with it (raw provider text on purpose). */
 let injected: Error | undefined;
-const failingWrites = (real: AdapterRegistry): AdapterRegistry => {
-  const wide = wideFakeRepos(real);
-  return {
-    ...wide,
-    codeHost: (provider) => {
-      const host = wide.codeHost(provider);
-      if (provider !== 'fake') return host;
-      return Object.assign(Object.create(host), {
-        writeSkill: async (...args: Parameters<typeof host.writeSkill>) => {
-          if (injected) throw injected;
-          return host.writeSkill(...args);
-        },
-      });
-    },
+/** Every skill call the fake code part received: the method and the connection it was bound to. */
+let seen: Array<{ method: string; externalId: string }> = [];
+
+type FakeCode = NonNullable<ReturnType<NonNullable<ReturnType<PluginHost['registry']['get']>>['runtime']>['code']>;
+const originals: Partial<FakeCode> = {};
+let patchedCode: FakeCode | undefined;
+
+/**
+ * Wraps the fake plugin's skill methods: records each call's connection and lets `injected` fail writes. The host binds
+ * the part per request, so the patched methods are the ones it calls.
+ */
+function spyCode(host: PluginHost): void {
+  const code = host.registry.get('fake')?.runtime().code;
+  if (!code) throw new Error('the fake plugin has no code part');
+  patchedCode = code;
+  const real = {
+    listSkills: code.listSkills.bind(code),
+    readSkill: code.readSkill.bind(code),
+    writeSkill: code.writeSkill.bind(code),
+    deleteSkill: code.deleteSkill.bind(code),
   };
-};
+  Object.assign(originals, {
+    listSkills: code.listSkills,
+    readSkill: code.readSkill,
+    writeSkill: code.writeSkill,
+    deleteSkill: code.deleteSkill,
+  });
+  code.listSkills = (ctx, target) => {
+    seen.push({ method: 'listSkills', externalId: ctx.externalId });
+    return real.listSkills(ctx, target);
+  };
+  code.readSkill = (ctx, target, name) => {
+    seen.push({ method: 'readSkill', externalId: ctx.externalId });
+    return real.readSkill(ctx, target, name);
+  };
+  code.writeSkill = (ctx, target, i) => {
+    seen.push({ method: 'writeSkill', externalId: ctx.externalId });
+    if (injected) return Promise.reject(injected);
+    return real.writeSkill(ctx, target, i);
+  };
+  code.deleteSkill = (ctx, target, i) => {
+    seen.push({ method: 'deleteSkill', externalId: ctx.externalId });
+    return real.deleteSkill(ctx, target, i);
+  };
+}
+
+/** The connection's credential is rejected from now on: the fake plugin throws `reauth` (its revoked marker file). */
+async function revokeAtProvider(externalId: string): Promise<() => Promise<void>> {
+  const marker = join(stateDir, 'revoked', encodeURIComponent(externalId).replace(/\./g, '%2E'));
+  await mkdir(join(stateDir, 'revoked'), { recursive: true });
+  await writeFile(marker, '1');
+  return () => rm(marker, { force: true });
+}
 
 beforeAll(async () => {
-  const stateDir = freshStateDir();
+  stateDir = freshStateDir();
   store = new FakeStore(stateDir);
-  t = await createTestApp({ env: { FAKE_STATE_DIR: stateDir }, wrapAdapters: failingWrites });
+  // The fake plugin reads its state dir from the process environment.
+  process.env.FAKE_STATE_DIR = stateDir;
+  t = await createTestApp({ env: { FAKE_STATE_DIR: stateDir }, wideFakeRepos: true });
+  spyCode(t.app.get<PluginHost>(PLUGIN_HOST));
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   aliceOrgId = aliceOrg;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
@@ -45,6 +98,7 @@ beforeAll(async () => {
   ({ projectId, repoPath } = await makeProject(t, alice, await installFake(t, alice)));
 });
 afterAll(async () => {
+  if (patchedCode) Object.assign(patchedCode, originals);
   await t.close();
 });
 
@@ -165,6 +219,65 @@ describe('skills', () => {
     expect((await put('fix', { body: 'x', message: 'm' }, bob)).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'GET', url: url(), headers: { cookie: bob } })).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'DELETE', url: url('fix'), headers: { cookie: bob } })).statusCode).toBe(404);
+  });
+});
+
+describe('skills: code connection', () => {
+  const codeExternalId = async (id: string): Promise<string | undefined> =>
+    withOrg(t.db, aliceOrgId, async (tx) => {
+      const [row] = await tx
+        .select({ externalId: connections.externalId })
+        .from(projects)
+        .innerJoin(connections, eq(connections.id, projects.codeConnectionId))
+        .where(eq(projects.id, id));
+      return row?.externalId;
+    });
+
+  it('skills list/read/write/delete go through the code connection', async () => {
+    const p = await makeProject(t, alice, await installFake(t, alice));
+    const externalId = await codeExternalId(p.projectId);
+    const base = `/api/projects/${p.projectId}/skills`;
+    seen = [];
+    expect(
+      (
+        await t.app.inject({
+          method: 'PUT',
+          url: `${base}/via`,
+          headers: { cookie: alice },
+          payload: { body: 'x', message: 'm' },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: `${base}/via`, headers: { cookie: alice } })).statusCode).toBe(
+      200,
+    );
+    expect((await t.app.inject({ method: 'GET', url: base, headers: { cookie: alice } })).statusCode).toBe(200);
+    expect((await t.app.inject({ method: 'DELETE', url: `${base}/via`, headers: { cookie: alice } })).statusCode).toBe(
+      200,
+    );
+    expect(externalId).toEqual(expect.any(String));
+    expect(seen.map((s) => s.method)).toEqual(['writeSkill', 'readSkill', 'listSkills', 'deleteSkill']);
+    expect(seen.every((s) => s.externalId === externalId)).toBe(true);
+  });
+
+  it('a revoked code connection answers the reauthorization problem and is marked revoked', async () => {
+    const connectionId = await installFake(t, alice);
+    const p = await makeProject(t, alice, connectionId);
+    const restore = await revokeAtProvider((await codeExternalId(p.projectId)) ?? '');
+    const res = await t.app
+      .inject({ method: 'GET', url: `/api/projects/${p.projectId}/skills`, headers: { cookie: alice } })
+      .finally(restore);
+    expect(res.statusCode).toBe(409);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.json()).toMatchObject({ type: expect.stringContaining(PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE) });
+    const status = await withOrg(t.db, aliceOrgId, async (tx) => {
+      const [row] = await tx
+        .select({ status: connections.status })
+        .from(connections)
+        .where(eq(connections.id, connectionId));
+      return row?.status;
+    });
+    expect(status).toBe('revoked');
   });
 });
 

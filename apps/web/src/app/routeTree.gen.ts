@@ -31,6 +31,7 @@ import { Route as OOrgPProjectRouteImport } from './routes/o.$org.p.$project';
 import { Route as OOrgProjectsIndexRouteImport } from './routes/o.$org.projects.index';
 import { Route as OOrgSettingsIndexRouteImport } from './routes/o.$org.settings.index';
 import { Route as OOrgSettingsAuditRouteImport } from './routes/o.$org.settings.audit';
+import { Route as OOrgSettingsConnectionsRouteImport } from './routes/o.$org.settings.connections';
 import { Route as OOrgSettingsGeneralRouteImport } from './routes/o.$org.settings.general';
 import { Route as OOrgSettingsInvitationsRouteImport } from './routes/o.$org.settings.invitations';
 import { Route as OOrgSettingsMembersRouteImport } from './routes/o.$org.settings.members';
@@ -161,6 +162,11 @@ const OOrgSettingsAuditRoute = OOrgSettingsAuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => OOrgSettingsRoute,
 } as any);
+const OOrgSettingsConnectionsRoute = OOrgSettingsConnectionsRouteImport.update({
+  id: '/connections',
+  path: '/connections',
+  getParentRoute: () => OOrgSettingsRoute,
+} as any);
 const OOrgSettingsGeneralRoute = OOrgSettingsGeneralRouteImport.update({
   id: '/general',
   path: '/general',
@@ -281,6 +287,7 @@ export interface FileRoutesByFullPath {
   '/platform/orgs/': typeof PlatformOrgsIndexRoute;
   '/o/$org/p/$project': typeof OOrgPProjectRouteWithChildren;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
+  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRoute;
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
@@ -319,6 +326,7 @@ export interface FileRoutesByTo {
   '/o/$org': typeof OOrgIndexRoute;
   '/platform/orgs': typeof PlatformOrgsIndexRoute;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
+  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRoute;
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
@@ -363,6 +371,7 @@ export interface FileRoutesById {
   '/platform/orgs/': typeof PlatformOrgsIndexRoute;
   '/o/$org/p/$project': typeof OOrgPProjectRouteWithChildren;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
+  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRoute;
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
@@ -408,6 +417,7 @@ export interface FileRouteTypes {
     | '/platform/orgs/'
     | '/o/$org/p/$project'
     | '/o/$org/settings/audit'
+    | '/o/$org/settings/connections'
     | '/o/$org/settings/general'
     | '/o/$org/settings/invitations'
     | '/o/$org/settings/members'
@@ -446,6 +456,7 @@ export interface FileRouteTypes {
     | '/o/$org'
     | '/platform/orgs'
     | '/o/$org/settings/audit'
+    | '/o/$org/settings/connections'
     | '/o/$org/settings/general'
     | '/o/$org/settings/invitations'
     | '/o/$org/settings/members'
@@ -489,6 +500,7 @@ export interface FileRouteTypes {
     | '/platform/orgs/'
     | '/o/$org/p/$project'
     | '/o/$org/settings/audit'
+    | '/o/$org/settings/connections'
     | '/o/$org/settings/general'
     | '/o/$org/settings/invitations'
     | '/o/$org/settings/members'
@@ -679,6 +691,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OOrgSettingsAuditRouteImport;
       parentRoute: typeof OOrgSettingsRoute;
     };
+    '/o/$org/settings/connections': {
+      id: '/o/$org/settings/connections';
+      path: '/connections';
+      fullPath: '/o/$org/settings/connections';
+      preLoaderRoute: typeof OOrgSettingsConnectionsRouteImport;
+      parentRoute: typeof OOrgSettingsRoute;
+    };
     '/o/$org/settings/general': {
       id: '/o/$org/settings/general';
       path: '/general';
@@ -858,6 +877,7 @@ const PlatformRouteWithChildren = PlatformRoute._addFileChildren(
 
 interface OOrgSettingsRouteChildren {
   OOrgSettingsAuditRoute: typeof OOrgSettingsAuditRoute;
+  OOrgSettingsConnectionsRoute: typeof OOrgSettingsConnectionsRoute;
   OOrgSettingsGeneralRoute: typeof OOrgSettingsGeneralRoute;
   OOrgSettingsInvitationsRoute: typeof OOrgSettingsInvitationsRoute;
   OOrgSettingsMembersRoute: typeof OOrgSettingsMembersRoute;
@@ -867,6 +887,7 @@ interface OOrgSettingsRouteChildren {
 
 const OOrgSettingsRouteChildren: OOrgSettingsRouteChildren = {
   OOrgSettingsAuditRoute: OOrgSettingsAuditRoute,
+  OOrgSettingsConnectionsRoute: OOrgSettingsConnectionsRoute,
   OOrgSettingsGeneralRoute: OOrgSettingsGeneralRoute,
   OOrgSettingsInvitationsRoute: OOrgSettingsInvitationsRoute,
   OOrgSettingsMembersRoute: OOrgSettingsMembersRoute,

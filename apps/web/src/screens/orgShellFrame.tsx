@@ -75,8 +75,8 @@ export function OrgSettingsFrame({
   return (
     <OrgShellFrame
       viewer={role === 'admin' ? 'owner' : role}
-      // The org menu fixture has no Resources item, so that page marks none as current.
-      page={sideMenu && active !== 'resources' ? active : null}
+      // The org menu fixture has no Resources or Connections item, so those pages mark none as current.
+      page={sideMenu && active !== 'resources' && active !== 'connections' ? active : null}
       org={org}
       crumbs={[{ label: ORG_SETTINGS_CRUMB[active] }]}
     >

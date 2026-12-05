@@ -24,6 +24,8 @@ import {
   type AgentKind,
   AssignmentDto,
   type CreateAgentRequest,
+  ConnectionDto,
+  type CreateProjectRequest,
   CreateOrgResponse,
   InstallResponse,
   InvitationDto,
@@ -33,6 +35,7 @@ import {
   PlatformOrgDto,
   PlatformRoleDto,
   type PrState,
+  ProjectDto,
   RoleDto,
   RuleDto,
   RunDto,
@@ -49,7 +52,7 @@ import { z } from 'zod';
 export const API = 'http://localhost:3000';
 export const REPO = 'dev/demo';
 /** The repository radio of the setup: its name starts with the path, and the fake board also lists dev/demo-2 and dev/demo-3. */
-const REPO_RADIO = new RegExp(`^${REPO}(?![\\w-])`);
+export const REPO_RADIO = new RegExp(`^${REPO}(?![\\w-])`);
 /** Where the stack keeps the fake cluster's state (E2E_FAKE_STATE_DIR when it is not the default); a run's pod dir is `<dir>/kube/run-<runId>`. */
 export const FAKE_STATE_DIR =
   process.env['E2E_FAKE_STATE_DIR'] ?? fileURLToPath(new URL('../../../../.agentdesk/fake', import.meta.url));
@@ -856,7 +859,7 @@ export const agentPane = (page: Page) => page.getByRole('complementary', { name:
 export async function openAgent(page: Page, handle: string, projectId: string, tab: AgentTab = 'agents') {
   await page.goto(`${deskAgentUrl(handle, projectId)}${tab === 'agents' ? '' : `?tab=${tab}`}`);
   const menu = page.getByRole('navigation', { name: 'Project menu' });
-  const names = { agents: 'Agents', github: 'Repository connection', limits: 'Limits', danger: 'Delete project' };
+  const names = { agents: 'Agents', github: 'Repository and board', limits: 'Limits', danger: 'Delete project' };
   // A project admin has no Danger zone item: the address falls back to Agents, and the menu marks Agents then.
   const current =
     tab === 'danger' && (await menu.getByRole('link', { name: 'Delete project', exact: true }).count()) === 0
@@ -984,4 +987,174 @@ export async function openSideMenu(page: Page): Promise<Locator> {
 /** The page header of a run page (inside main): "Run N", the status, the ticket and the run actions. The top bar is `getByRole('banner')`. */
 export function runHeader(page: Page): Locator {
   return page.getByRole('main').getByRole('heading', { level: 1 }).locator('xpath=ancestor::header[1]');
+}
+
+// ---- Connections and mixed-provider projects: the `fake` (code and board) and `fake-board` (board only) plugins ----
+
+export const FAKE_BOARD_SITE = 'https://fake-board.example.test';
+
+/** The external id the `fake-board` plugin gives the connection made with this site and email (what the dev revoke and restore routes take). */
+export function fakeBoardExternalId(site: string, email: string): string {
+  return `fake-board-${createHash('sha1').update(`${site}\n${email}`).digest('hex').slice(0, 8)}`;
+}
+
+/**
+ * On the fake provider's consent page (where a redirect connect lands): continues as account `account` and waits for the
+ * return to Connections. The plugin starts every redirect on account 1; another number is set on the page's address.
+ */
+export async function finishFakeAuthorize(page: Page, account = 1): Promise<void> {
+  await page.waitForURL(/\/dev\/fake\/authorize\?/);
+  const url = new URL(page.url());
+  url.searchParams.set('account', String(account));
+  await page.goto(url.toString());
+  await page.getByRole('button', { name: `Continue as account ${account}`, exact: true }).click();
+  await page.waitForURL(/\/settings\/connections/);
+}
+
+/** The org's connections as the signed-in `page` sees them. */
+async function listConnections(page: Page): Promise<ConnectionDto[]> {
+  return z.array(ConnectionDto).parse(await ok(await page.request.get('/api/connections'), 200, 'connections'));
+}
+
+/**
+ * Connects `fake` the way `method` says, as the org admin `page` is signed in as: `app` and `person` go through the fake
+ * consent page as account `account` (its connection is "Fake account <n>"), `token` pastes a token. Returns the connection.
+ */
+export async function connectFake(page: Page, method: 'app' | 'token' | 'person', account = 1): Promise<ConnectionDto> {
+  if (method === 'token') {
+    const res = await page.request.post('/api/connections/fake', {
+      data: { method, fields: { token: `fake-secret-${randomBytes(6).toString('hex')}` } },
+    });
+    const text = await res.text();
+    expect([200, 201], `connect fake by token: ${res.status()} ${text}`).toContain(res.status());
+    return ConnectionDto.parse(JSON.parse(text));
+  }
+  const start = InstallResponse.parse(
+    await ok(
+      await page.request.post('/api/connections/fake/install', { data: { method } }),
+      201,
+      `start fake ${method}`,
+    ),
+  );
+  await page.goto(start.url);
+  await finishFakeAuthorize(page, account);
+  const made = (await listConnections(page)).find(
+    (c) => c.provider === 'fake' && c.accountName === `Fake account ${account}`,
+  );
+  if (!made) throw new Error(`no "Fake account ${account}" connection after the ${method} connect`);
+  return made;
+}
+
+/** Connects `fake-board` with its one form (`site`, `email`, `apiKey`; defaults are made up), as the org admin `page` is. */
+export async function connectFakeBoard(
+  page: Page,
+  fields: Partial<Record<'site' | 'email' | 'apiKey', string>> = {},
+): Promise<ConnectionDto> {
+  const form = {
+    site: FAKE_BOARD_SITE,
+    email: `e2e-${randomBytes(4).toString('hex')}@board.test`,
+    apiKey: `fake-secret-${randomBytes(6).toString('hex')}`,
+    ...fields,
+  };
+  const res = await page.request.post('/api/connections/fake-board', { data: { method: 'key', fields: form } });
+  const text = await res.text();
+  expect([200, 201], `connect fake-board: ${res.status()} ${text}`).toContain(res.status());
+  return ConnectionDto.parse(JSON.parse(text));
+}
+
+/** The connection's credential is rejected at the fake provider from now on (the stack's dev route, exactly 204). */
+export async function revokeConnection(page: Page, externalId: string): Promise<void> {
+  await ok(
+    await page.request.post(`/dev/fake/connections/${encodeURIComponent(externalId)}/revoke`),
+    204,
+    'revoke fake connection',
+  );
+}
+
+/** The connection's credential is accepted again at the fake provider (the stack's dev route, exactly 204). */
+export async function restoreConnection(page: Page, externalId: string): Promise<void> {
+  await ok(
+    await page.request.post(`/dev/fake/connections/${encodeURIComponent(externalId)}/restore`),
+    204,
+    'restore fake connection',
+  );
+}
+
+/**
+ * A project of the org `page` is an admin of: repository `repo` on the `code` connection and, when `board` is given,
+ * its board `boardPath` (one of the `dev/demo*` paths) on that connection; else the code connection is the board too.
+ */
+export async function createProjectWith(
+  page: Page,
+  opts: {
+    code: ConnectionDto;
+    repo: string;
+    board?: ConnectionDto;
+    boardPath?: string;
+    triggerMode?: CreateProjectRequest['triggerMode'];
+  },
+): Promise<{ projectId: string }> {
+  if ((opts.board === undefined) !== (opts.boardPath === undefined)) {
+    throw new Error('give board and boardPath together or not at all');
+  }
+  const project = ProjectDto.parse(
+    await ok(
+      await page.request.post('/api/projects', {
+        data: {
+          codeConnectionId: opts.code.id,
+          repoPath: opts.repo,
+          triggerMode: opts.triggerMode ?? 'webhook',
+          ...(opts.board ? { boardConnectionId: opts.board.id, boardPath: opts.boardPath } : {}),
+        },
+      }),
+      201,
+      `create project ${opts.repo}`,
+    ),
+  );
+  return { projectId: project.id };
+}
+
+/** An issue on the fake-board board at `boardPath`, shown as `FB-<n>`; returns that ref. */
+export async function addFakeBoardTicket(page: Page, boardPath: string): Promise<string> {
+  const number = randomInt(100_000, 1_000_000_000);
+  await ok(
+    await page.request.post('/dev/fake/tickets', {
+      data: {
+        repoPath: boardPath,
+        number,
+        kind: 'issue',
+        title: `e2e board ticket ${number}`,
+        labels: ['user-story'],
+        refStyle: 'key',
+      },
+    }),
+    201,
+    'fake board ticket',
+  );
+  return `FB-${number}`;
+}
+
+/** A comment on a fake-board ticket of the project's board, delivered by `deliver`; `author` is the comment's account. */
+export async function commentOnFakeBoard(
+  page: Page,
+  opts: { projectId: string; ticketRef: string; body: string; author: string; deliver: 'webhook' | 'poll' },
+): Promise<{ outcome: string; runId?: string }> {
+  const project = ProjectDto.parse(await ok(await page.request.get(`/api/projects/${opts.projectId}`), 200, 'project'));
+  return CommentResult.parse(
+    await ok(
+      await page.request.post('/dev/fake/comments', {
+        data: {
+          provider: 'fake-board',
+          repoPath: project.boardPath,
+          ticketRef: opts.ticketRef,
+          body: opts.body,
+          author: opts.author,
+          deliver: opts.deliver,
+          projectId: opts.projectId,
+        },
+      }),
+      201,
+      'fake board comment',
+    ),
+  );
 }

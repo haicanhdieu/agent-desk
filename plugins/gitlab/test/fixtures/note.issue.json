@@ -1,0 +1,25 @@
+{
+  "object_kind": "note",
+  "event_type": "note",
+  "user": { "id": 1, "name": "John Smith", "username": "john_smith" },
+  "project_id": 5,
+  "project": {
+    "id": 5,
+    "name": "Widgets",
+    "path_with_namespace": "acme/widgets",
+    "web_url": "https://gitlab.com/acme/widgets"
+  },
+  "object_attributes": {
+    "id": 1241,
+    "note": "/agent run please fix the retry logic",
+    "noteable_type": "Issue",
+    "author_id": 1,
+    "created_at": "2026-11-12 09:00:00 UTC",
+    "updated_at": "2026-11-12 09:00:00 UTC",
+    "project_id": 5,
+    "system": false,
+    "noteable_id": 92,
+    "url": "https://gitlab.com/acme/widgets/-/issues/17#note_1241"
+  },
+  "issue": { "id": 92, "iid": 17, "title": "Retry logic", "state": "opened" }
+}

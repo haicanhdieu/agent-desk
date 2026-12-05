@@ -10,6 +10,7 @@ import {
   idleSlotNote,
   slotsOf,
   linkedTicketsByRun,
+  numberOfRef,
   prRefsOf,
   safeHref,
   startOfLocalDay,
@@ -30,6 +31,22 @@ const local = (h: number, m: number, s = 0) => new Date(2026, 10, 12, h, m, s).t
 const now = new Date(2026, 10, 12, 14, 20);
 
 const run = (over: Partial<RunDto>): RunDto => ({ ...base, ...over });
+
+describe('ticket refs as the provider gives them (the DTO has no ticket number)', () => {
+  it('reads the number a screen draws from the trailing digits of any provider ref', () => {
+    expect(numberOfRef('#142')).toBe(142);
+    expect(numberOfRef('!5')).toBe(5);
+    expect(numberOfRef('FB-12')).toBe(12);
+    expect(numberOfRef('owner/repo#7')).toBe(7);
+    expect(numberOfRef('142')).toBe(142);
+    expect(numberOfRef('draft')).toBe(0);
+  });
+
+  it('a run summary of a fake-board ticket takes its number from the ref FB-12', () => {
+    const s = toRunSummary(run({ ticket: { ...base.ticket, ref: 'FB-12' } }), now);
+    expect(s.ticket.number).toBe(12);
+  });
+});
 
 describe('toRunSummary, failed in setup', () => {
   it('a null start time gives the queue time, no duration and the failure reason as the note', () => {
@@ -218,7 +235,7 @@ describe('groupByTicket', () => {
     toRunSummary(
       run({
         number,
-        ticket: { ...base.ticket, number: ticketNumber, ref: String(ticketNumber) },
+        ticket: { ...base.ticket, ref: `#${ticketNumber}` },
       }),
       now,
     );
@@ -233,7 +250,7 @@ describe('groupByTicket', () => {
   });
 
   it('takes runsUsed from the server ticket counts, even when fewer runs are on the list', () => {
-    const t12 = { ...base.ticket, number: 12, ref: '12' };
+    const t12 = { ...base.ticket, ref: '#12' };
     const queued = run({ number: 9, ticket: t12, status: 'queued', startedAt: null, finishedAt: null });
     const used = ticketRunCounts([{ ...queued, ticketRunCount: 9, linkedTickets: [] }]);
     const groups = groupByTicket([toRunSummary(queued, now)], 10, used);
@@ -250,9 +267,8 @@ describe('groupByTicket', () => {
 
 describe('groupByTicket, linked tickets', () => {
   const entry = (kind: 'issue' | 'pr', number: number, ticketRunCount = 1, over: Partial<LinkedTicketDto> = {}) => ({
-    ref: String(number),
+    ref: `#${number}`,
     kind,
-    number,
     title: `${kind} ${number} title`,
     url: `https://github.com/acme/invoicer-api/${kind === 'pr' ? 'pull' : 'issues'}/${number}`,
     labels: [{ name: 'user-story', color: '0e8a16' }],
@@ -260,10 +276,7 @@ describe('groupByTicket, linked tickets', () => {
     ...over,
   });
   const sum = (number: number, kind: 'issue' | 'pr', ticketNumber: number) =>
-    toRunSummary(
-      run({ number, ticket: { ...base.ticket, kind, number: ticketNumber, ref: String(ticketNumber) } }),
-      now,
-    );
+    toRunSummary(run({ number, ticket: { ...base.ticket, kind, ref: `#${ticketNumber}` } }), now);
   const links = (...pairs: [number, LinkedTicketDto[]][]) => new Map(pairs);
 
   it('puts runs of an issue and its linked PR under one group, each with its own run count', () => {
@@ -387,7 +400,7 @@ describe('groupByTicket, linked tickets', () => {
 
 describe('linkedTicketsByRun', () => {
   it('maps each run number to its linked tickets', () => {
-    const e = { ref: '1', kind: 'issue' as const, number: 1, title: 't', url: '', labels: [], ticketRunCount: 1 };
+    const e = { ref: '#1', kind: 'issue' as const, title: 't', url: '', labels: [], ticketRunCount: 1 };
     const item = (number: number, linkedTickets: LinkedTicketDto[]): RunListItem => ({
       ...run({ number }),
       ticketRunCount: 1,
@@ -423,7 +436,7 @@ describe('chainNoteOf unlimited', () => {
 describe('ticketRunCounts', () => {
   it('maps each ticket key to the server ticketRunCount', () => {
     const item = (number: number, ticketNumber: number, ticketRunCount: number): RunListItem => ({
-      ...run({ number, ticket: { ...base.ticket, number: ticketNumber, ref: String(ticketNumber) } }),
+      ...run({ number, ticket: { ...base.ticket, ref: `#${ticketNumber}` } }),
       ticketRunCount,
       linkedTickets: [],
     });

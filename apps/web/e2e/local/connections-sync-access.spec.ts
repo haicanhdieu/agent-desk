@@ -42,6 +42,15 @@ test('an org owner can sync the org connections', async () => {
   expect(res.status(), await res.text()).toBe(201);
 });
 
+test('listing the org connections is open to an org admin and closed to a viewer, a project member and a project admin', async () => {
+  const listed = await cast.d.api.get('/api/connections');
+  expect(listed.status(), await listed.text()).toBe(200);
+  expect(await listed.text()).toContain(cast.connectionId);
+  await expectForbidden(await cast.v.api.get('/api/connections'), 'viewer');
+  await expectForbidden(await cast.b.api.get('/api/connections'), 'project member');
+  await expectForbidden(await cast.a.api.get('/api/connections'), 'project admin');
+});
+
 test('a viewer, a project member and a project admin are refused with 403', async () => {
   await expectForbidden(await cast.v.api.post('/api/connections/fake/sync'), 'viewer');
   await expectForbidden(await cast.b.api.post('/api/connections/fake/sync'), 'project member');

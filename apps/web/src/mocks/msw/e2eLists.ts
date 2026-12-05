@@ -125,7 +125,6 @@ function runOf(spec: RunSpec): RunDto {
     ticket: {
       ref: String(ticketNumber),
       kind: 'issue',
-      number: ticketNumber,
       title: `Ticket ${ticketNumber}: add a health check endpoint`,
       url: `https://github.com/harbor-labs/invoicer-api/issues/${ticketNumber}`,
       labels: [],
@@ -158,6 +157,9 @@ function runOf(spec: RunSpec): RunDto {
     usage: null,
     waitReason: null,
     queuePosition: null,
+    ticketSide: 'board',
+    ticketProvider: 'github',
+    changeRequest: null,
   };
 }
 
@@ -278,7 +280,6 @@ function ticketRunsOf(entries: readonly TicketRunEntry[], generated: readonly Ru
       ticket: {
         ref: isPr ? `pr-${number}` : String(number),
         kind,
-        number,
         title: `${isPr ? 'PR' : 'Issue'} ${number}: add a health check endpoint`,
         url: `https://github.com/harbor-labs/invoicer-api/${isPr ? 'pull' : 'issues'}/${number}`,
         labels: isPr ? [] : [{ name: 'user-story', color: '0e8a16' }],

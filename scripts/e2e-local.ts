@@ -1,5 +1,5 @@
 /**
- * Localhost end-to-end check against a stack started by `pnpm dev` (KUBE_MODE=fake, ENABLE_FAKE_PROVIDER=true,
+ * Localhost end-to-end check against a stack started by `pnpm dev` (KUBE_MODE=fake, PROVIDER_PLUGINS naming the fake plugins,
  * AUTH_DEV_LOGIN=true). Three independent scenarios, each in a fresh org (created by the platform admin, its owner invited by a new dev-login handle):
  *   1. webhook: comment delivered as a webhook -> run idle -> terminal echo -> finish -> succeeded + start/finish comments
  *   2. polling: comment picked up by the poll Schedule (triggered via the Temporal client) -> same assertions

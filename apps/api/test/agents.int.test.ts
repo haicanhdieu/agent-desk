@@ -10,7 +10,7 @@ import type { AgentHttpGet } from '@agentdesk/core';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { makeAgent } from './helpers/agents';
 
 const SECRET = 'sk-ant-secret123456';
@@ -36,7 +36,7 @@ beforeAll(async () => {
   });
   t = await createTestApp({
     env: { FAKE_STATE_DIR: freshStateDir() },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
     logger: pino({ level: 'debug' }, stream),
     agentHttp,
   });
@@ -385,7 +385,7 @@ describe('models', () => {
   it('models: builtin with reason disabled when the source is builtin, without reading the credential', async () => {
     const off = await createTestApp({
       env: { FAKE_STATE_DIR: freshStateDir(), AGENT_MODELS_SOURCE: 'builtin' },
-      wrapAdapters: wideFakeRepos,
+      wideFakeRepos: true,
       agentHttp: () => Promise.reject(new Error('must not be called')),
     });
     try {

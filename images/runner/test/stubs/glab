@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for the real glab: prints the token the wrapper exported and its arguments.
+printf 'glab-stub token=%s args=%s\n' "${GITLAB_TOKEN:-}" "$*"

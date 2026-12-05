@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { AGENT_KIND_CAPABILITIES, AGENT_KINDS_COMING_SOON } from '@agentdesk/contracts';
-import { providerLogos } from './providerLogos';
+import { drawableLogo, providerLogos } from './providerLogos';
 
 /** Kinds that show the monogram on purpose, one reason each. A kind that gains a logo must leave this list. */
 const MONOGRAM_ONLY: Record<string, string> = {
@@ -51,5 +51,31 @@ describe('providerLogos', () => {
   it('holds no fill, stroke or hex colour in the module', () => {
     const src = readFileSync(resolve(__dirname, 'providerLogos.ts'), 'utf8');
     expect(src).not.toMatch(/fill|stroke|#[0-9a-fA-F]{3,8}\b/);
+  });
+});
+
+describe('drawableLogo', () => {
+  const plain = { viewBox: '0 0 24 24', paths: ['M0 0h24v24H0z', 'M4 4l16 16'] };
+
+  it('keeps a logo whose paths are plain path data', () => {
+    expect(drawableLogo(plain)).toEqual(plain);
+  });
+
+  it('has nothing to draw for no logo or no path', () => {
+    expect(drawableLogo(null)).toBeNull();
+    expect(drawableLogo({ viewBox: '0 0 24 24', paths: [] })).toBeNull();
+  });
+
+  it.each([
+    ['a tag', 'M0 0<script>alert(1)</script>'],
+    ['a quote that closes the attribute', 'M0 0"/><script>'],
+    ['a letter that is no path command', 'M0 0 foo'],
+  ])('refuses a path with %s', (_why, d) => {
+    expect(drawableLogo({ ...plain, paths: [plain.paths[0] ?? '', d] })).toBeNull();
+  });
+
+  it('refuses a viewBox that is not four numbers', () => {
+    expect(drawableLogo({ ...plain, viewBox: '0 0 24' })).toBeNull();
+    expect(drawableLogo({ ...plain, viewBox: '0 0 24 24" onload="x' })).toBeNull();
   });
 });

@@ -98,3 +98,18 @@ export const providerLogos: Record<string, ProviderLogo> = {
     source: 'https://lobehub.com/icons/kiro',
   },
 };
+
+const PLAIN_PATH = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,\s-]+$/;
+const FOUR_NUMBERS = /^-?[\d.]+(\s+-?[\d.]+){3}$/;
+
+/**
+ * The logo a connection provider sends (path data and a viewBox, never markup), or null when there is nothing safe to
+ * draw: no logo, no path, a viewBox that is not four numbers, or any path with a character path data never holds (a `<`
+ * or a quote above all). The caller then shows the monogram.
+ */
+export function drawableLogo<L extends { viewBox: string; paths: readonly string[] }>(logo: L | null): L | null {
+  if (!logo || logo.paths.length === 0) return null;
+  if (!FOUR_NUMBERS.test(logo.viewBox.trim())) return null;
+  if (!logo.paths.every((d) => PLAIN_PATH.test(d))) return null;
+  return logo;
+}

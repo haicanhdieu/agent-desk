@@ -4,6 +4,11 @@ import { AGENT_SCENARIO_KEY, type AgentScenario } from '../../src/mocks/msw/agen
 import { SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
 import { GITHUB_SYNC_SCENARIO_KEY, type GithubSyncScenario } from '../../src/mocks/msw/githubSync';
 import { PR_STATES_SCENARIO_KEY, type PrStatesScenario } from '../../src/mocks/msw/prStates';
+import {
+  BOARD_SETUP_SCENARIO_KEY,
+  UNINSTALLED_PROVIDER_SCENARIO_KEY,
+  type BoardSetupScenario,
+} from '../../src/mocks/msw/connections';
 import type { WaitReason } from '@agentdesk/contracts';
 import { ids } from '../../src/mocks/dto/ids';
 import { queuedRunFixtures } from '../../src/mocks/dto/runs';
@@ -201,6 +206,33 @@ export async function setPrStates(page: Page, scenario: PrStatesScenario): Promi
       sessionStorage.setItem(key, value);
     },
     [PR_STATES_SCENARIO_KEY, scenario] as const,
+  );
+}
+
+/**
+ * Seeds the org's connections, repositories and boards for the project setup step before the first load
+ * (src/mocks/msw/connections.ts `applyBoardSetupScenario`).
+ */
+export async function setSetupScenario(page: Page, scenario: BoardSetupScenario): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [BOARD_SETUP_SCENARIO_KEY, scenario] as const,
+  );
+}
+
+/**
+ * Scenario `connections-uninstalled-provider`: the org has a Trello connection whose plugin is gone from the deployment,
+ * and the invoicer-api project has its board on it (src/mocks/msw/connections.ts `seedUninstalledProvider`). Call before
+ * the first `page.goto`: browser.ts reads the key once when the mock worker starts.
+ */
+export async function setUninstalledProvider(page: Page): Promise<void> {
+  await page.addInitScript(
+    ([key]) => {
+      sessionStorage.setItem(key, '1');
+    },
+    [UNINSTALLED_PROVIDER_SCENARIO_KEY] as const,
   );
 }
 
@@ -508,7 +540,7 @@ export async function openSideMenu(page: Page): Promise<Locator> {
 }
 
 /** The four Agent & settings destinations, named as they appear in the project sidebar. */
-export const AGENT_DESTINATIONS = ['Agents', 'Repository connection', 'Limits', 'Delete project'] as const;
+export const AGENT_DESTINATIONS = ['Agents', 'Repository and board', 'Limits', 'Delete project'] as const;
 export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
 
 /** The sidebar's Delete project item opens the page titled Danger zone; the other three keep their names. */

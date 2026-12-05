@@ -6,7 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { checkCoverage, matchesGlob, patchLinesThreshold } from './coverage-check';
 
-const PKGS = ['api', 'worker', 'core', 'db', 'web', 'contracts'];
+const PKGS = [
+  'api',
+  'worker',
+  'core',
+  'db',
+  'web',
+  'contracts',
+  'plugin-sdk',
+  'plugin-github',
+  'plugin-gitlab',
+  'plugin-fake',
+];
 const pct = { lines: 90, branches: 80, functions: 90, statements: 90 };
 const summaryOf = (over: Record<string, Partial<typeof pct>> = {}) =>
   Object.fromEntries(PKGS.map((p) => [p, { ...pct, ...over[p] }]));
@@ -50,6 +61,18 @@ describe('checkCoverage', () => {
   it('reports a gated package that has no thresholds', () => {
     const { web: _web, ...packages } = thresholdsOf().packages;
     expect(checkCoverage(summaryOf(), { packages })).toEqual(['web: no coverage thresholds are configured']);
+  });
+
+  it('reports a plugin package that has no thresholds', () => {
+    const { 'plugin-gitlab': _gitlab, ...packages } = thresholdsOf().packages;
+    expect(checkCoverage(summaryOf(), { packages })).toEqual(['plugin-gitlab: no coverage thresholds are configured']);
+  });
+
+  it('fails a plugin package below its floor', () => {
+    const summary = summaryOf({ 'plugin-github': { lines: 69 } });
+    expect(checkCoverage(summary, thresholdsOf())).toEqual([
+      'plugin-github: lines coverage 69% is below the required 70%',
+    ]);
   });
 
   it('rejects a malformed summary', () => {

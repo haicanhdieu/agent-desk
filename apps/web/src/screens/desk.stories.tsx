@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ComponentProps, ReactElement, ReactNode } from 'react';
+import type { ConnectionHealth } from '@agentdesk/contracts';
 import { fn, userEvent, within } from 'storybook/test';
 import {
   AddProjectMemberDialog,
@@ -866,6 +867,45 @@ export const DeskAgentGitHubError: Story = githubBoard('GitHub connection, could
   githubState: 'error',
   githubError: { requestId: 'req_01JDE7Q3M9KT' },
 });
+
+// Repository and board: the GitHub tab drawn as a Repository block and a Board block, each with its own health.
+const connectionBoard = (name: string, boardHealth: ConnectionHealth): Story => ({
+  name,
+  render: () => (
+    <AgentShell crumb="Repository and board">
+      <DeskAgentScreen
+        frame={deskFrame}
+        limits={agentLimits}
+        agents={agentList()}
+        tab="github"
+        connectionPanel={{
+          repository: {
+            connection: 'GitHub, harbor-labs',
+            health: 'working',
+            repo: 'harbor-labs/invoicer-api',
+            defaultBranch: 'main',
+            branchNote: 'protected, bot can commit skills',
+          },
+          board: {
+            connection: 'Jira, harbor-labs.atlassian.net',
+            health: boardHealth,
+            name: 'ACME',
+            lastEvent: 'comment, 2 min ago, accepted (webhook)',
+          },
+        }}
+      />
+    </AgentShell>
+  ),
+});
+export const DeskAgentConnection: Story = connectionBoard('Repository and board, both working', 'working');
+export const DeskAgentConnectionNeedsReconnect: Story = connectionBoard(
+  'Repository and board, the board needs reconnect',
+  'needs_reconnect',
+);
+export const DeskAgentConnectionUnavailable: Story = connectionBoard(
+  'Repository and board, the board tool is unavailable',
+  'unavailable',
+);
 
 // Limits
 const limitsBoard = (name: string, props: Partial<DeskAgentProps>): Story =>

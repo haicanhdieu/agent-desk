@@ -17,13 +17,13 @@ import {
 } from '@agentdesk/db';
 import {
   PollInterval,
-  Provider,
   SetupStep,
   pageWindow,
   toPage,
   TriggerMode,
   visibleProjects,
   type AllocationLimits,
+  type ConnectionHealth,
   type CreateProjectRequest,
   type Page,
   type PageQuery,
@@ -46,16 +46,18 @@ import {
   runPodReservation,
   runWorkflowId,
   validateRunnerSize,
-  toAdapterProject,
-  type AdapterRegistry,
+  connectionHealth,
+  ConnectionUnavailableError,
+  type BoundConnection,
+  type PluginHost,
   type SecretStore,
 } from '@agentdesk/core';
-import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
 import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
 import { ValidationProblemException } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { ResourceConflictException } from '../resources/platform-resources.service';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 import { SECRET_STORE } from '../secrets/secret-store.module';
@@ -70,6 +72,15 @@ const MAX_REPO_PATH = 200;
 
 function repoPathProblem(detail: string): ValidationProblemException {
   return new ValidationProblemException([{ pointer: '/repoPath', detail }]);
+}
+
+function connectionProblem(field: string, detail: string): ValidationProblemException {
+  return new ValidationProblemException([{ pointer: `/${field}`, detail }]);
+}
+
+/** Whether the connection offers the capability and the installed plugin serves it. */
+function offers(bound: BoundConnection, part: 'code' | 'board'): boolean {
+  return bound.row.capabilities[part] && (bound.provider?.capabilities[part] ?? false);
 }
 
 /** Strict `owner/name`: two segments of [A-Za-z0-9._-], none of them '.' or '..'. */
@@ -147,7 +158,15 @@ interface Counts {
 interface RepoLink {
   repoUrl: string | null;
   skillFileBaseUrl: string | null;
-  codeProvider: Provider | null;
+}
+
+type ConnectionRow = typeof connections.$inferSelect;
+
+/** What the DTOs need from the database, read inside the transaction; the provider calls come after it commits. */
+interface DtoContext {
+  counts: Map<string, Counts>;
+  conns: Map<string, ConnectionRow>;
+  derived: Map<string, number | null>;
 }
 
 @Injectable()
@@ -156,7 +175,7 @@ export class ProjectsService {
 
   constructor(
     @Inject(DB) private readonly db: Db,
-    @Inject(ADAPTER_REGISTRY) private readonly registry: AdapterRegistry,
+    @Inject(PLUGIN_HOST) private readonly host: PluginHost,
     @Inject(ProjectSchedules) private readonly schedules: ProjectSchedules,
     @Inject(SECRET_STORE) private readonly secrets: SecretStore,
     @Inject(TEMPORAL_CLIENT) private readonly temporal: Client,
@@ -190,30 +209,55 @@ export class ProjectsService {
   }
 
   /** Browser URL and provider of each project's repo, read from the code connection (RLS-scoped) and its adapter. */
-  private async repoLinks(tx: Tx, rows: ProjectRow[]): Promise<Map<string, RepoLink>> {
-    const ids = [...new Set(rows.map((r) => r.codeConnectionId))];
-    const connectionsRows =
-      ids.length === 0 ? [] : await tx.select().from(connections).where(inArray(connections.id, ids));
-    const byId = new Map(connectionsRows.map((c) => [c.id, c]));
+  /** Both connections of every project, read in the caller's transaction (RLS-scoped). */
+  private async connectionsOf(tx: Tx, rows: ProjectRow[]): Promise<Map<string, ConnectionRow>> {
+    const ids = [...new Set(rows.flatMap((r) => [r.codeConnectionId, r.boardConnectionId]))];
+    const found = ids.length === 0 ? [] : await tx.select().from(connections).where(inArray(connections.id, ids));
+    return new Map(found.map((c) => [c.id, c]));
+  }
+
+  /** Browser URL and skill base of each project's repo, asked of its code plugin (after the transaction; null when it cannot say). */
+  private async repoLinks(rows: ProjectRow[], conns: Map<string, ConnectionRow>): Promise<Map<string, RepoLink>> {
+    const bound = new Map<string, Promise<BoundConnection | null>>();
+    const boundOf = (conn: ConnectionRow): Promise<BoundConnection | null> => {
+      let b = bound.get(conn.id);
+      if (!b) {
+        b = this.host.bind(conn, { credential: false }).catch((err: unknown) => {
+          this.logger.warn(
+            `bind failed for connection ${conn.id}: ${err instanceof Error ? err.name : 'unknown error'}`,
+          );
+          return null;
+        });
+        bound.set(conn.id, b);
+      }
+      return b;
+    };
     const links = new Map<string, RepoLink>();
     for (const row of rows) {
-      const conn = byId.get(row.codeConnectionId);
-      if (!conn) {
-        links.set(row.id, { repoUrl: null, skillFileBaseUrl: null, codeProvider: null });
+      const none: RepoLink = { repoUrl: null, skillFileBaseUrl: null };
+      const conn = conns.get(row.codeConnectionId);
+      const code = conn ? await boundOf(conn) : null;
+      if (!code) {
+        links.set(row.id, none);
         continue;
       }
-      const codeProvider = Provider.parse(conn.provider);
-      const project = toAdapterProject(row, conn.externalId);
-      const cloneUrl = this.registry.codeHost(codeProvider).repoUrl(project);
-      links.set(row.id, {
-        codeProvider,
-        repoUrl: browserRepoUrl(cloneUrl),
-        // No recorded branch means no trustworthy destination; never guess `main`.
-        skillFileBaseUrl:
-          row.defaultBranch === null
-            ? null
-            : this.registry.codeHost(codeProvider).fileUrlBase(project, row.defaultBranch),
-      });
+      try {
+        const part = code.code();
+        const cloneUrl = await part.repoUrl({ repoPath: row.repoPath });
+        links.set(row.id, {
+          repoUrl: browserRepoUrl(cloneUrl),
+          // No recorded branch means no trustworthy destination; never guess `main`.
+          skillFileBaseUrl:
+            row.defaultBranch === null
+              ? null
+              : await part.fileUrlBase({ repoPath: row.repoPath, ref: row.defaultBranch }),
+        });
+      } catch (err) {
+        this.logger.warn(
+          `repo link failed for project ${row.id}: ${err instanceof Error ? err.name : 'unknown error'}`,
+        );
+        links.set(row.id, none);
+      }
     }
     return links;
   }
@@ -297,12 +341,12 @@ export class ProjectsService {
     return out;
   }
 
-  private toDto(
-    row: ProjectRow,
-    counts: Counts | undefined,
-    repo: RepoLink,
-    maxConcurrentRuns: number | null,
-  ): ProjectDto {
+  private toDto(row: ProjectRow, ctx: DtoContext, repo: RepoLink): ProjectDto {
+    const counts = ctx.counts.get(row.id);
+    const code = ctx.conns.get(row.codeConnectionId);
+    const board = ctx.conns.get(row.boardConnectionId);
+    const health = (c: ConnectionRow | undefined): ConnectionHealth =>
+      c ? connectionHealth(c, this.host.registry) : 'unavailable';
     return {
       id: row.id,
       name: row.name,
@@ -310,13 +354,19 @@ export class ProjectsService {
       repoUrl: repo.repoUrl,
       skillFileBaseUrl: repo.skillFileBaseUrl,
       defaultBranch: row.defaultBranch,
-      codeProvider: repo.codeProvider,
+      codeProvider: code?.provider ?? null,
       codeConnectionId: row.codeConnectionId,
       boardConnectionId: row.boardConnectionId,
+      boardProvider: board?.provider ?? null,
+      boardPath: row.boardPath,
+      codeHealth: health(code),
+      boardHealth: health(board),
+      boardAccountName: board?.accountName ?? null,
+      codeAccountName: code?.accountName ?? null,
       triggerMode: TriggerMode.parse(row.triggerMode),
       pollIntervalSeconds: PollInterval.parse(row.pollIntervalSeconds),
       runnerSize: runnerSizeOf(row),
-      maxConcurrentRuns,
+      maxConcurrentRuns: ctx.derived.get(row.id) ?? null,
       maxRunsPerTicket: row.maxRunsPerTicket,
       timeoutSeconds: row.timeoutSeconds,
       pausedKeepSeconds: row.pausedKeepSeconds,
@@ -330,16 +380,28 @@ export class ProjectsService {
     };
   }
 
-  private async dtoOf(tx: Tx, row: ProjectRow): Promise<ProjectDto> {
-    const counts = await this.countsFor(tx, [row.id]);
-    const links = await this.repoLinks(tx, [row]);
-    const derived = await this.derivedConcurrency(tx, [row]);
-    return this.toDto(
-      row,
-      counts.get(row.id),
-      links.get(row.id) ?? { repoUrl: null, skillFileBaseUrl: null, codeProvider: null },
-      derived.get(row.id) ?? null,
-    );
+  /** Reads what the DTOs of these rows need from the database; call inside the transaction, then `dtosOf` after it. */
+  private async contextOf(tx: Tx, rows: ProjectRow[]): Promise<DtoContext> {
+    return {
+      counts: await this.countsFor(
+        tx,
+        rows.map((r) => r.id),
+      ),
+      conns: await this.connectionsOf(tx, rows),
+      derived: await this.derivedConcurrency(tx, rows),
+    };
+  }
+
+  /** The DTOs of the rows, in order; asks the code plugins for repository links, so call it after the transaction. */
+  private async dtosOf(rows: ProjectRow[], ctx: DtoContext): Promise<ProjectDto[]> {
+    const links = await this.repoLinks(rows, ctx.conns);
+    return rows.map((r) => this.toDto(r, ctx, links.get(r.id) ?? { repoUrl: null, skillFileBaseUrl: null }));
+  }
+
+  private async dtoOf(row: ProjectRow, ctx: DtoContext): Promise<ProjectDto> {
+    const [dto] = await this.dtosOf([row], ctx);
+    if (!dto) throw new Error('project dto missing');
+    return dto;
   }
 
   private async load(tx: Tx, projectId: string, lock = false): Promise<ProjectRow> {
@@ -371,12 +433,11 @@ export class ProjectsService {
     const { limit, offset } = pageWindow(q);
     const visible = visibleProjects(authz.access, 'project:read');
     const scope = visible === 'all' ? undefined : inArray(projects.id, visible);
-    return withOrg(this.db, org.orgId, async (tx) => {
+    const { rows, total, ctx } = await withOrg(this.db, org.orgId, async (tx) => {
       const [counted] = await tx
         .select({ total: sql<number>`count(*)::int` })
         .from(projects)
         .where(scope);
-      const total = counted?.total ?? 0;
       const rows = await tx
         .select()
         .from(projects)
@@ -384,48 +445,50 @@ export class ProjectsService {
         .orderBy(asc(projects.createdAt), asc(projects.id))
         .limit(limit)
         .offset(offset);
-      const counts = await this.countsFor(
-        tx,
-        rows.map((r) => r.id),
-      );
-      const links = await this.repoLinks(tx, rows);
-      const derived = await this.derivedConcurrency(tx, rows);
-      return toPage(
-        rows.map((r) =>
-          this.toDto(
-            r,
-            counts.get(r.id),
-            links.get(r.id) ?? { repoUrl: null, skillFileBaseUrl: null, codeProvider: null },
-            derived.get(r.id) ?? null,
-          ),
-        ),
-        total,
-        q,
-      );
+      return { rows, total: counted?.total ?? 0, ctx: await this.contextOf(tx, rows) };
     });
+    return toPage(await this.dtosOf(rows, ctx), total, q);
   }
 
-  get(org: OrgContext, projectId: string): Promise<ProjectDto> {
-    return withOrg(this.db, org.orgId, async (tx) => this.dtoOf(tx, await this.load(tx, projectId)));
+  async get(org: OrgContext, projectId: string): Promise<ProjectDto> {
+    const { row, ctx } = await withOrg(this.db, org.orgId, async (tx) => {
+      const row = await this.load(tx, projectId);
+      return { row, ctx: await this.contextOf(tx, [row]) };
+    });
+    return this.dtoOf(row, ctx);
   }
 
   async create(org: OrgContext, body: CreateProjectRequest): Promise<ProjectDto> {
     assertRepoPathShape(body.repoPath);
-    const conn = await withOrg(
-      this.db,
-      org.orgId,
-      async (tx) => (await tx.select().from(connections).where(eq(connections.id, body.connectionId)).limit(1))[0],
-    );
-    if (!conn) throw new NotFoundException('Connection not found');
-    // Provider call happens outside any transaction.
-    const accessible = await this.registry
-      .codeHost(Provider.parse(conn.provider))
-      .listRepos({ externalId: conn.externalId });
+    // The schema guarantees exactly one of the two; `connectionId` is the deprecated alias.
+    const codeConnectionId = body.codeConnectionId ?? body.connectionId;
+    if (codeConnectionId === undefined) throw new NotFoundException('Connection not found');
+    // Without a board connection the board is the code connection's own, at the repository's path (BR-28).
+    const boardConnectionId = body.boardConnectionId ?? codeConnectionId;
+    const boardPath = body.boardPath ?? body.repoPath;
+    // Both connections must be in the session org before anything else is said about them (404, never 403).
+    const code = await this.host.load(org.orgId, codeConnectionId);
+    const board = boardConnectionId === codeConnectionId ? code : await this.host.load(org.orgId, boardConnectionId);
+    if (!code || !board) throw new NotFoundException('Connection not found');
+    if (!offers(code, 'code'))
+      throw connectionProblem('codeConnectionId', 'this connection does not offer repositories');
+    if (!offers(board, 'board')) throw connectionProblem('boardConnectionId', 'this connection does not offer a board');
+    if (!board.provider?.manifest.intake.some((mode) => mode === body.triggerMode)) {
+      throw connectionProblem('triggerMode', 'the board does not support this trigger mode');
+    }
+    // Provider calls happen outside any transaction.
+    const accessible = await this.fromProvider(() => code.code().listRepos());
     const repo = accessible.find((r) => r.repoPath === body.repoPath);
     if (!repo) throw repoPathProblem('repository is not accessible through this connection');
-    let dto: ProjectDto;
+    if (body.boardConnectionId !== undefined) {
+      const boards = await this.fromProvider(() => board.board().listBoards());
+      if (!boards.some((b) => b.path === boardPath)) {
+        throw connectionProblem('boardPath', 'board is not accessible through this connection');
+      }
+    }
+    let created: { row: ProjectRow; ctx: DtoContext };
     try {
-      dto = await withOrg(this.db, org.orgId, async (tx) => {
+      created = await withOrg(this.db, org.orgId, async (tx) => {
         const [row] = await tx
           .insert(projects)
           .values({
@@ -433,8 +496,9 @@ export class ProjectsService {
             name: body.name ?? body.repoPath,
             repoPath: body.repoPath,
             defaultBranch: repo.defaultBranch,
-            codeConnectionId: body.connectionId,
-            boardConnectionId: body.connectionId,
+            codeConnectionId,
+            boardConnectionId,
+            boardPath,
             triggerMode: body.triggerMode,
             ...(body.pollIntervalSeconds === undefined ? {} : { pollIntervalSeconds: body.pollIntervalSeconds }),
             setupStep: 'agent',
@@ -455,18 +519,29 @@ export class ProjectsService {
         if (row.triggerMode === 'polling') {
           await tx.insert(pollCursors).values({ projectId: row.id, orgId: org.orgId, since: new Date() });
         }
-        return this.dtoOf(tx, row);
+        return { row, ctx: await this.contextOf(tx, [row]) };
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictException('This repository is already a project');
       throw err;
     }
+    const dto = await this.dtoOf(created.row, created.ctx);
     await this.bestEffort('create schedule', () => this.schedules.sync(org.orgId, dto), dto.id);
     return dto;
   }
 
+  /** A provider call whose plugin is gone answers 409; every other failure is the host's own mapped error. */
+  private async fromProvider<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (err) {
+      if (err instanceof ConnectionUnavailableError) throw new ConflictException('This provider is not available');
+      throw err;
+    }
+  }
+
   async update(org: OrgContext, projectId: string, body: UpdateProjectRequest): Promise<ProjectDto> {
-    const { before, dto } = await withOrg(this.db, org.orgId, async (tx) => {
+    const { before, after, ctx } = await withOrg(this.db, org.orgId, async (tx) => {
       // FOR UPDATE: the forward-only setupStep check below must not race a concurrent PATCH.
       const before = await this.load(tx, projectId, true);
       const set: Partial<typeof projects.$inferInsert> = {};
@@ -524,8 +599,9 @@ export class ProjectsService {
             set: { since: new Date(), etag: null, lastError: null, failures: 0, nextPollAt: null, pausedReason: null },
           });
       }
-      return { before, dto: await this.dtoOf(tx, after) };
+      return { before, after, ctx: await this.contextOf(tx, [after]) };
     });
+    const dto = await this.dtoOf(after, ctx);
 
     // Any explicit trigger setting re-syncs (idempotent), which also re-creates a missing schedule.
     if (body.triggerMode !== undefined || body.pollIntervalSeconds !== undefined) {

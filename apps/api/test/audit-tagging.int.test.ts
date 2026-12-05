@@ -16,7 +16,7 @@ import {
   roleIdsOf,
   userIdOf,
 } from './helpers/auth';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 // N-AUDITCOL, BR-18: every audit writer tags audit_log.project_ids with the projects the event belongs to.
 
@@ -31,7 +31,7 @@ let agentId: string;
 beforeAll(async () => {
   t = await createTestApp({
     env: { FAKE_STATE_DIR: freshStateDir(), AGENT_MODELS_SOURCE: 'builtin' },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
   });
   orgId = (await createOrg(t, 'Audit Tag', 'audit-tag')).id;
   owner = await inviteAndLogin(t, orgId, 'at-owner', 'owner', { type: 'org' });

@@ -25,6 +25,20 @@ describe('runner Dockerfile', () => {
     expect(text.indexOf('sha256sum -c -')).toBeLessThan(text.indexOf('github-cli.list'));
   });
 
+  it('never glues two absolute paths together in a RUN step (R1-1)', async () => {
+    const text = (await readFile(dockerfile, 'utf8')).replace(/\\\n/g, ' ');
+    expect(text).not.toMatch(/\.[a-z]{2,4}\/(usr|etc|home|run)\//);
+  });
+
+  it('the Dockerfile copies install-tools.mjs and agentdesk-tool', async () => {
+    const text = await readFile(dockerfile, 'utf8');
+    expect(text).toContain('COPY install-tools.mjs /usr/local/lib/agentdesk/install-tools.mjs');
+    expect(text).toContain('COPY bin/agentdesk-tool /usr/local/lib/agentdesk/bin/agentdesk-tool');
+    const joined = text.replace(/\\\n/g, ' ');
+    const chmod = joined.split('\n').find((l) => l.includes('chmod 0755')) ?? '';
+    expect(chmod).toContain('/usr/local/lib/agentdesk/bin/agentdesk-tool');
+  });
+
   it('copies the baked home into a skeleton folder owned by 10001, and ships the agent files', async () => {
     const text = await readFile(dockerfile, 'utf8');
     expect(text).toContain('/usr/local/share/agentdesk/home-skel');

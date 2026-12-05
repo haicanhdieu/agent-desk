@@ -17,7 +17,7 @@ import {
   userIdOf,
 } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { makeProject, installFake, freshStateDir, wideFakeRepos } from './helpers/fixtures';
+import { makeProject, installFake, freshStateDir } from './helpers/fixtures';
 
 let t: TestApp;
 let admin: string;
@@ -25,7 +25,7 @@ let seq = 0;
 const next = (): number => (seq += 1);
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
   admin = await asPlatformAdmin(t);
 });
 afterAll(async () => {

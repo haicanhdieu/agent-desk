@@ -1,0 +1,278 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import {
+  PluginError,
+  type PluginDeps,
+  type ProviderManifest,
+  type ProviderPackage,
+  type ProviderRuntime,
+  type RunnerTool,
+  type Ticket,
+} from '../src/index';
+import { recordedTransport, runContractChecks, type ContractFixtures, type ContractReport } from '../src/testkit/index';
+
+const SHA = 'a'.repeat(64);
+const SECRET = 'tok_0123456789abcdef';
+
+const manifest: ProviderManifest = {
+  id: 'stub',
+  contractVersion: '1.4.0',
+  displayName: 'Stub',
+  logo: null,
+  changeRequestLabel: 'Pull request',
+  connect: [
+    {
+      id: 'token',
+      label: 'Token',
+      description: 'Paste a token',
+      kind: 'form',
+      fields: [{ key: 'token', label: 'Token', type: 'secret' }],
+      actsAsPerson: false,
+    },
+  ],
+  intake: ['webhook'],
+  offers: { code: true, board: true, identity: false },
+  secretShapes: ['tok_[0-9a-f]{16}'],
+};
+
+const ticket: Ticket = { ref: '1', kind: 'issue', title: 'T', url: 'https://x.test/1', labels: [], linkedRefs: [] };
+
+interface Overrides {
+  manifest?: ProviderManifest;
+  getTicket?: () => Promise<unknown>;
+  verifyWebhook?: (i: { rawBody: string; headers: Record<string, string> }) => Promise<'ok' | 'bad_signature'>;
+  runnerTools?: RunnerTool[];
+}
+
+function stubPackage(o: Overrides = {}): ProviderPackage {
+  return {
+    manifest: o.manifest ?? manifest,
+    config: z.object({}),
+    create(deps: PluginDeps): ProviderRuntime {
+      return {
+        connect: {
+          startConnect: () => Promise.resolve({ url: 'https://x.test/auth' }),
+          completeConnect: () =>
+            Promise.resolve({
+              externalId: 'acct',
+              accountName: 'Acct',
+              capabilities: { code: true, board: true },
+              config: {},
+              credential: { token: SECRET },
+              actingAs: null,
+              manageUrl: null,
+            }),
+          checkConnection: () => Promise.resolve('ok'),
+        },
+        webhook: {
+          verifyWebhook: o.verifyWebhook
+            ? (i) => o.verifyWebhook!(i)
+            : (i) => Promise.resolve(i.headers['x-sig'] === 'good' && i.rawBody === '{"a":1}' ? 'ok' : 'bad_signature'),
+          parseWebhook: () =>
+            Promise.resolve({
+              side: 'board',
+              event: {
+                deliveryId: 'd',
+                commentId: 'c',
+                externalId: 'acct',
+                path: 'b',
+                ticketRef: '1',
+                body: 'hi',
+                author: 'a',
+                authorTrusted: true,
+                createdAt: '2026-01-01T00:00:00Z',
+              },
+            }),
+        },
+        board: {
+          listBoards: () => Promise.resolve([{ path: 'b', name: 'B', openTickets: null }]),
+          pollEvents: () => Promise.resolve({ kind: 'not_modified' }),
+          getTicket: async () => {
+            // Every method talks to the transport so error handling is exercised.
+            const res = await deps.fetch('https://x.test/api/ticket').catch(() => {
+              throw new PluginError('unavailable');
+            });
+            if (!res.ok) throw new PluginError('unavailable', { upstreamStatus: res.status });
+            return (o.getTicket ? o.getTicket() : ticket) as Promise<Ticket>;
+          },
+          comment: () => Promise.resolve({ commentId: 'c' }),
+        },
+        code: {
+          listRepos: () =>
+            Promise.resolve([{ repoPath: 'o/r', private: false, defaultBranch: 'main', updatedAt: null }]),
+          mintWorkspaceToken: () => Promise.resolve({ token: SECRET, expiresAt: '2026-01-01T00:00:00Z' }),
+          repoUrl: () => Promise.resolve('https://x.test/o/r.git'),
+          fileUrlBase: () => Promise.resolve(null),
+          gitCredentialUsername: () => 'x',
+          cliTokenEnvName: () => 'STUB_TOKEN',
+          cliName: () => 'stub',
+          checkoutRef: () => 'main',
+          commitIdentity: () => null,
+          listSkills: () => Promise.resolve([]),
+          readSkill: () => Promise.reject(new PluginError('not_found')),
+          writeSkill: () => Promise.reject(new PluginError('unavailable')),
+          deleteSkill: () => Promise.reject(new PluginError('unavailable')),
+          readRepoFile: () => Promise.resolve(null),
+          changeRequestStates: () => Promise.resolve({ states: {}, unresolved: [] }),
+          findChangeRequest: () => Promise.resolve(null),
+          getChangeRequest: () => Promise.resolve(ticket),
+          commentOnChangeRequest: () => Promise.resolve({ commentId: 'c' }),
+          pollChangeRequestEvents: () => Promise.resolve({ kind: 'not_modified' }),
+          runnerTools: o.runnerTools ?? [
+            {
+              name: 'stubctl',
+              version: '1.0.0',
+              tokenEnv: 'STUB_TOKEN',
+              artifacts: [{ arch: 'amd64', url: 'https://x.test/stubctl.tgz', sha256: SHA }],
+            },
+          ],
+        },
+      };
+    },
+  };
+}
+
+const deps: PluginDeps = {
+  config: {},
+  fetch: () => Promise.resolve(new Response('{}', { status: 200 })),
+  now: () => new Date('2026-01-01T00:00:00Z'),
+  publicOrigin: 'https://desk.test',
+  log: { warn: () => undefined },
+};
+
+const fixtures: ContractFixtures = {
+  connection: { connectionId: 'c1', externalId: 'acct', config: {}, credential: { token: SECRET } },
+  webhook: {
+    headers: { 'x-sig': 'good' },
+    rawBody: '{"a":1}',
+    secret: 's',
+    expectSide: 'board',
+    badHeaders: { 'x-sig': 'bad' },
+  },
+  boardPath: 'b',
+  ticketRef: '1',
+  repoPath: 'o/r',
+  branch: 'feat',
+  form: { methodId: 'token', fields: { token: SECRET } },
+};
+
+function failed(report: ContractReport): string[] {
+  return report.checks.filter((c) => !c.ok).map((c) => c.name);
+}
+
+describe('runContractChecks', () => {
+  it('a well-formed stub package passes every check', async () => {
+    const report = await runContractChecks({ pkg: stubPackage(), deps, fixtures });
+    expect(report.failures).toEqual([]);
+    expect(failed(report)).toEqual([]);
+    expect(report.checks.length).toBeGreaterThan(8);
+  });
+
+  it('a package whose getTicket returns an extra Buffer field fails "plain data"', async () => {
+    const pkg = stubPackage({ getTicket: () => Promise.resolve({ ...ticket, raw: Buffer.from('x') }) });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toContain('plain data: board.getTicket');
+    expect(report.failures.length).toBeGreaterThan(0);
+  });
+
+  it('a verifier that accepts a tampered body fails', async () => {
+    const pkg = stubPackage({ verifyWebhook: () => Promise.resolve('ok') });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toEqual(
+      expect.arrayContaining(['verifyWebhook rejects tampered body', 'verifyWebhook rejects bad headers']),
+    );
+  });
+
+  it('a thrown plain Error fails "PluginError only"', async () => {
+    const pkg = stubPackage({ getTicket: () => Promise.reject(new Error('boom')) });
+    const failingDeps: PluginDeps = { ...deps, fetch: () => Promise.resolve(new Response('', { status: 200 })) };
+    const report = await runContractChecks({ pkg, deps: failingDeps, fixtures });
+    expect(failed(report)).toContain('PluginError only: board.getTicket');
+  });
+
+  it('a runner tool with an http URL fails', async () => {
+    const pkg = stubPackage({
+      runnerTools: [
+        {
+          name: 'stubctl',
+          version: '1.0.0',
+          tokenEnv: 'STUB_TOKEN',
+          artifacts: [{ arch: 'amd64', url: 'http://x.test/stubctl.tgz', sha256: SHA }],
+        },
+      ],
+    });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toContain('runnerTools use https and sha256');
+  });
+
+  it('a runner tool with a short sha256 fails', async () => {
+    const pkg = stubPackage({
+      runnerTools: [
+        {
+          name: 'stubctl',
+          version: '1.0.0',
+          tokenEnv: 'STUB_TOKEN',
+          artifacts: [{ arch: 'amd64', url: 'https://x.test/a.tgz', sha256: 'abc' }],
+        },
+      ],
+    });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toContain('runnerTools use https and sha256');
+  });
+
+  it('a manifest with another contract major fails', async () => {
+    const pkg = stubPackage({ manifest: { ...manifest, contractVersion: '2.0.0' } });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toContain('contractVersion major matches');
+  });
+
+  it('a manifest that does not parse fails and stops early', async () => {
+    const pkg = stubPackage({ manifest: { ...manifest, id: 'NOPE' } });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toContain('manifest parses');
+  });
+
+  it('an offered part that is missing fails', async () => {
+    const pkg = stubPackage({ manifest: { ...manifest, offers: { ...manifest.offers, identity: true } } });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toContain('declared parts exist');
+  });
+
+  it('a secret shape that matches no fixture credential fails', async () => {
+    const pkg = stubPackage({ manifest: { ...manifest, secretShapes: ['zzz_[0-9]{4}'] } });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toContain('secretShapes match fixture credentials');
+  });
+
+  it('a webhook parse with the wrong side fails', async () => {
+    const report = await runContractChecks({
+      pkg: stubPackage(),
+      deps,
+      fixtures: { ...fixtures, webhook: { ...fixtures.webhook!, expectSide: 'code' } },
+    });
+    expect(failed(report)).toContain('parseWebhook side matches');
+  });
+});
+
+describe('recordedTransport', () => {
+  it('answers a matching exchange with its status, body and headers', async () => {
+    const t = recordedTransport([
+      { method: 'GET', url: 'https://x.test/a', status: 201, body: { ok: true }, headers: { 'x-h': '1' } },
+      { method: 'POST', url: /\/b$/, status: 200, body: 'raw' },
+    ]);
+    const a = await t.fetch('https://x.test/a');
+    expect(a.status).toBe(201);
+    expect(await a.json()).toEqual({ ok: true });
+    expect(a.headers.get('x-h')).toBe('1');
+    const b = await t.fetch('https://x.test/b', { method: 'POST' });
+    expect(await b.text()).toBe('raw');
+    expect(t.unmatched()).toEqual([]);
+  });
+
+  it('reports unmatched requests', async () => {
+    const t = recordedTransport([{ method: 'GET', url: 'https://x.test/a', status: 200 }]);
+    const res = await t.fetch('https://x.test/other', { method: 'DELETE' });
+    expect(res.status).toBe(404);
+    expect(t.unmatched()).toEqual(['DELETE https://x.test/other']);
+  });
+});

@@ -1,9 +1,11 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError, type Client } from '@temporalio/client';
 import { and, asc, desc, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import {
   agents,
+  connections,
   inboundEvents,
   projects,
   runEvents,
@@ -27,6 +29,7 @@ import {
   RunStatus,
   STOPPABLE_RUN_STATUSES,
   TicketKind,
+  TicketSide,
   TranscriptKind,
   TriggerSource,
   PauseReason,
@@ -61,6 +64,8 @@ import { usageFor } from './run-usage';
 
 /** The log endpoint has no pagination in the contract: it returns at most the newest LOG_CAP events, oldest first. */
 export const LOG_CAP = 5000;
+/** Provider id for a run whose project row is gone from the lookup (never expected: runs cascade with the project). */
+const UNKNOWN_PROVIDER = 'unknown';
 
 const isFinal = (status: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(status);
 
@@ -85,6 +90,9 @@ interface ProjectLimits {
   timeoutSeconds: number;
   idleEndSeconds: number;
   pausedKeepSeconds: number;
+  /** The providers behind the project's board and code connections: the run's ticket and change request come from one. */
+  boardProvider: string;
+  codeProvider: string;
 }
 
 @Injectable()
@@ -133,6 +141,7 @@ export class RunsService {
     limits: ProjectLimits | undefined,
     queuePosition: number | null,
   ): Omit<RunListItem, 'ticketRunCount' | 'linkedTickets' | 'usage'> {
+    const ticketSide = TicketSide.parse(row.ticketSide);
     return {
       id: row.id,
       number: row.number,
@@ -153,7 +162,6 @@ export class RunsService {
       ticket: {
         ref: row.ticketRef,
         kind: TicketKind.parse(row.ticketKind),
-        number: row.ticketNumber ?? 0,
         title: row.ticketTitle ?? '',
         url: row.ticketUrl ?? '',
         labels: row.ticketLabels,
@@ -185,6 +193,13 @@ export class RunsService {
       reopenedAt: row.reopenedAt?.toISOString() ?? null,
       waitReason: waitReasonOf(row.waitReason),
       queuePosition,
+      ticketSide,
+      ticketProvider: (ticketSide === 'code' ? limits?.codeProvider : limits?.boardProvider) ?? UNKNOWN_PROVIDER,
+      // Stored together by the worker; one without the other is no change request.
+      changeRequest:
+        row.changeRequestRef !== null && row.changeRequestUrl !== null
+          ? { ref: row.changeRequestRef, url: row.changeRequestUrl, provider: limits?.codeProvider ?? UNKNOWN_PROVIDER }
+          : null,
     };
   }
 
@@ -250,14 +265,20 @@ export class RunsService {
     const out = new Map<string, ProjectLimits>();
     const ids = [...new Set(rows.map((r) => r.projectId))];
     if (ids.length === 0) return out;
+    const board = alias(connections, 'board');
+    const code = alias(connections, 'code');
     const found = await tx
       .select({
         id: projects.id,
         timeoutSeconds: projects.timeoutSeconds,
         idleEndSeconds: projects.idleEndSeconds,
         pausedKeepSeconds: projects.pausedKeepSeconds,
+        boardProvider: board.provider,
+        codeProvider: code.provider,
       })
       .from(projects)
+      .innerJoin(board, eq(board.id, projects.boardConnectionId))
+      .innerJoin(code, eq(code.id, projects.codeConnectionId))
       .where(inArray(projects.id, ids));
     for (const p of found) out.set(p.id, p);
     return out;

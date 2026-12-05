@@ -9,6 +9,7 @@ import {
   transcriptFixtures,
   transcriptStateFixtures,
 } from '@/mocks';
+import { mixedRunRefs, pendingRunRefs } from '@/mocks/dto/runs';
 import { ProjectShellFrame, type ProjectShellFrameProps } from './projectShellFrame';
 import { RunDetail, type RunDetailProps } from './RunDetail';
 import { RunTerminalArea, type RunTerminalAreaProps } from './RunTerminalArea';
@@ -87,6 +88,26 @@ export const RunSucceeded: Story = {
   decorators: artboard(1440, 900),
   globals: viewport(1440, 900),
   args: { data: runDetails.RunSucceeded, lines: terminalByRun[60] },
+};
+/** A run on a Jira ticket that opened a GitLab merge request: the header reads "/code-build on ACME-142 opened !48" with an action for each. */
+export const RunSucceededMixed: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: { ...runDetails.RunSucceeded, run: { ...runDetails.RunSucceeded.run, command: '/code-build' } },
+    lines: terminalByRun[60],
+    refs: mixedRunRefs,
+  },
+};
+/** The same run before it opened its change request: one ref, the ticket action, and "No change request yet". */
+export const RunChangeRequestNotOpened: Story = {
+  decorators: artboard(1440, 900),
+  globals: viewport(1440, 900),
+  args: {
+    data: { ...runDetails.RunSucceeded, run: { ...runDetails.RunSucceeded.run, command: '/code-build' } },
+    lines: terminalByRun[60],
+    refs: pendingRunRefs,
+  },
 };
 /** Run 60 with its Prompt section open (prototype board RunPrompt). */
 export const RunPrompt: Story = {

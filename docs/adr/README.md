@@ -127,6 +127,8 @@ The choice and the concrete rules that follow from it.
 | [0042](0042-answer-agent-question-from-the-ticket.md)                  | Answer an agent's question from the ticket with a reserved `/reply` comment                          | Accepted                            | 2026-11-30 |
 | [0043](0043-hierarchical-resource-gate.md)                             | One platform-wide gate admits runs against hierarchical CPU and RAM limits                           | Accepted                            | 2026-12-01 |
 | [0044](0044-platform-org-allocations-table.md)                         | Org allocations live in a platform table without `org_id`                                            | Accepted                            | 2026-12-01 |
+| [0045](0045-provider-plugin-sdk-and-independent-plugin-packages.md)    | Provider plugin SDK and independent plugin packages, with the Jira and Trello paper review           | Accepted                            | 2026-12-04 |
+| [0046](0046-runner-tools-installed-at-pod-start.md)                    | Runner tools installed at pod start                                                                  | Accepted                            | 2026-12-04 |
 
 The specs these ADRs come from were marked "draft for review" when written; the
 ADRs are recorded as Accepted because implementation has started on them (the

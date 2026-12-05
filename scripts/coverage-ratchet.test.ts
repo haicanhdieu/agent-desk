@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { checkBaselineNotLowered, checkRatchet, improvementNotices, raiseBaseline } from './coverage-ratchet';
 
-const PKGS = ['api', 'worker', 'core', 'db', 'web', 'contracts'];
+const PKGS = [
+  'api',
+  'worker',
+  'core',
+  'db',
+  'web',
+  'contracts',
+  'plugin-sdk',
+  'plugin-github',
+  'plugin-gitlab',
+  'plugin-fake',
+];
 const base = { lines: 80, branches: 70 };
 const baselineOf = (over: Record<string, Partial<typeof base>> = {}) =>
   Object.fromEntries(PKGS.map((p) => [p, { ...base, ...over[p] }]));
@@ -33,6 +44,19 @@ describe('checkRatchet', () => {
     const baseline = baselineOf();
     delete baseline.db;
     expect(checkRatchet(summaryOf(), baseline)).toEqual(['db: no coverage baseline is recorded']);
+  });
+
+  it('treats a plugin package with no baseline entry as a first run, not a failure', () => {
+    const baseline = baselineOf();
+    for (const p of ['plugin-sdk', 'plugin-github', 'plugin-gitlab', 'plugin-fake']) delete baseline[p];
+    expect(checkRatchet(summaryOf(), baseline)).toEqual([]);
+  });
+
+  it('still checks a plugin package once it has a baseline entry', () => {
+    const summary = summaryOf({ 'plugin-gitlab': { lines: 70 } });
+    expect(checkRatchet(summary, baselineOf())).toEqual([
+      'plugin-gitlab: lines coverage 70% dropped below the baseline 80% (allowed minimum 79.5%)',
+    ]);
   });
 
   it('rejects a malformed baseline', () => {

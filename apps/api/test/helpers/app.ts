@@ -5,17 +5,16 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Logger } from 'pino';
 import {
   MemorySecretStore,
-  createAdapterRegistry,
+  createPluginHost,
   systemClock,
+  type ProviderRegistry,
   type Clock,
-  type AdapterRegistry,
   type AgentHttpGet,
   type KubeGateway,
 } from '@agentdesk/core';
 import { createDb, seedPlatformAdmin, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { AGENT_HTTP } from '../../src/agents/agent-http.provider';
-import { ADAPTER_REGISTRY } from '../../src/adapters/adapter-registry.module';
 import { AppModule } from '../../src/app.module';
 import { configureApp, createAdapter } from '../../src/bootstrap';
 import { CLOCK } from '../../src/common/clock';
@@ -27,7 +26,9 @@ import { KUBE_GATEWAY } from '../../src/kube/kube-gateway.module';
 import { PR_STATE_LOOKUP, PR_STATE_LOOKUP_DEFAULTS, type PrStateLookupOptions } from '../../src/tickets/pr-state-cache';
 import { SECRET_STORE } from '../../src/secrets/secret-store.module';
 import { TEMPORAL_CLIENT } from '../../src/temporal/temporal-client.module';
+import { PLUGIN_HOST, PROVIDER_REGISTRY } from '../../src/providers/plugin-host.module';
 import { FakeTemporalClient } from './fake-temporal';
+import { freshStateDir, wideFakeHost } from './fixtures';
 
 export { FakeTemporalClient } from './fake-temporal';
 
@@ -44,7 +45,7 @@ export function validEnv(overrides: Record<string, string> = {}): Record<string,
     BETTER_AUTH_SECRET: 'test-only-better-auth-secret-0123456789abcdef',
     KUBE_MODE: 'fake',
     RUNNER_IMAGE: 'agentdesk-runner:test',
-    ENABLE_FAKE_PROVIDER: 'true',
+    PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board',
     AUTH_DEV_LOGIN: 'true',
     ...overrides,
   };
@@ -55,8 +56,8 @@ export interface TestAppOptions {
   env?: Record<string, string>;
   /** Test-only controllers registered next to the real ones. */
   controllers?: Type[];
-  /** Wraps the real adapter registry (e.g. to widen the fake provider's repo list). */
-  wrapAdapters?: (real: AdapterRegistry) => AdapterRegistry;
+  /** Widens the fake provider's repo list so projects can be created for arbitrary repoPaths. */
+  wideFakeRepos?: boolean;
   /** Replaces the Kubernetes gateway (default: built from config, i.e. the file-backed fake). */
   kube?: KubeGateway;
   /** Replaces the HTTP GET the agent model list uses (default: the guarded transport). */
@@ -105,12 +106,24 @@ async function releasePg(): Promise<void> {
 export async function createTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   const own = options.pg === undefined;
   const pg = options.pg ?? (await acquirePg());
+  // The fake plugin reads FAKE_STATE_DIR from process.env, so each test app gets its own folder for the
+  // lifetime of the app and the previous value is put back on close.
+  const stateDir = options.env?.FAKE_STATE_DIR ?? freshStateDir();
+  const hadStateDir = Object.prototype.hasOwnProperty.call(process.env, 'FAKE_STATE_DIR');
+  const previousStateDir = process.env.FAKE_STATE_DIR;
+  const restoreStateDir = (): void => {
+    if (hadStateDir) process.env.FAKE_STATE_DIR = previousStateDir;
+    else delete process.env.FAKE_STATE_DIR;
+  };
+  process.env.FAKE_STATE_DIR = stateDir;
   try {
     const config = parseConfig(
       validEnv({
         DATABASE_APP_URL: pg.appUrl,
         DATABASE_OWNER_URL: pg.ownerUrl,
         DATABASE_ADMIN_URL: pg.adminUrl,
+        PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board',
+        FAKE_STATE_DIR: stateDir,
         ...options.env,
       }),
     );
@@ -126,17 +139,19 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       builder
         .overrideProvider(PR_STATE_LOOKUP)
         .useValue({ clock: systemClock, ...PR_STATE_LOOKUP_DEFAULTS, ...options.prStateLookup });
+    if (options.wideFakeRepos)
+      builder.overrideProvider(PLUGIN_HOST).useFactory({
+        inject: [DB, SECRET_STORE, PROVIDER_REGISTRY],
+        factory: (d: Db, s: MemorySecretStore, registry: ProviderRegistry) =>
+          wideFakeHost(
+            createPluginHost({ db: d, secrets: s, registry, clock: systemClock, log: createLogger('silent') }),
+          ),
+      });
     const moduleRef = await builder
       .overrideProvider(CONFIG)
       .useValue(config)
       .overrideProvider(DB)
       .useValue(db)
-      .overrideProvider(ADAPTER_REGISTRY)
-      .useValue(
-        options.wrapAdapters
-          ? options.wrapAdapters(createAdapterRegistry(config, systemClock))
-          : createAdapterRegistry(config, systemClock),
-      )
       .overrideProvider(LOGGER)
       .useValue(options.logger ?? createLogger('silent'))
       .overrideProvider(SECRET_STORE)
@@ -160,10 +175,12 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
         if (closed) return;
         closed = true;
         await app.close();
+        restoreStateDir();
         if (own) await releasePg();
       },
     };
   } catch (err) {
+    restoreStateDir();
     if (own) await releasePg();
     throw err;
   }

@@ -1,6 +1,7 @@
-import type { ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
-import type { ProjectMenuProps } from '@/components';
+import type { ConnectionHealth, ProjectConnectionDto, ProjectDto, ProviderDto } from '@agentdesk/contracts';
+import type { ProjectMenuProps, RepoBlockProps } from '@/components';
 import type { ConnectionStatus, PollInterval, Project } from '@/mocks/types';
+import type { ConnectionPanelProps } from '@/screens/DeskAgentPanels';
 import { relativeTime } from '../relativeTime';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -74,6 +75,98 @@ export function toProject(dto: ProjectDto, connection: ConnectionStatus, org: st
     running: Math.max(0, dto.counts.running - dto.counts.needsYou),
     queued: dto.counts.queued,
     lastRun: dto.lastRunAt ? relativeTime(dto.lastRunAt, now) : '—',
+  };
+}
+
+/** The slice of a project that tells its repository side and its board side apart. */
+export type ProjectSides = Pick<
+  ProjectDto,
+  | 'codeProvider'
+  | 'boardProvider'
+  | 'codeHealth'
+  | 'boardHealth'
+  | 'boardPath'
+  | 'boardAccountName'
+  | 'codeAccountName'
+  | 'repoPath'
+  | 'defaultBranch'
+>;
+
+/** A provider's name from its plugin; one that is not installed any more is named from its id ("trello" is "Trello"). */
+export const providerDisplayName = (id: string, providers: readonly ProviderDto[]): string =>
+  providers.find((p) => p.id === id)?.displayName ?? `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
+
+/** The two lists the project banners are drawn from: each provider once, by what its connection needs. */
+export function projectNoticesOf(
+  dto: ProjectSides,
+  providers: readonly ProviderDto[],
+): { needsReconnect: ProviderDto[]; unavailable: ProviderDto[] } {
+  const needsReconnect: ProviderDto[] = [];
+  const unavailable: ProviderDto[] = [];
+  const add = (provider: string | null, health: ConnectionHealth) => {
+    if (provider === null || health === 'working') return;
+    const list = health === 'needs_reconnect' ? needsReconnect : unavailable;
+    if (list.some((p) => p.id === provider)) return;
+    // A plugin that is gone has no entry in the catalog: the notice still names it, from its id.
+    list.push(
+      providers.find((p) => p.id === provider) ?? {
+        id: provider,
+        displayName: providerDisplayName(provider, providers),
+        logo: null,
+        changeRequestLabel: 'Change request',
+        capabilities: { code: false, board: false, identity: false },
+        connect: [],
+        intake: [],
+      },
+    );
+  };
+  add(dto.codeProvider, dto.codeHealth);
+  add(dto.boardProvider, dto.boardHealth);
+  return { needsReconnect, unavailable };
+}
+
+/** The side menu's Board block: "{Provider} · {account} / {board}" with its health; none while the connection is missing. */
+export function boardLineOf(dto: ProjectSides, providers: readonly ProviderDto[]): RepoBlockProps['board'] {
+  if (dto.boardProvider === null) return undefined;
+  return {
+    provider: providerDisplayName(dto.boardProvider, providers),
+    account: dto.boardAccountName ?? '—',
+    name: dto.boardPath,
+    health: dto.boardHealth,
+  };
+}
+
+/** What the Repository block shows for a repository side that does not work; a working side keeps its trigger status. */
+export function repoSideStatus(health: ConnectionHealth, working: RepoBlockProps['status']): RepoBlockProps['status'] {
+  if (health === 'needs_reconnect') return { tone: 'warn', text: 'Needs reconnect' };
+  if (health === 'unavailable') return { tone: 'off', text: 'Unavailable' };
+  return working;
+}
+
+const connectionName = (provider: string | null, account: string | null, providers: readonly ProviderDto[]) => {
+  const name = provider === null ? 'Not connected' : providerDisplayName(provider, providers);
+  return account === null ? name : `${name}, ${account}`;
+};
+
+/** The Repository and board panel: both sides with their connection, health, and the board's last event line. */
+export function connectionPanelOf(
+  dto: ProjectSides,
+  providers: readonly ProviderDto[],
+  lastEvent?: string,
+): Pick<ConnectionPanelProps, 'repository' | 'board'> {
+  return {
+    repository: {
+      connection: connectionName(dto.codeProvider, dto.codeAccountName, providers),
+      health: dto.codeHealth,
+      repo: dto.repoPath,
+      defaultBranch: dto.defaultBranch ?? '—',
+    },
+    board: {
+      connection: connectionName(dto.boardProvider, dto.boardAccountName, providers),
+      health: dto.boardHealth,
+      name: dto.boardPath,
+      ...(lastEvent !== undefined && { lastEvent }),
+    },
   };
 }
 

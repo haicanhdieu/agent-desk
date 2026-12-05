@@ -1,7 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
@@ -10,18 +7,20 @@ import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { createLocalTestEnv } from './helpers/temporal-env';
 import { Worker } from '@temporalio/worker';
 import {
-  FakeStore,
   TASK_QUEUE,
   copyRoleTemplates,
   WORKFLOW,
-  createAdapterRegistry,
+  MemorySecretStore,
+  ProviderReauthRequiredError,
+  ProviderUnavailableError,
+  createPluginHost,
+  createProviderRegistry,
   parseConfig,
   pollScheduleId,
-  type AdapterRegistry,
+  stubProviderPackage,
   type Clock,
   type Config,
-  type PollCursor,
-  type PollResult,
+  type PluginHost,
   type ReplyUpdater,
   type WorkflowStarter,
 } from '@agentdesk/core';
@@ -53,19 +52,46 @@ import {
 let pgx: TestPg;
 let db: Db;
 let admin: pg.Pool;
-let dir: string;
 let config: Config;
-let store: FakeStore;
-let registry: AdapterRegistry;
 
-/** A settable clock; starts at real time so comments created through the fake store stay "now". */
+/** A settable clock; starts at real time so comments added to the stub board stay "now". */
 let nowMs = Date.now();
 const clock: Clock = { now: () => new Date(nowMs) };
 const advance = (seconds: number) => void (nowMs += seconds * 1000);
 
-/** pollEvents override for the next calls; undefined = the real fake board. */
+/** The board connection's poll answer, as the plugin contract has it (a rate limit or a reauth is thrown, not returned). */
+interface BoardEvent {
+  deliveryId: string;
+  commentId: string;
+  externalId: string;
+  path: string;
+  ticketRef: string;
+  body: string;
+  author: string;
+  authorId?: string;
+  authorTrusted: boolean;
+  createdAt: string;
+}
+interface PollCursor {
+  since: string;
+  etag: string | null;
+}
+type PollResult = { kind: 'not_modified' } | { kind: 'events'; events: BoardEvent[]; cursor: PollCursor };
+
+/** The comments on the stub board; the default poll answers with the ones after the cursor (undefined = that). */
+const boardComments: BoardEvent[] = [];
 let pollImpl: ((cursor: PollCursor) => Promise<PollResult>) | undefined;
+/** What the activity asked the board connection's pollEvents for. */
+const pollInputs: { boardPath: string; cursor: PollCursor }[] = [];
 let pollCalls = 0;
+
+async function defaultPoll(boardPath: string, cursor: PollCursor): Promise<PollResult> {
+  const fresh = boardComments
+    .filter((c) => c.path === boardPath && c.createdAt > cursor.since)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const last = fresh.at(-1);
+  return { kind: 'events', events: fresh, cursor: { since: last?.createdAt ?? cursor.since, etag: cursor.etag } };
+}
 
 const started: string[] = [];
 const updates: { workflowId: string; name: string; updateId: string }[] = [];
@@ -90,9 +116,53 @@ const schedules: PollScheduleOps = {
   startResume: async (i) => void scheduleCalls.push(`resume:${i.projectId}:${i.until}`),
 };
 
+/** A real plugin host over a stub `fake` provider whose board connection polls the stub board. */
+function stubHost(): PluginHost {
+  const log = { warn: () => undefined };
+  type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
+  // Only the methods the intake calls are given; the rest of each part is never reached (as in core's intake test).
+  const runtime: Runtime = {
+    board: {
+      pollEvents: async (_ctx: unknown, i: { boardPath: string; cursor: PollCursor }) => {
+        pollCalls += 1;
+        pollInputs.push(i);
+        return pollImpl ? pollImpl(i.cursor) : defaultPoll(i.boardPath, i.cursor);
+      },
+      getTicket: async (_ctx: unknown, i: { ref: string }) => ({
+        ref: i.ref,
+        kind: 'issue',
+        title: 'T',
+        url: `http://fake.invalid/issues/${i.ref}`,
+        labels: [],
+        linkedRefs: [],
+      }),
+      comment: async () => ({ commentId: 'posted-1' }),
+    } as unknown as Runtime['board'],
+    code: { checkoutRef: () => 'main' } as unknown as Runtime['code'],
+  };
+  return createPluginHost({
+    db,
+    secrets: new MemorySecretStore(),
+    registry: createProviderRegistry({
+      enabled: ['fake-code', 'fake-board'],
+      packages: [stubProviderPackage({ id: 'fake', runtime })],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: 'http://localhost',
+        log,
+      }),
+      log,
+    }),
+    clock,
+    log,
+  });
+}
+
 const deps = (over: Partial<PollDeps> = {}): PollDeps => ({
   db,
-  registry,
+  host: stubHost(),
   starter,
   clock,
   config,
@@ -177,12 +247,28 @@ async function seed(
     }
     return p!.id;
   });
-  await store.addTicket({ repoPath, number: 7, kind: 'issue', title: 'T', labels: [] });
   return { orgId, projectId, repoPath, author, ownerId };
 }
 
-const comment = (s: Seed, body = '/code-review', author = s.author) =>
-  store.addComment({ repoPath: s.repoPath, ticketRef: '7', body, author, authorAssociation: 'MEMBER' });
+let commentSeq = 0;
+const comment = (s: Seed, body = '/code-review', author = s.author, ticketRef = '7') => {
+  commentSeq += 1;
+  const created: BoardEvent & { id: string } = {
+    id: String(commentSeq),
+    deliveryId: `poll-${commentSeq}`,
+    commentId: String(commentSeq),
+    externalId: `fake-${s.orgId}`,
+    path: s.repoPath,
+    ticketRef,
+    body,
+    author,
+    authorId: author,
+    authorTrusted: true,
+    createdAt: new Date(nowMs).toISOString(),
+  };
+  boardComments.push(created);
+  return Promise.resolve(created);
+};
 const cursorOf = async (s: Seed) =>
   (await withOrg(db, s.orgId, (tx) => tx.select().from(pollCursors).where(eq(pollCursors.projectId, s.projectId))))[0]!;
 const runsOf = (s: Seed) => withOrg(db, s.orgId, (tx) => tx.select().from(runs).where(eq(runs.projectId, s.projectId)));
@@ -193,7 +279,6 @@ beforeAll(async () => {
   const adminUrl = new URL(pgx.adminUrl);
   adminUrl.pathname = '/agentdesk';
   admin = new pg.Pool({ connectionString: adminUrl.toString() });
-  dir = await mkdtemp(join(tmpdir(), 'poll-'));
   config = parseConfig({
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: 'http://localhost:5173',
@@ -204,34 +289,24 @@ beforeAll(async () => {
     TEMPORAL_NAMESPACE: 'default',
     BETTER_AUTH_SECRET: 'x'.repeat(32),
     RUNNER_IMAGE: 'agentdesk/runner-claude:test',
-    ENABLE_FAKE_PROVIDER: 'true',
-    FAKE_STATE_DIR: join(dir, 'fake'),
   });
-  store = new FakeStore(config.FAKE_STATE_DIR);
-  const real = createAdapterRegistry(config, clock);
-  registry = {
-    ...real,
-    board: (provider) => {
-      const board = real.board(provider);
-      return Object.assign(Object.create(board), {
-        pollEvents: async (project: Parameters<typeof board.pollEvents>[0], cursor: PollCursor) => {
-          pollCalls += 1;
-          return pollImpl ? pollImpl(cursor) : board.pollEvents(project, cursor);
-        },
-      });
-    },
-  };
 }, 180_000);
 afterAll(async () => {
   await admin?.end();
   await db?.close();
   await pgx?.stop();
-  if (dir) await rm(dir, { recursive: true, force: true });
 });
+
+/** A plugin's rate limit: the host maps it to ProviderUnavailableError carrying the plugin's retryAfter. */
+const rateLimited = (retryAfter?: string) => async (): Promise<PollResult> => {
+  throw new ProviderUnavailableError({ rateLimited: true, ...(retryAfter !== undefined ? { retryAfter } : {}) });
+};
 
 const reset = () => {
   pollImpl = undefined;
   pollCalls = 0;
+  pollInputs.length = 0;
+  boardComments.length = 0;
   started.length = 0;
   updates.length = 0;
   scheduleCalls.length = 0;
@@ -251,6 +326,16 @@ describe('pollOnce', () => {
     expect(cur.lastPolledAt?.getTime()).toBe(nowMs);
     const inbound = await withOrg(db, s.orgId, (tx) => tx.select().from(inboundEvents));
     expect(inbound.map((e) => [e.channel, e.deliveryId])).toEqual([['poll', `poll-${c.id}`]]);
+  });
+
+  it('polling a fake-board project hands FB refs to intake', async () => {
+    reset();
+    const s = await seed();
+    await comment(s, '/code-review', s.author, 'FB-12');
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollInputs).toEqual([{ boardPath: s.repoPath, cursor: { since: expect.any(String), etag: null } }]);
+    expect((await runsOf(s))[0]).toMatchObject({ ticketRef: 'FB-12', ticketSide: 'board' });
+    expect(started).toHaveLength(1);
   });
 
   it('a /reply comment answers the one waiting run through a replyRun update and starts no run', async () => {
@@ -337,6 +422,7 @@ describe('pollOnce', () => {
     await admin.query(`update runs set status = 'running', started_at = now() - interval '1 hour' where id = $1`, [
       origin!.id,
     ]);
+    advance(1);
     const bot = await comment(s, '/second', config.BOT_NAME);
     expect(await pollOnce(deps(), s)).toBe('ok');
     const followUp = (await runsOf(s)).find((r) => r.id !== origin!.id);
@@ -399,7 +485,9 @@ describe('pollOnce', () => {
   it('revoked credentials set paused_reason, ask for a pause, and later ticks do not poll', async () => {
     reset();
     const s = await seed();
-    pollImpl = async () => ({ kind: 'revoked' });
+    pollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
     expect(await pollOnce(deps(), s)).toEqual({ pause: 'token_revoked' });
     expect((await cursorOf(s)).pausedReason).toBe('token_revoked');
     expect(pollCalls).toBe(1);
@@ -411,7 +499,7 @@ describe('pollOnce', () => {
     reset();
     const s = await seed();
     const resetAt = new Date(nowMs + 120_000);
-    pollImpl = async () => ({ kind: 'rate_limited', resetAt });
+    pollImpl = rateLimited(resetAt.toISOString());
     expect(await pollOnce(deps(), s)).toEqual({ pause: 'rate_limited', until: resetAt.toISOString() });
     const cur = await cursorOf(s);
     expect([cur.pausedReason, cur.nextPollAt?.getTime()]).toEqual(['rate_limited', resetAt.getTime()]);
@@ -445,19 +533,46 @@ describe('pollOnce', () => {
     expect(cur.lastError).not.toContain('SECRET');
   });
 
+  it('rate_limited backs off until retryAfter, and falls back to a back-off when the plugin gives no time', async () => {
+    reset();
+    const s = await seed();
+    const retryAfter = new Date(nowMs + 90_000).toISOString();
+    pollImpl = rateLimited(retryAfter);
+    expect(await pollOnce(deps(), s)).toEqual({ pause: 'rate_limited', until: retryAfter });
+    expect((await cursorOf(s)).nextPollAt?.toISOString()).toBe(retryAfter);
+    advance(89);
+    expect(await pollOnce(deps(), s)).toBe('skipped');
+    expect(pollCalls).toBe(1);
+
+    const none = await seed();
+    pollImpl = rateLimited();
+    expect(await pollOnce(deps(), none)).toEqual({ backoffSeconds: 600 });
+    expect((await cursorOf(none)).pausedReason).toBeNull();
+  });
+
+  it('a connection that cannot be loaded backs off instead of failing the tick', async () => {
+    reset();
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(connections).set({ provider: 'removed-plugin' }).where(eq(connections.orgId, s.orgId)),
+    );
+    expect(await pollOnce(deps(), s)).toEqual({ backoffSeconds: 600 });
+    expect(pollCalls).toBe(0);
+  });
+
   it('rate limit reset times are validated: NaN backs off, past clamps to now, far future clamps to the cap', async () => {
     reset();
     const nan = await seed();
-    pollImpl = async () => ({ kind: 'rate_limited', resetAt: new Date(Number.NaN) });
+    pollImpl = rateLimited('not a time');
     expect(await pollOnce(deps(), nan)).toEqual({ backoffSeconds: 600 });
     expect((await cursorOf(nan)).pausedReason).toBeNull();
 
     const past = await seed();
-    pollImpl = async () => ({ kind: 'rate_limited', resetAt: new Date(nowMs - 86_400_000) });
+    pollImpl = rateLimited(new Date(nowMs - 86_400_000).toISOString());
     expect(await pollOnce(deps(), past)).toEqual({ pause: 'rate_limited', until: new Date(nowMs).toISOString() });
 
     const far = await seed();
-    pollImpl = async () => ({ kind: 'rate_limited', resetAt: new Date(nowMs + 365 * 86_400_000) });
+    pollImpl = rateLimited(new Date(nowMs + 365 * 86_400_000).toISOString());
     const cap = Math.max(config.POLL_MAX_BACKOFF_SECONDS, 3600) * 1000;
     expect(await pollOnce(deps(), far)).toEqual({ pause: 'rate_limited', until: new Date(nowMs + cap).toISOString() });
     expect((await cursorOf(far)).nextPollAt?.getTime()).toBe(nowMs + cap);
@@ -472,16 +587,15 @@ describe('pollOnce', () => {
       cursor: { since: new Date(nowMs + 5000).toISOString(), etag: 'new' },
       events: [
         {
-          provider: 'fake',
           // NUL bytes are rejected by Postgres text columns: the inbound insert itself fails.
           deliveryId: 'poll-\u0000bad',
           commentId: 'c1',
           externalId: `fake-${s.orgId}`,
-          repoPath: s.repoPath,
+          path: s.repoPath,
           ticketRef: '7',
           body: '/code-review',
           author: 'alice',
-          authorAssociation: 'MEMBER',
+          authorTrusted: true,
           createdAt: new Date(nowMs).toISOString(),
         },
       ],
@@ -550,7 +664,7 @@ describe('pollOnce: suspended organization', () => {
     expect(await runsOf(s)).toHaveLength(0);
     expect(started).toHaveLength(0);
 
-    await new Promise((r) => setTimeout(r, 5));
+    advance(1);
     await comment(s);
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(await runsOf(s)).toHaveLength(1);
@@ -651,7 +765,9 @@ describe('PollOnceWorkflow against a Temporal server', () => {
     reset();
     const s = await seed();
     await makeSchedule(s);
-    pollImpl = async () => ({ kind: 'revoked' });
+    pollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
     const outcome = await env.client.workflow.execute(WORKFLOW.pollOnce, {
       taskQueue: TASK_QUEUE,
       workflowId: `t-revoked-${s.projectId}`,
@@ -667,7 +783,7 @@ describe('PollOnceWorkflow against a Temporal server', () => {
     const s = await seed();
     await makeSchedule(s);
     const resetAt = new Date(Date.now() + 2000);
-    pollImpl = async () => ({ kind: 'rate_limited', resetAt });
+    pollImpl = rateLimited(resetAt.toISOString());
     await env.client.workflow.execute(WORKFLOW.pollOnce, {
       taskQueue: TASK_QUEUE,
       workflowId: `t-rl-${s.projectId}`,

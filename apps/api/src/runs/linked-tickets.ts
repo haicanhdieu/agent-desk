@@ -9,15 +9,16 @@ type RunRow = typeof runs.$inferSelect;
  *  overlaps the page's issue refs or the refs of the page PRs' newest links (one statement, CTE + distinct on). */
 export interface NewestLink {
   ref: string;
-  number: number;
   refs: string[];
 }
+
+/** Refs in natural order, as the provider writes them: `#2` before `#10`, `FB-9` before `FB-10`. */
+export const compareRefs = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true });
 
 /** Newest run snapshot per ref (distinct on (ticket_ref) … order by ticket_ref, queued_at desc, id desc). */
 export interface TicketSnapshot {
   ref: string;
   kind: TicketKind;
-  number: number;
   title: string;
   url: string;
   labels: TicketDto['labels'];
@@ -26,7 +27,6 @@ export interface TicketSnapshot {
 const LinkRows = z.array(
   z.object({
     ticket_ref: z.string(),
-    ticket_number: z.number().int().nullable(),
     linked_issue_refs: z.array(z.string()),
   }),
 );
@@ -70,19 +70,18 @@ export async function newestLinks(
       where project_id = ${projectId} and ticket_kind = 'pr' and linked_issue_refs && (select refs from wanted)
     ),
     newest as (
-      select distinct on (ticket_ref) ticket_ref, ticket_number, linked_issue_refs
+      select distinct on (ticket_ref) ticket_ref, linked_issue_refs
       from runs
       where project_id = ${projectId} and ticket_kind = 'pr' and cardinality(linked_issue_refs) > 0
         and ticket_ref in (select ticket_ref from candidates)
       order by ticket_ref, queued_at desc, id desc
     )
-    select ticket_ref, ticket_number, linked_issue_refs
+    select ticket_ref, linked_issue_refs
     from newest
     where ticket_ref = any(${prs}) or linked_issue_refs && (select refs from wanted)
   `);
   return LinkRows.parse(result.rows).map((r) => ({
     ref: r.ticket_ref,
-    number: r.ticket_number ?? 0,
     refs: r.linked_issue_refs,
   }));
 }
@@ -95,7 +94,6 @@ export async function newestSnapshots(tx: Tx, projectId: string, refs: string[])
     .selectDistinctOn([runs.ticketRef], {
       ref: runs.ticketRef,
       kind: runs.ticketKind,
-      number: runs.ticketNumber,
       title: runs.ticketTitle,
       url: runs.ticketUrl,
       labels: runs.ticketLabels,
@@ -107,7 +105,6 @@ export async function newestSnapshots(tx: Tx, projectId: string, refs: string[])
     out.set(f.ref, {
       ref: f.ref,
       kind: TicketKind.parse(f.kind),
-      number: f.number ?? 0,
       title: f.title ?? '',
       url: f.url ?? '',
       labels: f.labels,
@@ -131,7 +128,6 @@ export function assembleLinkedTickets(
     return {
       ref: s.ref,
       kind: s.kind,
-      number: s.number,
       title: s.title,
       url: s.url,
       labels: s.labels,
@@ -140,7 +136,7 @@ export function assembleLinkedTickets(
   };
   const present = (refs: string[]): LinkedTicketDto[] => refs.flatMap((r) => entry(r) ?? []);
 
-  // The lead issue of each PR: the lowest-numbered issue with runs among its newest link's refs.
+  // The lead issue of each PR: the first issue (natural ref order) with runs among its newest link's refs.
   const leadByPr = new Map<string, string>();
   const prsByLead = new Map<string, string[]>();
   for (const link of links) {
@@ -149,16 +145,13 @@ export function assembleLinkedTickets(
         const s = snapshots.get(r);
         return s && s.kind === 'issue' && (counts.get(r) ?? 0) > 0 ? [s] : [];
       })
-      .sort((a, b) => a.number - b.number)[0];
+      .sort((a, b) => compareRefs(a.ref, b.ref))[0];
     if (!lead || !entry(link.ref)) continue;
     leadByPr.set(link.ref, lead.ref);
     prsByLead.set(lead.ref, [...(prsByLead.get(lead.ref) ?? []), link.ref]);
   }
   for (const [lead, prRefs] of prsByLead) {
-    prsByLead.set(
-      lead,
-      prRefs.sort((a, b) => (snapshots.get(a)?.number ?? 0) - (snapshots.get(b)?.number ?? 0)),
-    );
+    prsByLead.set(lead, prRefs.sort(compareRefs));
   }
 
   const out = new Map<string, LinkedTicketDto[]>();

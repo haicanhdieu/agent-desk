@@ -1,0 +1,111 @@
+import { z } from 'zod';
+
+export const CapabilitySchema = z.enum(['code', 'board', 'identity']);
+export type Capability = z.infer<typeof CapabilitySchema>;
+export const TicketKindSchema = z.enum(['issue', 'pr']);
+export type TicketKind = z.infer<typeof TicketKindSchema>;
+export const TicketSideSchema = z.enum(['board', 'code']);
+export type TicketSide = z.infer<typeof TicketSideSchema>;
+export const IntakeModeSchema = z.enum(['webhook', 'polling']);
+export type IntakeMode = z.infer<typeof IntakeModeSchema>;
+/** Same literals as the contracts `PrState`; the SDK may not import contracts. */
+export const PrStateSchema = z.enum(['open', 'draft', 'merged', 'closed']);
+export type PrState = z.infer<typeof PrStateSchema>;
+
+export const CredentialSchema = z.record(z.string(), z.string());
+export type Credential = z.infer<typeof CredentialSchema>;
+
+export const ConnectionContextSchema = z.object({
+  connectionId: z.string(),
+  externalId: z.string(),
+  config: z.record(z.string(), z.unknown()),
+  credential: CredentialSchema,
+});
+export type ConnectionContext = z.infer<typeof ConnectionContextSchema>;
+
+export const CompletedConnectionSchema = z.object({
+  externalId: z.string(),
+  accountName: z.string(),
+  capabilities: z.object({ code: z.boolean(), board: z.boolean() }),
+  config: z.record(z.string(), z.unknown()),
+  credential: CredentialSchema,
+  actingAs: z.object({ login: z.string() }).nullable(),
+  manageUrl: z.string().nullable(),
+});
+export type CompletedConnection = z.infer<typeof CompletedConnectionSchema>;
+
+export const TicketEventSchema = z.object({
+  deliveryId: z.string(),
+  commentId: z.string(),
+  externalId: z.string(),
+  /** Repo path or board path. */
+  path: z.string(),
+  ticketRef: z.string(),
+  ticketKind: TicketKindSchema.optional(),
+  body: z.string(),
+  author: z.string(),
+  authorId: z.string().optional(),
+  authorTrusted: z.boolean(),
+  createdAt: z.string(),
+});
+export type TicketEvent = z.infer<typeof TicketEventSchema>;
+
+export const ParsedWebhookSchema = z.object({ side: TicketSideSchema, event: TicketEventSchema });
+export type ParsedWebhook = z.infer<typeof ParsedWebhookSchema>;
+
+export const TicketSchema = z.object({
+  ref: z.string(),
+  kind: TicketKindSchema,
+  title: z.string(),
+  url: z.string(),
+  labels: z.array(z.object({ name: z.string(), color: z.string() })),
+  linkedRefs: z.array(z.string()),
+});
+export type Ticket = z.infer<typeof TicketSchema>;
+
+export const PollCursorSchema = z.object({ since: z.string(), etag: z.string().nullable() });
+export type PollCursor = z.infer<typeof PollCursorSchema>;
+
+export const PollResultSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('events'), events: z.array(TicketEventSchema), cursor: PollCursorSchema }),
+  z.object({ kind: z.literal('not_modified') }),
+]);
+export type PollResult = z.infer<typeof PollResultSchema>;
+
+export const BoardInfoSchema = z.object({ path: z.string(), name: z.string(), openTickets: z.number().nullable() });
+export type BoardInfo = z.infer<typeof BoardInfoSchema>;
+
+export const RepoInfoSchema = z.object({
+  repoPath: z.string(),
+  private: z.boolean(),
+  defaultBranch: z.string(),
+  updatedAt: z.string().nullable(),
+});
+export type RepoInfo = z.infer<typeof RepoInfoSchema>;
+
+export const RepoTargetSchema = z.object({
+  repoPath: z.string(),
+  defaultBranch: z.string().optional(),
+  skillFolders: z.array(z.string()).readonly().optional(),
+});
+export type RepoTarget = z.infer<typeof RepoTargetSchema>;
+
+export const RunnerToolSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  tokenEnv: z.string(),
+  artifacts: z.array(z.object({ arch: z.enum(['amd64', 'arm64']), url: z.string(), sha256: z.string() })),
+});
+export type RunnerTool = z.infer<typeof RunnerToolSchema>;
+
+export const SkillChangeResultSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('commit'), commitSha: z.string(), targetBranch: z.string() }),
+  z.object({
+    kind: z.literal('change_request'),
+    sourceBranch: z.string(),
+    targetBranch: z.string(),
+    url: z.string(),
+    id: z.string(),
+  }),
+]);
+export type SkillChangeResult = z.infer<typeof SkillChangeResultSchema>;

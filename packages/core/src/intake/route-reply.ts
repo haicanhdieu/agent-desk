@@ -1,7 +1,7 @@
 import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { runs, type Tx } from '@agentdesk/db';
 import { can, type RunReply } from '@agentdesk/contracts';
-import type { TicketEvent } from '../adapters/types';
+import type { IntakeTicketEvent } from './process-ticket-event';
 import { findLinkedUser } from '../access/linked-user';
 import { loadAccess } from '../access/load-access';
 import { isAuthorizedAuthor } from '../router/route-event';
@@ -25,7 +25,7 @@ const ignore = (outcome: string, detail: string): ReplyRouting => ({ outcome, de
  */
 export async function routeReply(
   tx: Tx,
-  input: { event: TicketEvent; projectId: string; botLogin: string; now: Date },
+  input: { event: IntakeTicketEvent; projectId: string; botLogin: string; now: Date },
 ): Promise<ReplyRouting> {
   const { event, projectId, botLogin } = input;
   const parsed = parseReply(event.body);
@@ -34,7 +34,7 @@ export async function routeReply(
   if (botLogin !== '' && event.author === botLogin) return ignore('ignored_reply_bot', 'the desk never answers itself');
   if (parsed.kind === 'empty') return ignore('ignored_reply_empty', 'no text after /reply');
   if (!isAuthorizedAuthor(event, '')) {
-    return ignore('ignored_unauthorized', `author association ${event.authorAssociation || 'unknown'} is not allowed`);
+    return ignore('ignored_unauthorized', 'the comment author is not trusted on this ticket');
   }
   if (!event.authorId) return ignore('ignored_owner_unlinked', 'commenter has no provider user id');
   const userId = await findLinkedUser(tx, event.provider, event.authorId);
@@ -49,6 +49,8 @@ export async function routeReply(
       and(
         eq(runs.projectId, projectId),
         eq(runs.ticketRef, event.ticketRef),
+        // A ref is only unique within a side: a board ticket and a change request can share one.
+        eq(runs.ticketSide, event.side),
         or(
           and(eq(runs.status, 'idle'), or(isNull(runs.idleSince), lt(runs.idleSince, commentAt))),
           and(

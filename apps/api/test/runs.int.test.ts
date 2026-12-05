@@ -4,7 +4,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError } from '@temporalio/client';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { UPDATE, validateSourceRecords, writePriceVersion } from '@agentdesk/core';
-import { agents, inboundEvents, runEvents, runTranscriptEntries, runs, withOrg } from '@agentdesk/db';
+import {
+  agents,
+  connections,
+  inboundEvents,
+  projects,
+  runEvents,
+  runTranscriptEntries,
+  runs,
+  withOrg,
+} from '@agentdesk/db';
 import type {
   IgnoredEventDto,
   Page,
@@ -19,7 +28,7 @@ import type {
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 import { insertManyUsage, insertUsage, makeUsageEntry, type UsageInsert } from './helpers/usage';
 import { usageFor } from '../src/runs/run-usage';
 
@@ -31,7 +40,7 @@ let orgId: string;
 let bobOrgId: string;
 
 beforeAll(async () => {
-  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: freshStateDir() }, wideFakeRepos: true });
   orgId = (await createOrg(t, 'Alice', 'alice')).id;
   bobOrgId = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
@@ -312,20 +321,63 @@ describe('runs.stats', () => {
 
 describe('run reads', () => {
   it('get, byNumber and DTO mapping', async () => {
-    const run = await insertRun({ args: 'extra text', costUsd: '1.2500', ticketNumber: 7, ticketTitle: 'Title' });
+    const run = await insertRun({ args: 'extra text', costUsd: '1.2500', ticketRef: '#7', ticketTitle: 'Title' });
     const dto = expectContract('runs.get', await get(`/api/runs/${run.id}`)) as RunDto;
     expect(dto).toMatchObject({
       id: run.id,
       projectId,
       args: 'extra text',
       costUsd: 1.25,
-      ticket: { ref: run.ticketRef, number: 7, title: 'Title' },
+      ticket: { ref: '#7', title: 'Title' },
     });
+    expect('number' in dto.ticket).toBe(false);
     expect(dto.failureStage).toBeNull();
     expect(dto.setupScriptVersion).toBeNull();
     const byNum = expectContract('runs.byNumber', await get(`/api/projects/${projectId}/runs/${run.number}`)) as RunDto;
     expect(byNum.id).toBe(run.id);
     expect((await get(`/api/projects/${projectId}/runs/999999`)).statusCode).toBe(404);
+  });
+
+  it('a run DTO names the ticket provider by side and carries the change request as ref, url and provider', async () => {
+    const providers = await withOrg(t.db, orgId, async (tx) => {
+      const [p] = await tx
+        .select({ id: projects.boardConnectionId, code: projects.codeConnectionId })
+        .from(projects)
+        .where(eq(projects.id, projectId));
+      if (!p) throw new Error('no project');
+      const [board] = await tx
+        .select({ provider: connections.provider })
+        .from(connections)
+        .where(eq(connections.id, p.id));
+      const [code] = await tx
+        .select({ provider: connections.provider })
+        .from(connections)
+        .where(eq(connections.id, p.code));
+      return { board: board?.provider, code: code?.provider };
+    });
+    const none = await insertRun({ ticketSide: 'board' });
+    expect(expectContract('runs.get', await get(`/api/runs/${none.id}`))).toMatchObject({
+      ticketSide: 'board',
+      ticketProvider: providers.board,
+      changeRequest: null,
+    });
+    const onCode = await insertRun({
+      ticketSide: 'code',
+      changeRequestRef: '!7',
+      changeRequestUrl: 'https://git.example.com/a/b/-/merge_requests/7',
+    });
+    expect(expectContract('runs.get', await get(`/api/runs/${onCode.id}`))).toMatchObject({
+      ticketSide: 'code',
+      ticketProvider: providers.code,
+      changeRequest: { ref: '!7', url: 'https://git.example.com/a/b/-/merge_requests/7', provider: providers.code },
+    });
+    const list = expectContract('runs.list', await listRuns('', projectId)) as RunListResponse;
+    expect(list.items.find((i) => i.id === onCode.id)?.changeRequest?.ref).toBe('!7');
+  });
+
+  it('a change request needs both its ref and its url', async () => {
+    const urlOnly = await insertRun({ changeRequestUrl: 'https://git.example.com/a/b/pull/9' });
+    expect(expectContract('runs.get', await get(`/api/runs/${urlOnly.id}`))).toMatchObject({ changeRequest: null });
   });
 
   it('a run DTO carries ruleKind, prompt and finalPrompt', async () => {
@@ -1270,17 +1322,17 @@ describe('runs list search (q)', () => {
 
   it('combines the exact ticket ref with q (both must hold)', async () => {
     const pid = await newProject();
-    const hit = await row(pid, { ticketRef: '31', ticketNumber: 31, ticketTitle: 'Login loop', command: 'fix' });
-    await row(pid, { ticketRef: '32', ticketNumber: 32, ticketTitle: 'Login page' });
-    expect(idsOf(await search(pid, 'login', '&ticket=31'))).toEqual(want(hit));
-    expect((await search(pid, 'nomatch', '&ticket=31')).items).toEqual([]);
+    const hit = await row(pid, { ticketRef: '#31', ticketTitle: 'Login loop', command: 'fix' });
+    await row(pid, { ticketRef: '#32', ticketTitle: 'Login page' });
+    expect(idsOf(await search(pid, 'login', `&ticket=${encodeURIComponent('#31')}`))).toEqual(want(hit));
+    expect((await search(pid, 'nomatch', `&ticket=${encodeURIComponent('#31')}`)).items).toEqual([]);
     expect(idsOf(await search(pid, 'login'))).toHaveLength(2);
   });
 
   it('matches the ticket title, case-insensitively and by substring or phrase', async () => {
     const pid = await newProject();
-    const hit = await row(pid, { ticketRef: '11', ticketNumber: 11, ticketTitle: 'Fix the Login redirect loop' });
-    await row(pid, { ticketRef: '12', ticketNumber: 12, ticketTitle: 'Update docs' });
+    const hit = await row(pid, { ticketRef: '#11', ticketTitle: 'Fix the Login redirect loop' });
+    await row(pid, { ticketRef: '#12', ticketTitle: 'Update docs' });
     expect(idsOf(await search(pid, 'LOGIN'))).toEqual(want(hit));
     expect(idsOf(await search(pid, 'in redir'))).toEqual(want(hit));
     expect(idsOf(await search(pid, 'login loop'))).toEqual([]);
@@ -1288,32 +1340,50 @@ describe('runs list search (q)', () => {
 
   it('treats % and _ in the text as plain characters', async () => {
     const pid = await newProject();
-    const hit = await row(pid, { ticketRef: '1', ticketNumber: 1, ticketTitle: '100%_done' });
-    await row(pid, { ticketRef: '2', ticketNumber: 2, ticketTitle: 'plain title' });
+    const hit = await row(pid, { ticketRef: '#1', ticketTitle: '100%_done' });
+    await row(pid, { ticketRef: '#2', ticketTitle: 'plain title' });
     expect(idsOf(await search(pid, '%_'))).toEqual(want(hit));
     expect(idsOf(await search(pid, '%'))).toEqual(want(hit));
   });
 
   it('matches the ticket reference', async () => {
     const pid = await newProject();
-    const hit = await row(pid, { ticketRef: 'acme/web#303', ticketNumber: 303, ticketTitle: 'x' });
-    await row(pid, { ticketRef: 'acme/api#304', ticketNumber: 304, ticketTitle: 'y' });
+    const hit = await row(pid, { ticketRef: 'acme/web#303', ticketTitle: 'x' });
+    await row(pid, { ticketRef: 'acme/api#304', ticketTitle: 'y' });
     expect(idsOf(await search(pid, 'acme/web'))).toEqual(want(hit));
+  });
+
+  it('search "#12" finds runs on ticket #12 and no other ticket', async () => {
+    const pid = await newProject();
+    const hit = await row(pid, { ticketRef: '#12', ticketTitle: 'Twelve' });
+    await row(pid, { ticketRef: '#123', ticketTitle: 'One two three' });
+    await row(pid, { ticketRef: '#112', ticketTitle: 'One one two' });
+    expect(idsOf(await search(pid, '#12'))).toEqual(want(hit));
+    expect(idsOf(await search(pid, '12'))).toEqual(want(hit));
+  });
+
+  it('search "FB-12" finds the fake-board run, and a bare 12 finds it with the exact #12', async () => {
+    const pid = await newProject();
+    const hit = await row(pid, { ticketRef: 'FB-12', ticketTitle: 'Board card' });
+    await row(pid, { ticketRef: 'FB-112', ticketTitle: 'Another card' });
+    const hash = await row(pid, { ticketRef: '#12', ticketTitle: 'Other provider twelve' });
+    expect(idsOf(await search(pid, 'FB-12'))).toEqual(want(hit));
+    expect(idsOf(await search(pid, '12'))).toEqual(want(hit, hash));
   });
 
   it('matches a ticket number exactly, with or without a leading #', async () => {
     const pid = await newProject();
-    const hit = await row(pid, { ticketRef: '42', ticketNumber: 42, ticketTitle: 'Answer' });
-    await row(pid, { ticketRef: '421', ticketNumber: 421, ticketTitle: 'Close but no' });
-    await row(pid, { ticketRef: '142', ticketNumber: 142, ticketTitle: 'Version 42 notes' });
+    const hit = await row(pid, { ticketRef: '#42', ticketTitle: 'Answer' });
+    await row(pid, { ticketRef: '#421', ticketTitle: 'Close but no' });
+    await row(pid, { ticketRef: '#142', ticketTitle: 'Version 42 notes' });
     expect(idsOf(await search(pid, '42'))).toEqual(want(hit));
     expect(idsOf(await search(pid, '#42'))).toEqual(want(hit));
   });
 
   it('matches the run number exactly', async () => {
     const pid = await newProject();
-    const a = await row(pid, { ticketRef: 'a', ticketNumber: 900 });
-    const b = await row(pid, { ticketRef: 'b', ticketNumber: 901 });
+    const a = await row(pid, { ticketRef: 'a' });
+    const b = await row(pid, { ticketRef: 'b' });
     expect(b.number).toBe(a.number + 1);
     expect(idsOf(await search(pid, String(b.number)))).toEqual(want(b));
   });
@@ -1360,28 +1430,25 @@ describe('runs list search (q)', () => {
 
   it('a match on a linked issue includes the linked PR runs, and the other way round', async () => {
     const pid = await newProject();
-    const issue = await row(pid, { ticketRef: '142', ticketNumber: 142, ticketTitle: 'Rate limiter' });
+    const issue = await row(pid, { ticketRef: '#142', ticketTitle: 'Rate limiter' });
     const prRun = await row(pid, {
-      ticketRef: '148',
+      ticketRef: '#148',
       ticketKind: 'pr',
-      ticketNumber: 148,
       ticketTitle: 'Add middleware',
-      linkedIssueRefs: ['142'],
+      linkedIssueRefs: ['#142'],
     });
     const sibling = await row(pid, {
-      ticketRef: '149',
+      ticketRef: '#149',
       ticketKind: 'pr',
-      ticketNumber: 149,
       ticketTitle: 'Follow-up',
-      linkedIssueRefs: ['142'],
+      linkedIssueRefs: ['#142'],
     });
-    const other = await row(pid, { ticketRef: '150', ticketNumber: 150, ticketTitle: 'Unrelated' });
+    const other = await row(pid, { ticketRef: '#150', ticketTitle: 'Unrelated' });
     const otherPr = await row(pid, {
-      ticketRef: '151',
+      ticketRef: '#151',
       ticketKind: 'pr',
-      ticketNumber: 151,
       ticketTitle: 'Unrelated PR',
-      linkedIssueRefs: ['150'],
+      linkedIssueRefs: ['#150'],
     });
     // Title of the issue finds the issue run and the PR runs of its group.
     expect(idsOf(await search(pid, 'rate limiter'))).toEqual(want(issue, prRun, sibling));
@@ -1396,26 +1463,24 @@ describe('runs list search (q)', () => {
     const pid = await newProject();
     const issue = await row(pid, {
       ticketRef: 'o/r#7',
-      ticketNumber: 7,
       ticketLabels: [{ name: 'epic-checkout', color: '000000' }],
     });
     const prRun = await row(pid, {
       ticketRef: 'o/r#8',
       ticketKind: 'pr',
-      ticketNumber: 8,
       linkedIssueRefs: ['o/r#7'],
     });
-    await row(pid, { ticketRef: 'o/r#9', ticketNumber: 9 });
+    await row(pid, { ticketRef: 'o/r#9' });
     expect(idsOf(await search(pid, 'epic-checkout'))).toEqual(want(issue, prRun));
     expect(idsOf(await search(pid, 'o/r#8'))).toEqual(want(issue, prRun));
   });
 
   it('uses the newest link of a PR, not an older one', async () => {
     const pid = await newProject();
-    const oldIssue = await row(pid, { ticketRef: '1', ticketNumber: 1, ticketTitle: 'Old target' });
-    await row(pid, { ticketRef: '5', ticketKind: 'pr', ticketNumber: 5, linkedIssueRefs: ['1'] });
-    const newIssue = await row(pid, { ticketRef: '2', ticketNumber: 2, ticketTitle: 'New target' });
-    const newest = await row(pid, { ticketRef: '5', ticketKind: 'pr', ticketNumber: 5, linkedIssueRefs: ['2'] });
+    const oldIssue = await row(pid, { ticketRef: '#1', ticketTitle: 'Old target' });
+    await row(pid, { ticketRef: '#5', ticketKind: 'pr', linkedIssueRefs: ['#1'] });
+    const newIssue = await row(pid, { ticketRef: '#2', ticketTitle: 'New target' });
+    const newest = await row(pid, { ticketRef: '#5', ticketKind: 'pr', linkedIssueRefs: ['#2'] });
     const found = idsOf(await search(pid, 'new target'));
     expect(found).toContain(newIssue.id);
     expect(found).toContain(newest.id);
@@ -1457,8 +1522,8 @@ describe('runs list search (q)', () => {
   it('a link in another project does not join groups', async () => {
     const pid = await newProject();
     const other = projectB;
-    const lone = await row(pid, { ticketRef: '1', ticketNumber: 1, ticketTitle: 'Same ref lone' });
-    await row(other, { ticketRef: '2', ticketKind: 'pr', ticketNumber: 2, linkedIssueRefs: ['1'] });
+    const lone = await row(pid, { ticketRef: '#1', ticketTitle: 'Same ref lone' });
+    await row(other, { ticketRef: '#2', ticketKind: 'pr', linkedIssueRefs: ['#1'] });
     expect(idsOf(await search(pid, 'same ref lone'))).toEqual(want(lone));
   });
 });
@@ -1476,9 +1541,8 @@ describe('runs list linkedTickets', () => {
   const issue = (pid: string, n: number, over: Partial<typeof runs.$inferInsert> = {}) =>
     insertRun(
       {
-        ticketRef: String(n),
+        ticketRef: `#${n}`,
         ticketKind: 'issue',
-        ticketNumber: n,
         ticketTitle: `Issue ${n}`,
         ticketUrl: `https://example.test/issues/${n}`,
         queuedAt: at(),
@@ -1489,12 +1553,11 @@ describe('runs list linkedTickets', () => {
   const pr = (pid: string, n: number, linked: string[], over: Partial<typeof runs.$inferInsert> = {}) =>
     insertRun(
       {
-        ticketRef: String(n),
+        ticketRef: `#${n}`,
         ticketKind: 'pr',
-        ticketNumber: n,
         ticketTitle: `PR ${n}`,
         ticketUrl: `https://example.test/pull/${n}`,
-        linkedIssueRefs: linked,
+        linkedIssueRefs: linked.map((r) => `#${r}`),
         queuedAt: at(),
         ...over,
       },
@@ -1511,9 +1574,8 @@ describe('runs list linkedTickets', () => {
     const p = await pr(pid, 148, ['142']);
     expect(await linkedOf(pid, p.id)).toEqual([
       {
-        ref: '142',
+        ref: '#142',
         kind: 'issue',
-        number: 142,
         title: 'Issue 142',
         url: 'https://example.test/issues/142',
         labels: [],
@@ -1522,9 +1584,8 @@ describe('runs list linkedTickets', () => {
     ]);
     expect(await linkedOf(pid, i.id)).toEqual([
       {
-        ref: '148',
+        ref: '#148',
         kind: 'pr',
-        number: 148,
         title: 'PR 148',
         url: 'https://example.test/pull/148',
         labels: [],
@@ -1533,7 +1594,7 @@ describe('runs list linkedTickets', () => {
     ]);
   });
 
-  it('a linked entry takes kind, number, title, url and labels from the newest snapshot and counts every status, whatever the filter', async () => {
+  it('a linked entry takes kind, title, url and labels from the newest snapshot and counts every status, whatever the filter', async () => {
     const pid = await newProject();
     await issue(pid, 142, { ticketTitle: 'Old' });
     await issue(pid, 142, {
@@ -1546,9 +1607,8 @@ describe('runs list linkedTickets', () => {
     expect(list.map((x) => x.id)).toEqual([p.id]);
     expect(list[0]?.linkedTickets).toEqual([
       {
-        ref: '142',
+        ref: '#142',
         kind: 'issue',
-        number: 142,
         title: 'New',
         url: 'https://example.test/issues/142',
         labels: [{ name: 'bug', color: 'd73a4a' }],
@@ -1566,20 +1626,20 @@ describe('runs list linkedTickets', () => {
     expect(list).toHaveLength(2);
     for (const item of list) {
       expect(item.ticket.kind).toBe('pr');
-      expect(item.linkedTickets[0]?.ref).toBe('142');
+      expect(item.linkedTickets[0]?.ref).toBe('#142');
     }
   });
 
-  it('an issue with two PRs: each PR run lists the issue then the other PR, and the issue run lists both PRs by number', async () => {
+  it('an issue with two PRs: each PR run lists the issue then the other PR, and the issue run lists both PRs by ref', async () => {
     const pid = await newProject();
     const i = await issue(pid, 142);
     const p150a = await pr(pid, 150, ['142']);
     const p148 = await pr(pid, 148, ['142']);
     const p150b = await pr(pid, 150, ['142']);
-    expect(refs(await linkedOf(pid, p150a.id))).toEqual(['142', '148']);
-    expect(refs(await linkedOf(pid, p150b.id))).toEqual(['142', '148']);
-    expect(refs(await linkedOf(pid, p148.id))).toEqual(['142', '150']);
-    expect(refs(await linkedOf(pid, i.id))).toEqual(['148', '150']);
+    expect(refs(await linkedOf(pid, p150a.id))).toEqual(['#142', '#148']);
+    expect(refs(await linkedOf(pid, p150b.id))).toEqual(['#142', '#148']);
+    expect(refs(await linkedOf(pid, p148.id))).toEqual(['#142', '#150']);
+    expect(refs(await linkedOf(pid, i.id))).toEqual(['#148', '#150']);
     const counts = (await linkedOf(pid, i.id))?.map((x) => x.ticketRunCount);
     expect(counts).toEqual([1, 2]);
     expect((await linkedOf(pid, p148.id))?.map((x) => x.ticketRunCount)).toEqual([1, 2]);
@@ -1591,7 +1651,7 @@ describe('runs list linkedTickets', () => {
     const i = await issue(pid, 142);
     const list = await items(pid, '?pageSize=1&page=1');
     expect(list.map((x) => x.id)).toEqual([i.id]);
-    expect(refs(list[0]?.linkedTickets)).toEqual(['148']);
+    expect(refs(list[0]?.linkedTickets)).toEqual(['#148']);
   });
 
   it("a page holding only one PR run lists the lead's other PR from another page", async () => {
@@ -1601,7 +1661,7 @@ describe('runs list linkedTickets', () => {
     const p = await pr(pid, 148, ['142']);
     const list = await items(pid, '?pageSize=1&page=1');
     expect(list.map((x) => x.id)).toEqual([p.id]);
-    expect(refs(list[0]?.linkedTickets)).toEqual(['142', '150']);
+    expect(refs(list[0]?.linkedTickets)).toEqual(['#142', '#150']);
   });
 
   it('a linked issue with no runs in the project is dropped', async () => {
@@ -1616,7 +1676,7 @@ describe('runs list linkedTickets', () => {
     const old = await pr(pid, 148, []);
     const newer = await pr(pid, 148, ['142']);
     expect(await linkedOf(pid, old.id)).toEqual([]);
-    expect(refs(await linkedOf(pid, newer.id))).toEqual(['142']);
+    expect(refs(await linkedOf(pid, newer.id))).toEqual(['#142']);
   });
 
   it('the newest linked run decides for all linked runs of the PR', async () => {
@@ -1625,21 +1685,21 @@ describe('runs list linkedTickets', () => {
     await issue(pid, 150);
     const a = await pr(pid, 148, ['150']);
     const b = await pr(pid, 148, ['142']);
-    expect(refs(await linkedOf(pid, a.id))).toEqual(['142']);
-    expect(refs(await linkedOf(pid, b.id))).toEqual(['142']);
+    expect(refs(await linkedOf(pid, a.id))).toEqual(['#142']);
+    expect(refs(await linkedOf(pid, b.id))).toEqual(['#142']);
     const c = await pr(pid, 148, []);
     expect(await linkedOf(pid, c.id)).toEqual([]);
-    expect(refs(await linkedOf(pid, a.id))).toEqual(['142']);
-    expect(refs(await linkedOf(pid, b.id))).toEqual(['142']);
+    expect(refs(await linkedOf(pid, a.id))).toEqual(['#142']);
+    expect(refs(await linkedOf(pid, b.id))).toEqual(['#142']);
   });
 
-  it('a PR linked to two issues with runs joins the lower-numbered one', async () => {
+  it('a PR linked to two issues with runs joins the first one in natural ref order', async () => {
     const pid = await newProject();
     const i142 = await issue(pid, 142);
     const i150 = await issue(pid, 150);
     const p = await pr(pid, 148, ['150', '142']);
-    expect(refs(await linkedOf(pid, p.id))).toEqual(['142']);
-    expect(refs(await linkedOf(pid, i142.id))).toEqual(['148']);
+    expect(refs(await linkedOf(pid, p.id))).toEqual(['#142']);
+    expect(refs(await linkedOf(pid, i142.id))).toEqual(['#148']);
     expect(await linkedOf(pid, i150.id)).toEqual([]);
   });
 
@@ -1655,7 +1715,7 @@ describe('runs list linkedTickets', () => {
     await pr(pid3, 150, []);
     await issue(pid3, 142);
     const mixed = await pr(pid3, 148, ['150', '142']);
-    expect(refs(await linkedOf(pid3, mixed.id))).toEqual(['142']);
+    expect(refs(await linkedOf(pid3, mixed.id))).toEqual(['#142']);
   });
 
   it("each item's own ticketRunCount is unchanged", async () => {
@@ -1683,7 +1743,23 @@ describe('runs list linkedTickets', () => {
     await issue(pid, 142);
     await pr(pid, 148, ['142'], { status: 'idle' });
     const res = expectContract('runs.stats', await stats(`?since=${SINCE}`, pid)) as RunStatsDto;
-    expect(res.idleRun?.linkedTickets[0]?.ref).toBe('142');
+    expect(res.idleRun?.linkedTickets[0]?.ref).toBe('#142');
+  });
+
+  it('sorts linked tickets by ref in natural order: #2 before #10', async () => {
+    const pid = await newProject();
+    const i = await issue(pid, 1);
+    await pr(pid, 10, ['1']);
+    await pr(pid, 2, ['1']);
+    expect(refs(await linkedOf(pid, i.id))).toEqual(['#2', '#10']);
+  });
+
+  it('the lead issue of a PR is the first in natural order: #2 before #10', async () => {
+    const pid = await newProject();
+    await issue(pid, 10);
+    await issue(pid, 2);
+    const p = await pr(pid, 20, ['10', '2']);
+    expect(refs(await linkedOf(pid, p.id))).toEqual(['#2']);
   });
 });
 

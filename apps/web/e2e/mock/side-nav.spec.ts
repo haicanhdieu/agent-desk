@@ -35,7 +35,7 @@ import {
 } from './mock';
 
 /*
- * BR-44: the Repository connection tab shows only what its trigger mode can do. Webhook: no "Send test ping", no "Manage
+ * BR-44: the Repository and board tab shows only what its trigger mode can do. Webhook: no "Send test ping", no "Manage
  * installation", no "Check now" and no empty action row. Polling: "Check now" only.
  */
 test.describe.configure({ timeout: 60_000 });
@@ -44,7 +44,7 @@ test.use({ timezoneId: 'UTC', locale: 'en-US' });
 async function openGithubTab(page: Page, project: string) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/o/${ORG}/p/${project}/desk/agent?tab=github`);
-  const connection = page.getByRole('region', { name: 'Repository connection' });
+  const connection = page.getByRole('region', { name: 'Repository and board' });
   await expect(connection.getByText('Trigger mode', { exact: true })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   return connection;
@@ -487,7 +487,7 @@ const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name
 const runsUrl = (project = P1) => `/o/${ORG}/p/${project}/runs`;
 const deskUrl = (page: string, project = P1) => `/o/${ORG}/p/${project}/desk/${page}`;
 const WARNING = 'The setup script has not passed a test yet';
-const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository connection', 'Limits'];
+const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository and board', 'Limits'];
 const ACCESS = ['Members', 'Audit log'];
 const OWNER_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Delete project', 'Open repository'];
 /** Each Agent destination has its own h1; other menu items keep their name. */
@@ -1255,11 +1255,11 @@ test.describe('The project switcher', () => {
       await expect(page.getByRole('heading', { name: 'Members', level: 1 })).toBeVisible();
     });
 
-    test('TC-51.5: from Repository connection, Limits and Danger zone, P2 opens on Agents with no tab in the address', async ({
+    test('TC-51.5: from Repository and board, Limits and Danger zone, P2 opens on Agents with no tab in the address', async ({
       page,
     }) => {
       await page.goto(deskUrl('agent'));
-      for (const name of ['Repository connection', 'Limits', 'Delete project']) {
+      for (const name of ['Repository and board', 'Limits', 'Delete project']) {
         await openAgentDestination(page, name);
         await expect(page).toHaveURL(/tab=/);
         await switchTo(page, 'invoicer-web');
@@ -1427,7 +1427,7 @@ test.describe('The project switcher', () => {
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: /Add agent|Edit agent/ })).toHaveCount(0);
-      await openAgentDestination(page, 'Repository connection');
+      await openAgentDestination(page, 'Repository and board');
       await expect(page.getByRole('radio', { name: 'Polling' })).toBeChecked();
       await expect(page.getByRole('radio', { name: '30 min', exact: true })).toBeChecked();
       await expect(page.getByRole('radio', { name: '5 min', exact: true })).not.toBeChecked();
@@ -1816,18 +1816,18 @@ test.describe('BR-41: the run page header', () => {
     );
   });
 
-  test('TC-41.4: "Connection details" and "Switch to polling" open the Repository connection destination', async ({
+  test('TC-41.4: "Connection details" and "Switch to polling" open the Repository and board destination', async ({
     page,
   }) => {
     const docsRuns = `/o/${ORG}/p/${ids.project.docsSite}/runs?filter=ignored`;
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Connection details' }).click();
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-    await expectAgentDestination(page, 'Repository connection');
+    await expectAgentDestination(page, 'Repository and board');
     await page.goto(docsRuns);
     await page.getByRole('link', { name: 'Switch to polling' }).click();
     await expect(page).toHaveURL(/\/desk\/agent\?tab=github$/);
-    await expectAgentDestination(page, 'Repository connection');
+    await expectAgentDestination(page, 'Repository and board');
   });
 
   test('TC-41.5: "Change time limit" on a timed-out run opens the Limits destination', async ({ page }) => {

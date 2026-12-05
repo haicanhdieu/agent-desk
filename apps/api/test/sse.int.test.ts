@@ -9,7 +9,7 @@ import { RunStatusListener } from '../src/sse/run-status-listener';
 import { SseService } from '../src/sse/sse.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, grant, inviteAndLogin, revoke, userIdOf } from './helpers/auth';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 let t: TestApp;
 let base: string;
@@ -23,7 +23,7 @@ let bobProject: string;
 beforeAll(async () => {
   t = await createTestApp({
     env: { FAKE_STATE_DIR: freshStateDir(), SSE_HEARTBEAT_MS: '100' },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
   });
   await t.app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(t.app.getHttpServer().address() as AddressInfo).port}`;

@@ -2,31 +2,39 @@ import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Body,
+  CanActivate,
   Controller,
   Get,
   HttpCode,
   Inject,
+  Injectable,
   NotFoundException,
+  Param,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { PrState } from '@agentdesk/contracts';
 import { connections, projects } from '@agentdesk/db';
+import { systemClock, type PluginHost } from '@agentdesk/core';
+import { FAKE_BOARD_SIGNATURE_HEADER, FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake';
 import {
-  FAKE_SIGNATURE_HEADER,
   FakeStore,
-  fakeSignature,
-  systemClock,
-  type AdapterRegistry,
+  fakeDevControls,
+  parseTicketNumber,
+  type FakeDevControls,
   type PostedComment,
-} from '@agentdesk/core';
-import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
+} from '@agentdesk/plugin-fake/dev';
 import { OrgDb } from '../auth/org-context';
 import { ZodPipe } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { IntakeService } from '../intake/intake.service';
+import { PLUGIN_HOST } from '../providers/plugin-host.module';
+
+/** The fake providers the dev routes can act for. */
+const FakeProvider = z.enum(['fake', 'fake-board']);
 
 /** Strict `owner/name`; everything here is untrusted input that ends up in file paths and queries. */
 const RepoPath = z
@@ -34,6 +42,12 @@ const RepoPath = z
   .max(200)
   .regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, 'must be "owner/name"')
   .refine((p) => p.split('/').every((s) => s !== '.' && s !== '..'), 'path segments must not be "." or ".."');
+
+/** A ticket as the board shows it: `12`, `#12` or `FB-12`. */
+const TicketRef = z.string().regex(/^(?:#|FB-)?[1-9]\d{0,9}$/, 'must be 12, #12 or FB-12');
+
+/** The external id a plugin gave a connection (`fake-1`, `fake-board-ab12cd34`); never a path. */
+const ExternalId = z.string().regex(/^[A-Za-z0-9._-]{1,100}$/, 'must be letters, digits, dot, dash or underscore');
 
 const Label = z.union([
   z
@@ -54,62 +68,95 @@ export const DevTicketBody = z
     linked: z.array(z.number().int().positive().max(1_000_000_000)).max(10).optional(),
     /** The PR's state on the fake board (what `prStates` reads back); PRs only. */
     prState: PrState.optional(),
+    /** `key` shows the ticket as `FB-<n>`, `hash` (the default) as `#<n>`. */
+    refStyle: z.enum(['hash', 'key']).optional(),
   })
   .refine((b) => b.prState === undefined || b.kind === 'pr', {
     message: 'prState is only allowed on a PR',
     path: ['prState'],
   });
 
-export const DevCommentBody = z.object({
-  repoPath: RepoPath,
-  ticketNumber: z.number().int().positive().max(1_000_000_000),
-  body: z.string().max(20_000),
-  author: z
-    .string()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,60}$/)
-    .default('dev-user'),
-  authorAssociation: z
-    .enum(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'NONE'])
-    .default('OWNER'),
-  deliver: z.enum(['webhook', 'poll']),
-  /** Which project's connection the webhook is for; default: the newest project in the session org on `repoPath`. */
-  projectId: z.uuid().optional(),
-});
+/** What the fake plugin stands `authorTrusted` for: owners, members and collaborators. */
+const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
-export const DevPostedQuery = z.object({ repoPath: RepoPath });
+export const DevCommentBody = z
+  .object({
+    provider: FakeProvider.default('fake'),
+    repoPath: RepoPath,
+    /** The number of a `fake` ticket; `ticketRef` is the general form (`FB-12` for `fake-board`). */
+    ticketNumber: z.number().int().positive().max(1_000_000_000).optional(),
+    ticketRef: TicketRef.optional(),
+    body: z.string().max(20_000),
+    author: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,60}$/)
+      .default('dev-user'),
+    authorAssociation: z
+      .enum(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'NONE'])
+      .optional(),
+    /** Whether the author may command the desk; default: derived from `authorAssociation`, else true. */
+    trusted: z.boolean().optional(),
+    deliver: z.enum(['webhook', 'poll']),
+    /** Which project's connection the webhook is for; default: the newest project in the session org on `repoPath`. */
+    projectId: z.uuid().optional(),
+  })
+  .refine((b) => (b.ticketNumber === undefined) !== (b.ticketRef === undefined), {
+    message: 'give exactly one of ticketNumber and ticketRef',
+    path: ['ticketRef'],
+  });
+
+export const DevPostedQuery = z.object({ repoPath: RepoPath, ticketRef: TicketRef.optional() });
 
 const TicketPipe = new ZodPipe(DevTicketBody);
 const CommentPipe = new ZodPipe(DevCommentBody);
 const PostedPipe = new ZodPipe(DevPostedQuery);
+const ExternalIdPipe = new ZodPipe(ExternalId);
+
+/** Dev routes exist only when `PROVIDER_PLUGINS` names a fake plugin, and never in production. */
+export function devRoutesEnabled(config: Pick<Config, 'PROVIDER_PLUGINS' | 'NODE_ENV'>): boolean {
+  return config.PROVIDER_PLUGINS.some((id) => id.startsWith('fake')) && config.NODE_ENV !== 'production';
+}
+
+/** Answers 404 before any input is read when the dev routes are off. Runs after the session guard. */
+@Injectable()
+export class DevRoutesGuard implements CanActivate {
+  constructor(@Inject(CONFIG) private readonly config: Config) {}
+
+  canActivate(): boolean {
+    if (!devRoutesEnabled(this.config)) throw new NotFoundException('Not found');
+    return true;
+  }
+}
+
+/** The fake plugin's dev controls over this deployment's fake state folder. */
+export function devControls(config: Config): { store: FakeStore; controls: FakeDevControls } {
+  const store = new FakeStore(config.FAKE_STATE_DIR, () => systemClock.now());
+  return { store, controls: fakeDevControls(store) };
+}
 
 /**
- * Dev-only fake board controls (`ENABLE_FAKE_PROVIDER` and not production; otherwise 404). `/dev/*` is not under /api,
- * but SessionGuard still requires a session here, and the connection lookup runs under that session's org.
+ * Dev-only fake provider controls (a fake plugin in `PROVIDER_PLUGINS` and not production; otherwise 404). `/dev/*` is not under
+ * /api, but SessionGuard still requires a session here, and every connection lookup runs under that session's org.
  */
+@UseGuards(DevRoutesGuard)
 @Controller('dev/fake')
 export class FakeController {
   private readonly store: FakeStore;
+  private readonly controls: FakeDevControls;
 
   constructor(
     @Inject(CONFIG) private readonly config: Config,
     @Inject(OrgDb) private readonly orgDb: OrgDb,
     @Inject(IntakeService) private readonly intake: IntakeService,
-    @Inject(ADAPTER_REGISTRY) private readonly registry: AdapterRegistry,
+    @Inject(PLUGIN_HOST) private readonly host: PluginHost,
   ) {
-    this.store = new FakeStore(config.FAKE_STATE_DIR, systemClock);
-  }
-
-  private assertEnabled(): void {
-    if (!this.config.ENABLE_FAKE_PROVIDER || this.config.NODE_ENV === 'production') {
-      throw new NotFoundException('Not found');
-    }
+    ({ store: this.store, controls: this.controls } = devControls(config));
   }
 
   @Post('tickets')
   @HttpCode(201)
   async addTicket(@Body(TicketPipe) body: z.output<typeof DevTicketBody>): Promise<{ ok: true }> {
-    this.assertEnabled();
-    await this.store.addTicket({
+    await this.controls.addTicket({
       repoPath: body.repoPath,
       number: body.number,
       kind: body.kind,
@@ -117,6 +164,7 @@ export class FakeController {
       labels: body.labels,
       ...(body.linked ? { linked: body.linked } : {}),
       ...(body.prState ? { prState: body.prState } : {}),
+      ...(body.refStyle ? { refStyle: body.refStyle } : {}),
     });
     return { ok: true };
   }
@@ -126,61 +174,97 @@ export class FakeController {
   async addComment(
     @Body(CommentPipe) body: z.output<typeof DevCommentBody>,
   ): Promise<{ commentId: string; outcome: string; runId?: string }> {
-    this.assertEnabled();
-    const ticketRef = String(body.ticketNumber);
+    const ticketRef = body.ticketRef ?? String(body.ticketNumber);
+    const trusted =
+      body.trusted ?? (body.authorAssociation ? TRUSTED_ASSOCIATIONS.includes(body.authorAssociation) : true);
     // Resolve the project first so a bad projectId leaves no orphan comment behind.
     const externalId =
-      body.deliver === 'webhook' ? await this.connectionExternalId(body.repoPath, body.projectId) : undefined;
-    const comment = await this.store.addComment({
+      body.deliver === 'webhook'
+        ? await this.connectionExternalId(body.provider, body.repoPath, body.projectId)
+        : undefined;
+    const comment = await this.controls.addComment({
       repoPath: body.repoPath,
       ticketRef,
       body: body.body,
       author: body.author,
-      authorAssociation: body.authorAssociation,
+      trusted,
     });
     // Polled comments are picked up by the project's poller, as on a real board.
     if (externalId === undefined) return { commentId: comment.id, outcome: 'queued_for_poll' };
 
-    const ticket = await this.store.getTicket(body.repoPath, body.ticketNumber);
-    const payload = Buffer.from(
-      JSON.stringify({
-        deliveryId: `dev-${randomUUID()}`,
-        commentId: comment.id,
-        repoPath: body.repoPath,
-        ticketRef,
-        ...(ticket ? { ticketKind: ticket.kind } : {}),
-        body: body.body,
-        author: body.author,
-        authorAssociation: body.authorAssociation,
-        createdAt: comment.createdAt,
-        externalId,
-      }),
+    const number = parseTicketNumber(ticketRef);
+    const ticket = number === null ? undefined : await this.store.getTicket(body.repoPath, number);
+    const rawBody = JSON.stringify({
+      deliveryId: `dev-${randomUUID()}`,
+      commentId: comment.id,
+      repoPath: body.repoPath,
+      ticketRef,
+      ...(ticket ? { ticketKind: ticket.kind } : {}),
+      body: body.body,
+      author: body.author,
+      authorTrusted: trusted,
+      createdAt: comment.createdAt,
+      externalId,
+    });
+    const part = this.host.registry.get(body.provider)?.runtime().webhook;
+    if (!part) throw new BadRequestException('The provider has no webhook');
+    const header = body.provider === 'fake-board' ? FAKE_BOARD_SIGNATURE_HEADER : FAKE_SIGNATURE_HEADER;
+    const headers = { [header]: fakeSignature(this.config.FAKE_WEBHOOK_SECRET, rawBody) };
+    const verdict = await part.verifyWebhook({ headers, rawBody, secret: null });
+    const parsed = verdict === 'ok' ? await part.parseWebhook({ headers, rawBody }) : null;
+    if (parsed === null) throw new BadRequestException('Could not build a webhook event');
+    const result = await this.intake.process(
+      { ...parsed.event, provider: body.provider, side: parsed.side },
+      'webhook',
     );
-    const headers = { [FAKE_SIGNATURE_HEADER]: fakeSignature(payload, this.config.FAKE_WEBHOOK_SECRET) };
-    const event = await this.registry.board('fake').verifyAndParseWebhook(headers, payload, async () => undefined);
-    if (event === 'bad_signature' || event === null) throw new BadRequestException('Could not build a webhook event');
-    const result = await this.intake.process(event, 'webhook');
     return { commentId: comment.id, outcome: result.outcome, ...(result.runId ? { runId: result.runId } : {}) };
   }
 
   @Get('posted')
   async posted(@Query(PostedPipe) query: z.output<typeof DevPostedQuery>): Promise<PostedComment[]> {
-    this.assertEnabled();
-    return (await this.store.listPosted()).filter((c) => c.repoPath === query.repoPath);
+    const wanted = query.ticketRef === undefined ? null : parseTicketNumber(query.ticketRef);
+    return (await this.controls.posted()).filter(
+      (c) => c.repoPath === query.repoPath && (wanted === null || parseTicketNumber(c.ticketRef) === wanted),
+    );
+  }
+
+  /** The connection's credential is rejected from now on: the next board or code call needs a reconnect. */
+  @Post('connections/:externalId/revoke')
+  @HttpCode(204)
+  async revoke(@Param('externalId', ExternalIdPipe) externalId: string): Promise<void> {
+    await this.requireConnection(externalId);
+    await this.controls.revoke(externalId);
+  }
+
+  @Post('connections/:externalId/restore')
+  @HttpCode(204)
+  async restore(@Param('externalId', ExternalIdPipe) externalId: string): Promise<void> {
+    await this.requireConnection(externalId);
+    await this.controls.restore(externalId);
+  }
+
+  /** A connection of the session's org with this external id, else 404 (another org's connection looks the same). */
+  private async requireConnection(externalId: string): Promise<void> {
+    const rows = await this.orgDb.run((tx) =>
+      tx.select({ id: connections.id }).from(connections).where(eq(connections.externalId, externalId)).limit(1),
+    );
+    if (!rows[0]) throw new NotFoundException('Connection not found');
   }
 
   /** The `externalId` of the board connection of a project in the session's org. */
-  private async connectionExternalId(repoPath: string, projectId: string | undefined): Promise<string> {
+  private async connectionExternalId(
+    provider: z.output<typeof FakeProvider>,
+    path: string,
+    projectId: string | undefined,
+  ): Promise<string> {
+    // `fake` boards live on the repository path; a `fake-board` board has its own path.
+    const onPath = provider === 'fake' ? eq(projects.repoPath, path) : eq(projects.boardPath, path);
     const rows = await this.orgDb.run((tx) =>
       tx
         .select({ externalId: connections.externalId })
         .from(projects)
         .innerJoin(connections, eq(connections.id, projects.boardConnectionId))
-        .where(
-          projectId
-            ? and(eq(projects.id, projectId), eq(projects.repoPath, repoPath))
-            : eq(projects.repoPath, repoPath),
-        )
+        .where(and(eq(connections.provider, provider), projectId ? and(eq(projects.id, projectId), onPath) : onPath))
         .orderBy(desc(projects.createdAt))
         .limit(1),
     );

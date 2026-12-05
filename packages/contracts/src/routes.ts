@@ -51,7 +51,17 @@ import {
   PutCredentialRequest,
   PutCredentialResponse,
 } from './schemas/agents';
-import { ConnectionDto, InstallResponse, RepoDto } from './schemas/connections';
+import {
+  BoardDto,
+  ConnectFormRequest,
+  ConnectionDto,
+  InstallRequest,
+  InstallResponse,
+  ReconnectRequest,
+  ReconnectResponse,
+  RepoDto,
+} from './schemas/connections';
+import { ProviderDto } from './schemas/providers';
 import {
   CreateProjectRequest,
   IgnoredEventDto,
@@ -129,13 +139,38 @@ const orgQuery = { orgId: z.uuid().optional() };
 const empty = z.null();
 
 export const routes = {
+  providers: {
+    list: { method: 'GET', path: '/api/providers', response: z.array(ProviderDto) },
+  },
   connections: {
     list: { method: 'GET', path: '/api/connections', response: z.array(ConnectionDto) },
     install: {
       method: 'POST',
       path: '/api/connections/:provider/install',
       params: z.object({ provider: Provider }),
+      body: InstallRequest,
       response: InstallResponse,
+    },
+    /** 201: connects with a form method (the person's fields, e.g. a token); the secret goes to the SecretStore. */
+    connectForm: {
+      method: 'POST',
+      path: '/api/connections/:provider',
+      params: z.object({ provider: Provider }),
+      body: ConnectFormRequest,
+      response: ConnectionDto,
+    },
+    reconnect: {
+      method: 'POST',
+      path: '/api/connections/:connectionId/reconnect',
+      params: z.object({ connectionId: z.uuid() }),
+      body: ReconnectRequest,
+      response: ReconnectResponse,
+    },
+    boards: {
+      method: 'GET',
+      path: '/api/connections/:connectionId/boards',
+      params: z.object({ connectionId: z.uuid() }),
+      response: z.array(BoardDto),
     },
     /**
      * 201: links the installations the caller's own provider account can already see (the app was installed before

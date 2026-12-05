@@ -42,16 +42,18 @@ afterAll(async () => {
 
 describe('resolveProjects', () => {
   it('returns the org and project ids for a known repo', async () => {
-    expect(await resolveProjects(db, 'fake', 'acct-1', 'dev/demo')).toEqual([{ orgId: ORG_A, projectId: a.projectId }]);
-    expect(await resolveProjects(db, 'fake', 'acct-2', 'dev/other')).toEqual([
+    expect(await resolveProjects(db, 'fake', 'acct-1', 'dev/demo', 'board')).toEqual([
+      { orgId: ORG_A, projectId: a.projectId },
+    ]);
+    expect(await resolveProjects(db, 'fake', 'acct-2', 'dev/other', 'board')).toEqual([
       { orgId: ORG_B, projectId: b.projectId },
     ]);
   });
 
   it('returns no match for an unknown repo or a repo under another account', async () => {
-    expect(await resolveProjects(db, 'fake', 'acct-1', 'dev/nope')).toEqual([]);
-    expect(await resolveProjects(db, 'fake', 'acct-1', 'dev/other')).toEqual([]);
-    expect(await resolveProjects(db, 'other-provider', 'acct-1', 'dev/demo')).toEqual([]);
+    expect(await resolveProjects(db, 'fake', 'acct-1', 'dev/nope', 'board')).toEqual([]);
+    expect(await resolveProjects(db, 'fake', 'acct-1', 'dev/other', 'board')).toEqual([]);
+    expect(await resolveProjects(db, 'other-provider', 'acct-1', 'dev/demo', 'board')).toEqual([]);
   });
 
   it('does not resolve a project whose connection belongs to another org', async () => {
@@ -76,9 +78,11 @@ describe('resolveProjects', () => {
     } finally {
       await client.end();
     }
-    expect(await resolveProjects(db, 'fake', 'acct-cross', 'dev/cross')).toEqual([]);
+    expect(await resolveProjects(db, 'fake', 'acct-cross', 'dev/cross', 'board')).toEqual([]);
     // A normal project still resolves.
-    expect(await resolveProjects(db, 'fake', 'acct-1', 'dev/demo')).toEqual([{ orgId: ORG_A, projectId: a.projectId }]);
+    expect(await resolveProjects(db, 'fake', 'acct-1', 'dev/demo', 'board')).toEqual([
+      { orgId: ORG_A, projectId: a.projectId },
+    ]);
   });
 });
 
@@ -115,14 +119,131 @@ describe('resolveProjects with one installation linked by two orgs', () => {
     } finally {
       await client.end();
     }
-    const matches = await resolveProjects(db, 'fake', 'acct-1', 'dev/demo');
+    const matches = await resolveProjects(db, 'fake', 'acct-1', 'dev/demo', 'board');
     expect(matches).toHaveLength(2);
     expect(matches).toContainEqual({ orgId: ORG_A, projectId: a.projectId });
     expect(matches).toContainEqual({ orgId: ORG_B, projectId: expect.any(String) });
     // Each org still resolves only through its own connection.
-    expect(await resolveProjects(db, 'fake', 'acct-2', 'dev/other')).toEqual([
+    expect(await resolveProjects(db, 'fake', 'acct-2', 'dev/other', 'board')).toEqual([
       { orgId: ORG_B, projectId: b.projectId },
     ]);
+  });
+});
+
+describe('resolveProjects by side', () => {
+  const owner = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> => {
+    const client = new pg.Client({ connectionString: pgx.ownerUrl });
+    await client.connect();
+    try {
+      return (await client.query<T>(sql, params)).rows;
+    } finally {
+      await client.end();
+    }
+  };
+
+  /** Inserts connections and a project as the owner inside the org's RLS context; returns the project id. */
+  async function seedSplit(
+    orgId: string,
+    o: { code: [string, string]; board: [string, string]; boardOrg?: string; repo: string; boardPath: string },
+  ): Promise<string> {
+    const client = new pg.Client({ connectionString: pgx.ownerUrl });
+    await client.connect();
+    try {
+      const conn = async (org: string, [provider, ext]: [string, string]) => {
+        await client.query('begin');
+        await client.query(`select set_config('app.org_id', $1, true)`, [org]);
+        const r = await client.query<{ id: string }>(
+          `insert into connections (org_id, provider, capabilities, external_id, account_name)
+           values ($1, $2, '{"code":true,"board":true}', $3, 'acct') returning id`,
+          [org, provider, ext],
+        );
+        await client.query('commit');
+        return r.rows[0]?.id;
+      };
+      const codeId = await conn(orgId, o.code);
+      const boardId = await conn(o.boardOrg ?? orgId, o.board);
+      await client.query('begin');
+      await client.query(`select set_config('app.org_id', $1, true)`, [orgId]);
+      const p = await client.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id)
+         values ($1, 'split', $2, $3, $4, $5) returning id`,
+        [orgId, o.repo, o.boardPath, codeId, boardId],
+      );
+      await client.query('commit');
+      return p.rows[0]?.id ?? '';
+    } finally {
+      await client.end();
+    }
+  }
+
+  it('board side matches only board connection + board_path', async () => {
+    const id = await seedSplit(ORG_A, {
+      code: ['fake', 'code-1'],
+      board: ['fake', 'board-1'],
+      repo: 'dev/code-1',
+      boardPath: 'board/one',
+    });
+    expect(await resolveProjects(db, 'fake', 'board-1', 'board/one', 'board')).toEqual([
+      { orgId: ORG_A, projectId: id },
+    ]);
+    expect(await resolveProjects(db, 'fake', 'code-1', 'board/one', 'board')).toEqual([]);
+    expect(await resolveProjects(db, 'fake', 'board-1', 'dev/code-1', 'board')).toEqual([]);
+  });
+
+  it('code side matches only code connection + repo_path', async () => {
+    const id = await seedSplit(ORG_A, {
+      code: ['fake', 'code-2'],
+      board: ['fake', 'board-2'],
+      repo: 'dev/code-2',
+      boardPath: 'board/two',
+    });
+    expect(await resolveProjects(db, 'fake', 'code-2', 'dev/code-2', 'code')).toEqual([
+      { orgId: ORG_A, projectId: id },
+    ]);
+    expect(await resolveProjects(db, 'fake', 'board-2', 'dev/code-2', 'code')).toEqual([]);
+    expect(await resolveProjects(db, 'fake', 'code-2', 'board/two', 'code')).toEqual([]);
+  });
+
+  it('a same-connection project matches once per side', async () => {
+    // Org A's seeded project uses one connection for both sides, with board_path = repo_path.
+    for (const side of ['board', 'code'] as const) {
+      const matches = await resolveProjects(db, 'fake', 'acct-1', 'dev/demo', side);
+      expect(matches.filter((m) => m.orgId === ORG_A)).toEqual([{ orgId: ORG_A, projectId: a.projectId }]);
+    }
+  });
+
+  it("another org's connection never matches", async () => {
+    const id = await seedSplit(ORG_A, {
+      code: ['fake', 'code-3'],
+      board: ['fake', 'board-3'],
+      boardOrg: ORG_B,
+      repo: 'dev/code-3',
+      boardPath: 'board/three',
+    });
+    expect(id).not.toBe('');
+    expect(await resolveProjects(db, 'fake', 'board-3', 'board/three', 'board')).toEqual([]);
+    expect(await resolveProjects(db, 'fake', 'code-3', 'dev/code-3', 'code')).toEqual([
+      { orgId: ORG_A, projectId: id },
+    ]);
+  });
+
+  it('the 3-argument function no longer exists', async () => {
+    const rows = await owner<{ args: string }>(
+      `select pg_get_function_identity_arguments(oid) as args from pg_proc where proname = 'resolve_project'`,
+    );
+    expect(rows.map((r) => r.args)).toEqual(['p_provider text, p_external_id text, p_path text, p_side text']);
+  });
+
+  it('the function stays SECURITY DEFINER with search_path set and no PUBLIC execute', async () => {
+    const [fn] = await owner<{ prosecdef: boolean; proconfig: string[]; owner: string }>(
+      `select prosecdef, proconfig, pg_get_userbyid(proowner) as owner from pg_proc where proname = 'resolve_project'`,
+    );
+    expect(fn).toEqual({ prosecdef: true, proconfig: ['search_path=public, pg_temp'], owner: 'agentdesk_owner' });
+    const grants = await owner<{ grantee: string }>(
+      `select grantee from information_schema.routine_privileges
+       where routine_name = 'resolve_project' and privilege_type = 'EXECUTE' order by 1`,
+    );
+    expect(grants.map((g) => g.grantee)).toEqual(['agentdesk_app', 'agentdesk_owner']);
   });
 });
 

@@ -43,6 +43,10 @@ describe('normalizePath', () => {
     expect(normalizePath('/x/y/packages/db/src/a.ts', '/x/y')).toBe('packages/db/src/a.ts');
   });
 
+  it('makes a plugin runner path repo-relative', () => {
+    expect(normalizePath(`${RUNNER}/plugins/gitlab/src/a.ts`)).toBe('plugins/gitlab/src/a.ts');
+  });
+
   it('leaves an already relative path alone', () => {
     expect(normalizePath('apps/api/src/a.ts')).toBe('apps/api/src/a.ts');
   });
@@ -83,6 +87,17 @@ describe('discoverArtifacts', () => {
     expect(found).toEqual([
       { pkg: 'api', kind: 'unit', shard: undefined },
       { pkg: 'db', kind: 'integration', shard: '2' },
+    ]);
+  });
+
+  it('keeps the hyphen in a plugin package name', () => {
+    const root = tmp();
+    writeArtifact(root, 'coverage-plugin-github-unit', {});
+    writeArtifact(root, 'coverage-plugin-sdk-unit', {});
+    const found = discoverArtifacts(root).map(({ pkg, kind, shard }) => ({ pkg, kind, shard }));
+    expect(found).toEqual([
+      { pkg: 'plugin-github', kind: 'unit', shard: undefined },
+      { pkg: 'plugin-sdk', kind: 'unit', shard: undefined },
     ]);
   });
 

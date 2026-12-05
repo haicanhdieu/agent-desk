@@ -19,13 +19,11 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import { useRef, useState } from 'react';
 import { WHOLE_SET } from '@/app/pagination';
 import { api } from '../api';
-import { authCall, authClient } from '../auth/client';
 import { agentsKey, deskQueries, rulesKey, skillsKey } from '../desk/queries';
 import { checklistKey } from '../onboarding/checklist';
 import { projectsListKey, projectsQueries } from '../projects/queries';
 import { setupQueries as scriptQueries, versionsKey } from '../setup-script/queries';
 import { setupQueries } from './queries';
-import { isProviderReauthRequired } from './reauth';
 import { stepIndex } from './steps';
 import { SKILL_TEMPLATES } from './templates';
 
@@ -389,41 +387,21 @@ export function useSaveRulesStep(org: string) {
 export type ConnectOutcome = { kind: 'linked'; connection: ConnectionDto } | { kind: 'install'; url: string };
 
 /**
- * Refresh repositories: links the installations the user's GitHub account can reach into this org, then reads the
- * org's connections and the repository list of every active one again. Any failing step rejects, so an error is
- * never shown as an empty list.
- */
-export function useRefreshRepositories(org: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (): Promise<void> => {
-      await api.connections.sync({ params: { provider: 'github' } });
-      const connections = await qc.fetchQuery({ ...setupQueries.connections(org), staleTime: 0 });
-      const usable = connections.filter((c) => c.status === 'active' && c.capabilities.code);
-      await Promise.all(usable.map((c) => qc.fetchQuery({ ...setupQueries.repos(org, c.id), staleTime: 0 })));
-      await qc.invalidateQueries({ queryKey: checklistKey(org) });
-    },
-  });
-}
-
-/**
  * Connects a provider. An app already installed there never redirects back, so first link what the user's own
  * account can see; only when that adds no new connection (or the lookup fails), ask for the install page (a
  * full-page navigation away). A connection the org could already use does not count: the user may be asking to
- * change which repositories the app can access. A GitHub account that must be connected again is not a failed shortcut:
- * the install page cannot fix it, so that error is passed on.
+ * change which repositories the app can access.
  */
 export function useInstallConnection(org: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (provider: 'github' | 'fake'): Promise<ConnectOutcome> => {
+    mutationFn: async (provider: string): Promise<ConnectOutcome> => {
       const usable = (c: ConnectionDto) => c.provider === provider && c.status === 'active' && c.capabilities.code;
       let linked: ConnectionDto | undefined;
       try {
         const known = new Set((await api.connections.list()).filter(usable).map((c) => c.id));
         linked = (await api.connections.sync({ params: { provider } })).find((c) => usable(c) && !known.has(c.id));
-      } catch (e) {
-        if (isProviderReauthRequired(e)) throw e;
+      } catch {
         // The lookup is a shortcut; when it fails the install page is still the way to connect.
       }
       if (linked) {
@@ -433,21 +411,8 @@ export function useInstallConnection(org: string) {
         ]);
         return { kind: 'linked', connection: linked };
       }
-      const { url } = await api.connections.install({ params: { provider } });
+      const { url } = await api.connections.install({ params: { provider }, body: {} });
       return { kind: 'install', url };
     },
-  });
-}
-
-/**
- * Signs in with GitHub again, which stores a fresh GitHub token for the account, and comes back to `returnTo` (a
- * relative path). The browser leaves the page on success, so the mutation only ever settles on a failure.
- */
-export function useReconnectGithub() {
-  return useMutation({
-    mutationFn: (returnTo: string) =>
-      authCall(() =>
-        authClient.signIn.social({ provider: 'github', callbackURL: returnTo, errorCallbackURL: returnTo }),
-      ),
   });
 }

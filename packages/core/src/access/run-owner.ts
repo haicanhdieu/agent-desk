@@ -1,8 +1,8 @@
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { runs, type Tx } from '@agentdesk/db';
 import { can } from '@agentdesk/contracts';
-import type { TicketEvent } from '../adapters/types';
-import { normalizeLinkedRefs } from '../adapters/linked-refs';
+import type { TicketEvent } from '@agentdesk/plugin-sdk';
+import { normalizeLinkedRefs } from '../providers/linked-refs';
 import { loadAccess } from './load-access';
 import { findLinkedUser } from './linked-user';
 

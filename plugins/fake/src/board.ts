@@ -1,0 +1,111 @@
+import {
+  PluginError,
+  type BoardPart,
+  type ConnectionContext,
+  type Ticket,
+  type TicketEvent,
+} from '@agentdesk/plugin-sdk';
+import { FAKE_REPOS, formatTicketRef, parseTicketNumber, type FakeStore, type StoredComment } from './store';
+
+const MAX_LINKED_REFS = 10;
+
+/** Ticket numbers as `#N`, deduplicated, ascending, at most MAX_LINKED_REFS. */
+function linkedRefs(numbers: readonly number[]): string[] {
+  return [...new Set(numbers)]
+    .filter((n) => Number.isSafeInteger(n) && n >= 1)
+    .sort((a, b) => a - b)
+    .slice(0, MAX_LINKED_REFS)
+    .map((n) => `#${n}`);
+}
+
+/** The event of one stored comment; `ticketKind` is set when the ticket is known. */
+export async function toEvents(
+  store: FakeStore,
+  ctx: ConnectionContext,
+  comments: StoredComment[],
+): Promise<TicketEvent[]> {
+  const tickets = await store.listTickets();
+  return comments.map((c) => {
+    const n = parseTicketNumber(c.ticketRef);
+    const t = n === null ? undefined : tickets.find((x) => x.repoPath === c.repoPath && x.number === n);
+    return {
+      deliveryId: `poll-${c.id}`,
+      commentId: c.id,
+      externalId: ctx.externalId,
+      path: c.repoPath,
+      ticketRef: t ? formatTicketRef(t) : c.ticketRef,
+      ...(t ? { ticketKind: t.kind } : {}),
+      body: c.body,
+      author: c.author,
+      authorId: c.author,
+      authorTrusted: c.trusted,
+      createdAt: c.createdAt,
+    };
+  });
+}
+
+/** Comments in a repo newer than `since`, split by whether their ticket is a PR (the code side polls those). */
+export async function newComments(
+  store: FakeStore,
+  repoPath: string,
+  since: string,
+  pr: boolean,
+): Promise<StoredComment[]> {
+  const tickets = await store.listTickets();
+  return (await store.listComments()).filter((c) => {
+    if (c.repoPath !== repoPath || !(Date.parse(c.createdAt) > Date.parse(since))) return false;
+    const n = parseTicketNumber(c.ticketRef);
+    const t = n === null ? undefined : tickets.find((x) => x.repoPath === c.repoPath && x.number === n);
+    return (t?.kind === 'pr') === pr;
+  });
+}
+
+export function createBoardPart(store: FakeStore): BoardPart {
+  return {
+    async listBoards(ctx) {
+      await store.assertActive(ctx.externalId);
+      const tickets = await store.listTickets();
+      return FAKE_REPOS.map((path) => ({
+        path,
+        name: path,
+        openTickets: tickets.filter((t) => t.repoPath === path && t.kind === 'issue').length,
+      }));
+    },
+
+    async pollEvents(ctx, { boardPath, cursor }) {
+      await store.assertActive(ctx.externalId);
+      const all = await newComments(store, boardPath, cursor.since, false);
+      const since = all.reduce((m, c) => (c.createdAt > m ? c.createdAt : m), cursor.since);
+      return { kind: 'events', events: await toEvents(store, ctx, all), cursor: { since, etag: null } };
+    },
+
+    async getTicket(ctx, { boardPath, ref }): Promise<Ticket> {
+      await store.assertActive(ctx.externalId);
+      const n = parseTicketNumber(ref);
+      const t = n === null ? undefined : await store.getTicket(boardPath, n);
+      if (!t) throw new PluginError('not_found');
+      const linked =
+        t.kind === 'pr'
+          ? linkedRefs([
+              ...(t.linked ?? []),
+              ...(await store.listTickets())
+                .filter((o) => o.kind === 'issue' && o.repoPath === t.repoPath && o.linked?.includes(t.number))
+                .map((o) => o.number),
+            ])
+          : [];
+      return {
+        ref: formatTicketRef(t),
+        kind: t.kind,
+        title: t.title,
+        url: `http://fake.invalid/${t.repoPath}/${t.kind === 'pr' ? 'pull' : 'issues'}/${t.number}`,
+        labels: t.labels,
+        linkedRefs: linked,
+      };
+    },
+
+    async comment(ctx, { boardPath, ref, text }) {
+      await store.assertActive(ctx.externalId);
+      return { commentId: await store.postBotComment(boardPath, await store.canonicalRef(boardPath, ref), text) };
+    },
+  };
+}

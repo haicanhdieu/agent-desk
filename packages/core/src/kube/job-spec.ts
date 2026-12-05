@@ -1,4 +1,6 @@
 import type { V1EnvVar, V1Job, V1Toleration } from '@kubernetes/client-node';
+import type { RunnerTool } from '@agentdesk/plugin-sdk';
+import { z } from 'zod';
 import type { Config } from '../config';
 import { runnerSizeOrDefault } from '../resources/reservation';
 import type { ResourceVector } from '../resources/types';
@@ -143,7 +145,26 @@ export interface RunJobInput {
   runnerSize?: ResourceVector | null;
   /** The project's env vars and secret names; absent means none. */
   projectEnv?: ProjectEnvInput;
+  /** CLI tools the connection plugins declare; installed at pod start (ADR 0046). Default none. */
+  runnerTools?: readonly RunnerTool[];
 }
+
+// Re-validated here, not trusted from the plugin: a name or version reaches the pod as a path component and a
+// tokenEnv as an env var name (ADR 0046). Only https downloads with a pinned sha256.
+const runnerToolsSchema = z.array(
+  z.object({
+    name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+    version: z.string().regex(/^[0-9A-Za-z.+-]{1,32}$/),
+    tokenEnv: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/),
+    artifacts: z.array(
+      z.object({
+        arch: z.enum(['amd64', 'arm64']),
+        url: z.string().regex(/^https:\/\/[^\s]+$/),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/),
+      }),
+    ),
+  }),
+);
 
 /** Key in the run Secret that holds the repo URL (no credentials in it); reaches the pod as env `REPO_CLONE_URL`. */
 export const REPO_URL_KEY = 'REPO_CLONE_URL';
@@ -369,10 +390,15 @@ function podJob(o: {
 export function buildRunJob(input: RunJobInput): V1Job {
   // No cap here: the contract bounds the limit (7 days) and the workspace token is refreshed in the pod (ADR 0021).
   const deadline = Math.max(1, Math.floor(input.deadlineSeconds));
+  // Invalid tools throw before any spec is built.
+  const runnerTools = runnerToolsSchema.parse(input.runnerTools ?? []);
   // The agent's home lives on the volume so a resumed pod finds the conversation.
   const home: V1EnvVar = { name: 'HOME', value: '/workspace/home' };
+  // Where the runner scripts keep their state (agentdesk-status, hooks, the branches baseline): one path for writer and readers.
+  const stateDir: V1EnvVar = { name: 'AGENTDESK_STATE_DIR', value: '/workspace/home/.agentdesk' };
   const common: V1EnvVar[] = [
     home,
+    stateDir,
     { name: 'BOT_NAME', value: input.botName },
     { name: 'BOT_EMAIL', value: input.botEmail },
     { name: 'RUN_AUTHOR_NAME', value: input.author.name },
@@ -392,6 +418,7 @@ export function buildRunJob(input: RunJobInput): V1Job {
         { name: 'CHECKOUT_REF', value: input.checkoutRef },
         { name: 'PROMPT', value: input.prompt },
         { name: 'PLUGIN_MARKETPLACES', value: JSON.stringify(input.pluginMarketplaces) },
+        { name: 'AGENTDESK_RUNNER_TOOLS', value: JSON.stringify(runnerTools) },
         ...(input.setupScript ? [{ name: 'SETUP_SCRIPT', value: input.setupScript }] : []),
         ...common,
       ];

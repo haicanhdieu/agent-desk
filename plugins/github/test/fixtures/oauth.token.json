@@ -1,0 +1,8 @@
+{
+  "access_token": "ghu_0123456789abcdefghijklmnopqrstuvwxyz",
+  "refresh_token": "ghr_0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyzABCD",
+  "expires_in": 28800,
+  "refresh_token_expires_in": 15811200,
+  "token_type": "bearer",
+  "scope": ""
+}

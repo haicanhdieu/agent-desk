@@ -62,6 +62,15 @@ const writeState = (json) => {
   renameSync(tmp, stateFile);
 };
 
+// Branches the agent pushed (recorded by agentdesk-status): one extra line before the state line, so older parsers
+// ignore it as plain text. Only plain ref names go out; the worker decides which of them are new.
+const pushedLine = (d) => {
+  const list = Array.isArray(d?.pushedBranches)
+    ? d.pushedBranches.filter((b) => typeof b === 'string' && /^[A-Za-z0-9._/-]{1,200}$/.test(b)).slice(0, 20)
+    : [];
+  return list.length > 0 ? `agentdesk: pushed ${Buffer.from(JSON.stringify(list), 'utf8').toString('base64')}\n` : '';
+};
+
 const noteArg = (raw) => {
   const note = toNote(raw);
   return note ? Buffer.from(note, 'utf8').toString('base64') : '-';
@@ -108,6 +117,8 @@ switch (input.hook_event_name) {
     break;
   case 'Stop':
     if (declared && (declared.state === 'done' || declared.state === 'needs_input')) {
+      const pushed = pushedLine(declared);
+      if (pushed) appendFileSync(out, pushed);
       emit(declared.state, `declared ${noteArg(declared.summary)}`);
       declared = undefined;
     } else if (input.stop_hook_active !== true) {

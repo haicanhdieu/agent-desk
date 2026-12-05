@@ -29,7 +29,7 @@ The migrate step (`apps/api/src/migrate.ts`) also needs `DATABASE_ADMIN_URL` and
 
 Rules the config enforces when `NODE_ENV=production`:
 
-- `AUTH_DEV_LOGIN` and `ENABLE_FAKE_PROVIDER` must not be `true`, and `KUBE_MODE` must not be `fake`.
+- `AUTH_DEV_LOGIN` must not be `true`, `PROVIDER_PLUGINS` must not name a fake plugin, and `KUBE_MODE` must not be `fake`.
 - `RUN_VOLUME_STORAGE_CLASS` must name a storage class with `reclaimPolicy: Delete`.
 - The `GITHUB_*` keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) are all set or all empty. Signing in needs at least `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 

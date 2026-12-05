@@ -1,0 +1,4 @@
+[
+  { "id": 1, "username": "john_smith", "name": "John Smith", "state": "active", "access_level": 40 },
+  { "id": 2, "username": "raymond_smith", "name": "Raymond Smith", "state": "active", "access_level": 20 }
+]

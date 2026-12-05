@@ -10,7 +10,7 @@ export interface GitHubCommentProps {
   children: ReactNode;
 }
 
-/** A comment as GitHub shows it: header strip plus body. */
+/** A comment as the code host shows it: header strip plus body. */
 export function GitHubComment({ author, meta, bot, children }: GitHubCommentProps) {
   return (
     <div className={styles.ghComment}>

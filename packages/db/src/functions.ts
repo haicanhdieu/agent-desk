@@ -8,11 +8,12 @@ export async function resolveProjects(
   db: Db,
   provider: string,
   externalId: string,
-  repoPath: string,
+  path: string,
+  side: 'board' | 'code',
 ): Promise<{ orgId: string; projectId: string }[]> {
   const r = await db.pool.query<{ org_id: string; project_id: string }>(
-    'select org_id, project_id from resolve_project($1, $2, $3)',
-    [provider, externalId, repoPath],
+    'select org_id, project_id from resolve_project($1, $2, $3, $4)',
+    [provider, externalId, path, side],
   );
   return r.rows.map((row) => ({ orgId: row.org_id, projectId: row.project_id }));
 }

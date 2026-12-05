@@ -54,6 +54,7 @@ import {
   testAgent,
   updateAgent,
 } from './agentsApi';
+import { connectWithForm, listProviders, reconnectConnection } from './connections';
 import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
 import type { MockRun } from '../dto/runs';
 import { assignmentFixtures, roleFixtures } from '../dto/access';
@@ -565,12 +566,14 @@ function matchesSearch(run: MockRun, projectRuns: readonly MockRun[], q: string 
   const text = q?.trim();
   if (text === undefined || text === '') return true;
   const digits = /^#?(\d{1,9})$/.exec(text)?.[1];
-  const tickets: { ref: string; number: number; title: string; labels: { name: string }[] }[] = [
+  const tickets: { ref: string; title: string; labels: { name: string }[] }[] = [
     run.ticket,
     ...linkedTicketsFor(run, projectRuns),
   ];
   if (digits !== undefined) {
-    return run.number === Number(digits) || tickets.some((t) => t.number === Number(digits) || t.ref === digits);
+    return (
+      run.number === Number(digits) || tickets.some((t) => t.ref === digits || t.ref.replace(/^\D+/, '') === digits)
+    );
   }
   const has = (v: string | null | undefined, needle: string) => (v ?? '').toLowerCase().includes(needle.toLowerCase());
   const command = text.replace(/^\/+/, '');
@@ -763,6 +766,24 @@ const impl: Impl = {
           : 'https://fake-provider.invalid/install',
     };
   },
+  'providers.list': () => {
+    session();
+    return listProviders();
+  },
+  'connections.connectForm': ({ params, body }) => {
+    const { orgId } = session();
+    return connectWithForm(orgId, params.provider, body);
+  },
+  'connections.reconnect': ({ params, body }) => {
+    const { orgId } = session();
+    return reconnectConnection(orgId, params.connectionId, body);
+  },
+  // Placeholder until the repository and board setup task builds the boards.
+  'connections.boards': ({ params }) => {
+    const { orgId } = session();
+    if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
+    return [];
+  },
   'connections.repos': ({ params }) => {
     const { orgId } = session();
     if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
@@ -783,7 +804,9 @@ const impl: Impl = {
   },
   'projects.create': ({ body }) => {
     const { orgId } = session();
-    const conn = db().connections.find((c) => c.id === body.connectionId && c.orgId === orgId);
+    // `connectionId` is the deprecated alias of `codeConnectionId`; the schema guarantees exactly one.
+    const codeConnectionId = body.codeConnectionId ?? body.connectionId;
+    const conn = db().connections.find((c) => c.id === codeConnectionId && c.orgId === orgId);
     if (!conn) throw invalid('/connectionId', 'Unknown connection.');
     if (!(db().repos[conn.id] ?? []).some((r) => r.repoPath === body.repoPath)) {
       throw invalid('/repoPath', 'The connection cannot see this repository.');
@@ -805,6 +828,13 @@ const impl: Impl = {
       codeProvider: conn.provider,
       codeConnectionId: conn.id,
       boardConnectionId: conn.id,
+      // The board is the code host's own until the setup task adds a separate board.
+      boardProvider: conn.provider,
+      boardPath: body.repoPath,
+      codeHealth: 'working',
+      boardHealth: 'working',
+      boardAccountName: null,
+      codeAccountName: null,
       triggerMode: body.triggerMode,
       pollIntervalSeconds: body.pollIntervalSeconds ?? 300,
       maxConcurrentRuns: 2,
@@ -1481,6 +1511,7 @@ const impl: Impl = {
 const STATUS: Partial<Record<RouteKey, number>> = {
   'connections.install': 201,
   'connections.sync': 201,
+  'connections.connectForm': 201,
   'projects.create': 201,
   'projectEnv.createVar': 201,
   'projectEnv.createSecret': 201,

@@ -20,8 +20,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 551 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(551);
+  it('lists exactly the 591 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(591);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -114,9 +114,95 @@ describe('limits, runner size and queued run boards (#367)', () => {
   });
 });
 
+describe('Connections boards (multi-provider projects)', () => {
+  const boards = [
+    'OrgConnections',
+    ...[
+      'Loading',
+      'Empty',
+      'Error',
+      'Forbidden',
+      'ReadOnly',
+      'NeedsReconnect',
+      'Unavailable',
+      'RowMenu',
+      'Connecting',
+      'ConnectMethod',
+      'ConnectFields',
+      'ConnectFieldErrors',
+      'ConnectSaving',
+      'ConnectFormError',
+      'Phone',
+    ].map((s) => `OrgConnections${s}`),
+  ];
+
+  it('registers the 16 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(16);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/Connections', `);
+  });
+});
+
+describe('repository and board setup, project health and desk panel boards (multi-provider projects)', () => {
+  const boards = [
+    ...[
+      'Mixed',
+      'SameConnection',
+      'NoConnection',
+      'NoConnectionMember',
+      'NoBoardConnection',
+      'NeedsReconnect',
+      'RepoLoading',
+      'RepoEmpty',
+      'RepoError',
+      'BoardLoading',
+      'BoardEmpty',
+      'BoardError',
+      'FieldErrors',
+    ].map((s) => `Setup1${s}`),
+    ...['', 'Reconnect', 'Unavailable'].map((s) => `RunsSideMenuBoard${s}`),
+    'RunsConnectionNeedsReconnect',
+    'RunsProviderUnavailable',
+    ...['', 'NeedsReconnect', 'Unavailable'].map((s) => `DeskAgentConnection${s}`),
+  ];
+
+  it('registers the 21 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(21);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
+  });
+});
+
+describe('ticket ref and run ref boards (multi-provider projects)', () => {
+  const boards = ['RunSucceededMixed', 'RunChangeRequestNotOpened', 'RunsChangeRequestOnly'];
+
+  it('registers the 3 boards of the prototype in canvas.json and the story ids together', () => {
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
+  });
+});
+
 describe('screens layout', () => {
   it('every Screens stories file sets parameters.layout to fullscreen', () => {
-    expect(modules).toHaveLength(12);
+    expect(modules).toHaveLength(13);
     for (const m of modules) {
       const meta = m.default as { title: string; parameters?: { layout?: string } };
       expect(meta.parameters?.layout, meta.title).toBe('fullscreen');

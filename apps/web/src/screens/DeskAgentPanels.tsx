@@ -6,8 +6,10 @@ import {
   DurationInput,
   Field,
   Icon,
+  InlineStatus,
   LabelChip,
   Skeleton,
+  StatusIcon,
   TextInput,
   UnitInput,
   minutesIn,
@@ -29,7 +31,7 @@ import {
   type DeleteAgentDialogProps,
   type ResourceSummaryProps,
 } from '@/components';
-import type { RunnerSize } from '@agentdesk/contracts';
+import type { ConnectionHealth, RunnerSize } from '@agentdesk/contracts';
 import { connectionCopy as c } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import styles from './Screens.module.css';
@@ -160,6 +162,156 @@ export function GitHubPanel({
             {checkNowError && (
               <Banner tone="err" icon={<Icon name="warning" size={16} />} title={checkNowError} live="assertive" />
             )}
+          </>
+        )}
+      </div>
+    </PanelScroll>
+  );
+}
+
+const SIDE_HEALTH = {
+  working: { tone: 'ok', text: 'Working', icon: 'check' },
+  needs_reconnect: { tone: 'idle', text: 'Needs reconnect', icon: 'warning' },
+  unavailable: { tone: 'off', text: 'Unavailable', icon: 'info' },
+} as const;
+
+function SideStatus({ health }: { health: ConnectionHealth }) {
+  const h = SIDE_HEALTH[health];
+  return (
+    <InlineStatus tone={h.tone} icon={<Icon name={h.icon} size={12} />}>
+      {h.text}
+    </InlineStatus>
+  );
+}
+
+export interface ConnectionPanelProps {
+  /** `loading` and `error` replace the blocks; the other tabs are unaffected. */
+  state?: 'ready' | 'loading' | 'error';
+  error?: { requestId?: string };
+  onRetry?(): void;
+  /** Where agents write code: "{Provider}, {account}", its health, the repository and its default branch. */
+  repository: {
+    connection: string;
+    health: ConnectionHealth;
+    repo: string;
+    defaultBranch: string;
+    branchNote?: string;
+  };
+  /** Where commands come from: "{Provider}, {account}", its health, the board and its last event. */
+  board: { connection: string; health: ConnectionHealth; name: string; lastEvent?: string };
+  mode: TriggerMode;
+  interval: PollInterval;
+  onTriggerChange(next: { mode: TriggerMode; interval: PollInterval }): void;
+  triggerError?: string;
+  onCheckNow?(): void;
+  checkingNow?: boolean;
+  checkNowError?: string;
+  /** The first item of the scroll area (the setup warning in the shell). */
+  lead?: ReactNode;
+}
+
+/**
+ * The "Repository and board" tab: a Repository block and a Board block, each with its connection, health and what it
+ * points at. The description is the page header's meta row.
+ */
+export function ConnectionPanel({
+  state = 'ready',
+  error,
+  onRetry,
+  repository,
+  board,
+  mode,
+  interval,
+  onTriggerChange,
+  triggerError,
+  onCheckNow,
+  checkingNow = false,
+  checkNowError,
+  lead,
+}: ConnectionPanelProps) {
+  return (
+    <PanelScroll label="Repository and board" lead={lead}>
+      <div className={styles.agentPanelBody}>
+        {state === 'loading' && (
+          <div role="status" aria-label="Loading the connections" aria-busy="true" className={styles.agentLoading}>
+            <Skeleton variant="text" lines={4} width="70%" />
+          </div>
+        )}
+        {state === 'error' && (
+          <Banner
+            tone="err"
+            icon={<Icon name="warning" size={16} />}
+            live="assertive"
+            actions={<Button onClick={onRetry}>Retry</Button>}
+          >
+            <span>Could not load the connections. Try again.</span>
+            {error?.requestId && <span className="mono">Request ID: {error.requestId}</span>}
+          </Banner>
+        )}
+        {state === 'ready' && (
+          <>
+            <SettingsSection nested title="Repository" description="Where agents write code.">
+              <KeyValue
+                termWidth={150}
+                items={[
+                  { term: 'Connection', value: repository.connection },
+                  { term: 'Status', value: <SideStatus health={repository.health} /> },
+                  { term: 'Repository', value: <span className="mono">{repository.repo}</span> },
+                  {
+                    term: 'Default branch',
+                    value: (
+                      <>
+                        <span className="mono">{repository.defaultBranch}</span>
+                        {repository.branchNote && <span className="faint"> {repository.branchNote}</span>}
+                      </>
+                    ),
+                  },
+                ]}
+              />
+            </SettingsSection>
+            <SettingsSection nested title="Board" description="Where commands come from.">
+              <KeyValue
+                termWidth={150}
+                items={[
+                  { term: 'Connection', value: board.connection },
+                  { term: 'Status', value: <SideStatus health={board.health} /> },
+                  { term: 'Board', value: <span className="mono">{board.name}</span> },
+                  {
+                    term: c.triggerModeTerm,
+                    value: (
+                      <TriggerModeSetting
+                        mode={mode}
+                        interval={interval}
+                        onChange={onTriggerChange}
+                        error={triggerError}
+                      />
+                    ),
+                  },
+                  ...(board.lastEvent
+                    ? [
+                        {
+                          term: 'Last event',
+                          value: (
+                            <InlineStatus tone="ok" icon={<StatusIcon status="succeeded" size={12} />}>
+                              {board.lastEvent}
+                            </InlineStatus>
+                          ),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+              {mode === 'polling' && (
+                <div className={styles.deskActions}>
+                  <Button variant="ghost" size="sm" icon="refresh" onClick={onCheckNow} disabled={checkingNow}>
+                    {checkingNow ? c.checking : c.checkNow}
+                  </Button>
+                </div>
+              )}
+              {checkNowError && (
+                <Banner tone="err" icon={<Icon name="warning" size={16} />} title={checkNowError} live="assertive" />
+              )}
+            </SettingsSection>
           </>
         )}
       </div>

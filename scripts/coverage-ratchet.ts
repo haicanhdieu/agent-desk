@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { GATED_PACKAGES } from './coverage-check';
+import { GATED_PACKAGES, PLUGIN_PACKAGES } from './coverage-check';
 
 /** Points a package may fall below its baseline before the gate fails (absorbs local-vs-CI noise). */
 export const RATCHET_TOLERANCE = 0.5;
@@ -36,6 +36,8 @@ export function checkRatchet(rawSummary: unknown, rawBaseline: unknown): string[
   for (const [pkg, measured] of Object.entries(summary)) {
     const recorded = baseline[pkg];
     if (recorded === undefined) {
+      // A new plugin package has no baseline until a human records one after its first CI run: no drop check yet.
+      if ((PLUGIN_PACKAGES as readonly string[]).includes(pkg)) continue;
       failures.push(`${pkg}: no coverage baseline is recorded`);
       continue;
     }

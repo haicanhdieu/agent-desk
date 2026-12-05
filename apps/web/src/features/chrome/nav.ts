@@ -18,6 +18,7 @@ export interface MenuModel {
 const SETTINGS_ITEM: Record<(typeof ORG_SETTINGS_ORDER)[number], Pick<SubNavItem, 'label' | 'icon'>> = {
   members: { label: 'Members', icon: 'users' },
   invitations: { label: 'Invitations', icon: 'mail' },
+  connections: { label: 'Connections', icon: 'key' },
   audit: { label: 'Audit log', icon: 'clock' },
   general: { label: 'General', icon: 'sliders' },
   resources: { label: 'Resources', icon: 'panel' },
@@ -101,7 +102,7 @@ export function projectMenuModel(i: {
       rights.skills && item('skills', current, 'Skills', paths.skills, 'skill-file'),
       rights.setup && item('setup', current, 'Workspace setup', paths.setup, 'terminal'),
       rights.agent && item('agent', current, 'Agents', paths.agent, 'bot'),
-      rights.agent && item('agentGithub', current, 'Repository connection', `${paths.agent}?tab=github`, 'branch'),
+      rights.agent && item('agentGithub', current, 'Repository and board', `${paths.agent}?tab=github`, 'branch'),
       // Limits also opens for a member or viewer: read-only usage with project read access (BR-5).
       (rights.agent || (i.access !== undefined && can(i.access, 'project:read', { projectId: i.projectId }))) &&
         item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),

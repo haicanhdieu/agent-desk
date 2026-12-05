@@ -148,7 +148,7 @@ async function addFollowUpRule(c: Cast): Promise<void> {
 
 /** The runs of the project that were started for the ticket. */
 async function runsOnTicket(who: Actor, projectId: string, ticketNumber: number): Promise<RunListResponse['items']> {
-  return (await runsOf(who, projectId)).filter((r) => r.ticket.number === ticketNumber);
+  return (await runsOf(who, projectId)).filter((r) => r.ticket.ref === String(ticketNumber));
 }
 
 /** The run that appears for the ticket in the project (as `who` sees the list); remembered for cancelling. */
@@ -188,7 +188,7 @@ async function expectIgnored(
 async function expectRuns(who: Actor, projectId: string, ids: string[], ticketNumber: number): Promise<void> {
   const runs = await runsOf(who, projectId);
   expect(
-    runs.filter((r) => r.ticket.number === ticketNumber),
+    runs.filter((r) => r.ticket.ref === String(ticketNumber)),
     'no run for the ticket',
   ).toEqual([]);
   expect(idsOf(runs), 'the project has only the runs it had').toEqual([...ids].sort());
@@ -360,7 +360,7 @@ test.describe('BR-53: a bot-written trigger inherits the owner of the run that w
   /** RB (B's run, active on its P1 ticket) writes the trigger on its own ticket: the bot comment, posted from O's session. */
   async function botTriggerFromRb(c: Cast): Promise<{ ticket: number; followUp: string | undefined; outcome: string }> {
     await addFollowUpRule(c);
-    const ticket = (await runOf(c.o.page, c.rb)).ticket.number;
+    const ticket = Number.parseInt((await runOf(c.o.page, c.rb)).ticket.ref.replace(/^#/, ''), 10);
     const comment = await commentAs(c.o, BOT, c.p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
     if (comment.runId) started.push(comment.runId);
     return { ticket, followUp: comment.runId, outcome: comment.outcome };
@@ -479,7 +479,7 @@ test.describe('BR-72: a bot-written trigger whose origin owner lost run:create s
     ).toEqual([p2]);
 
     await addFollowUpRule(cast);
-    const ticket = (await runOf(o.page, rb)).ticket.number;
+    const ticket = Number.parseInt((await runOf(o.page, rb)).ticket.ref.replace(/^#/, ''), 10);
     const before = await runsOnTicket(o, p1, ticket);
     const comment = await commentAs(o, BOT, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();

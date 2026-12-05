@@ -1,0 +1,272 @@
+import { z } from 'zod';
+import { isPluginError } from '../errors';
+import type { ConnectionContext, TicketSide } from '../values';
+import {
+  CompletedConnectionSchema,
+  ParsedWebhookSchema,
+  PollResultSchema,
+  RepoInfoSchema,
+  TicketSchema,
+  BoardInfoSchema,
+} from '../values';
+import { ProviderManifestSchema } from '../manifest';
+import type { PluginDeps, ProviderPackage, ProviderRuntime } from '../plugins';
+import { CONTRACT_VERSION } from '../version';
+
+export interface ContractFixtures {
+  connection: ConnectionContext;
+  webhook?: {
+    headers: Record<string, string>;
+    rawBody: string;
+    secret: string | null;
+    expectSide: TicketSide;
+    badHeaders: Record<string, string>;
+  };
+  boardPath?: string;
+  ticketRef?: string;
+  repoPath?: string;
+  branch?: string;
+  form?: { methodId: string; fields: Record<string, string> };
+  link?: { params: Record<string, string> };
+}
+
+export interface ContractReport {
+  checks: { name: string; ok: boolean; detail: string }[];
+  failures: string[];
+}
+
+const TRANSPORT_MARKER = 'transport-text-must-not-leak';
+const HEX64 = /^[0-9a-f]{64}$/;
+const major = (v: string): string => v.split('.')[0] ?? '';
+
+/** JSON-like data only: no class instances (Buffer, Date, Map), functions or symbols, at any depth. */
+export function isPlainData(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  const t = typeof value;
+  if (t === 'string' || t === 'boolean') return true;
+  if (t === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isPlainData);
+  if (t === 'object') {
+    const proto: unknown = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+    return Object.values(value as Record<string, unknown>).every(isPlainData);
+  }
+  return false;
+}
+
+interface Probe {
+  label: string;
+  schema: z.ZodType;
+  run: () => Promise<unknown>;
+}
+
+/** The runtime methods the fixtures let us call, each with the schema its output must satisfy. */
+function probes(rt: ProviderRuntime, f: ContractFixtures): Probe[] {
+  const ctx = f.connection;
+  const out: Probe[] = [];
+  const { form, boardPath, ticketRef, repoPath, branch, webhook } = f;
+  out.push({
+    label: 'connect.checkConnection',
+    schema: z.enum(['ok', 'reauth', 'unavailable']),
+    run: () => rt.connect.checkConnection(ctx),
+  });
+  if (form) {
+    out.push({
+      label: 'connect.completeConnect',
+      schema: CompletedConnectionSchema,
+      run: () =>
+        rt.connect.completeConnect({
+          methodId: form.methodId,
+          fields: form.fields,
+          redirectUri: 'https://desk.test/cb',
+        }),
+    });
+  }
+  if (rt.webhook && webhook) {
+    out.push({
+      label: 'webhook.parseWebhook',
+      schema: ParsedWebhookSchema.nullable(),
+      run: () => rt.webhook!.parseWebhook({ headers: webhook.headers, rawBody: webhook.rawBody }),
+    });
+  }
+  const cursor = { since: '1970-01-01T00:00:00.000Z', etag: null };
+  if (rt.board) {
+    const board = rt.board;
+    out.push({ label: 'board.listBoards', schema: z.array(BoardInfoSchema), run: () => board.listBoards(ctx) });
+    if (boardPath) {
+      out.push({
+        label: 'board.pollEvents',
+        schema: PollResultSchema,
+        run: () => board.pollEvents(ctx, { boardPath, cursor }),
+      });
+      if (ticketRef) {
+        out.push({
+          label: 'board.getTicket',
+          schema: TicketSchema,
+          run: () => board.getTicket(ctx, { boardPath, ref: ticketRef }),
+        });
+      }
+    }
+  }
+  if (rt.code) {
+    const code = rt.code;
+    out.push({ label: 'code.listRepos', schema: z.array(RepoInfoSchema), run: () => code.listRepos(ctx) });
+    if (repoPath) {
+      out.push({
+        label: 'code.pollChangeRequestEvents',
+        schema: PollResultSchema,
+        run: () => code.pollChangeRequestEvents(ctx, { repoPath, cursor }),
+      });
+      if (ticketRef) {
+        out.push({
+          label: 'code.getChangeRequest',
+          schema: TicketSchema,
+          run: () => code.getChangeRequest(ctx, { repoPath, ref: ticketRef }),
+        });
+      }
+      if (branch) {
+        out.push({
+          label: 'code.findChangeRequest',
+          schema: z.object({ ref: z.string(), url: z.string() }).nullable(),
+          run: () => code.findChangeRequest(ctx, { repoPath, branch }),
+        });
+      }
+    }
+  }
+  return out;
+}
+
+type Outcome = { threw: false; value: unknown } | { threw: true; error: unknown };
+
+async function attempt(run: () => Promise<unknown>): Promise<Outcome> {
+  try {
+    return { threw: false, value: await run() };
+  } catch (error) {
+    return { threw: true, error };
+  }
+}
+
+/** A thrown value is acceptable only as a PluginError whose message is its code, with no transport text. */
+function judgeError(error: unknown): { ok: boolean; detail: string } {
+  if (!isPluginError(error)) {
+    return {
+      ok: false,
+      detail: `threw ${error instanceof Error ? error.constructor.name : typeof error}, not PluginError`,
+    };
+  }
+  if (error.message !== error.code || error.message.includes(TRANSPORT_MARKER)) {
+    return { ok: false, detail: 'PluginError message is not just its code' };
+  }
+  return { ok: true, detail: `PluginError ${error.code}` };
+}
+
+function failingTransports(): { name: string; fetch: typeof fetch }[] {
+  return [
+    { name: 'network error', fetch: () => Promise.reject(new TypeError(TRANSPORT_MARKER)) },
+    { name: 'http 500', fetch: () => Promise.resolve(new Response(TRANSPORT_MARKER, { status: 500 })) },
+  ];
+}
+
+export async function runContractChecks(i: {
+  pkg: ProviderPackage;
+  deps: PluginDeps;
+  fixtures: ContractFixtures;
+}): Promise<ContractReport> {
+  const { pkg, deps, fixtures } = i;
+  const report: ContractReport = { checks: [], failures: [] };
+  const add = (name: string, ok: boolean, detail: string): void => {
+    report.checks.push({ name, ok, detail });
+    if (!ok) report.failures.push(`${name}: ${detail}`);
+  };
+
+  const parsed = ProviderManifestSchema.safeParse(pkg.manifest);
+  add('manifest parses', parsed.success, parsed.success ? 'ok' : parsed.error.issues.map((x) => x.message).join('; '));
+  if (!parsed.success) return report;
+  const manifest = parsed.data;
+
+  add(
+    'contractVersion major matches',
+    major(manifest.contractVersion) === major(CONTRACT_VERSION),
+    `manifest ${manifest.contractVersion}, sdk ${CONTRACT_VERSION}`,
+  );
+
+  const created = await attempt(() => Promise.resolve(pkg.create(deps)));
+  if (created.threw) {
+    add('create builds a runtime', false, 'create() threw');
+    return report;
+  }
+  const rt = created.value as ProviderRuntime;
+
+  const missing: string[] = [];
+  if (!rt.connect) missing.push('connect');
+  if (manifest.offers.code && !rt.code) missing.push('code');
+  if (manifest.offers.board && !rt.board) missing.push('board');
+  if (manifest.offers.identity && !rt.identity) missing.push('identity');
+  if (manifest.intake.includes('webhook') && !rt.webhook) missing.push('webhook');
+  add('declared parts exist', missing.length === 0, missing.length ? `missing: ${missing.join(', ')}` : 'ok');
+
+  // Outputs: parse with the schema, be plain data, and throw only PluginError.
+  for (const p of probes(rt, fixtures)) {
+    const r = await attempt(p.run);
+    if (r.threw) {
+      const j = judgeError(r.error);
+      add(`PluginError only: ${p.label}`, j.ok, j.detail);
+      continue;
+    }
+    add(`PluginError only: ${p.label}`, true, 'did not throw');
+    const s = p.schema.safeParse(r.value);
+    add(
+      `output parses: ${p.label}`,
+      s.success,
+      s.success ? 'ok' : s.error.issues.map((x) => `${x.path.join('.')} ${x.message}`).join('; '),
+    );
+    add(`plain data: ${p.label}`, isPlainData(r.value), 'no class instances, functions or symbols');
+  }
+
+  // Errors: under a failing transport every throw is a PluginError and carries no transport text.
+  for (const t of failingTransports()) {
+    const failing = pkg.create({ ...deps, fetch: t.fetch });
+    for (const p of probes(failing, fixtures)) {
+      const r = await attempt(p.run);
+      const j = r.threw ? judgeError(r.error) : { ok: true, detail: 'did not throw' };
+      add(`PluginError only (${t.name}): ${p.label}`, j.ok, j.detail);
+    }
+  }
+
+  const wh = fixtures.webhook;
+  if (rt.webhook && wh) {
+    const verifier = rt.webhook;
+    const verdict = async (headers: Record<string, string>, rawBody: string): Promise<string> => {
+      const r = await attempt(() => verifier.verifyWebhook({ headers, rawBody, secret: wh.secret }));
+      return r.threw ? 'threw' : String(r.value);
+    };
+    const bad = await verdict(wh.badHeaders, wh.rawBody);
+    add('verifyWebhook rejects bad headers', bad === 'bad_signature', `returned ${bad}`);
+    const tampered = await verdict(wh.headers, `${wh.rawBody}x`);
+    add('verifyWebhook rejects tampered body', tampered === 'bad_signature', `returned ${tampered}`);
+    const r = await attempt(() => verifier.parseWebhook({ headers: wh.headers, rawBody: wh.rawBody }));
+    const side = !r.threw && r.value !== null ? (r.value as { side?: unknown }).side : undefined;
+    add('parseWebhook side matches', side === wh.expectSide, `expected ${wh.expectSide}, got ${String(side)}`);
+  }
+
+  const values = Object.values(fixtures.connection.credential);
+  const unmatched = manifest.secretShapes.filter((s) => !values.some((v) => new RegExp(s).test(v)));
+  add(
+    'secretShapes match fixture credentials',
+    unmatched.length === 0,
+    unmatched.length ? `no credential value matches: ${unmatched.join(', ')}` : 'ok',
+  );
+
+  if (rt.code) {
+    const bad: string[] = [];
+    for (const tool of rt.code.runnerTools) {
+      for (const a of tool.artifacts) {
+        if (!HEX64.test(a.sha256)) bad.push(`${tool.name} ${a.arch}: sha256`);
+        if (!URL.canParse(a.url) || new URL(a.url).protocol !== 'https:') bad.push(`${tool.name} ${a.arch}: url`);
+      }
+    }
+    add('runnerTools use https and sha256', bad.length === 0, bad.length ? bad.join('; ') : 'ok');
+  }
+
+  return report;
+}

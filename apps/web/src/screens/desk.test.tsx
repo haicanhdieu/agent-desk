@@ -475,7 +475,7 @@ const agentList = {
 const base = { frame: deskFrame, limits: limitsValues, github, agents: agentList };
 
 describe('DeskAgent', () => {
-  const panels = ['Agents', 'Repository connection', 'Limits', 'Danger zone'];
+  const panels = ['Agents', 'Repository and board', 'Limits', 'Danger zone'];
   const panelOf = () => screen.getByRole('heading', { level: 1 }).closest('header')!.nextElementSibling as HTMLElement;
 
   it('has one main, the h1 and no tab strip; Agents is the panel without a tab', () => {
@@ -490,9 +490,9 @@ describe('DeskAgent', () => {
   // supporting line as one full-width row under it, then the content. No destination draws an intro column any more.
   it('#365: GitHub keeps its description in the page header and draws no section heading', () => {
     render(<DeskAgent {...base} tab="github" />);
-    const header = screen.getByRole('heading', { level: 1, name: 'Repository connection' }).closest('header')!;
+    const header = screen.getByRole('heading', { level: 1, name: 'Repository and board' }).closest('header')!;
     expect(header).toContainElement(screen.getByText('Where commands come from and where agents write.'));
-    expect(screen.queryByRole('heading', { level: 2, name: 'Repository connection' })).toBeNull();
+    expect(screen.queryByRole('heading', { level: 2, name: 'Repository and board' })).toBeNull();
     // The connection details still follow it, inside the destination's scroll area.
     const area = screen.getByRole('region', { name: 'Repository connection' });
     expect(area).toContainElement(screen.getByText('Repository'));
@@ -554,12 +554,12 @@ describe('DeskAgent', () => {
   });
 
   /** Each destination's one scrolling region; the page header names the destination (#365 dropped the section headings). */
-  const regionOf = (name: string) => (name === 'Agents' ? 'Agents list' : name);
+  // The older GitHub panel (no `connectionPanel`) still names its own region "Repository connection".
+  const regionOf = (name: string) =>
+    name === 'Agents' ? 'Agents list' : name === 'Repository and board' ? 'Repository connection' : name;
 
   it.each(panels)('shows only the %s panel when that destination is selected', (name) => {
-    const tab = { Agents: 'agents', 'Repository connection': 'github', Limits: 'limits', 'Danger zone': 'danger' }[
-      name
-    ];
+    const tab = { Agents: 'agents', 'Repository and board': 'github', Limits: 'limits', 'Danger zone': 'danger' }[name];
     render(<DeskAgent {...base} tab={tab as 'agents' | 'github' | 'limits' | 'danger'} onDeleteProject={vi.fn()} />);
     expect(screen.getByRole('heading', { level: 1, name })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: regionOf(name) })).toBeInTheDocument();
@@ -646,7 +646,7 @@ describe('DeskAgent', () => {
     expect(onKeep).toHaveBeenCalledOnce();
   });
 
-  describe('Repository connection tab', () => {
+  describe('Repository and board tab', () => {
     const open = (extra: Partial<React.ComponentProps<typeof DeskAgent>> = {}) =>
       render(<DeskAgent {...base} tab="github" {...extra} />);
 
@@ -1122,7 +1122,7 @@ describe('DeskAgent and DeskRules in the shell', () => {
   const column = () => screen.getByRole('heading', { level: 1 }).closest('header')!.parentElement!;
   const actionRow = () =>
     screen.getByRole('region', { name: 'Repository connection' }).querySelector('[class*="deskActions"]');
-  const titles = { agents: 'Agents', github: 'Repository connection', limits: 'Limits', danger: 'Danger zone' };
+  const titles = { agents: 'Agents', github: 'Repository and board', limits: 'Limits', danger: 'Danger zone' };
 
   it.each(['agents', 'github', 'limits', 'danger'] as const)(
     'the %s destination has one h1, no tab strip, and the setup warning first in the panel',

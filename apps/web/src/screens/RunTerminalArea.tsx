@@ -17,6 +17,7 @@ import {
   type TranscriptProps,
 } from '@/components';
 import type { RunDetailData } from '@/mocks';
+import { DEFAULT_PROVIDER_NAME } from '@/mocks/connection';
 
 export interface RunTerminalAreaProps {
   data: RunDetailData;
@@ -48,6 +49,8 @@ export interface RunTerminalAreaProps {
   label?: string;
   /** The extra keys row under the live terminal shows only with this handler (the socket is open and writable). */
   onKey?(key: TerminalKey): void;
+  /** Display name of the code host the agent pushes to (`ProviderDto.displayName`). */
+  providerName?: string;
 }
 
 /** One view tab: the "Transcript, coming in MVP" tab is removed. */
@@ -265,6 +268,7 @@ export function RunTerminalArea({
   transcript,
   label,
   onKey,
+  providerName = DEFAULT_PROVIDER_NAME,
 }: RunTerminalAreaProps) {
   const { run, connection } = data;
   const status = run.status;
@@ -342,7 +346,7 @@ export function RunTerminalArea({
       <TerminalPane notice={<EndNotice data={data} />} bar={bar}>
         <TerminalPlaceholder
           title="No scrollback was saved"
-          body="The pod stopped before the terminal could be captured. What the agent pushed is on GitHub; everything else ended with the pod."
+          body={`The pod stopped before the terminal could be captured. What the agent pushed is on ${providerName}; everything else ended with the pod.`}
         >
           <EventLog timeWidth={70} events={(data.lifecycle ?? []).map((e) => ({ at: e.at, text: e.text }))} />
           {branch && (

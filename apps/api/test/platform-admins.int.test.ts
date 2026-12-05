@@ -17,7 +17,7 @@ import {
   userIdOf,
 } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { installFake, makeProject } from './helpers/fixtures';
 
 let t: TestApp;
 let admin: string;
@@ -32,7 +32,7 @@ beforeAll(async () => {
       },
     },
   );
-  t = await createTestApp({ logger, wrapAdapters: wideFakeRepos });
+  t = await createTestApp({ logger, wideFakeRepos: true });
   admin = await asPlatformAdmin(t);
 });
 afterAll(async () => {

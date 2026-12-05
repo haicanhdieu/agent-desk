@@ -20,7 +20,7 @@ import { AUTH } from '../src/auth/auth';
 import { TerminalGateway } from '../src/terminal/terminal.gateway';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, grant, inviteAndLogin, loginAs, removeProjectMember, revoke, userIdOf } from './helpers/auth';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 const ORIGIN = 'http://localhost:5173';
 const resizes: Array<[number, number]> = [];
@@ -109,7 +109,7 @@ beforeAll(async () => {
   real = new FakeKubeGateway(join(stateDir, 'kube'), { turnMs: 100 });
   t = await createTestApp({
     env: { FAKE_STATE_DIR: stateDir, TERMINAL_PING_MS: '150', TERMINAL_REAUTH_MS: '200' },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
     kube: spy(real),
   });
   await t.app.listen({ port: 0, host: '127.0.0.1' });

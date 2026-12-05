@@ -42,6 +42,155 @@ async function query<T extends pg.QueryResultRow>(url: string, sql: string, para
   }
 }
 
+describe('migration 0055: project board path, run ticket side and change request, provider refs', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  /** Runs one statement as the table owner inside the org's RLS context (FORCE RLS binds the owner too). */
+  const owner = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  };
+  const ids: Record<string, string> = {};
+
+  beforeAll(async () => {
+    old = await startPgAt('0054_run_failure_code_exceeds_allocation');
+    await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+      orgId,
+    ]);
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      for (const provider of ['github', 'fake', 'gitlab']) {
+        const c = await client.query<{ id: string }>(
+          `insert into connections (org_id, provider, capabilities, external_id, account_name)
+           values ($1, $2, '{"code":true,"board":true}', $2, 'acct') returning id`,
+          [orgId, provider],
+        );
+        const p = await client.query<{ id: string }>(
+          `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+           values ($1, $2, $3, $4, $4) returning id`,
+          [orgId, provider, `${provider}/repo`, c.rows[0]?.id],
+        );
+        ids[provider] = p.rows[0]?.id ?? '';
+        const linked = provider === 'gitlab' ? "'{9,x1}'" : "'{3,4,#5,0,x1}'";
+        const r = await client.query<{ id: string }>(
+          `insert into runs (org_id, project_id, command, ticket_ref, ticket_kind, ticket_number, checkout_ref,
+             trigger_source, linked_issue_refs)
+           values ($1, $2, 'c', $3, 'issue', 12, 'main', 'webhook', ${linked}::text[]) returning id`,
+          [orgId, p.rows[0]?.id, '12'],
+        );
+        ids[`run-${provider}`] = r.rows[0]?.id ?? '';
+        await client.query(
+          `insert into inbound_events (provider, channel, delivery_id, org_id, project_id, outcome, ticket_ref)
+           values ($1, 'webhook', $2, $3, $4, 'ignored_x', $5)`,
+          [provider, `d-${provider}`, orgId, p.rows[0]?.id, provider === 'gitlab' ? '8' : '7'],
+        );
+      }
+      await client.query('commit');
+    } finally {
+      await client.end();
+    }
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  const rejects = async (sql: string, params: unknown[]): Promise<unknown> =>
+    owner(sql, params).then(
+      () => undefined,
+      (e: { code?: string }) => e.code,
+    );
+
+  it('0055 backfills board_path = repo_path', async () => {
+    const rows = await owner<{ repo_path: string; board_path: string }>(
+      'select repo_path, board_path from projects order by repo_path',
+    );
+    expect(rows).toHaveLength(3);
+    for (const r of rows) expect(r.board_path).toBe(r.repo_path);
+  });
+
+  it('0055 indexes projects by (board_connection_id, board_path)', async () => {
+    const [r] = await owner<{ indexdef: string }>(
+      `select indexdef from pg_indexes where indexname = 'projects_board_connection_path_idx'`,
+    );
+    expect(r?.indexdef).toMatch(/\(board_connection_id, board_path\)/);
+  });
+
+  it('0055 rewrites digit refs to #N for github and fake rows only', async () => {
+    const runs = await owner<{ ticket_ref: string; linked_issue_refs: string[]; project_id: string }>(
+      'select ticket_ref, linked_issue_refs, project_id from runs',
+    );
+    const by = (p: string) => runs.find((r) => r.project_id === ids[p]);
+    for (const p of ['github', 'fake']) {
+      expect(by(p)?.ticket_ref).toBe('#12');
+      expect(by(p)?.linked_issue_refs).toEqual(['#3', '#4', '#5', '0', 'x1']);
+    }
+    expect(by('gitlab')?.ticket_ref).toBe('12');
+    expect(by('gitlab')?.linked_issue_refs).toEqual(['9', 'x1']);
+    const events = await owner<{ provider: string; ticket_ref: string }>(
+      'select provider, ticket_ref from inbound_events order by provider',
+    );
+    expect(events).toEqual([
+      { provider: 'fake', ticket_ref: '#7' },
+      { provider: 'github', ticket_ref: '#7' },
+      { provider: 'gitlab', ticket_ref: '8' },
+    ]);
+  });
+
+  it('ticket_number is unchanged', async () => {
+    const rows = await owner<{ ticket_number: number }>('select ticket_number from runs');
+    expect(rows.map((r) => r.ticket_number)).toEqual([12, 12, 12]);
+  });
+
+  it('ticket_side defaults to board and only accepts board or code', async () => {
+    const rows = await owner<{ ticket_side: string }>('select distinct ticket_side from runs');
+    expect(rows).toEqual([{ ticket_side: 'board' }]);
+    expect(await rejects(`update runs set ticket_side = 'other' where id = $1`, [ids['run-fake']])).toBe('23514');
+    await owner(`update runs set ticket_side = 'code' where id = $1`, [ids['run-fake']]);
+  });
+
+  it('change_request_url is null by default and refuses http', async () => {
+    const rows = await owner<{ change_request_url: string | null }>('select change_request_url from runs');
+    expect(rows.every((r) => r.change_request_url === null)).toBe(true);
+    expect(await rejects(`update runs set change_request_url = 'http://x/pr/1' where id = $1`, [ids['run-fake']])).toBe(
+      '23514',
+    );
+    await owner(`update runs set change_request_url = 'https://x/pr/1' where id = $1`, [ids['run-fake']]);
+  });
+
+  it('a project inserted without board_path gets its repo_path', async () => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const c = await client.query<{ id: string }>(`select id from connections where provider = 'fake'`);
+      const r = await client.query<{ board_path: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'late', 'late/repo', $2, $2) returning board_path`,
+        [orgId, c.rows[0]?.id],
+      );
+      expect(r.rows[0]?.board_path).toBe('late/repo');
+      await client.query('rollback');
+    } finally {
+      await client.end();
+    }
+  });
+});
+
 beforeAll(async () => {
   env = await startPg();
 }, 180_000);
@@ -952,7 +1101,7 @@ describe('bootstrap and migrations', () => {
     it('resolve_project (security definer) finds the project across tenants as the app role', async () => {
       const rows = await query<{ org_id: string; project_id: string }>(
         env.appUrl,
-        "select * from resolve_project('fake', 'acct-1', 'dev/demo')",
+        "select * from resolve_project('fake', 'acct-1', 'dev/demo', 'board')",
       );
       expect(rows).toEqual([{ org_id: orgId, project_id: projectId }]);
     });

@@ -3,6 +3,13 @@ import { agentOverrides, applyAgentScenario, type AgentScenario } from './agentS
 import type { AgentModelsScenario } from './agentModels';
 import type { GithubSyncScenario } from './githubSync';
 import type { PrStatesScenario } from './prStates';
+import {
+  applyBoardSetupScenario,
+  boardSetupOverrides,
+  seedUninstalledProvider,
+  uninstalledProviderOverrides,
+  type BoardSetupScenario,
+} from './connections';
 import { mockDb } from './db';
 import { applyOnboardingScenario, onboardingOverrides, type OnboardingScenario } from './onboardingScenarios';
 import { applyPlatformScenario, platformOverrides, type PlatformScenario } from './platformScenarios';
@@ -55,6 +62,23 @@ export const scenarios = {
   /** How `connections.sync` fails until the mocked GitHub sign-in runs; undefined is the normal answer. */
   githubSync(scenario: GithubSyncScenario | undefined): void {
     mockDb.state.githubSyncScenario = scenario;
+  },
+  /**
+   * `connections-uninstalled-provider` (TC-6.4): the org has a Trello connection and Trello is no longer installed, so
+   * the connection reads Unavailable and Trello is not among the available tools.
+   */
+  connectionsUninstalledProvider(): void {
+    seedUninstalledProvider();
+    for (const handler of uninstalledProviderOverrides()) override(handler);
+  },
+  /**
+   * The project setup step's repository and board pickers (`setup-split-connections`, `board-polling-only`,
+   * `board-webhook-only`, `board-both-modes`, `no-board-connection`): replaces the org's connections and serves their
+   * boards, until the store resets.
+   */
+  boardSetup(name: BoardSetupScenario): void {
+    applyBoardSetupScenario(name);
+    for (const handler of boardSetupOverrides(name)) override(handler);
   },
   /** The default branch needs review: skill writes and deletes answer with a pending change request until the store resets. */
   skillReviewRequired(required = true): void {

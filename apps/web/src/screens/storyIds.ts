@@ -15,6 +15,7 @@ const invitations = 'Screens/Invitations';
 const orgSettings = 'Screens/OrgSettings';
 const platform = 'Screens/Platform';
 const resources = 'Screens/Resources';
+const connections = 'Screens/Connections';
 
 /** The boards of design/prototype/project/canvas.json, in canvas order. */
 export const boardStories = {
@@ -572,12 +573,53 @@ export const boardStories = {
   RunBlockedNoProjectLimits: { title: detail, exportName: 'RunBlockedNoProjectLimits' },
   RunBlockedPlatformUnset: { title: detail, exportName: 'RunBlockedPlatformUnset' },
   RunFailedTooBig: { title: detail, exportName: 'RunFailedTooBig' },
+  OrgConnections: { title: connections, exportName: 'OrgConnections' },
+  OrgConnectionsLoading: { title: connections, exportName: 'OrgConnectionsLoading' },
+  OrgConnectionsEmpty: { title: connections, exportName: 'OrgConnectionsEmpty' },
+  OrgConnectionsError: { title: connections, exportName: 'OrgConnectionsError' },
+  OrgConnectionsForbidden: { title: connections, exportName: 'OrgConnectionsForbidden' },
+  OrgConnectionsReadOnly: { title: connections, exportName: 'OrgConnectionsReadOnly' },
+  OrgConnectionsNeedsReconnect: { title: connections, exportName: 'OrgConnectionsNeedsReconnect' },
+  OrgConnectionsUnavailable: { title: connections, exportName: 'OrgConnectionsUnavailable' },
+  OrgConnectionsRowMenu: { title: connections, exportName: 'OrgConnectionsRowMenu' },
+  OrgConnectionsConnecting: { title: connections, exportName: 'OrgConnectionsConnecting' },
+  OrgConnectionsConnectMethod: { title: connections, exportName: 'OrgConnectionsConnectMethod' },
+  OrgConnectionsConnectFields: { title: connections, exportName: 'OrgConnectionsConnectFields' },
+  OrgConnectionsConnectFieldErrors: { title: connections, exportName: 'OrgConnectionsConnectFieldErrors' },
+  OrgConnectionsConnectSaving: { title: connections, exportName: 'OrgConnectionsConnectSaving' },
+  OrgConnectionsConnectFormError: { title: connections, exportName: 'OrgConnectionsConnectFormError' },
+  OrgConnectionsPhone: { title: connections, exportName: 'OrgConnectionsPhone' },
+  Setup1Mixed: { title: setup, exportName: 'Setup1Mixed' },
+  Setup1SameConnection: { title: setup, exportName: 'Setup1SameConnection' },
+  Setup1NoConnection: { title: setup, exportName: 'Setup1NoConnection' },
+  Setup1NoConnectionMember: { title: setup, exportName: 'Setup1NoConnectionMember' },
+  Setup1NoBoardConnection: { title: setup, exportName: 'Setup1NoBoardConnection' },
+  Setup1NeedsReconnect: { title: setup, exportName: 'Setup1NeedsReconnect' },
+  Setup1RepoLoading: { title: setup, exportName: 'Setup1RepoLoading' },
+  Setup1RepoEmpty: { title: setup, exportName: 'Setup1RepoEmpty' },
+  Setup1RepoError: { title: setup, exportName: 'Setup1RepoError' },
+  Setup1BoardLoading: { title: setup, exportName: 'Setup1BoardLoading' },
+  Setup1BoardEmpty: { title: setup, exportName: 'Setup1BoardEmpty' },
+  Setup1BoardError: { title: setup, exportName: 'Setup1BoardError' },
+  Setup1FieldErrors: { title: setup, exportName: 'Setup1FieldErrors' },
+  RunsSideMenuBoard: { title: runs, exportName: 'RunsSideMenuBoard' },
+  RunsSideMenuBoardReconnect: { title: runs, exportName: 'RunsSideMenuBoardReconnect' },
+  RunsSideMenuBoardUnavailable: { title: runs, exportName: 'RunsSideMenuBoardUnavailable' },
+  RunsConnectionNeedsReconnect: { title: runs, exportName: 'RunsConnectionNeedsReconnect' },
+  RunsProviderUnavailable: { title: runs, exportName: 'RunsProviderUnavailable' },
+  DeskAgentConnection: { title: desk, exportName: 'DeskAgentConnection' },
+  DeskAgentConnectionNeedsReconnect: { title: desk, exportName: 'DeskAgentConnectionNeedsReconnect' },
+  DeskAgentConnectionUnavailable: { title: desk, exportName: 'DeskAgentConnectionUnavailable' },
+  RunSucceededMixed: { title: detail, exportName: 'RunSucceededMixed' },
+  RunChangeRequestNotOpened: { title: detail, exportName: 'RunChangeRequestNotOpened' },
+  RunsChangeRequestOnly: { title: runs, exportName: 'RunsChangeRequestOnly' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;
 
 /** Screen states with no board of their own in canvas.json. Each one is a variant of `board`. */
 export const stateStories = {
+  OverviewGitLab: { title: 'Screens/Overview', exportName: 'GitLab', board: 'Main' },
   Setup1RefreshRepos: { title: setup, exportName: 'Setup1RefreshRepos', board: 'Setup1' },
   Setup1Refreshing: { title: setup, exportName: 'Setup1Refreshing', board: 'Setup1' },
   Setup1ReconnectGithub: { title: setup, exportName: 'Setup1ReconnectGithub', board: 'Setup1' },

@@ -1,0 +1,65 @@
+import type { ConnectFieldDto, ConnectFormRequest, ProviderDto } from '@agentdesk/contracts';
+import { ApiError } from '@agentdesk/contracts/client';
+import { z } from 'zod';
+
+/** What the person sees under a field that is empty or wrong, built from what the provider declares. */
+function fieldMessage(field: ConnectFieldDto, raw: string | undefined): string | undefined {
+  const value = (raw ?? '').trim();
+  if (field.type === 'url') {
+    return /^https?:\/\/[^\s/]+\S*$/.test(value)
+      ? undefined
+      : `Enter a full URL${field.example !== undefined ? `, like ${field.example}` : ''}.`;
+  }
+  if (field.key === 'email') return value.includes('@') ? undefined : 'Enter an email address.';
+  return value === '' ? `Enter the ${field.label}.` : undefined;
+}
+
+/**
+ * The request a provider's connect form sends: a form method the provider declares, and a value for each field that
+ * method declares. A refused field is an issue at `fields.<key>`, with the message the person reads under the field.
+ * Values are checked trimmed but sent as typed.
+ */
+export function connectFormSchema(provider: ProviderDto): z.ZodType<ConnectFormRequest> {
+  return z
+    .object({ method: z.string().min(1), fields: z.record(z.string(), z.string().max(4096)) })
+    .superRefine((value, ctx) => {
+      const method = provider.connect.find((m) => m.id === value.method);
+      if (method === undefined || method.kind !== 'form') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['method'],
+          message: `${provider.displayName} has no such way to connect.`,
+        });
+        return;
+      }
+      for (const field of method.fields) {
+        const message = fieldMessage(field, value.fields[field.key]);
+        if (message !== undefined) ctx.addIssue({ code: 'custom', path: ['fields', field.key], message });
+      }
+    });
+}
+
+/** The message for each refused field of a form, by field key; empty when the form is fine. */
+export function connectFieldErrors(provider: ProviderDto, request: ConnectFormRequest): Record<string, string> {
+  const parsed = connectFormSchema(provider).safeParse(request);
+  if (parsed.success) return {};
+  const errors: Record<string, string> = {};
+  for (const issue of parsed.error.issues) {
+    const [head, key] = issue.path;
+    if (head === 'fields' && typeof key === 'string') errors[key] ??= issue.message;
+  }
+  return errors;
+}
+
+const FIELD_POINTER = /^\/fields\/([^/]+)$/;
+
+/** A failed request's problem+json pointers into `fields`, by field key; anything else is the form's own error. */
+export function fieldErrorsFromProblem(error: unknown): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!(error instanceof ApiError)) return errors;
+  for (const err of error.errors ?? []) {
+    const key = FIELD_POINTER.exec(err.pointer)?.[1];
+    if (key !== undefined) errors[key] ??= err.detail;
+  }
+  return errors;
+}

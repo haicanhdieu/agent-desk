@@ -4,7 +4,7 @@ import { auditLog, runs, withOrg } from '@agentdesk/db';
 import type { AuditEntryDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
-import { freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 // Issue 397: the audit writers record the old and new value of allowlisted fields for change-bearing actions.
 
@@ -20,7 +20,7 @@ let agentId: string;
 beforeAll(async () => {
   t = await createTestApp({
     env: { FAKE_STATE_DIR: freshStateDir(), AGENT_MODELS_SOURCE: 'builtin' },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
   });
   orgId = (await createOrg(t, 'Audit Changes', 'audit-changes')).id;
   owner = await inviteAndLogin(t, orgId, 'ac-owner', 'owner', { type: 'org' });

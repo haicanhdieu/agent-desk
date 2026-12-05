@@ -7,7 +7,7 @@
     "build": "turbo run build",
     "test": "turbo run test --concurrency=${CHECK_CONCURRENCY:-2} && pnpm test:scripts",
     "typecheck": "turbo run typecheck --concurrency=${CHECK_CONCURRENCY:-2} && tsc -p scripts",
-    "lint": "turbo run lint --concurrency=${CHECK_CONCURRENCY:-2} && eslint scripts eslint.config.mjs && tsx scripts/check-test-split.ts",
+    "lint": "turbo run lint --concurrency=${CHECK_CONCURRENCY:-2} && eslint scripts eslint.config.mjs && tsx scripts/check-test-split.ts && tsx scripts/check-plugin-boundaries.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @agentdesk/api migrate",

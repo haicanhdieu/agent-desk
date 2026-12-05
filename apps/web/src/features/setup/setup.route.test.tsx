@@ -1,8 +1,9 @@
 import { focusManager, QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { http, HttpResponse } from 'msw';
+import { http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_KIND_CAPABILITIES } from '@agentdesk/contracts';
+import { setupConnections, setupRepos } from '@/mocks/dto/boards';
 import { ids } from '@/mocks/dto/ids';
 import { projectFixtures } from '@/mocks/dto/projects';
 import { mockDb } from '@/mocks/msw/db';
@@ -11,7 +12,6 @@ import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { setViewportWidth } from '@/test/fakeMatchMedia';
 import { renderRoute } from '@/test/renderRoute';
-import { browserLocation } from './location';
 import { useSaveAgentStep } from './mutations';
 import { createElement, type ReactNode } from 'react';
 
@@ -68,14 +68,29 @@ async function addressBox(user: User) {
   return screen.getByLabelText('API address');
 }
 
-const INSTALL_URL = 'https://github.com/apps/agent-desk/installations/new';
+/** A repository the seeded projects do not use yet, listed by the `board-both-modes` scenario's code connection. */
+const REPO = 'harbor-labs/infra-k8s';
+const MODES = 'How Agent Desk hears about new comments on the board';
 
-/** `window.open` answers with a blank tab the test can read; jsdom has no tabs. */
-function stubTab() {
-  const tab = { opener: {} as unknown, location: { href: '' }, close: vi.fn() };
-  // The stand-in has only the members the app touches (opener, location.href, close), so it is cast to Window.
-  const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
-  return { tab, open };
+/** Picks the repository and, from the board list, the "sprint" board. */
+async function pickRepoAndBoard(user: User) {
+  await user.click(await screen.findByRole('radio', { name: REPO }));
+  await user.click(await screen.findByRole('radio', { name: 'sprint' }));
+}
+
+/** The bodies sent to `POST /api/projects`. */
+function captureCreate() {
+  const sent: unknown[] = [];
+  const listener = ({ request }: { request: Request }) => {
+    if (request.method === 'POST' && new URL(request.url).pathname === '/api/projects')
+      void request
+        .clone()
+        .json()
+        .then((b: unknown) => sent.push(b));
+  };
+  server.events.on('request:start', listener);
+  stopListening = () => server.events.removeListener('request:start', listener);
+  return sent;
 }
 
 describe('setup flow', () => {
@@ -83,7 +98,7 @@ describe('setup flow', () => {
     for (const width of [1024, 1440]) {
       act(() => setViewportWidth(width));
       await renderRoute(`${base}/repo`);
-      await screen.findByRole('heading', { level: 1, name: 'Connect a repository' });
+      await screen.findByRole('heading', { level: 1, name: 'Connect a repository and a board' });
       expect(screen.getByRole('complementary', { name: 'Setup progress' })).toBeVisible();
       expect(screen.queryByRole('navigation', { name: 'Organization menu' })).toBeNull();
       expect(screen.queryByRole('navigation', { name: 'Organization sections' })).toBeNull();
@@ -105,7 +120,7 @@ describe('setup flow', () => {
     const { router, user } = await renderRoute('/o/alice/projects');
     await user.click(await screen.findByRole('button', { name: 'Collapse menu' }));
     await act(() => router.navigate({ href: `${base}/repo` }));
-    await screen.findByRole('heading', { level: 1, name: 'Connect a repository' });
+    await screen.findByRole('heading', { level: 1, name: 'Connect a repository and a board' });
     expect(screen.queryByRole('button', { name: /Collapse menu|Expand menu/ })).toBeNull();
     await user.click(screen.getByRole('link', { name: 'Exit setup' }));
     expect(await screen.findByRole('button', { name: 'Expand menu' })).toBeInTheDocument();
@@ -115,7 +130,7 @@ describe('setup flow', () => {
     const { router, user } = await renderRoute('/o/alice/projects');
     await screen.findByRole('button', { name: 'Collapse menu' });
     await act(() => router.navigate({ href: `${base}/repo` }));
-    await screen.findByRole('heading', { level: 1, name: 'Connect a repository' });
+    await screen.findByRole('heading', { level: 1, name: 'Connect a repository and a board' });
     await user.click(screen.getByRole('link', { name: 'Exit setup' }));
     expect(await screen.findByRole('button', { name: 'Collapse menu' })).toBeInTheDocument();
   });
@@ -157,11 +172,12 @@ describe('setup flow', () => {
 
   it('saves each step on Continue and moves on with the project in the URL', async () => {
     const log = vi.spyOn(console, 'log');
+    scenarios.boardSetup('board-both-modes');
     const { router, queryClient, user } = await renderRoute(`${base}/repo`);
 
-    // Step repo: dev/demo, polling every 10 min.
-    await user.click(await screen.findByRole('radio', { name: 'dev/demo' }));
-    const modes = screen.getByRole('radiogroup', { name: 'How Agent Desk hears about new comments' });
+    // Step repo: the repository and board picked, polling every 10 min.
+    await pickRepoAndBoard(user);
+    const modes = screen.getByRole('radiogroup', { name: MODES });
     await user.click(within(modes).getByRole('radio', { name: 'Polling' }));
     await user.click(
       within(screen.getByRole('radiogroup', { name: 'Check every' })).getByRole('radio', { name: '10 min' }),
@@ -169,9 +185,9 @@ describe('setup flow', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/agent`));
-    const created = mockDb.state.projects.find((p) => p.repoPath === 'dev/demo');
+    const created = mockDb.state.projects.find((p) => p.repoPath === REPO);
     expect(created).toMatchObject({
-      codeConnectionId: ids.connection.dev,
+      codeConnectionId: setupConnections.githubCodeOnly.id,
       triggerMode: 'polling',
       pollIntervalSeconds: 600,
       setupStep: 'agent',
@@ -442,15 +458,6 @@ describe('setup flow', () => {
     expect([tick('code-build'), tick('code-review')].map((c) => (c as HTMLInputElement).checked)).toEqual(before);
     expect(preview).toHaveFocus();
   });
-
-  it('with no connection, Connect asks the API for the install page and goes there', async () => {
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    const { tab } = stubTab();
-    const { user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-    await waitFor(() => expect(tab.location.href).toBe(INSTALL_URL));
-    expect(mockDb.requests('POST', '/api/connections/github/install')).toBe(1);
-  });
 });
 
 /** A setup test of the seeded project, finished with `status`. */
@@ -528,11 +535,12 @@ describe('setup warnings on the Ready step', () => {
 
 describe('setup flow fixes', () => {
   it('Back from agent after creating the project updates it instead of creating it again', async () => {
+    scenarios.boardSetup('board-both-modes');
     const { router, user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('radio', { name: 'dev/demo' }));
+    await pickRepoAndBoard(user);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/agent`));
-    const created = mockDb.state.projects.find((p) => p.repoPath === 'dev/demo');
+    const created = mockDb.state.projects.find((p) => p.repoPath === REPO);
     if (!created) throw new Error('project not created');
     // The repo entry was replaced (not pushed), so no history entry is left without the project.
     expect(router.history.length).toBe(2);
@@ -540,378 +548,163 @@ describe('setup flow fixes', () => {
     router.history.back();
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/repo`));
     expect(router.state.location.search).toEqual({ project: created.id });
-    await screen.findByRole('radio', { name: 'dev/demo' });
+    // The repository is fixed once the project exists: only it is listed, and checked.
+    const repoGroup = await screen.findByRole('region', { name: 'Repository' });
+    expect(await within(repoGroup).findByRole('radio', { name: REPO })).toBeChecked();
+    expect(within(repoGroup).getAllByRole('radio')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/agent`));
     expect(router.state.location.search).toEqual({ project: created.id });
     expect(mockDb.requests('POST', '/api/projects')).toBe(1);
     expect(mockDb.requests('PATCH', `/api/projects/${created.id}`)).toBe(1);
-    expect(mockDb.state.projects.filter((p) => p.repoPath === 'dev/demo')).toHaveLength(1);
+    expect(mockDb.state.projects.filter((p) => p.repoPath === REPO)).toHaveLength(1);
     expect(screen.queryByText(/already/)).toBeNull();
   });
 
-  it('Connect links an installation the provider already has, lists its repos and never opens the install page', async () => {
-    const alreadyInstalled = mockDb.state.connections.filter((c) => c.orgId === ids.org.alice);
+  it('board picker defaults to the same connection when it offers board', async () => {
+    scenarios.boardSetup('setup-split-connections');
+    // The connection that offers both comes first, so it is the code default and the board default too.
+    mockDb.state.connections.unshift({ ...setupConnections.githubWorking, orgId: ids.org.alice });
+    mockDb.state.repos[setupConnections.githubWorking.id] = setupRepos.harbor;
+    const { user } = await renderRoute(`${base}/repo`);
+    const repoGroup = await screen.findByRole('region', { name: 'Repository' });
+    const boardGroup = screen.getByRole('region', { name: 'Board' });
+    expect(within(repoGroup).getByRole('combobox', { name: 'Connection' })).toHaveValue(
+      setupConnections.githubWorking.id,
+    );
+    expect(within(boardGroup).getByRole('combobox', { name: 'Connection' })).toHaveValue(
+      setupConnections.githubWorking.id,
+    );
+    expect(await within(boardGroup).findByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeInTheDocument();
+    // Changing the code connection to one without a board moves the board to the first connection that has one.
+    await user.selectOptions(
+      within(repoGroup).getByRole('combobox', { name: 'Connection' }),
+      setupConnections.githubCodeOnly.id,
+    );
+    expect(within(boardGroup).getByRole('combobox', { name: 'Connection' })).toHaveValue(
+      setupConnections.githubWorking.id,
+    );
+  });
+
+  it('lists the repositories and boards under the org connection keys', async () => {
+    scenarios.boardSetup('board-both-modes');
+    const { queryClient } = await renderRoute(`${base}/repo`);
+    await screen.findByRole('radio', { name: REPO });
+    await screen.findByRole('radio', { name: 'sprint' });
+    const { githubCodeOnly, trelloWorking } = setupConnections;
+    expect(queryClient.getQueryData(['org', 'alice', 'connections', githubCodeOnly.id, 'repos'])).toBeDefined();
+    expect(queryClient.getQueryData(['org', 'alice', 'connections', trelloWorking.id, 'boards'])).toBeDefined();
+  });
+
+  it('polling-only board preselects polling and hides webhook', async () => {
+    scenarios.boardSetup('board-polling-only');
+    await renderRoute(`${base}/repo`);
+    const modes = await screen.findByRole('radiogroup', { name: MODES });
+    expect(within(modes).getByRole('radio', { name: 'Polling' })).toBeChecked();
+    expect(within(modes).queryByRole('radio', { name: 'Webhook' })).toBeNull();
+  });
+
+  it('a board that offers both modes preselects webhook and offers polling', async () => {
+    scenarios.boardSetup('board-both-modes');
+    await renderRoute(`${base}/repo`);
+    const modes = await screen.findByRole('radiogroup', { name: MODES });
+    expect(within(modes).getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    expect(within(modes).getByRole('radio', { name: 'Polling' })).toBeInTheDocument();
+  });
+
+  it('Continue stays disabled when no connection offers a board', async () => {
+    scenarios.boardSetup('no-board-connection');
+    await renderRoute(`${base}/repo`);
+    expect(await screen.findByText('No connected tool offers a board.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  });
+
+  it('Continue without a pick shows "Pick a repository." and "Pick a board." and creates nothing', async () => {
+    scenarios.boardSetup('board-both-modes');
+    const { user } = await renderRoute(`${base}/repo`);
+    await screen.findByRole('radio', { name: 'sprint' });
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Pick a repository.')).toBeInTheDocument();
+    expect(screen.getByText('Pick a board.')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: REPO }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Pick a board.')).toBeInTheDocument();
+    expect(screen.queryByText('Pick a repository.')).toBeNull();
+    expect(mockDb.requests('POST', '/api/projects')).toBe(0);
+  });
+
+  it('create sends the four-field body', async () => {
+    scenarios.boardSetup('board-both-modes');
+    const sent = captureCreate();
+    const { user } = await renderRoute(`${base}/repo`);
+    await pickRepoAndBoard(user);
+    await user.click(within(screen.getByRole('radiogroup', { name: MODES })).getByRole('radio', { name: 'Polling' }));
+    await user.click(
+      within(screen.getByRole('radiogroup', { name: 'Check every' })).getByRole('radio', { name: '10 min' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      name: 'infra-k8s',
+      codeConnectionId: setupConnections.githubCodeOnly.id,
+      repoPath: REPO,
+      boardConnectionId: setupConnections.trelloWorking.id,
+      boardPath: 'sprint',
+      triggerMode: 'polling',
+      pollIntervalSeconds: 600,
+    });
+  });
+
+  it('no connection shows "Open Connections" for an admin', async () => {
     mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    server.use(
-      routeHandler('connections.sync', async () => {
-        mockDb.state.connections.push(...alreadyInstalled);
-        return jsonResponse(alreadyInstalled, 201);
-      }),
-    );
-    const { tab } = stubTab();
-    const { user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-    expect(await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeInTheDocument();
-    expect(tab.location.href).toBe('');
-    expect(tab.close).toHaveBeenCalledTimes(1);
-    expect(mockDb.requests('POST', '/api/connections/github/install')).toBe(0);
-  });
-
-  it('Connect links an installation the provider re-activates even though the org already had it as revoked', async () => {
-    for (const c of mockDb.state.connections) if (c.orgId === ids.org.alice) c.status = 'revoked';
-    server.use(
-      routeHandler('connections.sync', async () => {
-        const mine = mockDb.state.connections.filter((c) => c.orgId === ids.org.alice);
-        for (const c of mine) c.status = 'active';
-        return jsonResponse(mine, 201);
-      }),
-    );
-    const { tab } = stubTab();
-    const { user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-    expect(await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeInTheDocument();
-    expect(tab.location.href).toBe('');
-    expect(tab.close).toHaveBeenCalledTimes(1);
-    expect(mockDb.requests('POST', '/api/connections/github/install')).toBe(0);
-  });
-
-  it('Change which repositories the app can access links the installation of the picked repo and never starts the install flow', async () => {
-    const { open } = stubTab();
-    const { user } = await renderRoute(`${base}/repo`);
-    const link = await screen.findByRole('link', { name: 'Change which repositories the app can access' });
-    expect(link).toHaveAttribute('href', 'https://github.com/organizations/harbor-labs/settings/installations/1001');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    await user.click(await screen.findByRole('radio', { name: 'kim-hale/docs-site' }));
-    expect(screen.getByRole('link', { name: 'Change which repositories the app can access' })).toHaveAttribute(
+    await renderRoute(`${base}/repo`);
+    expect(await screen.findByText('No tools connected yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
       'href',
-      'https://github.com/settings/installations/1002',
+      '/o/alice/settings/connections',
     );
-    expect(open).not.toHaveBeenCalled();
-    expect(mockDb.requests('POST', '/api/connections/github/install')).toBe(0);
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.queryByText(/^Ask an admin of/)).toBeNull();
   });
 
-  it('Connect still opens the install page when linking what the account can see fails', async () => {
+  it('no connection tells a member without connection:create to ask an admin', async () => {
+    const seat = mockDb.state.memberships.find((m) => m.userId === ids.user.alice && m.orgId === ids.org.alice);
+    if (!seat) throw new Error('no alice seat');
+    seat.roleKey = 'project-creator';
     mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    server.use(routeHandler('connections.sync', async () => jsonResponse({ title: 'boom' }, 500)));
-    const { tab } = stubTab();
-    const { user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-    await waitFor(() => expect(tab.location.href).toBe(INSTALL_URL));
-    expect(mockDb.requests('POST', '/api/connections/github/install')).toBe(1);
+    await renderRoute(`${base}/repo`);
+    expect(await screen.findByText('No tools connected yet')).toBeInTheDocument();
+    expect(screen.getByText(/^Ask an admin of .+ to connect a tool\.$/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
   });
 
-  it('opening GitHub keeps the setup step in this tab: a blank tab opens on the click, then goes to the install page', async () => {
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    const same = vi.spyOn(browserLocation, 'assign').mockImplementation(() => undefined);
-    const { tab, open } = stubTab();
-    const { user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-    await waitFor(() => expect(tab.location.href).toBe(INSTALL_URL));
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open).toHaveBeenCalledWith('', '_blank');
-    expect(tab.opener).toBeNull();
-    expect(tab.close).not.toHaveBeenCalled();
-    expect(same).not.toHaveBeenCalled();
-    expect(screen.getByRole('heading', { level: 1, name: 'Connect a repository' })).toBeInTheDocument();
+  it('a connection that needs reconnect cannot be used and offers no Reconnect GitHub banner', async () => {
+    scenarios.boardSetup('board-both-modes');
+    mockDb.state.connections = [
+      { ...setupConnections.githubNeedsReconnect, orgId: ids.org.alice },
+      { ...setupConnections.trelloWorking, orgId: ids.org.alice },
+    ];
+    await renderRoute(`${base}/repo`);
+    expect((await screen.findAllByText('Needs reconnect')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Reconnect GitHub' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Connect GitHub' })).toBeNull();
   });
 
-  it('the new tab opens in the click itself, before the install request has answered', async () => {
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+  it('a repository list that fails to load shows Retry and loads on retry', async () => {
+    scenarios.boardSetup('board-both-modes');
+    let fail = true;
     server.use(
-      routeHandler('connections.install', async () => {
-        await gate;
-        return jsonResponse({ url: INSTALL_URL });
-      }),
-    );
-    const { tab, open } = stubTab();
-    const { user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(tab.location.href).toBe('');
-    release();
-    await waitFor(() => expect(tab.location.href).toBe(INSTALL_URL));
-  });
-
-  it('the new tab is closed and the error shows when the install request fails', async () => {
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    server.use(routeHandler('connections.install', async () => jsonResponse({ title: 'GitHub is down' }, 502)));
-    const { tab } = stubTab();
-    const same = vi.spyOn(browserLocation, 'assign').mockImplementation(() => undefined);
-    const { user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(tab.close).toHaveBeenCalledTimes(1);
-    expect(tab.location.href).toBe('');
-    expect(same).not.toHaveBeenCalled();
-  });
-
-  it('a blocked new tab falls back to this tab', async () => {
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    const same = vi.spyOn(browserLocation, 'assign').mockImplementation(() => undefined);
-    vi.spyOn(window, 'open').mockReturnValue(null);
-    const { user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-    await waitFor(() => expect(same).toHaveBeenCalledWith(INSTALL_URL));
-  });
-
-  it('Refresh repositories lists a repository added on GitHub after the page loaded', async () => {
-    const { user } = await renderRoute(`${base}/repo`);
-    await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-    mockDb.state.repos[ids.connection.harbor]?.push({
-      repoPath: 'harbor-labs/new-repo',
-      private: true,
-      defaultBranch: 'main',
-    });
-    expect(screen.queryByRole('radio', { name: 'harbor-labs/new-repo' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-    expect(await screen.findByRole('radio', { name: 'harbor-labs/new-repo' })).toBeInTheDocument();
-  });
-
-  it('Refresh repositories links an installation another org already has, then lists its repositories', async () => {
-    // Org alice has no connection yet; the same GitHub installation is linked in org acme.
-    const acme = mockDb.state.connections.find((c) => c.orgId === ids.org.acme);
-    if (!acme) throw new Error('acme connection missing from the mock store');
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    server.use(
-      routeHandler('connections.sync', async () => {
-        const linked = { ...acme, id: ids.created(700), orgId: ids.org.alice };
-        mockDb.state.connections.push(linked);
-        mockDb.state.repos[linked.id] = [{ repoPath: 'acme-co/storefront', private: true, defaultBranch: 'main' }];
-        return jsonResponse([linked], 201);
-      }),
+      routeHandler('connections.repos', async () =>
+        fail ? jsonResponse({ title: 'Internal server error' }, 500) : jsonResponse(setupRepos.harbor),
+      ),
     );
     const { user } = await renderRoute(`${base}/repo`);
-    expect(await screen.findByText('No repositories yet')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-    expect(await screen.findByRole('radio', { name: 'acme-co/storefront' })).toBeInTheDocument();
-    expect(screen.queryByText('No repositories yet')).not.toBeInTheDocument();
-    expect(mockDb.requests('POST', '/api/connections/github/sync')).toBe(1);
-  });
-
-  it('Refresh repositories that finds nothing keeps the empty state with install guidance and Connect GitHub', async () => {
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    server.use(routeHandler('connections.sync', async () => jsonResponse([], 201)));
-    const { user } = await renderRoute(`${base}/repo`);
-    await screen.findByText('No repositories yet');
-    await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-    expect(await screen.findByRole('button', { name: 'Refresh repositories' })).toBeEnabled();
-    expect(mockDb.requests('POST', '/api/connections/github/sync')).toBe(1);
-    expect(screen.getByText('No repositories yet')).toBeInTheDocument();
-    expect(screen.getByText(/Install the Agent Desk GitHub App/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Connect GitHub' })).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('Refresh repositories sends one sync however often it is pressed while it runs', async () => {
-    const { user } = await renderRoute(`${base}/repo`);
-    await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      routeHandler('connections.sync', async () => {
-        await gate;
-        return jsonResponse(
-          mockDb.state.connections.filter((c) => c.orgId === ids.org.alice),
-          201,
-        );
-      }),
-    );
-    await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-    const busy = await screen.findByRole('button', { name: 'Refreshing repositories' });
-    expect(busy).toBeDisabled();
-    await user.click(busy);
-    release();
-    expect(await screen.findByRole('button', { name: 'Refresh repositories' })).toBeEnabled();
-    expect(mockDb.requests('POST', '/api/connections/github/sync')).toBe(1);
-  });
-
-  it('Refresh repositories reports a failed sync and does not turn it into an empty list', async () => {
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    server.use(routeHandler('connections.sync', async () => jsonResponse({ title: 'GitHub is down' }, 502)));
-    const { user } = await renderRoute(`${base}/repo`);
-    await screen.findByText('No repositories yet');
-    await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh repositories' })).toBeEnabled();
-  });
-
-  it('Refresh repositories shows every installation after an install callback narrowed the page to one', async () => {
-    const { user } = await renderRoute(`${base}/repo?connection=${ids.connection.harbor}`);
-    await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-    expect(screen.queryByRole('radio', { name: 'kim-hale/docs-site' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-    expect(await screen.findByRole('radio', { name: 'kim-hale/docs-site' })).toBeInTheDocument();
-  });
-
-  it('Refresh repositories is disabled while the list loads again', async () => {
-    const { user } = await renderRoute(`${base}/repo`);
-    await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    server.use(
-      routeHandler('connections.repos', async () => {
-        await gate;
-        return jsonResponse([]);
-      }),
-    );
-    await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-    expect(await screen.findByRole('button', { name: 'Refreshing repositories' })).toBeDisabled();
-    release();
-    expect(await screen.findByRole('button', { name: 'Refresh repositories' })).toBeEnabled();
-  });
-
-  it('Refresh repositories says so when the list cannot be loaded again', async () => {
-    const { user } = await renderRoute(`${base}/repo`);
-    await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-    server.use(routeHandler('connections.repos', async () => jsonResponse({ title: 'GitHub is down' }, 502)));
-    await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Refresh repositories' })).toBeEnabled();
-    expect(screen.getByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeInTheDocument();
-  });
-
-  describe('a GitHub account that must be connected again', () => {
-    const reauth = () =>
-      routeHandler('connections.sync', async () =>
-        problemResponse({
-          status: 409,
-          title: 'Conflict',
-          type: 'provider-reauthorization-required',
-          detail: 'Your account at the provider must be connected again.',
-        }),
-      );
-
-    /** Answers the GitHub sign-in the way better-auth does, without sending jsdom anywhere; records what was asked. */
-    function captureSignIn() {
-      const asked: unknown[] = [];
-      server.use(
-        http.post('/auth/sign-in/social', async ({ request }) => {
-          asked.push(await request.json());
-          return HttpResponse.json({ url: '/', redirect: false });
-        }),
-      );
-      return asked;
-    }
-
-    it('Refresh repositories offers Reconnect GitHub, which signs in with GitHub again and returns to this step', async () => {
-      server.use(reauth());
-      const asked = captureSignIn();
-      const { user } = await renderRoute(`${base}/repo`);
-      await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-      await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-      const reconnect = await screen.findByRole('button', { name: 'Reconnect GitHub' });
-      expect(screen.getByText(/sign in with GitHub again/i)).toBeInTheDocument();
-      // The list the page already had stays, and no toast says "Conflict".
-      expect(screen.getByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeInTheDocument();
-      expect(screen.queryByText('Conflict')).not.toBeInTheDocument();
-      await user.click(reconnect);
-      await waitFor(() => expect(asked).toHaveLength(1));
-      expect(asked[0]).toMatchObject({
-        provider: 'github',
-        callbackURL: `${base}/repo`,
-        errorCallbackURL: `${base}/repo`,
-      });
-    });
-
-    it('the reconnect return keeps the search of the step (the project being edited)', async () => {
-      server.use(reauth());
-      const asked = captureSignIn();
-      const { user } = await renderRoute(`${base}/repo?connection=${ids.connection.harbor}`);
-      await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-      await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-      await user.click(await screen.findByRole('button', { name: 'Reconnect GitHub' }));
-      await waitFor(() => expect(asked).toHaveLength(1));
-      expect(asked[0]).toMatchObject({ callbackURL: `${base}/repo?connection=${ids.connection.harbor}` });
-    });
-
-    it('a later successful refresh takes the Reconnect GitHub banner away', async () => {
-      server.use(reauth());
-      const { user } = await renderRoute(`${base}/repo`);
-      await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-      await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-      await screen.findByRole('button', { name: 'Reconnect GitHub' });
-      server.resetHandlers();
-      await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Reconnect GitHub' })).not.toBeInTheDocument());
-    });
-
-    it('Connect GitHub does not hide it behind the install page', async () => {
-      mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-      server.use(reauth());
-      const { tab } = stubTab();
-      const same = vi.spyOn(browserLocation, 'assign').mockImplementation(() => undefined);
-      const { user } = await renderRoute(`${base}/repo`);
-      await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-      expect(await screen.findByRole('button', { name: 'Reconnect GitHub' })).toBeInTheDocument();
-      expect(mockDb.requests('POST', '/api/connections/github/install')).toBe(0);
-      expect(tab.close).toHaveBeenCalledTimes(1);
-      expect(tab.location.href).toBe('');
-      expect(same).not.toHaveBeenCalled();
-    });
-
-    it('Connect GitHub still falls back to the install page when the lookup fails for another reason', async () => {
-      mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-      server.use(routeHandler('connections.sync', async () => jsonResponse({ title: 'GitHub is down' }, 502)));
-      const { tab } = stubTab();
-      const { user } = await renderRoute(`${base}/repo`);
-      await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-      await waitFor(() => expect(tab.location.href).toBe(INSTALL_URL));
-      expect(screen.queryByRole('button', { name: 'Reconnect GitHub' })).not.toBeInTheDocument();
-    });
-
-    it('GitHub being unavailable is a retry-later toast, not a reconnect', async () => {
-      server.use(
-        routeHandler('connections.sync', async () =>
-          problemResponse({
-            status: 503,
-            title: 'Service Unavailable',
-            type: 'provider-unavailable',
-            detail: 'The provider is not available right now. Try again later.',
-          }),
-        ),
-      );
-      const { user } = await renderRoute(`${base}/repo`);
-      await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-      await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('Try again later');
-      expect(screen.queryByRole('button', { name: 'Reconnect GitHub' })).not.toBeInTheDocument();
-    });
-
-    it('a failed Reconnect GitHub says so and can be tried again', async () => {
-      server.use(reauth());
-      server.use(
-        http.post('/auth/sign-in/social', () =>
-          HttpResponse.json({ code: 'PROVIDER_ERROR', message: 'GitHub is unavailable' }, { status: 500 }),
-        ),
-      );
-      const { user } = await renderRoute(`${base}/repo`);
-      await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-      await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-      await user.click(await screen.findByRole('button', { name: 'Reconnect GitHub' }));
-      expect(await screen.findByText('GitHub is unavailable')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Reconnect GitHub' })).toBeEnabled();
-    });
+    expect(await screen.findByText('Could not load repositories')).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('radio', { name: REPO })).toBeInTheDocument();
   });
 
   it('coming back to the tab refreshes the repository list on its own', async () => {
@@ -935,19 +728,6 @@ describe('setup flow fixes', () => {
       focusManager.setFocused(undefined);
       vi.useRealTimers();
     }
-  });
-
-  it('an install URL that is not https is not followed and an error shows', async () => {
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    server.use(routeHandler('connections.install', async () => jsonResponse({ url: 'javascript:alert(1)' })));
-    const { tab } = stubTab();
-    const same = vi.spyOn(browserLocation, 'assign').mockImplementation(() => undefined);
-    const { user } = await renderRoute(`${base}/repo`);
-    await user.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('not a valid https address');
-    expect(tab.location.href).toBe('');
-    expect(tab.close).toHaveBeenCalledTimes(1);
-    expect(same).not.toHaveBeenCalled();
   });
 });
 

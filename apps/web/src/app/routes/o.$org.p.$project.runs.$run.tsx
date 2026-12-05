@@ -1,6 +1,6 @@
 import { can } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
-import { useInfiniteQuery, useSuspenseQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
 import { lazy, Suspense, useCallback, useRef, useState, type ReactNode } from 'react';
 import { z } from 'zod';
@@ -9,8 +9,11 @@ import { WHOLE_SET } from '@/app/pagination';
 import { useNow } from '@/app/useNow';
 import type { TerminalKey, TranscriptProps } from '@/components';
 import type { LiveTerminalHandle } from '@/components/LiveTerminal';
+import { ProjectNotices } from '@/components/ProjectNotices';
 import { BELOW_DESKTOP, Banner, Skeleton, useMediaQuery, useToast } from '@/ds';
 import { useAccess } from '@/features/access/guards';
+import { providersQuery } from '@/features/connections/queries';
+import { projectNoticesOf } from '@/features/projects/map';
 import {
   scrollbackLines,
   scrollbackText,
@@ -21,7 +24,7 @@ import {
   waitingOf,
   withDetailPrStates,
 } from '@/features/runs/detail.map';
-import { isFinal, prRefsOf } from '@/features/runs/map';
+import { isFinal, numberOfRef, prRefsOf } from '@/features/runs/map';
 import { useCancelRun, useCloseSession, useFinishRun, useResumeRun, useStopRun } from '@/features/runs/mutations';
 import { useProjectPage } from '@/features/runs/page';
 import { runsQueries, usePrStates } from '@/features/runs/queries';
@@ -82,7 +85,11 @@ function RunDetailRoute() {
   // The PR's live state: a separate, non-blocking request in the component (never the loader); neutral until it lands.
   // The ticket's linked tickets come with this run's entry in the list; their PRs are asked for too.
   const linkedTickets = ticketRuns.items.find((r) => r.id === dto.id)?.linkedTickets ?? [];
-  const prStates = usePrStates(org, projectId, prRefsOf([dto.ticket, ...linkedTickets]));
+  const prStates = usePrStates(
+    org,
+    projectId,
+    prRefsOf([dto.ticket, ...linkedTickets].map((t) => ({ kind: t.kind, number: numberOfRef(t.ref) }))),
+  );
   // Live status and log while the run is not final (spec §5.1).
   const stream = useRunEvents(org, projectId, number, dto.id, !final);
   // Turned final while open: the run and its log (the final scrollback) reload.
@@ -222,11 +229,26 @@ function RunDetailRoute() {
     );
   }
   const waiting = waitingOf(dto);
-  const ticket = `${dto.ticket.kind === 'pr' ? 'PR' : 'issue'} #${dto.ticket.number}`;
+  const ticket = `${dto.ticket.kind === 'pr' ? 'PR' : 'issue'} #${numberOfRef(dto.ticket.ref)}`;
+  // A run that is still going cannot report back through a connection that needs a person or lost its plugin: the
+  // page says so. A finished run has nothing left to report, so it shows none.
+  const providers = useQuery(providersQuery(org));
+  const notices =
+    final || providers.isPending ? undefined : (
+      <ProjectNotices
+        {...projectNoticesOf(page.dto, providers.data ?? [])}
+        unlinked={[]}
+        {...(access !== undefined &&
+          can(access, 'connection:create') && {
+            connectionsHref: `/o/${encodeURIComponent(org)}/settings/connections`,
+          })}
+      />
+    );
 
   return (
     <RunDetail
       data={data}
+      notices={notices}
       {...(waiting && { waiting })}
       lines={stored && !transcript ? scrollbackLines(events) : undefined}
       transcript={transcript}

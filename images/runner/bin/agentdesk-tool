@@ -1,0 +1,45 @@
+#!/bin/sh
+# Wrapper for a runner tool installed at pod start (install-tools.mjs; ADR 0046). It is linked on PATH under the tool's
+# name ($HOME/.agentdesk/bin/<name>). Like the `gh` wrapper, when $AGENTDESK_TOKEN_FILE is set it exports the tool's
+# token variable (its name was recorded at install time in tools/<name>/token-env) from the file on every call, so a
+# rotated token is used at once, then runs the installed binary. An invalid variable name fails the call.
+# No `set -x`: the token is a secret.
+set -eu
+
+name="$(basename "$0")"
+case "$name" in
+  '' | *[!a-z0-9-]* | -*)
+    echo 'agentdesk: invalid tool name' >&2
+    exit 1
+    ;;
+esac
+dir="${HOME:-}/.agentdesk/tools/$name"
+if [ ! -x "$dir/$name" ]; then
+  echo "agentdesk: tool $name is not installed" >&2
+  exit 127
+fi
+
+if [ -n "${AGENTDESK_TOKEN_FILE:-}" ] && [ -f "$dir/token-env" ]; then
+  var="$(cat "$dir/token-env")"
+  case "$var" in
+    [A-Z]*) ;;
+    *)
+      echo 'agentdesk: invalid tool token variable' >&2
+      exit 1
+      ;;
+  esac
+  case "$var" in
+    *[!A-Z0-9_]*)
+      echo 'agentdesk: invalid tool token variable' >&2
+      exit 1
+      ;;
+  esac
+  if [ ! -r "$AGENTDESK_TOKEN_FILE" ]; then
+    echo 'agentdesk: workspace token file is missing or unreadable' >&2
+    exit 1
+  fi
+  token="$(tr -d '\r\n' < "$AGENTDESK_TOKEN_FILE")"
+  export "$var=$token"
+fi
+
+exec "$dir/$name" "$@"

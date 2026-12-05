@@ -143,3 +143,33 @@ describe('codex hook: recorded spike events map to the Claude hook statuses', ()
     expect(note.length).toBe(1000);
   });
 });
+
+describe('codex hook pushed branches (ADR-0020 amendment)', () => {
+  const declareWith = async (pushedBranches: unknown) => {
+    await mkdir(stateDir, { recursive: true });
+    await writeFile(
+      join(stateDir, 'state.json'),
+      JSON.stringify({ declared: { state: 'done', summary: 'All finished', pushedBranches } }),
+    );
+  };
+
+  it('prints the pushed line just before the declared line', async () => {
+    await send('UserPromptSubmit');
+    await declareWith(['fix/login']);
+    await send('Stop');
+    expect(await lines()).toEqual([
+      'agentdesk: state working',
+      `agentdesk: pushed ${b64(JSON.stringify(['fix/login']))}`,
+      `agentdesk: state done declared ${b64('All finished')}`,
+    ]);
+  });
+
+  it('prints nothing extra without pushedBranches, or when none is a plain ref name', async () => {
+    await send('UserPromptSubmit');
+    await declare('done', 'All finished');
+    await send('Stop');
+    await declareWith(['a b', 5]);
+    await send('Stop');
+    expect((await lines()).filter((l) => l.startsWith('agentdesk: pushed'))).toEqual([]);
+  });
+});

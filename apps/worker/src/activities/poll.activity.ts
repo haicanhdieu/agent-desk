@@ -1,16 +1,16 @@
 import { eq } from 'drizzle-orm';
 import { Provider } from '@agentdesk/contracts';
 import {
+  ProviderReauthRequiredError,
+  ProviderUnavailableError,
   processTicketEvent,
   makeDeliverReply,
   startRunWorkflow,
-  toAdapterProject,
-  type AdapterProject,
-  type AdapterRegistry,
+  type BoundBoard,
   type Clock,
   type Config,
   type IntakeDeps,
-  type PollResult,
+  type PluginHost,
   type ReplyUpdater,
   type WorkflowStarter,
 } from '@agentdesk/core';
@@ -66,7 +66,8 @@ export interface PollScheduleOps {
 
 export interface PollDeps {
   db: Db;
-  registry: AdapterRegistry;
+  /** The plugin host: the board connection polls through it and the intake routes through it. */
+  host: PluginHost;
   starter: WorkflowStarter & ReplyUpdater;
   clock: Clock;
   config: Pick<Config, 'POLL_MAX_BACKOFF_SECONDS' | 'BOT_NAME'>;
@@ -76,8 +77,10 @@ export interface PollDeps {
 
 const NO_RUNNABLE_PROJECT = 'none' as const;
 
+type PollResult = Awaited<ReturnType<BoundBoard['pollEvents']>>;
+
 interface Loaded {
-  project: AdapterProject & { provider: Provider; pollIntervalSeconds: number };
+  project: { boardConnectionId: string; boardPath: string; provider: Provider; pollIntervalSeconds: number };
   cursor: typeof pollCursors.$inferSelect;
 }
 
@@ -85,12 +88,11 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
   return withOrg(db, input.orgId, async (tx) => {
     const rows = await tx
       .select({
-        repoPath: projects.repoPath,
-        defaultBranch: projects.defaultBranch,
+        boardConnectionId: projects.boardConnectionId,
+        boardPath: projects.boardPath,
         triggerMode: projects.triggerMode,
         pollIntervalSeconds: projects.pollIntervalSeconds,
         provider: connections.provider,
-        externalId: connections.externalId,
       })
       .from(projects)
       .innerJoin(connections, eq(connections.id, projects.boardConnectionId))
@@ -107,7 +109,8 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
     if (!cursor) return NO_RUNNABLE_PROJECT;
     return {
       project: {
-        ...toAdapterProject(row, row.externalId),
+        boardConnectionId: row.boardConnectionId,
+        boardPath: row.boardPath,
         provider: Provider.parse(row.provider),
         pollIntervalSeconds: row.pollIntervalSeconds,
       },
@@ -142,10 +145,27 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
   const healthy = { lastError: null, failures: 0, nextPollAt: null, pausedReason: null, lastPolledAt: now };
   let result: PollResult;
   try {
-    result = await deps.registry
-      .board(project.provider)
-      .pollEvents(project, { since: (cursor.since ?? now).toISOString(), etag: cursor.etag });
-  } catch {
+    // The host marks the connection revoked on a reauth; a plugin that was removed cannot be loaded (back-off).
+    const bound = await deps.host.load(input.orgId, project.boardConnectionId);
+    if (!bound) return backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now);
+    result = await bound.board().pollEvents({
+      boardPath: project.boardPath,
+      cursor: { since: (cursor.since ?? now).toISOString(), etag: cursor.etag },
+    });
+  } catch (err) {
+    if (err instanceof ProviderReauthRequiredError) {
+      await patchCursor(deps.db, input, {
+        lastPolledAt: now,
+        lastError: 'connection credentials were rejected by the provider',
+        pausedReason: 'token_revoked',
+      });
+      return { pause: 'token_revoked' };
+    }
+    if (err instanceof ProviderUnavailableError && err.rateLimited && err.retryAfter !== undefined) {
+      return rateLimitPause(deps, input, new Date(err.retryAfter), now, () =>
+        backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now),
+      );
+    }
     return backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now);
   }
 
@@ -153,34 +173,13 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
     case 'not_modified':
       await patchCursor(deps.db, input, healthy);
       return 'not_modified';
-    case 'rate_limited': {
-      // The reset time comes from provider headers: reject garbage, and never park a project longer than the cap.
-      const resetMs = result.resetAt.getTime();
-      if (!Number.isFinite(resetMs)) return backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now);
-      const maxHold = Math.max(deps.config.POLL_MAX_BACKOFF_SECONDS, 3600) * 1000;
-      const until = new Date(Math.min(Math.max(resetMs, now.getTime()), now.getTime() + maxHold));
-      await patchCursor(deps.db, input, {
-        lastPolledAt: now,
-        lastError: 'rate limited by the provider',
-        nextPollAt: until,
-        pausedReason: 'rate_limited',
-      });
-      return { pause: 'rate_limited', until: until.toISOString() };
-    }
-    case 'revoked':
-      await patchCursor(deps.db, input, {
-        lastPolledAt: now,
-        lastError: 'connection credentials were rejected by the provider',
-        pausedReason: 'token_revoked',
-      });
-      return { pause: 'token_revoked' };
     case 'events': {
       const log = deps.log && {
         warn: (obj: object, msg: string) => deps.log?.warn(msg, Object.fromEntries(Object.entries(obj))),
       };
       const intake: IntakeDeps = {
         db: deps.db,
-        registry: deps.registry,
+        host: deps.host,
         clock: deps.clock,
         botLogin: deps.config.BOT_NAME,
         ...(log ? { log } : {}),
@@ -188,7 +187,9 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
         deliverReply: makeDeliverReply(deps.starter, log),
       };
       try {
-        for (const event of result.events) await processTicketEvent(intake, event, 'poll', input);
+        for (const event of result.events) {
+          await processTicketEvent(intake, { ...event, provider: project.provider, side: 'board' }, 'poll', input);
+        }
       } catch {
         return backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now);
       }
@@ -200,6 +201,30 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
       return 'ok';
     }
   }
+}
+
+/**
+ * Parks the project until the provider's reset time. The time comes from a plugin: reject garbage (back-off instead),
+ * and never park a project longer than the cap.
+ */
+async function rateLimitPause(
+  deps: PollDeps,
+  input: PollInput,
+  resetAt: Date,
+  now: Date,
+  fallback: () => Promise<PollOutcome>,
+): Promise<PollOutcome> {
+  const resetMs = resetAt.getTime();
+  if (!Number.isFinite(resetMs)) return fallback();
+  const maxHold = Math.max(deps.config.POLL_MAX_BACKOFF_SECONDS, 3600) * 1000;
+  const until = new Date(Math.min(Math.max(resetMs, now.getTime()), now.getTime() + maxHold));
+  await patchCursor(deps.db, input, {
+    lastPolledAt: now,
+    lastError: 'rate limited by the provider',
+    nextPollAt: until,
+    pausedReason: 'rate_limited',
+  });
+  return { pause: 'rate_limited', until: until.toISOString() };
 }
 
 /** `interval * 2^failures` (counting this failure), capped at POLL_MAX_BACKOFF_SECONDS. */

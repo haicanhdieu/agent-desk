@@ -83,7 +83,6 @@ const session = (number: number, ticket: Ticket, over: Partial<RunDto>): RunDto 
       ...base.ticket,
       ref: String(ref),
       kind: ticket.kind,
-      number: ref,
       title: ticket.title,
       url: `https://github.com/harbor-labs/invoicer-api/${ticket.kind === 'pr' ? 'pull' : 'issues'}/${ref}`,
     },

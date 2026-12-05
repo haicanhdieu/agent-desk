@@ -86,7 +86,7 @@ test('TC-57.5 O opens P1 Agent & settings and sees four destinations, Danger zon
   const { o, slug, p1 } = cast;
   await openAgent(o.page, slug, p1);
   const menu = o.page.getByRole('navigation', { name: 'Project menu' });
-  for (const name of ['Agents', 'Repository connection', 'Limits', 'Delete project']) {
+  for (const name of ['Agents', 'Repository and board', 'Limits', 'Delete project']) {
     await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
   }
   await expect(menu.getByRole('link', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page');

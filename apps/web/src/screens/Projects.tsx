@@ -10,7 +10,8 @@ import {
   type PaginationProps,
 } from '@/components';
 import type { Project } from '@/mocks/types';
-import { deleteProjectBody } from './deleteProjectCopy';
+import { DEFAULT_PROVIDER_NAME } from '@/mocks/connection';
+import { deleteProjectBodyFor } from './deleteProjectCopy';
 import { InvitationsBanner, type InvitationsBannerProps } from './InvitationsBanner';
 import { ProjectsEmpty } from './ProjectsEmpty';
 import styles from './Screens.module.css';
@@ -36,13 +37,15 @@ export interface ProjectsProps {
   canCreate?: boolean;
   /** Deletes a project once the viewer confirmed; a row has no Delete project item without it (fail closed). */
   onDeleteProject?: (project: Project) => void;
+  /** Display name of the code host (`ProviderDto.displayName`); names the connection column and the delete note. */
+  providerName?: string;
 }
 
 const intro = 'After sign-in you land on this list. It is one click away on the logo.';
 
-const columns = [
+const columnsFor = (providerName: string) => [
   { key: 'project', header: 'Project' },
-  { key: 'github', header: 'GitHub' },
+  { key: 'provider', header: providerName },
   { key: 'needs', header: 'Needs you' },
   { key: 'running', header: 'Running' },
   { key: 'queued', header: 'Queued' },
@@ -62,6 +65,7 @@ export function Projects({
   invitationsBanner,
   canCreate = false,
   onDeleteProject,
+  providerName = DEFAULT_PROVIDER_NAME,
 }: ProjectsProps) {
   const [confirming, setConfirming] = useState<Project>();
   if (projects.length === 0)
@@ -71,6 +75,7 @@ export function Projects({
         checklist={checklist}
         invitationsBanner={invitationsBanner}
         canCreate={canCreate}
+        providerName={providerName}
       />
     );
   const newProject = canCreate ? (
@@ -88,7 +93,7 @@ export function Projects({
           banner={invitationsBanner && <InvitationsBanner {...invitationsBanner} />}
         />
         {checklist && <OnboardingChecklist state={checklist} />}
-        <DataTable columns={columns} busy={pagination?.busy}>
+        <DataTable columns={columnsFor(providerName)} busy={pagination?.busy}>
           {projects.map((p) => (
             <ProjectRow
               key={p.id}
@@ -125,7 +130,7 @@ export function Projects({
           }
         >
           <p>
-            Delete <b>{confirming?.name}</b>? {deleteProjectBody}
+            Delete <b>{confirming?.name}</b>? {deleteProjectBodyFor(providerName)}
           </p>
         </Dialog>
       </main>

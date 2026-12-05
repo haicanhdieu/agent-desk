@@ -1,29 +1,22 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { connections, withOrg } from '@agentdesk/db';
+import type { PluginHost } from '@agentdesk/core';
+import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { signState } from '../src/connections/install-state';
 import { ProjectSchedules } from '../src/projects/project-schedules';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, grant, inviteAndLogin, revoke, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { makeProject, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir } from './helpers/fixtures';
 
 let t: TestApp;
 let alice: string;
 let bob: string;
 beforeAll(async () => {
   t = await createTestApp({
-    wrapAdapters: (real) => ({
-      ...real,
-      codeHost: (provider) => {
-        const host = real.codeHost(provider);
-        if (provider !== 'fake') return host;
-        const repos = ['dev/demo', 'dev/demo-2', 'dev/demo-3', 'dev/demo-4'];
-        return Object.assign(Object.create(host), {
-          listRepos: async () => repos.map((repoPath) => ({ repoPath, private: false, defaultBranch: 'main' })),
-        });
-      },
-    }),
+    env: { FAKE_STATE_DIR: freshStateDir(), PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board' },
+    wideFakeRepos: true,
   });
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
@@ -38,30 +31,33 @@ async function install(cookie: string) {
   return t.app.inject({ method: 'POST', url: '/api/connections/fake/install', headers: { cookie } });
 }
 
+/** The path and query the provider sends the browser back to after the install (the fake plugin names it `redirect_uri`). */
+function callbackPath(installUrl: string): string {
+  const url = new URL(installUrl);
+  return `${new URL(url.searchParams.get('redirect_uri') ?? '').pathname}?state=${encodeURIComponent(url.searchParams.get('state') ?? '')}`;
+}
+
 describe('connections', () => {
   it('fake install round-trip creates a connection visible in the list and its repos', async () => {
     const res = await install(alice);
     expect(res.statusCode).toBe(201);
     const { url } = expectContract('connections.install', res) as { url: string };
-    const parsed = new URL(url);
-    expect(parsed.origin + parsed.pathname).toBe(`${t.config.PUBLIC_ORIGIN}/api/connections/fake/callback`);
+    const redirect = new URL(new URL(url).searchParams.get('redirect_uri') ?? '');
+    expect(redirect.origin + redirect.pathname).toBe(`${t.config.PUBLIC_ORIGIN}/api/connections/fake/callback`);
 
-    const cb = await t.app.inject({
-      method: 'GET',
-      url: `${parsed.pathname}${parsed.search}`,
-      headers: { cookie: alice },
-    });
+    const cb = await t.app.inject({ method: 'GET', url: callbackPath(url), headers: { cookie: alice } });
     expect(cb.statusCode).toBe(302);
     const location = new URL(String(cb.headers['location']));
     expect(location.origin).toBe(t.config.PUBLIC_ORIGIN);
-    expect(location.pathname).toBe('/o/alice/projects/new/repo');
+    expect(location.pathname).toBe('/o/alice/settings/connections');
+    expect(location.searchParams.get('connected')).toBe('fake');
     const connectionId = location.searchParams.get('connection');
     expect(connectionId).toMatch(/^[0-9a-f-]{36}$/);
 
     const list = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: alice } });
-    const conns = expectContract('connections.list', list) as { id: string; provider: string }[];
+    const conns = expectContract('connections.list', list) as { id: string; provider: string; health: string }[];
     expect(conns.map((c) => c.id)).toEqual([connectionId]);
-    expect(conns[0]?.provider).toBe('fake');
+    expect(conns[0]).toMatchObject({ provider: 'fake', health: 'working' });
 
     const repos = await t.app.inject({
       method: 'GET',
@@ -69,163 +65,109 @@ describe('connections', () => {
       headers: { cookie: alice },
     });
     const parsedRepos = expectContract('connections.repos', repos) as { repoPath: string }[];
-    expect(parsedRepos.map((r) => r.repoPath)).toContain('dev/demo');
+    expect(parsedRepos.length).toBeGreaterThan(0);
 
-    // Reinstalling upserts: still one connection.
+    // Connecting again upserts: still one connection.
     const again = await install(alice);
-    const u2 = new URL((again.json() as { url: string }).url);
-    await t.app.inject({ method: 'GET', url: `${u2.pathname}${u2.search}`, headers: { cookie: alice } });
+    await t.app.inject({
+      method: 'GET',
+      url: callbackPath((again.json() as { url: string }).url),
+      headers: { cookie: alice },
+    });
     const list2 = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: alice } });
     expect(list2.json()).toHaveLength(1);
   });
 
-  describe('sync (the app is already installed at the provider, so no callback ever arrives)', () => {
-    async function syncAs(cookie: string, installs: { externalId: string; accountName: string; manageUrl?: string }[]) {
-      const synced = await createTestApp({
-        wrapAdapters: (real) => ({
-          ...real,
-          codeHost: (provider) =>
-            Object.assign(Object.create(real.codeHost(provider)), {
-              listInstallations: async () =>
-                installs.map((i) => ({ provider, ...i, capabilities: { code: true, board: true } })),
-            }),
-        }),
-      });
-      try {
-        const syncOrg = (await createOrg(synced, cookie, cookie)).id;
-        const cookieFor = await inviteAndLogin(synced, syncOrg, cookie, 'owner', { type: 'org' });
-        const call = () =>
-          synced.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie: cookieFor } });
-        const first = await call();
-        const second = await call();
-        const list = await synced.app.inject({
-          method: 'GET',
-          url: '/api/connections',
-          headers: { cookie: cookieFor },
-        });
-        return { first, second, list };
-      } finally {
-        await synced.close();
-      }
-    }
-
-    it('creates a connection for each installation the user can see, and is idempotent', async () => {
-      const { first, second, list } = await syncAs('sync-one', [{ externalId: 'ext-1', accountName: 'acme' }]);
-      expect(first.statusCode).toBe(201);
-      const created = expectContract('connections.sync', first) as { accountName: string; status: string }[];
-      expect(created.map((c) => [c.accountName, c.status])).toEqual([['acme', 'active']]);
-      expect(expectContract('connections.sync', second)).toHaveLength(1);
-      expect(expectContract('connections.list', list)).toHaveLength(1);
-    });
-
-    it('links an installation another org already owns, in each org, and keeps the lists apart', async () => {
-      const owner = await syncAs('sync-owner', [{ externalId: 'taken-ext', accountName: 'owner-co' }]);
-      expect(owner.first.statusCode).toBe(201);
-
-      const other = await syncAs('sync-other', [
-        { externalId: 'taken-ext', accountName: 'owner-co' },
-        { externalId: 'free-ext', accountName: 'other-co' },
-      ]);
-      expect(other.first.statusCode).toBe(201);
-      const names = (expectContract('connections.list', other.list) as { accountName: string }[]).map(
-        (c) => c.accountName,
-      );
-      expect(names).toEqual(['owner-co', 'other-co']);
-      // The first org still sees only its own connection record.
-      const ownerNames = (expectContract('connections.list', owner.list) as { accountName: string }[]).map(
-        (c) => c.accountName,
-      );
-      expect(ownerNames).toEqual(['owner-co']);
-      const ownerIds = (owner.list.json() as { id: string }[]).map((c) => c.id);
-      const otherIds = (other.list.json() as { id: string }[]).map((c) => c.id);
-      expect(otherIds).not.toContain(ownerIds[0]);
-    });
-
-    it('lists the installation settings page the provider gave, and null when it gave none', async () => {
-      const { list } = await syncAs('sync-manage', [
-        { externalId: 'm-1', accountName: 'with-url', manageUrl: 'https://github.com/settings/installations/1' },
-        { externalId: 'm-2', accountName: 'no-url' },
-      ]);
-      const conns = expectContract('connections.list', list) as { accountName: string; manageUrl: string | null }[];
-      expect(conns.map((c) => [c.accountName, c.manageUrl])).toEqual([
-        ['with-url', 'https://github.com/settings/installations/1'],
-        ['no-url', null],
-      ]);
-    });
-
-    it('returns an empty list when the user can see no installation', async () => {
-      const { first, list } = await syncAs('sync-none', []);
-      expect(expectContract('connections.sync', first)).toEqual([]);
-      expect(expectContract('connections.list', list)).toEqual([]);
-    });
+  it('a reconnect keeps the connection webhook secret (R1-5)', async () => {
+    const orgId = (await createOrg(t, 'Secret Keep', 'secret-keep')).id;
+    const cookie = await inviteAndLogin(t, orgId, 'secret-keep', 'owner', { type: 'org' });
+    const host = t.app.get<PluginHost>(PLUGIN_HOST);
+    const connect = async () => {
+      const u = (await install(cookie)).json() as { url: string };
+      await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie } });
+    };
+    await connect();
+    const [row] = await withOrg(t.db, orgId, (tx) => tx.select({ id: connections.id }).from(connections));
+    const first = await host.webhookSecret(orgId, row?.id ?? '');
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    await connect();
+    expect(await host.webhookSecret(orgId, row?.id ?? '')).toBe(first);
   });
 
-  describe('sync access when two orgs share one installation (ADR-0039)', () => {
-    it('only connection:create at org level may link it: a member, a project-only admin and another org are refused', async () => {
-      const shared = [{ externalId: 'shared-ext', accountName: 'shared-co' }];
-      const synced = await createTestApp({
-        wrapAdapters: (real) => {
-          const wide = wideFakeRepos(real);
-          return {
-            ...wide,
-            codeHost: (provider) =>
-              Object.assign(Object.create(wide.codeHost(provider)), {
-                listInstallations: async () =>
-                  shared.map((i) => ({ provider, ...i, capabilities: { code: true, board: true } })),
-              }),
-          };
-        },
-      });
-      try {
-        const orgA = (await createOrg(synced, 'Sync A', 'sync-a')).id;
-        const orgB = (await createOrg(synced, 'Sync B', 'sync-b')).id;
-        const ownerA = await inviteAndLogin(synced, orgA, 'sync-owner-a', 'owner', { type: 'org' });
-        // Org A links the installation and has a project on it.
-        const linkedA = await synced.app.inject({
-          method: 'POST',
-          url: '/api/connections/fake/sync',
-          headers: { cookie: ownerA },
-        });
-        expect(linkedA.statusCode).toBe(201);
-        const connectionA = (linkedA.json() as { id: string }[])[0]?.id ?? '';
-        const { projectId } = await makeProject(synced, ownerA, connectionA);
+  it('a provider that refuses the redirect lands back on Connections with connectError, and saves nothing', async () => {
+    const orgId = (await createOrg(t, 'Refused', 'refused')).id;
+    const cookie = await inviteAndLogin(t, orgId, 'refused', 'owner', { type: 'org' });
+    const u = (await install(cookie)).json() as { url: string };
+    const cb = await t.app.inject({
+      method: 'GET',
+      url: `${callbackPath(u.url)}&account=not-a-number`,
+      headers: { cookie },
+    });
+    expect(cb.statusCode).toBe(302);
+    expect(String(cb.headers['location'])).toBe(
+      `${t.config.PUBLIC_ORIGIN}/o/refused/settings/connections?connectError=fake`,
+    );
+    const list = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } });
+    expect(list.json()).toEqual([]);
+  });
 
-        const memberB = await inviteAndLogin(synced, orgB, 'sync-member-b', 'member', { type: 'org' });
-        const viewerB = await inviteAndLogin(synced, orgB, 'sync-viewer-b', 'viewer', { type: 'org' });
-        const projectAdminA = await inviteAndLogin(synced, orgA, 'sync-padmin-a', 'admin', {
-          type: 'project',
-          projectIds: [projectId],
-        });
-        const sync = (cookie: string) =>
-          synced.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie } });
-        const listOf = async (cookie: string) =>
-          (await synced.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } })).json() as {
+  describe('sync (no sign-in token: it answers the org connections)', () => {
+    it('answers the org connections and is idempotent', async () => {
+      const orgId = (await createOrg(t, 'Sync One', 'sync-one')).id;
+      const cookie = await inviteAndLogin(t, orgId, 'sync-one', 'owner', { type: 'org' });
+      const first = await t.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie } });
+      expect(first.statusCode).toBe(201);
+      expect(expectContract('connections.sync', first)).toEqual([]);
+      const u = (await install(cookie)).json() as { url: string };
+      await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie } });
+      const second = await t.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie } });
+      const third = await t.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie } });
+      expect(expectContract('connections.sync', second)).toHaveLength(1);
+      expect(expectContract('connections.sync', third)).toHaveLength(1);
+    });
+
+    it('only connection:create at org level may call it: a member, a project-only admin and another org see nothing', async () => {
+      const orgA = (await createOrg(t, 'Sync A', 'sync-a')).id;
+      const orgB = (await createOrg(t, 'Sync B', 'sync-b')).id;
+      const ownerA = await inviteAndLogin(t, orgA, 'sync-owner-a', 'owner', { type: 'org' });
+      const u = (await install(ownerA)).json() as { url: string };
+      await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: ownerA } });
+      const connectionA =
+        (
+          (await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: ownerA } })).json() as {
             id: string;
-          }[];
+          }[]
+        )[0]?.id ?? '';
+      const project = await t.app.inject({
+        method: 'POST',
+        url: '/api/projects',
+        headers: { cookie: ownerA },
+        payload: { connectionId: connectionA, repoPath: 'dev/demo', triggerMode: 'webhook' },
+      });
+      expect(project.statusCode).toBe(201);
+      const projectId = (project.json() as { id: string }).id;
 
-        // Denied (403): org-level roles without connection:create, and a project grant (never an org permission).
-        for (const cookie of [memberB, viewerB, projectAdminA]) expect((await sync(cookie)).statusCode).toBe(403);
-        // Nothing was linked in org B by the refused calls.
-        const ownerB = await inviteAndLogin(synced, orgB, 'sync-owner-b', 'owner', { type: 'org' });
-        expect(await listOf(ownerB)).toEqual([]);
+      const memberB = await inviteAndLogin(t, orgB, 'sync-member-b', 'member', { type: 'org' });
+      const viewerB = await inviteAndLogin(t, orgB, 'sync-viewer-b', 'viewer', { type: 'org' });
+      const projectAdminA = await inviteAndLogin(t, orgA, 'sync-padmin-a', 'admin', {
+        type: 'project',
+        projectIds: [projectId],
+      });
+      const sync = (cookie: string) =>
+        t.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie } });
+      for (const cookie of [memberB, viewerB, projectAdminA]) expect((await sync(cookie)).statusCode).toBe(403);
 
-        // Allowed: org B's owner links the same installation as its own connection row.
-        const linkedB = await sync(ownerB);
-        expect(linkedB.statusCode).toBe(201);
-        const connectionB = (linkedB.json() as { id: string }[])[0]?.id ?? '';
-        expect(connectionB).not.toBe(connectionA);
-        // Cross-tenant: each org lists only its own row, and cannot use the other's.
-        expect((await listOf(ownerA)).map((c) => c.id)).toEqual([connectionA]);
-        expect((await listOf(ownerB)).map((c) => c.id)).toEqual([connectionB]);
-        const reposOfA = await synced.app.inject({
-          method: 'GET',
-          url: `/api/connections/${connectionA}/repos`,
-          headers: { cookie: ownerB },
-        });
-        expect(reposOfA.statusCode).toBe(404);
-      } finally {
-        await synced.close();
-      }
+      // Cross-tenant: org B's owner syncs and sees none of org A's rows.
+      const ownerB = await inviteAndLogin(t, orgB, 'sync-owner-b', 'owner', { type: 'org' });
+      const linkedB = await sync(ownerB);
+      expect(linkedB.statusCode).toBe(201);
+      expect(linkedB.json()).toEqual([]);
+      const reposOfA = await t.app.inject({
+        method: 'GET',
+        url: `/api/connections/${connectionA}/repos`,
+        headers: { cookie: ownerB },
+      });
+      expect(reposOfA.statusCode).toBe(404);
     });
   });
 
@@ -267,7 +209,6 @@ describe('connections', () => {
   });
 
   it('rejects an expired state', async () => {
-    const { signState } = await import('../src/connections/install-state');
     const state = signState(t.config.BETTER_AUTH_SECRET, { orgId: 'o', userId: 'u' }, new Date(Date.now() - 3600_000));
     const cb = await t.app.inject({
       method: 'GET',
@@ -277,19 +218,29 @@ describe('connections', () => {
     expect(cb.statusCode).toBe(400);
   });
 
-  it('install for an unknown provider is a 400', async () => {
+  it("a state minted for one provider is refused on another provider's callback", async () => {
+    const u = (await install(alice)).json() as { url: string };
+    const state = new URL(u.url).searchParams.get('state') ?? '';
+    const cb = await t.app.inject({
+      method: 'GET',
+      url: `/api/connections/github/callback?state=${encodeURIComponent(state)}`,
+      headers: { cookie: alice },
+    });
+    expect(cb.statusCode).toBe(400);
+  });
+
+  it('install for an unknown provider is a 404', async () => {
     const res = await t.app.inject({
       method: 'POST',
       url: '/api/connections/nope/install',
       headers: { cookie: alice },
     });
-    expect(res.statusCode).toBe(400);
+    expect(res.statusCode).toBe(404);
   });
 
   it('state is bound to its user: another user redeeming it gets 403, the owner can replay idempotently', async () => {
     const res = await install(alice);
-    const u = new URL((res.json() as { url: string }).url);
-    const path = `${u.pathname}${u.search}`;
+    const path = callbackPath((res.json() as { url: string }).url);
     const stolen = await t.app.inject({ method: 'GET', url: path, headers: { cookie: bob } });
     expect(stolen.statusCode).toBe(403);
     expect((await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: bob } })).json()).toEqual(
@@ -305,7 +256,6 @@ describe('connections', () => {
   });
 
   it('a state signed for an org the user is not a member of is 403', async () => {
-    const { signState } = await import('../src/connections/install-state');
     const org = await t.db.pool.query("select id from organization where slug = 'alice'");
     const bobId = await t.db.pool.query('select id from "user" where handle = \'bob\'');
     const state = signState(t.config.BETTER_AUTH_SECRET, { orgId: org.rows[0].id, userId: bobId.rows[0].id });
@@ -326,28 +276,26 @@ describe('connections', () => {
     expect(cb.statusCode).toBe(400);
   });
 
-  it('two orgs can both install the fake provider (org-specific external id)', async () => {
+  it('two orgs can both connect the fake provider (org-specific rows)', async () => {
     const carolOrg = (await createOrg(t, 'Carol', 'carol')).id;
     const daveOrg = (await createOrg(t, 'Dave', 'dave')).id;
     const carol = await inviteAndLogin(t, carolOrg, 'carol', 'owner', { type: 'org' });
     const dave = await inviteAndLogin(t, daveOrg, 'dave', 'owner', { type: 'org' });
     for (const cookie of [carol, dave]) {
-      const u = new URL(((await install(cookie)).json() as { url: string }).url);
-      const cb = await t.app.inject({ method: 'GET', url: `${u.pathname}${u.search}`, headers: { cookie } });
+      const u = (await install(cookie)).json() as { url: string };
+      const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie } });
       expect(cb.statusCode).toBe(302);
       const list = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } });
       expect(list.json()).toHaveLength(1);
     }
-    const ids = await t.db.pool.query("select 1 from organization where slug in ('carol','dave')");
-    expect(ids.rows).toHaveLength(2);
   });
 
   it('a successful callback resumes revoked polling projects; a failed unpause keeps token_revoked for retry', async () => {
     const erinOrg = (await createOrg(t, 'Erin', 'erin')).id;
     const erin = await inviteAndLogin(t, erinOrg, 'erin', 'owner', { type: 'org' });
     const complete = async () => {
-      const u = new URL(((await install(erin)).json() as { url: string }).url);
-      const cb = await t.app.inject({ method: 'GET', url: `${u.pathname}${u.search}`, headers: { cookie: erin } });
+      const u = (await install(erin)).json() as { url: string };
+      const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: erin } });
       expect(cb.statusCode).toBe(302);
       return new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
     };
@@ -439,12 +387,8 @@ describe('connections: permission (BR-16, connection:create re-check on the call
   it('the callback refuses a state minted for an org owner once the owner role is replaced by a project member role', async () => {
     const orgId = (await createOrg(t, 'Perm Two', 'perm-two')).id;
     const owner = await inviteAndLogin(t, orgId, 'perm-owner', 'owner', { type: 'org' });
-    const first = new URL(((await install(owner)).json() as { url: string }).url);
-    const done = await t.app.inject({
-      method: 'GET',
-      url: `${first.pathname}${first.search}`,
-      headers: { cookie: owner },
-    });
+    const first = (await install(owner)).json() as { url: string };
+    const done = await t.app.inject({ method: 'GET', url: callbackPath(first.url), headers: { cookie: owner } });
     const connectionId = new URL(String(done.headers['location'])).searchParams.get('connection') ?? '';
     const project = await t.app.inject({
       method: 'POST',
@@ -458,13 +402,13 @@ describe('connections: permission (BR-16, connection:create re-check on the call
     expect(before).toHaveLength(1);
 
     const dan = await inviteAndLogin(t, orgId, 'perm-dan', 'owner', { type: 'org' });
-    const u = new URL(((await install(dan)).json() as { url: string }).url);
+    const u = (await install(dan)).json() as { url: string };
     const danId = await userIdOf(t, 'perm-dan');
     const ownerGrant = await grant(t, orgId, danId, 'owner', { type: 'org' });
     await revoke(t, orgId, ownerGrant.id);
     await grant(t, orgId, danId, 'member', { type: 'project', projectId: p1 });
 
-    const cb = await t.app.inject({ method: 'GET', url: `${u.pathname}${u.search}`, headers: { cookie: dan } });
+    const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: dan } });
     expect(cb.statusCode).toBe(403);
     expect(await connectionRows(orgId)).toEqual(before);
   });

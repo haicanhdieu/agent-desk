@@ -1,0 +1,61 @@
+import { z } from 'zod';
+import { ProviderIdSchema } from './ids';
+import { IntakeModeSchema } from './values';
+
+export const ConnectFieldSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1),
+  type: z.enum(['text', 'url', 'secret']),
+  example: z.string().optional(),
+});
+export type ConnectField = z.infer<typeof ConnectFieldSchema>;
+
+const methodBase = { id: z.string().min(1), label: z.string().min(1), description: z.string().min(1) };
+
+export const ConnectMethodSchema = z.discriminatedUnion('kind', [
+  z.object({ ...methodBase, kind: z.literal('redirect'), actsAsPerson: z.boolean() }),
+  z.object({
+    ...methodBase,
+    kind: z.literal('form'),
+    fields: z.array(ConnectFieldSchema).min(1),
+    actsAsPerson: z.literal(false),
+  }),
+]);
+export type ConnectMethod = z.infer<typeof ConnectMethodSchema>;
+
+/** Logo data is SVG path data painted by the web app, never markup, so a `<` is refused. */
+const LogoPathSchema = z
+  .string()
+  .min(1)
+  .regex(/^[^<>]*$/);
+
+function isRegExpSource(source: string): boolean {
+  try {
+    new RegExp(source);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const ProviderManifestSchema = z.object({
+  id: ProviderIdSchema,
+  contractVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
+  displayName: z.string().min(1),
+  logo: z.object({ viewBox: z.string().min(1), paths: z.array(LogoPathSchema) }).nullable(),
+  changeRequestLabel: z.string().min(1),
+  connect: z.array(ConnectMethodSchema),
+  intake: z.array(IntakeModeSchema).min(1),
+  offers: z.object({ code: z.boolean(), board: z.boolean(), identity: z.boolean() }),
+  /** RegExp sources for redaction of this provider's tokens. */
+  secretShapes: z.array(z.string().refine(isRegExpSource, 'not a valid regular expression')),
+});
+export type ProviderManifest = z.infer<typeof ProviderManifestSchema>;
+
+/** The capability plugin ids a manifest stands for, e.g. `github-code`, `github-board`. */
+export function capabilityPluginIds(m: ProviderManifest): string[] {
+  const ids: string[] = [];
+  if (m.offers.code) ids.push(`${m.id}-code`);
+  if (m.offers.board) ids.push(`${m.id}-board`);
+  return ids;
+}
