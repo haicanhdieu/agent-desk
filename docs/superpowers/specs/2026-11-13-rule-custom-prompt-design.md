@@ -12,6 +12,8 @@ Users write only their own instructions. Agent Desk still adds the fixed system 
 the arguments, report back, report status with `agentdesk-status`). Users cannot edit the system part, but they can always see it: as a preview in the rule
 form, and as the final prompt on each run.
 
+> Update (2026-12-05, #406): platform admins can now edit the system part (everything except the custom prompt or skill line) on the System prompt page; org members still cannot. Each run snapshots the text at intake ([ADR-0047](../../adr/0047-platform-prompt-templates-outside-rls.md), [spec](2026-12-05-admin-ticket-prompt-design.md)).
+
 ## Goals
 
 - When creating or editing a rule, the user picks **Skill** or **Custom prompt**.

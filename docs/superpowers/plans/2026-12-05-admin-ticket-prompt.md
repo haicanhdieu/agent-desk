@@ -157,11 +157,11 @@ graph LR
 - Consumes: nothing.
 - Produces: Drizzle `platformPromptTemplates` (`id uuid pk default gen_random_uuid()`, `purpose text not null unique check in ('ticket-execution')`, `template text not null`, `updatedAt timestamp not null default now`, `updatedBy` reference to the platform admin like `platform_audit_log`'s actor column) exported from `@agentdesk/db`; `runs.promptTemplate` (`prompt_template text null`). The app role gets SELECT/INSERT/UPDATE/DELETE on the table; no `org_id`, no RLS.
 
-- [ ] **Step 1: Write failing tests** in `platform-prompt-templates.int.test.ts` (rls.int.test.ts style): table has no `org_id` and RLS off; the app role can select, insert, update and delete; a second insert of `'ticket-execution'` fails on the unique constraint; purpose `'x'` fails the check. In `migrate.int.test.ts`: `runs.prompt_template` is nullable and rows migrated from existing data read null.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test -- platform-prompt-templates migrate`. Expected: FAIL.
-- [ ] **Step 3: Implement** schema, run `pnpm --filter @agentdesk/db generate` for 0057 (journal, snapshot), add grants by hand in the SQL like 0052, append the checksum line to `applied-migrations.sha256` as that file's own check requires. Write the ADR (exception to org_id/RLS for platform data; snapshot at intake), update `database.md` section 2 and the 2026-11-13 spec note.
-- [ ] **Step 4: Run** the same command plus `pnpm --filter @agentdesk/db typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(db): platform_prompt_templates table and runs.prompt_template (0057)`.
+- [x] **Step 1: Write failing tests** in `platform-prompt-templates.int.test.ts` (rls.int.test.ts style): table has no `org_id` and RLS off; the app role can select, insert, update and delete; a second insert of `'ticket-execution'` fails on the unique constraint; purpose `'x'` fails the check. In `migrate.int.test.ts`: `runs.prompt_template` is nullable and rows migrated from existing data read null.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test -- platform-prompt-templates migrate`. Expected: FAIL.
+- [x] **Step 3: Implement** schema, run `pnpm --filter @agentdesk/db generate` for 0057 (journal, snapshot), add grants by hand in the SQL like 0052, append the checksum line to `applied-migrations.sha256` as that file's own check requires. Write the ADR (exception to org_id/RLS for platform data; snapshot at intake), update `database.md` section 2 and the 2026-11-13 spec note.
+- [x] **Step 4: Run** the same command plus `pnpm --filter @agentdesk/db typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(db): platform_prompt_templates table and runs.prompt_template (0057)`.
 
 ### Task 3: Core prompt rendering and `buildPrompt`
 

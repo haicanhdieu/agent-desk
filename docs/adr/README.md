@@ -129,6 +129,7 @@ The choice and the concrete rules that follow from it.
 | [0044](0044-platform-org-allocations-table.md)                         | Org allocations live in a platform table without `org_id`                                            | Accepted                            | 2026-12-01 |
 | [0045](0045-provider-plugin-sdk-and-independent-plugin-packages.md)    | Provider plugin SDK and independent plugin packages, with the Jira and Trello paper review           | Accepted                            | 2026-12-04 |
 | [0046](0046-runner-tools-installed-at-pod-start.md)                    | Runner tools installed at pod start                                                                  | Accepted                            | 2026-12-04 |
+| [0047](0047-platform-prompt-templates-outside-rls.md)                  | Platform prompt templates live in a table without `org_id`, snapshotted per run at intake            | Accepted                            | 2026-12-05 |
 
 The specs these ADRs come from were marked "draft for review" when written; the
 ADRs are recorded as Accepted because implementation has started on them (the
