@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connections, createDb, projects, roleAssignments, roles, runs, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
-import { copyRoleTemplates, resolveRunOwner, type RunOwnerInput } from '../../src';
+import { copyRoleTemplates, findLinkedUser, resolveRunOwner, type RunOwnerInput } from '../../src';
 
 let pgServer: TestPg;
 let db: Db;
@@ -45,11 +45,15 @@ async function makeUser(handle: string, externalId: string): Promise<string> {
     handle,
     `${handle}-${id}@example.test`,
   ]);
-  await admin.query(
-    `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
-    [randomUUID(), externalId, id],
-  );
+  await linkAccount(id, externalId);
   return id;
+}
+
+async function linkAccount(userId: string, externalId: string): Promise<void> {
+  await admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`, [
+    userId,
+    externalId,
+  ]);
 }
 
 async function makeWorld(): Promise<World> {
@@ -139,8 +143,8 @@ const bot = (projectId: string, ticketRef: string, createdAt: string): RunOwnerI
   event: { author: BOT, authorId: 'bot-1', ticketRef, createdAt },
 });
 const extId = async (userId: string) =>
-  (await admin.query<{ account_id: string }>(`select account_id from account where user_id = $1`, [userId])).rows[0]!
-    .account_id;
+  (await admin.query<{ external_id: string }>(`select external_id from linked_accounts where user_id = $1`, [userId]))
+    .rows[0]!.external_id;
 
 describe('resolveRunOwner: human commenter', () => {
   it('returns the linked commenter as owner when they hold run:create on the project', async () => {
@@ -162,6 +166,26 @@ describe('resolveRunOwner: human commenter', () => {
     const w = await makeWorld();
     const r = await resolve(w, human(w.p2, await extId(w.b)));
     expect(r).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_not_permitted' });
+  });
+
+  it('a person with two accounts at one provider is found from either', async () => {
+    const w = await makeWorld();
+    const second = `ext-second-${randomUUID()}`;
+    await linkAccount(w.b, second);
+    for (const id of [await extId(w.b), second]) {
+      expect(await resolve(w, human(w.p1, id))).toEqual({ kind: 'owner', userId: w.b, originRunId: null });
+    }
+  });
+
+  it('an unlinked author is null', async () => {
+    const w = await makeWorld();
+    const author = `plain-${randomUUID()}`;
+    // A sign-in account row alone does not link the person (BR-13).
+    await admin.query(
+      `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
+      [randomUUID(), author, w.b],
+    );
+    expect(await withOrg(db, w.orgId, (tx) => findLinkedUser(tx, 'fake', author))).toBeNull();
   });
 
   it('ignores an author id nobody is linked to', async () => {

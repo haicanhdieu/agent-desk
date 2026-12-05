@@ -1573,11 +1573,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: `findLinkedUser(tx: Tx, provider: string, externalId: string): Promise<string | null>` reads `linked_accounts` (unique, so one or none); `resolveRunAuthor(run: { triggeredBy: string | null; triggeredByExternalId: string | null; ticketSide: TicketSide; ownerUserId: string | null }, codeProvider: ProviderId, ownerCodeAccounts: { login: string; externalId: string }[], bot, code: Pick<BoundCode, 'commitIdentity'>): RunAuthor` per BR-44: code-side trigger → commenter; board-side → the owner's only linked account at the code provider; none or several → bot; the existing unsafe-value guard stays. Worker loads `ownerCodeAccounts` with one `linked_accounts` query by `ownerUserId` and code provider. Dev-login inserts a `linked_accounts` row `('fake', handle, handle)` next to its `account` row.
 
-- [ ] **Step 1: Write failing tests**: run-author: the four BR-44 cases plus `an unsafe login falls back to the bot`; job-spec: `RUN_AUTHOR_NAME/EMAIL carry the resolved author`; run-owner int: `a person with two accounts at one provider is found from either` (BR-43), `an unlinked author is null` (BR-13); intake int: `a comment from account #2 in P2 creates a run owned by the person`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- run-author job-spec` and `pnpm --filter @agentdesk/core test:integration -- run-owner intake`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests and worker/api typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): recognise commenters and commit authors through linked accounts`.
+- [x] **Step 1: Write failing tests**: run-author: the four BR-44 cases plus `an unsafe login falls back to the bot`; job-spec: `RUN_AUTHOR_NAME/EMAIL carry the resolved author`; run-owner int: `a person with two accounts at one provider is found from either` (BR-43), `an unlinked author is null` (BR-13); intake int: `a comment from account #2 in P2 creates a run owned by the person`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- run-author job-spec` and `pnpm --filter @agentdesk/core test:integration -- run-owner intake`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests and worker/api typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(core): recognise commenters and commit authors through linked accounts`.
 
 ### Task 39: API OIDC sign-in, sign-in methods route and ADR 0047
 

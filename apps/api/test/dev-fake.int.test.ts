@@ -41,10 +41,9 @@ beforeAll(async () => {
   admin = new pg.Pool({ connectionString: u.toString() });
   orgId = (await createOrg(t, 'Alice', 'alice')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
-  // Alice's login on the fake board, so a comment by her has an Agent Desk owner (account links arrive with Task 41).
+  // Alice's login on the fake board, so a comment by her has an Agent Desk owner (the account link routes arrive with Task 41).
   await admin.query(
-    `insert into account (id, account_id, provider_id, user_id, created_at, updated_at)
-     values (gen_random_uuid()::text, 'alice', 'fake-board', $1, now(), now())`,
+    `insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake-board', 'alice', 'alice')`,
     [await userIdOf(t, 'alice')],
   );
   codeConnectionId = await installFake(t, alice);

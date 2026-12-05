@@ -76,10 +76,11 @@ async function makeLinkedUser(handle: string, accountId: string): Promise<string
     handle,
     `${handle}-${id}@example.test`,
   ]);
-  await admin.query(
-    `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
-    [randomUUID(), accountId, id],
-  );
+  await admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $3)`, [
+    id,
+    accountId,
+    handle,
+  ]);
   return id;
 }
 
@@ -109,8 +110,8 @@ async function seed(
   const ownerId = over.like?.ownerId ?? (await makeLinkedUser(author, author));
   for (const extra of over.extraAccountIds ?? []) {
     await admin.query(
-      `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
-      [randomUUID(), extra, ownerId],
+      `insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`,
+      [ownerId, extra],
     );
   }
   const orgId = randomUUID();
@@ -306,6 +307,15 @@ describe('processTicketEvent', () => {
     expect(h.getTicket).toHaveBeenCalledTimes(1); // router had no need for it, the snapshot did
     expect(h.startRun).toHaveBeenCalledExactlyOnceWith(s.orgId, r.runId);
     expect((await inboundOf(s))[0]).toMatchObject({ outcome: 'run_created', orgId: s.orgId, projectId: s.projectId });
+  });
+
+  it('a comment from account #2 in P2 creates a run owned by the person', async () => {
+    const second = `ext-${randomUUID()}`;
+    const s = await seed({ extraAccountIds: [second] });
+    const h = harness();
+    const e = eventFor(s, { authorId: second, author: 'alice-second' });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+    expect((await runsOf(s))[0]).toMatchObject({ ownerUserId: s.ownerId, triggeredByExternalId: second });
   });
 
   it('stores the provider user id of the person who triggered the run', async () => {
