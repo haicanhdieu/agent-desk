@@ -1,6 +1,8 @@
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query';
 import type {
   Page,
+  PromptPurpose,
+  PromptTemplateDto,
   InvitationListQuery,
   PageQuery,
   PlatformAdminDto,
@@ -47,6 +49,19 @@ export const platformAuditQuery = (q: PlatformAuditListQuery) =>
     queryFn: (): Promise<Page<PlatformAuditEntryDto>> => api.platform.listAudit({ query: q }),
     placeholderData: keepPreviousData,
   });
+
+/**
+ * The saved prompt templates of one purpose (`GET /api/platform/prompt-templates`). At most one row exists per purpose,
+ * so an empty list means the built-in default is in force. The page reads the first item if there are several.
+ */
+export const promptTemplatesQuery = (purpose: PromptPurpose) =>
+  queryOptions({
+    queryKey: platformKeys.promptTemplates(purpose),
+    queryFn: (): Promise<Page<PromptTemplateDto>> =>
+      api.platformPromptTemplates.list({ query: { page: 1, pageSize: 20, purpose } }),
+  });
+
+export const usePromptTemplates = (purpose: PromptPurpose) => useQuery(promptTemplatesQuery(purpose));
 
 /** One page of an org's projects (`GET /api/platform/orgs/:orgId/projects`): id and name only. A new page keeps the old rows while it loads. */
 export const platformOrgProjectsQuery = (orgId: string, q: PageQuery) =>

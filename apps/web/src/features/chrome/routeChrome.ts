@@ -23,6 +23,7 @@ export type MenuItemKey =
   | 'platformOrgs'
   | 'platformAdmins'
   | 'platformCapacity'
+  | 'platformSystemPrompt'
   | 'platformAudit'
   | 'orgOverview'
   | 'orgProjects'

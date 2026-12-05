@@ -21,6 +21,7 @@ import { Route as PlatformIndexRouteImport } from './routes/platform.index';
 import { Route as PlatformAdminsRouteImport } from './routes/platform.admins';
 import { Route as PlatformAuditRouteImport } from './routes/platform.audit';
 import { Route as PlatformCapacityRouteImport } from './routes/platform.capacity';
+import { Route as PlatformSystemPromptRouteImport } from './routes/platform.system-prompt';
 import { Route as OOrgIndexRouteImport } from './routes/o.$org.index';
 import { Route as OOrgInvitationsRouteImport } from './routes/o.$org.invitations';
 import { Route as OOrgSettingsRouteImport } from './routes/o.$org.settings';
@@ -110,6 +111,11 @@ const PlatformAuditRoute = PlatformAuditRouteImport.update({
 const PlatformCapacityRoute = PlatformCapacityRouteImport.update({
   id: '/capacity',
   path: '/capacity',
+  getParentRoute: () => PlatformRoute,
+} as any);
+const PlatformSystemPromptRoute = PlatformSystemPromptRouteImport.update({
+  id: '/system-prompt',
+  path: '/system-prompt',
   getParentRoute: () => PlatformRoute,
 } as any);
 const OOrgIndexRoute = OOrgIndexRouteImport.update({
@@ -277,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/platform/admins': typeof PlatformAdminsRoute;
   '/platform/audit': typeof PlatformAuditRoute;
   '/platform/capacity': typeof PlatformCapacityRoute;
+  '/platform/system-prompt': typeof PlatformSystemPromptRoute;
   '/invitations/': typeof InvitationsIndexRoute;
   '/platform/': typeof PlatformIndexRoute;
   '/o/$org/invitations': typeof OOrgInvitationsRoute;
@@ -319,6 +326,7 @@ export interface FileRoutesByTo {
   '/platform/admins': typeof PlatformAdminsRoute;
   '/platform/audit': typeof PlatformAuditRoute;
   '/platform/capacity': typeof PlatformCapacityRoute;
+  '/platform/system-prompt': typeof PlatformSystemPromptRoute;
   '/invitations': typeof InvitationsIndexRoute;
   '/platform': typeof PlatformIndexRoute;
   '/o/$org/invitations': typeof OOrgInvitationsRoute;
@@ -361,6 +369,7 @@ export interface FileRoutesById {
   '/platform/admins': typeof PlatformAdminsRoute;
   '/platform/audit': typeof PlatformAuditRoute;
   '/platform/capacity': typeof PlatformCapacityRoute;
+  '/platform/system-prompt': typeof PlatformSystemPromptRoute;
   '/invitations/': typeof InvitationsIndexRoute;
   '/platform/': typeof PlatformIndexRoute;
   '/o/$org/invitations': typeof OOrgInvitationsRoute;
@@ -407,6 +416,7 @@ export interface FileRouteTypes {
     | '/platform/admins'
     | '/platform/audit'
     | '/platform/capacity'
+    | '/platform/system-prompt'
     | '/invitations/'
     | '/platform/'
     | '/o/$org/invitations'
@@ -449,6 +459,7 @@ export interface FileRouteTypes {
     | '/platform/admins'
     | '/platform/audit'
     | '/platform/capacity'
+    | '/platform/system-prompt'
     | '/invitations'
     | '/platform'
     | '/o/$org/invitations'
@@ -490,6 +501,7 @@ export interface FileRouteTypes {
     | '/platform/admins'
     | '/platform/audit'
     | '/platform/capacity'
+    | '/platform/system-prompt'
     | '/invitations/'
     | '/platform/'
     | '/o/$org/invitations'
@@ -619,6 +631,13 @@ declare module '@tanstack/react-router' {
       path: '/capacity';
       fullPath: '/platform/capacity';
       preLoaderRoute: typeof PlatformCapacityRouteImport;
+      parentRoute: typeof PlatformRoute;
+    };
+    '/platform/system-prompt': {
+      id: '/platform/system-prompt';
+      path: '/system-prompt';
+      fullPath: '/platform/system-prompt';
+      preLoaderRoute: typeof PlatformSystemPromptRouteImport;
       parentRoute: typeof PlatformRoute;
     };
     '/o/$org/': {
@@ -855,6 +874,7 @@ interface PlatformRouteChildren {
   PlatformAdminsRoute: typeof PlatformAdminsRoute;
   PlatformAuditRoute: typeof PlatformAuditRoute;
   PlatformCapacityRoute: typeof PlatformCapacityRoute;
+  PlatformSystemPromptRoute: typeof PlatformSystemPromptRoute;
   PlatformIndexRoute: typeof PlatformIndexRoute;
   PlatformOrgsOrgIdRoute: typeof PlatformOrgsOrgIdRouteWithChildren;
   PlatformOrgsNewRoute: typeof PlatformOrgsNewRoute;
@@ -865,6 +885,7 @@ const PlatformRouteChildren: PlatformRouteChildren = {
   PlatformAdminsRoute: PlatformAdminsRoute,
   PlatformAuditRoute: PlatformAuditRoute,
   PlatformCapacityRoute: PlatformCapacityRoute,
+  PlatformSystemPromptRoute: PlatformSystemPromptRoute,
   PlatformIndexRoute: PlatformIndexRoute,
   PlatformOrgsOrgIdRoute: PlatformOrgsOrgIdRouteWithChildren,
   PlatformOrgsNewRoute: PlatformOrgsNewRoute,

@@ -373,11 +373,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: screen (Task 10), routes and schemas (Task 1), MSW handlers and scenarios (Task 9).
 - Produces: route `/platform/system-prompt` with chrome `{mode:'standard', scope:'platform', item:'platformSystemPrompt'}`; "System prompt" menu item between Capacity and Audit log (an existing `Icon` name not used by Capacity); `platformKeys.promptTemplates(purpose)`; `usePromptTemplates`, `useSavePromptTemplate` (POST when the list is empty, PUT with `:templateId` when it has one, first item if several; sets the cache and invalidates), `useRestorePromptTemplate` (DELETE then refetch; a 404 refetches silently; empty list closes the dialog with no request), `usePreviewPrompt` (writes no cache); a 400 with pointer `/template` is the only status mapped to the field error; a 409 on create shows the save Banner and refetches; audit entry labels for `system_prompt.updated` and `system_prompt.restored`.
 
-- [ ] **Step 1: Write failing tests** (`systemPrompt.route.test.tsx`, `nav.test.ts`, `map.test.ts`): empty list shows default text and "Default"; one item shows "Customized"; Save with empty list POSTs and with one item PUTs; 409 refetches and the next Save PUTs; restore with a saved template DELETEs, refetches and shows "Default prompt restored"; restore with the default in force sends no request and shows no toast or error; DELETE 404 refreshes silently; DELETE 5xx shows the dialog error; menu order Organizations, Capacity, Platform admins, System prompt, Audit log; a tenant user sees the forbidden page; audit labels.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- systemPrompt nav map`. Expected: FAIL.
-- [ ] **Step 3: Implement** the route, queries, mutations, chrome, menu and labels; regenerate `routeTree.gen.ts` with the router generator already in the web scripts.
-- [ ] **Step 4: Run** the same plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): platform system prompt page`.
+- [x] **Step 1: Write failing tests** (`systemPrompt.route.test.tsx`, `nav.test.ts`, `map.test.ts`): empty list shows default text and "Default"; one item shows "Customized"; Save with empty list POSTs and with one item PUTs; 409 refetches and the next Save PUTs; restore with a saved template DELETEs, refetches and shows "Default prompt restored"; restore with the default in force sends no request and shows no toast or error; DELETE 404 refreshes silently; DELETE 5xx shows the dialog error; menu order Organizations, Capacity, Platform admins, System prompt, Audit log; a tenant user sees the forbidden page; audit labels.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- systemPrompt nav map`. Expected: FAIL.
+- [x] **Step 3: Implement** the route, queries, mutations, chrome, menu and labels; regenerate `routeTree.gen.ts` with the router generator already in the web scripts.
+- [x] **Step 4: Run** the same plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): platform system prompt page`.
 
 ### Task 12: Mock e2e for the System prompt page
 

@@ -3,10 +3,14 @@ import type {
   CreateInvitationRequest,
   GrantPlatformAdminRequest,
   OrgStatus,
+  Page,
   PlatformAdminDto,
   PlatformAssignmentDto,
   PlatformInvitationDto,
   PlatformOrgDetailDto,
+  PromptPreviewResponse,
+  PromptPurpose,
+  PromptTemplateDto,
   UpdateOrgRequest,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
@@ -200,5 +204,75 @@ export function useRevokePlatformInvitation(orgId: string): UseMutationResult<vo
       await api.platform.removeInvitation({ params: { orgId, invitationId } });
     },
     onSettled: () => refreshInvitations(queryClient, orgId),
+  });
+}
+
+const PAGE_ONE = { page: 1, pageSize: 20 } as const;
+
+/** The saved template the page works on: the first row of the cached list, or none while the default is in force. */
+const savedTemplate = (queryClient: QueryClient, purpose: PromptPurpose): PromptTemplateDto | undefined =>
+  queryClient.getQueryData<Page<PromptTemplateDto>>(platformKeys.promptTemplates(purpose))?.items[0];
+
+const refreshTemplates = (queryClient: QueryClient, purpose: PromptPurpose) =>
+  queryClient.invalidateQueries({ queryKey: platformKeys.promptTemplates(purpose) });
+
+/**
+ * Saves the ticket prompt: `POST /api/platform/prompt-templates` while the cached list is empty, otherwise
+ * `PUT …/:templateId` on its first item. The answer becomes the cached list at once; the list and the audit log are
+ * fetched again. A 409 on create means another admin saved first: the list is fetched again, so the next Save is a PUT.
+ */
+export function useSavePromptTemplate(purpose: PromptPurpose): UseMutationResult<PromptTemplateDto, ApiError, string> {
+  const queryClient = useQueryClient();
+  return useMutation<PromptTemplateDto, ApiError, string>({
+    mutationFn: (template) => {
+      const saved = savedTemplate(queryClient, purpose);
+      return saved
+        ? api.platformPromptTemplates.update({ params: { templateId: saved.id }, body: { template } })
+        : api.platformPromptTemplates.create({ body: { purpose, template } });
+    },
+    onSuccess: async (dto) => {
+      queryClient.setQueryData<Page<PromptTemplateDto>>(platformKeys.promptTemplates(purpose), (old) => ({
+        ...(old ?? PAGE_ONE),
+        items: [dto],
+        total: 1,
+      }));
+      await Promise.all([refreshTemplates(queryClient, purpose), refreshAudit(queryClient)]);
+    },
+    onError: async (e) => {
+      if (e instanceof ApiError && e.status === 409) await refreshTemplates(queryClient, purpose);
+    },
+  });
+}
+
+/**
+ * Restores the built-in default by deleting the saved template (`DELETE …/:templateId`), then reads the list again.
+ * With the default already in force nothing is sent. A 404 means it is already gone: the list is read again and the
+ * call ends as `unchanged`, with no error. Only `restored` is a change worth a confirmation.
+ */
+export function useRestorePromptTemplate(
+  purpose: PromptPurpose,
+): UseMutationResult<'restored' | 'unchanged', ApiError, void> {
+  const queryClient = useQueryClient();
+  return useMutation<'restored' | 'unchanged', ApiError, void>({
+    mutationFn: async () => {
+      const saved = savedTemplate(queryClient, purpose);
+      if (!saved) return 'unchanged';
+      try {
+        await api.platformPromptTemplates.remove({ params: { templateId: saved.id } });
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404)) throw e;
+        await refreshTemplates(queryClient, purpose);
+        return 'unchanged';
+      }
+      await Promise.all([refreshTemplates(queryClient, purpose), refreshAudit(queryClient)]);
+      return 'restored';
+    },
+  });
+}
+
+/** `POST /api/platform/prompt-previews`: renders the text with sample values. Nothing is saved or cached. */
+export function usePreviewPrompt(): UseMutationResult<PromptPreviewResponse, ApiError, string> {
+  return useMutation<PromptPreviewResponse, ApiError, string>({
+    mutationFn: (template) => api.platformPromptPreviews.create({ body: { template } }),
   });
 }
