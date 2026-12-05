@@ -150,6 +150,72 @@ logger.info({ runId, exitCode: code, failureReason }, 'run finished');
 - Mutating `/api/*` calls are audited by `AuditInterceptor`; bodies pass through `redactBody` first.
 - Dev-only routes (`/dev/*`, `/auth/dev-login`) are registered only when `NODE_ENV !== 'production'`.
 
+## 12. API naming
+
+Follows [RESTful API resource naming](https://restfulapi.net/resource-naming/). Paths live in `routes.*` in `packages/contracts`; name them there first. Examples use the real shape (`/api` prefix, org from the session, so no org id in the path).
+
+**Resources and verbs**
+
+- **MUST** name resources with nouns, never verbs: `POST /projects/:projectId/rules`, not `POST /projects/:projectId/createRule`. _Why: the HTTP method is the verb._
+- **MUST NOT** put CRUD words in a path (`/getRuns`, `/rules/delete`). Use the method:
+
+| Method   | Collection `/projects/:projectId/rules`  | Item `/projects/:projectId/rules/:ruleId` |
+| -------- | ---------------------------------------- | ----------------------------------------- |
+| `GET`    | List (paged, see §11)                    | Read one                                  |
+| `POST`   | Create (201, or 202 when work is queued) | Not allowed                               |
+| `PUT`    | Not allowed                              | Replace (idempotent, see §5)              |
+| `PATCH`  | Not allowed                              | Partial update                            |
+| `DELETE` | Not allowed                              | Delete (204)                              |
+
+- An action that is not CRUD (cancel, finish, retry) **SHOULD** be a noun sub-resource or a state sub-resource of the item, using `POST`: `POST /runs/:runId/cancellation` or `POST /runs/:runId/finish-request`. Pick one style per action and write it in the route table. Colon custom methods (`/runs/:runId:cancel`) **MUST NOT** be used. _Why: many clients and gateways treat them as non-REST, and they break path matching._
+
+**Singular vs plural (archetypes)**
+
+- **MUST** use a plural noun for a collection or a client-managed store: `/projects`, `/projects/:projectId/rules`, `/users/:userId/api-tokens`.
+- **MUST** use a singular noun only for a single document that has exactly one instance under its parent: `/projects/:projectId/agent`, `/projects/:projectId/credential`. Do not mix a collection and a document under one name.
+- An item is addressed by id under its collection (`/rules/:ruleId`); never give the same resource two different paths.
+
+**Hierarchy**
+
+- **MUST** use `/` only for hierarchy (parent then child): `/projects/:projectId/runs/:runId`. A child path means "this child belongs to that parent". Do not nest unrelated things.
+- **SHOULD** keep nesting to two levels of ids (`/projects/:projectId/runs/:runId/events`). Deeper than that: promote the child to a top-level collection with a filter.
+- **MUST** scope a child by its parent in the path when the parent is part of its identity (project data carries `:projectId`, see [security.md](security.md) and the access rules in `AGENTS.md`). The tenant (org) **MUST NOT** appear in the path or body; it comes from the session.
+
+**Spelling**
+
+- **MUST** use lowercase letters, digits and hyphens: `/api-tokens`, not `/apiTokens`, `/api_tokens` or `/ApiTokens`. _Why: paths are case-sensitive, and underscores hide in underlines._
+- **MUST** separate words with a hyphen (`/audit-log`, not `/auditlog`).
+- **MUST NOT** end a path with `/`, and **MUST NOT** use file extensions (`/runs.json`). Pick the format with `Accept`/`Content-Type`.
+- Path params are camelCase and carry the resource name (`:projectId`, `:runId`), never a bare `:id`. Query params and JSON fields are camelCase as in §11.
+
+**Query parameters**
+
+- **MUST** use query params for filtering, sorting and paging of a collection, never new endpoints: `GET /projects/:projectId/runs?status=failed&sort=-createdAt&page=2&pageSize=20`.
+- **MUST** use `page` and `pageSize` for paging (§11). Filters are the field name (`status=failed`); `sort` takes a field name, with a leading `-` for descending. Declare each filter and sort field in the contract query schema; unknown params are rejected with 400.
+- **MUST NOT** put ids that identify the resource in the query (`/rules?ruleId=…`); they go in the path.
+
+**Exceptions**
+
+- Operational endpoints keep their conventional names: `/healthz`, `/readyz`, `/api/docs`.
+- Dev-only routes under `/dev/*` and `/auth/*` flows (`/auth/dev-login`) may use verbs. They **MUST NOT** appear in the product route table for other callers.
+- Webhook intake paths name the provider-agnostic concept, not the provider (see [architecture.md](architecture.md) provider-agnostic rule).
+
+```
+// good
+GET    /projects/:projectId/runs?status=failed&page=1
+POST   /projects/:projectId/rules
+PUT    /projects/:projectId/credential
+POST   /runs/:runId/cancellation
+DELETE /projects/:projectId/rules/:ruleId
+
+// bad
+GET    /projects/:projectId/getRuns
+POST   /projects/:projectId/rules/create
+GET    /Projects/:projectId/audit_log/
+POST   /runs/:runId:cancel
+GET    /runs.json?id=123
+```
+
 ## Checklist
 
 - [ ] Controller is thin; service owns the transaction; no Drizzle or SDK calls in controllers.
@@ -162,3 +228,4 @@ logger.info({ runId, exitCode: code, failureReason }, 'run finished');
 - [ ] Logs are structured, carry `requestId`/`orgId`/`runId`, and contain no secrets.
 - [ ] No `setInterval` for durable work; in-process loops stop on abort.
 - [ ] No provider names outside `adapters/<provider>/`.
+- [ ] New paths follow §12: plural nouns, lowercase-hyphen, no verbs, no trailing slash, filters in the query.
