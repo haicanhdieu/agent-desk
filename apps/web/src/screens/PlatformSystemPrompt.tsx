@@ -31,6 +31,8 @@ export interface PlatformSystemPromptProps {
   requestId?: string;
   /** Title of a failed load; the API's problem title. */
   errorTitle?: string;
+  /** The API's field message for the template after a rejected save; the route clears it on the next edit. */
+  templateError?: string;
   /** A confirmation toast, e.g. "System prompt saved". */
   notice?: { title: string; onDismiss: () => void };
   onSave: () => void;
@@ -97,6 +99,7 @@ export function PlatformSystemPrompt({
   requestId,
   errorTitle = 'Internal server error',
   notice,
+  templateError,
   onSave,
   onPreview,
   onRetry,
@@ -166,7 +169,7 @@ export function PlatformSystemPrompt({
     );
   }
 
-  const problem = problemOf(text);
+  const problem = problemOf(text) ?? templateError;
   const missing: PromptPlaceholderToken[] = PROMPT_PLACEHOLDERS.filter((p) => !text.includes(p.token)).map(
     (p) => p.token,
   );

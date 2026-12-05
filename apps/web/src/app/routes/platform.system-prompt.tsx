@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DEFAULT_TICKET_PROMPT_TEMPLATE, type PromptPurpose } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { createFileRoute } from '@tanstack/react-router';
+import { fieldErrorsFromProblem } from '@/features/desk/problem';
 import { useRestorePromptTemplate, usePreviewPrompt, useSavePromptTemplate } from '@/features/platform/mutations';
 import { usePromptTemplates } from '@/features/platform/queries';
 import {
@@ -28,6 +29,8 @@ function PlatformSystemPromptPage() {
   // The edited text; undefined means the editor shows the saved text (or the default).
   const [draft, setDraft] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // The API's message for the template field after a rejected save; cleared by the next edit.
+  const [templateError, setTemplateError] = useState<string>();
   const [restoreOpen, setRestoreOpen] = useState(false);
 
   const saved = list.data?.items[0];
@@ -56,9 +59,11 @@ function PlatformSystemPromptPage() {
       text={text}
       onTextChange={(next) => {
         setDraft(next);
+        setTemplateError(undefined);
         preview.reset();
       }}
-      saveState={save.isPending ? 'saving' : save.isError ? 'failed' : 'idle'}
+      saveState={save.isPending ? 'saving' : save.isError && templateError === undefined ? 'failed' : 'idle'}
+      {...(templateError !== undefined && { templateError })}
       previewState={previewState}
       restoreDialog={{
         open: restoreOpen,
@@ -71,9 +76,11 @@ function PlatformSystemPromptPage() {
         save.mutate(text, {
           onSuccess: () => {
             setDraft(undefined);
+            setTemplateError(undefined);
             preview.reset();
             setNotice('System prompt saved');
           },
+          onError: (e) => setTemplateError(fieldErrorsFromProblem(e, { '/template': 'template' }).fields.template),
         })
       }
       onPreview={() => preview.mutate(text)}
