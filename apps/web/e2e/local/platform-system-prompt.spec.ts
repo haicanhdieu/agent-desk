@@ -1,0 +1,400 @@
+import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
+import { DEFAULT_TICKET_PROMPT_TEMPLATE } from '@agentdesk/contracts';
+import { buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
+import {
+  addFakeTicket,
+  API,
+  asPlatformAdmin,
+  commentOn,
+  ok,
+  platformAdminContext,
+  projectFor,
+  REPO,
+  runOf,
+} from './helpers';
+
+/*
+ * Local end-to-end for the platform System prompt (the one ticket-execution prompt every new run starts with):
+ * BR-1 (non-platform-admins are refused), BR-4 (save persists), BR-10 (preview saves nothing and creates no run),
+ * BR-14 (a run uses the saved template), BR-15 (earlier runs keep their prompt) and BR-16 (user args stay literal).
+ * The template is one global setting, so the file runs serially and restores the default when it ends.
+ * A run's final prompt is read from the run (`GET /api/runs/:id`, finalPrompt): no source names a screen for it (Q1).
+ */
+
+test.describe.configure({ mode: 'serial', timeout: 180_000 });
+
+const PURPOSE = 'ticket-execution';
+const TEMPLATES = '/api/platform/prompt-templates';
+const SECRET_MARK = 'SECRET-TEMPLATE-MARK';
+const PLACEHOLDERS = '{{ticket_url}} {{repository}} {{user_args}}';
+const EDITOR = 'System prompt template';
+
+let cast: Cast;
+let pa: APIRequestContext;
+
+test.beforeAll(async ({ browser, request: probe }) => {
+  const ready = await probe.get(`${API}/readyz`).catch(() => null);
+  expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
+  pa = await asPlatformAdmin();
+  cast = await buildCast(browser);
+});
+
+test.afterAll(async () => {
+  if (pa) await restoreDefault(pa).catch(() => null);
+  if (cast) await disposeCast(cast).catch(() => null);
+  await pa?.dispose().catch(() => null);
+});
+
+async function savedTemplates(api: APIRequestContext): Promise<{ id: string; template: string }[]> {
+  const body = (await ok(await api.get(`${TEMPLATES}?purpose=${PURPOSE}`), 200, 'templates list')) as {
+    items: { id: string; template: string }[];
+  };
+  return body.items;
+}
+
+/** Saves the template as the platform admin: an update when one exists, else a create. */
+async function saveTemplate(api: APIRequestContext, template: string): Promise<void> {
+  const [existing] = await savedTemplates(api);
+  if (existing) await ok(await api.put(`${TEMPLATES}/${existing.id}`, { data: { template } }), 200, 'template update');
+  else await ok(await api.post(TEMPLATES, { data: { purpose: PURPOSE, template } }), 201, 'template create');
+}
+
+async function restoreDefault(api: APIRequestContext): Promise<void> {
+  for (const t of await savedTemplates(api)) {
+    const res = await api.delete(`${TEMPLATES}/${t.id}`);
+    expect([200, 204, 404]).toContain(res.status());
+  }
+}
+
+const editorOf = (page: Page) => page.getByLabel(EDITOR);
+const toast = (page: Page, title: string) => page.getByRole('status').filter({ hasText: title });
+
+async function openPage(page: Page): Promise<void> {
+  await page.goto('/platform/system-prompt');
+  await expect(editorOf(page)).toBeVisible();
+}
+
+async function save(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+}
+
+/** A run from a comment on a new ticket; returns its recorded final prompt. */
+async function promptOfNewRun(
+  page: Page,
+  kind: 'issue' | 'pr',
+  args: string,
+): Promise<{ prompt: string; number: number }> {
+  const { projectId } = await projectFor(page);
+  const number = await addFakeTicket(page, kind);
+  const comment = await commentOn(page, projectId, number, `/code-review${args === '' ? '' : ` ${args}`}`);
+  expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
+  const runId = comment.runId ?? '';
+  await expect
+    .poll(async () => (await runOf(page, runId)).finalPrompt, { timeout: 60_000, intervals: [200, 500, 1000] })
+    .not.toBeNull();
+  return { prompt: (await runOf(page, runId)).finalPrompt ?? '', number };
+}
+
+async function forbiddenFor(who: Actor): Promise<void> {
+  await who.page.goto('/platform/system-prompt');
+  await expect(who.page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
+  await expect(who.page.getByText('This area is for platform admins.')).toBeVisible();
+  await expect(who.page.getByLabel(EDITOR)).toHaveCount(0);
+  await expect(who.page.locator('body')).not.toContainText(SECRET_MARK);
+  await expect(who.page.locator('body')).not.toContainText('{{ticket_url}}');
+}
+
+test.describe('BR-1: tenant roles are refused', () => {
+  test.beforeAll(async () => {
+    await saveTemplate(pa, `${SECRET_MARK}\n${PLACEHOLDERS}`);
+  });
+
+  test('TC-1.1: an org admin sees the forbidden page and no template text', async () => {
+    await forbiddenFor(cast.d);
+  });
+
+  test('TC-1.2: an org member sees the forbidden page and no template text', async () => {
+    await forbiddenFor(cast.b);
+  });
+
+  test('TC-1.3: an org viewer sees the forbidden page and no template text', async () => {
+    await forbiddenFor(cast.v);
+  });
+
+  test('TC-1.4: a project admin with no platform permission sees the forbidden page and no template text', async () => {
+    await forbiddenFor(cast.a);
+  });
+
+  test('TC-1.5: an org admin gets 403 on every template and preview route, with no template text', async () => {
+    const id = '2b1c6f0e-5d7a-4c3e-9a41-0c8f6d2e7b13';
+    const body = { template: `x ${PLACEHOLDERS}` };
+    const calls: [string, () => ReturnType<APIRequestContext['get']>][] = [
+      ['GET list', () => cast.d.api.get(`${TEMPLATES}?purpose=${PURPOSE}`)],
+      ['POST create', () => cast.d.api.post(TEMPLATES, { data: { purpose: PURPOSE, ...body } })],
+      ['PUT random id', () => cast.d.api.put(`${TEMPLATES}/${id}`, { data: body })],
+      ['DELETE random id', () => cast.d.api.delete(`${TEMPLATES}/${id}`)],
+      ['POST preview', () => cast.d.api.post('/api/platform/prompt-previews', { data: { purpose: PURPOSE, ...body } })],
+    ];
+    for (const [label, call] of calls) {
+      const res = await call();
+      expect(res.status(), label).toBe(403);
+      const text = await res.text();
+      expect(text, label).not.toContain(SECRET_MARK);
+      expect(text, label).not.toContain('{{ticket_url}}');
+    }
+  });
+
+  test('TC-1.6: a signed-out caller gets 401', async () => {
+    const anon = await request.newContext({ baseURL: API });
+    try {
+      expect((await anon.get(`${TEMPLATES}?purpose=${PURPOSE}`)).status()).toBe(401);
+    } finally {
+      await anon.dispose();
+    }
+  });
+
+  test('TC-1.7: a platform admin opens the page with the editor', async ({ browser }) => {
+    const ctx = await platformAdminContext(browser);
+    try {
+      const page = await ctx.newPage();
+      await openPage(page);
+      await expect(editorOf(page)).toHaveValue(`${SECRET_MARK}\n${PLACEHOLDERS}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+});
+
+test.describe('BR-4: save persists', () => {
+  test.beforeAll(async () => {
+    await restoreDefault(pa);
+  });
+
+  test('TC-4.1 and TC-4.2: saving shows the toast and the tag; after a reload the text is still there', async ({
+    browser,
+  }) => {
+    const ctx = await platformAdminContext(browser);
+    try {
+      const page = await ctx.newPage();
+      await openPage(page);
+      await expect(page.getByText('Default', { exact: true })).toBeVisible();
+      await editorOf(page).fill(`${DEFAULT_TICKET_PROMPT_TEMPLATE}\nAlways answer in French.`);
+      await save(page);
+      await expect(toast(page, 'System prompt saved')).toBeVisible();
+      await expect(page.getByText('Customized', { exact: true })).toBeVisible();
+
+      await page.reload();
+      await expect(editorOf(page)).toHaveValue(`${DEFAULT_TICKET_PROMPT_TEMPLATE}\nAlways answer in French.`);
+      await expect(page.getByText('Customized', { exact: true })).toBeVisible();
+      await expect(page.getByText('Default', { exact: true })).toHaveCount(0);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('TC-4.3: a second save is an update with no error', async ({ browser }) => {
+    const ctx = await platformAdminContext(browser);
+    try {
+      const page = await ctx.newPage();
+      await openPage(page);
+      const newer = `Newer text.\n${PLACEHOLDERS}`;
+      await editorOf(page).fill(newer);
+      await save(page);
+      await expect(toast(page, 'System prompt saved')).toBeVisible();
+      await expect(page.getByText('Could not save. Nothing was applied.')).toHaveCount(0);
+      await page.reload();
+      await expect(editorOf(page)).toHaveValue(newer);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('TC-4.4: a valid text of exactly 8000 characters saves and shows after a reload', async ({ browser }) => {
+    const ctx = await platformAdminContext(browser);
+    try {
+      const page = await ctx.newPage();
+      await openPage(page);
+      const head = `${PLACEHOLDERS} `;
+      const text = head + 'a'.repeat(8000 - head.length);
+      expect(text).toHaveLength(8000);
+      await editorOf(page).fill(text);
+      await save(page);
+      await expect(toast(page, 'System prompt saved')).toBeVisible();
+      await page.reload();
+      await expect(editorOf(page)).toHaveValue(text);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test('TC-4.5: a second session saving over a stale default is refused, then saves on retry', async ({ browser }) => {
+    await restoreDefault(pa);
+    const ctxA = await platformAdminContext(browser);
+    const ctxB = await platformAdminContext(browser);
+    try {
+      const a = await ctxA.newPage();
+      const b = await ctxB.newPage();
+      await openPage(a);
+      await openPage(b);
+      const textA = `Session A.\n${PLACEHOLDERS}`;
+      const textB = `Session B.\n${PLACEHOLDERS}`;
+      await editorOf(a).fill(textA);
+      await save(a);
+      await expect(toast(a, 'System prompt saved')).toBeVisible();
+
+      await editorOf(b).fill(textB);
+      await save(b);
+      await expect(b.getByText('Could not save. Nothing was applied.')).toBeVisible();
+      await expect(editorOf(b)).toHaveValue(textB);
+
+      await save(b);
+      await expect(toast(b, 'System prompt saved')).toBeVisible();
+      await b.reload();
+      await expect(editorOf(b)).toHaveValue(textB);
+    } finally {
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+});
+
+test.describe('BR-10: preview saves nothing', () => {
+  test('TC-10.4: Preview leaves the saved text and the run list unchanged', async ({ browser, page }) => {
+    await restoreDefault(pa);
+    const { projectId } = await projectFor(page);
+    const runIds = async (): Promise<string[]> => {
+      const list = (await ok(await page.request.get(`/api/projects/${projectId}/runs?pageSize=100`), 200, 'runs')) as {
+        items: { id: string }[];
+      };
+      return list.items.map((r) => r.id).sort();
+    };
+    const before = await runIds();
+
+    const ctx = await platformAdminContext(browser);
+    try {
+      const admin = await ctx.newPage();
+      await openPage(admin);
+      await editorOf(admin).fill(`Preview only.\n${PLACEHOLDERS}`);
+      await admin.getByRole('button', { name: 'Preview', exact: true }).click();
+      await expect(admin.getByText('Preview only.').last()).toBeVisible();
+      await expect(admin.getByText('https://', { exact: false }).first()).toBeVisible();
+
+      expect(await savedTemplates(pa)).toHaveLength(0);
+      await admin.reload();
+      await expect(editorOf(admin)).toHaveValue(DEFAULT_TICKET_PROMPT_TEMPLATE);
+      await expect(admin.getByText('Default', { exact: true })).toBeVisible();
+    } finally {
+      await ctx.close();
+    }
+    expect(await runIds()).toEqual(before);
+  });
+});
+
+test.describe('BR-14: a run uses the saved template', () => {
+  test('TC-14.1: an issue comment run uses the saved template with its real values', async ({ page }) => {
+    await saveTemplate(pa, `CUSTOM-MARK\n${PLACEHOLDERS}`);
+    const { prompt, number } = await promptOfNewRun(page, 'issue', 'fix login');
+    expect(prompt).toContain('CUSTOM-MARK');
+    expect(prompt).toContain(String(number));
+    expect(prompt).toContain(REPO);
+    expect(prompt).toContain('fix login');
+    expect(prompt).not.toContain('{{');
+  });
+
+  test('TC-14.2: a pull request comment run uses the saved template with the pull request URL', async ({ page }) => {
+    await saveTemplate(pa, `CUSTOM-MARK\n${PLACEHOLDERS}`);
+    const { prompt, number } = await promptOfNewRun(page, 'pr', 'review it');
+    expect(prompt).toContain('CUSTOM-MARK');
+    expect(prompt).toContain(String(number));
+    expect(prompt).toContain(REPO);
+    expect(prompt).not.toContain('{{');
+  });
+
+  test('TC-14.3: with the default restored a run uses the default text', async ({ page }) => {
+    await restoreDefault(pa);
+    const { prompt, number } = await promptOfNewRun(page, 'issue', 'fix login');
+    expect(prompt).not.toContain('CUSTOM-MARK');
+    expect(prompt).toContain('When done, report back on the ticket.');
+    expect(prompt).toContain(String(number));
+    expect(prompt).toContain(REPO);
+    expect(prompt).toContain('fix login');
+    expect(prompt).not.toContain('{{');
+  });
+});
+
+test.describe('BR-15: earlier runs keep their prompt', () => {
+  async function newRun(page: Page, args: string, tail = ''): Promise<string> {
+    const { projectId } = await projectFor(page);
+    const number = await addFakeTicket(page, 'issue');
+    const comment = await commentOn(page, projectId, number, `/code-review ${args}${tail}`);
+    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
+    const runId = comment.runId ?? '';
+    await expect
+      .poll(async () => (await runOf(page, runId)).finalPrompt, { timeout: 60_000, intervals: [200, 500, 1000] })
+      .not.toBeNull();
+    return runId;
+  }
+  const promptOf = async (page: Page, runId: string): Promise<string> => (await runOf(page, runId)).finalPrompt ?? '';
+
+  test('TC-15.1 and TC-15.4: a later save changes new runs only', async ({ page }) => {
+    await restoreDefault(pa);
+    const first = await newRun(page, 'first');
+    const before = await promptOf(page, first);
+    expect(before).not.toContain('LATER-MARK');
+
+    await saveTemplate(pa, `LATER-MARK\n${PLACEHOLDERS}`);
+    expect(await promptOf(page, first)).toBe(before);
+
+    const second = await newRun(page, 'second');
+    expect(await promptOf(page, second)).toContain('LATER-MARK');
+  });
+
+  test('TC-15.2: restoring the default leaves a run created with a saved template unchanged', async ({ page }) => {
+    await saveTemplate(pa, `EARLY-MARK\n${PLACEHOLDERS}`);
+    const runId = await newRun(page, 'early');
+    await restoreDefault(pa);
+    expect(await promptOf(page, runId)).toContain('EARLY-MARK');
+  });
+
+  test('TC-15.3: a run resumed after a save keeps the prompt it was created with', async ({ page }) => {
+    await saveTemplate(pa, `BEFORE-MARK\n${PLACEHOLDERS}`);
+    // The fake agent exits after its first turn and the run parks as paused: it can be resumed.
+    const runId = await newRun(page, 'crash ', '--fake-fail');
+    const created = await promptOf(page, runId);
+    expect(created).toContain('BEFORE-MARK');
+    await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('paused');
+
+    await saveTemplate(pa, `AFTER-MARK\n${PLACEHOLDERS}`);
+    await ok(await page.request.post(`/api/runs/${runId}/resume`), 200, 'resume run');
+    await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).not.toBe('paused');
+    expect(await promptOf(page, runId)).toBe(created);
+    expect(await promptOf(page, runId)).not.toContain('AFTER-MARK');
+  });
+});
+
+test.describe('BR-16: user args are shown literally', () => {
+  test.beforeAll(async () => {
+    await restoreDefault(pa);
+  });
+
+  test('TC-16.1: braces in the args are not expanded', async ({ page }) => {
+    const { prompt, number } = await promptOfNewRun(page, 'issue', 'see {{ticket_url}} and {{x}}');
+    expect(prompt).toContain('Arguments from the user: see {{ticket_url}} and {{x}}');
+    expect(prompt.split(`${number}`).length - 1).toBe(1);
+  });
+
+  test('TC-16.2: args on three lines show on one line', async ({ page }) => {
+    const { prompt } = await promptOfNewRun(page, 'issue', 'line1\nline2\nline3');
+    expect(prompt).toContain('Arguments from the user: line1 line2 line3');
+  });
+
+  test('TC-16.3: replacement patterns and backticks show as typed', async ({ page }) => {
+    const { prompt } = await promptOfNewRun(page, 'issue', 'cost $& $1 `word`');
+    expect(prompt).toContain('Arguments from the user: cost $& $1 `word`');
+  });
+
+  test('TC-16.4: empty args still create the run, with an empty value', async ({ page }) => {
+    const { prompt } = await promptOfNewRun(page, 'issue', '');
+    expect(prompt).toMatch(/^Arguments from the user:\s*$/m);
+  });
+});

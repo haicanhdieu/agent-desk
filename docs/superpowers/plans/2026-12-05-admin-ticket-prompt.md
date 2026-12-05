@@ -409,6 +409,6 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: the running stack (API, worker, fake pod), `rbac-cast.ts` and `helpers.ts` (read only; no edit, so no overlap).
 - Produces: one serial local spec (the setting is global; it restores the default in `finally` and never runs concurrently with another spec of itself) covering BR-1 (TC-1.1 to TC-1.7, one user per named role; Q3 open), BR-4 (TC-4.1 to TC-4.5), BR-10 (TC-10.4), BR-14 (TC-14.1 to TC-14.3), BR-15 (TC-15.1 to TC-15.4), BR-16 (TC-16.1 to TC-16.4). Final prompt content is asserted where the run detail shows it (Q1 open); TC-15.3 asserts only that the prompt after retry or resume equals the one at creation (Q4 open).
 
-- [ ] **Step 1: Write the spec** with one `test` per TC id.
-- [ ] **Step 2: Run only this spec** with the stack up, per `docs/runbooks/tests-and-e2e.md` section 3a. Expected: all pass. If the stack cannot start, say so in the PR and list it as written, not run.
-- [ ] **Step 3: Commit** `test(web): local e2e for the admin ticket prompt`.
+- [x] **Step 1: Write the spec** with one `test` per TC id.
+- [x] **Step 2: Run only this spec** with the stack up, per `docs/runbooks/tests-and-e2e.md` section 3a. Expected: all pass. If the stack cannot start, say so in the PR and list it as written, not run.
+- [x] **Step 3: Commit** `test(web): local e2e for the admin ticket prompt`.
