@@ -169,8 +169,9 @@ export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcP
     emailAndPassword: { enabled: config.AUTH_DEV_LOGIN && config.NODE_ENV !== 'production', autoSignIn: true },
     socialProviders: github,
     user: { additionalFields: { handle: { type: 'string', required: false, input: false } } },
-    // Sign-in never attaches a new method to an existing person by email (ADR 0047); linking is the Profile's job.
-    account: { accountLinking: { enabled: false } },
+    // Linking is on so the Profile's explicit `linkSocial` / `oauth2.link` calls work, but sign-in never attaches a
+    // new method to an existing person by email (ADR 0047): implicit linking stays off.
+    account: { accountLinking: { enabled: true, disableImplicitLinking: true } },
     plugins: [
       orgPlugin,
       ...(oidcProviders.length === 0
