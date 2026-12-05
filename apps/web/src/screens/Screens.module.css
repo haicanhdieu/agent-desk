@@ -1230,6 +1230,17 @@
     min-height: 680px;
     overflow: visible;
   }
+  /* The page's own 16px gutter already holds the column: the editor and its label take the full width, no second inset. */
+  .setupEditorBox {
+    margin: 0;
+  }
+  .setupDeskHead,
+  .setupDeskBody,
+  .setupDeskBanner,
+  .setupDeskLabel {
+    padding-left: 0;
+    padding-right: 0;
+  }
   .setupDeskRow > aside {
     width: 100%;
     flex: 0 0 auto;
