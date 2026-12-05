@@ -159,13 +159,13 @@ Follows [RESTful API resource naming](https://restfulapi.net/resource-naming/). 
 - **MUST** name resources with nouns, never verbs: `POST /projects/:projectId/rules`, not `POST /projects/:projectId/createRule`. _Why: the HTTP method is the verb._
 - **MUST NOT** put CRUD words in a path (`/getRuns`, `/rules/delete`). Use the method:
 
-| Method   | Collection `/projects/:projectId/rules`        | Item `/projects/:projectId/rules/:ruleId` |
-| -------- | ---------------------------------------------- | ----------------------------------------- |
-| `GET`    | List (paged, see §11)                          | Read one                                  |
-| `POST`   | Create (201, or 202 when work is queued)       | Not allowed                               |
-| `PUT`    | Not allowed                                    | Replace (idempotent, see §5)              |
-| `PATCH`  | Not allowed                                    | Partial update                            |
-| `DELETE` | Not allowed                                    | Delete (204)                              |
+| Method   | Collection `/projects/:projectId/rules`  | Item `/projects/:projectId/rules/:ruleId` |
+| -------- | ---------------------------------------- | ----------------------------------------- |
+| `GET`    | List (paged, see §11)                    | Read one                                  |
+| `POST`   | Create (201, or 202 when work is queued) | Not allowed                               |
+| `PUT`    | Not allowed                              | Replace (idempotent, see §5)              |
+| `PATCH`  | Not allowed                              | Partial update                            |
+| `DELETE` | Not allowed                              | Delete (204)                              |
 
 - An action that is not CRUD (cancel, finish, retry) **SHOULD** be a noun sub-resource or a state sub-resource of the item, using `POST`: `POST /runs/:runId/cancellation` or `POST /runs/:runId/finish-request`. Pick one style per action and write it in the route table. Colon custom methods (`/runs/:runId:cancel`) **MUST NOT** be used. _Why: many clients and gateways treat them as non-REST, and they break path matching._
 
