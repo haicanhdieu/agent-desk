@@ -25,10 +25,10 @@ export interface Artifact {
   file: string;
 }
 
-const REPO_PATH_RE = /(?:^|\/)((?:apps|packages)\/[^/]+\/.+)$/;
-const ARTIFACT_RE = /^(?:coverage-)?([a-z0-9]+)-(unit|integration)(?:-(\d+))?$/;
+const REPO_PATH_RE = /(?:^|\/)((?:apps|packages|plugins)\/[^/]+\/.+)$/;
+const ARTIFACT_RE = /^(?:coverage-)?([a-z0-9]+(?:-[a-z0-9]+)*)-(unit|integration)(?:-(\d+))?$/;
 
-/** Runner paths are absolute and differ per machine; keep the part from `apps/` or `packages/` on. */
+/** Runner paths are absolute and differ per machine; keep the part from `apps/`, `packages/` or `plugins/` on. */
 export function normalizePath(file: string, repoRoot?: string): string {
   if (repoRoot !== undefined) {
     const prefix = repoRoot.endsWith('/') ? repoRoot : `${repoRoot}/`;

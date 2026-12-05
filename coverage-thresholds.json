@@ -5,14 +5,18 @@
     "core": { "lines": 80, "branches": 70 },
     "db": { "lines": 70, "branches": 60 },
     "contracts": { "lines": 80, "branches": 70 },
-    "web": { "lines": 60 }
+    "web": { "lines": 60 },
+    "plugin-sdk": { "lines": 80, "branches": 70 },
+    "plugin-github": { "lines": 80, "branches": 70 },
+    "plugin-gitlab": { "lines": 80, "branches": 70 },
+    "plugin-fake": { "lines": 80, "branches": 70 }
   },
   "patch": { "lines": 80 },
   "sensitive": [
     { "name": "auth", "globs": ["apps/api/src/auth/**"], "lines": 90, "branches": 72 },
     {
       "name": "webhooks",
-      "globs": ["apps/api/src/intake/**", "packages/core/src/adapters/github/webhook.ts"],
+      "globs": ["apps/api/src/intake/**", "plugins/github/src/webhook.ts", "plugins/gitlab/src/webhook.ts"],
       "lines": 90,
       "branches": 75
     },
@@ -22,7 +26,12 @@
         "apps/api/src/secrets/**",
         "packages/core/src/secrets/**",
         "packages/core/src/redact.ts",
-        "packages/core/src/adapters/github/app.ts"
+        "packages/core/src/providers/credential.ts",
+        "packages/core/src/providers/host.ts",
+        "plugins/github/src/connect.ts",
+        "plugins/github/src/client.ts",
+        "plugins/gitlab/src/connect.ts",
+        "plugins/gitlab/src/client.ts"
       ],
       "lines": 84,
       "branches": 73

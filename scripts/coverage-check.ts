@@ -8,7 +8,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 
-export const GATED_PACKAGES = ['api', 'worker', 'core', 'db', 'web', 'contracts'] as const;
+/** Plugin packages: gated like the rest, but a missing baseline entry is a first run (see coverage-ratchet.ts). */
+export const PLUGIN_PACKAGES = ['plugin-sdk', 'plugin-github', 'plugin-gitlab', 'plugin-fake'] as const;
+export const GATED_PACKAGES = ['api', 'worker', 'core', 'db', 'web', 'contracts', ...PLUGIN_PACKAGES] as const;
 
 const pctSchema = z.object({
   lines: z.number(),
