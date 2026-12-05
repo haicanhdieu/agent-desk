@@ -1436,9 +1436,9 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 - Consumes: Task 31 helpers.
 - Covers BR-4, BR-5, BR-11 (run output), BR-41: TC-4.1, TC-4.2, TC-4.3, TC-5.1, TC-5.2, TC-5.3, TC-11.2, TC-41.1, TC-41.2.
 
-- [ ] **Step 1: Write** the spec (TC-11.2: run on a fake-board-secret connection, then assert the secret value is absent from `GET /api/runs/:id/log`, the transcript and run events).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/connection-health.spec.ts`; expect PASS after fixes.
-- [ ] **Step 3: Commit** `test(web): e2e for needs-reconnect and reconnect`.
+- [x] **Step 1: Write** the spec (TC-11.2: run on a fake-board-secret connection, then assert the secret value is absent from `GET /api/runs/:id/log`, the transcript and run events).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/connection-health.spec.ts`; expect PASS after fixes.
+- [x] **Step 3: Commit** `test(web): e2e for needs-reconnect and reconnect`.
 
 ### Task 33: E2E: repository and board setup (mock and local)
 
