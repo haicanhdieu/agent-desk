@@ -20,3 +20,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Main: Story = { name: 'Index' };
+
+/** A GitLab deployment: the provider's display name replaces "GitHub" in the copy. */
+export const GitLab: Story = { name: 'Index, GitLab', args: { providerName: 'GitLab' } };

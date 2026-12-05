@@ -11,28 +11,46 @@ export const DEFAULT_POLL_INTERVAL: PollInterval = '5 min';
 /** "5 min" -> "5 minutes", for sentences. */
 const minutes = (interval: PollInterval) => interval.replace(' min', ' minutes');
 
+/** Shown where no provider's display name is at hand (fixtures, stories); screens take the name from `ProviderDto.displayName`. */
+export const DEFAULT_PROVIDER_NAME = 'GitHub';
+
+/** The strings that name the code host's provider, for the given display name. */
+export const providerCopy = (provider: string) => ({
+  webhookDescription: `Near-instant. ${provider} must reach Agent Desk at a public URL.`,
+  // Setup step 1: the signed-in account's token is no longer accepted.
+  reconnectTitle: `${provider} needs you to sign in again`,
+  reconnectBody: `Agent Desk can no longer use your ${provider} sign-in to look up the repositories you can reach. Sign in with ${provider} again, then you come back to this step.`,
+  reconnectAction: `Reconnect ${provider}`,
+  pingReceivedBody: `${provider} can reach Agent Desk. Comments on this repository will arrive within seconds.`,
+  pingHelpBody: `On a local cluster ${provider} cannot reach you. Choose Polling instead, or start the webhook relay and press`,
+  pollingCostTitle: `Polling and the ${provider} rate limit`,
+  pollingCostBody: `Each check is one request per repository, so 12 an hour at 5 min. ${provider} gives the app 5,000 an hour, and a check with no new comments does not count.`,
+  webhookSilentTitle: (since: string) => `No webhooks from ${provider} since ${since}`,
+  webhookSilentBody: `Comments posted since then have not started runs. The last delivery attempt failed with HTTP 502 at the relay. Start the webhook relay and redeliver missed events from the app settings in ${provider}, or switch this project to polling, which needs no public URL.`,
+  reinstallHint: `Reinstall the ${provider} App or give it access to this repository again.`,
+});
+
+const defaultProviderCopy = providerCopy(DEFAULT_PROVIDER_NAME);
+
 export const connectionCopy = {
   // Setup step 1: the mode choice.
   modeLabel: 'How Agent Desk hears about new comments',
   modes: {
-    webhook: { title: 'Webhook', description: 'Near-instant. GitHub must reach Agent Desk at a public URL.' },
+    webhook: { title: 'Webhook', description: defaultProviderCopy.webhookDescription },
     polling: { title: 'Polling', description: 'Works without a public URL. Runs start up to one interval later.' },
   } satisfies Record<TriggerMode, { title: string; description: string }>,
   intervalLabel: 'Check every',
-  // Setup step 1: the signed-in GitHub account's token is no longer accepted.
-  reconnectTitle: 'GitHub needs you to sign in again',
-  reconnectBody:
-    'Agent Desk can no longer use your GitHub sign-in to look up the repositories you can reach. Sign in with GitHub again, then you come back to this step.',
-  reconnectAction: 'Reconnect GitHub',
+  reconnectTitle: defaultProviderCopy.reconnectTitle,
+  reconnectBody: defaultProviderCopy.reconnectBody,
+  reconnectAction: defaultProviderCopy.reconnectAction,
   modeLaterHelp: 'You can change the mode later in project settings.',
   continueAfterCheck: 'Available after the first check',
 
   // Setup step 1, webhook: ping banner and the aside help.
   pingReceived: (at: string) => `Webhook ping received at ${at}`,
-  pingReceivedBody: 'GitHub can reach Agent Desk. Comments on this repository will arrive within seconds.',
+  pingReceivedBody: defaultProviderCopy.pingReceivedBody,
   pingHelpTitle: 'If the ping does not arrive',
-  pingHelpBody:
-    'On a local cluster GitHub cannot reach you. Choose Polling instead, or start the webhook relay and press',
+  pingHelpBody: defaultProviderCopy.pingHelpBody,
   pingHelpCheckAgain: 'Check again',
   pingHelpTail: '. Until then this step shows "Waiting for webhook ping".',
 
@@ -42,9 +60,8 @@ export const connectionCopy = {
   pollingChecked: (interval: PollInterval, ago: string) => `Polling every ${interval} · last checked ${ago}`,
   pollingCheckedBody: (interval: PollInterval) =>
     `Agent Desk can read comments on this repository. A new command starts a run within ${minutes(interval)}.`,
-  pollingCostTitle: 'Polling and the GitHub rate limit',
-  pollingCostBody:
-    'Each check is one request per repository, so 12 an hour at 5 min. GitHub gives the app 5,000 an hour, and a check with no new comments does not count.',
+  pollingCostTitle: defaultProviderCopy.pollingCostTitle,
+  pollingCostBody: defaultProviderCopy.pollingCostBody,
 
   // Project connection status (Projects list, project switcher, Desk side nav).
   connected: 'Connected',
@@ -104,27 +121,32 @@ export function menuWarning(c: ConnectionStatus): string | undefined {
   return c.tone === 'ok' ? undefined : connectionCopy.menuWarning[c.mode];
 }
 
-/** Banners above the runs list when commands may be missed. */
-export const connectionWarnings = {
-  webhookSilent: {
-    tone: 'err',
-    icon: 'warning',
-    title: 'No webhooks from GitHub since 11:42',
-    body: 'Comments posted since then have not started runs. The last delivery attempt failed with HTTP 502 at the relay. Start the webhook relay and redeliver missed events from the app settings in GitHub, or switch this project to polling, which needs no public URL.',
-    actions: [
-      { label: connectionCopy.switchToPolling, href: '/desk/agent?tab=github', variant: 'primary' },
-      { label: connectionCopy.checkAgain, icon: 'refresh' },
-      { label: connectionCopy.connectionDetails, href: '/desk/agent?tab=github', variant: 'ghost' },
-    ],
-  },
-  pollingFailed: {
-    tone: 'err',
-    icon: 'warning',
-    title: connectionCopy.pollingFailed(connectionCopy.reasons.tokenRevoked),
-    body: `The last good check was at 11:42. ${connectionCopy.pollingFailedBody} Reinstall the GitHub App or give it access to this repository again.`,
-    actions: [
-      { label: connectionCopy.retryNow, icon: 'refresh' },
-      { label: connectionCopy.connectionDetails, href: '/desk/agent?tab=github', variant: 'ghost' },
-    ],
-  },
-} satisfies Record<string, ConnectionWarning>;
+/** Banners above the runs list when commands may be missed, naming the given provider. */
+export const connectionWarningsFor = (provider: string) => {
+  const copy = providerCopy(provider);
+  return {
+    webhookSilent: {
+      tone: 'err',
+      icon: 'warning',
+      title: copy.webhookSilentTitle('11:42'),
+      body: copy.webhookSilentBody,
+      actions: [
+        { label: connectionCopy.switchToPolling, href: '/desk/agent?tab=github', variant: 'primary' },
+        { label: connectionCopy.checkAgain, icon: 'refresh' },
+        { label: connectionCopy.connectionDetails, href: '/desk/agent?tab=github', variant: 'ghost' },
+      ],
+    },
+    pollingFailed: {
+      tone: 'err',
+      icon: 'warning',
+      title: connectionCopy.pollingFailed(connectionCopy.reasons.tokenRevoked),
+      body: `The last good check was at 11:42. ${connectionCopy.pollingFailedBody} ${copy.reinstallHint}`,
+      actions: [
+        { label: connectionCopy.retryNow, icon: 'refresh' },
+        { label: connectionCopy.connectionDetails, href: '/desk/agent?tab=github', variant: 'ghost' },
+      ],
+    },
+  } satisfies Record<string, ConnectionWarning>;
+};
+
+export const connectionWarnings = connectionWarningsFor(DEFAULT_PROVIDER_NAME);

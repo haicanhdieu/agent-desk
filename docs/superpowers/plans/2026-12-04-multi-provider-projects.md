@@ -1397,11 +1397,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: every "GitHub" string in these files becomes a `{Provider}` template fed from `ProviderDto.displayName` (or the project's `codeProvider`/`boardProvider` display name); GitHub projects read exactly as today. Its own PR (frontend.md §8).
 
-- [ ] **Step 1: Write failing check**: `grep -nw "GitHub" <files above>` prints only provider-data fallbacks; story snapshot for a GitLab project shows "GitLab".
-- [ ] **Step 2: Run** the grep and `pnpm --filter @agentdesk/web test -- Projects Overview`; expect FAIL.
-- [ ] **Step 3: Implement** the copy pass.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `fix(web): name providers from plugin data`.
+- [x] **Step 1: Write failing check**: `grep -nw "GitHub" <files above>` prints only provider-data fallbacks; story snapshot for a GitLab project shows "GitLab".
+- [x] **Step 2: Run** the grep and `pnpm --filter @agentdesk/web test -- Projects Overview`; expect FAIL.
+- [x] **Step 3: Implement** the copy pass.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `fix(web): name providers from plugin data`.
 
 ### Task 31: E2E: Connections (local)
 

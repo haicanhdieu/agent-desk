@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Banner, Button, Icon, InlineStatus, LabelChip, StatusIcon } from '@/ds';
 import { CodeBlock, KeyValue, SetupLayout } from '@/components';
-import { connectionCopy as c } from '@/mocks/connection';
+import { connectionCopy as c, DEFAULT_PROVIDER_NAME } from '@/mocks/connection';
 import type { TriggerMode } from '@/mocks/types';
 import { DEFAULT_CREDENTIAL_DETAIL, setupSteps } from './setupSteps';
 import styles from './Screens.module.css';
@@ -28,6 +28,8 @@ export interface SetupReadyProps {
   canAddRule?: boolean;
   /** Workspace setup warning (warn, don't block): the project still goes live. */
   warning?: { title: string; detail: string; href?: string };
+  /** Display name of the code host (`ProviderDto.displayName`). */
+  providerName?: string;
 }
 
 export function SetupReady({
@@ -45,6 +47,7 @@ export function SetupReady({
   rulesHref = '#',
   canAddRule = true,
   warning,
+  providerName = DEFAULT_PROVIDER_NAME,
 }: SetupReadyProps) {
   return (
     <SetupLayout
@@ -60,7 +63,7 @@ export function SetupReady({
           </InlineStatus>
           {command ? (
             <>
-              <h1 className={styles.readyTitle}>Trigger your first run from GitHub</h1>
+              <h1 className={styles.readyTitle}>Trigger your first run from {providerName}</h1>
               <p className={`muted ${styles.readyIntro}`}>
                 Open or create an issue in <span className="mono">{repo}</span>, add the label, and post this comment:
               </p>
@@ -118,7 +121,7 @@ export function SetupReady({
       <div className={styles.actions}>
         {command ? (
           <Button variant="primary" icon="external" href={issuesHref}>
-            Open issues in GitHub
+            Open issues in {providerName}
           </Button>
         ) : (
           canAddRule && (

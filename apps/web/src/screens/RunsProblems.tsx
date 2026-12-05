@@ -1,5 +1,6 @@
 import { Banner, Button, Icon, type IconName } from '@/ds';
 import { DataTable, EmptyState, IgnoredRow, Pagination, type PaginationProps } from '@/components';
+import { DEFAULT_PROVIDER_NAME } from '@/mocks/connection';
 import type { IgnoredCommand } from '@/mocks/types';
 import { RunsPage, type RunsPageProps } from './RunsPage';
 import styles from './Screens.module.css';
@@ -25,6 +26,8 @@ export interface RunsProblemsProps extends Omit<RunsPageProps, 'children' | 'ban
   ignored: IgnoredCommand[];
   /** The page control, drawn directly under the ignored rows; the table is aria-busy while it loads. */
   pagination?: PaginationProps;
+  /** Display name of the code host (`ProviderDto.displayName`). */
+  providerName?: string;
 }
 
 const columns = [
@@ -36,7 +39,14 @@ const columns = [
   { key: 'actions', header: <span className="sr-only">Actions</span> },
 ];
 
-export function RunsProblems({ warnings, ignored, filter = 'ignored', pagination, ...page }: RunsProblemsProps) {
+export function RunsProblems({
+  warnings,
+  ignored,
+  filter = 'ignored',
+  pagination,
+  providerName = DEFAULT_PROVIDER_NAME,
+  ...page
+}: RunsProblemsProps) {
   return (
     <RunsPage
       {...page}
@@ -60,7 +70,8 @@ export function RunsProblems({ warnings, ignored, filter = 'ignored', pagination
       <div className={styles.stack6}>
         <h2>Ignored commands</h2>
         <p className={`muted ${styles.helpLine13}`}>
-          Comments that looked like a command but started nothing, last 7 days. Nothing was posted on GitHub for these.
+          Comments that looked like a command but started nothing, last 7 days. Nothing was posted on {providerName} for
+          these.
         </p>
       </div>
       {ignored.length === 0 ? (
