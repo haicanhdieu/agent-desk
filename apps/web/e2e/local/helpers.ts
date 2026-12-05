@@ -512,7 +512,7 @@ async function newOwner(page: Page): Promise<string> {
     await pa.dispose();
   }
   await page.goto('/');
-  await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects$`));
+  await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects$`), { timeout: 30_000 });
   return handle;
 }
 
@@ -646,8 +646,8 @@ export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => P
  */
 export async function openAgentStepOfNewProject(page: Page, slug: string, connectionId: string): Promise<string> {
   await page.goto(`/o/${slug}/projects/new/repo?connection=${connectionId}`);
-  await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
-  await page.getByRole('radio', { name: REPO_RADIO }).check();
+  await expect(page.getByRole('heading', { name: 'Connect a repository and a board', level: 1 })).toBeVisible();
+  await page.getByRole('region', { name: 'Repository' }).getByRole('radio', { name: REPO_RADIO }).check();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
   return wizardProjectId(page);

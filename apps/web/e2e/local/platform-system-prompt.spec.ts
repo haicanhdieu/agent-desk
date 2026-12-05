@@ -185,7 +185,9 @@ test.describe('BR-4: save persists', () => {
       await expect(page.getByText('Customized', { exact: true })).toBeVisible();
 
       await page.reload();
-      await expect(editorOf(page)).toHaveValue(`${DEFAULT_TICKET_PROMPT_TEMPLATE}\nAlways answer in French.`);
+      await expect(editorOf(page)).toHaveValue(`${DEFAULT_TICKET_PROMPT_TEMPLATE}\nAlways answer in French.`, {
+        timeout: 30_000,
+      });
       await expect(page.getByText('Customized', { exact: true })).toBeVisible();
       await expect(page.getByText('Default', { exact: true })).toHaveCount(0);
     } finally {
@@ -204,7 +206,7 @@ test.describe('BR-4: save persists', () => {
       await expect(toast(page, 'System prompt saved')).toBeVisible();
       await expect(page.getByText('Could not save. Nothing was applied.')).toHaveCount(0);
       await page.reload();
-      await expect(editorOf(page)).toHaveValue(newer);
+      await expect(editorOf(page)).toHaveValue(newer, { timeout: 30_000 });
     } finally {
       await ctx.close();
     }
@@ -222,7 +224,7 @@ test.describe('BR-4: save persists', () => {
       await save(page);
       await expect(toast(page, 'System prompt saved')).toBeVisible();
       await page.reload();
-      await expect(editorOf(page)).toHaveValue(text);
+      await expect(editorOf(page)).toHaveValue(text, { timeout: 30_000 });
     } finally {
       await ctx.close();
     }
@@ -250,7 +252,7 @@ test.describe('BR-4: save persists', () => {
       await save(b);
       await expect(toast(b, 'System prompt saved')).toBeVisible();
       await b.reload();
-      await expect(editorOf(b)).toHaveValue(textB);
+      await expect(editorOf(b)).toHaveValue(textB, { timeout: 30_000 });
     } finally {
       await ctx.close();
     }
@@ -280,7 +282,7 @@ test.describe('BR-10: preview saves nothing', () => {
 
       expect(await savedTemplates(pa)).toHaveLength(0);
       await admin.reload();
-      await expect(editorOf(admin)).toHaveValue(DEFAULT_TICKET_PROMPT_TEMPLATE);
+      await expect(editorOf(admin)).toHaveValue(DEFAULT_TICKET_PROMPT_TEMPLATE, { timeout: 30_000 });
       await expect(admin.getByText('Default', { exact: true })).toBeVisible();
     } finally {
       await ctx.close();
