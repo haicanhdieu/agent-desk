@@ -6,6 +6,7 @@ import { AuditInterceptor } from '../audit/audit.interceptor';
 import { LOGGER, createLogger } from '../common/logger';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
+import { FakeOidcController } from '../dev/fake-oidc.controller';
 import { SECRET_STORE } from '../secrets/secret-store.module';
 import { AUTH, createAuth } from './auth';
 import { AuthMethodsController } from './auth-methods.controller';
@@ -20,7 +21,7 @@ import { OrgDb } from './org-context';
 import { SessionGuard } from './session.guard';
 
 @Module({
-  controllers: [DevLoginController, AuthMethodsController, AuthController],
+  controllers: [DevLoginController, FakeOidcController, AuthMethodsController, AuthController],
   providers: [
     {
       provide: IDENTITY_PROVIDER_SOURCE,

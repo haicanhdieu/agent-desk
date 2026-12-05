@@ -319,6 +319,34 @@ describe('AUTH_OIDC_PROVIDERS', () => {
     ).toThrow();
   });
 
+  it('accepts an http issuer only while the dev login is on', () => {
+    const http = JSON.stringify([{ ...provider, issuer: 'http://localhost:3000/dev/oidc' }]);
+    expect(
+      parseConfig({ ...base, AUTH_DEV_LOGIN: 'true', AUTH_OIDC_PROVIDERS: http }).AUTH_OIDC_PROVIDERS,
+    ).toHaveLength(1);
+    expect(() => parseConfig({ ...base, AUTH_DEV_LOGIN: 'false', AUTH_OIDC_PROVIDERS: http })).toThrow();
+    expect(() => parseConfig({ ...base, AUTH_OIDC_PROVIDERS: http })).toThrow();
+  });
+
+  it('refuses an http issuer in production, where the dev login is refused too', () => {
+    const http = JSON.stringify([{ ...provider, issuer: 'http://localhost:3000/dev/oidc' }]);
+    expect(() =>
+      parseConfig({
+        ...base,
+        NODE_ENV: 'production',
+        AUTH_DEV_LOGIN: 'true',
+        RUN_VOLUME_STORAGE_CLASS: 'sc',
+        KUBE_MODE: 'incluster',
+        AUTH_OIDC_PROVIDERS: http,
+      }),
+    ).toThrow();
+  });
+
+  it('still refuses credentials in an http issuer while the dev login is on', () => {
+    const http = JSON.stringify([{ ...provider, issuer: 'http://user:pw@localhost:3000/dev/oidc' }]);
+    expect(() => parseConfig({ ...base, AUTH_DEV_LOGIN: 'true', AUTH_OIDC_PROVIDERS: http })).toThrow();
+  });
+
   it.each([
     ['an id that is not a slug', { id: 'Not A Slug' }],
     ['an empty name', { name: '' }],

@@ -32,6 +32,9 @@ export function isPublicPath(routePattern: string): boolean {
   if (path === '/api/docs' || path.startsWith('/api/docs/')) return true;
   // The sign-in page reads this before anyone has a session. One exact path: no prefix, no wildcard.
   if (path === '/api/auth-methods') return true;
+  // The dev fake OIDC issuer is called by the browser and by the server's own token exchange, never with a session.
+  // Only its own prefix; the controller answers 404 unless AUTH_DEV_LOGIN is on and NODE_ENV is not production.
+  if (path.startsWith('/dev/oidc/')) return true;
   return !(path === '/api' || path.startsWith('/api/') || path === '/dev' || path.startsWith('/dev/'));
 }
 
