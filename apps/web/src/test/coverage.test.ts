@@ -20,8 +20,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 591 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(591);
+  it('lists exactly the 609 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(609);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -200,9 +200,46 @@ describe('ticket ref and run ref boards (multi-provider projects)', () => {
   });
 });
 
+describe('System prompt boards (platform ticket prompt template)', () => {
+  const boards = [
+    '',
+    ...[
+      'Customized',
+      'Dirty',
+      'Invalid',
+      'Saving',
+      'SaveFailed',
+      'Saved',
+      'Preview',
+      'Previewing',
+      'PreviewError',
+      'PreviewInvalid',
+      'Loading',
+      'Error',
+      'Forbidden',
+      'RestoreConfirm',
+      'RestoreRestoring',
+      'RestoreError',
+      'Restored',
+    ],
+  ].map((s) => `PlatformSystemPrompt${s}`);
+
+  it('registers the 18 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(18);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/System prompt', `);
+  });
+});
+
 describe('screens layout', () => {
   it('every Screens stories file sets parameters.layout to fullscreen', () => {
-    expect(modules).toHaveLength(13);
+    expect(modules).toHaveLength(14);
     for (const m of modules) {
       const meta = m.default as { title: string; parameters?: { layout?: string } };
       expect(meta.parameters?.layout, meta.title).toBe('fullscreen');

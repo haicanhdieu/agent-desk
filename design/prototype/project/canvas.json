@@ -4737,6 +4737,150 @@
    "h": 1000,
    "title": "Runs — grouped, a change request with no ticket",
    "expand": "fill"
+  },
+  "PlatformSystemPrompt.dc.html": {
+   "x": 0,
+   "y": 145520,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, default",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptCustomized.dc.html": {
+   "x": 1520,
+   "y": 145520,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, customized",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptDirty.dc.html": {
+   "x": 3040,
+   "y": 145520,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, edited",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptInvalid.dc.html": {
+   "x": 0,
+   "y": 146600,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, missing placeholders",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptSaving.dc.html": {
+   "x": 1520,
+   "y": 146600,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, saving",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptSaveFailed.dc.html": {
+   "x": 3040,
+   "y": 146600,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, save failed",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptSaved.dc.html": {
+   "x": 0,
+   "y": 147680,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, saved",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptPreview.dc.html": {
+   "x": 1520,
+   "y": 147680,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, preview shown",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptPreviewing.dc.html": {
+   "x": 3040,
+   "y": 147680,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, previewing",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptPreviewError.dc.html": {
+   "x": 0,
+   "y": 148760,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, preview failed",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptPreviewInvalid.dc.html": {
+   "x": 1520,
+   "y": 148760,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, preview of invalid text",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptLoading.dc.html": {
+   "x": 3040,
+   "y": 148760,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, loading",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptError.dc.html": {
+   "x": 0,
+   "y": 149840,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, error",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptForbidden.dc.html": {
+   "x": 1520,
+   "y": 149840,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, forbidden",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptRestoreConfirm.dc.html": {
+   "x": 3040,
+   "y": 149840,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, restore confirmation",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptRestoreRestoring.dc.html": {
+   "x": 0,
+   "y": 150920,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, restoring",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptRestoreError.dc.html": {
+   "x": 1520,
+   "y": 150920,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, restore failed",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptRestored.dc.html": {
+   "x": 3040,
+   "y": 150920,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, default restored",
+   "expand": "fill"
   }
  },
  "order": [
@@ -5330,7 +5474,25 @@
   "DeskAgentConnectionUnavailable.dc.html",
   "RunSucceededMixed.dc.html",
   "RunChangeRequestNotOpened.dc.html",
-  "RunsChangeRequestOnly.dc.html"
+  "RunsChangeRequestOnly.dc.html",
+  "PlatformSystemPrompt.dc.html",
+  "PlatformSystemPromptCustomized.dc.html",
+  "PlatformSystemPromptDirty.dc.html",
+  "PlatformSystemPromptInvalid.dc.html",
+  "PlatformSystemPromptSaving.dc.html",
+  "PlatformSystemPromptSaveFailed.dc.html",
+  "PlatformSystemPromptSaved.dc.html",
+  "PlatformSystemPromptPreview.dc.html",
+  "PlatformSystemPromptPreviewing.dc.html",
+  "PlatformSystemPromptPreviewError.dc.html",
+  "PlatformSystemPromptPreviewInvalid.dc.html",
+  "PlatformSystemPromptLoading.dc.html",
+  "PlatformSystemPromptError.dc.html",
+  "PlatformSystemPromptForbidden.dc.html",
+  "PlatformSystemPromptRestoreConfirm.dc.html",
+  "PlatformSystemPromptRestoreRestoring.dc.html",
+  "PlatformSystemPromptRestoreError.dc.html",
+  "PlatformSystemPromptRestored.dc.html"
  ],
  "notes": {
   "t-intro": {
@@ -5428,6 +5590,13 @@
    "x": 0,
    "y": 144040,
    "text": "Ticket and change request refs",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "t-system-prompt": {
+   "x": 0,
+   "y": 145400,
+   "text": "System prompt",
    "kind": "title1",
    "maxW": 6000
   }
