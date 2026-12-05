@@ -235,6 +235,73 @@ describe('sign-in', () => {
   });
 });
 
+describe('sign-in methods', () => {
+  const several = () =>
+    server.use(
+      http.get('/api/auth-methods', () =>
+        HttpResponse.json({ github: true, oidc: [{ id: 'acme-sso', name: 'Acme SSO' }] }),
+      ),
+    );
+
+  it('renders GitHub plus one button per OIDC method', async () => {
+    several();
+    await renderRoute('/sign-in', { scenario: scenarios.signedOut });
+    expect(await screen.findByRole('button', { name: /Sign in with Acme SSO/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
+  });
+
+  it('starts the OIDC sign-in with the provider id and the safe redirect', async () => {
+    several();
+    let body: unknown;
+    server.use(
+      http.post('/auth/sign-in/oauth2', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ url: '/', redirect: false });
+      }),
+    );
+    const { user } = await renderRoute('/sign-in?redirect=%2Fo%2Facme%2Fprojects', { scenario: scenarios.signedOut });
+    await user.click(await screen.findByRole('button', { name: /Sign in with Acme SSO/ }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        providerId: 'acme-sso',
+        callbackURL: '/o/acme/projects',
+        errorCallbackURL: '/sign-in?redirect=%2Fo%2Facme%2Fprojects',
+      }),
+    );
+  });
+
+  it('pending button reads "Signing in…"', async () => {
+    several();
+    server.use(http.post('/auth/sign-in/oauth2', () => new Promise<Response>(() => undefined)));
+    const { user } = await renderRoute('/sign-in', { scenario: scenarios.signedOut });
+    await user.click(await screen.findByRole('button', { name: /Sign in with Acme SSO/ }));
+    expect(await screen.findByRole('button', { name: /Signing in…/ })).toBeDisabled();
+  });
+
+  it('a failed OIDC start shows "Sign-in failed"', async () => {
+    several();
+    server.use(
+      http.post('/auth/sign-in/oauth2', () =>
+        HttpResponse.json({ code: 'PROVIDER_NOT_FOUND', message: 'No' }, { status: 400 }),
+      ),
+    );
+    const { user } = await renderRoute('/sign-in', { scenario: scenarios.signedOut });
+    await user.click(await screen.findByRole('button', { name: /Sign in with Acme SSO/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed');
+  });
+
+  it('EMAIL_ALREADY_USED shows the email-used banner', async () => {
+    await renderRoute('/sign-in?error=EMAIL_ALREADY_USED', { scenario: scenarios.signedOut });
+    expect(await screen.findByText('This email already has an Agent Desk account.')).toBeInTheDocument();
+    expect(screen.queryByText('Sign-in failed')).toBeNull();
+  });
+
+  it('OIDC_EMAIL_NOT_VERIFIED shows "Sign-in failed"', async () => {
+    await renderRoute('/sign-in?error=OIDC_EMAIL_NOT_VERIFIED', { scenario: scenarios.signedOut });
+    expect(await screen.findByText('Sign-in failed')).toBeInTheDocument();
+  });
+});
+
 describe('account menu Logout in the top bar', () => {
   it('the avatar opens an account menu whose Logout signs out, clears the cache and lands on /sign-in', async () => {
     const { router, queryClient, user } = await renderRoute('/o/alice/projects');

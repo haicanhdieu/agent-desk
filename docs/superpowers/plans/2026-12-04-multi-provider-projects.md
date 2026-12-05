@@ -1743,11 +1743,11 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 - Produces: `GET /api/auth-methods` query; OIDC buttons call better-auth `signIn.oauth2({ providerId })`; error codes `EMAIL_ALREADY_USED` → the email-used banner, `OIDC_EMAIL_NOT_VERIFIED` and others → "Sign-in failed" + requestId.
 
-- [ ] **Step 1: Write failing tests**: `renders GitHub plus one button per OIDC method`, `EMAIL_ALREADY_USED shows the email-used banner`, `pending button reads "Signing in…"`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- auth`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): offer OIDC sign-in methods`.
+- [x] **Step 1: Write failing tests**: `renders GitHub plus one button per OIDC method`, `EMAIL_ALREADY_USED shows the email-used banner`, `pending button reads "Signing in…"`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- auth`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): offer OIDC sign-in methods`.
 
 ### Task 45: Web: unlinked-provider notice on project pages
 
