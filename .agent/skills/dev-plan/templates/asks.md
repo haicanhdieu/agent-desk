@@ -84,6 +84,7 @@ Architecture
 - Overview: <ARCHITECTURE>
 - Database: <DB SCHEMA>
 - API: <API>
+- Files: <FILES>
 - Libraries: <LIBRARIES>
 - Services: <SERVICES>
 - Other: <OTHER>
