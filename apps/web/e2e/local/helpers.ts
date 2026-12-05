@@ -519,22 +519,9 @@ async function newOwner(page: Page): Promise<string> {
 /** The wizard's repository step: sign in as a new owner, install the fake connection, pick dev/demo and press Continue. */
 async function startWizard(page: Page): Promise<string> {
   const handle = await newOwner(page);
-
-  // The fake connection: the app's Connect button installs GitHub only, so the install starts over the API. Its URL is
-  // the fake callback, which records the connection and lands on the setup's repository step.
-  const install = InstallResponse.parse(
-    await ok(await page.request.post('/api/connections/fake/install'), 201, 'install'),
-  );
-  await page.goto(install.url);
-  await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects/new/repo\\?connection=`));
-
-  // Step 1: repository dev/demo, webhook trigger (the default).
-  await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
-  await page.getByRole('radio', { name: REPO_RADIO }).check();
-  await page.getByRole('button', { name: 'Continue' }).click();
-
-  // Step 2 opens on "Add your agent" with nothing picked.
-  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
+  // The fake connection goes through the consent page, then the wizard's repository step opens on it.
+  const connection = await connectFake(page, 'app');
+  await openAgentStepOfNewProject(page, handle, connection.id);
   return handle;
 }
 

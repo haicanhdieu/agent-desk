@@ -72,7 +72,7 @@ const toast = (page: Page, title: string) => page.getByRole('status').filter({ h
 
 async function openPage(page: Page): Promise<void> {
   await page.goto('/platform/system-prompt');
-  await expect(editorOf(page)).toBeVisible();
+  await expect(editorOf(page), `System prompt editor at ${page.url()}`).toBeVisible();
 }
 
 async function save(page: Page): Promise<void> {
@@ -230,11 +230,10 @@ test.describe('BR-4: save persists', () => {
 
   test('TC-4.5: a second session saving over a stale default is refused, then saves on retry', async ({ browser }) => {
     await restoreDefault(pa);
-    const ctxA = await platformAdminContext(browser);
-    const ctxB = await platformAdminContext(browser);
+    const ctx = await platformAdminContext(browser);
     try {
-      const a = await ctxA.newPage();
-      const b = await ctxB.newPage();
+      const a = await ctx.newPage();
+      const b = await ctx.newPage();
       await openPage(a);
       await openPage(b);
       const textA = `Session A.\n${PLACEHOLDERS}`;
@@ -253,8 +252,7 @@ test.describe('BR-4: save persists', () => {
       await b.reload();
       await expect(editorOf(b)).toHaveValue(textB);
     } finally {
-      await ctxA.close();
-      await ctxB.close();
+      await ctx.close();
     }
   });
 });
