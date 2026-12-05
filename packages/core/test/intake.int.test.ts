@@ -1091,6 +1091,14 @@ describe('processTicketEvent races and errors', () => {
     expect(r.outcome).toBe('ignored_target');
     expect(await runsOf(s)).toHaveLength(0);
   });
+
+  it.each(['#12', '!5'])('a pull request whose ref is %s is handled as given, not ignored', async (ref) => {
+    const s = await seed();
+    const h = harness({}, async () => ({ ...ticket(12), ref, kind: 'pr' }));
+    const r = await processTicketEvent(h.deps, eventFor(s, { ticketRef: ref, ticketKind: 'pr' }), 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketRef: ref, ticketKind: 'pr' }]);
+  });
 });
 
 describe('processTicketEvent: linked issue refs', () => {
