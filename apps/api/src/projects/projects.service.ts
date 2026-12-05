@@ -10,6 +10,7 @@ import {
   projectEnvVars,
   projects,
   resourceAllocations,
+  linkedAccounts,
   runs,
   withOrg,
   type Db,
@@ -21,7 +22,9 @@ import {
   pageWindow,
   toPage,
   TriggerMode,
+  can,
   visibleProjects,
+  type Access,
   type AllocationLimits,
   type ConnectionHealth,
   type CreateProjectRequest,
@@ -46,6 +49,7 @@ import {
   runPodReservation,
   runWorkflowId,
   validateRunnerSize,
+  loadAccess,
   connectionHealth,
   ConnectionUnavailableError,
   type BoundConnection,
@@ -167,6 +171,8 @@ interface DtoContext {
   counts: Map<string, Counts>;
   conns: Map<string, ConnectionRow>;
   derived: Map<string, number | null>;
+  /** The viewer's grants and the providers they have a linked account at, for the link flags. */
+  viewer: { access: Access; linked: Set<string> };
 }
 
 @Injectable()
@@ -377,15 +383,26 @@ export class ProjectsService {
       createdAt: row.createdAt.toISOString(),
       counts: { needsYou: counts?.needsYou ?? 0, running: counts?.running ?? 0, queued: counts?.queued ?? 0 },
       lastRunAt: counts?.lastRunAt?.toISOString() ?? null,
-      // Placeholder until the linked-accounts routes (Task 41) compute these from the viewer's accounts.
-      boardLinkRequired: false,
-      codeLinkRequired: false,
+      boardLinkRequired: this.linkRequired(row.id, board?.provider, ctx),
+      codeLinkRequired: this.linkRequired(row.id, code?.provider, ctx),
     };
   }
 
+  /** True only when the viewer may start runs here and has no linked account at an installed identity provider. */
+  private linkRequired(projectId: string, provider: string | undefined, ctx: DtoContext): boolean {
+    if (provider === undefined || !this.host.registry.get(provider)?.capabilities.identity) return false;
+    return can(ctx.viewer.access, 'run:create', { projectId }) && !ctx.viewer.linked.has(provider);
+  }
+
   /** Reads what the DTOs of these rows need from the database; call inside the transaction, then `dtosOf` after it. */
-  private async contextOf(tx: Tx, rows: ProjectRow[]): Promise<DtoContext> {
+  private async contextOf(tx: Tx, rows: ProjectRow[], userId: string): Promise<DtoContext> {
+    // Platform table, keyed by the session user: the providers where the viewer already has an account.
+    const mine = await tx
+      .select({ provider: linkedAccounts.provider })
+      .from(linkedAccounts)
+      .where(eq(linkedAccounts.userId, userId));
     return {
+      viewer: { access: await loadAccess(tx, userId), linked: new Set(mine.map((r) => r.provider)) },
       counts: await this.countsFor(
         tx,
         rows.map((r) => r.id),
@@ -448,7 +465,7 @@ export class ProjectsService {
         .orderBy(asc(projects.createdAt), asc(projects.id))
         .limit(limit)
         .offset(offset);
-      return { rows, total: counted?.total ?? 0, ctx: await this.contextOf(tx, rows) };
+      return { rows, total: counted?.total ?? 0, ctx: await this.contextOf(tx, rows, org.userId) };
     });
     return toPage(await this.dtosOf(rows, ctx), total, q);
   }
@@ -456,7 +473,7 @@ export class ProjectsService {
   async get(org: OrgContext, projectId: string): Promise<ProjectDto> {
     const { row, ctx } = await withOrg(this.db, org.orgId, async (tx) => {
       const row = await this.load(tx, projectId);
-      return { row, ctx: await this.contextOf(tx, [row]) };
+      return { row, ctx: await this.contextOf(tx, [row], org.userId) };
     });
     return this.dtoOf(row, ctx);
   }
@@ -522,7 +539,7 @@ export class ProjectsService {
         if (row.triggerMode === 'polling') {
           await tx.insert(pollCursors).values({ projectId: row.id, orgId: org.orgId, since: new Date() });
         }
-        return { row, ctx: await this.contextOf(tx, [row]) };
+        return { row, ctx: await this.contextOf(tx, [row], org.userId) };
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictException('This repository is already a project');
@@ -602,7 +619,7 @@ export class ProjectsService {
             set: { since: new Date(), etag: null, lastError: null, failures: 0, nextPollAt: null, pausedReason: null },
           });
       }
-      return { before, after, ctx: await this.contextOf(tx, [after]) };
+      return { before, after, ctx: await this.contextOf(tx, [after], org.userId) };
     });
     const dto = await this.dtoOf(after, ctx);
 

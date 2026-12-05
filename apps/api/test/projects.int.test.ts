@@ -81,6 +81,74 @@ function widenFakeRepos(host: PluginHost): void {
   };
 }
 
+describe('project link flags (BR-19, BR-20)', () => {
+  /** Links one account at a fake provider through the real start and callback routes. */
+  async function linkFakeAccount(cookie: string, provider: string, account: number): Promise<void> {
+    const started = await t.app.inject({
+      method: 'POST',
+      url: `/api/me/linked-accounts/${provider}/start`,
+      headers: { cookie },
+    });
+    const url = new URL((started.json() as { url: string }).url);
+    const redirect = new URL(url.searchParams.get('redirect_uri') ?? '');
+    const done = await t.app.inject({
+      method: 'GET',
+      url: `${redirect.pathname}?state=${encodeURIComponent(url.searchParams.get('state') ?? '')}&account=${account}`,
+      headers: { cookie },
+    });
+    expect(done.statusCode).toBe(302);
+  }
+
+  it('boardLinkRequired true for a member without a fake-board account, false for a viewer', async () => {
+    // Dev sign-in links the person's fake account, so the code side (fake) is covered; the board is a fake-board one.
+    const board = await t.app.inject({
+      method: 'POST',
+      url: '/api/connections/fake-board',
+      headers: { cookie: alice },
+      payload: {
+        method: 'key',
+        fields: { site: 'https://fake-board.example.test', email: 'flags@example.test', apiKey: 'fake-secret-board1' },
+      },
+    });
+    expect(board.statusCode, board.body).toBeLessThan(300);
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: alice },
+      payload: {
+        codeConnectionId: connectionId,
+        repoPath: 'dev/demo-250',
+        boardConnectionId: (board.json() as { id: string }).id,
+        boardPath: 'dev/demo',
+        triggerMode: 'webhook',
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const p = created.json() as ProjectDto;
+    const member = await inviteAndLogin(t, aliceOrg, 'flag-member', 'member', { type: 'org' });
+    const viewer = await inviteAndLogin(t, aliceOrg, 'flag-viewer', 'viewer', { type: 'org' });
+    const read = async (cookie: string) =>
+      expectContract(
+        'projects.get',
+        await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie } }),
+      ) as ProjectDto;
+
+    expect(await read(member)).toMatchObject({ boardLinkRequired: true, codeLinkRequired: false });
+    expect(await read(viewer)).toMatchObject({ boardLinkRequired: false, codeLinkRequired: false });
+
+    await linkFakeAccount(member, 'fake-board', 9001);
+    expect(await read(member)).toMatchObject({ boardLinkRequired: false, codeLinkRequired: false });
+    const listed = expectContract(
+      'projects.list',
+      await t.app.inject({ method: 'GET', url: '/api/projects', headers: { cookie: viewer } }),
+    ) as Page<ProjectDto>;
+    expect(listed.items.every((x) => !x.boardLinkRequired && !x.codeLinkRequired)).toBe(true);
+    // Later tests count projects per page: leave none behind.
+    const gone = await t.app.inject({ method: 'DELETE', url: `/api/projects/${p.id}`, headers: { cookie: alice } });
+    expect(gone.statusCode).toBe(204);
+  });
+});
+
 let seq = 0;
 async function createProject(body: Record<string, unknown>, cookie = alice) {
   // unique (connection, repo): vary the repo path per project.

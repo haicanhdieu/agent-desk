@@ -9,12 +9,20 @@ const INSTALL_CALLBACK: { method: string; url: string; key: RouteKey } = {
   key: 'connections.install',
 };
 
+/** The provider redirects the browser here after an account link; same access as starting one (a signed-in user, own data). */
+const LINK_CALLBACK: { method: string; url: string; key: RouteKey } = {
+  method: 'GET',
+  url: '/api/me/linked-accounts/:provider/callback',
+  key: 'me.startLink',
+};
+
 const byMethodAndUrl = new Map<string, RouteKey>();
 for (const [key, def] of Object.entries(flattenRoutes(routes))) {
   // Keys of the flattened table are exactly the RouteKey union (routeAccess is typed from the same table).
   byMethodAndUrl.set(`${def.method} ${def.path}`, key as RouteKey);
 }
 byMethodAndUrl.set(`${INSTALL_CALLBACK.method} ${INSTALL_CALLBACK.url}`, INSTALL_CALLBACK.key);
+byMethodAndUrl.set(`${LINK_CALLBACK.method} ${LINK_CALLBACK.url}`, LINK_CALLBACK.key);
 
 /**
  * Looks a route up by HTTP method and the Fastify route url (`req.routeOptions.url`, with `:param` placeholders), never
