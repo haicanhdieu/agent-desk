@@ -406,15 +406,24 @@ async function newRows(before: Set<string>): Promise<AuditRow[]> {
   return (await allRows()).filter((r) => !before.has(r.id));
 }
 
+/** Mutating platform routes that write no audit row on purpose: preview stores nothing, audit is for save and restore only. */
+const NO_AUDIT_BY_DESIGN = ['platformPromptPreviews.create'];
+
 describe('platform audit completeness (BR-44)', () => {
-  it('has a case for every mutating platform route key, and no case for anything else', () => {
-    const mutating = Object.entries(flattenRoutes(routes))
-      .filter(
-        ([key, def]) => routeAccess[key as keyof typeof routeAccess]?.scope === 'platform' && def.method !== 'GET',
-      )
-      .map(([key]) => key)
-      .sort();
-    expect(Object.keys(CASES).sort()).toEqual(mutating);
+  const mutating = Object.entries(flattenRoutes(routes))
+    .filter(([key, def]) => routeAccess[key as keyof typeof routeAccess]?.scope === 'platform' && def.method !== 'GET')
+    .map(([key]) => key)
+    .sort();
+
+  it('has a case for every mutating platform route key, or lists it as no-audit by design', () => {
+    expect([...Object.keys(CASES), ...NO_AUDIT_BY_DESIGN].sort()).toEqual(mutating);
+  });
+
+  it('keeps the no-audit list apart from the cases, and only on mutating platform routes', () => {
+    for (const key of NO_AUDIT_BY_DESIGN) {
+      expect(Object.keys(CASES)).not.toContain(key);
+      expect(mutating).toContain(key);
+    }
   });
 });
 
