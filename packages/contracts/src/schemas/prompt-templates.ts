@@ -11,19 +11,19 @@ export const PROMPT_PLACEHOLDERS = [
   {
     name: 'ticket_url',
     token: '{{ticket_url}}',
-    meaning: 'The web address of the ticket the run works on.',
+    meaning: 'URL of the issue or pull request',
     sample: 'https://github.com/acme/app/issues/42',
   },
   {
     name: 'repository',
     token: '{{repository}}',
-    meaning: 'The repository the run works in, as owner/name.',
+    meaning: 'Repository full name',
     sample: 'acme/app',
   },
   {
     name: 'user_args',
     token: '{{user_args}}',
-    meaning: 'The text the person typed after the command on the ticket.',
+    meaning: 'Text after the slash command',
     sample: 'fix the flaky login test',
   },
 ] as const;
