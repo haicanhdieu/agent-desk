@@ -101,3 +101,19 @@ describe('.dockerignore', () => {
     expect(lines).toContain(pattern);
   });
 });
+
+describe.each(ALL)('apps/%s/Dockerfile workspace members', (app) => {
+  const text = read(`apps/${app}/Dockerfile`);
+
+  it('copies the manifest of every plugin and plugin-sdk, which the lockfile install needs', () => {
+    for (const dir of ['packages/plugin-sdk', 'plugins/fake', 'plugins/github', 'plugins/gitlab']) {
+      expect(text).toContain(`COPY ${dir}/package.json ${dir}/`);
+    }
+  });
+});
+
+describe.each(NODE_APPS)('apps/%s runtime image ships the plugins', (app) => {
+  it('copies the plugins source, which @agentdesk/core imports at run time', () => {
+    expect(read(`apps/${app}/Dockerfile`)).toMatch(/^COPY plugins plugins$/m);
+  });
+});
