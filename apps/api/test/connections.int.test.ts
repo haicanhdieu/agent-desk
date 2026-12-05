@@ -6,7 +6,7 @@ import { ProjectSchedules } from '../src/projects/project-schedules';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, grant, inviteAndLogin, revoke, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, wideFakeRepos } from './helpers/fixtures';
+import { freshStateDir } from './helpers/fixtures';
 
 let t: TestApp;
 let alice: string;
@@ -14,20 +14,7 @@ let bob: string;
 beforeAll(async () => {
   t = await createTestApp({
     env: { FAKE_STATE_DIR: freshStateDir(), PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board' },
-    wrapAdapters: (real) => {
-      const wide = wideFakeRepos(real);
-      return {
-        ...wide,
-        codeHost: (provider) => {
-          const host = wide.codeHost(provider);
-          if (provider !== 'fake') return host;
-          const repos = ['dev/demo', 'dev/demo-2', 'dev/demo-3', 'dev/demo-4'];
-          return Object.assign(Object.create(host), {
-            listRepos: async () => repos.map((repoPath) => ({ repoPath, private: false, defaultBranch: 'main' })),
-          });
-        },
-      };
-    },
+    wideFakeRepos: true,
   });
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
