@@ -1494,11 +1494,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: `unit` matrix rows for `plugin-sdk` (`dir: packages`) and `plugin-github`, `plugin-gitlab`, `plugin-fake` (`dir: plugins`, with an explicit `path: plugins/<provider>` used for the coverage artifact path because the folder is not `<dir>/<pkg>`; Agent call: the spec expected rows only, so this one-line workflow change is flagged for the human in the PR); `ci-changes` maps `plugins/**` and `packages/plugin-sdk/**` to their packages; `coverage-thresholds.json` package floors 80 lines / 70 branches for each new package, the `webhooks` and `secrets-tokens` sensitive globs moved from `packages/core/src/adapters/github/{webhook,app}.ts` to `plugins/*/src/{webhook,connect,client}.ts` plus `apps/api/src/intake/webhooks.controller.ts` and `packages/core/src/providers/{host,credential}.ts`; baseline entries from the first CI run (`coverage-ratchet.ts --update`). Core's floor and baseline are not lowered. Protected files: the PR waits for a human.
 
-- [ ] **Step 1: Write failing test**: `ci-changes maps plugins/gitlab/src/x.ts to plugin-gitlab`.
-- [ ] **Step 2: Run** `pnpm test:scripts -- ci-changes`; expect FAIL.
-- [ ] **Step 3: Implement** the rows, mapping and coverage entries.
-- [ ] **Step 4: Run** `pnpm test:scripts -- ci-changes ci-matrix coverage-check`; expect PASS.
-- [ ] **Step 5: Commit** `ci: add plugin packages to the unit matrix and coverage gates`.
+- [x] **Step 1: Write failing test**: `ci-changes maps plugins/gitlab/src/x.ts to plugin-gitlab`.
+- [x] **Step 2: Run** `pnpm test:scripts -- ci-changes`; expect FAIL.
+- [x] **Step 3: Implement** the rows, mapping and coverage entries.
+- [x] **Step 4: Run** `pnpm test:scripts -- ci-changes ci-matrix coverage-check`; expect PASS.
+- [x] **Step 5: Commit** `ci: add plugin packages to the unit matrix and coverage gates`.
 
 ## Phase 2: sign-in methods, linked accounts and Profile
 
