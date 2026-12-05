@@ -1604,11 +1604,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: config `AUTH_OIDC_PROVIDERS` (JSON array of `{ id: slug, name: string(1..40), issuer: https URL, clientId: string, clientSecretName: string }`, default `[]`), secrets read by name; `interface IdentityProviderSource { list(): Promise<OidcProvider[]> }` with `configIdentityProviderSource(config)`; better-auth `genericOAuth` with one entry per provider, `mapProfileToUser` refusing `email_verified !== true` (error code `OIDC_EMAIL_NOT_VERIFIED`), `account.accountLinking.enabled = false` for sign-in so a new method whose email matches an existing user is refused with code `EMAIL_ALREADY_USED` and no user row; GitHub social sign-in unchanged (and kept as a linked account by Task 37's backfill and Task 41's link). `GET /api/auth-methods` → `SignInMethodsDto` (public, allow-listed). Removing the last sign-in method is better-auth's built-in `FAILED_TO_UNLINK_LAST_ACCOUNT` (asserted). ADR 0047 amends 0008.
 
-- [ ] **Step 1: Write failing tests**: auth int (loopback OIDC and GitHub stubs): `an invited verified OIDC email signs in with one user` (BR-25), `email_verified false creates no user` (BR-39), `an email matching an existing user is refused with EMAIL_ALREADY_USED and no second user` (BR-26), `an existing GitHub user signs in as before and keeps a linked account` (BR-27), `unlinking the last account answers 400 FAILED_TO_UNLINK_LAST_ACCOUNT` (BR-23), `GET /api/auth-methods lists GitHub and the configured names only`; config: `AUTH_OIDC_PROVIDERS refuses an http issuer`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- auth` and `pnpm --filter @agentdesk/api test -- identity-provider-source allowed-paths`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): sign in through operator-configured OIDC providers`.
+- [x] **Step 1: Write failing tests**: auth int (loopback OIDC and GitHub stubs): `an invited verified OIDC email signs in with one user` (BR-25), `email_verified false creates no user` (BR-39), `an email matching an existing user is refused with EMAIL_ALREADY_USED and no second user` (BR-26), `an existing GitHub user signs in as before and keeps a linked account` (BR-27), `unlinking the last account answers 400 FAILED_TO_UNLINK_LAST_ACCOUNT` (BR-23), `GET /api/auth-methods lists GitHub and the configured names only`; config: `AUTH_OIDC_PROVIDERS refuses an http issuer`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- auth` and `pnpm --filter @agentdesk/api test -- identity-provider-source allowed-paths`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(api): sign in through operator-configured OIDC providers`.
 
 ### Task 40: API dev fake OIDC issuer
 

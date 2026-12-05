@@ -30,6 +30,8 @@ import { AUTH, type Auth } from './auth';
 export function isPublicPath(routePattern: string): boolean {
   const path = routePattern.split('?')[0] ?? '';
   if (path === '/api/docs' || path.startsWith('/api/docs/')) return true;
+  // The sign-in page reads this before anyone has a session. One exact path: no prefix, no wildcard.
+  if (path === '/api/auth-methods') return true;
   return !(path === '/api' || path.startsWith('/api/') || path === '/dev' || path.startsWith('/dev/'));
 }
 

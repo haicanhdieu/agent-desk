@@ -1,0 +1,26 @@
+# 0047. Sign-in is separate from linked accounts and connections
+
+- Status: Accepted
+- Date: 2026-12-05
+- Source: [Multi-provider projects design](../superpowers/specs/2026-12-04-multi-provider-projects-design.md); [plan](../superpowers/plans/2026-12-04-multi-provider-projects.md) Task 39; issue #400
+- Amends: [0008](0008-better-auth-in-process.md) (sign-in providers)
+
+## Context
+
+Sign-in used GitHub only. Operators now need to offer their own OIDC identity provider (Okta, Keycloak, Entra), and people need to prove who they are on other providers (GitLab, Jira) without that proof becoming a way in. Three things were being mixed up: how a person signs in, which provider accounts a person has linked, and which connection a project uses to talk to a provider.
+
+## Decision
+
+- **Three separate concepts.** A sign-in method proves the person to Agent Desk. A linked account says "this provider login is this person" so a comment or a commit is attributed to the right user. A connection is an org's credential for a provider. Linking an account never adds a way to sign in, and signing in never creates a link or a connection.
+- **OIDC sign-in is operator configuration.** `AUTH_OIDC_PROVIDERS` is a JSON array of `{ id, name, issuer, clientId, clientSecretName }`. The issuer must be `https`. The client secret is read by name from the SecretStore (key `value`) and never stored in Postgres, logs or events. A provider whose secret is missing is not offered. The list is read at boot. Each provider becomes one better-auth generic OAuth entry with discovery and PKCE; GitHub stays the built-in social provider.
+- **Verified email only.** A profile whose `email_verified` is not `true` is refused with `OIDC_EMAIL_NOT_VERIFIED` and no user row is written.
+- **No sign-in by email match.** `account.accountLinking.enabled` is `false`. An OIDC sign-in whose email already belongs to a user who never signed in with that provider account is refused with `EMAIL_ALREADY_USED` and no second user. The sign-up gate of [0031](0031-scoped-rbac-roles-assignments.md) still applies: a new user needs an invitation or a platform-admin entry.
+- **The last sign-in method stays.** Removing the last account is better-auth's own `FAILED_TO_UNLINK_LAST_ACCOUNT` (400).
+- **Public method list.** `GET /api/auth-methods` answers `{ github, oidc: [{ id, name }] }` without a session, so the sign-in page can draw its buttons. It is one exact public path (no prefix, no wildcard) and returns ids and display names only.
+- **Allow-list.** `/link-social` and `/unlink-account` join the `/auth` allow-list of [0035](0035-per-request-org-check-and-auth-allow-list.md); both need a session and act on the caller's own accounts.
+
+## Consequences
+
+- An operator adds a sign-in method by config and a secret, with no code change.
+- A person with a verified email at the identity provider who already has an Agent Desk user under that email must sign in the way they did before, then add the method from the Profile; the page shows `EMAIL_ALREADY_USED` until then.
+- Better-auth's `linkSocial` is refused while implicit linking is off; linking a provider account for attribution goes through the Profile routes of the linked-accounts task, not through sign-in.

@@ -13,6 +13,9 @@ export const ALLOWED_AUTH_PATHS: readonly string[] = [
   '/organization/set-active',
   '/ok',
   '/error',
+  // Adding and removing a sign-in method from the profile. Both need a session and act on the caller's own accounts.
+  '/link-social',
+  '/unlink-account',
 ];
 
 const PREFIX = '/auth';

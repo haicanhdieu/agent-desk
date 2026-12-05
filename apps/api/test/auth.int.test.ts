@@ -16,6 +16,7 @@ import {
   revoke,
   userIdOf,
 } from './helpers/auth';
+import { createOidcStub } from './helpers/oidc-stub';
 import { expectContract } from './helpers/contract';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
@@ -328,6 +329,8 @@ describe('auth', () => {
     '/organization/set-active',
     '/ok',
     '/error',
+    '/link-social',
+    '/unlink-account',
   ];
 
   it('N-1: answers only the allow-listed better-auth routes and 404 (problem body) for every other one', async () => {
@@ -684,5 +687,147 @@ describe('platform admin sign-up (BR-25)', () => {
       spy.mockRestore();
     }
     expect(await usersWithEmail(a, 'ghdown@example.com')).toHaveLength(0);
+  });
+});
+
+describe('OIDC sign-in (ADR 0047)', () => {
+  const issuer = 'https://idp.example.test';
+  const provider = { id: 'okta', name: 'Okta', issuer, clientId: 'okta-client', clientSecret: 'okta-secret' };
+
+  /** Signs in through the OIDC callback against an in-memory issuer (no network) and returns where the browser is sent. */
+  async function oidcCallback(
+    app: TestApp,
+    claims: { sub: string; email: string; email_verified: boolean },
+  ): Promise<URL> {
+    const stub = createOidcStub(issuer, provider.clientId);
+    stub.next(claims, null);
+    const social = createAuth(app.config, app.db, [provider]);
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: unknown, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+        const answered = stub.handle(url, init);
+        return answered === undefined ? realFetch(input as Request, init) : Promise.resolve(answered);
+      }),
+    );
+    try {
+      const base = 'http://localhost:5173/auth';
+      const start = await social.handler(
+        new Request(`${base}/sign-in/oauth2`, {
+          method: 'POST',
+          headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
+          body: JSON.stringify({ providerId: provider.id, callbackURL: '/', errorCallbackURL: '/sign-in' }),
+        }),
+      );
+      expect(start.status).toBe(200);
+      const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state');
+      expect(state).not.toBeNull();
+      const cookie = start.headers
+        .getSetCookie()
+        .map((c) => c.split(';')[0])
+        .join('; ');
+      const done = await social.handler(
+        new Request(`${base}/oauth2/callback/${provider.id}?code=x&state=${state}`, { headers: { cookie } }),
+      );
+      expect(done.status).toBe(302);
+      return new URL(done.headers.get('location') ?? '', 'http://localhost:5173');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it('BR-25: an invited verified OIDC email signs in with one user', async () => {
+    const orgId = (await createOrg(t, 'Oidc Invited', 'oidc-invited')).id;
+    await invite(t, orgId, 'oidcinvited@example.com', 'viewer', { type: 'org' });
+    const location = await oidcCallback(t, {
+      sub: 'sub-invited',
+      email: 'oidcinvited@example.com',
+      email_verified: true,
+    });
+    expect(location.searchParams.get('error')).toBeNull();
+    expect(location.pathname).toBe('/');
+    expect(await usersWithEmail(t, 'oidcinvited@example.com')).toHaveLength(1);
+    const accounts = await t.db.pool.query(
+      "select 1 from account where provider_id = 'okta' and account_id = 'sub-invited'",
+    );
+    expect(accounts.rows).toHaveLength(1);
+  });
+
+  it('BR-39: email_verified false is refused with OIDC_EMAIL_NOT_VERIFIED and creates no user', async () => {
+    const orgId = (await createOrg(t, 'Oidc Unverified', 'oidc-unverified')).id;
+    await invite(t, orgId, 'oidcunverified@example.com', 'viewer', { type: 'org' });
+    const location = await oidcCallback(t, {
+      sub: 'sub-unverified',
+      email: 'oidcunverified@example.com',
+      email_verified: false,
+    });
+    expect(location.pathname).toBe('/sign-in');
+    expect(location.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
+    expect(await usersWithEmail(t, 'oidcunverified@example.com')).toHaveLength(0);
+  });
+
+  it('BR-26: an email matching an existing user is refused with EMAIL_ALREADY_USED and no second user', async () => {
+    expect((await devLogin('admin')).statusCode).toBe(302);
+    const before = await usersWithEmail(t, 'admin@dev.local');
+    expect(before).toHaveLength(1);
+    const location = await oidcCallback(t, { sub: 'sub-admin', email: 'admin@dev.local', email_verified: true });
+    expect(location.pathname).toBe('/sign-in');
+    expect(location.searchParams.get('error')).toBe('EMAIL_ALREADY_USED');
+    expect(await usersWithEmail(t, 'admin@dev.local')).toHaveLength(1);
+    const accounts = await t.db.pool.query(
+      "select 1 from account where provider_id = 'okta' and account_id = 'sub-admin'",
+    );
+    expect(accounts.rows).toHaveLength(0);
+  });
+
+  it('BR-27: an existing GitHub user signs in as before and keeps a linked account', async () => {
+    const orgId = (await createOrg(t, 'Gh Again', 'gh-again')).id;
+    await invite(t, orgId, 'ghagain@example.com', 'viewer', { type: 'org' });
+    const profile = { id: 424250, login: 'ghagain', email: 'ghagain@example.com', verified: true };
+    expect((await githubCallback(t, profile)).searchParams.get('error')).toBeNull();
+    const second = await githubCallback(t, profile);
+    expect(second.searchParams.get('error')).toBeNull();
+    expect(second.pathname).toBe('/');
+    expect(await usersWithEmail(t, 'ghagain@example.com')).toHaveLength(1);
+    const accounts = await t.db.pool.query(
+      "select 1 from account where provider_id = 'github' and account_id = '424250'",
+    );
+    expect(accounts.rows).toHaveLength(1);
+  });
+
+  it('BR-23: unlinking the last account answers 400 FAILED_TO_UNLINK_LAST_ACCOUNT', async () => {
+    const { cookie } = await ownerOfNewOrg('last-account');
+    const unlink = (providerId: string) =>
+      t.app.inject({ method: 'POST', url: '/auth/unlink-account', headers: { cookie }, payload: { providerId } });
+    // Dev-login keeps a `fake` account next to the credential account; remove it so one account is left.
+    expect((await unlink('fake')).statusCode).toBe(200);
+    const last = await unlink('credential');
+    expect(last.statusCode).toBe(400);
+    expect(last.json<{ code: string }>().code).toBe('FAILED_TO_UNLINK_LAST_ACCOUNT');
+  });
+
+  it('GET /api/auth-methods lists GitHub and the configured names only, without a session', async () => {
+    const withMethods = await createTestApp({
+      env: {
+        GITHUB_CLIENT_ID: 'cid',
+        GITHUB_CLIENT_SECRET: 'csecret',
+        AUTH_OIDC_PROVIDERS: JSON.stringify([
+          { id: 'okta', name: 'Okta', issuer, clientId: 'okta-client', clientSecretName: 'oidc-okta' },
+          { id: 'nosecret', name: 'No Secret', issuer, clientId: 'x', clientSecretName: 'oidc-none' },
+        ]),
+      },
+    });
+    try {
+      await withMethods.secrets.put('oidc-okta', { value: 'okta-secret' });
+      const res = await withMethods.app.inject({ method: 'GET', url: '/api/auth-methods' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ github: true, oidc: [{ id: 'okta', name: 'Okta' }] });
+      expect(res.body).not.toContain('okta-secret');
+      const none = await t.app.inject({ method: 'GET', url: '/api/auth-methods' });
+      expect(none.json()).toEqual({ github: false, oidc: [] });
+    } finally {
+      await withMethods.close();
+    }
   });
 });
