@@ -138,6 +138,20 @@ describe('parseWebhook', () => {
     }
   });
 
+  it('a repo-level hook delivery (no installation) takes the route connection as its externalId', async () => {
+    const json: { installation?: unknown } = JSON.parse(raw('issue_comment.created.json'));
+    delete json.installation;
+    const body = JSON.stringify(json);
+    const part = webhookPart();
+    const parsed = await part.parseWebhook({
+      headers: delivery(body),
+      rawBody: body,
+      connection: { connectionId: 'c1', externalId: 'acme-token-conn' },
+    });
+    expect(parsed).toMatchObject({ side: 'board', event: { externalId: 'acme-token-conn', path: 'acme/widgets' } });
+    await expect(part.parseWebhook({ headers: delivery(body), rawBody: body })).resolves.toBeNull();
+  });
+
   it('marks an issue (not a pull request) comment as kind issue and a deleted user as ghost', async () => {
     const json: { issue: Record<string, unknown>; comment: Record<string, unknown> } = JSON.parse(
       raw('issue_comment.created.json'),

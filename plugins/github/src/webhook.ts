@@ -41,8 +41,16 @@ const IssueCommentPayload = z.object({
   installation: z.object({ id: z.number() }).optional(),
 });
 
-/** Parses an already-verified delivery. Only newly created issue/PR comments on an installation produce an event. */
-export function parseIssueComment(headers: Record<string, string>, rawBody: string): ParsedWebhook | null {
+/**
+ * Parses an already-verified delivery. Only newly created issue/PR comments produce an event. The event is tied to the
+ * payload `installation`; a repo-level hook (token and person connections) sends none, so the route's own connection
+ * (`fallbackExternalId`) stands in. The deployment-wide route passes none and ignores such a delivery.
+ */
+export function parseIssueComment(
+  headers: Record<string, string>,
+  rawBody: string,
+  fallbackExternalId?: string,
+): ParsedWebhook | null {
   if (headerValue(headers, 'x-github-event') !== 'issue_comment') return null;
   const deliveryId = headerValue(headers, 'x-github-delivery');
   if (!deliveryId) return null;
@@ -55,14 +63,14 @@ export function parseIssueComment(headers: Record<string, string>, rawBody: stri
   const parsed = IssueCommentPayload.safeParse(json);
   if (!parsed.success || parsed.data.action !== 'created') return null;
   const p = parsed.data;
-  const installation = p.installation;
-  if (!installation) return null;
+  const externalId = p.installation ? String(p.installation.id) : fallbackExternalId;
+  if (externalId === undefined) return null;
   return {
     side: 'board',
     event: {
       deliveryId,
       commentId: String(p.comment.id),
-      externalId: String(installation.id),
+      externalId,
       path: p.repository.full_name,
       ticketRef: formatGithubRef(p.issue.number),
       ticketKind: p.issue.pull_request !== undefined ? 'pr' : 'issue',
@@ -82,8 +90,8 @@ export function createWebhookPart(fallbackSecret: string | undefined): WebhookPa
       const sig = headerValue(headers, 'x-hub-signature-256');
       return Promise.resolve(key && sig && verifyGithubSignature(rawBody, sig, key) ? 'ok' : 'bad_signature');
     },
-    parseWebhook({ headers, rawBody }) {
-      return Promise.resolve(parseIssueComment(headers, rawBody));
+    parseWebhook({ headers, rawBody, connection }) {
+      return Promise.resolve(parseIssueComment(headers, rawBody, connection?.externalId));
     },
   };
 }
