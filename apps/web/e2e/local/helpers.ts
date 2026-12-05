@@ -29,6 +29,7 @@ import {
   CreateOrgResponse,
   InstallResponse,
   InvitationDto,
+  LinkedAccountsDto,
   PlatformAdminDto,
   PlatformAuditEntryDto,
   PlatformMemberDto,
@@ -36,6 +37,7 @@ import {
   PlatformRoleDto,
   type PrState,
   ProjectDto,
+  ProviderDto,
   RoleDto,
   RuleDto,
   RunDto,
@@ -1157,4 +1159,59 @@ export async function commentOnFakeBoard(
       'fake board comment',
     ),
   );
+}
+
+// ---- Linked accounts on the Profile page: the dev authorize page hands out one fake account per number ----
+
+/** The name the Profile gives a provider's group (the plugin's display name). */
+export async function providerNameOf(page: Page, provider: string): Promise<string> {
+  const all = z.array(ProviderDto).parse(await ok(await page.request.get('/api/providers'), 200, 'providers'));
+  const found = all.find((p) => p.id === provider);
+  expect(found, `provider ${provider} is installed`).toBeTruthy();
+  return found?.displayName ?? provider;
+}
+
+/** The provider's group on the Profile page: a region named after the provider. */
+export function linkedGroup(page: Page, providerName: string): Locator {
+  return page.getByRole('region', { name: providerName, exact: true });
+}
+
+/**
+ * Opens Profile, presses the provider's Link (or "Link another") button and finishes the dev authorize page as fake
+ * account `accountNo`. Ends on Profile with the link result shown; it asserts nothing about that result.
+ */
+export async function startFakeLink(page: Page, provider: 'fake' | 'fake-board', accountNo: number): Promise<void> {
+  const group = linkedGroup(page, await providerNameOf(page, provider));
+  await page.goto('/profile');
+  await expect(group).toBeVisible();
+  await group.getByRole('button', { name: /^Link( another .* account)?$/ }).click();
+  await page.waitForURL(/\/dev\/fake\/authorize\?/);
+  const url = new URL(page.url());
+  url.searchParams.set('account', String(accountNo));
+  await page.goto(url.toString());
+  await page.getByRole('button', { name: `Continue as account ${accountNo}`, exact: true }).click();
+  await page.waitForURL(/\/profile(\?|$)/);
+}
+
+/** Links fake account `accountNo` (login `e2e-<n>`) to the signed-in person and returns its row. */
+export async function linkFakeAccount(
+  page: Page,
+  provider: 'fake' | 'fake-board',
+  accountNo: number,
+): Promise<{ id: string; login: string }> {
+  await startFakeLink(page, provider, accountNo);
+  const login = `e2e-${accountNo}`;
+  await expect(page.getByText(`Linked @${login}`, { exact: true })).toBeVisible();
+  const groups = LinkedAccountsDto.parse(
+    await ok(await page.request.get('/api/me/linked-accounts'), 200, 'linked accounts'),
+  );
+  const row = groups.find((g) => g.provider === provider)?.accounts.find((a) => a.login === login);
+  expect(row, `${login} is linked at ${provider}`).toBeTruthy();
+  return { id: row?.id ?? '', login };
+}
+
+/** Unlinks one of the signed-in person's linked accounts through the API (setup, not the UI). */
+export async function unlinkFakeAccount(page: Page, linkedAccountId: string): Promise<void> {
+  const res = await page.request.delete(`/api/me/linked-accounts/${linkedAccountId}`);
+  expect([200, 204], `unlink ${linkedAccountId}: ${res.status()} ${await res.text()}`).toContain(res.status());
 }
