@@ -135,6 +135,11 @@ const expected: Record<RouteKey, RouteAccess> = {
   'resources.platformResourceAllocationsList': platform('platform-resource:read'),
   'resources.platformResourceAllocationsUpdate': platform('platform-resource:update'),
   'resources.platformResourcePool': platform('platform-resource:read'),
+  'platformPromptTemplates.list': platform('platform-setting:read'),
+  'platformPromptTemplates.create': platform('platform-setting:update'),
+  'platformPromptTemplates.update': platform('platform-setting:update'),
+  'platformPromptTemplates.remove': platform('platform-setting:update'),
+  'platformPromptPreviews.create': platform('platform-setting:read'),
   'resources.orgResources': org('resource-allocation:read'),
   'resources.orgResourceAllocationsList': org('resource-allocation:read'),
   'resources.orgResourceAllocationsUpdate': org('resource-allocation:update'),
@@ -144,8 +149,8 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 119 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(119);
+  it('matches the approved permission map for all 124 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(124);
     expect(routeAccess).toEqual(expected);
   });
 

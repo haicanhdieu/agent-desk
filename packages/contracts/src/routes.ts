@@ -82,6 +82,14 @@ import {
 import { PrStatesQuery, PrStatesResponse } from './schemas/tickets';
 import { PageQuery, pageOf } from './schemas/page';
 import {
+  CreatePromptTemplateRequest,
+  PromptPreviewRequest,
+  PromptPreviewResponse,
+  PromptPurpose,
+  PromptTemplateBody,
+  PromptTemplateDto,
+} from './schemas/prompt-templates';
+import {
   CreateEnvSecretRequest,
   CreateEnvVarRequest,
   EnvEntryDto,
@@ -843,6 +851,42 @@ export const routes = {
       path: '/api/projects/:projectId/resources',
       params: projectParams,
       response: ProjectResourcesSchema,
+    },
+  },
+  /** Platform-wide prompt templates; platform admins only (`platform-setting:*`). */
+  platformPromptTemplates: {
+    list: {
+      method: 'GET',
+      path: '/api/platform/prompt-templates',
+      query: PageQuery.extend({ purpose: PromptPurpose.optional() }),
+      response: pageOf(PromptTemplateDto),
+    },
+    create: {
+      method: 'POST',
+      path: '/api/platform/prompt-templates',
+      body: CreatePromptTemplateRequest,
+      response: PromptTemplateDto,
+    },
+    update: {
+      method: 'PUT',
+      path: '/api/platform/prompt-templates/:templateId',
+      params: z.object({ templateId: z.uuid() }),
+      body: PromptTemplateBody,
+      response: PromptTemplateDto,
+    },
+    remove: {
+      method: 'DELETE',
+      path: '/api/platform/prompt-templates/:templateId',
+      params: z.object({ templateId: z.uuid() }),
+      response: empty,
+    },
+  },
+  platformPromptPreviews: {
+    create: {
+      method: 'POST',
+      path: '/api/platform/prompt-previews',
+      body: PromptPreviewRequest,
+      response: PromptPreviewResponse,
     },
   },
 } as const satisfies Record<string, Record<string, RouteDef>>;
