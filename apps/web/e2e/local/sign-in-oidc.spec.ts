@@ -54,10 +54,9 @@ async function usersWithEmail(email: string): Promise<number> {
   const client = new pg.Client({ connectionString: DATABASE_URL });
   await client.connect();
   try {
-    const res = await client.query('SELECT count(*)::int AS n FROM "user" WHERE lower(email) = $1', [
-      email.toLowerCase(),
-    ]);
-    return (res.rows[0] as { n: number } | undefined)?.n ?? 0;
+    // The local `pg` types expose the row count only, so the rows are counted by the server's answer.
+    const res = await client.query('SELECT 1 FROM "user" WHERE lower(email) = $1', [email.toLowerCase()]);
+    return res.rowCount ?? 0;
   } finally {
     await client.end();
   }

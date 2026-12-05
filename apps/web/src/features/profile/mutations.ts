@@ -1,5 +1,6 @@
 import type { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
+import { z } from 'zod';
 import { api } from '../api';
 import { authCall, authClient } from '../auth/client';
 import { rememberLinkingProvider } from './linkReturn';
@@ -13,6 +14,8 @@ export const browser = {
 };
 
 const PROFILE_PATH = '/profile';
+
+const AuthAccountIds = z.array(z.object({ id: z.string(), providerId: z.string() }));
 
 /** Starts a link: the server answers with the provider's address, and the page goes there. */
 export function useStartLink(): UseMutationResult<{ url: string }, ApiError, string> {
@@ -69,7 +72,13 @@ export function useAddSignInMethod(): UseMutationResult<unknown, ApiError, SignI
 export function useRemoveSignInMethod(): UseMutationResult<unknown, ApiError, string> {
   const queryClient = useQueryClient();
   return useMutation<unknown, ApiError, string>({
-    mutationFn: (providerId) => authCall(() => authClient.unlinkAccount({ providerId })),
+    // better-auth removes an account by its own id, so the person's account for this provider is looked up first.
+    mutationFn: async (providerId) => {
+      const accounts = AuthAccountIds.parse(await authCall(() => authClient.listAccounts()));
+      const account = accounts.find((a) => a.providerId === providerId);
+      // No account for this provider: the id is passed as is and better-auth answers ACCOUNT_NOT_FOUND.
+      return authCall(() => authClient.unlinkAccount({ accountId: account?.id ?? providerId }));
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: authAccountsKey }),
   });
 }

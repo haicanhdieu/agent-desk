@@ -309,8 +309,13 @@ test.describe('BR-23: the last sign-in method', () => {
     const { page } = await person(browser, 'viewer');
     await page.goto('/profile');
     const origin = new URL(page.url()).origin;
+    // better-auth removes an account by its own id, so the only method's id is read from list-accounts first.
+    const accounts = z
+      .array(z.object({ id: z.string(), providerId: z.string() }))
+      .parse(await ok(await page.request.get('/auth/list-accounts'), 200, 'list accounts'));
+    const only = accounts.find((x) => x.providerId === 'credential');
     const res = await page.request.post('/auth/unlink-account', {
-      data: { providerId: 'credential' },
+      data: { accountId: only?.id },
       headers: { origin },
     });
     expect(res.status(), await res.text()).toBe(400);

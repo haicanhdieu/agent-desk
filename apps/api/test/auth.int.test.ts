@@ -331,7 +331,10 @@ describe('auth', () => {
     '/error',
     '/link-social',
     '/unlink-account',
+    '/list-accounts',
   ];
+  /** Open too, but only installed when an OIDC provider is configured (the generic-oauth plugin). */
+  const OIDC_AUTH_PATHS = ['/sign-in/oauth2', '/oauth2/link'];
 
   it('N-1: answers only the allow-listed better-auth routes and 404 (problem body) for every other one', async () => {
     const { cookie } = await ownerOfNewOrg('auth-surface');
@@ -342,7 +345,7 @@ describe('auth', () => {
       .map((p) => p.replace(/:[A-Za-z]+/g, 'x'));
     // Guards the enumeration itself: better-auth installs dozens of endpoints, not zero.
     expect(endpointPaths.length).toBeGreaterThan(40);
-    const open = new Set(OPEN_AUTH_PATHS);
+    const open = new Set([...OPEN_AUTH_PATHS, ...OIDC_AUTH_PATHS]);
     const answered: string[] = [];
     for (const path of new Set([...endpointPaths, ...OPEN_AUTH_PATHS])) {
       for (const method of ['GET', 'POST'] as const) {
@@ -352,7 +355,7 @@ describe('auth', () => {
           headers: { cookie },
           ...(method === 'POST' ? { payload: {} } : {}),
         });
-        const isOpen = open.has(path) || path.startsWith('/callback/');
+        const isOpen = open.has(path) || path.startsWith('/callback/') || path.startsWith('/oauth2/callback/');
         if (res.statusCode !== 404) answered.push(`${method} ${path}`);
         if (!isOpen) {
           expect(res.statusCode, `${method} ${path}`).toBe(404);
@@ -367,9 +370,15 @@ describe('auth', () => {
         path,
       ).toBe(true);
     }
-    expect(answered.every((a) => OPEN_AUTH_PATHS.some((p) => a.endsWith(` ${p}`)) || a.includes(' /callback/'))).toBe(
-      true,
-    );
+    expect(
+      answered.every(
+        (a) =>
+          OPEN_AUTH_PATHS.some((p) => a.endsWith(` ${p}`)) ||
+          OIDC_AUTH_PATHS.some((p) => a.endsWith(` ${p}`)) ||
+          a.includes(' /callback/') ||
+          a.includes(' /oauth2/callback/'),
+      ),
+    ).toBe(true);
   });
 
   let variantOwner: Promise<string> | undefined;
@@ -804,8 +813,17 @@ describe('OIDC sign-in (ADR 0047)', () => {
 
   it('BR-23: unlinking the last account answers 400 FAILED_TO_UNLINK_LAST_ACCOUNT', async () => {
     const { cookie } = await ownerOfNewOrg('last-account');
-    const unlink = (providerId: string) =>
-      t.app.inject({ method: 'POST', url: '/auth/unlink-account', headers: { cookie }, payload: { providerId } });
+    // better-auth removes an account by its own id: read the ids from list-accounts.
+    const unlink = async (providerId: string) => {
+      const listed = await t.app.inject({ method: 'GET', url: '/auth/list-accounts', headers: { cookie } });
+      const account = listed.json<{ id: string; providerId: string }[]>().find((a) => a.providerId === providerId);
+      return t.app.inject({
+        method: 'POST',
+        url: '/auth/unlink-account',
+        headers: { cookie },
+        payload: { accountId: account?.id },
+      });
+    };
     // Dev-login keeps a `fake` account next to the credential account; remove it so one account is left.
     expect((await unlink('fake')).statusCode).toBe(200);
     const last = await unlink('credential');

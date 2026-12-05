@@ -63,7 +63,7 @@ const SocialSignInBody = z.object({
 
 const LinkSocialBody = z.object({ provider: z.string(), callbackURL: z.string().optional() });
 const OAuth2LinkBody = z.object({ providerId: z.string(), callbackURL: z.string().optional() });
-const UnlinkAccountBody = z.object({ providerId: z.string(), accountId: z.string().optional() });
+const UnlinkAccountBody = z.object({ accountId: z.string() });
 
 const authError = (status: number, code: string, message: string) =>
   HttpResponse.json(AuthError.parse({ code, message }), { status });
@@ -189,7 +189,8 @@ export const authHandlers: HttpHandler[] = [
     if (!mockDb.currentUser()) return authError(401, 'UNAUTHORIZED', 'Unauthorized');
     const body = UnlinkAccountBody.safeParse(await jsonBody(request));
     if (!body.success) return authError(400, 'VALIDATION_ERROR', 'Invalid body');
-    const outcome = removeSignInMethod(body.data.providerId);
+    const account = listAuthAccounts().find((a) => a.id === body.data.accountId);
+    const outcome = account === undefined ? 'unknown' : removeSignInMethod(account.providerId);
     if (outcome === 'last') {
       return authError(400, 'FAILED_TO_UNLINK_LAST_ACCOUNT', "You can't unlink your last account");
     }

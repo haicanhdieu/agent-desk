@@ -8,11 +8,19 @@ import { seedProfile, startSignedOut } from './mock';
  */
 test.describe.configure({ timeout: 60_000 });
 
-/** Every sign-in control on the page: the GitHub one is a link, an OIDC provider's is a button. */
-async function signInControls(page: Page): Promise<string[]> {
-  const links = await page.getByRole('link', { name: /^Sign in with / }).allInnerTexts();
-  const buttons = await page.getByRole('button', { name: /^Sign in with / }).allInnerTexts();
-  return [...links, ...buttons].map((t) => t.trim());
+/**
+ * The page offers exactly these sign-in controls, matched by accessible name (an OIDC button also carries a monogram that
+ * is decoration, not part of its name): the GitHub one is a link, an OIDC provider's is a button.
+ */
+async function expectSignInControls(page: Page, names: string[]): Promise<void> {
+  await expect(
+    page.getByRole('link', { name: /^Sign in with / }).or(page.getByRole('button', { name: /^Sign in with / })),
+  ).toHaveCount(names.length);
+  for (const name of names) {
+    await expect(
+      page.getByRole('link', { name, exact: true }).or(page.getByRole('button', { name, exact: true })),
+    ).toHaveCount(1);
+  }
 }
 
 test.describe('BR-40: Sign-in page methods', () => {
@@ -21,7 +29,7 @@ test.describe('BR-40: Sign-in page methods', () => {
     await seedProfile(page, 'sign-in-no-oidc');
     await page.goto('/sign-in');
     await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
-    expect(await signInControls(page)).toEqual(['Sign in with GitHub']);
+    await expectSignInControls(page, ['Sign in with GitHub']);
   });
 
   test('TC-40.3: with OIDC providers configured the page shows one button per provider with its name, plus GitHub', async ({
@@ -32,6 +40,6 @@ test.describe('BR-40: Sign-in page methods', () => {
     await page.goto('/sign-in');
     await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in with Acme SSO' })).toBeVisible();
-    expect((await signInControls(page)).sort()).toEqual(['Sign in with Acme SSO', 'Sign in with GitHub']);
+    await expectSignInControls(page, ['Sign in with Acme SSO', 'Sign in with GitHub']);
   });
 });

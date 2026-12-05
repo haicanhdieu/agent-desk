@@ -14,6 +14,10 @@ describe('isBlockedAuthPath', () => {
       '/error',
       '/link-social',
       '/unlink-account',
+      '/list-accounts',
+      '/sign-in/oauth2',
+      '/oauth2/link',
+      '/oauth2/callback/*',
     ]);
   });
 
@@ -29,6 +33,10 @@ describe('isBlockedAuthPath', () => {
     '/auth/callback/okta',
     '/auth/link-social',
     '/auth/unlink-account',
+    '/auth/list-accounts',
+    '/auth/sign-in/oauth2',
+    '/auth/oauth2/link',
+    '/auth/oauth2/callback/okta',
   ])('%s is open', (path) => {
     expect(isBlockedAuthPath(path)).toBe(false);
   });
@@ -49,11 +57,14 @@ describe('isBlockedAuthPath', () => {
     '/auth/okay',
     '/auth/link-social/x',
     '/auth/unlink-account/x',
-    '/auth/list-accounts',
+    '/auth/list-accounts/x',
     '/auth/account-info',
-    '/auth/sign-in/oauth2',
-    '/auth/oauth2/callback/okta',
-    '/auth/oauth2/link',
+    '/auth/sign-in/oauth2/x',
+    '/auth/oauth2/callback',
+    '/auth/oauth2/callback/',
+    '/auth/oauth2/callback/a/b',
+    '/auth/oauth2/link/x',
+    '/auth/oauth2',
     '/auth/',
     '/auth',
     '/authx/get-session',

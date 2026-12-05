@@ -16,6 +16,11 @@ export const ALLOWED_AUTH_PATHS: readonly string[] = [
   // Adding and removing a sign-in method from the profile. Both need a session and act on the caller's own accounts.
   '/link-social',
   '/unlink-account',
+  // The Profile's linked-accounts list, and the OIDC sign-in / link / callback paths of the generic-oauth plugin.
+  '/list-accounts',
+  '/sign-in/oauth2',
+  '/oauth2/link',
+  '/oauth2/callback/*',
 ];
 
 const PREFIX = '/auth';

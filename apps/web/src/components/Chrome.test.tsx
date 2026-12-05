@@ -341,7 +341,8 @@ describe('TopBar account menu', () => {
     expect(logout.querySelector('svg')).not.toBeNull();
     const separator = within(m).getByRole('separator');
     expect(Boolean(separator.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-    expect(within(m).getAllByRole('menuitem')).toHaveLength(2);
+    expect(within(m).getByRole('menuitem', { name: 'Profile' })).toHaveAttribute('href', '/profile');
+    expect(within(m).getAllByRole('menuitem')).toHaveLength(3);
     expect(m).toHaveStyle({ width: '240px' });
   });
 

@@ -487,7 +487,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   /** The owner's linked accounts at the code provider (one query); none for an unowned run. Platform table, no RLS. */
   const ownerCodeAccounts = async (d: RunDetails): Promise<{ login: string; externalId: string }[]> => {
     if (d.ownerUserId === null) return [];
-    return db
+    return db.orm
       .select({ login: linkedAccounts.login, externalId: linkedAccounts.externalId })
       .from(linkedAccounts)
       .where(and(eq(linkedAccounts.userId, d.ownerUserId), eq(linkedAccounts.provider, d.codeProvider)));
