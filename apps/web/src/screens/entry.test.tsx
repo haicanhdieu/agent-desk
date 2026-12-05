@@ -383,7 +383,7 @@ describe('route states and the suspended page in the shell', () => {
   it('a load error inside the shell main has the menu, one main and no h1', () => {
     render(
       <OrgShellFrame page="projects">
-        <main>
+        <main id="main">
           <RouteLoadError title="Internal server error" onRetry={vi.fn()} />
         </main>
       </OrgShellFrame>,

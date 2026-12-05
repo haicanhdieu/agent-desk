@@ -85,7 +85,7 @@ export function Projects({
   ) : undefined;
   return (
     <>
-      <main className={styles.shellMain}>
+      <main id="main" className={styles.shellMain}>
         <PageHeader
           title="Projects"
           meta={<span className="muted">{intro}</span>}

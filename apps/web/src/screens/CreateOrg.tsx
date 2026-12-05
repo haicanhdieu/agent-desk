@@ -46,7 +46,7 @@ export function CreateOrg({ state, onChange, onSubmit, onRetry, onCopy, onDone }
   // The title is the page header's h1; the no-access notice keeps its own centred one.
   const inHeader = state.kind !== 'forbidden';
   return (
-    <main className={inHeader ? styles.shellMain : styles.emptyMain}>
+    <main id="main" className={inHeader ? styles.shellMain : styles.emptyMain}>
       {inHeader && <PageHeader title="Create an organization" />}
       {body(state, { onChange, onSubmit, onRetry, onCopy, onDone }, inHeader)}
     </main>

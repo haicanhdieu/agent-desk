@@ -154,6 +154,8 @@ describe('app shell', () => {
     expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument();
     expect(screen.getByText(/req-crash-1/)).toBeInTheDocument();
     expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument();
+    // BR-8: a crash page has exactly one h1, the crash title.
+    expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['Something went wrong']);
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
     spy.mockRestore();
   });

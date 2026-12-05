@@ -293,7 +293,8 @@
 }
 .runShellMain > header {
   flex: 0 0 auto;
-  padding: 16px 24px;
+  /* the same inset as the other shell pages (.shellMain), so the h1 sits at the same offset (BR-8) */
+  padding: 24px 32px 16px;
   border-bottom: 1px solid var(--line);
 }
 .runBody {

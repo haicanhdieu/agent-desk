@@ -76,7 +76,7 @@ export function SetupLayout({
       {shell?.wizardSlot && createPortal(progress, shell.wizardSlot)}
       <div className={styles.setup}>
         {!owned && progress}
-        <main className={styles.setupMain}>
+        <main id="main" className={styles.setupMain}>
           <div className={styles.setupCol}>
             {headerRow && (
               <div className={styles.setupRow}>

@@ -34,7 +34,7 @@ function shellBody(
 ) {
   if (state.kind === 'empty' && !state.member) {
     return (
-      <main className={styles.emptyNotice}>
+      <main id="main" className={styles.emptyNotice}>
         <div className={styles.emptyNoticeCol}>
           <h1>You&apos;re not a member of any organization</h1>
           <p className="muted">
@@ -57,7 +57,7 @@ function shellBody(
     );
   }
   return (
-    <main className={styles.shellMain}>
+    <main id="main" className={styles.shellMain}>
       {state.kind === 'loading' && (
         <div className={styles.welcomeLoading} aria-busy="true" role="status" aria-label="Loading">
           <Skeleton variant="block" height={28} width={200} />
