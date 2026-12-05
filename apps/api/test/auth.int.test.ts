@@ -781,6 +781,12 @@ describe('OIDC sign-in (ADR 0047)', () => {
     expect(accounts.rows).toHaveLength(0);
   });
 
+  it('account linking is on with implicit linking off, so explicit links work and sign-in by email match stays refused', () => {
+    const linking = createAuth(t.config, t.db, [provider]).options.account?.accountLinking;
+    expect(linking?.enabled).toBe(true);
+    expect(linking?.disableImplicitLinking).toBe(true);
+  });
+
   it('BR-27: an existing GitHub user signs in as before and keeps a linked account', async () => {
     const orgId = (await createOrg(t, 'Gh Again', 'gh-again')).id;
     await invite(t, orgId, 'ghagain@example.com', 'viewer', { type: 'org' });
