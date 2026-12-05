@@ -1,8 +1,10 @@
-import { MemorySecretStore } from '@agentdesk/core';
+import { MemorySecretStore, type SecretStore } from '@agentdesk/core';
 import { describe, expect, it } from 'vitest';
 import {
   EMAIL_ALREADY_USED_CODE,
+  OIDC_EMAIL_MISSING_CODE,
   OIDC_EMAIL_NOT_VERIFIED_CODE,
+  bootIdentityProviderSource,
   configIdentityProviderSource,
   isEmailTaken,
   mapOidcProfile,
@@ -63,6 +65,50 @@ describe('configIdentityProviderSource', () => {
   });
 });
 
+describe('bootIdentityProviderSource', () => {
+  const config = { AUTH_OIDC_PROVIDERS: [entry('okta', 'oidc-okta')] };
+
+  it('serves the providers read at boot, without reading the secret store again', async () => {
+    let reads = 0;
+    const inner = new MemorySecretStore();
+    await inner.put('oidc-okta', { value: 'okta-secret' });
+    const counting: SecretStore = {
+      ...inner,
+      get: (name) => {
+        reads += 1;
+        return inner.get(name);
+      },
+    };
+    const source = await bootIdentityProviderSource(configIdentityProviderSource(config, counting));
+    const first = await source.list();
+    const second = await source.list();
+    expect(first).toHaveLength(1);
+    expect(second).toEqual(first);
+    expect(reads).toBe(1);
+  });
+
+  it('keeps answering with the boot list when the secret store fails or gains a secret later', async () => {
+    const inner = new MemorySecretStore();
+    await inner.put('oidc-okta', { value: 'okta-secret' });
+    let failing = false;
+    const flaky: SecretStore = {
+      ...inner,
+      get: (name) => (failing ? Promise.reject(new Error('store down')) : inner.get(name)),
+    };
+    const source = await bootIdentityProviderSource(configIdentityProviderSource(config, flaky));
+    const atBoot = await source.list();
+    failing = true;
+    await expect(source.list()).resolves.toEqual(atBoot);
+  });
+
+  it('does not list a provider whose secret appeared after boot', async () => {
+    const secrets = new MemorySecretStore();
+    const source = await bootIdentityProviderSource(configIdentityProviderSource(config, secrets));
+    await secrets.put('oidc-okta', { value: 'late' });
+    expect(await source.list()).toEqual([]);
+  });
+});
+
 describe('mapOidcProfile', () => {
   const profile = { id: 'sub-1', email: 'Ann@Example.com', emailVerified: true };
   const none = () => Promise.resolve(false);
@@ -83,6 +129,14 @@ describe('mapOidcProfile', () => {
     await expect(mapOidcProfile(profile, 'okta', () => Promise.resolve(true))).rejects.toMatchObject({
       body: { code: EMAIL_ALREADY_USED_CODE },
     });
+  });
+
+  it('refuses a missing or blank email with its own code, not "already used"', async () => {
+    for (const email of [undefined, null, '', '   ']) {
+      await expect(mapOidcProfile({ ...profile, email }, 'okta', none)).rejects.toMatchObject({
+        body: { code: OIDC_EMAIL_MISSING_CODE },
+      });
+    }
   });
 
   it('asks about the lowercased email and the provider account', async () => {

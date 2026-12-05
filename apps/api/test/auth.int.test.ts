@@ -696,10 +696,14 @@ describe('OIDC sign-in (ADR 0047)', () => {
   const issuer = 'https://idp.example.test';
   const provider = { id: 'okta', name: 'Okta', issuer, clientId: 'okta-client', clientSecret: 'okta-secret' };
 
-  /** Signs in through the OIDC callback against an in-memory issuer (no network) and returns where the browser is sent. */
+  /**
+   * Signs in through the OIDC callback against an in-memory issuer (no network) and returns where the browser is sent.
+   * With `linkAs` (a session cookie) it runs an explicit link through `link-social` for that signed-in person instead.
+   */
   async function oidcCallback(
     app: TestApp,
     claims: { sub: string; email: string; email_verified: boolean },
+    linkAs?: string,
   ): Promise<URL> {
     const stub = createOidcStub(issuer, provider.clientId);
     const social = createAuth(app.config, app.db, [provider]);
@@ -715,9 +719,13 @@ describe('OIDC sign-in (ADR 0047)', () => {
     try {
       const base = 'http://localhost:5173/auth';
       const start = await social.handler(
-        new Request(`${base}/sign-in/social`, {
+        new Request(`${base}/${linkAs === undefined ? 'sign-in/social' : 'link-social'}`, {
           method: 'POST',
-          headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
+          headers: {
+            origin: 'http://localhost:5173',
+            'content-type': 'application/json',
+            ...(linkAs === undefined ? {} : { cookie: linkAs }),
+          },
           body: JSON.stringify({ provider: provider.id, callbackURL: '/', errorCallbackURL: '/sign-in' }),
         }),
       );
@@ -729,10 +737,10 @@ describe('OIDC sign-in (ADR 0047)', () => {
       const nonce = authorizeUrl.searchParams.get('nonce');
       expect(nonce, 'the authorize url carries a nonce').not.toBeNull();
       stub.next(claims, nonce);
-      const cookie = start.headers
-        .getSetCookie()
-        .map((c) => c.split(';')[0])
-        .join('; ');
+      const cookie = [
+        ...(linkAs === undefined ? [] : [linkAs]),
+        ...start.headers.getSetCookie().map((c) => c.split(';')[0]),
+      ].join('; ');
       // The api's request id middleware wraps every request; the redirect of a refusal carries that id.
       const done = await requestContext.run({ requestId: 'req-oidc-test' }, () =>
         social.handler(new Request(`${base}/callback/${provider.id}?code=x&state=${state}`, { headers: { cookie } })),
@@ -795,7 +803,40 @@ describe('OIDC sign-in (ADR 0047)', () => {
     expect(linking?.disableImplicitLinking).toBe(true);
   });
 
-  it('BR-27: an existing GitHub user signs in as before and keeps a linked account', async () => {
+  it('an explicit link by the signed-in owner of the email adds the OIDC account to that person (BR-26 is for sign-in only)', async () => {
+    const { cookie } = await ownerOfNewOrg('oidc-linker');
+    const location = await oidcCallback(
+      t,
+      { sub: 'sub-linker', email: 'oidc-linker@dev.local', email_verified: true },
+      cookie,
+    );
+    expect(location.searchParams.get('error')).toBeNull();
+    expect(location.pathname).toBe('/');
+    const owner = await userIdOf(t, 'oidc-linker');
+    const accounts = await t.db.pool.query(
+      "select user_id from account where provider_id = 'okta' and account_id = 'sub-linker'",
+    );
+    expect(accounts.rows).toEqual([{ user_id: owner }]);
+    expect(await usersWithEmail(t, 'oidc-linker@dev.local')).toHaveLength(1);
+  });
+
+  it('an explicit link whose verified email belongs to another person is refused with EMAIL_ALREADY_USED', async () => {
+    const { cookie } = await ownerOfNewOrg('oidc-linker-two');
+    await ownerOfNewOrg('oidc-other');
+    const location = await oidcCallback(
+      t,
+      { sub: 'sub-steal', email: 'oidc-other@dev.local', email_verified: true },
+      cookie,
+    );
+    expect(location.pathname).toBe('/sign-in');
+    expect(location.searchParams.get('error')).toBe('EMAIL_ALREADY_USED');
+    const accounts = await t.db.pool.query(
+      "select 1 from account where provider_id = 'okta' and account_id = 'sub-steal'",
+    );
+    expect(accounts.rows).toHaveLength(0);
+  });
+
+  it('BR-27: an existing GitHub user signs in as before and keeps one better-auth GitHub account row', async () => {
     const orgId = (await createOrg(t, 'Gh Again', 'gh-again')).id;
     await invite(t, orgId, 'ghagain@example.com', 'viewer', { type: 'org' });
     const profile = { id: 424250, login: 'ghagain', email: 'ghagain@example.com', verified: true };
@@ -832,6 +873,7 @@ describe('OIDC sign-in (ADR 0047)', () => {
 
   it('GET /api/auth-methods lists GitHub and the configured names only, without a session', async () => {
     const withMethods = await createTestApp({
+      secretsAtBoot: { 'oidc-okta': { value: 'okta-secret' } },
       env: {
         // The GITHUB_* keys are all-or-none (parseConfig); only the OAuth pair matters to this route.
         GITHUB_APP_ID: '1',
@@ -847,11 +889,16 @@ describe('OIDC sign-in (ADR 0047)', () => {
       },
     });
     try {
-      await withMethods.secrets.put('oidc-okta', { value: 'okta-secret' });
       const res = await withMethods.app.inject({ method: 'GET', url: '/api/auth-methods' });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ github: true, oidc: [{ id: 'okta', name: 'Okta' }] });
       expect(res.body).not.toContain('okta-secret');
+      // The list is the one auth was built from at boot: a secret that appears later changes nothing, and the store
+      // is not read per request.
+      await withMethods.secrets.put('oidc-nosecret', { value: 'late-secret' });
+      await withMethods.secrets.delete('oidc-okta');
+      const again = await withMethods.app.inject({ method: 'GET', url: '/api/auth-methods' });
+      expect(again.json()).toEqual({ github: true, oidc: [{ id: 'okta', name: 'Okta' }] });
       const none = await t.app.inject({ method: 'GET', url: '/api/auth-methods' });
       expect(none.json()).toEqual({ github: false, oidc: [] });
     } finally {

@@ -38,8 +38,18 @@ export function configIdentityProviderSource(
   };
 }
 
+/**
+ * Reads the providers once and serves that list from then on. The auth instance is built from the same list, so the
+ * public `GET /api/auth-methods` never reads the SecretStore per request and never offers a provider auth does not know.
+ */
+export async function bootIdentityProviderSource(source: IdentityProviderSource): Promise<IdentityProviderSource> {
+  const providers = await source.list();
+  return { list: () => Promise.resolve(providers) };
+}
+
 /** Refusal codes the sign-in page matches (they arrive as `?error=<code>` on the error callback). */
 export const OIDC_EMAIL_NOT_VERIFIED_CODE = 'OIDC_EMAIL_NOT_VERIFIED';
+export const OIDC_EMAIL_MISSING_CODE = 'OIDC_EMAIL_MISSING';
 export const EMAIL_ALREADY_USED_CODE = 'EMAIL_ALREADY_USED';
 
 /** What the sign-in page needs: whether GitHub is offered and each OIDC method's id and name. Never a secret. */
@@ -85,7 +95,13 @@ export async function mapOidcProfile(
     });
   }
   const email = (profile.email ?? '').trim().toLowerCase();
-  if (email === '' || (await emailTaken(email, providerId, String(profile.sub ?? profile.id ?? ''), linkingUserId))) {
+  if (email === '') {
+    throw new APIError('FORBIDDEN', {
+      message: 'The identity provider did not give an email',
+      code: OIDC_EMAIL_MISSING_CODE,
+    });
+  }
+  if (await emailTaken(email, providerId, String(profile.sub ?? profile.id ?? ''), linkingUserId)) {
     throw new APIError('FORBIDDEN', { message: 'This email is already used', code: EMAIL_ALREADY_USED_CODE });
   }
   return {};

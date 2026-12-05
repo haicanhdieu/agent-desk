@@ -14,6 +14,7 @@ import { AuthController } from './auth.controller';
 import { DevLoginController } from './dev-login.controller';
 import {
   IDENTITY_PROVIDER_SOURCE,
+  bootIdentityProviderSource,
   configIdentityProviderSource,
   type IdentityProviderSource,
 } from './identity-provider-source';
@@ -26,13 +27,14 @@ import { SessionGuard } from './session.guard';
     {
       provide: IDENTITY_PROVIDER_SOURCE,
       inject: [CONFIG, SECRET_STORE],
-      useFactory: (config: Config, secrets: SecretStore): IdentityProviderSource =>
-        configIdentityProviderSource(config, secrets),
+      // The client secrets are read once at boot (changing a provider needs a restart). The auth instance and the
+      // public sign-in methods route share that one list.
+      useFactory: (config: Config, secrets: SecretStore): Promise<IdentityProviderSource> =>
+        bootIdentityProviderSource(configIdentityProviderSource(config, secrets)),
     },
     {
       provide: AUTH,
       inject: [CONFIG, DB, IDENTITY_PROVIDER_SOURCE],
-      // The OIDC client secrets are read once at boot; changing a provider needs a restart.
       useFactory: async (config: Config, db: Db, source: IdentityProviderSource) =>
         createAuth(config, db, await source.list()),
     },

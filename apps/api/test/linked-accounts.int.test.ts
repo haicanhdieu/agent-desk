@@ -150,6 +150,15 @@ describe('linked accounts', () => {
     expect(res.statusCode).toBe(401);
   });
 
+  it.each([
+    ['GET', '/api/me/linked-accounts'],
+    ['DELETE', '/api/me/linked-accounts/00000000-0000-4000-8000-000000000000'],
+    ['GET', '/api/me/linked-accounts/fake/callback?state=x&account=1'],
+  ] as const)('%s %s needs a session', async (method, url) => {
+    const res = await t.app.inject({ method, url });
+    expect(res.statusCode).toBe(401);
+  });
+
   it('two accounts at one provider both link (BR-19)', async () => {
     const first = account();
     const second = account();
