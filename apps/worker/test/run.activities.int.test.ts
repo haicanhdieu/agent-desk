@@ -110,7 +110,7 @@ async function seedPromptRun(prompt: string, args: string, ruleId: string | null
     const r = await c.query<{ id: string }>(
       `insert into runs (org_id, project_id, agent_id, command, skill_name, prompt, rule_id, ticket_ref, ticket_kind,
          ticket_number, checkout_ref, args, status, trigger_source)
-       values ($1, $2, $3, 'fix', null, $4, $6, '7', 'issue', 7, 'main', $5, 'starting', 'manual') returning id`,
+       values ($1, $2, $3, 'fix', null, $4, $6, '#7', 'issue', 7, 'main', $5, 'starting', 'manual') returning id`,
       [ORG, projectId, AGENT, prompt, args, ruleId],
     );
     const id = r.rows[0]?.id;

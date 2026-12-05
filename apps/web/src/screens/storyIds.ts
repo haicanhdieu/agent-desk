@@ -619,6 +619,7 @@ export type BoardName = keyof typeof boardStories;
 
 /** Screen states with no board of their own in canvas.json. Each one is a variant of `board`. */
 export const stateStories = {
+  OverviewGitLab: { title: 'Screens/Overview', exportName: 'GitLab', board: 'Main' },
   Setup1RefreshRepos: { title: setup, exportName: 'Setup1RefreshRepos', board: 'Setup1' },
   Setup1Refreshing: { title: setup, exportName: 'Setup1Refreshing', board: 'Setup1' },
   Setup1ReconnectGithub: { title: setup, exportName: 'Setup1ReconnectGithub', board: 'Setup1' },

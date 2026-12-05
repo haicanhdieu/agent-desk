@@ -92,7 +92,7 @@ const make = (number: number, title: string, usage: RunUsageDetail | null): RunD
   id: ids.run(1, number),
   number,
   command: 'code-build',
-  ticket: { ...base.ticket, ref: String(300 + number), number: 300 + number, title },
+  ticket: { ...base.ticket, ref: String(300 + number), title },
   status: 'succeeded',
   sessionExpiresAt: null,
   agentNote: null,

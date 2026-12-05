@@ -85,7 +85,11 @@ function RunDetailRoute() {
   // The PR's live state: a separate, non-blocking request in the component (never the loader); neutral until it lands.
   // The ticket's linked tickets come with this run's entry in the list; their PRs are asked for too.
   const linkedTickets = ticketRuns.items.find((r) => r.id === dto.id)?.linkedTickets ?? [];
-  const prStates = usePrStates(org, projectId, prRefsOf([dto.ticket, ...linkedTickets]));
+  const prStates = usePrStates(
+    org,
+    projectId,
+    prRefsOf([dto.ticket, ...linkedTickets].map((t) => ({ kind: t.kind, number: numberOfRef(t.ref) }))),
+  );
   // Live status and log while the run is not final (spec §5.1).
   const stream = useRunEvents(org, projectId, number, dto.id, !final);
   // Turned final while open: the run and its log (the final scrollback) reload.

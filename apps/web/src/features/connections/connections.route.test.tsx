@@ -23,7 +23,7 @@ const listener = ({ request }: { request: Request }) => {
 };
 afterEach(() => server.events.removeListener('request:start', listener));
 
-const open = (role: 'owner' | 'admin' | 'member' | 'viewer', path = PATH, seed?: () => void) => {
+const open = (role: 'owner' | 'orgAdmin' | 'member' | 'viewer', path = PATH, seed?: () => void) => {
   seen = [];
   server.events.on('request:start', listener);
   return renderRoute(path, {

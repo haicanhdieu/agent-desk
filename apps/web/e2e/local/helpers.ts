@@ -52,7 +52,7 @@ import { z } from 'zod';
 export const API = 'http://localhost:3000';
 export const REPO = 'dev/demo';
 /** The repository radio of the setup: its name starts with the path, and the fake board also lists dev/demo-2 and dev/demo-3. */
-const REPO_RADIO = new RegExp(`^${REPO}(?![\\w-])`);
+export const REPO_RADIO = new RegExp(`^${REPO}(?![\\w-])`);
 /** Where the stack keeps the fake cluster's state (E2E_FAKE_STATE_DIR when it is not the default); a run's pod dir is `<dir>/kube/run-<runId>`. */
 export const FAKE_STATE_DIR =
   process.env['E2E_FAKE_STATE_DIR'] ?? fileURLToPath(new URL('../../../../.agentdesk/fake', import.meta.url));
@@ -991,7 +991,7 @@ export function runHeader(page: Page): Locator {
 
 // ---- Connections and mixed-provider projects: the `fake` (code and board) and `fake-board` (board only) plugins ----
 
-const FAKE_BOARD_SITE = 'https://fake-board.example.test';
+export const FAKE_BOARD_SITE = 'https://fake-board.example.test';
 
 /** The external id the `fake-board` plugin gives the connection made with this site and email (what the dev revoke and restore routes take). */
 export function fakeBoardExternalId(site: string, email: string): string {

@@ -87,17 +87,19 @@ describe('applyMockLists', () => {
   });
 });
 
+const refNum = (t: { ref: string }): number => Number(t.ref.replace(/^\D+/, ''));
+
 describe('ticketRuns', () => {
   const byNumber = () => [...invoicerRuns()].sort((a, b) => a.number - b.number);
   const lead = (n: number) => {
-    const run = byNumber().find((r) => r.ticket.kind === 'issue' && r.ticket.number === n);
+    const run = byNumber().find((r) => r.ticket.kind === 'issue' && refNum(r.ticket) === n);
     if (!run) throw new Error(`no issue ${n}`);
     return run;
   };
   const linksOf = (kind: 'issue' | 'pr', n: number) => {
-    const run = [...byNumber()].reverse().find((r) => r.ticket.kind === kind && r.ticket.number === n);
+    const run = [...byNumber()].reverse().find((r) => r.ticket.kind === kind && refNum(r.ticket) === n);
     if (!run) throw new Error(`no ${kind} ${n}`);
-    return linkedTicketsFor(run, invoicerRuns()).map((t) => `${t.kind}:${t.number}`);
+    return linkedTicketsFor(run, invoicerRuns()).map((t) => `${t.kind}:${refNum(t)}`);
   };
 
   it('ticketRuns are the oldest runs, numbered 1..n in order, and generated runs follow', () => {
@@ -110,7 +112,7 @@ describe('ticketRuns', () => {
     });
     const runs = byNumber();
     expect(runs.map((r) => r.number)).toEqual([1, 2, 3, 4, 5]);
-    expect(runs.slice(0, 2).map((r) => `${r.ticket.kind}:${r.ticket.number}`)).toEqual(['issue:7', 'pr:8']);
+    expect(runs.slice(0, 2).map((r) => `${r.ticket.kind}:${refNum(r.ticket)}`)).toEqual(['issue:7', 'pr:8']);
     const oldestGenerated = Math.min(...runs.slice(2).map((r) => Date.parse(r.queuedAt)));
     const newestTicketRun = Math.max(...runs.slice(0, 2).map((r) => Date.parse(r.queuedAt)));
     expect(newestTicketRun).toBeLessThan(oldestGenerated);
@@ -145,7 +147,7 @@ describe('ticketRuns', () => {
       labels: [{ name: 'user-story', color: '0e8a16' }],
       url: expect.stringContaining('/issues/7'),
     });
-    expect(pr?.ticket).toMatchObject({ ref: 'pr-7', kind: 'pr', number: 7, url: expect.stringContaining('/pull/7') });
+    expect(pr?.ticket).toMatchObject({ ref: 'pr-7', kind: 'pr', url: expect.stringContaining('/pull/7') });
   });
 
   it('ticketRuns alone replace the project runs, and a status can be set', () => {
@@ -195,7 +197,7 @@ describe('ticketRuns', () => {
     ]);
     const pageOf = (kind: 'issue' | 'pr', n: number) => {
       const newestFirst = [...byNumber()].reverse();
-      const at = newestFirst.findIndex((r) => r.ticket.kind === kind && r.ticket.number === n);
+      const at = newestFirst.findIndex((r) => r.ticket.kind === kind && refNum(r.ticket) === n);
       return Math.floor(at / 20) + 1;
     };
     expect([pageOf('pr', 9), pageOf('pr', 8), pageOf('issue', 7)]).toEqual([1, 2, 2]);

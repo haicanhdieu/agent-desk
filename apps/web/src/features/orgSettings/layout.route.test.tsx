@@ -44,7 +44,15 @@ describe('settings layout: who lands where', () => {
       const { router } = await renderRoute('/o/alice/settings', { scenario: asRole(scenario) });
       await screen.findByRole('heading', { level: 1, name: 'Members' });
       expect(router.state.location.pathname).toBe('/o/alice/settings/members');
-      expect(menuItems()).toEqual(['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources']);
+      expect(menuItems()).toEqual([
+        'Projects',
+        'Members',
+        'Invitations',
+        'Connections',
+        'Audit log',
+        'General',
+        'Resources',
+      ]);
       expect(within(orgMenu()).getByRole('link', { name: 'Members' })).toHaveAttribute('aria-current', 'page');
     },
   );

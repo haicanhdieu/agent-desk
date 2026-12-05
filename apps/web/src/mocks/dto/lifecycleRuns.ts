@@ -33,7 +33,7 @@ const live = (number: number, title: string, over: Partial<RunDto>): RunDto => (
   ...base,
   id: ids.run(1, number),
   number,
-  ticket: { ...base.ticket, ref: String(100 + number), number: 100 + number, title },
+  ticket: { ...base.ticket, ref: String(100 + number), title },
   pausedAt: null,
   sessionExpiresAt: null,
   sessionEndingAt: null,

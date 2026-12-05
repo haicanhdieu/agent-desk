@@ -9,6 +9,7 @@ export type MenuItemKey =
   | 'audit'
   | 'general'
   | 'resources'
+  | 'connections'
   | 'runs'
   | 'rules'
   | 'skills'

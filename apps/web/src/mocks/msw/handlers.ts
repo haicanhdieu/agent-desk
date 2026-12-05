@@ -566,12 +566,14 @@ function matchesSearch(run: MockRun, projectRuns: readonly MockRun[], q: string 
   const text = q?.trim();
   if (text === undefined || text === '') return true;
   const digits = /^#?(\d{1,9})$/.exec(text)?.[1];
-  const tickets: { ref: string; number: number; title: string; labels: { name: string }[] }[] = [
+  const tickets: { ref: string; title: string; labels: { name: string }[] }[] = [
     run.ticket,
     ...linkedTicketsFor(run, projectRuns),
   ];
   if (digits !== undefined) {
-    return run.number === Number(digits) || tickets.some((t) => t.number === Number(digits) || t.ref === digits);
+    return (
+      run.number === Number(digits) || tickets.some((t) => t.ref === digits || t.ref.replace(/^\D+/, '') === digits)
+    );
   }
   const has = (v: string | null | undefined, needle: string) => (v ?? '').toLowerCase().includes(needle.toLowerCase());
   const command = text.replace(/^\/+/, '');

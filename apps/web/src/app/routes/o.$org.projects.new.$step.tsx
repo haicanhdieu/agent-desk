@@ -322,7 +322,7 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
       onRetryRepos={() => void repoQuery.refetch()}
       onRetryBoards={() => void boardQuery.refetch()}
       onCheckAgain={projectId ? () => void refetchProgress() : undefined}
-      onContinue={(d) => void onContinue(d)}
+      onContinue={(d: Setup1ConnectionsDraft) => void onContinue(d)}
       saving={save.isPending}
     />
   );

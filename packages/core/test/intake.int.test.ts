@@ -294,7 +294,6 @@ describe('processTicketEvent', () => {
       skillName: 'code-review',
       ticketRef: '7',
       ticketKind: 'issue',
-      ticketNumber: 7,
       ticketTitle: 'Ticket 7',
       ticketUrl: 'http://fake.invalid/issues/7',
       ticketLabels: [{ name: 'bug', color: 'ff0000' }],
@@ -1228,7 +1227,7 @@ describe('processTicketEvent: the ticket fetch holds no database connection', ()
     const r = await processTicketEvent(h.deps, eventFor(s), 'webhook');
     expect(r.outcome).toBe('run_created');
     const [run] = await runsOf(s);
-    expect(run).toMatchObject({ ticketTitle: null, ticketUrl: null, ticketKind: 'issue', ticketNumber: 7 });
+    expect(run).toMatchObject({ ticketTitle: null, ticketUrl: null, ticketKind: 'issue', ticketRef: '7' });
   });
 
   it('a hanging fetch the router needs (label filter) is a routing error, recorded by name', async () => {
