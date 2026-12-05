@@ -1696,11 +1696,11 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 - Produces: `LinkedAccountGroup({ provider, accounts, neededBy, unavailable, linking, onLink, onUnlink })`, `LinkedAccountRow({ account, provider, onUnlink })` (button name "Unlink @{login} ({Provider})"), `SignInMethodRow({ name, added, isLast, adding, onAdd, onRemove })`, `Profile` screen (states: loading, error, empty, link banners, unlink confirm/in flight/failed, unavailable, last method, adding, remove failed, phone) drawn in the non-org shell, `AccountMenu` items name/email then "Profile", "My invitations", "Logout", `SignIn({ methods, pending, error })` with one button per OIDC method, `ProjectNotices` unlinked variant ("Link your {Provider} account", action "Link" to `/profile`). Fixtures per spec (two GitHub accounts, GitLab not linked + Needed by, Jira one). Mock scenarios `profile-empty`, `profile-link-already-yours`, `sign-in-no-oidc`, `sign-in-several-oidc`.
 - Stories: Profile, ProfileLoading, ProfileError, ProfileEmpty, ProfileLinking, ProfileLinkAnother, ProfileLinkRefused, ProfileLinkRefusedOwn, ProfileUnavailable, ProfileUnlinkConfirm, ProfileUnlinking, ProfileUnlinkFailed, ProfileLastMethod, ProfileMethodAdding, ProfileMethodRemoveFailed, ProfileAccountMenu, ProfilePhone, SignInMethods, SignInSigningIn, SignInError, SignInEmailUsed, RunsUnlinkedBanner; component stories Empty, One, Several, NeededBy, Linking, Unavailable; registrations.
 
-- [ ] **Step 1: Write failing tests**: `group with an account offers "Link another {Provider} account" with the hint`, `empty group shows "Not linked" and "Needed by"`, `unavailable group keeps Unlink and hides Link`, `last method disables Remove with the hint`, `unlink confirm returns focus to the next row's Unlink`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- LinkedAccountGroup SignInMethodRow`; expect FAIL.
-- [ ] **Step 3: Implement** components, screens, fixtures, handlers, stories and registrations.
-- [ ] **Step 4: Run** the tests and the parity check as in Task 23 for the new boards; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add Profile, sign-in methods and unlinked-notice stories`.
+- [x] **Step 1: Write failing tests**: `group with an account offers "Link another {Provider} account" with the hint`, `empty group shows "Not linked" and "Needed by"`, `unavailable group keeps Unlink and hides Link`, `last method disables Remove with the hint`, `unlink confirm returns focus to the next row's Unlink`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- LinkedAccountGroup SignInMethodRow`; expect FAIL.
+- [x] **Step 3: Implement** components, screens, fixtures, handlers, stories and registrations.
+- [x] **Step 4: Run** the tests and the parity check as in Task 23 for the new boards; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add Profile, sign-in methods and unlinked-notice stories`.
 
 ### Task 43: Web: Profile page
 

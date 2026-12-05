@@ -4737,6 +4737,182 @@
    "h": 1000,
    "title": "Runs — grouped, a change request with no ticket",
    "expand": "fill"
+  },
+  "Profile.dc.html": {
+   "x": 0,
+   "y": 145400,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile: sign-in methods and linked accounts",
+   "expand": "fill"
+  },
+  "ProfileLoading.dc.html": {
+   "x": 1520,
+   "y": 145400,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (loading)",
+   "expand": "fill"
+  },
+  "ProfileError.dc.html": {
+   "x": 3040,
+   "y": 145400,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (failed to load)",
+   "expand": "fill"
+  },
+  "ProfileEmpty.dc.html": {
+   "x": 0,
+   "y": 146380,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (nothing to link)",
+   "expand": "fill"
+  },
+  "ProfileLinking.dc.html": {
+   "x": 1520,
+   "y": 146380,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (linking)",
+   "expand": "fill"
+  },
+  "ProfileLinkAnother.dc.html": {
+   "x": 3040,
+   "y": 146380,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (linking another account)",
+   "expand": "fill"
+  },
+  "ProfileLinkRefused.dc.html": {
+   "x": 0,
+   "y": 147360,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (link refused, another user)",
+   "expand": "fill"
+  },
+  "ProfileLinkRefusedOwn.dc.html": {
+   "x": 1520,
+   "y": 147360,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (link refused, already yours)",
+   "expand": "fill"
+  },
+  "ProfileUnavailable.dc.html": {
+   "x": 3040,
+   "y": 147360,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (provider unavailable)",
+   "expand": "fill"
+  },
+  "ProfileUnlinkConfirm.dc.html": {
+   "x": 0,
+   "y": 148340,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (unlink, confirm)",
+   "expand": "fill"
+  },
+  "ProfileUnlinking.dc.html": {
+   "x": 1520,
+   "y": 148340,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (unlinking)",
+   "expand": "fill"
+  },
+  "ProfileUnlinkFailed.dc.html": {
+   "x": 3040,
+   "y": 148340,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (unlink failed)",
+   "expand": "fill"
+  },
+  "ProfileLastMethod.dc.html": {
+   "x": 0,
+   "y": 149320,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (last sign-in method)",
+   "expand": "fill"
+  },
+  "ProfileMethodAdding.dc.html": {
+   "x": 1520,
+   "y": 149320,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (adding a sign-in method)",
+   "expand": "fill"
+  },
+  "ProfileMethodRemoveFailed.dc.html": {
+   "x": 3040,
+   "y": 149320,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (removing a sign-in method failed)",
+   "expand": "fill"
+  },
+  "ProfileAccountMenu.dc.html": {
+   "x": 0,
+   "y": 150300,
+   "w": 1440,
+   "h": 900,
+   "title": "Account menu with Profile",
+   "expand": "fill"
+  },
+  "ProfilePhone.dc.html": {
+   "x": 1520,
+   "y": 150300,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: profile, one column",
+   "expand": "fill"
+  },
+  "SignInMethods.dc.html": {
+   "x": 0,
+   "y": 151280,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in (several methods)",
+   "expand": "fill"
+  },
+  "SignInSigningIn.dc.html": {
+   "x": 1520,
+   "y": 151280,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in (signing in with a provider)",
+   "expand": "fill"
+  },
+  "SignInError.dc.html": {
+   "x": 3040,
+   "y": 151280,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in (failed)",
+   "expand": "fill"
+  },
+  "SignInEmailUsed.dc.html": {
+   "x": 0,
+   "y": 152260,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in (email already used)",
+   "expand": "fill"
+  },
+  "RunsUnlinkedBanner.dc.html": {
+   "x": 1520,
+   "y": 152260,
+   "w": 1440,
+   "h": 1000,
+   "title": "Runs (link your account banner)",
+   "expand": "fill"
   }
  },
  "order": [
@@ -5330,7 +5506,29 @@
   "DeskAgentConnectionUnavailable.dc.html",
   "RunSucceededMixed.dc.html",
   "RunChangeRequestNotOpened.dc.html",
-  "RunsChangeRequestOnly.dc.html"
+  "RunsChangeRequestOnly.dc.html",
+  "Profile.dc.html",
+  "ProfileLoading.dc.html",
+  "ProfileError.dc.html",
+  "ProfileEmpty.dc.html",
+  "ProfileLinking.dc.html",
+  "ProfileLinkAnother.dc.html",
+  "ProfileLinkRefused.dc.html",
+  "ProfileLinkRefusedOwn.dc.html",
+  "ProfileUnavailable.dc.html",
+  "ProfileUnlinkConfirm.dc.html",
+  "ProfileUnlinking.dc.html",
+  "ProfileUnlinkFailed.dc.html",
+  "ProfileLastMethod.dc.html",
+  "ProfileMethodAdding.dc.html",
+  "ProfileMethodRemoveFailed.dc.html",
+  "ProfileAccountMenu.dc.html",
+  "ProfilePhone.dc.html",
+  "SignInMethods.dc.html",
+  "SignInSigningIn.dc.html",
+  "SignInError.dc.html",
+  "SignInEmailUsed.dc.html",
+  "RunsUnlinkedBanner.dc.html"
  ],
  "notes": {
   "t-intro": {
@@ -5428,6 +5626,13 @@
    "x": 0,
    "y": 144040,
    "text": "Ticket and change request refs",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "t-profile": {
+   "x": 0,
+   "y": 145280,
+   "text": "Profile, sign-in methods and linked accounts",
    "kind": "title1",
    "maxW": 6000
   }
