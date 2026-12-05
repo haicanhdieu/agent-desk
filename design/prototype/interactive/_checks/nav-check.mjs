@@ -84,7 +84,7 @@ const menuSecs = (p) => p.$$eval('header.top .pop .sec-h', (a) => a.map((x) => x
   await openOrg(p); await p.click('header.top .pop [role=menuitem]:has-text("Platform")'); await p.waitForTimeout(150);
   eq(await hash(p), '#/platform/orgs', 'Platform admin menu item opens the directory');
   eq(await hdrCount(p), 1, 'platform: one bar'); eq(await tabs(p), [], 'platform: no tab strip in the top bar');
-  eq(await p.$$eval('nav.s-menu a', (a) => a.map((x) => x.textContent.trim())), ['Organizations', 'Platform admins', 'Capacity', 'Audit log'], 'platform directory: the side menu holds the sections');
+  eq(await p.$$eval('nav.s-menu a', (a) => a.map((x) => x.textContent.trim())), ['Organizations', 'Platform admins', 'Capacity', 'System prompt', 'Audit log'], 'platform directory: the side menu holds the sections');
   eq(await p.$$eval('main tbody tr', (r) => r.length), 5, 'directory: 5 orgs');
   await shot(p, '80-platform-orgs');
   await p.fill('#oq', 'blue'); await p.waitForTimeout(450);
@@ -188,7 +188,7 @@ const menuLinks = (p) => p.$$eval('nav.s-menu a', (a) => a.map((x) => x.textCont
     ['kim-hale', '/o/harbor-labs/projects', ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources']],
     ['mira-chen', '/o/harbor-labs/projects', ['Projects']],
     ['kim-hale', '/o/harbor-labs/p/invoicer-api/runs', ['All projects', 'Runs', 'Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository connection', 'Limits', 'Members', 'Audit log', 'Delete project']],
-    ['ops-admin', '/platform/orgs', ['Organizations', 'Platform admins', 'Capacity', 'Audit log']],
+    ['ops-admin', '/platform/orgs', ['Organizations', 'Platform admins', 'Capacity', 'System prompt', 'Audit log']],
   ];
   for (const [persona, route, want] of MENUS) {
     const p = await fresh();

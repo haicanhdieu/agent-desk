@@ -42,6 +42,7 @@
     if (name === 'Pagination' || name === 'RouteError' || name === 'RouteLoading') return v('/gallery/pagination', 'Pagination');
     // Platform admin area (Platform* boards) and the tenant "organization suspended" page.
     if (/^PlatformCapacity/.test(name)) return v('/platform/capacity', 'PlatformCapacity');
+    if (/^PlatformSystemPrompt/.test(name)) return v('/platform/system-prompt', 'PlatformSystemPrompt');
     if (/^OrgResources/.test(name)) return v(o('/settings/resources'), 'OrgResources');
     if (/^OrgConnections/.test(name)) return v(o('/settings/connections'), 'OrgConnections');
     if (/^PlatformAdmins/.test(name)) return v('/platform/admins', 'PlatformAdmins');
