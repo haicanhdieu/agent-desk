@@ -141,6 +141,20 @@ RLS: <policy and tenant scope | "unchanged">
 
 <WebSocket and webhook changes, with their auth and signature check>
 
+Naming: every path follows `docs/conventions/backend.md` §12 <| or the existing paths it keeps as they are>.
+
+### Folder structure
+
+```text
+<package root>/
+├── <folder>/
+│   ├── <new-file>.ts          # A  <what it holds>
+│   └── <changed-file>.ts      # M  <what changes>
+└── <removed-file>.ts          # D
+```
+
+<one tree per package touched; a moved file is `R <old path> → <new path>`>
+
 ### Third-party libraries
 
 | Library | New or existing | Used for | Approval |
@@ -166,6 +180,10 @@ RLS: <policy and tenant scope | "unchanged">
 Overview: the Mermaid `flowchart` is high level: each part the change touches (web, api, worker, runner, Postgres, Temporal, Kubernetes, external services), grouped by layer with `subgraph` when it helps, and the calls or data flows between them as labelled arrows. Mark new or changed parts distinctly (e.g. `classDef new`, `classDef changed`). Keep it to the parts this change involves; detail stays in the text below it.
 
 Data model: the Mermaid `erDiagram` is high level: each new or changed entity, the existing entities it relates to, and the relationships with their cardinality; field lists stay in the tables. Mark new entities in the relationship label or a `%%` comment. `Change` is `added`, `changed` (say from what) or `removed`; list only new, changed or removed fields of an existing table, and every field of a new one.
+
+API: `Path` is the full path as it goes into `routes.*` in `packages/contracts`, and it follows `backend.md` §12: plural nouns, lowercase-hyphen, no verbs or CRUD words, resource-named params (`:runId`), no org id, filters and paging in the query, non-CRUD actions as a `POST` to a noun sub-resource. A path that breaks it is a spec defect, not a choice.
+
+Folder structure: from the architecture area's `FILES:` field, every line of it. Only the folders on the way to a changed file are shown, from the package root (`apps/api/`, `packages/core/`, …), with unchanged siblings left out. Each changed file ends with its mark: `A` added, `M` changed, `R` moved, `D` removed, then a few words on what it holds or what changes. Tests, stories, fixtures and the migration are in it.
 
 Configuration: `Kind` is `env var`, `setting`, `feature flag` (only a mechanism the repo already has) or `secret`. A secret is listed by name only, never its value (rule 5), with `Where it is set` naming the SecretStore entry or k8s Secret. `Where it is set` names the file or system (`.env.example`, Helm values, devbox, `packages/core` config schema, …).
 

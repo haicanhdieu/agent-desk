@@ -9,6 +9,8 @@ Each line is a mistake, then what to do instead.
 - A hand-off without the other area's line quoted word for word: quote the `DECIDED:`/`FOLLOWS:`/`AGENT CALLS:` line; the asker may still ask again.
 - Leaving out an analyst whose area an answer touches, because it already replied `design`: when unsure, resume all of them. Never resume one that replied `not-applicable`.
 - Writing the spec before gate AR: `STATUS: design` from every active area first; the spec after a written yes.
+- An endpoint path named by taste (`POST /rules/create`, `/getRuns`, `/apiTokens`, `/runs/:id:cancel`), or its naming asked as a question: paths follow `backend.md` §12, recorded as `Follows:`; gate AR and the spec check both reject a path that breaks it.
+- A spec with no `### Folder structure`, or a tree of guessed paths: the architecture analyst lists every file at its real path in `FILES:`, and the tree shows all of them.
 - A spec section that differs from its area's confirmed design, or the Spec writer settling a gap between two areas: resume it once to match the area file; a gap goes under `OPEN` and you ask the human.
 - Skipping the coverage check, or filling a gap in the spec yourself: the Coverage checker runs on every written spec; each gap is asked, and the Spec writer revises on an add or change.
 - Going to gate A on `UI: yes` without asking gate P1: ask P1 first; stamp only after it (and P2, on a yes) is settled.

@@ -16,6 +16,7 @@ The human confirms the combined design from all areas; only then does the **Spec
 1. No Spec writer yet in this run: spawn the **Spec writer** with the active areas. Back here after a design change from phase 4 or 6 (the spec file exists): resume the same Spec writer ([prompts/resumes.md › Spec writer, design changed](../prompts/resumes.md#spec-writer)); if it cannot be resumed, spawn a fresh one with `SPEC` set to the existing file. Never let a second spec file be written.
 2. On its `STATUS: spec-written`, confirm the file exists under `docs/superpowers/specs/` in the worktree, was not committed, and follows [templates/spec-sections.md](../templates/spec-sections.md):
    - `## Business rules`, `## Architecture` and `## Testing` each match their area's confirmed design, decision for decision, none left out;
+   - every path in `### API` follows `docs/conventions/backend.md` §12 (no verbs or CRUD words, plural collections, lowercase-hyphen, resource-named params, no org id, filters in the query), and `### Folder structure` is there with every file of the architecture area's `FILES:` field;
    - `## UI and Storybook`, with its Storybook-first blocker, is there exactly when the ui-ux area is active;
    - `## Needs approval` is there when any dependency is proposed;
    - every `Agent call:` from the area files is in it.
