@@ -1341,7 +1341,7 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 ### Task 29: Ticket refs as given: drop the ticket number from contracts, API and web
 
-**Depends on:** Task 18, Task 25, Task 28
+**Depends on:** Task 4, Task 14, Task 18, Task 21, Task 25, Task 28
 
 **Files:**
 
@@ -1532,7 +1532,7 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 ### Task 37: Phase 2 migration: linked accounts with backfill
 
-**Depends on:** Task 4
+**Depends on:** Task 4, Task 29
 
 **Files:**
 
