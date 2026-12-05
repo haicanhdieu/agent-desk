@@ -13,6 +13,7 @@ import {
   SESSION_MOCK_NOW,
   TRANSCRIPT_TIMED_OUT_RUN,
   agentLink,
+  agentPanel,
   expectAgentDestination,
   holdReads,
   openAgentDestination,
@@ -197,7 +198,11 @@ test.describe('BR-65: card tables', () => {
     await seedTenantAdmin(page, 'twoOwners');
     await page.setViewportSize({ width: 640, height: 900 });
     await page.goto(`/o/${ORG}/settings/members`);
-    const row = page.locator('tbody tr').first();
+    // The signed-in owner's own row has no row actions (nobody changes their own access here); take a row that has them.
+    const row = page
+      .locator('tbody tr')
+      .filter({ has: page.getByRole('button', { name: /^Actions for / }) })
+      .first();
     await expect(row).toBeVisible();
     expect(await row.evaluate((el) => getComputedStyle(el).display)).toBe('table-row');
     await expect(page.getByRole('columnheader', { name: 'Name' })).toBeVisible();
@@ -233,9 +238,23 @@ async function expectPageFits(page: Page, width: number): Promise<void> {
   const content = main.locator('h1, h2, form, dl, input, a:visible, button:visible, [role="alert"]');
   // Wait for real page content: the shell shows a status while the route and its data settle.
   await expect(content.first()).toBeVisible();
-  const count = await content.count();
-  for (let i = 0; i < count; i += 1) {
-    const b = await content.nth(i).boundingBox();
+  // A snapshot of the content: a list that re-renders while it is measured drops its old rows, which are skipped.
+  for (const handle of await content.elementHandles()) {
+    // A control inside a row that scrolls sideways (the status chips) is checked through that row: the part scrolled
+    // out of view is reached by scrolling, and the row itself must keep the gutters.
+    const b = await handle.evaluate((el) => {
+      if (!el.isConnected) return null;
+      let box = el;
+      for (let p = el.parentElement; p && p.tagName !== 'MAIN'; p = p.parentElement) {
+        const ox = getComputedStyle(p).overflowX;
+        if ((ox === 'auto' || ox === 'scroll') && p.scrollWidth > p.clientWidth) {
+          box = p;
+          break;
+        }
+      }
+      const r = box.getBoundingClientRect();
+      return r.width === 0 && r.height === 0 ? null : { x: r.x, width: r.width };
+    });
     if (!b) continue;
     expect(b.width).toBeGreaterThan(0);
     expect(b.x).toBeGreaterThanOrEqual(16 - 1);
@@ -276,8 +295,9 @@ test.describe('BR-65: entry, invitation and error pages at 390', () => {
     await expect(page.getByRole('heading', { name: 'Create an organization', level: 1 })).toBeVisible();
     await expectPageFits(page, 390);
     const fieldBoxes: Box[] = [];
+    // The URL field draws its "/o/" prefix inside the same box, so each field is measured by the box around its input.
     for (const name of [/^Name/, /^URL/, /^First owner email/])
-      fieldBoxes.push(await boxOf(page.getByRole('textbox', { name })));
+      fieldBoxes.push(await boxOf(page.getByRole('textbox', { name }).locator('xpath=..')));
     fieldBoxes.forEach((b, i) => {
       expect(Math.abs(b.x - fieldBoxes[0].x)).toBeLessThanOrEqual(1);
       expect(Math.abs(b.width - fieldBoxes[0].width)).toBeLessThanOrEqual(1);
@@ -603,7 +623,8 @@ test.describe('BR-65: Runs at 390', () => {
     // Search is full width: the box spans the page's content width, on its own line above the grouping button.
     const search = page.getByRole('searchbox', { name: 'Search runs' });
     const grouped = page.getByRole('button', { name: 'Grouped by ticket' });
-    const [sb, gb] = [await boxOf(search), await boxOf(grouped)];
+    // The search icon sits inside the same box as the input: the box around the input is the search field.
+    const [sb, gb] = [await boxOf(search.locator('xpath=..')), await boxOf(grouped)];
     expect(sb.width).toBeGreaterThanOrEqual(390 - 2 * 16 - 1);
     expect(gb.y).toBeGreaterThanOrEqual(sb.y + sb.height - 1);
     await search.fill('a');
@@ -613,23 +634,24 @@ test.describe('BR-65: Runs at 390', () => {
     const chips = page.getByRole('group', { name: 'Filter by status' });
     const row = chips.locator('xpath=..');
     const chipBoxes = [];
-    const chipButtons = row.getByRole('button');
-    for (let i = 0; i < (await chipButtons.count()); i += 1) chipBoxes.push(await boxOf(chipButtons.nth(i)));
+    // The status chips are links that set the filter in the address.
+    const chipLinks = row.getByRole('link');
+    for (let i = 0; i < (await chipLinks.count()); i += 1) chipBoxes.push(await boxOf(chipLinks.nth(i)));
     expect(chipBoxes.length).toBeGreaterThan(4);
     for (const b of chipBoxes) expect(Math.abs(b.y - chipBoxes[0]!.y)).toBeLessThanOrEqual(1);
     expect(await row.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     expect(await row.evaluate((el) => getComputedStyle(el).overflowX)).toBe('auto');
     await row.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
-    const last = row.getByRole('button', { name: /^Ignored/ });
+    const last = row.getByRole('link', { name: /^Ignored/ });
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeVisible();
     inside(await boxOf(last), 390, 844);
-    const needsYou = chips.getByRole('button', { name: /^Needs you/ });
+    const needsYou = chips.getByRole('link', { name: /^Needs you/ });
     await needsYou.scrollIntoViewIfNeeded();
     await needsYou.click();
-    await expect(needsYou).toHaveAttribute('aria-pressed', 'true');
-    await chips.getByRole('button', { name: /^All/ }).scrollIntoViewIfNeeded();
-    await chips.getByRole('button', { name: /^All/ }).click();
+    await expect(needsYou).toHaveAttribute('aria-current', 'page');
+    await chips.getByRole('link', { name: /^All/ }).scrollIntoViewIfNeeded();
+    await chips.getByRole('link', { name: /^All/ }).click();
     await expectPageFits(page, 390);
 
     // Rows are cards: each run row is a block with labelled cells, and the run opens from its card.
@@ -996,7 +1018,8 @@ test.describe('BR-83: the run line on phone Routing rules', () => {
       },
       { projectId: INVOICER_API },
     );
-    await page.getByRole('link', { name: 'Routing rules' }).first().click();
+    // At 390 the Project menu lives in the drawer: open it, then follow the Routing rules link.
+    await (await agentLink(page, 'Routing rules')).click();
     await expect(heading(page, 'Routing rules')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
 
@@ -1110,8 +1133,7 @@ async function openAgentPage(page: Page, search = ''): Promise<void> {
 }
 
 /** The scrolling panel of a destination, named after the destination (Agents has its own list region). */
-const destinationArea = (page: Page, name: string): Locator =>
-  page.getByRole('region', { name: name === 'Agents' ? 'Agents list' : name, exact: true });
+const destinationArea = (page: Page, name: string): Locator => agentPanel(page, name);
 
 /** Opens a destination from the Project menu drawer, as a person does, and checks the fit with the drawer closed. */
 async function openDestination(page: Page, name: string): Promise<void> {
@@ -1169,6 +1191,8 @@ async function expectPhoneKeepsControls(page: Page, roots: () => Locator[]): Pro
   await expect(roots()[0]).toBeVisible();
   const desktop = await shownControls(roots());
   await page.setViewportSize({ width: 390, height: 844 });
+  // The shell's media query settles a frame after the resize: wait for the phone's menu control before measuring.
+  await expect(bar(page).getByRole('button', { name: 'Open menu' })).toBeVisible();
   await expect(roots()[0]).toBeVisible();
   expect(phone).toEqual(expect.arrayContaining(desktop));
 }
@@ -1378,6 +1402,8 @@ test.describe('BR-65: Agent & settings at 390', () => {
     await pane.getByLabel('Name', { exact: true }).fill('OpenCode - Phone');
     await pane.getByLabel('API endpoint', { exact: true }).fill('https://llm.harbor-labs.example/v1');
     await pane.getByLabel('API key', { exact: true }).fill('e2e-not-a-real-key');
+    // An endpoint needs the model it serves: without it Save agent shows "Enter the model your endpoint serves."
+    await pane.getByLabel('Model name').fill('qwen3-coder');
     await expectPaneControlsReachable(pane, 390);
     await expectPhoneKeepsControls(page, () => [pane]);
 
@@ -1399,7 +1425,7 @@ test.describe('BR-65: Agent & settings at 390', () => {
     page,
   }) => {
     await openAgentPage(page);
-    await page.getByRole('button', { name: 'Edit Claude - Personal', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit Claude', exact: true }).click();
     const pane = agentPaneOf(page, 'Edit agent');
     await expectAgentPaneInPlaceOfList(page, pane, 390);
     await expectPaneControlsReachable(pane, 390);
@@ -1527,7 +1553,8 @@ test.describe('BR-65: Workspace setup at 390', () => {
     expect(phasesBox.x + phasesBox.width).toBeLessThanOrEqual(390 + 1);
     expect((await boxOf(script.locator('xpath=ancestor::div[2]'))).width).toBeGreaterThanOrEqual(390 - 2 * 16 - 2);
     await expectFillPageFits(page, [scrollArea]);
-    await expect(page.getByText('Last test passed, matches the saved script')).toBeVisible({ timeout: 15_000 });
+    // The script was edited and not saved, so the finished test reports that the script changed since.
+    await expect(page.getByText('Last test passed, but the script changed since')).toBeVisible({ timeout: 15_000 });
 
     // Environment keeps working and fits.
     const env = page.getByRole('tab', { name: 'Environment' });
@@ -1552,7 +1579,8 @@ test.describe('BR-65: org General at 390', () => {
     await expectPageFits(page, 390);
     await expectPhoneKeepsControls(page, () => [page.locator('form').first()]);
 
-    const [nameBox, urlBox] = [await boxOf(name), await boxOf(url)];
+    // The URL field draws its "/o/" prefix inside the same box, so each field is measured by the box around its input.
+    const [nameBox, urlBox] = [await boxOf(name.locator('xpath=..')), await boxOf(url.locator('xpath=..'))];
     expect(nameBox.width).toBeGreaterThanOrEqual(390 - 2 * 16 - 1);
     expect(urlBox.width).toBeGreaterThanOrEqual(390 - 2 * 16 - 1);
     expect(urlBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
@@ -1754,6 +1782,9 @@ test.describe('BR-65: member, invitation and audit lists at 390', () => {
     expect(dialogBox.x).toBeGreaterThanOrEqual(-1);
     expect(dialogBox.x + dialogBox.width).toBeLessThanOrEqual(390 + 1);
     expect(dialogBox.width).toBeGreaterThanOrEqual(390 - 2);
+    // Focus starts in the member search with its suggestions open: the first Escape closes them, the second the dialog.
+    await page.keyboard.press('Escape');
+    await expect(dialog.getByRole('combobox')).toHaveAttribute('aria-expanded', 'false');
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expectPagerWorks(page);
@@ -1899,6 +1930,8 @@ test.describe('BR-65: platform pages at 390', () => {
     await expect(page.getByRole('heading', { name: 'Overview', level: 2 })).toBeVisible();
     expect(await factsOf(page)).toEqual(phoneFacts);
     await page.setViewportSize({ width: 390, height: 844 });
+    // The shell's media query settles a frame after the resize: wait for the phone's menu control before measuring.
+    await expect(bar(page).getByRole('button', { name: 'Open menu' })).toBeVisible();
     await expectPageFits(page, 390);
 
     // The header actions stay inside the window and each opens what it names.
