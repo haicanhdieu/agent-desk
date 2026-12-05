@@ -4,6 +4,7 @@ import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   AGENT_KIND_CAPABILITIES,
+  DEFAULT_TICKET_PROMPT_TEMPLATE,
   isEffortSupported,
   AgentKind,
   CredentialType,
@@ -269,6 +270,9 @@ interface RunDetails {
   command: string;
   skillName: string | null;
   prompt: string | null;
+  /** The ticket prompt template snapshotted at intake; null means the built-in default. */
+  promptTemplate: string | null;
+  ticketUrl: string | null;
   ticketRef: string;
   ticketKind: TicketKind;
   checkoutRef: string;
@@ -386,6 +390,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         command: runs.command,
         skillName: runs.skillName,
         prompt: runs.prompt,
+        promptTemplate: runs.promptTemplate,
+        ticketUrl: runs.ticketUrl,
         ticketRef: runs.ticketRef,
         ticketKind: runs.ticketKind,
         checkoutRef: runs.checkoutRef,
@@ -438,6 +444,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       command: r.command,
       skillName: r.skillName,
       prompt: r.prompt,
+      promptTemplate: r.promptTemplate,
+      ticketUrl: r.ticketUrl,
       ticketRef: r.ticketRef,
       ticketKind: TicketKind.parse(r.ticketKind),
       checkoutRef: r.checkoutRef,
@@ -684,6 +692,15 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     if (!resume && d.orgStatus === 'suspended') {
       throw ApplicationFailure.nonRetryable('the organization is suspended', 'OrgSuspended');
     }
+    // The first start renders the ticket prompt, which needs the ticket URL and the repository. A resume builds no
+    // prompt (the pod resumes its session), so an older run without a URL still resumes.
+    if (!resume && (!d.ticketUrl || !d.repoPath)) {
+      throw ApplicationFailure.nonRetryable(
+        !d.ticketUrl
+          ? 'the run has no ticket URL, so its prompt cannot be built'
+          : 'the project has no repository path',
+      );
+    }
     // A resume happens long after `ctx` was loaded: the agent and its credential are read fresh (the agent may be gone).
     const credCtx = resume ? { ...ctx, agentId: d.agentId } : ctx;
     let saved: Awaited<ReturnType<typeof readCredentialSecret>> = null;
@@ -790,8 +807,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const prompt = buildPrompt({
         ...promptSourceOf(d),
         ticketKind: d.ticketKind,
+        template: d.promptTemplate ?? DEFAULT_TICKET_PROMPT_TEMPLATE,
         ticketRef: d.ticketRef,
-        cli: codeHost.cliName(),
+        ticketUrl: d.ticketUrl ?? '',
         repoPath: d.repoPath,
         args: d.args,
       });

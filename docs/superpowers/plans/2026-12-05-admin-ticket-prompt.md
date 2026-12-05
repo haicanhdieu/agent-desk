@@ -222,11 +222,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `buildPrompt` and `renderPromptTemplate` (Task 3), `runs.promptTemplate` and `runs.ticketUrl` (Task 2), `DEFAULT_TICKET_PROMPT_TEMPLATE` (Task 1).
 - Produces: `startRun` calls `buildPrompt({ ...promptSourceOf(d), template: d.promptTemplate ?? DEFAULT_TICKET_PROMPT_TEMPLATE, ticketKind, ticketRef, ticketUrl: d.ticketUrl, repoPath: d.repoPath, args: d.args })`; a null or empty `ticketUrl` or `repoPath` throws `ApplicationFailure.nonRetryable` before any Secret or Job is created. The loader of `d` selects the two new fields. Removes the deprecated `promptSystemLines` use.
 
-- [ ] **Step 1: Write failing tests** in `run.activities.int.test.ts` (read PROMPT via `kube.podEnv`): snapshot template with a marker renders with the real URL, repo and args; null snapshot renders the default; setting a different row after seeding leaves PROMPT unchanged; a retry keeps the first `final_prompt`; resume reuses the snapshot; args with braces, `$&`, newlines render literally on one line; missing ticket URL and missing repository each fail non-retryable with no Job in the fake kube; `final_prompt` is redacted.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.activities`. Expected: FAIL.
-- [ ] **Step 3: Implement** the change in the activity.
-- [ ] **Step 4: Run** the same plus `pnpm --filter @agentdesk/worker typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(worker): start runs from the prompt snapshot`.
+- [x] **Step 1: Write failing tests** in `run.activities.int.test.ts` (read PROMPT via `kube.podEnv`): snapshot template with a marker renders with the real URL, repo and args; null snapshot renders the default; setting a different row after seeding leaves PROMPT unchanged; a retry keeps the first `final_prompt`; resume reuses the snapshot; args with braces, `$&`, newlines render literally on one line; missing ticket URL and missing repository each fail non-retryable with no Job in the fake kube; `final_prompt` is redacted.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.activities`. Expected: FAIL.
+- [x] **Step 3: Implement** the change in the activity.
+- [x] **Step 4: Run** the same plus `pnpm --filter @agentdesk/worker typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(worker): start runs from the prompt snapshot`.
 
 ### Task 6: API platform prompt templates and previews
 
