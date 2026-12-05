@@ -1803,9 +1803,9 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 - Covers BR-25, BR-26, BR-39, BR-40: TC-25.1, TC-26.1, TC-39.1, TC-39.2, TC-40.1 (local, fake OIDC issuer "Dev SSO"); TC-40.2, TC-40.3 (mock). TC-23.2's API refusal is in Task 46.
 
-- [ ] **Step 1: Write** both specs.
-- [ ] **Step 2: Run** them; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for OIDC sign-in`.
+- [x] **Step 1: Write** both specs.
+- [x] **Step 2: Run** them; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for OIDC sign-in`.
 
 ### Task 48: E2E: comments start runs through linked accounts (local)
 
