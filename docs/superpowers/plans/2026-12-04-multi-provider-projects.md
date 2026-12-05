@@ -1650,11 +1650,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: `GET /api/me/linked-accounts` (own rows grouped per installed identity provider, sorted by provider then login; `neededBy` = projects in each of the person's orgs, read per org under `withOrg` and `visibleProjects`, where they hold `run:create` and have no account at the board provider); `POST /api/me/linked-accounts/:provider/start` (unknown/not identity → 404; state HMAC-signed with `{ userId, provider, nonce, exp }`, 10 min; `selectAccount: true` when they already have one there); `GET /api/me/linked-accounts/:provider/callback` (state must match the session user and path provider; then `completeLink`; insert; same user + same account → redirect `?link=already_yours&login=`; another user → `?link=linked_to_other` with no name; success → `?link=linked&login=`; tokens dropped); `DELETE /api/me/linked-accounts/:linkedAccountId` (own row only; other/unknown → 404; a body `userId` ignored); `ProjectDto.boardLinkRequired`/`codeLinkRequired` true only when the viewer holds `run:create` and has no account at that provider (replaces the Task 36 placeholder).
 
-- [ ] **Step 1: Write failing tests**: `lists only own rows` (two users), `DELETE another person's row answers 404`, `a replayed state is refused`, `a state for provider A redeemed on provider B is refused`, `a state redeemed by another signed-in user is refused`, `re-linking the same account adds no row and reports already_yours` (BR-21), `an account of another user reports linked_to_other with no name` (BR-20), `two accounts at one provider both link` (BR-19), `neededBy lists a project only where the person has run:create` (viewer excluded, org B project never leaks), `no token in any row or DTO`; projects int: `boardLinkRequired true for a member without a fake-board account, false for a viewer`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- linked-accounts projects`; expect FAIL.
-- [ ] **Step 3: Implement**; register the controller.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): link and unlink provider accounts from the profile`.
+- [x] **Step 1: Write failing tests**: `lists only own rows` (two users), `DELETE another person's row answers 404`, `a replayed state is refused`, `a state for provider A redeemed on provider B is refused`, `a state redeemed by another signed-in user is refused`, `re-linking the same account adds no row and reports already_yours` (BR-21), `an account of another user reports linked_to_other with no name` (BR-20), `two accounts at one provider both link` (BR-19), `neededBy lists a project only where the person has run:create` (viewer excluded, org B project never leaks), `no token in any row or DTO`; projects int: `boardLinkRequired true for a member without a fake-board account, false for a viewer`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- linked-accounts projects`; expect FAIL.
+- [x] **Step 3: Implement**; register the controller.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(api): link and unlink provider accounts from the profile`.
 
 ### Task 42: Storybook: Profile, sign-in methods, account menu and unlinked banner
 

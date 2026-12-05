@@ -31,6 +31,13 @@ describe('routeEntryFor', () => {
       entry: routeAccess['connections.install'],
     });
   });
+  it('maps the account link callback to me.startLink', () => {
+    expect(routeEntryFor('GET', '/api/me/linked-accounts/:provider/callback')).toEqual({
+      kind: 'route',
+      key: 'me.startLink',
+      entry: routeAccess['me.startLink'],
+    });
+  });
   it('sends /dev routes to the dev kind', () => {
     expect(routeEntryFor('POST', '/dev/fake/comments')).toEqual({ kind: 'dev' });
   });
