@@ -1,4 +1,6 @@
 /** The one thing resolveRunAuthor needs from a code host: the git identity that credits a person. */
+import type { ProviderId, TicketSide } from '@agentdesk/contracts';
+
 export interface CommitIdentityResolver {
   /** Null when the login or id is not valid for the provider. */
   commitIdentity(user: { login: string; externalId: string }): { name: string; email: string } | null;
@@ -29,14 +31,32 @@ const isSafeValue = (v: string): boolean => v.length > 0 && !v.startsWith('-') &
  * that fails the generic guard falls back to the bot too.
  */
 export function resolveRunAuthor(
-  run: { triggeredBy: string | null; triggeredByExternalId: string | null },
+  run: {
+    triggeredBy: string | null;
+    triggeredByExternalId: string | null;
+    ticketSide: TicketSide;
+    ownerUserId: string | null;
+  },
+  // The provider of the project's code connection; the owner's accounts passed in are already limited to it.
+  _codeProvider: ProviderId,
+  ownerCodeAccounts: { login: string; externalId: string }[],
   bot: { name: string; email: string },
-  codeHost: CommitIdentityResolver,
+  code: CommitIdentityResolver,
 ): RunAuthor {
   const fallback: RunAuthor = { ...bot, authorizedBy: bot.name };
   const { triggeredBy, triggeredByExternalId } = run;
-  if (triggeredBy === null || triggeredBy === bot.name || triggeredByExternalId === null) return fallback;
-  const identity = codeHost.commitIdentity({ login: triggeredBy, externalId: triggeredByExternalId });
+  let person: { login: string; externalId: string } | null = null;
+  if (run.ticketSide === 'code') {
+    // The comment is on the code host: the commenter is the account that wrote it.
+    if (triggeredBy !== null && triggeredBy !== bot.name && triggeredByExternalId !== null) {
+      person = { login: triggeredBy, externalId: triggeredByExternalId };
+    }
+  } else if (run.ownerUserId !== null && ownerCodeAccounts.length === 1) {
+    // Board-side: never guess between a person's accounts, so with none or several there it is the bot (BR-44).
+    person = ownerCodeAccounts[0] ?? null;
+  }
+  if (person === null) return fallback;
+  const identity = code.commitIdentity(person);
   if (identity === null || !isSafeValue(identity.name) || !isSafeValue(identity.email)) return fallback;
-  return { name: identity.name, email: identity.email, authorizedBy: triggeredBy };
+  return { name: identity.name, email: identity.email, authorizedBy: person.login };
 }

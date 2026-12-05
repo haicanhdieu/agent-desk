@@ -232,13 +232,16 @@ describe('loadAccess', () => {
 });
 
 describe('findLinkedUser', () => {
+  const seedLink = (userId: string, externalId: string) =>
+    admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`, [
+      userId,
+      externalId,
+    ]);
+
   it('finds the user linked to a provider account and nothing else', async () => {
     const alice = await makeUser('alice2');
     const externalId = `alice-${alice}`;
-    await admin.query(
-      `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
-      [randomUUID(), externalId, alice],
-    );
+    await seedLink(alice, externalId);
     const orgId = randomUUID();
     await withOrg(db, orgId, async (tx) => {
       expect(await findLinkedUser(tx, 'fake', externalId)).toBe(alice);
@@ -247,30 +250,14 @@ describe('findLinkedUser', () => {
     });
   });
 
-  it('returns null when two users carry the same provider account', async () => {
+  it('refuses a second link of the same provider account and still returns the first owner', async () => {
     const a = await makeUser('amb-a');
     const b = await makeUser('amb-b');
     const externalId = `shared-${a}`;
-    for (const u of [a, b]) {
-      await admin.query(
-        `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
-        [randomUUID(), externalId, u],
-      );
-    }
-    await withOrg(db, randomUUID(), async (tx) => {
-      expect(await findLinkedUser(tx, 'fake', externalId)).toBeNull();
-    });
-  });
-
-  it('still returns the user when one user has the same provider account twice', async () => {
-    const a = await makeUser('dup-a');
-    const externalId = `dup-${a}`;
-    for (let n = 0; n < 2; n++) {
-      await admin.query(
-        `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
-        [randomUUID(), externalId, a],
-      );
-    }
+    await seedLink(a, externalId);
+    // Another user, and the same user again: both hit the unique (provider, external_id) key.
+    await expect(seedLink(b, externalId)).rejects.toThrow(/linked_accounts_provider_external_id_key/);
+    await expect(seedLink(a, externalId)).rejects.toThrow(/linked_accounts_provider_external_id_key/);
     await withOrg(db, randomUUID(), async (tx) => {
       expect(await findLinkedUser(tx, 'fake', externalId)).toBe(a);
     });

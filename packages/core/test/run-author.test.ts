@@ -12,9 +12,18 @@ const trustingHost: Host = {
 };
 const refusingHost: Host = { commitIdentity: () => null };
 
+const alice = { login: 'alice', externalId: '42' };
+const codeRun = { triggeredBy: 'alice', triggeredByExternalId: '42', ticketSide: 'code' as const, ownerUserId: null };
+const boardRun = { triggeredBy: 'ann', triggeredByExternalId: '7', ticketSide: 'board' as const, ownerUserId: 'u1' };
+const authorOf = (
+  run: Parameters<typeof resolveRunAuthor>[0],
+  accounts: { login: string; externalId: string }[],
+  host = trustingHost,
+) => resolveRunAuthor(run, 'fake', accounts, bot, host);
+
 describe('resolveRunAuthor', () => {
-  it('credits the person who triggered the run', () => {
-    expect(resolveRunAuthor({ triggeredBy: 'alice', triggeredByExternalId: '42' }, bot, trustingHost)).toEqual({
+  it('credits the commenter when the trigger is on the code host', () => {
+    expect(authorOf(codeRun, [])).toEqual({
       name: 'alice',
       email: '42+alice@users.noreply.example.com',
       authorizedBy: 'alice',
@@ -23,24 +32,44 @@ describe('resolveRunAuthor', () => {
 
   it('passes the login and external id to the adapter', () => {
     let seen: unknown;
-    resolveRunAuthor({ triggeredBy: 'alice', triggeredByExternalId: '42' }, bot, {
-      commitIdentity: (u) => ((seen = u), null),
+    authorOf(codeRun, [], { commitIdentity: (u) => ((seen = u), null) });
+    expect(seen).toEqual(alice);
+  });
+
+  it('credits the only linked account of the owner at the code provider when the trigger is on the board', () => {
+    expect(authorOf(boardRun, [{ login: 'ann-gh', externalId: '99' }])).toEqual({
+      name: 'ann-gh',
+      email: '99+ann-gh@users.noreply.example.com',
+      authorizedBy: 'ann-gh',
     });
-    expect(seen).toEqual({ login: 'alice', externalId: '42' });
+  });
+
+  it('falls back to the bot when the owner has no account at the code provider', () => {
+    expect(authorOf(boardRun, [])).toEqual(botAuthor);
+  });
+
+  it('falls back to the bot when the owner has several accounts at the code provider', () => {
+    const two = [
+      { login: 'ann-a', externalId: '1' },
+      { login: 'ann-b', externalId: '2' },
+    ];
+    expect(authorOf(boardRun, two)).toEqual(botAuthor);
+  });
+
+  it('falls back to the bot on a board trigger with no owner', () => {
+    expect(authorOf({ ...boardRun, ownerUserId: null }, [{ login: 'ann-gh', externalId: '99' }])).toEqual(botAuthor);
   });
 
   it.each([
-    ['no trigger person (older run)', { triggeredBy: null, triggeredByExternalId: '42' }],
-    ['the bot itself', { triggeredBy: 'agentdesk[bot]', triggeredByExternalId: '42' }],
-    ['no external id', { triggeredBy: 'alice', triggeredByExternalId: null }],
+    ['no trigger person (older run)', { ...codeRun, triggeredBy: null }],
+    ['the bot itself', { ...codeRun, triggeredBy: 'agentdesk[bot]' }],
+    ['no external id', { ...codeRun, triggeredByExternalId: null }],
   ])('falls back to the bot for %s', (_label, run) => {
-    expect(resolveRunAuthor(run, bot, trustingHost)).toEqual(botAuthor);
+    expect(authorOf(run, [])).toEqual(botAuthor);
   });
 
   it('falls back to the bot when the adapter refuses the identity', () => {
-    expect(resolveRunAuthor({ triggeredBy: 'alice', triggeredByExternalId: '42' }, bot, refusingHost)).toEqual(
-      botAuthor,
-    );
+    expect(authorOf(codeRun, [], refusingHost)).toEqual(botAuthor);
   });
 
   it.each([
@@ -50,8 +79,8 @@ describe('resolveRunAuthor', () => {
     ['a leading dash', { name: '-alice', email: 'a@x.y' }],
     ['an empty name', { name: '', email: 'a@x.y' }],
     ['an empty email', { name: 'alice', email: '' }],
-  ])('falls back to the bot when an adapter returns an identity with %s', (_label, identity) => {
+  ])('an unsafe login falls back to the bot when an adapter returns an identity with %s', (_label, identity) => {
     const host: Host = { commitIdentity: () => identity };
-    expect(resolveRunAuthor({ triggeredBy: 'alice', triggeredByExternalId: '42' }, bot, host)).toEqual(botAuthor);
+    expect(authorOf(codeRun, [], host)).toEqual(botAuthor);
   });
 });
