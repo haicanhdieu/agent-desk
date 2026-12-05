@@ -72,6 +72,7 @@ describe('GitLab code part', () => {
     const { code } = setup();
     expect(code.gitCredentialUsername()).toBe('oauth2');
     expect(code.cliTokenEnvName()).toBe('GITLAB_TOKEN');
+    expect(code.cliName()).toBe('glab');
   });
 
   it('checkoutRef handles !5', () => {

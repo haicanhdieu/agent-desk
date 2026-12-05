@@ -180,6 +180,7 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
 
     gitCredentialUsername: () => 'x-access-token',
     cliTokenEnvName: () => 'GH_TOKEN',
+    cliName: () => 'gh',
 
     checkoutRef({ kind, ref, defaultBranch }) {
       if (kind === 'pr') {

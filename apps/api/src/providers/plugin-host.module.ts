@@ -20,7 +20,7 @@ function pluginLog(): { warn(fields: object, msg: string): void } {
   return { warn: (f, m) => logger.warn(`${m} ${JSON.stringify(f)}`) };
 }
 
-/** The installed provider plugins and the host that binds a connection to one. Nothing calls it yet (Task 22 swaps the adapters). */
+/** The installed provider plugins and the host that binds a connection to one; every route and activity that talks to a provider goes through it. */
 @Global()
 @Module({
   providers: [

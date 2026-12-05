@@ -64,3 +64,8 @@ No gap is breaking, so nothing blocks phase 1. G1 touches the webhook route Task
 ## Consequences
 
 Adding a provider is a new `plugins/<provider>` package plus an id in `PROVIDER_PLUGINS`. Core, db, contracts and the apps stay provider-neutral. The SDK is a compatibility surface: changing it needs a version decision (additive within a major) and an update to the test kit and the fake plugin. Plugins cannot reach tenant data, SecretStore or each other, which keeps rules 4 to 6 enforceable by the host. The built-in packages ship in the api and worker images, so a plugin is not yet isolated at run time; the plain-data rule keeps that door open. Webhook, credential and connection code is on a sensitive path: `review:sensitive` and a high-effort security review.
+
+### Known limits of the GitLab plugin
+
+- **Merge request comments need webhooks.** The worker poll does not call `pollChangeRequestEvents` yet: mixed-project polling (a GitLab board with a code connection of another provider, and the reverse) is a later task. A GitLab project that wants merge request comments uses webhook intake.
+- **The pod gets the connection's whole token.** `mintWorkspaceToken` returns the connection's project or group access token, not one narrowed to the repository, because GitLab has no call that mints a repository-scoped token from another token. Use a project access token with the least role that works. The token is mounted as a file, never an env var, and redacted from run output.

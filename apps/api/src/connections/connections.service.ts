@@ -368,7 +368,7 @@ export class ConnectionsService {
 
   /**
    * Saves a completed connect: the row (created, refreshed, or kept and re-activated on a reconnect), its credential
-   * and a fresh webhook secret in the SecretStore, the provider's webhook where the connection acts as a person or
+   * and its webhook secret (kept on a reconnect, new otherwise) in the SecretStore, the provider's webhook where the connection acts as a person or
    * with a pasted token, and polling projects that were paused for a revoked token.
    */
   private async save(i: {
@@ -401,7 +401,10 @@ export class ConnectionsService {
       if (isUniqueViolation(err)) throw new ConflictException('Connection already exists');
       throw err;
     }
-    await this.host.saveCredential(orgId, row.id, completed.credential, randomBytes(32).toString('hex'));
+    // A reconnect keeps the webhook secret: a hook registered earlier (or left behind on the provider) still verifies,
+    // and a failed registration cannot strand a secret that matches no hook.
+    const webhookSecret = (await this.host.webhookSecret(orgId, row.id)) ?? randomBytes(32).toString('hex');
+    await this.host.saveCredential(orgId, row.id, completed.credential, webhookSecret);
     await this.registerWebhook(provider, method, row, completed.credential);
     await this.resumeRevokedPolling(orgId, row.id);
     return row;

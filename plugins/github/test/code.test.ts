@@ -169,6 +169,7 @@ describe('repo and CLI facts', () => {
   it('names the git user and the CLI token variable', () => {
     expect(code.gitCredentialUsername()).toBe('x-access-token');
     expect(code.cliTokenEnvName()).toBe('GH_TOKEN');
+    expect(code.cliName()).toBe('gh');
   });
 
   it('ships no runner tools (gh stays baked in)', () => {

@@ -353,3 +353,52 @@ describe('checkConnection', () => {
     );
   });
 });
+
+describe('registerWebhook', () => {
+  const token: ConnectionContext = {
+    connectionId: 'c2',
+    externalId: '583231',
+    config: {},
+    credential: { token: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz' },
+  };
+  const url = 'https://desk.test/webhooks/github/o/c2';
+  const repos = (list: unknown[]): RecordedExchange => ({
+    method: 'GET',
+    url: `${API}/user/repos?per_page=100&sort=pushed&affiliation=owner%2Corganization_member`,
+    status: 200,
+    body: list,
+  });
+
+  it('is offered, so a token or person connection in webhook mode receives events (R1-6)', () => {
+    expect(connectOf(spied([]).fetch).registerWebhook).toBeTypeOf('function');
+  });
+
+  it('posts a signed issue_comment hook on each administered repository and skips one that has it', async () => {
+    const t = spied([
+      repos([
+        { full_name: 'acme/api', permissions: { admin: true } },
+        { full_name: 'acme/docs', permissions: { admin: true } },
+        { full_name: 'acme/readonly', permissions: { admin: false } },
+      ]),
+      { method: 'GET', url: `${API}/repos/acme/api/hooks?per_page=100`, status: 200, body: [] },
+      { method: 'POST', url: `${API}/repos/acme/api/hooks`, status: 201, body: { id: 1 } },
+      { method: 'GET', url: `${API}/repos/acme/docs/hooks?per_page=100`, status: 200, body: [{ config: { url } }] },
+    ]);
+    await connectOf(t.fetch).registerWebhook?.(token, { url, secret: 's3cret' });
+    const posts = t.seen.filter((s) => s.method === 'POST');
+    expect(posts.map((p) => p.url)).toEqual([`${API}/repos/acme/api/hooks`]);
+    expect(sentJson(posts[0])).toEqual({
+      name: 'web',
+      active: true,
+      events: ['issue_comment'],
+      config: { url, content_type: 'json', secret: 's3cret', insecure_ssl: '0' },
+    });
+  });
+
+  it('has nothing to register on when the credential administers no repository', async () => {
+    const t = spied([repos([{ full_name: 'acme/readonly', permissions: { admin: false } }])]);
+    await expect(connectOf(t.fetch).registerWebhook?.(token, { url, secret: 's' })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+  });
+});

@@ -222,6 +222,7 @@ describe('registerWebhook', () => {
   it('registerWebhook posts the hook with the secret', async () => {
     const { part, sent } = connectOf([
       projects([{ id: 3, path_with_namespace: 'acme/widgets' }]),
+      { method: 'GET', url: `${API}/projects/3/hooks`, status: 200, body: [] },
       { method: 'POST', url: `${API}/projects/3/hooks`, status: 201, body: { id: 9 } },
     ]);
     await part.registerWebhook?.(ctx, { url: 'https://desk.test/webhooks/gitlab/o/c1', secret: 's3cret' });
@@ -233,6 +234,21 @@ describe('registerWebhook', () => {
       enable_ssl_verification: true,
     });
     expect(sent[0]?.url).toContain('min_access_level=40');
+  });
+
+  it('does not add a second hook for a URL the project already has (a reconnect)', async () => {
+    const url = 'https://desk.test/webhooks/gitlab/o/c1';
+    const { part, sent } = connectOf([
+      projects([
+        { id: 3, path_with_namespace: 'acme/widgets' },
+        { id: 4, path_with_namespace: 'acme/gadgets' },
+      ]),
+      { method: 'GET', url: `${API}/projects/3/hooks`, status: 200, body: [{ id: 1, url }] },
+      { method: 'GET', url: `${API}/projects/4/hooks`, status: 200, body: [{ id: 2, url: 'https://other.test/h' }] },
+      { method: 'POST', url: `${API}/projects/4/hooks`, status: 201, body: { id: 9 } },
+    ]);
+    await part.registerWebhook?.(ctx, { url, secret: 's3cret' });
+    expect(sent.filter((s) => s.method === 'POST').map((s) => s.url)).toEqual([`${API}/projects/4/hooks`]);
   });
 
   it('has nothing to register on when the credential reaches no project it maintains', async () => {

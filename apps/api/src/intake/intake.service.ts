@@ -44,7 +44,8 @@ export class IntakeService {
     };
   }
 
-  process(event: IntakeTicketEvent, channel: IntakeChannel): Promise<IntakeResult> {
-    return processTicketEvent(this.deps, event, channel);
+  /** `onlyOrgId` limits the match to one org's projects (the per-connection webhook route). */
+  process(event: IntakeTicketEvent, channel: IntakeChannel, onlyOrgId?: string): Promise<IntakeResult> {
+    return processTicketEvent(this.deps, event, channel, undefined, onlyOrgId);
   }
 }

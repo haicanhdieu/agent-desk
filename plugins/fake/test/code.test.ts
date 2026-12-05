@@ -38,6 +38,7 @@ describe('fake code part: repos and identity', () => {
     );
     expect(code.gitCredentialUsername()).toBe('x-access-token');
     expect(code.cliTokenEnvName()).toBe('GH_TOKEN');
+    expect(code.cliName()).toBe('gh');
     expect(code.runnerTools).toEqual([]);
   });
 

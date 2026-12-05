@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ProjectList } from './board';
 import type { GitlabClient } from './client';
 
+const ExistingHooks = z.array(z.object({ url: z.string() }));
 const HookTargets = z.array(z.object({ id: z.number().int(), path_with_namespace: z.string() }));
 /** Hooks need the Maintainer role; the plugin registers on a few projects at most. */
 const MAINTAINER = 40;
@@ -104,7 +105,11 @@ export function createConnectPart(client: GitlabClient): ConnectPart {
       return credential.expiresAt ?? null;
     },
 
-    /** One note-events hook, carrying the secret as its token, on each project the credential maintains. */
+    /**
+     * One note-events hook, carrying the secret as its token, on each project the credential maintains. A project that
+     * already has a hook for this URL is left alone: the URL names the connection and a reconnect keeps its secret, so
+     * the old hook still verifies and a second one would only deliver every event twice.
+     */
     async registerWebhook(ctx, { url, secret }) {
       const token = client.tokenFor(ctx);
       const res = await client.request(token, 'GET', '/projects', {
@@ -113,6 +118,11 @@ export function createConnectPart(client: GitlabClient): ConnectPart {
       const targets = client.parse(HookTargets, res.data);
       if (targets.length === 0) throw new PluginError('not_found');
       for (const target of targets) {
+        const existing = client.parse(
+          ExistingHooks,
+          (await client.request(token, 'GET', `/projects/${target.id}/hooks`)).data,
+        );
+        if (existing.some((h) => h.url === url)) continue;
         await client.request(token, 'POST', `/projects/${target.id}/hooks`, {
           body: { url, token: secret, note_events: true, enable_ssl_verification: true },
         });

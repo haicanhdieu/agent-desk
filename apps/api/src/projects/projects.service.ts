@@ -222,7 +222,7 @@ export class ProjectsService {
     const boundOf = (conn: ConnectionRow): Promise<BoundConnection | null> => {
       let b = bound.get(conn.id);
       if (!b) {
-        b = this.host.bind(conn).catch((err: unknown) => {
+        b = this.host.bind(conn, { credential: false }).catch((err: unknown) => {
           this.logger.warn(
             `bind failed for connection ${conn.id}: ${err instanceof Error ? err.name : 'unknown error'}`,
           );

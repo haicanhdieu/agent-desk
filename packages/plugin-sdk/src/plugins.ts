@@ -73,6 +73,8 @@ export interface CodePart {
   fileUrlBase(ctx: ConnectionContext, i: { repoPath: string; ref: string }): Promise<string | null>;
   gitCredentialUsername(): string;
   cliTokenEnvName(): string;
+  /** The command-line client of the provider that the agent is told to use for tickets (`gh`, `glab`). */
+  cliName(): string;
   checkoutRef(i: { kind: TicketKind; ref: string; defaultBranch?: string }): string;
   commitIdentity(i: { login: string; externalId: string }): { name: string; email: string } | null;
   listSkills(ctx: ConnectionContext, t: RepoTarget): Promise<{ name: string; description: string; folder: string }[]>;

@@ -271,7 +271,6 @@ interface RunDetails {
   prompt: string | null;
   ticketRef: string;
   ticketKind: TicketKind;
-  ticketNumber: number;
   checkoutRef: string;
   args: string;
   outbox: Record<string, unknown>;
@@ -389,7 +388,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         prompt: runs.prompt,
         ticketRef: runs.ticketRef,
         ticketKind: runs.ticketKind,
-        ticketNumber: runs.ticketNumber,
         checkoutRef: runs.checkoutRef,
         args: runs.args,
         outbox: runs.outbox,
@@ -434,7 +432,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       .select({ slug: organization.slug, status: organization.status })
       .from(organization)
       .where(eq(organization.id, orgId));
-    const ticketNumber = r.ticketNumber ?? Number.parseInt(r.ticketRef.replace(/^#/, ''), 10);
     return {
       number: r.number,
       status: RunStatus.parse(r.status),
@@ -443,7 +440,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       prompt: r.prompt,
       ticketRef: r.ticketRef,
       ticketKind: TicketKind.parse(r.ticketKind),
-      ticketNumber: Number.isInteger(ticketNumber) ? ticketNumber : 0,
       checkoutRef: r.checkoutRef,
       args: r.args ?? '',
       outbox: r.outbox,
@@ -794,7 +790,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       const prompt = buildPrompt({
         ...promptSourceOf(d),
         ticketKind: d.ticketKind,
-        ticketNumber: d.ticketNumber,
+        ticketRef: d.ticketRef,
+        cli: codeHost.cliName(),
         repoPath: d.repoPath,
         args: d.args,
       });

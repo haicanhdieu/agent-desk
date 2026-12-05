@@ -220,6 +220,7 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
 
     gitCredentialUsername: () => 'oauth2',
     cliTokenEnvName: () => 'GITLAB_TOKEN',
+    cliName: () => 'glab',
 
     checkoutRef({ kind, ref, defaultBranch }) {
       if (kind === 'pr') return `refs/merge-requests/${mergeRequestNumber(ref)}/head`;

@@ -53,6 +53,7 @@ function stubHost(): PluginHost {
     repoUrl: async (_ctx: unknown, i: { repoPath: string }) => `https://fake.invalid/${i.repoPath}.git`,
     gitCredentialUsername: () => 'x-access-token',
     cliTokenEnvName: () => 'GH_TOKEN',
+    cliName: () => 'gh',
   } as unknown as Runtime['code'];
   return createPluginHost({
     db,

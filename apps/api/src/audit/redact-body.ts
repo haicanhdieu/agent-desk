@@ -19,12 +19,23 @@ export const SCRIPT_FIELD_BY_ACTION: Record<string, string> = {
 };
 
 /**
+ * Audit actions whose body carries the plugin-declared connect `fields`: a plugin names its own secret fields (`pat`,
+ * `passphrase`), so matching key names cannot be trusted and everything under `fields` is dropped.
+ */
+export const DROPPED_FIELD_BY_ACTION: Record<string, string> = {
+  'POST connections.connectForm': 'fields',
+  'POST connections.reconnect': 'fields',
+};
+
+/**
  * Copy of a request body without secret-bearing keys, at any depth. Non-object input yields `{}`.
  * For actions in `SCRIPT_FIELD_BY_ACTION` the script field becomes `{ sha256, bytes }` (dropped if not a string).
  */
 export function redactBody(body: unknown, action?: string): Record<string, unknown> {
   const out = redact(body);
   if (!isRecord(out)) return {};
+  const dropped = action === undefined ? undefined : DROPPED_FIELD_BY_ACTION[action];
+  if (dropped !== undefined) delete out[dropped];
   const field = action === undefined ? undefined : SCRIPT_FIELD_BY_ACTION[action];
   if (field === undefined || !isRecord(body) || !(field in body)) return out;
   delete out[field];

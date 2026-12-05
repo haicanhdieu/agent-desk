@@ -125,15 +125,16 @@ export class WebhooksController {
     });
     if (parsed === null) return { outcome: 'ignored' };
     if (parsed.event.externalId !== bound.row.externalId) throw new UnauthorizedException('Invalid signature');
-    return this.intakeEvent(provider, parsed, reply);
+    return this.intakeEvent(provider, parsed, reply, orgId.data);
   }
 
   private async intakeEvent(
     provider: string,
     parsed: NonNullable<Awaited<ReturnType<WebhookPartOf['parseWebhook']>>>,
     reply: FastifyReply,
+    onlyOrgId?: string,
   ): Promise<WebhookResponse> {
-    const result = await this.intake.process({ ...parsed.event, provider, side: parsed.side }, 'webhook');
+    const result = await this.intake.process({ ...parsed.event, provider, side: parsed.side }, 'webhook', onlyOrgId);
     if (result.outcome === 'run_created') void reply.status(202);
     // A suspension is not revealed to the sender: same body as an event with no command (ADR-0038).
     if (result.outcome === 'ignored_org_suspended') return { outcome: 'ignored' };

@@ -11,6 +11,16 @@ const UserInstallations = z.object({
   ),
 });
 
+const AdminRepos = z.array(
+  z.object({
+    full_name: z.string().regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/),
+    permissions: z.object({ admin: z.boolean() }).optional(),
+  }),
+);
+const RepoHooks = z.array(z.object({ config: z.object({ url: z.string().optional() }).optional() }));
+/** Hooks need repository admin; a token or person connection registers on the most recently pushed ones at most. */
+const MAX_HOOKS = 20;
+
 const DIGITS = /^[1-9]\d{0,17}$/;
 
 function manageUrl(login: string, type: string | undefined, id: string): string {
@@ -141,6 +151,38 @@ export function createConnectPart(client: GithubClient): ConnectPart {
 
     credentialExpiresAt(credential) {
       return credential.expiresAt ?? null;
+    },
+
+    /**
+     * One `issue_comment` hook, signed with the secret, on each repository the credential administers. A repository that
+     * already has a hook for this URL is left alone: the URL names the connection and a reconnect keeps its secret.
+     */
+    async registerWebhook(ctx, { url, secret }) {
+      const auth = client.authFor(ctx);
+      if (auth.kind !== 'bearer') throw new PluginError('not_found');
+      const res = await client.request(auth, 'GET', '/user/repos', {
+        query: { per_page: 100, sort: 'pushed', affiliation: 'owner,organization_member' },
+      });
+      const targets = client
+        .parse(AdminRepos, res.data)
+        .filter((r) => r.permissions?.admin === true)
+        .slice(0, MAX_HOOKS);
+      if (targets.length === 0) throw new PluginError('not_found');
+      for (const target of targets) {
+        const hooks = client.parse(
+          RepoHooks,
+          (await client.request(auth, 'GET', `/repos/${target.full_name}/hooks`, { query: { per_page: 100 } })).data,
+        );
+        if (hooks.some((h) => h.config?.url === url)) continue;
+        await client.request(auth, 'POST', `/repos/${target.full_name}/hooks`, {
+          body: {
+            name: 'web',
+            active: true,
+            events: ['issue_comment'],
+            config: { url, content_type: 'json', secret, insecure_ssl: '0' },
+          },
+        });
+      }
     },
   };
 }

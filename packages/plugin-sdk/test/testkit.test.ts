@@ -105,6 +105,7 @@ function stubPackage(o: Overrides = {}): ProviderPackage {
           fileUrlBase: () => Promise.resolve(null),
           gitCredentialUsername: () => 'x',
           cliTokenEnvName: () => 'STUB_TOKEN',
+          cliName: () => 'stub',
           checkoutRef: () => 'main',
           commitIdentity: () => null,
           listSkills: () => Promise.resolve([]),

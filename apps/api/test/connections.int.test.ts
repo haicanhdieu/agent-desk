@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { connections, withOrg } from '@agentdesk/db';
+import type { PluginHost } from '@agentdesk/core';
+import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { signState } from '../src/connections/install-state';
 import { ProjectSchedules } from '../src/projects/project-schedules';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -74,6 +76,22 @@ describe('connections', () => {
     });
     const list2 = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: alice } });
     expect(list2.json()).toHaveLength(1);
+  });
+
+  it('a reconnect keeps the connection webhook secret (R1-5)', async () => {
+    const orgId = (await createOrg(t, 'Secret Keep', 'secret-keep')).id;
+    const cookie = await inviteAndLogin(t, orgId, 'secret-keep', 'owner', { type: 'org' });
+    const host = t.app.get<PluginHost>(PLUGIN_HOST);
+    const connect = async () => {
+      const u = (await install(cookie)).json() as { url: string };
+      await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie } });
+    };
+    await connect();
+    const [row] = await withOrg(t.db, orgId, (tx) => tx.select({ id: connections.id }).from(connections));
+    const first = await host.webhookSecret(orgId, row?.id ?? '');
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    await connect();
+    expect(await host.webhookSecret(orgId, row?.id ?? '')).toBe(first);
   });
 
   it('a provider that refuses the redirect lands back on Connections with connectError, and saves nothing', async () => {

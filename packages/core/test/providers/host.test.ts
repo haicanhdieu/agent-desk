@@ -100,6 +100,17 @@ describe('plugin host bind', () => {
     expect(get.mock.calls.map((c) => c[0])).toEqual([connectionSecretName(ORG, CONN)]);
   });
 
+  it('bind with credential:false never reads the SecretStore and gives the plugin an empty credential (R1-7)', async () => {
+    const secrets = new MemorySecretStore();
+    await secrets.put(connectionSecretName(ORG, CONN), { token: 'mine' });
+    const get = vi.spyOn(secrets, 'get');
+    const seen: ConnectionContext[] = [];
+    const { host } = setup({ code: codePart({ listRepos: async (ctx) => (seen.push(ctx), []) }) }, secrets);
+    await (await host.bind(row(), { credential: false })).code().listRepos();
+    expect(get).not.toHaveBeenCalled();
+    expect(seen[0]?.credential).toEqual({});
+  });
+
   it('a connection with no secret binds an empty credential', async () => {
     const seen: ConnectionContext[] = [];
     const { host } = setup({ code: codePart({ listRepos: async (ctx) => (seen.push(ctx), []) }) });

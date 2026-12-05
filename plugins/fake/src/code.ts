@@ -92,6 +92,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
 
     gitCredentialUsername: () => 'x-access-token',
     cliTokenEnvName: () => 'GH_TOKEN',
+    cliName: () => 'gh',
 
     checkoutRef({ kind, ref, defaultBranch }) {
       if (kind !== 'pr') return defaultBranch ?? 'main';

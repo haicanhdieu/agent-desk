@@ -25,6 +25,11 @@ describe('runner Dockerfile', () => {
     expect(text.indexOf('sha256sum -c -')).toBeLessThan(text.indexOf('github-cli.list'));
   });
 
+  it('never glues two absolute paths together in a RUN step (R1-1)', async () => {
+    const text = (await readFile(dockerfile, 'utf8')).replace(/\\\n/g, ' ');
+    expect(text).not.toMatch(/\.[a-z]{2,4}\/(usr|etc|home|run)\//);
+  });
+
   it('the Dockerfile copies install-tools.mjs and agentdesk-tool', async () => {
     const text = await readFile(dockerfile, 'utf8');
     expect(text).toContain('COPY install-tools.mjs /usr/local/lib/agentdesk/install-tools.mjs');

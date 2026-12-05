@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
-import { agents, projects, rules, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
+import { agents, connections, projects, rules, runs, withOrg, type Db, type Tx } from '@agentdesk/db';
 import {
   AGENT_KIND_CAPABILITIES,
   AgentKind,
@@ -15,12 +15,19 @@ import {
   type RuleDto,
   type UpdateRuleRequest,
 } from '@agentdesk/contracts';
-import { PROMPT_PREVIEW_ARGS, PROMPT_PREVIEW_TICKET, promptSystemLines, SkillNotFoundError } from '@agentdesk/core';
+import {
+  PROMPT_PREVIEW_ARGS,
+  PROMPT_PREVIEW_TICKET,
+  promptSystemLines,
+  SkillNotFoundError,
+  type PluginHost,
+} from '@agentdesk/core';
 import { recordAuditChange } from '../audit/audit-changes';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
 import { foreignKeyViolationConstraint, isUniqueViolation } from '../common/pg-errors';
 import { ConflictProblemException, UnprocessableProblemException } from '../common/zod-validation';
+import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { SkillsService } from '../skills/skills.service';
 
 type RuleRow = typeof rules.$inferSelect;
@@ -41,6 +48,7 @@ export class RulesService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SkillsService) private readonly skills: SkillsService,
+    @Inject(PLUGIN_HOST) private readonly host: PluginHost,
   ) {}
 
   private async statsFor(tx: Tx, ruleIds: string[]): Promise<Map<string, { runs30d: number; lastRunAt: Date | null }>> {
@@ -84,16 +92,20 @@ export class RulesService {
   async promptPreview(org: OrgContext, projectId: string): Promise<PromptPreviewDto> {
     return withOrg(this.db, org.orgId, async (tx) => {
       const [project] = await tx
-        .select({ repoPath: projects.repoPath })
+        .select({ repoPath: projects.repoPath, provider: connections.provider })
         .from(projects)
+        .innerJoin(connections, eq(connections.id, projects.codeConnectionId))
         .where(eq(projects.id, projectId))
         .limit(1);
       if (!project) throw new NotFoundException('Project not found');
+      // The registry only: no credential read, no network (the CLI name is a fixed fact of the plugin).
+      const cli = this.host.registry.get(project.provider)?.runtime().code?.cliName() ?? 'provider';
       return {
         systemLines: promptSystemLines({
           ticket: PROMPT_PREVIEW_TICKET,
           repoPath: project.repoPath,
           args: PROMPT_PREVIEW_ARGS,
+          cli,
         }),
       };
     });

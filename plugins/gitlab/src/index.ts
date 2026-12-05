@@ -10,7 +10,6 @@ import { createWebhookPart } from './webhook';
 export { gitlabManifest };
 export { formatIssueRef, formatMergeRequestRef, parseIssueRef } from './refs';
 
-/** The code part (`code`) is added by the GitLab code-host task; the manifest already offers it. */
 import { createCodePart } from './code';
 export const gitlabProvider: ProviderPackage = {
   manifest: gitlabManifest,

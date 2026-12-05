@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -21,13 +21,20 @@ const git = (cwd: string, ...args: string[]) =>
   spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' });
 
 describe('agentdesk-status pushed branches', () => {
-  it('status reports pushed branches', async () => {
+  const sha = (repo: string) => git(repo, 'rev-parse', 'HEAD').stdout.trim();
+  /** A repo with commit A and origin/main at A, plus the baseline the entrypoint would have recorded then. */
+  const setup = async (clonedBranches: string[]) => {
     const repo = await mkdtemp(join(tmpdir(), 'agentdesk-repo-'));
     git(repo, 'init', '-q');
-    git(repo, 'commit', '-q', '--allow-empty', '-m', 'x');
-    git(repo, 'update-ref', 'refs/remotes/origin/feat/one', 'HEAD');
-    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'a');
+    const first = sha(repo);
+    for (const b of clonedBranches) git(repo, 'update-ref', `refs/remotes/origin/${b}`, 'HEAD');
     const dir = await mkdtemp(join(tmpdir(), 'agentdesk-status-'));
+    await writeFile(join(dir, 'branches-baseline'), clonedBranches.map((b) => `${first} ${b}\n`).join(''));
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'b');
+    return { repo, dir };
+  };
+  const report = async (repo: string, dir: string) => {
     const r = spawnSync(process.execPath, [script, 'done', 'ok'], {
       cwd: repo,
       env: { PATH: process.env.PATH, AGENTDESK_STATE_DIR: dir },
@@ -36,7 +43,39 @@ describe('agentdesk-status pushed branches', () => {
     expect(r.status).toBe(0);
     const saved = JSON.parse(await readFile(join(dir, 'state.json'), 'utf8'));
     expect(saved.declared.state).toBe('done');
-    expect([...saved.declared.pushedBranches].sort()).toEqual(['feat/one', 'main']);
+    return saved.declared.pushedBranches as string[] | undefined;
+  };
+
+  it('reports a branch pushed after the clone and not the ones that existed then', async () => {
+    const { repo, dir } = await setup(['main', 'old/branch']);
+    git(repo, 'update-ref', 'refs/remotes/origin/feat/one', 'HEAD');
+    expect(await report(repo, dir)).toEqual(['feat/one']);
+  });
+
+  it('reports a branch that existed at clone time but moved', async () => {
+    const { repo, dir } = await setup(['main', 'feat/one']);
+    git(repo, 'update-ref', 'refs/remotes/origin/feat/one', 'HEAD');
+    expect(await report(repo, dir)).toEqual(['feat/one']);
+  });
+
+  it('reports nothing when only baseline branches exist, however many (the agent pushed nothing)', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => `b${String(i).padStart(2, '0')}`);
+    const { repo, dir } = await setup(many);
+    expect(await report(repo, dir)).toBeUndefined();
+  });
+
+  it('applies the cap after the filter: the agent branch survives 25 older branches', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => `a${String(i).padStart(2, '0')}`);
+    const { repo, dir } = await setup(many);
+    git(repo, 'update-ref', 'refs/remotes/origin/zz-agent', 'HEAD');
+    expect(await report(repo, dir)).toEqual(['zz-agent']);
+  });
+
+  it('reports nothing without a baseline file', async () => {
+    const { repo, dir } = await setup(['main']);
+    await rm(join(dir, 'branches-baseline'));
+    git(repo, 'update-ref', 'refs/remotes/origin/feat/one', 'HEAD');
+    expect(await report(repo, dir)).toBeUndefined();
   });
 
   it('omits pushedBranches outside a git checkout', async () => {

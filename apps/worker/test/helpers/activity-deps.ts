@@ -104,6 +104,8 @@ export interface RunHostOptions {
   onChangeRequestComment?: (c: { connectionId: string; repoPath: string; ref: string }) => void;
   /** Read when each connection is bound, so a test can change the answer between calls. */
   runnerTools?: () => unknown[];
+  /** The CLI the plugin names in the prompt (default `gh`). */
+  cliName?: () => string;
 }
 
 /**
@@ -122,6 +124,7 @@ export function runPluginHost(o: RunHostOptions): PluginHost {
     repoUrl: async (_ctx: unknown, i: { repoPath: string }) => `https://fake.invalid/${i.repoPath}.git`,
     gitCredentialUsername: () => 'x-access-token',
     cliTokenEnvName: () => 'GH_TOKEN',
+    cliName: () => o.cliName?.() ?? 'gh',
     commitIdentity: (u: { login: string }) =>
       /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(u.login)
         ? { name: u.login, email: `${u.login}@users.noreply.fake.invalid` }

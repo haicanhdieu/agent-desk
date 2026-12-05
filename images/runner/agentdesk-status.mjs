@@ -15,19 +15,31 @@ if (!STATES.includes(state) || typeof summary !== 'string' || extra.length > 0) 
   process.exit(2);
 }
 
-// Branches the agent has pushed: the remote-tracking refs git keeps for origin (offline; `git push` updates them).
-// Capped, and only plain ref names; the worker decides which of them are new. A failure just reports none.
+// Branches the agent has pushed: remote-tracking refs of origin (offline; `git push` updates them) that are new or moved
+// since the clone. The entrypoint records "<sha> <branch>" for every origin branch once, right after the clone; a branch
+// that is in that baseline with the same sha was not pushed by the agent. With no baseline (nothing to compare with)
+// nothing is reported. The cap applies after that filter, only plain ref names are kept, and a failure reports none.
 const PUSHED_MAX = 20;
+const parseRefs = (text) => {
+  const refs = new Map();
+  for (const line of text.split('\n')) {
+    const i = line.indexOf(' ');
+    if (i > 0) refs.set(line.slice(i + 1), line.slice(0, i));
+  }
+  return refs;
+};
 const pushedBranches = () => {
   try {
-    const r = spawnSync('git', ['for-each-ref', '--format=%(refname:lstrip=3)', 'refs/remotes/origin'], {
+    const baseline = parseRefs(readFileSync(join(stateDir, 'branches-baseline'), 'utf8'));
+    const r = spawnSync('git', ['for-each-ref', '--format=%(objectname) %(refname:lstrip=3)', 'refs/remotes/origin'], {
       encoding: 'utf8',
       timeout: 5000,
     });
     if (r.status !== 0 || typeof r.stdout !== 'string') return [];
-    return r.stdout
-      .split('\n')
-      .filter((b) => b && b !== 'HEAD' && b.length <= 200 && /^[A-Za-z0-9._/-]+$/.test(b))
+    return [...parseRefs(r.stdout)]
+      .filter(([b, sha]) => b !== 'HEAD' && b.length <= 200 && /^[A-Za-z0-9._/-]+$/.test(b) && baseline.get(b) !== sha)
+      .map(([b]) => b)
+      .sort()
       .slice(0, PUSHED_MAX);
   } catch {
     return [];

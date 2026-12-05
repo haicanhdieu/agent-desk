@@ -428,7 +428,12 @@ describe('prompt preview', () => {
       tx.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, projectId)),
     );
     expect(dto.systemLines).toEqual(
-      promptSystemLines({ ticket: PROMPT_PREVIEW_TICKET, repoPath: row?.repoPath ?? '', args: PROMPT_PREVIEW_ARGS }),
+      promptSystemLines({
+        ticket: PROMPT_PREVIEW_TICKET,
+        repoPath: row?.repoPath ?? '',
+        args: PROMPT_PREVIEW_ARGS,
+        cli: 'gh',
+      }),
     );
     expect(dto.systemLines).toHaveLength(5);
     expect(dto.systemLines.at(-1)).toContain('agentdesk-status');

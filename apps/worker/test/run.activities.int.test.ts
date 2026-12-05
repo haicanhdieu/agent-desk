@@ -134,6 +134,7 @@ let pluginRunnerTools: {
   artifacts: { arch: 'amd64' | 'arm64'; url: string; sha256: string }[];
 }[] = [];
 let mintFailure: Error | null = null;
+let pluginCli = 'gh';
 
 /** A real plugin host over the stub `fake` provider (see `runPluginHost`), recording what the run asked of it. */
 function pluginHost(mint?: () => { token: string; expiresAt: string }): PluginHost {
@@ -154,6 +155,7 @@ function pluginHost(mint?: () => { token: string; expiresAt: string }): PluginHo
     onBoardComment: (c) => seen.boardComments.push(c),
     onChangeRequestComment: (c) => seen.changeRequestComments.push(c),
     runnerTools: () => pluginRunnerTools,
+    cliName: () => pluginCli,
   });
 }
 
@@ -701,7 +703,7 @@ describe('createRunSecretAndJob', () => {
     expect((await kube.processIds()).filter((p) => p.jobName === name)).toHaveLength(1);
     const env = await kube.podEnv(name);
     expect(env?.PROMPT).toContain('Arguments from the user: please fix');
-    expect(env?.PROMPT).toContain('Use the skill "fix" on issue #7 in dev/demo.');
+    expect(env?.PROMPT).toContain('Use the skill "fix" on issue 7 in dev/demo.');
     expect(env).toMatchObject({ CHECKOUT_REF: 'main', MAX_TURNS: '25', CLAUDE_CODE_OAUTH_TOKEN: CRED });
     expect(env?.PLUGIN_MARKETPLACES).toBe(JSON.stringify(config.RUN_PLUGIN_MARKETPLACES));
     expect(env?.SETUP_TIMEOUT_SECONDS).toBe(String(config.RUN_SETUP_TIMEOUT_SECONDS));
@@ -2570,6 +2572,7 @@ describe('run activities on the plugin host', () => {
     seen.finds.length = 0;
     foundChangeRequests = {};
     pluginRunnerTools = [];
+    pluginCli = 'gh';
     mintFailure = null;
   };
   beforeEach(resetStub);
@@ -2676,6 +2679,21 @@ describe('run activities on the plugin host', () => {
     ).promise;
     expect(result).toMatchObject({ exitCode: 0, agentStarted: true });
     expect(await urlOf(runId)).toBeNull();
+  });
+
+  it('a GitLab-shaped run names the merge request as given and the glab CLI in the prompt (R1-3)', async () => {
+    pluginCli = 'glab';
+    const runId = await seedSplitRun('code', '!5');
+    const ctx = await ctxFor(runId);
+    const acts = createRunActivities(deps());
+    await acts.createRunSecretAndJob(ctx);
+    const prompt = (await kube.podEnv(`run-${runId}`))?.PROMPT ?? '';
+    expect(prompt).toContain('on pull request !5 in dev/demo.');
+    expect(prompt).toContain('with the glab CLI');
+    expect(prompt).not.toContain('#0');
+    expect(prompt).not.toContain('gh CLI');
+    await acts.deleteJob(ctx);
+    await acts.deleteRunVolume(ctx);
   });
 
   it('runner tools from the code plugin reach the job spec', async () => {

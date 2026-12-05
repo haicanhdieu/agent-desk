@@ -35,7 +35,11 @@ export interface BoundConnection {
 
 export interface PluginHost {
   registry: ProviderRegistry;
-  bind(row: HostConnectionRow): Promise<BoundConnection>;
+  /**
+   * `credential: false` skips the SecretStore read and any token refresh (a read request that only needs the public
+   * parts of a plugin, such as links, must not do network or write work); the plugin then sees an empty credential.
+   */
+  bind(row: HostConnectionRow, opts?: { credential?: boolean }): Promise<BoundConnection>;
   /** A withOrg read; null when the connection is not in that org. */
   load(orgId: string, connectionId: string): Promise<BoundConnection | null>;
   saveCredential(orgId: string, connectionId: string, credential: Credential, webhookSecret?: string): Promise<void>;
@@ -44,7 +48,7 @@ export interface PluginHost {
 }
 
 /** Methods of the code and board parts that take no connection context first: bound as they are. */
-const NO_CONTEXT = new Set(['gitCredentialUsername', 'cliTokenEnvName', 'checkoutRef', 'commitIdentity']);
+const NO_CONTEXT = new Set(['gitCredentialUsername', 'cliTokenEnvName', 'cliName', 'checkoutRef', 'commitIdentity']);
 
 export function createPluginHost(d: {
   db: Db;
@@ -130,9 +134,9 @@ export function createPluginHost(d: {
     return out as Bound<T>;
   }
 
-  async function bind(row: HostConnectionRow): Promise<BoundConnection> {
+  async function bind(row: HostConnectionRow, opts?: { credential?: boolean }): Promise<BoundConnection> {
     const provider = d.registry.get(row.provider);
-    const credential = provider ? await readCredential(row, provider) : {};
+    const credential = provider && opts?.credential !== false ? await readCredential(row, provider) : {};
     const ctx: ConnectionContext = { connectionId: row.id, externalId: row.externalId, config: row.config, credential };
     return {
       row,

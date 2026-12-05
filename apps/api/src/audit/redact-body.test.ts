@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { flattenRoutes, routes } from '@agentdesk/contracts';
-import { SCRIPT_FIELD_BY_ACTION, redactBody } from './redact-body';
+import { DROPPED_FIELD_BY_ACTION, SCRIPT_FIELD_BY_ACTION, redactBody } from './redact-body';
 
 describe('SCRIPT_FIELD_BY_ACTION', () => {
   it('only names existing route keys with the matching method and a body field', () => {
@@ -15,6 +15,28 @@ describe('SCRIPT_FIELD_BY_ACTION', () => {
       expect(JSON.stringify(def?.body?.toJSONSchema())).toContain(`"${field}"`);
     }
   });
+});
+
+describe('DROPPED_FIELD_BY_ACTION', () => {
+  it('only names existing route keys with the matching method and a body field', () => {
+    const flat = flattenRoutes(routes);
+    for (const [action, field] of Object.entries(DROPPED_FIELD_BY_ACTION)) {
+      const [method, key] = action.split(' ');
+      const def = flat[key ?? ''];
+      expect(def, action).toBeDefined();
+      expect(def?.method).toBe(method);
+      expect(JSON.stringify(def?.body?.toJSONSchema())).toContain(`"${field}"`);
+    }
+  });
+
+  it.each(['POST connections.connectForm', 'POST connections.reconnect'])(
+    'drops every connect field, whatever its key is called, for %s (R1-13)',
+    (action) => {
+      expect(redactBody({ method: 'token', fields: { pat: 'ghp_x', passphrase: 'p', site: 's' } }, action)).toEqual({
+        method: 'token',
+      });
+    },
+  );
 });
 
 describe('redactBody', () => {

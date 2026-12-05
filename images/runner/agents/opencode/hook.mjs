@@ -42,6 +42,7 @@ const toNote = (raw) =>
     : '';
 // Branches the agent pushed (recorded by agentdesk-status): one extra line before the state line, so older parsers
 // ignore it as plain text. Only plain ref names go out; the worker decides which of them are new.
+/** @param {{ pushedBranches?: unknown } | null | undefined} d @returns {string} */
 const pushedLine = (d) => {
   const list = Array.isArray(d?.pushedBranches)
     ? d.pushedBranches.filter((b) => typeof b === 'string' && /^[A-Za-z0-9._/-]{1,200}$/.test(b)).slice(0, 20)

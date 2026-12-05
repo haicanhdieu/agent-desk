@@ -209,10 +209,15 @@ export async function processTicketEvent(
   event: IntakeTicketEvent,
   channel: IntakeChannel,
   known?: { orgId: string; projectId: string },
+  onlyOrgId?: string,
 ): Promise<IntakeResult> {
+  // `onlyOrgId` is the per-connection webhook route: its secret proves one org's connection, so only that org's projects
+  // may start runs even when other orgs share the installation (ADR-0039).
   const targets = known
     ? [known]
-    : await resolveProjects(deps.db, event.provider, event.externalId, event.path, event.side);
+    : (await resolveProjects(deps.db, event.provider, event.externalId, event.path, event.side)).filter(
+        (t) => onlyOrgId === undefined || t.orgId === onlyOrgId,
+      );
   if (targets.length === 0) return recordUnknownProject(deps, event, channel);
 
   const results: IntakeResult[] = [];

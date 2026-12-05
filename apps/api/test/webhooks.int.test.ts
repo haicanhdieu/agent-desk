@@ -528,6 +528,45 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
     expect(t.temporal.callsOfKind('start')).toHaveLength(0);
   });
 
+  it("a delivery on org A's route starts nothing in org B, which links the same installation and repo (R1-2)", async () => {
+    t.temporal.reset();
+    const orgB = (await createOrg(t, 'Alice Three', 'alice-three')).id;
+    const aliceB = await inviteAndLogin(t, orgB, 'carol', 'owner', { type: 'org' });
+    const connB = await installFake(t, aliceB);
+    const projectB = await makeProject(t, aliceB, connB);
+    await admin.query('update connections set external_id = $1 where id = $2', [externalId, connB]);
+    await admin.query('update projects set repo_path = $1, board_path = $1 where id = $2', [
+      repoPath,
+      projectB.projectId,
+    ]);
+    // Org B has the same command rule, so without the org filter a run would start there too.
+    await t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${projectB.projectId}/skills/fix`,
+      headers: { cookie: aliceB },
+      payload: { body: 'x', message: 'm' },
+    });
+    const rule = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${projectB.projectId}/rules`,
+      headers: { cookie: aliceB },
+      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+    });
+    expect(rule.statusCode).toBe(201);
+    try {
+      const d = await delivery();
+      const res = await d.send();
+      expect(res.statusCode).toBe(202);
+      const runsB = await withOrg(t.db, orgB, (tx) =>
+        tx.select().from(runs).where(eq(runs.projectId, projectB.projectId)),
+      );
+      expect(runsB).toHaveLength(0);
+      expect(t.temporal.callsOfKind('start')).toHaveLength(1);
+    } finally {
+      await admin.query('update connections set external_id = $1 where id = $2', [`unlinked-${orgB}`, connB]);
+    }
+  });
+
   it("a delivery for another org's connection id answers 401 or 404 and starts nothing", async () => {
     t.temporal.reset();
     await secrets.put(connectionWebhookSecretName(none, connectionId), { secret: CONNECTION_SECRET });
