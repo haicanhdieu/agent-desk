@@ -42,6 +42,72 @@ async function query<T extends pg.QueryResultRow>(url: string, sql: string, para
   }
 }
 
+describe('migration 0057: linked_accounts backfilled from sign-in accounts', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const run = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> =>
+    query<T>(old.ownerUrl, sql, params);
+
+  const addUser = (id: string) =>
+    run(`insert into "user" (id, name, email, handle) values ($1, $1, $1 || '@x.io', $1)`, [id]);
+  const addAccount = (id: string, userId: string, providerId: string, accountId: string) =>
+    run(
+      `insert into account (id, account_id, provider_id, user_id, created_at, updated_at)
+       values ($1, $2, $3, $4, now(), now())`,
+      [id, accountId, providerId, userId],
+    );
+
+  beforeAll(async () => {
+    old = await startPgAt('0056_change_request_ref');
+    for (const u of ['u-gh', 'u-fake', 'u-pw', 'u-a', 'u-b', 'u-two']) await addUser(u);
+    await addAccount('a1', 'u-gh', 'github', '1001');
+    await addAccount('a2', 'u-fake', 'fake', 'dev-user');
+    await addAccount('a3', 'u-pw', 'credential', 'u-pw');
+    // The same GitHub account held by two users: ambiguous, so skipped (fail closed).
+    await addAccount('a4', 'u-a', 'github', '2002');
+    await addAccount('a5', 'u-b', 'github', '2002');
+    // One user with two accounts at one provider.
+    await addAccount('a6', 'u-two', 'github', '3003');
+    await addAccount('a7', 'u-two', 'github', '3004');
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0057 backfills each GitHub and fake sign-in account as one linked account', async () => {
+    const rows = await run<{ user_id: string; provider: string; external_id: string; login: string }>(
+      `select user_id, provider, external_id, login from linked_accounts
+       where user_id in ('u-gh', 'u-fake', 'u-pw', 'u-two') order by user_id, external_id`,
+    );
+    expect(rows).toEqual([
+      { user_id: 'u-fake', provider: 'fake', external_id: 'dev-user', login: 'u-fake' },
+      { user_id: 'u-gh', provider: 'github', external_id: '1001', login: 'u-gh' },
+      { user_id: 'u-two', provider: 'github', external_id: '3003', login: 'u-two' },
+      { user_id: 'u-two', provider: 'github', external_id: '3004', login: 'u-two' },
+    ]);
+  });
+
+  it('an account held by two users is skipped', async () => {
+    const rows = await run(`select 1 from linked_accounts where external_id = '2002'`);
+    expect(rows).toEqual([]);
+  });
+
+  it('no unique index on (user_id, provider)', async () => {
+    const rows = await run<{ indexdef: string }>(
+      `select indexdef from pg_indexes
+       where tablename = 'linked_accounts' and indexdef ilike 'create unique%' and indexname <> 'linked_accounts_pkey'`,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.indexdef).toMatch(/\(provider, external_id\)/);
+    const plain = await run<{ indexdef: string }>(
+      `select indexdef from pg_indexes where indexname = 'linked_accounts_user_provider_idx'`,
+    );
+    expect(plain[0]?.indexdef).toMatch(/\(user_id, provider\)/);
+    expect(plain[0]?.indexdef).not.toMatch(/unique/i);
+  });
+});
+
 describe('migration 0055: project board path, run ticket side and change request, provider refs', () => {
   let old: Awaited<ReturnType<typeof startPgAt>>;
   const orgId = randomUUID();

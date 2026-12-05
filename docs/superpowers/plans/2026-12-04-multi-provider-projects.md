@@ -1548,11 +1548,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: table `linked_accounts` (`id uuid pk default gen_random_uuid()`, `user_id text not null references "user"(id) on delete cascade`, `provider text not null`, `external_id text not null`, `login text not null`, `linked_at timestamptz not null default now()`), unique `linked_accounts_provider_external_id_key (provider, external_id)`, index `linked_accounts_user_provider_idx (user_id, provider)`; grants to `agentdesk_app` like the better-auth tables; no RLS. Backfill from `account` where `provider_id in ('github','fake')`, one row per account, skipping any `(provider_id, account_id)` held by two users (fail closed, as 0025). Drizzle export `linkedAccounts`.
 
-- [ ] **Step 1: Write failing tests**: migrate int: `0057 backfills each GitHub and fake sign-in account as one linked account`, `an account held by two users is skipped`, `no unique index on (user_id, provider)`; linked-accounts int: `two rows for one user at one provider insert`, `a duplicate (provider, external_id) is refused`, `deleting the user cascades`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test:integration -- migrate linked-accounts`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(db): add linked_accounts with backfill from sign-in accounts`.
+- [x] **Step 1: Write failing tests**: migrate int: `0057 backfills each GitHub and fake sign-in account as one linked account`, `an account held by two users is skipped`, `no unique index on (user_id, provider)`; linked-accounts int: `two rows for one user at one provider insert`, `a duplicate (provider, external_id) is refused`, `deleting the user cascades`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test:integration -- migrate linked-accounts`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(db): add linked_accounts with backfill from sign-in accounts`.
 
 ### Task 38: Core run owner and commit author from linked accounts
 
