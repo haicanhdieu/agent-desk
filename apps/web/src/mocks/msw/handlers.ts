@@ -835,6 +835,8 @@ const impl: Impl = {
       boardHealth: 'working',
       boardAccountName: null,
       codeAccountName: null,
+      codeLinkRequired: false,
+      boardLinkRequired: false,
       triggerMode: body.triggerMode,
       pollIntervalSeconds: body.pollIntervalSeconds ?? 300,
       maxConcurrentRuns: 2,
@@ -1453,6 +1455,9 @@ const impl: Impl = {
     pendingOfMine(params.invitationId).status = 'declined';
     return null;
   },
+  'me.linkedAccounts': () => [],
+  'me.startLink': ({ params }) => ({ url: `/profile?link=${params.provider}` }),
+  'me.unlink': () => null,
 
   'platform.createOrg': ({ body }) => {
     if (db().orgs.some((o) => o.slug === body.slug)) {
@@ -1534,6 +1539,7 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'assignments.remove': 204,
   'invitations.remove': 204,
   'me.declineInvitation': 204,
+  'me.unlink': 204,
   'platform.removeAssignment': 204,
   'platform.removeInvitation': 204,
   'platform.revokeAdmin': 204,

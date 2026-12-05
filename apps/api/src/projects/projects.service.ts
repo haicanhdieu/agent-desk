@@ -377,6 +377,9 @@ export class ProjectsService {
       createdAt: row.createdAt.toISOString(),
       counts: { needsYou: counts?.needsYou ?? 0, running: counts?.running ?? 0, queued: counts?.queued ?? 0 },
       lastRunAt: counts?.lastRunAt?.toISOString() ?? null,
+      // Placeholder until the linked-accounts routes (Task 41) compute these from the viewer's accounts.
+      boardLinkRequired: false,
+      codeLinkRequired: false,
     };
   }
 
