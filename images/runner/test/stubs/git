@@ -16,6 +16,9 @@ if (sub === 'clone') {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
     writeFileSync(join(dir, path), content);
   }
+} else if (sub === 'for-each-ref') {
+  if (process.env.STUB_GIT_FOR_EACH_REF_FAIL) process.exit(1);
+  console.log('0123456789abcdef0123456789abcdef01234567 main');
 } else if (sub === 'rev-parse') {
   console.log('0123456789abcdef0123456789abcdef01234567');
 }

@@ -154,7 +154,12 @@ fi
 echo "agentdesk: checkout $(git rev-parse HEAD)"
 # The origin branches that exist at clone time: agentdesk-status reports only branches that are new or moved after this.
 mkdir -p "$HOME/.agentdesk"
-git for-each-ref --format='%(objectname) %(refname:lstrip=3)' refs/remotes/origin > "$HOME/.agentdesk/branches-baseline" || true
+# Written to a temp file and moved only on success: no file (nothing reported) beats an empty one (everything reported).
+if git for-each-ref --format='%(objectname) %(refname:lstrip=3)' refs/remotes/origin > "$HOME/.agentdesk/branches-baseline.tmp"; then
+  mv "$HOME/.agentdesk/branches-baseline.tmp" "$HOME/.agentdesk/branches-baseline"
+else
+  rm -f "$HOME/.agentdesk/branches-baseline.tmp"
+fi
 
 # Skip Claude Code's first-run onboarding and folder-trust prompts. (`claude plugin ...` with stdin closed needs no
 # further pre-accept keys on the pinned version; see ADR 0019.)
