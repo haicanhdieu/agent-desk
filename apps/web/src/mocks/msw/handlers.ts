@@ -56,7 +56,7 @@ import {
 } from './agentsApi';
 import { connectWithForm, listProviders, reconnectConnection } from './connections';
 import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
-import { listLinkedAccounts, startLink, unlinkAccount } from './profile';
+import { listLinkedAccounts, signInMethods, startLink, unlinkAccount } from './profile';
 import type { MockRun } from '../dto/runs';
 import { assignmentFixtures, roleFixtures } from '../dto/access';
 import { checklistFixtures } from '../dto/invitations';
@@ -136,10 +136,10 @@ const now = () => new Date().toISOString();
 const isFinal = (s: RunStatus) => FINAL_RUN_STATUSES.some((f) => f === s);
 const isActive = (s: RunStatus) => ACTIVE_RUN_STATUSES.some((a) => a === s);
 
-/** The routes whose access kind pins them to the session's org (`user` and `platform` routes ignore the header). */
+/** The routes whose access kind pins them to the session's org (`user`, `platform` and `public` routes ignore the header). */
 const isOrgPinned = (key: RouteKey): boolean => {
   const scope = routeAccess[key].scope;
-  return scope !== 'user' && scope !== 'platform';
+  return scope !== 'user' && scope !== 'platform' && scope !== 'public';
 };
 
 /** The signed-in user (401 otherwise); `user` and `platform` routes need no active org. */
@@ -1361,6 +1361,7 @@ const impl: Impl = {
     return null;
   },
 
+  'auth.methods': () => signInMethods(),
   'me.access': () => accessOf(sessionUser()),
   'me.platform': () => ({ platformAdmin: sessionUser().platformAdmin }),
   'roles.list': () => roleFixtures.filter((r) => r.builtIn),
@@ -1613,9 +1614,10 @@ function contractHandler<K extends JsonKey>(key: K, run: Impl[K]): HttpHandler {
   const def = routeDef(key);
   return routeHandler(key, async (request, rawParams) => {
     try {
-      const caller = sessionUser();
+      // A public route needs no session (the sign-in page reads it before anyone has one).
+      const caller = routeAccess[key].scope === 'public' ? undefined : sessionUser();
       // A platform route is for a platform admin with a verified email, as the API's guard checks; no org is made otherwise.
-      if (routeAccess[key].scope === 'platform' && !(caller.platformAdmin && caller.emailVerified)) {
+      if (routeAccess[key].scope === 'platform' && !(caller?.platformAdmin && caller.emailVerified)) {
         throw new Problem({ status: 403, title: 'Forbidden', type: 'forbidden' });
       }
       // A request pinned to an org the session no longer has active is refused before anything else.
@@ -1627,7 +1629,7 @@ function contractHandler<K extends JsonKey>(key: K, run: Impl[K]): HttpHandler {
           type: ORG_MISMATCH_PROBLEM_TYPE,
         });
       }
-      if (isOrgPinned(key)) refuseSuspendedOrg(caller);
+      if (caller && isOrgPinned(key)) refuseSuspendedOrg(caller);
       if (isOrgPinned(key) && key !== 'me.access') requireRouteAccess(key, session().user);
       const url = new URL(request.url);
       const params = parsePart(def.params, rawParams, 'path parameters');

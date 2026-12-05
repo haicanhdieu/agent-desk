@@ -25,7 +25,7 @@ import { WebSocket } from 'ws';
 import { FORBIDDEN_DETAIL } from '../src/access/authorize';
 import { routeEntryFor } from '../src/access/route-entry';
 import type { Auth } from '../src/auth/auth';
-import { SessionGuard, isPublicPath } from '../src/auth/session.guard';
+import { SessionGuard } from '../src/auth/session.guard';
 import { createTestApp, type TestApp } from './helpers/app';
 import { asPlatformAdmin, createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
@@ -57,17 +57,26 @@ describe('route discovery (deny by default)', () => {
     const dev = found.filter((r) => r.url === '/dev' || r.url.startsWith('/dev/'));
     expect(api.length).toBeGreaterThan(40);
     expect(dev.length).toBeGreaterThan(0);
-    // The one `/api` route read before anyone has a session: it carries no tenant data and has no permission to check,
-    // so it has no route entry. The set is pinned: any other public `/api` route fails here, and every other `/api`
-    // route still needs an entry.
-    const publicApi = api.filter((r) => isPublicPath(r.url));
-    expect(publicApi.map((r) => `${r.method} ${r.url}`)).toEqual(['GET /api/auth-methods']);
-    for (const r of api.filter((x) => !isPublicPath(x.url))) {
+    for (const r of api) {
       expect(routeEntryFor(r.method, r.url).kind, `${r.method} ${r.url}`).toBe('route');
     }
     for (const r of dev) {
       expect(routeEntryFor(r.method, r.url).kind, `${r.method} ${r.url}`).toBe('dev');
     }
+  });
+
+  it('the public kind is unauthenticated and lists only GET /api/auth-methods; other routes still need a session', async () => {
+    const publicKeys = (Object.keys(routeAccess) as RouteKey[]).filter((k) => routeAccess[k].scope === 'public');
+    expect(publicKeys).toEqual(['auth.methods']);
+    const publicRoutes = registeredRoutes(t)
+      .filter((r) => {
+        const m = routeEntryFor(r.method, r.url);
+        return m.kind === 'route' && m.entry.scope === 'public';
+      })
+      .map((r) => `${r.method} ${r.url}`);
+    expect(publicRoutes).toEqual(['GET /api/auth-methods']);
+    expect((await t.app.inject({ method: 'GET', url: '/api/auth-methods' })).statusCode).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: '/api/projects' })).statusCode).toBe(401);
   });
 
   it('no controller route uses ALL, so every route has exactly one method', () => {
@@ -794,6 +803,7 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'runs.transcript': tenant(200),
   'runs.events': tenant('stream'),
   // anyone signed in reads their own access: empty for a member with no assignment, platformAdmin only with no active org
+  'auth.methods': { none: 200, viewer: 200, pa: 200 },
   'me.access': { none: 200, viewer: 200, pa: 200 },
   'me.platform': { none: 200, viewer: 200, pa: 200 },
   'roles.list': tenant(403),
@@ -855,16 +865,19 @@ const isPlatformKey = (key: string): boolean => key.startsWith('platform.') || k
 const TABLE_KEYS = Object.keys(DENIAL_TABLE) as HttpKey[];
 // keys whose controller a later task adds are in the table but not exercised until that task deletes its NOT_REGISTERED_YET line
 const ALL_KEYS = TABLE_KEYS.filter((k) => !NOT_REGISTERED_YET.includes(k));
-const TENANT_KEYS = ALL_KEYS.filter((k) => !isPlatformKey(k));
+const TENANT_KEYS = ALL_KEYS.filter((k) => !isPlatformKey(k) && routeAccess[k].scope !== 'public');
 const PLATFORM_KEYS = ALL_KEYS.filter(isPlatformKey);
 
 /** A stray session (active org it is not in) is refused everywhere except on a user route, which ignores orgs. */
 const strayStatus = (k: HttpKey): number => {
-  if (routeAccess[k].scope !== 'user') return 403;
+  if (routeAccess[k].scope !== 'user' && routeAccess[k].scope !== 'public') return 403;
   const { viewer } = DENIAL_TABLE[k];
   // a stream the viewer may open answers 200
   return viewer === 'stream' ? 200 : viewer;
 };
+
+/** Without a session every route answers 401, except the one `public` route, which answers its list. */
+const unauthStatus = (k: HttpKey): number => (routeAccess[k].scope === 'public' ? 200 : 401);
 
 describe('denial table over every route, stream and terminal', () => {
   const ORIGIN = 'http://localhost:5173';
@@ -1194,7 +1207,7 @@ describe('denial table over every route, stream and terminal', () => {
   });
 
   it('no session gets 401 on every route and 4401 on both terminals', async () => {
-    expect(await mismatches(ALL_KEYS, undefined, () => 401)).toEqual([]);
+    expect(await mismatches(ALL_KEYS, undefined, unauthStatus)).toEqual([]);
     for (const path of terminalPaths()) expect(await terminal(path)).toEqual({ code: 4401, bytes: 0 });
   });
 
@@ -1249,7 +1262,7 @@ describe('denial table over every route, stream and terminal', () => {
     // runs the refused requests itself, so it does not depend on the order of the other tests
     t.temporal.reset();
     const before = await snapshot(orgA, orgB);
-    expect(await mismatches(ALL_KEYS, undefined, () => 401)).toEqual([]);
+    expect(await mismatches(ALL_KEYS, undefined, unauthStatus)).toEqual([]);
     expect(await mismatches(ALL_KEYS, noneCookie, (k) => DENIAL_TABLE[k].none)).toEqual([]);
     expect(
       await mismatches(

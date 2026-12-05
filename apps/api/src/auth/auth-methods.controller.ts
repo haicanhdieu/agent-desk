@@ -4,8 +4,8 @@ import { CONFIG, type Config } from '../config/config.module';
 import { IDENTITY_PROVIDER_SOURCE, signInMethods, type IdentityProviderSource } from './identity-provider-source';
 
 /**
- * `GET /api/auth-methods`: the sign-in methods the sign-in page offers. Public (no session yet) and allow-listed as one
- * exact path in the session guard. It reads no tenant data and returns only ids and display names.
+ * `GET /api/auth-methods`: the sign-in methods the sign-in page offers. Public (no session yet): its route entry (`auth.methods`) has the
+ * `public` kind, which the session guard lets through. It reads no tenant data and returns only ids and display names.
  */
 @Controller('api/auth-methods')
 export class AuthMethodsController {

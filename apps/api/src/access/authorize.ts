@@ -12,7 +12,7 @@ export const FORBIDDEN_DETAIL = 'Not allowed for your role here';
  * held somewhere and then a target lookup. Platform routes are decided before access loads and never reach this.
  */
 export function preTargetDecision(
-  entry: Exclude<RouteAccess, { scope: 'platform' | 'user' }>,
+  entry: Exclude<RouteAccess, { scope: 'platform' | 'user' | 'public' }>,
   access: Access,
 ): PreTarget {
   switch (entry.scope) {

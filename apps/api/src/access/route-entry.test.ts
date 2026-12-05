@@ -38,6 +38,13 @@ describe('routeEntryFor', () => {
       entry: routeAccess['me.startLink'],
     });
   });
+  it('maps the sign-in methods route to the public kind', () => {
+    expect(routeEntryFor('GET', '/api/auth-methods')).toEqual({
+      kind: 'route',
+      key: 'auth.methods',
+      entry: { scope: 'public' },
+    });
+  });
   it('sends /dev routes to the dev kind', () => {
     expect(routeEntryFor('POST', '/dev/fake/comments')).toEqual({ kind: 'dev' });
   });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Provider } from './enums';
 import { AuditEntryDto } from './schemas/audit';
+import { SignInMethodsDto } from './schemas/auth-methods';
 import {
   AccessDto,
   AssignmentDto,
@@ -140,6 +141,10 @@ const orgQuery = { orgId: z.uuid().optional() };
 const empty = z.null();
 
 export const routes = {
+  auth: {
+    /** Public: the sign-in methods the sign-in page offers, read before anyone has a session. */
+    methods: { method: 'GET', path: '/api/auth-methods', response: SignInMethodsDto },
+  },
   providers: {
     list: { method: 'GET', path: '/api/providers', response: z.array(ProviderDto) },
   },

@@ -58,6 +58,7 @@ export async function checkTenantAccess(
   }
   if (entry.scope === 'platform') return { ok: false, status: 403, reason: 'platform-route' };
   if (entry.scope === 'user') return { ok: false, status: 403, reason: 'user-route' };
+  if (entry.scope === 'public') return { ok: false, status: 403, reason: 'public-route' };
   const permission = permissionOf(entry);
   const refused = (status: 403 | 404, reason: string, projectId?: string): AccessCheck => ({
     ok: false,
