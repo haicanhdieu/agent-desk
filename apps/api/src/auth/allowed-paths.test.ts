@@ -12,6 +12,8 @@ describe('isBlockedAuthPath', () => {
       '/organization/set-active',
       '/ok',
       '/error',
+      '/link-social',
+      '/unlink-account',
     ]);
   });
 
@@ -24,6 +26,9 @@ describe('isBlockedAuthPath', () => {
     '/auth/organization/set-active',
     '/auth/ok',
     '/auth/error',
+    '/auth/callback/okta',
+    '/auth/link-social',
+    '/auth/unlink-account',
   ])('%s is open', (path) => {
     expect(isBlockedAuthPath(path)).toBe(false);
   });
@@ -42,6 +47,13 @@ describe('isBlockedAuthPath', () => {
     '/auth/list-sessions',
     '/auth/get-session/extra',
     '/auth/okay',
+    '/auth/link-social/x',
+    '/auth/unlink-account/x',
+    '/auth/list-accounts',
+    '/auth/account-info',
+    '/auth/sign-in/oauth2',
+    '/auth/oauth2/callback/okta',
+    '/auth/oauth2/link',
     '/auth/',
     '/auth',
     '/authx/get-session',

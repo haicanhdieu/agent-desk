@@ -2,8 +2,8 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { organization as organizationPlugin } from 'better-auth/plugins';
-import { and, asc, eq } from 'drizzle-orm';
+import { genericOAuth, organization as organizationPlugin } from 'better-auth/plugins';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { NO_INVITATION_CODE } from '@agentdesk/contracts';
 import {
   account,
@@ -19,6 +19,7 @@ import {
 import { isPlatformAdmin } from '../access/platform-admin';
 import type { Config } from '../config/config.schema';
 import { devSignUp } from './dev-signup';
+import { mapOidcProfile, type OidcProvider } from './identity-provider-source';
 
 export const AUTH = Symbol('AUTH');
 
@@ -49,7 +50,11 @@ function handleFromEmail(email: string): string {
   return email.split('@')[0] || 'user';
 }
 
-export function createAuth(config: Config, db: Db) {
+/**
+ * `oidcProviders` are the operator-configured OIDC sign-in methods (secrets already read). Each becomes one
+ * better-auth generic OAuth entry; GitHub stays a built-in social provider.
+ */
+export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcProvider[] = []) {
   const orm = db.orm;
   const github =
     config.GITHUB_CLIENT_ID !== undefined && config.GITHUB_CLIENT_SECRET !== undefined
@@ -61,6 +66,23 @@ export function createAuth(config: Config, db: Db) {
           },
         }
       : {};
+
+  /** True when a user already owns this email and has never signed in with this provider account. */
+  async function emailTaken(email: string, providerId: string, accountId: string): Promise<boolean> {
+    const owners = await orm
+      .select({ id: user.id })
+      .from(user)
+      .where(sql`lower(${user.email}) = ${email}`)
+      .limit(1);
+    const owner = owners[0];
+    if (owner === undefined) return false;
+    const own = await orm
+      .select({ id: account.id })
+      .from(account)
+      .where(and(eq(account.userId, owner.id), eq(account.providerId, providerId), eq(account.accountId, accountId)))
+      .limit(1);
+    return own.length === 0;
+  }
 
   /** The oldest membership: the org a session starts in. */
   async function oldestMembership(userId: string): Promise<string | null> {
@@ -147,7 +169,26 @@ export function createAuth(config: Config, db: Db) {
     emailAndPassword: { enabled: config.AUTH_DEV_LOGIN && config.NODE_ENV !== 'production', autoSignIn: true },
     socialProviders: github,
     user: { additionalFields: { handle: { type: 'string', required: false, input: false } } },
-    plugins: [orgPlugin],
+    // Sign-in never attaches a new method to an existing person by email (ADR 0047); linking is the Profile's job.
+    account: { accountLinking: { enabled: false } },
+    plugins: [
+      orgPlugin,
+      ...(oidcProviders.length === 0
+        ? []
+        : [
+            genericOAuth({
+              config: oidcProviders.map((p) => ({
+                providerId: p.id,
+                discoveryUrl: `${p.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`,
+                clientId: p.clientId,
+                clientSecret: p.clientSecret,
+                scopes: ['openid', 'email', 'profile'],
+                pkce: true,
+                mapProfileToUser: (profile) => mapOidcProfile(profile, p.id, emailTaken),
+              })),
+            }),
+          ]),
+    ],
     databaseHooks: {
       user: {
         create: {

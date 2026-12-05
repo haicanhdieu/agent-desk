@@ -291,6 +291,54 @@ describe('MODEL_PRICES_SOURCE', () => {
   });
 });
 
+describe('AUTH_OIDC_PROVIDERS', () => {
+  const provider = {
+    id: 'okta',
+    name: 'Okta',
+    issuer: 'https://idp.example.com',
+    clientId: 'cid',
+    clientSecretName: 'oidc-okta',
+  };
+
+  it('defaults to no provider and treats blank as the default', () => {
+    expect(parseConfig(base).AUTH_OIDC_PROVIDERS).toEqual([]);
+    expect(parseConfig({ ...base, AUTH_OIDC_PROVIDERS: '' }).AUTH_OIDC_PROVIDERS).toEqual([]);
+  });
+
+  it('parses a JSON array of providers', () => {
+    const cfg = parseConfig({ ...base, AUTH_OIDC_PROVIDERS: JSON.stringify([provider]) });
+    expect(cfg.AUTH_OIDC_PROVIDERS).toEqual([provider]);
+  });
+
+  it('refuses an http issuer', () => {
+    expect(() =>
+      parseConfig({
+        ...base,
+        AUTH_OIDC_PROVIDERS: JSON.stringify([{ ...provider, issuer: 'http://idp.example.com' }]),
+      }),
+    ).toThrow();
+  });
+
+  it.each([
+    ['an id that is not a slug', { id: 'Not A Slug' }],
+    ['an empty name', { name: '' }],
+    ['a name over 40 characters', { name: 'x'.repeat(41) }],
+    ['a secret name that is not a safe name', { clientSecretName: '../x' }],
+  ])('refuses %s', (_label, patch) => {
+    expect(() => parseConfig({ ...base, AUTH_OIDC_PROVIDERS: JSON.stringify([{ ...provider, ...patch }]) })).toThrow();
+  });
+
+  it('refuses two providers with one id', () => {
+    expect(() => parseConfig({ ...base, AUTH_OIDC_PROVIDERS: JSON.stringify([provider, provider]) })).toThrow();
+  });
+
+  it('refuses an id that names the built-in GitHub method', () => {
+    expect(() =>
+      parseConfig({ ...base, AUTH_OIDC_PROVIDERS: JSON.stringify([{ ...provider, id: 'github' }]) }),
+    ).toThrow();
+  });
+});
+
 describe('MODEL_PRICES_URL', () => {
   it('is undefined when unset or blank', () => {
     expect(parseConfig(base).MODEL_PRICES_URL).toBeUndefined();
