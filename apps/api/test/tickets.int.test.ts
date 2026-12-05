@@ -64,7 +64,7 @@ let logged: string[] = [];
 
 beforeAll(async () => {
   stateDir = freshStateDir();
-  store = new FakeStore(stateDir, testClock);
+  store = new FakeStore(stateDir, () => testClock.now());
   // The fake plugin reads its state dir from the process environment.
   process.env.FAKE_STATE_DIR = stateDir;
   const stream = new Writable({

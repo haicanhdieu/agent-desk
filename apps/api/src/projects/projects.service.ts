@@ -52,11 +52,7 @@ import {
   type PluginHost,
   type SecretStore,
 } from '@agentdesk/core';
-<<<<<<< HEAD
-import { ADAPTER_REGISTRY } from '../adapters/adapter-registry.module';
 import { recordAuditChange } from '../audit/audit-changes';
-=======
->>>>>>> 6d113769 (feat(api): create projects with a repository and a board from any connection)
 import { writeAuditEntry } from '../audit/audit-entry';
 import { ValidationProblemException } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
