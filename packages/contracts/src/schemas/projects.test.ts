@@ -30,7 +30,18 @@ const project = {
   createdAt: '2026-11-12T00:00:00.000Z',
   counts: { needsYou: 0, running: 0, queued: 0 },
   lastRunAt: null,
+  boardLinkRequired: false,
+  codeLinkRequired: false,
 } as const;
+
+describe('ProjectDto link flags', () => {
+  it('requires both link flags', () => {
+    const { boardLinkRequired, codeLinkRequired, ...base } = { ...project, codeProvider: 'github' };
+    expect(ProjectDto.safeParse({ ...base, boardLinkRequired, codeLinkRequired: true }).success).toBe(true);
+    expect(ProjectDto.safeParse({ ...base, codeLinkRequired }).success).toBe(false);
+    expect(ProjectDto.safeParse({ ...base, boardLinkRequired }).success).toBe(false);
+  });
+});
 
 describe('ProjectDto repository link', () => {
   it('requires the connected repository home URL and code provider', () => {

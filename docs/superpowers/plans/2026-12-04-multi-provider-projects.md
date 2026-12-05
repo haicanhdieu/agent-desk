@@ -1524,11 +1524,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: `LinkedAccountsDto = { provider: Provider; accounts: { id: Id; login: string; linkedAt: Timestamp }[]; neededBy: { projectId: Id; projectName: string; orgSlug: string }[] }[]`; `LinkStartResponse = { url: string }`; `LinkResult = z.enum(['linked','already_yours','linked_to_other','failed'])` (query param on the Profile return); `SignInMethodsDto = { github: boolean; oidc: { id: string; name: string }[] }`; `ProjectDto` adds `boardLinkRequired: boolean`, `codeLinkRequired: boolean`. Routes: `me.linkedAccounts` `GET /api/me/linked-accounts`; `me.startLink` `POST /api/me/linked-accounts/:provider/start` → `LinkStartResponse`; `me.unlink` `DELETE /api/me/linked-accounts/:linkedAccountId` → empty; all `{ scope: 'user' }`. Placeholder: projects service sets both flags `false` (replaced by Task 41).
 
-- [ ] **Step 1: Write failing tests**: `LinkedAccountsDto allows several accounts per provider`, `ProjectDto requires both link flags`, `me routes are user scope`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test`; expect FAIL.
-- [ ] **Step 3: Implement** with the placeholder and fixtures.
-- [ ] **Step 4: Run** contracts tests, api typecheck, web contract test; expect PASS.
-- [ ] **Step 5: Commit** `feat(contracts): add linked accounts, sign-in methods and project link flags`.
+- [x] **Step 1: Write failing tests**: `LinkedAccountsDto allows several accounts per provider`, `ProjectDto requires both link flags`, `me routes are user scope`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test`; expect FAIL.
+- [x] **Step 3: Implement** with the placeholder and fixtures.
+- [x] **Step 4: Run** contracts tests, api typecheck, web contract test; expect PASS.
+- [x] **Step 5: Commit** `feat(contracts): add linked accounts, sign-in methods and project link flags`.
 
 ### Task 37: Phase 2 migration: linked accounts with backfill
 

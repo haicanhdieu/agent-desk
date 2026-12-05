@@ -62,6 +62,7 @@ import {
   RepoDto,
 } from './schemas/connections';
 import { ProviderDto } from './schemas/providers';
+import { LinkedAccountsDto, LinkStartResponse } from './schemas/linked-accounts';
 import {
   CreateProjectRequest,
   IgnoredEventDto,
@@ -561,6 +562,19 @@ export const routes = {
       method: 'POST',
       path: '/api/me/invitations/:invitationId/decline',
       params: invitationParams,
+      response: empty,
+    },
+    linkedAccounts: { method: 'GET', path: '/api/me/linked-accounts', response: LinkedAccountsDto },
+    startLink: {
+      method: 'POST',
+      path: '/api/me/linked-accounts/:provider/start',
+      params: z.object({ provider: Provider }),
+      response: LinkStartResponse,
+    },
+    unlink: {
+      method: 'DELETE',
+      path: '/api/me/linked-accounts/:linkedAccountId',
+      params: z.object({ linkedAccountId: z.uuid() }),
       response: empty,
     },
   },

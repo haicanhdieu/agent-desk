@@ -93,6 +93,9 @@ const expected: Record<RouteKey, RouteAccess> = {
   'me.getInvitation': { scope: 'user' },
   'me.acceptInvitation': { scope: 'user' },
   'me.declineInvitation': { scope: 'user' },
+  'me.linkedAccounts': { scope: 'user' },
+  'me.startLink': { scope: 'user' },
+  'me.unlink': { scope: 'user' },
   'roles.list': admin('assignment:read'),
   'projectMembers.list': project('assignment:read'),
   'projectMembers.add': project('assignment:create'),
@@ -144,8 +147,8 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 119 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(119);
+  it('matches the approved permission map for all 122 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(122);
     expect(routeAccess).toEqual(expected);
   });
 
