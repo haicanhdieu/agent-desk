@@ -16,6 +16,7 @@ import { HOLD_KEY, type HeldRead, type HoldConfig, type ReadMode } from '../../s
 import { MOCK_LISTS_KEY, type MockLists } from '../../src/mocks/msw/e2eLists';
 import { ONBOARDING_SCENARIO_KEY, type OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios';
 import { PLATFORM_SCENARIO_KEY, type PlatformScenario } from '../../src/mocks/msw/platformScenarios';
+import { PROMPT_TEMPLATE_SCENARIO_KEY, type PromptTemplateScenario } from '../../src/mocks/msw/promptTemplateScenarios';
 import {
   PROJECT_SPACE_KEY,
   type ProjectSpaceRole,
@@ -331,6 +332,19 @@ export async function seedPlatform(page: Page, scenario: PlatformScenario): Prom
       sessionStorage.setItem(key, value);
     },
     [PLATFORM_SCENARIO_KEY, scenario] as const,
+  );
+}
+
+/**
+ * Picks a platform prompt template mock scenario (promptTemplateScenarios.ts) before the first `page.goto`: the mock
+ * handlers read the key on the first request. It lives in sessionStorage, so a reload in the same tab keeps it.
+ */
+export async function useMockPromptTemplateScenario(page: Page, scenario: PromptTemplateScenario): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [PROMPT_TEMPLATE_SCENARIO_KEY, scenario] as const,
   );
 }
 

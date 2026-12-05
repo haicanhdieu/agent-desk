@@ -1,5 +1,8 @@
 import {
   AccessDto,
+  PROMPT_PREVIEW_VALUES,
+  PromptPreviewResponse,
+  PromptTemplateDto,
   AgentDto,
   AgentModelsDto,
   EnvEntryDto,
@@ -43,7 +46,7 @@ import {
 // The contracts package's own default instance is what these tests exercise, so the restriction does not apply.
 // eslint-disable-next-line no-restricted-imports
 import { ApiError, api as defaultApi, createApi } from '@agentdesk/contracts/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
   accessFixture,
@@ -91,6 +94,8 @@ import { routeHandlers } from './handlers';
 import { linkedTicketsFor } from './linkedTickets';
 import { seedPlatformAdmins, withLastWorkingAdmin } from './platformAdmins';
 import { scenarios } from './scenarios';
+import { customTemplateText, promptTemplateDto } from '../dto/promptTemplates';
+import { setPromptTemplateScenario } from './promptTemplateScenarios';
 
 const api = createApi({ baseUrl: 'http://localhost:3000', parse: true });
 const P = ids.project.invoicerApi;
@@ -1698,6 +1703,109 @@ describe('platform.listAudit (BR-45, BR-50)', () => {
     const me = mockDb.state.users[0];
     if (me) me.platformAdmin = false;
     expect((await fetch(base)).status).toBe(403);
+  });
+});
+
+describe('platform prompt templates', () => {
+  const base = 'http://localhost:3000/api/platform';
+  const valid = 'Do {{ticket_url}} in {{repository}}: {{user_args}}';
+  const send = (method: string, path: string, body?: unknown) =>
+    fetch(`${base}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const items = async () =>
+    PromptTemplateDto.array().parse(
+      ((await (await send('GET', '/prompt-templates')).json()) as { items: unknown[] }).items,
+    );
+
+  beforeEach(() => {
+    const me = mockDb.state.users[0];
+    if (me) me.platformAdmin = true;
+  });
+
+  it('lists nothing for the built-in default and a row once a custom text is created (201)', async () => {
+    expect(await items()).toEqual([]);
+    const res = await send('POST', '/prompt-templates', { purpose: 'ticket-execution', template: valid });
+    expect(res.status).toBe(201);
+    const created = PromptTemplateDto.parse(await res.json());
+    expect(created.template).toBe(valid);
+    expect(await items()).toEqual([created]);
+  });
+
+  it('answers 400 with the /template pointer when a placeholder is missing', async () => {
+    const res = await send('POST', '/prompt-templates', { purpose: 'ticket-execution', template: 'No tokens' });
+    expect(res.status).toBe(400);
+    const problem = (await res.json()) as { errors: { pointer: string; detail: string }[] };
+    expect(problem.errors[0]?.pointer).toBe('/template');
+    expect(problem.errors[0]?.detail).toBe(
+      'Missing required placeholders: {{ticket_url}}, {{repository}}, {{user_args}}',
+    );
+  });
+
+  it('answers 409 to a second create', async () => {
+    const body = { purpose: 'ticket-execution', template: valid };
+    expect((await send('POST', '/prompt-templates', body)).status).toBe(201);
+    expect((await send('POST', '/prompt-templates', body)).status).toBe(409);
+  });
+
+  it('updates (200) and deletes (204) the row, and 404s an unknown id', async () => {
+    const created = PromptTemplateDto.parse(
+      await (await send('POST', '/prompt-templates', { purpose: 'ticket-execution', template: valid })).json(),
+    );
+    const next = `${valid} again`;
+    const put = await send('PUT', `/prompt-templates/${created.id}`, { template: next });
+    expect(put.status).toBe(200);
+    expect(PromptTemplateDto.parse(await put.json()).template).toBe(next);
+    expect((await send('PUT', `/prompt-templates/${created.id}`, { template: 'x' })).status).toBe(400);
+    expect((await send('DELETE', `/prompt-templates/${created.id}`)).status).toBe(204);
+    expect(await items()).toEqual([]);
+    expect((await send('DELETE', `/prompt-templates/${created.id}`)).status).toBe(404);
+    expect((await send('PUT', `/prompt-templates/${created.id}`, { template: next })).status).toBe(404);
+  });
+
+  it('renders a preview with the sample values (200) and refuses an invalid text (400)', async () => {
+    const res = await send('POST', '/prompt-previews', { template: valid });
+    expect(res.status).toBe(200);
+    expect(PromptPreviewResponse.parse(await res.json()).text).toBe(
+      `Do ${PROMPT_PREVIEW_VALUES.ticketUrl} in ${PROMPT_PREVIEW_VALUES.repository}: ${PROMPT_PREVIEW_VALUES.userArgs}`,
+    );
+    expect((await send('POST', '/prompt-previews', { template: 'No tokens' })).status).toBe(400);
+  });
+
+  it('only a platform admin may call the routes (403)', async () => {
+    const me = mockDb.state.users[0];
+    if (me) me.platformAdmin = false;
+    expect((await send('GET', '/prompt-templates')).status).toBe(403);
+    expect((await send('POST', '/prompt-previews', { template: valid })).status).toBe(403);
+  });
+
+  describe('scenarios', () => {
+    it('customized starts with the stored custom row', async () => {
+      setPromptTemplateScenario('customized');
+      expect(await items()).toEqual([promptTemplateDto]);
+      expect(promptTemplateDto.template).toBe(customTemplateText);
+    });
+
+    it.each([
+      ['listError', 'GET', '/prompt-templates', undefined, 500],
+      ['saveServerError', 'PUT', `/prompt-templates/${promptTemplateDto.id}`, { template: valid }, 500],
+      ['createConflict', 'POST', '/prompt-templates', { purpose: 'ticket-execution', template: valid }, 409],
+      ['deleteNotFound', 'DELETE', `/prompt-templates/${promptTemplateDto.id}`, undefined, 404],
+      ['deleteServerError', 'DELETE', `/prompt-templates/${promptTemplateDto.id}`, undefined, 500],
+      ['previewError', 'POST', '/prompt-previews', { template: valid }, 500],
+    ] as const)('%s answers %i on its route', async (name, method, path, body, status) => {
+      setPromptTemplateScenario(name);
+      expect((await send(method, path, body)).status).toBe(status);
+    });
+
+    it('slowList holds the list back and then answers it', async () => {
+      setPromptTemplateScenario('slowList');
+      const started = Date.now();
+      expect(await items()).toEqual([]);
+      expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+    });
   });
 });
 

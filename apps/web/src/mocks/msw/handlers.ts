@@ -89,6 +89,13 @@ import {
 import { grantPlatformAdmin, listPlatformAdmins, revokePlatformAdmin } from './platformAdmins';
 import { listPlatformAudit } from './platformAudit';
 import {
+  createPromptTemplate,
+  listPromptTemplates,
+  previewPrompt,
+  removePromptTemplate,
+  updatePromptTemplate,
+} from './promptTemplateScenarios';
+import {
   addPlatformOrg,
   createPlatformAssignment,
   getPlatformOrg,
@@ -1485,6 +1492,11 @@ const impl: Impl = {
   'platform.listAudit': ({ query }) => listPlatformAudit(query),
   'platform.grantAdmin': ({ body }) => grantPlatformAdmin(body),
   'platform.revokeAdmin': ({ params }) => revokePlatformAdmin(params.adminId),
+  'platformPromptTemplates.list': ({ query }) => listPromptTemplates(query),
+  'platformPromptTemplates.create': ({ body }) => createPromptTemplate(body),
+  'platformPromptTemplates.update': ({ params, body }) => updatePromptTemplate(params.templateId, body),
+  'platformPromptTemplates.remove': ({ params }) => removePromptTemplate(params.templateId),
+  'platformPromptPreviews.create': ({ body }) => previewPrompt(body),
   // Allocation: the figures are fixtures (resourcesScenarios.ts); a save is kept in memory until the store resets.
   'resources.platformResourceAllocationsList': ({ query }) => listPlatformAllocations(query),
   'resources.platformResourceAllocationsUpdate': ({ body }) => savePlatformAllocations(body),
@@ -1530,6 +1542,8 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'platform.createOrg': 201,
   'platform.createAssignment': 201,
   'platform.createInvitation': 201,
+  'platformPromptTemplates.create': 201,
+  'platformPromptTemplates.remove': 204,
   'platform.grantAdmin': 201,
   'assignments.remove': 204,
   'invitations.remove': 204,

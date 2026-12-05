@@ -317,11 +317,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: Task 1 schemas, routes and constants.
 - Produces: `promptTemplateDto` fixture and `customTemplateText` parsed with `PromptTemplateDto`, exported from `@/mocks`; MSW handlers for the five routes (list, POST 201, PUT 200, DELETE 204, previews 200 rendered with `PROMPT_PREVIEW_VALUES`), problem 400 with pointer `/template` through `validateTemplate`, 409 on a second create; scenarios `PromptTemplateScenario = 'default' | 'customized' | 'slowList' | 'listError' | 'saveServerError' | 'createConflict' | 'deleteNotFound' | 'deleteServerError' | 'previewError'` selected like `platformScenarios.ts`, plus a helper `useMockPromptTemplateScenario(page, scenario)` in `e2e/mock/mock.ts`.
 
-- [ ] **Step 1: Write failing tests** in `contract.test.ts`: each handler response parses with its contract schema; a missing placeholder gives 400 with pointer `/template`; the second POST gives 409; DELETE of an unknown id gives 404.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- contract`. Expected: FAIL.
-- [ ] **Step 3: Implement** fixtures, handlers, scenarios, helper and exports.
-- [ ] **Step 4: Run** the same plus typecheck. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): mocks for platform prompt templates`.
+- [x] **Step 1: Write failing tests** in `contract.test.ts`: each handler response parses with its contract schema; a missing placeholder gives 400 with pointer `/template`; the second POST gives 409; DELETE of an unknown id gives 404.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- contract`. Expected: FAIL.
+- [x] **Step 3: Implement** fixtures, handlers, scenarios, helper and exports.
+- [x] **Step 4: Run** the same plus typecheck. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): mocks for platform prompt templates`.
 
 ### Task 10: Web screen PlatformSystemPrompt and stories (Storybook)
 
