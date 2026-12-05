@@ -38,7 +38,7 @@
     Setup2AgentPickedPhone Setup2AgentRejectedPhone`);
   const NEW = new Set(DESKTOP.concat(PHONE));
   // Hierarchical resource allocation (2026-12-01 spec): its boards are drawn in the side menu shell too.
-  const RESOURCE_BOARDS = /^(PlatformCapacity|OrgResources|DeskAgentLimits(Runner|NoLimits|PlatformUnset|Usage)|Setup2AgentCodexRunner|RunsWaiting|RunsBlocked|RunWaiting|RunBlocked|RunFailedTooBig)/;
+  const RESOURCE_BOARDS = /^(PlatformCapacity|PlatformSystemPrompt|OrgResources|DeskAgentLimits(Runner|NoLimits|PlatformUnset|Usage)|Setup2AgentCodexRunner|RunsWaiting|RunsBlocked|RunWaiting|RunBlocked|RunFailedTooBig)/;
   // Multi-provider projects (2026-12-04 spec): the Connections and Profile pages and the side menu repository and board block.
   const CONNECTION_BOARDS = /^(OrgConnections|Profile|RunsSideMenuBoard|RunsUnlinkedBanner|RunsProviderUnavailable|RunsConnectionNeedsReconnect)/;
   Object.keys(AD.B || {}).filter((n) => RESOURCE_BOARDS.test(n) || CONNECTION_BOARDS.test(n)).forEach((n) => NEW.add(n));
@@ -106,6 +106,7 @@
     let m;
     if (/^SignIn/.test(name)) return '/signin';
     if (/^PlatformCapacity/.test(name)) return '/platform/capacity';
+    if (/^PlatformSystemPrompt/.test(name)) return '/platform/system-prompt';
     if (/^OrgResources/.test(name)) return o + '/settings/resources';
     if (/^OrgConnections/.test(name)) return o + '/settings/connections';
     if (/^Profile/.test(name)) return '/profile';
@@ -143,7 +144,7 @@
   function icon(label) {
     if (!iconMap) {
       iconMap = {};
-      ['RunsSideMenu', 'OrgMembersSideMenu', 'PlatformOrgsSideMenu', 'PlatformOrgProjectsSideMenu', 'ProjectsSideMenuPlatformAdmin', 'OrgResources', 'PlatformCapacity'].forEach((b) => {
+      ['RunsSideMenu', 'OrgMembersSideMenu', 'PlatformOrgsSideMenu', 'PlatformOrgProjectsSideMenu', 'ProjectsSideMenuPlatformAdmin', 'OrgResources', 'PlatformCapacity', 'PlatformSystemPrompt'].forEach((b) => {
         frag(b).querySelectorAll('nav.s-menu li a').forEach((a) => {
           const c = a.cloneNode(true);
           c.querySelectorAll('.count-idle, svg').forEach((x) => x.remove());
@@ -185,7 +186,7 @@
       m.bar = 'platform';
       m.scope = { kind: 'platform' };
       m.crumbs = state ? [] : crumbs();
-      m.menu = platformMenu(screen === 'platform.admins' ? 'admins' : screen === 'platform.audit' ? 'audit' : screen === 'platform.capacity' ? 'capacity' : 'orgs');
+      m.menu = platformMenu(screen === 'platform.admins' ? 'admins' : screen === 'platform.audit' ? 'audit' : screen === 'platform.capacity' ? 'capacity' : screen === 'platform.sysprompt' ? 'sysprompt' : 'orgs');
       if (screen === 'platform.org') {
         const slug = AD.state.orgs.concat((AD.state.platform || {}).extraOrgs || []).map((o) => o.slug).find((s) => platformId(s) === pr.orgId);
         if (slug && ['overview', 'projects', 'members', 'invitations'].includes(pr.tab)) m.menu = platformOrgMenu(slug, pr.tab);
@@ -312,7 +313,7 @@
     return { label: 'Project menu', back: { label: 'All projects', href: H('/o/' + slug + '/projects') }, groups, foot: live ? repoFoot(slug, project) : '', state: SN.ui.menu };
   }
   function platformMenu(active) {
-    return { label: 'Platform menu', state: SN.ui.menu, groups: [{ items: [item('orgs', 'Organizations', '/platform/orgs', active), item('admins', 'Platform admins', '/platform/admins', active), item('capacity', 'Capacity', '/platform/capacity', active), item('audit', 'Audit log', '/platform/audit', active)] }] };
+    return { label: 'Platform menu', state: SN.ui.menu, groups: [{ items: [item('orgs', 'Organizations', '/platform/orgs', active), item('admins', 'Platform admins', '/platform/admins', active), item('capacity', 'Capacity', '/platform/capacity', active), item('sysprompt', 'System prompt', '/platform/system-prompt', active), item('audit', 'Audit log', '/platform/audit', active)] }] };
   }
   function platformOrgMenu(slug, tab) {
     const id = platformId(slug);

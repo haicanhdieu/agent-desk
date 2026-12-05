@@ -151,6 +151,7 @@
       case 'platform.admins': return [{ label: 'Platform admins' }];
       case 'platform.audit': return [{ label: 'Audit log' }];
       case 'platform.capacity': return [{ label: 'Capacity' }];
+      case 'platform.sysprompt': return [{ label: 'System prompt' }];
       default:
         if (/^settings\./.test(c.screen || '')) return [orgSettings, { label: SETTINGS_LABEL[pr.tab] || 'Org settings' }];
         return [];

@@ -2,6 +2,10 @@
 
 One clickable prototype of the whole web app, built from the design boards in `design/prototype/project/*.dc.html`. It is for a UI designer to explore. It is not production code and it talks to no server.
 
+## Update: admin ticket prompt (2026-12-05 spec)
+
+New "System prompt" page in the Platform menu (`#/platform/system-prompt`, platform admin only; between Capacity and Audit log): the editor of the global ticket-execution prompt with the Placeholders list (Insert at the cursor), Preview with sample values, Save, and Restore default behind a confirmation. 18 new boards `PlatformSystemPrompt*` (default, customized, edited, missing placeholders, saving, save failed, saved, previewing, preview, preview failed, preview of invalid text, loading, error, forbidden, restore confirmation, restoring, restore failed, restored) and the live screen `screens/sysprompt.js`. The Scenario / state control lists the boards; "Preview fails" is a live variant. Not redrawn: a phone layout (the spec says single column, nothing else) and the org rules form preview.
+
 ## Update: multi-provider projects (2026-12-04 spec)
 
 New boards (57, listed in the coverage table at the end) and live screens for `docs/superpowers/specs/2026-12-04-multi-provider-projects-design.md`:
@@ -161,6 +165,7 @@ The proposal's question 1 (is "Settings two clicks from inside a project" accept
 | `#/platform/orgs/<orgId>/invitations` | Organization detail > Invitations (same actions as Settings > Invitations; Owner may be invited) | PlatformOrgInvitations* |
 | `#/platform/admins` | Platform admins tab: add (404 / 422 field errors), revoke, revoke yourself, last working admin | PlatformAdmins*, PlatformAdminsShell |
 | `#/platform/capacity` | Capacity (platform admin): platform total, all organizations in one staged table, Review changes, Save all | PlatformCapacity* |
+| `#/platform/system-prompt` | System prompt (platform admin): edit the global ticket-execution prompt, Insert a placeholder at the cursor, Preview with sample values (saves nothing), Save (three placeholders required, 8000 characters at most), Restore default (confirmation). New "System prompt" item in the Platform menu between Capacity and Audit log. Code: `screens/sysprompt.js`, markup `screens/sysprompt-view.js` | PlatformSystemPrompt* |
 | `#/platform/audit` | Platform Audit log tab: Action select (`?action=`), org chip (`?org=<orgId>`) | PlatformAudit*, PlatformAuditShell |
 | `#/o/<suspended org>/...` | Every URL of a suspended org shows "This organization is suspended"; the switcher marks it "Suspended" | OrgSuspended* |
 | `#/o/<org>/projects` | Projects list, banners, checklist, scope switch | Projects*, ProjectsShell* |
@@ -862,6 +867,24 @@ Choices the multi-agent-configs spec leaves open (also listed in the planning re
 | `PlatformCapacityStale` | `#/side/platform/capacity?s=PlatformCapacityStale` | Board snapshot, live header and navigation (new) | Live: Fail the next action with 409, then Save all |
 | `PlatformCapacityUnset` | `#/side/platform/capacity?s=PlatformCapacityUnset` | Board snapshot, live header and navigation (new) | Scenario "Platform total not set (live, clickable)" |
 | `PlatformCapacityUnsetFieldErrors` | `#/side/platform/capacity?s=PlatformCapacityUnsetFieldErrors` | Board snapshot, live header and navigation (new) | Board snapshot (static): run states are not simulated |
+| `PlatformSystemPrompt` | `#/side/platform/system-prompt?s=PlatformSystemPrompt` | Live screen (Platform admin) | Live: persona Platform admin, Platform admin > System prompt |
+| `PlatformSystemPromptCustomized` | `#/side/platform/system-prompt?s=PlatformSystemPromptCustomized` | Board snapshot, live header and navigation (new) | Live: Save a custom text, reload the page state |
+| `PlatformSystemPromptDirty` | `#/side/platform/system-prompt?s=PlatformSystemPromptDirty` | Board snapshot, live header and navigation (new) | Live: edit the text |
+| `PlatformSystemPromptError` | `#/side/platform/system-prompt?s=PlatformSystemPromptError` | Board snapshot, live header and navigation (new) | Scenario Error |
+| `PlatformSystemPromptForbidden` | `#/side/platform/system-prompt?s=PlatformSystemPromptForbidden` | Board snapshot, live header and navigation (new) | Live: sign in as Org owner and open the URL |
+| `PlatformSystemPromptInvalid` | `#/side/platform/system-prompt?s=PlatformSystemPromptInvalid` | Board snapshot, live header and navigation (new) | Live: delete a placeholder from the text |
+| `PlatformSystemPromptLoading` | `#/side/platform/system-prompt?s=PlatformSystemPromptLoading` | Board snapshot, live header and navigation (new) | Scenario Loading |
+| `PlatformSystemPromptPreview` | `#/side/platform/system-prompt?s=PlatformSystemPromptPreview` | Board snapshot, live header and navigation (new) | Live: edit, Preview |
+| `PlatformSystemPromptPreviewError` | `#/side/platform/system-prompt?s=PlatformSystemPromptPreviewError` | Board snapshot, live header and navigation (new) | Scenario "Preview fails", then Preview |
+| `PlatformSystemPromptPreviewInvalid` | `#/side/platform/system-prompt?s=PlatformSystemPromptPreviewInvalid` | Board snapshot, live header and navigation (new) | Live: delete a placeholder, Preview |
+| `PlatformSystemPromptPreviewing` | `#/side/platform/system-prompt?s=PlatformSystemPromptPreviewing` | Board snapshot, live header and navigation (new) | Live: edit, Preview |
+| `PlatformSystemPromptRestoreConfirm` | `#/side/platform/system-prompt?s=PlatformSystemPromptRestoreConfirm` | Board snapshot, live header and navigation (new) | Live: Save a custom text, Restore default |
+| `PlatformSystemPromptRestoreError` | `#/side/platform/system-prompt?s=PlatformSystemPromptRestoreError` | Board snapshot, live header and navigation (new) | Live: failure control 500, Restore default, confirm |
+| `PlatformSystemPromptRestoreRestoring` | `#/side/platform/system-prompt?s=PlatformSystemPromptRestoreRestoring` | Board snapshot, live header and navigation (new) | Live: Restore default, confirm |
+| `PlatformSystemPromptRestored` | `#/side/platform/system-prompt?s=PlatformSystemPromptRestored` | Board snapshot, live header and navigation (new) | Live: Restore default, confirm |
+| `PlatformSystemPromptSaveFailed` | `#/side/platform/system-prompt?s=PlatformSystemPromptSaveFailed` | Board snapshot, live header and navigation (new) | Live: set the failure control to 500, edit, Save |
+| `PlatformSystemPromptSaved` | `#/side/platform/system-prompt?s=PlatformSystemPromptSaved` | Board snapshot, live header and navigation (new) | Live: edit, Save |
+| `PlatformSystemPromptSaving` | `#/side/platform/system-prompt?s=PlatformSystemPromptSaving` | Board snapshot, live header and navigation (new) | Live: edit, Save |
 | `RunBlockedNoLimits` | `#/side/o/harbor-labs/p/invoicer-api/runs/62?s=RunBlockedNoLimits` | Board snapshot, live header and navigation (new) | Board snapshot (static): run states are not simulated |
 | `RunBlockedNoProjectLimits` | `#/side/o/harbor-labs/p/invoicer-api/runs/62?s=RunBlockedNoProjectLimits` | Board snapshot, live header and navigation (new) | Board snapshot (static): run states are not simulated |
 | `RunBlockedPlatformUnset` | `#/side/o/harbor-labs/p/invoicer-api/runs/62?s=RunBlockedPlatformUnset` | Board snapshot, live header and navigation (new) | Board snapshot (static): run states are not simulated |
