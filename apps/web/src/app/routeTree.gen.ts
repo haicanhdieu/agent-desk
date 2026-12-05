@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root';
 import { Route as IndexRouteImport } from './routes/index';
 import { Route as PlatformRouteImport } from './routes/platform';
+import { Route as ProfileRouteImport } from './routes/profile';
 import { Route as ProjectsRouteImport } from './routes/projects';
 import { Route as SignInRouteImport } from './routes/sign-in';
 import { Route as InvitationsIndexRouteImport } from './routes/invitations.index';
@@ -60,6 +61,11 @@ const IndexRoute = IndexRouteImport.update({
 const PlatformRoute = PlatformRouteImport.update({
   id: '/platform',
   path: '/platform',
+  getParentRoute: () => rootRouteImport,
+} as any);
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
   getParentRoute: () => rootRouteImport,
 } as any);
 const ProjectsRoute = ProjectsRouteImport.update({
@@ -269,6 +275,7 @@ const OOrgPProjectRunsRunRoute = OOrgPProjectRunsRunRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
   '/platform': typeof PlatformRouteWithChildren;
+  '/profile': typeof ProfileRoute;
   '/projects': typeof ProjectsRoute;
   '/sign-in': typeof SignInRoute;
   '/invitations/$invitation': typeof InvitationsInvitationRoute;
@@ -312,6 +319,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
+  '/profile': typeof ProfileRoute;
   '/projects': typeof ProjectsRoute;
   '/sign-in': typeof SignInRoute;
   '/invitations/$invitation': typeof InvitationsInvitationRoute;
@@ -353,6 +361,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   '/': typeof IndexRoute;
   '/platform': typeof PlatformRouteWithChildren;
+  '/profile': typeof ProfileRoute;
   '/projects': typeof ProjectsRoute;
   '/sign-in': typeof SignInRoute;
   '/invitations/$invitation': typeof InvitationsInvitationRoute;
@@ -399,6 +408,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/platform'
+    | '/profile'
     | '/projects'
     | '/sign-in'
     | '/invitations/$invitation'
@@ -442,6 +452,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo;
   to:
     | '/'
+    | '/profile'
     | '/projects'
     | '/sign-in'
     | '/invitations/$invitation'
@@ -482,6 +493,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/platform'
+    | '/profile'
     | '/projects'
     | '/sign-in'
     | '/invitations/$invitation'
@@ -527,6 +539,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   PlatformRoute: typeof PlatformRouteWithChildren;
+  ProfileRoute: typeof ProfileRoute;
   ProjectsRoute: typeof ProjectsRoute;
   SignInRoute: typeof SignInRoute;
   InvitationsInvitationRoute: typeof InvitationsInvitationRoute;
@@ -549,6 +562,13 @@ declare module '@tanstack/react-router' {
       path: '/platform';
       fullPath: '/platform';
       preLoaderRoute: typeof PlatformRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    '/profile': {
+      id: '/profile';
+      path: '/profile';
+      fullPath: '/profile';
+      preLoaderRoute: typeof ProfileRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     '/projects': {
@@ -952,6 +972,7 @@ const OOrgRouteWithChildren = OOrgRoute._addFileChildren(OOrgRouteChildren);
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   PlatformRoute: PlatformRouteWithChildren,
+  ProfileRoute: ProfileRoute,
   ProjectsRoute: ProjectsRoute,
   SignInRoute: SignInRoute,
   InvitationsInvitationRoute: InvitationsInvitationRoute,
