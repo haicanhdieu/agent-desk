@@ -111,6 +111,18 @@ export function uninstalledProviderOverrides(): RequestHandler[] {
 export type BoardSetupScenario =
   'setup-split-connections' | 'board-polling-only' | 'board-webhook-only' | 'board-both-modes' | 'no-board-connection';
 
+/** sessionStorage key the mocked e2e specs seed before the first load (e2e/mock/mock.ts `setSetupScenario`). */
+export const BOARD_SETUP_SCENARIO_KEY = 'agentdesk.mock.boardSetup';
+
+/** Reads a stored scenario name; anything else is not a scenario. */
+export const StoredBoardSetupScenario = z.enum([
+  'setup-split-connections',
+  'board-polling-only',
+  'board-webhook-only',
+  'board-both-modes',
+  'no-board-connection',
+]) satisfies z.ZodType<BoardSetupScenario>;
+
 /** The org's connections in each scenario; each replaces what the org had so the pickers list exactly these. */
 const scenarioConnections: Record<BoardSetupScenario, ConnectionDto[]> = {
   // A connection that offers code only, and one that offers a board only.

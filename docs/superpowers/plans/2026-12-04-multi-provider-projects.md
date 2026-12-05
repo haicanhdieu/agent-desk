@@ -1455,9 +1455,9 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 - Produces mock helper `setSetupScenario(page, scenario: 'setup-split-connections' | 'board-polling-only' | 'board-webhook-only' | 'board-both-modes' | 'no-board-connection')`.
 - Covers BR-7, BR-8, BR-9, BR-10, BR-28: TC-7.1, TC-7.2, TC-7.3, TC-7.4, TC-10.1, TC-10.2, TC-10.3 (mock); TC-8.1, TC-9.1 (local); TC-28.1 by running `e2e/local/run.spec.ts` and `scripts/e2e-local.ts` unchanged.
 
-- [ ] **Step 1: Write** both specs.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec vite build --mode mock`, `pnpm --filter @agentdesk/web exec playwright test e2e/mock/setup-repo-board.spec.ts`, then with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/setup-repo-board.spec.ts e2e/local/run.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for repository and board setup`.
+- [x] **Step 1: Write** both specs.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec vite build --mode mock`, `pnpm --filter @agentdesk/web exec playwright test e2e/mock/setup-repo-board.spec.ts`, then with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/setup-repo-board.spec.ts e2e/local/run.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for repository and board setup`.
 
 ### Task 34: E2E: plugin removed (two-phase local, and mock)
 
