@@ -148,12 +148,10 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
     // The host marks the connection revoked on a reauth; a plugin that was removed cannot be loaded (back-off).
     const bound = await deps.host.load(input.orgId, project.boardConnectionId);
     if (!bound) return backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now);
-    result = await bound
-      .board()
-      .pollEvents({
-        boardPath: project.boardPath,
-        cursor: { since: (cursor.since ?? now).toISOString(), etag: cursor.etag },
-      });
+    result = await bound.board().pollEvents({
+      boardPath: project.boardPath,
+      cursor: { since: (cursor.since ?? now).toISOString(), etag: cursor.etag },
+    });
   } catch (err) {
     if (err instanceof ProviderReauthRequiredError) {
       await patchCursor(deps.db, input, {
