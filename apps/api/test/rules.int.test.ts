@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import pg from 'pg';
 import { agents, projects, rules as rulesTable, runs, withOrg } from '@agentdesk/db';
 import { createHash } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
-import { PROMPT_PREVIEW_ARGS, PROMPT_PREVIEW_TICKET, promptSystemLines } from '@agentdesk/core';
-import type { Page, RuleDto } from '@agentdesk/contracts';
+import { renderPromptTemplate } from '@agentdesk/core';
+import { DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES, type Page, type RuleDto } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -419,29 +420,70 @@ describe('rule prompt audit', () => {
 describe('prompt preview', () => {
   const preview = (id = projectId, cookie = alice) =>
     t.app.inject({ method: 'GET', url: `/api/projects/${id}/rules/prompt-preview`, headers: { cookie } });
-
-  it('returns every appended line with the project repo and placeholders', async () => {
-    const res = await preview();
-    expect(res.statusCode).toBe(200);
-    const dto = expectContract('rules.promptPreview', res) as { systemLines: string[] };
+  const asOwner = async (sqlText: string, params: string[] = []): Promise<void> => {
+    const owner = new pg.Client({ connectionString: t.pg.ownerUrl });
+    await owner.connect();
+    try {
+      await owner.query(sqlText, params);
+    } finally {
+      await owner.end();
+    }
+  };
+  const repoOfProject = async (): Promise<string> => {
     const [row] = await withOrg(t.db, orgId, (tx) =>
       tx.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, projectId)),
     );
+    return row?.repoPath ?? '';
+  };
+  const values = (repository: string) => ({ ...PROMPT_PREVIEW_VALUES, repository });
+
+  beforeEach(async () => {
+    await asOwner('delete from platform_prompt_templates');
+  });
+  afterAll(async () => {
+    await asOwner('delete from platform_prompt_templates');
+  });
+
+  it('with no saved template the lines are the rendered default', async () => {
+    const res = await preview();
+    expect(res.statusCode).toBe(200);
+    const dto = expectContract('rules.promptPreview', res) as { systemLines: string[] };
+    const repository = await repoOfProject();
     expect(dto.systemLines).toEqual(
-      promptSystemLines({
-        ticket: PROMPT_PREVIEW_TICKET,
-        repoPath: row?.repoPath ?? '',
-        args: PROMPT_PREVIEW_ARGS,
-        cli: 'gh',
-      }),
+      renderPromptTemplate(DEFAULT_TICKET_PROMPT_TEMPLATE, values(repository)).split('\n'),
     );
     expect(dto.systemLines).toHaveLength(5);
+    expect(dto.systemLines.join('\n')).toContain(repository);
     expect(dto.systemLines.at(-1)).toContain('agentdesk-status');
   });
 
-  it('is 401 signed out and 404 for another org project', async () => {
+  it('with a saved template the lines are the rendered saved text', async () => {
+    await asOwner('insert into platform_prompt_templates (purpose, template) values ($1, $2)', [
+      'ticket-execution',
+      'Open {{ticket_url}}\nRepo: {{repository}}\nAsk: {{user_args}}',
+    ]);
+    const res = await preview();
+    expect(res.statusCode).toBe(200);
+    const dto = expectContract('rules.promptPreview', res) as { systemLines: string[] };
+    expect(dto.systemLines).toEqual([
+      `Open ${PROMPT_PREVIEW_VALUES.ticketUrl}`,
+      `Repo: ${await repoOfProject()}`,
+      `Ask: ${PROMPT_PREVIEW_VALUES.userArgs}`,
+    ]);
+  });
+
+  it('an org admin gets 200 and a plain member stays 403 (rule:read is admin level)', async () => {
+    const admin = await inviteAndLogin(t, orgId, 'carol', 'admin', { type: 'org' });
+    expect((await preview(projectId, admin)).statusCode).toBe(200);
+    const member = await inviteAndLogin(t, orgId, 'dave', 'member', { type: 'org' });
+    expect((await preview(projectId, member)).statusCode).toBe(403);
+  });
+
+  it('is 401 signed out and 404 for another org project, and never shows the other org repo', async () => {
     expect((await preview(projectId, '')).statusCode).toBe(401);
-    expect((await preview(projectId, bob)).statusCode).toBe(404);
+    const cross = await preview(projectId, bob);
+    expect(cross.statusCode).toBe(404);
+    expect(cross.body).not.toContain(await repoOfProject());
   });
 });
 

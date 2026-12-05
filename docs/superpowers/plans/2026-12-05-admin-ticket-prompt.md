@@ -267,11 +267,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `loadTicketPromptTemplate` (Task 4), `renderPromptTemplate` (Task 3), `PROMPT_PREVIEW_VALUES` and `DEFAULT_TICKET_PROMPT_TEMPLATE` (Task 1).
 - Produces: `RulesService.promptPreview` keeps its route and `PromptPreviewDto { systemLines: string[] }`; the lines are the active template (saved or default) rendered with the project's `repoPath` and the preview ticket and args values, split on newlines. Deletes the deprecated `promptSystemLines` export from `prompt.ts` (Task 5 already stopped using it).
 
-- [ ] **Step 1: Write failing tests** in `rules.int.test.ts`: with no row the lines are the rendered default; with a saved row they are the rendered saved text; an org member still gets 200; the preview never reads another org's data.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- rules.int`. Expected: FAIL.
-- [ ] **Step 3: Implement** the change and remove the deprecated export.
-- [ ] **Step 4: Run** the same plus `pnpm typecheck` for api and core. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(api): rules prompt preview shows the active template`.
+- [x] **Step 1: Write failing tests** in `rules.int.test.ts`: with no row the lines are the rendered default; with a saved row they are the rendered saved text; an org member still gets 200; the preview never reads another org's data.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- rules.int`. Expected: FAIL.
+- [x] **Step 3: Implement** the change and remove the deprecated export.
+- [x] **Step 4: Run** the same plus `pnpm typecheck` for api and core. Expected: PASS.
+- [x] **Step 5: Commit** `feat(api): rules prompt preview shows the active template`.
 
 ### Task 8: Web components PlaceholderList and RestoreDefaultDialog (Storybook)
 

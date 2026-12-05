@@ -1,14 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
 import { DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES } from '@agentdesk/contracts';
-import {
-  PROMPT_PREVIEW_ARGS,
-  PROMPT_PREVIEW_TICKET,
-  buildPrompt,
-  promptSourceOf,
-  promptSystemLines,
-  renderPromptTemplate,
-} from '../src/router/prompt';
+import { buildPrompt, promptSourceOf, renderPromptTemplate } from '../src/router/prompt';
 import { parseCommand } from '../src/router/parse-command';
 import { parseReply } from '../src/router/parse-reply';
 import { routeEvent, type OwnerCheck, type RouteInput, type RuleRow } from '../src/router/route-event';
@@ -386,9 +379,6 @@ describe('routeEvent', () => {
   });
 });
 
-const RESOURCE_RULE_LINE =
-  'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.';
-
 const TEMPLATE = 'Ticket: {{ticket_url}} in {{repository}}.\nArgs: {{user_args}}\nDone.';
 
 const baseInput = {
@@ -483,28 +473,6 @@ describe('buildPrompt', () => {
   it('renders args literally and on one line in the template', () => {
     const out = buildPrompt({ ...baseInput, skillName: 's', args: 'see {{ticket_url}} $&\nnext' });
     expect(out).toContain('Args: see {{ticket_url}} $& next');
-  });
-});
-
-const STATUS_LINE =
-  'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.';
-
-describe('promptSystemLines', () => {
-  it('renders the preview placeholders', () => {
-    const lines = promptSystemLines({
-      ticket: PROMPT_PREVIEW_TICKET,
-      repoPath: 'acme/app',
-      args: PROMPT_PREVIEW_ARGS,
-      cli: 'gh',
-    });
-    expect(lines).toEqual([
-      'Ticket: <issue or PR #number> in acme/app. Read it and all its comments with the gh CLI before you start.',
-      'Arguments from the user: <text after /command>',
-      'When done, report on the ticket.',
-      RESOURCE_RULE_LINE,
-      STATUS_LINE,
-    ]);
-    expect(lines[4]).toMatch(/^Before you end a turn, run `agentdesk-status done/);
   });
 });
 
