@@ -29,6 +29,12 @@ export const NeedsReconnect: Story = {
 /** A person who may not connect tools: the same message, no action. */
 export const NeedsReconnectNoAction: Story = { args: { needsReconnect: [pick('jira')] } };
 export const Unavailable: Story = { args: { unavailable: [pick('trello')] } };
+/** The person has no linked account at the board's provider: Link goes to their profile. */
+export const Unlinked: Story = { args: { unlinked: [pick('jira')], projectName: 'invoicer-api' } };
+/** A project whose board and code host differ: one notice per provider the person has not linked. */
+export const UnlinkedMixed: Story = {
+  args: { unlinked: [pick('jira'), pick('gitlab')], projectName: 'invoicer-api' },
+};
 export const Both: Story = {
   args: {
     needsReconnect: [pick('github')],

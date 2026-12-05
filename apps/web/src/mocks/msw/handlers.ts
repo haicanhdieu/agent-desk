@@ -56,6 +56,7 @@ import {
 } from './agentsApi';
 import { connectWithForm, listProviders, reconnectConnection } from './connections';
 import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
+import { listLinkedAccounts, startLink, unlinkAccount } from './profile';
 import type { MockRun } from '../dto/runs';
 import { assignmentFixtures, roleFixtures } from '../dto/access';
 import { checklistFixtures } from '../dto/invitations';
@@ -1455,9 +1456,19 @@ const impl: Impl = {
     pendingOfMine(params.invitationId).status = 'declined';
     return null;
   },
-  'me.linkedAccounts': () => [],
-  'me.startLink': ({ params }) => ({ url: `/profile?link=${params.provider}` }),
-  'me.unlink': () => null,
+  'me.linkedAccounts': () => {
+    sessionUser();
+    return listLinkedAccounts();
+  },
+  'me.startLink': ({ params }) => {
+    sessionUser();
+    return startLink(params.provider);
+  },
+  'me.unlink': ({ params }) => {
+    sessionUser();
+    unlinkAccount(params.linkedAccountId);
+    return null;
+  },
 
   'platform.createOrg': ({ body }) => {
     if (db().orgs.some((o) => o.slug === body.slug)) {

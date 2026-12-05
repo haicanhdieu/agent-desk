@@ -28,6 +28,7 @@ const openMenu = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
 };
 
 export const Closed: Story = {};
+/** Name and email, then Profile, My invitations and Logout. */
 export const Open: Story = { play: openMenu };
 export const OpenLongName: Story = {
   decorators: [

@@ -13,6 +13,7 @@ import {
 import { mockDb } from './db';
 import { applyOnboardingScenario, onboardingOverrides, type OnboardingScenario } from './onboardingScenarios';
 import { applyPlatformScenario, platformOverrides, type PlatformScenario } from './platformScenarios';
+import { applyProfileScenario, type ProfileScenario } from './profile';
 import { problemResponse, routeHandler, type ProblemInit, type RouteKey } from './http';
 import { scriptRun, type ScriptStep } from './live';
 
@@ -79,6 +80,13 @@ export const scenarios = {
   boardSetup(name: BoardSetupScenario): void {
     applyBoardSetupScenario(name);
     for (const handler of boardSetupOverrides(name)) override(handler);
+  },
+  /**
+   * The Profile and sign-in pages (`profile-empty`, `profile-link-already-yours`, `sign-in-no-oidc`,
+   * `sign-in-several-oidc`), until the store resets.
+   */
+  profile(name: ProfileScenario): void {
+    applyProfileScenario(name);
   },
   /** The default branch needs review: skill writes and deletes answer with a pending change request until the store resets. */
   skillReviewRequired(required = true): void {
