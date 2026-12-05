@@ -1722,11 +1722,11 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 - Produces: query key `['session', 'linkedAccounts']`; link start navigates to the returned URL; `parseLinkReturn(search): { result: LinkResult; login?: string } | null` drives the live banner and clears the query; unlink removes the row only after the server answers and invalidates `['session','linkedAccounts']` and the projects' queries; sign-in methods via the better-auth client (`listAccounts`, `linkSocial`/`oauth2.link`, `unlinkAccount`); account menu "Profile" item.
 
-- [ ] **Step 1: Write failing tests**: `link=linked shows "Linked @{login}" and focuses the heading`, `link=linked_to_other shows the refusal with no name`, `link=already_yours keeps rows`, `unlink failure keeps the dialog open with the requestId`, `account menu has Profile above My invitations`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- profile appBar`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add the Profile page for linked accounts and sign-in methods`.
+- [x] **Step 1: Write failing tests**: `link=linked shows "Linked @{login}" and focuses the heading`, `link=linked_to_other shows the refusal with no name`, `link=already_yours keeps rows`, `unlink failure keeps the dialog open with the requestId`, `account menu has Profile above My invitations`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- profile appBar`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add the Profile page for linked accounts and sign-in methods`.
 
 ### Task 44: Web: sign-in methods on the sign-in page
 
