@@ -1819,9 +1819,9 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 - Covers BR-12 (same connection), BR-13, BR-14, BR-15, BR-16, BR-22 (runs part), BR-29, BR-43: TC-12.2, TC-13.1, TC-13.2, TC-14.1, TC-14.2, TC-14.3, TC-15.1, TC-15.2, TC-15.3, TC-16.1, TC-16.2, TC-22.2, TC-22.3, TC-29.1, TC-29.2, TC-43.1. TC-14.x are lower-role cases (pattern `rbac-triggers.spec.ts`, `org-switch.spec.ts`).
 
-- [ ] **Step 1: Write** the spec.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/intake-linked.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for runs started by linked accounts`.
+- [x] **Step 1: Write** the spec.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/intake-linked.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for runs started by linked accounts`.
 
 ## Phase 3: Jira, Trello and mixed projects
 
