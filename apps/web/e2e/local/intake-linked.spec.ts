@@ -639,9 +639,10 @@ test.describe('BR-29: one person in two orgs is checked in each project only', (
 
       // Step 2 "open ... Connections": the page itself, in the browser, shows nothing of the other org.
       await xorg.page.goto(`/o/${org.slug}/settings/connections`);
-      await expect(xorg.page.locator('#main')).toBeVisible();
+      // The member has run:create only, so the page is the access-denied state, not the connection list.
+      await expect(xorg.page.getByRole('heading', { name: "You don't have access", level: 1 })).toBeVisible();
       await expect(xorg.page.locator(`a[href*="${foreign.id}"]`)).toHaveCount(0);
-      const main = (await xorg.page.locator('#main').innerText()).toLowerCase();
+      const main = (await xorg.page.getByRole('main').innerText()).toLowerCase();
       for (const name of (namesOf[other.id] ?? []).filter((n) => !(namesOf[org.id] ?? []).includes(n))) {
         expect(main, `${org.slug}'s Connections page does not show ${other.slug}'s connection "${name}"`).not.toContain(
           name.toLowerCase(),
