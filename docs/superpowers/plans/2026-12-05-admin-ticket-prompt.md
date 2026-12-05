@@ -392,9 +392,9 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `useMockPromptTemplateScenario` and the scenarios (Task 9), the page (Task 11).
 - Produces: one mock Playwright spec with fixed mock clock and unique `e2e-<rand>` tags covering BR-2 (TC-2.1, TC-2.2), BR-3 (TC-3.1, TC-3.2), BR-5 (TC-5.1 to TC-5.6), BR-6 (TC-6.1 to TC-6.5), BR-7 (TC-7.1, TC-7.2), BR-8 (TC-8.1 to TC-8.3), BR-9 (TC-9.1 to TC-9.3), BR-10 (TC-10.1, TC-10.2, TC-10.3, TC-10.5), BR-11 (TC-11.1, TC-11.2), BR-12 (TC-12.1 to TC-12.7). BR-13 and BR-17 are Not e2e (Task 1 golden test, Task 5 integration).
 
-- [ ] **Step 1: Write the spec** with one `test` per TC id in its title.
-- [ ] **Step 2: Run only this spec** per `docs/runbooks/tests-and-e2e.md` section 3a: `pnpm --filter @agentdesk/web exec -- sh -c "vite build --mode mock && E2E_TARGET=mock playwright test e2e/mock/platform-system-prompt.spec.ts"`. Expected: all pass. Fix any product bug found in the owning web file, not the test.
-- [ ] **Step 3: Commit** `test(web): mock e2e for the system prompt page`.
+- [x] **Step 1: Write the spec** with one `test` per TC id in its title.
+- [x] **Step 2: Run only this spec** per `docs/runbooks/tests-and-e2e.md` section 3a: `pnpm --filter @agentdesk/web exec -- sh -c "vite build --mode mock && E2E_TARGET=mock playwright test e2e/mock/platform-system-prompt.spec.ts"`. Expected: all pass. Fix any product bug found in the owning web file, not the test.
+- [x] **Step 3: Commit** `test(web): mock e2e for the system prompt page`.
 
 ### Task 13: Local e2e for access, save and run prompts
 
