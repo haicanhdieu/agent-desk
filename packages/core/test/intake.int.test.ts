@@ -8,6 +8,7 @@ import {
   connections,
   createDb,
   inboundEvents,
+  platformPromptTemplates,
   projects,
   roleAssignments,
   roles,
@@ -1236,6 +1237,49 @@ describe('processTicketEvent: the ticket fetch holds no database connection', ()
     expect(await processTicketEvent(h.deps, eventFor(s), 'webhook')).toEqual({ outcome: 'error' });
     const [row] = await inboundOf(s);
     expect(row).toMatchObject({ outcome: 'error', detail: 'TicketFetchTimeoutError' });
+  });
+});
+
+describe('processTicketEvent: prompt template snapshot', () => {
+  const saveTemplate = (template: string) =>
+    db.orm
+      .insert(platformPromptTemplates)
+      .values({ purpose: 'ticket-execution', template })
+      .onConflictDoUpdate({ target: platformPromptTemplates.purpose, set: { template } });
+  const clearTemplates = () => db.orm.delete(platformPromptTemplates);
+  const runWith = async (ref: string) => {
+    const s = await seed();
+    await processTicketEvent(harness().deps, eventFor(s, { ticketRef: ref }), 'webhook');
+    return { s, run: (await runsOf(s))[0] };
+  };
+
+  it('stores null when no template is saved', async () => {
+    await clearTemplates();
+    expect((await runWith('7')).run?.promptTemplate).toBeNull();
+  });
+
+  it('stores the saved template text on the run', async () => {
+    await saveTemplate('Solve {ticketUrl} snapshot-a');
+    expect((await runWith('7')).run?.promptTemplate).toBe('Solve {ticketUrl} snapshot-a');
+    await clearTemplates();
+  });
+
+  it('a later save leaves the earlier run unchanged and the next run gets the new text', async () => {
+    await saveTemplate('first text');
+    const { s, run } = await runWith('7');
+    await saveTemplate('second text');
+    await processTicketEvent(harness().deps, eventFor(s, { ticketRef: '8' }), 'webhook');
+    const runs2 = await runsOf(s);
+    expect(runs2.find((r) => r.id === run?.id)?.promptTemplate).toBe('first text');
+    expect(runs2.find((r) => r.ticketRef === '8')?.promptTemplate).toBe('second text');
+    await clearTemplates();
+  });
+
+  it('deleting the row leaves the earlier snapshot unchanged', async () => {
+    await saveTemplate('kept text');
+    const { s, run } = await runWith('7');
+    await clearTemplates();
+    expect((await runsOf(s)).find((r) => r.id === run?.id)?.promptTemplate).toBe('kept text');
   });
 });
 

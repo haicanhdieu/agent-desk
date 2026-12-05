@@ -202,11 +202,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `platformPromptTemplates`, `runs.promptTemplate` (Task 2).
 - Produces: `loadTicketPromptTemplate(db: Db | Tx): Promise<string | null>` (the saved `ticket-execution` template or null for the default); intake sets `runs.prompt_template` on the single `insert(runs)` from it.
 
-- [ ] **Step 1: Write failing tests** in `intake.int.test.ts`: with no row, a created run has `promptTemplate` null; with a saved row, the run stores that text; saving a different text afterwards leaves the earlier run's snapshot unchanged and the next run gets the new text; deleting the row leaves the earlier snapshot unchanged.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- intake`. Expected: FAIL.
-- [ ] **Step 3: Implement** the reader (platform table read through the plain db handle, no `withOrg`, since it has no org) and the snapshot at intake.
-- [ ] **Step 4: Run** the same plus typecheck. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(core): snapshot the prompt template at intake`.
+- [x] **Step 1: Write failing tests** in `intake.int.test.ts`: with no row, a created run has `promptTemplate` null; with a saved row, the run stores that text; saving a different text afterwards leaves the earlier run's snapshot unchanged and the next run gets the new text; deleting the row leaves the earlier snapshot unchanged.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- intake`. Expected: FAIL.
+- [x] **Step 3: Implement** the reader (platform table read through the plain db handle, no `withOrg`, since it has no org) and the snapshot at intake.
+- [x] **Step 4: Run** the same plus typecheck. Expected: PASS.
+- [x] **Step 5: Commit** `feat(core): snapshot the prompt template at intake`.
 
 ### Task 5: Worker `startRun` renders the run's snapshot
 
