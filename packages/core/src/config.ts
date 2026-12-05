@@ -58,7 +58,9 @@ export const OidcProviderConfigSchema = z.object({
   issuer: z.url().refine((v) => {
     try {
       const u = new URL(v);
-      return u.protocol === 'https:' && u.username === '' && u.password === '';
+      // http passes here only so the dev fake issuer can be named; the ConfigSchema refinement below refuses it
+      // unless AUTH_DEV_LOGIN is on (which production refuses).
+      return (u.protocol === 'https:' || u.protocol === 'http:') && u.username === '' && u.password === '';
     } catch {
       return false;
     }
@@ -214,6 +216,18 @@ export const ConfigSchema = z
         path: ['TERMINAL_LEASE_INTERVAL_MS'],
         message:
           'must be at most half of RUN_LEASE_TTL_SECONDS (in ms), so one missed lease signal does not drop a terminal',
+      });
+    }
+    // An http issuer is allowed only for the dev fake issuer, which only runs with the dev login on.
+    if (!cfg.AUTH_DEV_LOGIN) {
+      cfg.AUTH_OIDC_PROVIDERS.forEach((p, i) => {
+        if (new URL(p.issuer).protocol !== 'https:') {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['AUTH_OIDC_PROVIDERS', i, 'issuer'],
+            message: 'must be an https URL without credentials',
+          });
+        }
       });
     }
     if (cfg.NODE_ENV === 'production') {

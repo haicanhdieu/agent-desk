@@ -1626,11 +1626,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces (loaded only when `AUTH_DEV_LOGIN` and not production): `/dev/oidc/.well-known/openid-configuration`, `/dev/oidc/jwks`, `/dev/oidc/authorize` (form: email and an `unverified` checkbox), `/dev/oidc/token`; RS256 keys generated at boot with `node:crypto`, tokens valid 24 h; `.env.example` dev value `AUTH_OIDC_PROVIDERS=[{"id":"dev-oidc","name":"Dev SSO","issuer":"http://localhost:3000/dev/oidc",...}]` with an explicit dev-only http allowance in config when `AUTH_DEV_LOGIN` is on.
 
-- [ ] **Step 1: Write failing tests**: `discovery lists the endpoints`, `id_token verifies against JWKS`, `unverified flag sets email_verified false`, `routes answer 404 in production mode`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- fake-oidc`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): add a dev-only fake OIDC issuer for local e2e`.
+- [x] **Step 1: Write failing tests**: `discovery lists the endpoints`, `id_token verifies against JWKS`, `unverified flag sets email_verified false`, `routes answer 404 in production mode`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- fake-oidc`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(api): add a dev-only fake OIDC issuer for local e2e`.
 
 ### Task 41: API linked accounts routes and project link flags
 
