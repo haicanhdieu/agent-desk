@@ -4,6 +4,7 @@ import {
   EMAIL_ALREADY_USED_CODE,
   OIDC_EMAIL_NOT_VERIFIED_CODE,
   configIdentityProviderSource,
+  isEmailTaken,
   mapOidcProfile,
   signInMethods,
 } from './identity-provider-source';
@@ -95,6 +96,40 @@ describe('mapOidcProfile', () => {
 
   it('accepts a verified, unused email', async () => {
     await expect(mapOidcProfile(profile, 'okta', none)).resolves.toEqual({});
+  });
+
+  it('tells the lookup who is linking, and nobody on a plain sign-in', async () => {
+    const seen: unknown[] = [];
+    const spy = (_e: string, _p: string, _a: string, linkingUserId?: string) => {
+      seen.push(linkingUserId);
+      return Promise.resolve(false);
+    };
+    await mapOidcProfile(profile, 'okta', spy);
+    await mapOidcProfile(profile, 'okta', spy, 'user-1');
+    expect(seen).toEqual([undefined, 'user-1']);
+  });
+});
+
+describe('isEmailTaken', () => {
+  it('is free when no user owns the email', () => {
+    expect(isEmailTaken(undefined, false, undefined)).toBe(false);
+    expect(isEmailTaken(undefined, false, 'user-1')).toBe(false);
+  });
+
+  it('refuses a sign-in whose email belongs to a user with no account for this provider (BR-26)', () => {
+    expect(isEmailTaken('user-1', false, undefined)).toBe(true);
+  });
+
+  it('lets a sign-in through for a user who already has this provider account', () => {
+    expect(isEmailTaken('user-1', true, undefined)).toBe(false);
+  });
+
+  it('lets the signed-in owner of the email link a new provider account', () => {
+    expect(isEmailTaken('user-1', false, 'user-1')).toBe(false);
+  });
+
+  it('still refuses a link when another user owns the email', () => {
+    expect(isEmailTaken('user-2', false, 'user-1')).toBe(true);
   });
 });
 

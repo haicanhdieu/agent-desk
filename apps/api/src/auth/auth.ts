@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
-import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { genericOAuth, organization as organizationPlugin } from 'better-auth/plugins';
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -19,7 +19,7 @@ import {
 import { isPlatformAdmin } from '../access/platform-admin';
 import type { Config } from '../config/config.schema';
 import { devSignUp } from './dev-signup';
-import { mapOidcProfile, type OidcProvider } from './identity-provider-source';
+import { isEmailTaken, mapOidcProfile, type OidcProvider } from './identity-provider-source';
 
 export const AUTH = Symbol('AUTH');
 
@@ -68,7 +68,12 @@ export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcP
       : {};
 
   /** True when a user already owns this email and has never signed in with this provider account. */
-  async function emailTaken(email: string, providerId: string, accountId: string): Promise<boolean> {
+  async function emailTaken(
+    email: string,
+    providerId: string,
+    accountId: string,
+    linkingUserId?: string,
+  ): Promise<boolean> {
     const owners = await orm
       .select({ id: user.id })
       .from(user)
@@ -81,7 +86,7 @@ export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcP
       .from(account)
       .where(and(eq(account.userId, owner.id), eq(account.providerId, providerId), eq(account.accountId, accountId)))
       .limit(1);
-    return own.length === 0;
+    return isEmailTaken(owner.id, own.length > 0, linkingUserId);
   }
 
   /** The oldest membership: the org a session starts in. */
@@ -185,7 +190,14 @@ export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcP
                 clientSecret: p.clientSecret,
                 scopes: ['openid', 'email', 'profile'],
                 pkce: true,
-                mapProfileToUser: (profile) => mapOidcProfile(profile, p.id, emailTaken),
+                // The generic-oauth callback runs this for a sign-in and for an explicit link alike (better-auth 1.7.22
+                // plugins/generic-oauth/index.mjs:178 resolveUserInfo, called from oauth2/callback.mjs:39 before
+                // api/routes/callback.mjs:116 branches on `link`). The request's OAuth state tells them apart:
+                // parseState (oauth2/state.mjs:63) stores the parsed state, and `link` is set only by linkSocial from
+                // the live session (api/routes/account.mjs:242-250); generateState (oauth2/state.mjs:23-29) puts
+                // `link` after the client's additionalData, so a sign-in request cannot forge it.
+                mapProfileToUser: async (profile) =>
+                  mapOidcProfile(profile, p.id, emailTaken, (await getOAuthState())?.link?.userId),
               })),
             }),
           ]),
