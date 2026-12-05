@@ -2359,7 +2359,8 @@ test.describe('BR-10: no old crumbs; the document title', () => {
       for (const role of ['link', 'tab', 'button', 'heading'] as const) {
         await expect(page.getByRole(role, { name: OLD }), `${role} on ${path}`).toHaveCount(0);
       }
-      await expect(bannerOf(page).getByText(OLD)).toHaveCount(0);
+      // The "Agent Desk" brand in the banner is an svg whose text has a "Desk" tspan; the brand is not counted (TC-10.1).
+      await expect(bannerOf(page).getByRole('navigation', { name: 'Breadcrumb' }).getByText(OLD)).toHaveCount(0);
       await expect(menu.getByText(OLD)).toHaveCount(0);
     }
   });
@@ -2383,7 +2384,8 @@ test.describe('BR-10: no old crumbs; the document title', () => {
     await expect(header.getByRole('heading', { level: 1, name: `Run ${IDLE_RUN}` })).toBeVisible();
     await expect(page).toHaveTitle(`Run ${IDLE_RUN} · invoicer-api · Agent Desk`);
     expect(await page.title()).not.toContain(MARKER);
-    await expect(header.getByText(MARKER)).toBeVisible();
+    // The ticket title and comment show in the Run context panel of the page (TC-10.3: "shown on the page"), as text.
+    await expect(page.getByRole('main').getByText(MARKER).first()).toBeVisible();
     await expect(page.locator('main img[src="x"]')).toHaveCount(0);
     await expect(page.locator('main b', { hasText: 'bold' })).toHaveCount(0);
   });
