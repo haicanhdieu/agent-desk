@@ -9,14 +9,14 @@ export const fakeManifest: ProviderManifest = {
   connect: [
     {
       id: 'app',
-      label: 'Install the fake app',
+      label: 'App install',
       description: 'Agent Desk acts as an app on the repositories you choose.',
       kind: 'redirect',
       actsAsPerson: false,
     },
     {
       id: 'token',
-      label: 'Use a pasted token',
+      label: 'Pasted token',
       description: 'Agent Desk acts with the token you paste.',
       kind: 'form',
       fields: [{ key: 'token', label: 'Token', type: 'secret' }],
@@ -24,7 +24,7 @@ export const fakeManifest: ProviderManifest = {
     },
     {
       id: 'person',
-      label: 'Connect as yourself',
+      label: 'As a person',
       description: 'Agent Desk acts as you.',
       kind: 'redirect',
       actsAsPerson: true,
