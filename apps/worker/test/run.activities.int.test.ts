@@ -9,7 +9,6 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   FakeKubeGateway,
-  FakeStore,
   FileSecretStore,
   MemorySecretStore,
   ProviderReauthRequiredError,
@@ -37,7 +36,7 @@ import {
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/activities/run.activities';
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
-import { runPluginHost } from './helpers/activity-deps';
+import { PostedComments, runPluginHost } from './helpers/activity-deps';
 import { appendRunEvent } from '../src/activities/run-events';
 import { setRunStatus } from '../src/activities/run-status.activity';
 import { reconcile, type ReconcileTemporal } from '../src/activities/reconcile.activity';
@@ -60,7 +59,7 @@ let dir: string;
 let projectId: string;
 let kube: FakeKubeGateway;
 let config: Config;
-let store: FakeStore;
+let store: PostedComments;
 const secrets = new MemorySecretStore();
 const signals: { runId: string; signal: string; arg?: string }[] = [];
 const signaller: RunSignaller = {
@@ -236,10 +235,10 @@ beforeAll(async () => {
     TEMPORAL_NAMESPACE: 'default',
     BETTER_AUTH_SECRET: 'x'.repeat(32),
     RUNNER_IMAGE: 'agentdesk/runner-claude:test',
-    ENABLE_FAKE_PROVIDER: 'true',
+    PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: join(dir, 'fake'),
   });
-  store = new FakeStore(config.FAKE_STATE_DIR);
+  store = new PostedComments();
   const c = new pg.Client({ connectionString: pgx.ownerUrl });
   await c.connect();
   await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'Acme', 'acme', now())`, [ORG]);

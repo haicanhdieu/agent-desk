@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { FakeStore, type PluginHost } from '@agentdesk/core';
+import type { PluginHost } from '@agentdesk/core';
+import { FakeStore } from '@agentdesk/plugin-fake/dev';
 import type { PluginsDto } from '@agentdesk/contracts';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -46,7 +47,7 @@ beforeAll(async () => {
   store = new FakeStore(dir);
   // The fake plugin reads its state dir from the process environment.
   process.env.FAKE_STATE_DIR = dir;
-  t = await createTestApp({ env: { FAKE_STATE_DIR: dir }, wrapAdapters: (r) => r });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: dir }, wideFakeRepos: true });
   spyReads(t.app.get<PluginHost>(PLUGIN_HOST));
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;

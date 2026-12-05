@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createProviderRegistry } from '../../src/providers/registry';
+import { createConfiguredProviderRegistry, createProviderRegistry } from '../../src/providers/registry';
 import { stubProviderPackage } from '../../src/providers/testing';
 
 const deps = () => ({
@@ -83,5 +83,32 @@ describe('provider registry', () => {
     expect(registry.get('beta')).toBeNull();
     registry.list().forEach((p) => p.runtime());
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('BUILTIN_PROVIDER_PACKAGES create real runtimes for github, gitlab, fake and fake-board', () => {
+    const registry = createConfiguredProviderRegistry(
+      {
+        PROVIDER_PLUGINS: [
+          'github-code',
+          'github-board',
+          'gitlab-code',
+          'gitlab-board',
+          'fake-code',
+          'fake-board',
+          'fake-board-board',
+        ],
+        PUBLIC_ORIGIN: 'http://localhost:5173',
+      },
+      { FAKE_STATE_DIR: '.agentdesk/fake' },
+      { now: () => new Date() },
+      log(),
+    );
+    expect(registry.list().map((p) => p.manifest.id)).toEqual(['github', 'gitlab', 'fake', 'fake-board']);
+    expect(registry.get('github')?.runtime().board).toBeDefined();
+    expect(registry.get('github')?.runtime().code).toBeDefined();
+    expect(registry.get('gitlab')?.runtime().board).toBeDefined();
+    expect(registry.get('gitlab')?.runtime().code).toBeDefined();
+    expect(registry.get('fake')?.runtime().code).toBeDefined();
+    expect(registry.get('fake-board')?.runtime().board).toBeDefined();
   });
 });

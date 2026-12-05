@@ -36,10 +36,10 @@ apps/api/src/rules/
 
 - **MUST** keep controllers thin: bind the route from `routes.*`, read `OrgContext`, call one service method, return its result. No Drizzle, no adapter calls. _Why: one place for rules, testable without HTTP._
 - **MUST** open the transaction in the service via `OrgDb.run(tx => …)`; repositories take `tx: Tx` as a parameter and never open their own. _Why: the caller decides the transaction boundary (see [database.md](database.md) §Transactions)._
-- **MUST** reach providers through `AdapterRegistry.board(provider)` / `.codeHost(provider)`, keyed by the connection's `provider` column. _Why: provider-agnostic._
+- **MUST** reach providers through the plugin host (`PLUGIN_HOST`: `host.bind(...)` for one connection's code or board part), keyed by the connection's `provider` column. _Why: provider-agnostic._
 - **MUST** inject non-class providers by token (`@Inject(DB)`, `@Inject(TEMPORAL_CLIENT)`). _Why: explicit, and survives builds without decorator metadata._
 - **MUST NOT** use request-scoped providers except `OrgContext`. _Why: request scope bubbles up the DI tree and costs an instantiation per request._
-- Shared modules: `DbModule`, `TemporalClientModule`, `KubeGatewayModule`, `AdapterRegistryModule`, `SecretStoreModule`, `ConfigModule`. Add a new shared module only for a new external dependency.
+- Shared modules: `DbModule`, `TemporalClientModule`, `KubeGatewayModule`, `PluginHostModule`, `SecretStoreModule`, `ConfigModule`. Add a new shared module only for a new external dependency.
 
 ## 3. DTOs from contracts
 
@@ -114,7 +114,7 @@ Every entry point may be delivered twice. Design for it.
 
 - **MUST** read env only through the Zod `ConfigSchema` (`packages/core/src/config.ts`, re-exported by `ConfigModule`). **MUST NOT** read `process.env` elsewhere _(lint, planned: `no-restricted-properties`)_. _Why: startup fails fast on a missing or invalid value._
 - New variable → add to `ConfigSchema` with a type and default where safe, and to `.env.example` with a localhost value, in the same change.
-- **MUST** fail validation for unsafe combinations, e.g. `NODE_ENV=production` with `AUTH_DEV_LOGIN=true` or `ENABLE_FAKE_PROVIDER=true`.
+- **MUST** fail validation for unsafe combinations, e.g. `NODE_ENV=production` with `AUTH_DEV_LOGIN=true` or a fake plugin in `PROVIDER_PLUGINS`.
 - Provider-specific variables (`GITHUB_*`) are consumed only by that provider's adapter factory and are all-or-none. Generic code reads generic keys.
 - Durations in config **MUST** carry the unit in the name (`POLL_MAX_BACKOFF_SECONDS`).
 

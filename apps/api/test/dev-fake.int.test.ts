@@ -197,7 +197,7 @@ describe('dev fake routes on the fake plugin package', () => {
   });
 
   it('every /dev route answers 404 when dev routes are off', async () => {
-    const off = await createTestApp({ env: { ENABLE_FAKE_PROVIDER: 'false' } });
+    const off = await createTestApp({ env: { PROVIDER_PLUGINS: 'github-code,github-board' } });
     try {
       const offOrg = await createOrg(off, 'Carol', 'carol');
       const cookie = await inviteAndLogin(off, offOrg.id, 'carol', 'owner', { type: 'org' });

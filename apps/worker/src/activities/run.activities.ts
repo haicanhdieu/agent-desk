@@ -170,7 +170,7 @@ export interface RunActivities {
   /** The only writer of `runs.status` (Task 12). */
   setRunStatus(input: SetRunStatusInput): Promise<SetRunStatusResult>;
   /**
-   * Mints the workspace token (CodeHostAdapter.mintWorkspaceToken) and creates Secret and Job `run-{runId}` with it;
+   * Mints the workspace token (the code part's mintWorkspaceToken) and creates Secret and Job `run-{runId}` with it;
    * already exists → success. The token never leaves the activity; the result says when to refresh it.
    */
   createRunSecretAndJob(

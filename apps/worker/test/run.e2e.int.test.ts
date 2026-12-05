@@ -6,13 +6,12 @@ import pg from 'pg';
 import { eq } from 'drizzle-orm';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { createLocalTestEnv } from './helpers/temporal-env';
-import { runPluginHost } from './helpers/activity-deps';
+import { PostedComments, runPluginHost } from './helpers/activity-deps';
 import { ApplicationFailure, WorkflowUpdateFailedError } from '@temporalio/client';
 import { Worker } from '@temporalio/worker';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   FakeKubeGateway,
-  FakeStore,
   MemorySecretStore,
   TASK_QUEUE,
   UPDATE,
@@ -38,6 +37,7 @@ let db: Db;
 let dir: string;
 let projectId: string;
 let kube: FakeKubeGateway;
+const comments = new PostedComments();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(fn: () => Promise<T | undefined | null | false>, ms = 30_000): Promise<T> {
@@ -101,7 +101,7 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
       TEMPORAL_NAMESPACE: 'default',
       BETTER_AUTH_SECRET: 'x'.repeat(32),
       RUNNER_IMAGE: 'runner:test',
-      ENABLE_FAKE_PROVIDER: 'true',
+      PROVIDER_PLUGINS: 'fake-code,fake-board',
       FAKE_STATE_DIR: join(dir, 'fake'),
     };
     ensurePool(rawConfig);
@@ -119,7 +119,7 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
         starter: env.client.workflow,
         gate: env.client.workflow,
         kube,
-        host: runPluginHost({ db, secrets, clock: systemClock, store: new FakeStore(config.FAKE_STATE_DIR) }),
+        host: runPluginHost({ db, secrets, clock: systemClock, store: comments }),
         secrets,
         signaller: ops,
         temporal: ops,
@@ -205,7 +205,7 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
     ]);
     expect(events.filter((e) => e.type === 'scrollback')).toHaveLength(1);
     expect(JSON.stringify(events)).not.toContain('sk-ant-api03-e2e-secret-value');
-    const posted = (await new FakeStore(config.FAKE_STATE_DIR).listPosted()).filter((p) => p.ticketRef === '3');
+    const posted = (await comments.listPosted()).filter((p) => p.ticketRef === '3');
     // Start, then the question comment when the run went idle (Needs you), then finish.
     expect(posted).toHaveLength(3);
     expect(posted[1]?.body).toContain('is waiting for your answer');

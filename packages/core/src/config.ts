@@ -109,7 +109,6 @@ export const ConfigSchema = z
     PROJECT_ENV_MAX_ENTRIES: blankDefault(z.coerce.number().int().min(1).default(500)),
     FAKE_STATE_DIR: blankDefault(z.string().default('.agentdesk/fake')),
     FAKE_WEBHOOK_SECRET: blankDefault(z.string().default('dev')),
-    ENABLE_FAKE_PROVIDER: blankDefault(bool.default(false)),
     /** Provider plugin ids to install, comma separated: `<provider>-code` and `<provider>-board`. Checked when the registry boots. */
     PROVIDER_PLUGINS: blankDefault(
       z
@@ -187,9 +186,6 @@ export const ConfigSchema = z
     if (cfg.NODE_ENV === 'production') {
       if (cfg.AUTH_DEV_LOGIN) {
         ctx.addIssue({ code: 'custom', path: ['AUTH_DEV_LOGIN'], message: 'must not be true in production' });
-      }
-      if (cfg.ENABLE_FAKE_PROVIDER) {
-        ctx.addIssue({ code: 'custom', path: ['ENABLE_FAKE_PROVIDER'], message: 'must not be true in production' });
       }
       if (cfg.PROVIDER_PLUGINS.some((id) => id.startsWith('fake'))) {
         ctx.addIssue({

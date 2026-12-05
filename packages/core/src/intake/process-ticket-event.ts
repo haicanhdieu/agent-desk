@@ -23,7 +23,7 @@ import { isAuthorizedAuthor, routeEvent, type RuleRow } from '../router/route-ev
 import { ConnectionUnavailableError } from '../providers/errors';
 import type { HostConnectionRow, PluginHost } from '../providers/host';
 import { connectionHealth } from '../providers/to-dto';
-import { normalizeLinkedRefs } from '../adapters/linked-refs';
+import { normalizeLinkedRefs } from '../providers/linked-refs';
 import { resolveRunOwner, runOwnerLogFields } from '../access/run-owner';
 import { isUniqueViolation } from './pg-errors';
 import type { IntakeLogger } from './start-run';

@@ -5,7 +5,6 @@ import {
   parseConfig,
   stubProviderPackage,
   type Clock,
-  type FakeStore,
   type KubeGateway,
   type PluginHost,
   type SecretStore,
@@ -70,12 +69,33 @@ export function stubPluginHost(db: Db, clock: Clock): PluginHost {
 
 type Runtime = NonNullable<Parameters<typeof stubProviderPackage>[0]['runtime']>;
 
+/** A comment a run posted through the stub host. */
+export interface PostedComment {
+  repoPath: string;
+  ticketRef: string;
+  body: string;
+}
+
+/** The comments a stub host received, in order; a test reads them to see what a run posted. */
+export class PostedComments {
+  private readonly posted: PostedComment[] = [];
+
+  async postBotComment(repoPath: string, ticketRef: string, body: string): Promise<string> {
+    this.posted.push({ repoPath, ticketRef, body });
+    return String(this.posted.length);
+  }
+
+  async listPosted(): Promise<PostedComment[]> {
+    return [...this.posted];
+  }
+}
+
 export interface RunHostOptions {
   db: Db;
   secrets: SecretStore;
   clock: Clock;
   /** Where comments (board or change request) land, so a test can read what a run posted. */
-  store: FakeStore;
+  store: PostedComments;
   /** Mints the workspace token (default: a fixed token that lives an hour). */
   mint?: (connectionId: string, repoPath: string) => { token: string; expiresAt: string };
   /** The change request a pushed branch maps to (default: none). */
@@ -156,7 +176,7 @@ export function build(warnings?: string[], rec: Recorded = newRecorded(), db?: D
     TEMPORAL_NAMESPACE: 'default',
     BETTER_AUTH_SECRET: 'x'.repeat(32),
     RUNNER_IMAGE: 'img',
-    ENABLE_FAKE_PROVIDER: 'true',
+    PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: 'unused',
   });
   const clock = { now: () => new Date('2026-01-01T00:00:00Z') };

@@ -1126,11 +1126,11 @@ export function stubProviderPackage(o: { id: string; offers?: Partial<ProviderMa
 - Consumes: every caller task above; the real `githubProvider`, `gitlabProvider`, `fakeProvider`, `fakeBoardProvider`.
 - Produces: `AdapterRegistry`, `BoardAdapter`, `CodeHostAdapter`, `createAdapterRegistry`, `ENABLE_FAKE_PROVIDER` gone; `adapters/types.ts` keeps only the error classes and `skillDescription`/`skillFoldersOf` still used (or they move to `providers/errors.ts`; exports keep their names). `toAdapterProject` is removed (host binding replaces it); `browserRepoUrl` stays in `adapters/project.ts`; the Task 14 `fromLegacyEvent` placeholder is deleted. `.env.example`: `PROVIDER_PLUGINS=fake-code,fake-board,fake-board-board`, `GITLAB_BASE_URL`, `GITLAB_CLIENT_ID`, `GITLAB_CLIENT_SECRET`; the local stack, turbo env passthrough and Playwright web server use `PROVIDER_PLUGINS`. No placeholder from Task 1 remains for github, gitlab or fake.
 
-- [ ] **Step 1: Write the failing check**: `grep -rn "AdapterRegistry\|ENABLE_FAKE_PROVIDER\|adapters/github\|adapters/fake\|fromLegacyEvent\|toAdapterProject" apps packages scripts turbo.json .env.example` must print nothing; add `registry.test.ts` case `BUILTIN_PROVIDER_PACKAGES create real runtimes for github, gitlab, fake and fake-board`.
-- [ ] **Step 2: Run** the grep and `pnpm --filter @agentdesk/core test -- providers`; expect FAIL.
-- [ ] **Step 3: Delete** the old adapters and module, wire the host everywhere, update env and docs.
-- [ ] **Step 4: Run** `pnpm typecheck`, `pnpm --filter @agentdesk/core test`, `pnpm --filter @agentdesk/api test:integration -- connections projects webhooks`, `pnpm --filter @agentdesk/worker test:integration -- poll run.activities`, then with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/run.spec.ts` and `pnpm exec tsx scripts/e2e-local.ts` (BR-28, TC-28.1 unchanged); expect PASS.
-- [ ] **Step 5: Commit** `refactor(core): replace the adapter registry with provider plugins`.
+- [x] **Step 1: Write the failing check**: `grep -rn "AdapterRegistry\|ENABLE_FAKE_PROVIDER\|adapters/github\|adapters/fake\|fromLegacyEvent\|toAdapterProject" apps packages scripts turbo.json .env.example` must print nothing; add `registry.test.ts` case `BUILTIN_PROVIDER_PACKAGES create real runtimes for github, gitlab, fake and fake-board`.
+- [x] **Step 2: Run** the grep and `pnpm --filter @agentdesk/core test -- providers`; expect FAIL.
+- [x] **Step 3: Delete** the old adapters and module, wire the host everywhere, update env and docs.
+- [x] **Step 4: Run** `pnpm typecheck`, `pnpm --filter @agentdesk/core test`, `pnpm --filter @agentdesk/api test:integration -- connections projects webhooks`, `pnpm --filter @agentdesk/worker test:integration -- poll run.activities`, then with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/run.spec.ts` and `pnpm exec tsx scripts/e2e-local.ts` (BR-28, TC-28.1 unchanged); expect PASS.
+- [x] **Step 5: Commit** `refactor(core): replace the adapter registry with provider plugins`.
 
 ### Task 23: Storybook: Connections components and screen
 

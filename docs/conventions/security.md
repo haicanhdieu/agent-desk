@@ -45,14 +45,14 @@ throw new Error(`clone failed for run ${runId}`);
 
 ## 3. Webhook verification
 
-Route: `POST /webhooks/:provider`. Verification lives in the provider's `BoardAdapter.verifyAndParseWebhook`.
+Route: `POST /webhooks/:provider`. Verification lives in the provider plugin's `webhook.verify` and `webhook.parse`.
 
 - **MUST** verify the signature over the **raw request body bytes** (Fastify content parser with `parseAs: 'buffer'`, scoped to the route). _Why:_ re-serialized JSON does not match the signed bytes.
 - **MUST** compare with a constant-time function, after checking lengths. _Why:_ `===` leaks the match length through timing.
 - **MUST** verify before any side effect: no `inbound_events` row, no project lookup, no log of the body. Bad signature → 401 and nothing written (backend spec §6.6).
 - **MUST** dedupe on `(org_id, provider, delivery_id)` (per org, [ADR-0039](../adr/0039-per-org-connections-and-webhook-fan-out.md)) and on `(project_id, trigger_comment_id)`. _Why:_ signatures do not prevent replay; dedupe does.
 - **MUST** fail closed when the webhook secret is not configured for that provider/connection (reject, do not skip verification).
-- **MUST** register the `fake` provider (and its `x-fake-signature` with `FAKE_WEBHOOK_SECRET=dev`) only when `NODE_ENV !== 'production'`; config validation rejects `ENABLE_FAKE_PROVIDER=true` in production.
+- **MUST** register the `fake` provider (and its `x-fake-signature` with `FAKE_WEBHOOK_SECRET=dev`) only when `NODE_ENV !== 'production'`; config validation rejects a fake plugin in `PROVIDER_PLUGINS` in production.
 
 ```ts
 import { createHmac, timingSafeEqual } from 'node:crypto';

@@ -2,18 +2,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { and, eq } from 'drizzle-orm';
 import { runs, withOrg } from '@agentdesk/db';
-import {
-  FAKE_SIGNATURE_HEADER,
-  FakeStore,
-  connectionWebhookSecretName,
-  fakeSignature,
-  type SecretStore,
-} from '@agentdesk/core';
+import { connectionWebhookSecretName, type SecretStore } from '@agentdesk/core';
+import { FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake';
+import { FakeStore } from '@agentdesk/plugin-fake/dev';
 import { IntakeService } from '../src/intake/intake.service';
 import { SECRET_STORE } from '../src/secrets/secret-store.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
-import { DEVELOP_REPO, freshStateDir, installFake, makeProject, wideFakeRepos } from './helpers/fixtures';
+import { DEVELOP_REPO, freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 let t: TestApp;
 let alice: string;
@@ -37,7 +33,7 @@ beforeAll(async () => {
   process.env.FAKE_STATE_DIR = stateDir;
   t = await createTestApp({
     env: { FAKE_STATE_DIR: stateDir, PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board' },
-    wrapAdapters: wideFakeRepos,
+    wideFakeRepos: true,
   });
   const u = new URL(t.pg.adminUrl);
   u.pathname = '/agentdesk';
@@ -97,7 +93,7 @@ function webhook(over: Record<string, unknown> = {}, signWith = t.config.FAKE_WE
         url: '/webhooks/fake',
         headers: {
           'content-type': 'application/json',
-          [FAKE_SIGNATURE_HEADER]: fakeSignature(raw, signWith),
+          [FAKE_SIGNATURE_HEADER]: fakeSignature(signWith, raw),
           ...headers,
         },
         payload: raw,
@@ -121,7 +117,7 @@ describe('POST /webhooks/:provider', () => {
     const res = await t.app.inject({
       method: 'POST',
       url: '/webhooks/fake',
-      headers: { 'content-type': 'application/json', [FAKE_SIGNATURE_HEADER]: fakeSignature(w.raw, 'dev') },
+      headers: { 'content-type': 'application/json', [FAKE_SIGNATURE_HEADER]: fakeSignature('dev', w.raw) },
       payload: w.raw.replace('/fix now', '/fix  now'),
     });
     expect(res.statusCode).toBe(401);
@@ -462,7 +458,7 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
         t.app.inject({
           method: 'POST',
           url,
-          headers: { 'content-type': 'application/json', [FAKE_SIGNATURE_HEADER]: fakeSignature(raw, signWith) },
+          headers: { 'content-type': 'application/json', [FAKE_SIGNATURE_HEADER]: fakeSignature(signWith, raw) },
           payload: raw,
         }),
     };
@@ -683,7 +679,7 @@ describe('dev fake routes', () => {
   });
 
   it('is absent (404) when the fake provider is disabled', async () => {
-    const off = await createTestApp({ env: { ENABLE_FAKE_PROVIDER: 'false' } });
+    const off = await createTestApp({ env: { PROVIDER_PLUGINS: 'github-code,github-board' } });
     try {
       const offOrg = await createOrg(off, 'Carol', 'carol');
       const cookie = await inviteAndLogin(off, offOrg.id, 'carol', 'owner', { type: 'org' });

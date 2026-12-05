@@ -51,7 +51,7 @@ vi.mock('../src/worker.module', () => ({
   CONFIG: 'CONFIG',
   DB: 'DB',
   KUBE: 'KUBE',
-  ADAPTERS: 'ADAPTERS',
+  PLUGIN_HOST: 'PLUGIN_HOST',
   SECRET_STORE: 'SECRET_STORE',
   PRICE_SOURCES: 'PRICE_SOURCES',
 }));

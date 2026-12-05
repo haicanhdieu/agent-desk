@@ -52,7 +52,7 @@ function activities(db: Db) {
     TEMPORAL_NAMESPACE: 'default',
     BETTER_AUTH_SECRET: 'x'.repeat(32),
     RUNNER_IMAGE: 'img',
-    ENABLE_FAKE_PROVIDER: 'true',
+    PROVIDER_PLUGINS: 'fake-code,fake-board',
     FAKE_STATE_DIR: 'unused',
   });
   const clock = { now: () => new Date('2026-01-01T00:00:00Z') };

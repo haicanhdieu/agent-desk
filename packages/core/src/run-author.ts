@@ -1,4 +1,8 @@
-import type { CodeHostAdapter } from './adapters/types';
+/** The one thing resolveRunAuthor needs from a code host: the git identity that credits a person. */
+export interface CommitIdentityResolver {
+  /** Null when the login or id is not valid for the provider. */
+  commitIdentity(user: { login: string; externalId: string }): { name: string; email: string } | null;
+}
 
 export interface RunAuthor {
   name: string;
@@ -27,7 +31,7 @@ const isSafeValue = (v: string): boolean => v.length > 0 && !v.startsWith('-') &
 export function resolveRunAuthor(
   run: { triggeredBy: string | null; triggeredByExternalId: string | null },
   bot: { name: string; email: string },
-  codeHost: Pick<CodeHostAdapter, 'commitIdentity'>,
+  codeHost: CommitIdentityResolver,
 ): RunAuthor {
   const fallback: RunAuthor = { ...bot, authorizedBy: bot.name };
   const { triggeredBy, triggeredByExternalId } = run;

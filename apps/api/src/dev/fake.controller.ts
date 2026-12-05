@@ -112,9 +112,9 @@ const CommentPipe = new ZodPipe(DevCommentBody);
 const PostedPipe = new ZodPipe(DevPostedQuery);
 const ExternalIdPipe = new ZodPipe(ExternalId);
 
-/** Dev routes exist only with `ENABLE_FAKE_PROVIDER`, and never in production. */
-export function devRoutesEnabled(config: Pick<Config, 'ENABLE_FAKE_PROVIDER' | 'NODE_ENV'>): boolean {
-  return config.ENABLE_FAKE_PROVIDER && config.NODE_ENV !== 'production';
+/** Dev routes exist only when `PROVIDER_PLUGINS` names a fake plugin, and never in production. */
+export function devRoutesEnabled(config: Pick<Config, 'PROVIDER_PLUGINS' | 'NODE_ENV'>): boolean {
+  return config.PROVIDER_PLUGINS.some((id) => id.startsWith('fake')) && config.NODE_ENV !== 'production';
 }
 
 /** Answers 404 before any input is read when the dev routes are off. Runs after the session guard. */
@@ -135,7 +135,7 @@ export function devControls(config: Config): { store: FakeStore; controls: FakeD
 }
 
 /**
- * Dev-only fake provider controls (`ENABLE_FAKE_PROVIDER` and not production; otherwise 404). `/dev/*` is not under
+ * Dev-only fake provider controls (a fake plugin in `PROVIDER_PLUGINS` and not production; otherwise 404). `/dev/*` is not under
  * /api, but SessionGuard still requires a session here, and every connection lookup runs under that session's org.
  */
 @UseGuards(DevRoutesGuard)

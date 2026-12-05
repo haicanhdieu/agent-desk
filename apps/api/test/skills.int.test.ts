@@ -10,7 +10,8 @@ import {
   type SkillDto,
   type SkillSummaryDto,
 } from '@agentdesk/contracts';
-import { FakeStore, SkillBranchExistsError, SkillChangeRequestError, type PluginHost } from '@agentdesk/core';
+import { SkillBranchExistsError, SkillChangeRequestError, type PluginHost } from '@agentdesk/core';
+import { FakeStore } from '@agentdesk/plugin-fake/dev';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
@@ -87,7 +88,7 @@ beforeAll(async () => {
   store = new FakeStore(stateDir);
   // The fake plugin reads its state dir from the process environment.
   process.env.FAKE_STATE_DIR = stateDir;
-  t = await createTestApp({ env: { FAKE_STATE_DIR: stateDir }, wrapAdapters: (r) => r });
+  t = await createTestApp({ env: { FAKE_STATE_DIR: stateDir }, wideFakeRepos: true });
   spyCode(t.app.get<PluginHost>(PLUGIN_HOST));
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
   aliceOrgId = aliceOrg;

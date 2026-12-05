@@ -5,19 +5,16 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import type { Logger } from 'pino';
 import {
   MemorySecretStore,
-  createAdapterRegistry,
   createPluginHost,
   systemClock,
   type ProviderRegistry,
   type Clock,
-  type AdapterRegistry,
   type AgentHttpGet,
   type KubeGateway,
 } from '@agentdesk/core';
 import { createDb, seedPlatformAdmin, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { AGENT_HTTP } from '../../src/agents/agent-http.provider';
-import { ADAPTER_REGISTRY } from '../../src/adapters/adapter-registry.module';
 import { AppModule } from '../../src/app.module';
 import { configureApp, createAdapter } from '../../src/bootstrap';
 import { CLOCK } from '../../src/common/clock';
@@ -48,7 +45,7 @@ export function validEnv(overrides: Record<string, string> = {}): Record<string,
     BETTER_AUTH_SECRET: 'test-only-better-auth-secret-0123456789abcdef',
     KUBE_MODE: 'fake',
     RUNNER_IMAGE: 'agentdesk-runner:test',
-    ENABLE_FAKE_PROVIDER: 'true',
+    PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board',
     AUTH_DEV_LOGIN: 'true',
     ...overrides,
   };
@@ -59,8 +56,8 @@ export interface TestAppOptions {
   env?: Record<string, string>;
   /** Test-only controllers registered next to the real ones. */
   controllers?: Type[];
-  /** Wraps the real adapter registry (e.g. to widen the fake provider's repo list). */
-  wrapAdapters?: (real: AdapterRegistry) => AdapterRegistry;
+  /** Widens the fake provider's repo list so projects can be created for arbitrary repoPaths. */
+  wideFakeRepos?: boolean;
   /** Replaces the Kubernetes gateway (default: built from config, i.e. the file-backed fake). */
   kube?: KubeGateway;
   /** Replaces the HTTP GET the agent model list uses (default: the guarded transport). */
@@ -142,7 +139,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       builder
         .overrideProvider(PR_STATE_LOOKUP)
         .useValue({ clock: systemClock, ...PR_STATE_LOOKUP_DEFAULTS, ...options.prStateLookup });
-    if (options.wrapAdapters)
+    if (options.wideFakeRepos)
       builder.overrideProvider(PLUGIN_HOST).useFactory({
         inject: [DB, SECRET_STORE, PROVIDER_REGISTRY],
         factory: (d: Db, s: MemorySecretStore, registry: ProviderRegistry) =>
@@ -155,12 +152,6 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
       .useValue(config)
       .overrideProvider(DB)
       .useValue(db)
-      .overrideProvider(ADAPTER_REGISTRY)
-      .useValue(
-        options.wrapAdapters
-          ? options.wrapAdapters(createAdapterRegistry(config, systemClock))
-          : createAdapterRegistry(config, systemClock),
-      )
       .overrideProvider(LOGGER)
       .useValue(options.logger ?? createLogger('silent'))
       .overrideProvider(SECRET_STORE)

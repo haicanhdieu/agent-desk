@@ -95,7 +95,7 @@ describe('run followPodLogs pending limit', () => {
       TEMPORAL_NAMESPACE: 'default',
       BETTER_AUTH_SECRET: 'x'.repeat(32),
       RUNNER_IMAGE: 'img',
-      ENABLE_FAKE_PROVIDER: 'true',
+      PROVIDER_PLUGINS: 'fake-code,fake-board',
       FAKE_STATE_DIR: 'unused',
     });
     // The pool is lazy: nothing before the pod wait touches the database.

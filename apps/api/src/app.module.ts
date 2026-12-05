@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { systemClock } from '@agentdesk/core';
-import { AdapterRegistryModule } from './adapters/adapter-registry.module';
 import { AgentsController } from './agents/agents.controller';
 import { agentHttpProvider } from './agents/agent-http.provider';
 import { AgentsService } from './agents/agents.service';
@@ -47,7 +46,6 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     ConfigModule,
     DbModule,
     TemporalClientModule,
-    AdapterRegistryModule,
     SecretStoreModule,
     PluginHostModule,
     AuthModule,

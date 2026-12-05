@@ -643,7 +643,7 @@ describe('platform admin sign-up (BR-62, N9)', () => {
       env: {
         NODE_ENV: 'production',
         AUTH_DEV_LOGIN: 'false',
-        ENABLE_FAKE_PROVIDER: 'false',
+        PROVIDER_PLUGINS: 'github-code,github-board',
         KUBE_MODE: 'incluster',
         RUN_VOLUME_STORAGE_CLASS: 'delete-on-release',
       },

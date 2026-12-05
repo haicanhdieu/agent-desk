@@ -4,25 +4,8 @@ import { join } from 'node:path';
 import type { BoundConnection, PluginHost } from '@agentdesk/core';
 import type { TestApp } from './app';
 
-/** Listed by `wideFakeRepos` with default branch `develop` (every other repo uses `main`). */
+/** Listed by the wide fake repo set with default branch `develop` (every other repo uses `main`). */
 export const DEVELOP_REPO = 'dev/on-develop';
-
-/** A test app whose fake provider lists any repo (so projects can be created for arbitrary repoPaths). */
-export const wideFakeRepos = (
-  real: import('@agentdesk/core').AdapterRegistry,
-): import('@agentdesk/core').AdapterRegistry => ({
-  ...real,
-  codeHost: (provider) => {
-    const host = real.codeHost(provider);
-    if (provider !== 'fake') return host;
-    return Object.assign(Object.create(host), {
-      listRepos: async () => [
-        ...Array.from({ length: 60 }, (_, i) => ({ repoPath: `dev/p-${i}`, private: false, defaultBranch: 'main' })),
-        { repoPath: DEVELOP_REPO, private: false, defaultBranch: 'develop' },
-      ],
-    });
-  },
-});
 
 const WIDE_FAKE_REPOS = [
   ...Array.from({ length: 60 }, (_, i) => ({
@@ -41,8 +24,8 @@ const WIDE_FAKE_REPOS = [
 ];
 
 /**
- * The plugin host with the fake code part listing the same wide repo set as `wideFakeRepos`. `createTestApp` applies it
- * whenever `wrapAdapters` is passed, so project create (which lists repos through the host) works for arbitrary repoPaths.
+ * The plugin host with the fake code part listing a wide repo set. `createTestApp` applies it whenever `wideFakeRepos`
+ * is passed, so project create (which lists repos through the host) works for arbitrary repoPaths.
  */
 export function wideFakeHost(host: PluginHost): PluginHost {
   const widen = (bound: BoundConnection): BoundConnection =>

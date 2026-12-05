@@ -6,7 +6,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connections, inboundEvents, projects, runs, withOrg } from '@agentdesk/db';
 import { eq } from 'drizzle-orm';
 import type { PrState, PrStatesResponse } from '@agentdesk/contracts';
-import { FakeStore, type Clock, type PluginHost } from '@agentdesk/core';
+import type { Clock, PluginHost } from '@agentdesk/core';
+import { FakeStore } from '@agentdesk/plugin-fake/dev';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
@@ -74,7 +75,7 @@ beforeAll(async () => {
   });
   t = await createTestApp({
     env: { FAKE_STATE_DIR: stateDir },
-    wrapAdapters: (r) => r,
+    wideFakeRepos: true,
     prStateLookup: { clock: testClock, timeoutMs: 50 },
     logger: pino({ level: 'debug' }, stream),
   });
