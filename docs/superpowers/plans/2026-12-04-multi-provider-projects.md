@@ -1762,11 +1762,11 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 - Produces: the runs page shows `ProjectNotices` unlinked entries for `boardLinkRequired` (board provider) and `codeLinkRequired` (code provider, only when different), action "Link" to `/profile`.
 
-- [ ] **Step 1: Write failing tests**: `member without a link sees "Link your {Provider} account"`, `a mixed project names both providers`, `a viewer sees no notice (flags false)`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs.route`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): tell people which board accounts to link`.
+- [x] **Step 1: Write failing tests**: `member without a link sees "Link your {Provider} account"`, `a mixed project names both providers`, `a viewer sees no notice (flags false)`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs.route`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): tell people which board accounts to link`.
 
 ### Task 46: E2E: Profile and linking (local and mock)
 
