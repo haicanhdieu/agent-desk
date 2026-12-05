@@ -1218,7 +1218,9 @@ export async function linkFakeAccount(
 ): Promise<{ id: string; login: string }> {
   await startFakeLink(page, provider, accountNo);
   const login = `e2e-${accountNo}`;
-  await expect(page.getByText(`Linked @${login}`, { exact: true })).toBeVisible();
+  // The banner renders only once Profile is 'ready' (access, providers and linked-accounts reads done), after a full page
+  // load: on a loaded pod that is as late as the first paint startFakeLink waits 30 s for.
+  await expect(page.getByText(`Linked @${login}`, { exact: true })).toBeVisible({ timeout: 30_000 });
   const groups = LinkedAccountsDto.parse(
     await ok(await page.request.get('/api/me/linked-accounts'), 200, 'linked accounts'),
   );
