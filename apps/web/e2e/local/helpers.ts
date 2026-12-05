@@ -518,6 +518,15 @@ async function newOwner(page: Page): Promise<string> {
   return handle;
 }
 
+/**
+ * Step 1 of the wizard: repository dev/demo and, because the step needs a board too, the board dev/demo of the same
+ * connection (what the old single-provider step did). Both pickers list dev/demo, so each pick stays in its region.
+ */
+async function pickRepoAndBoard(page: Page): Promise<void> {
+  await page.getByRole('region', { name: 'Repository' }).getByRole('radio', { name: REPO_RADIO }).check();
+  await page.getByRole('region', { name: 'Board' }).getByRole('radio', { name: REPO_RADIO }).check();
+}
+
 /** The wizard's repository step: sign in as a new owner, install the fake connection, pick dev/demo and press Continue. */
 async function startWizard(page: Page): Promise<string> {
   const handle = await newOwner(page);
@@ -535,9 +544,10 @@ async function startWizard(page: Page): Promise<string> {
   await page.goto(`/o/${handle}/projects/new/repo?connection=${connection.id}`);
   await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects/new/repo\\?connection=`));
 
-  // Step 1: repository dev/demo, webhook trigger (the default).
+  // Step 1: repository dev/demo, webhook trigger (the default). The board's picker also lists dev/demo: stay in the
+  // Repository region.
   await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
-  await page.getByRole('radio', { name: REPO_RADIO }).check();
+  await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
 
   // Step 2 opens on "Add your agent" with nothing picked.
@@ -667,7 +677,7 @@ export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => P
 export async function openAgentStepOfNewProject(page: Page, slug: string, connectionId: string): Promise<string> {
   await page.goto(`/o/${slug}/projects/new/repo?connection=${connectionId}`);
   await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
-  await page.getByRole('radio', { name: REPO_RADIO }).check();
+  await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
   return wizardProjectId(page);
@@ -1188,7 +1198,9 @@ export function linkedGroup(page: Page, providerName: string): Locator {
 export async function startFakeLink(page: Page, provider: 'fake' | 'fake-board', accountNo: number): Promise<void> {
   const group = linkedGroup(page, await providerNameOf(page, provider));
   await page.goto('/profile');
-  await expect(group).toBeVisible();
+  // First paint of Profile waits for the access, providers and linked-accounts reads, and the Vite dev server may still
+  // be re-optimising its dependencies (the page reloads) on a loaded pod: the region is there, only late.
+  await expect(group).toBeVisible({ timeout: 30_000 });
   await group.getByRole('button', { name: /^Link( another .* account)?$/ }).click();
   await page.waitForURL(/\/dev\/fake\/authorize\?/);
   const url = new URL(page.url());

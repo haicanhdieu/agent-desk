@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createConfiguredProviderRegistry, createProviderRegistry } from '../../src/providers/registry';
+import {
+  createConfiguredProviderRegistry,
+  createProviderRegistry,
+  resolvePluginConfig,
+} from '../../src/providers/registry';
 import { stubProviderPackage } from '../../src/providers/testing';
 
 const deps = () => ({
@@ -11,6 +15,21 @@ const deps = () => ({
 });
 
 const log = () => ({ warn: vi.fn<(f: object, m: string) => void>() });
+
+describe('plugin config', () => {
+  it('a relative FAKE_STATE_DIR in the env gives way to the deployment config, which is resolved against the repo root', () => {
+    // The api and the worker run in different folders: a relative path read from the env would split their fake state.
+    const plugin = resolvePluginConfig(
+      { FAKE_STATE_DIR: '/repo/.agentdesk/fake' },
+      { FAKE_STATE_DIR: '.agentdesk/fake' },
+    );
+    expect(plugin['FAKE_STATE_DIR']).toBe('/repo/.agentdesk/fake');
+  });
+
+  it('without a deployment value the env value stays', () => {
+    expect(resolvePluginConfig({}, { FAKE_STATE_DIR: '/elsewhere' })['FAKE_STATE_DIR']).toBe('/elsewhere');
+  });
+});
 
 describe('provider registry', () => {
   it('unknown PROVIDER_PLUGINS id throws at boot', () => {

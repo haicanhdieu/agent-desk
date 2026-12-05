@@ -254,7 +254,7 @@ describe('sign-in methods', () => {
     several();
     let body: unknown;
     server.use(
-      http.post('/auth/sign-in/oauth2', async ({ request }) => {
+      http.post('/auth/sign-in/social', async ({ request }) => {
         body = await request.json();
         return HttpResponse.json({ url: '/', redirect: false });
       }),
@@ -263,7 +263,7 @@ describe('sign-in methods', () => {
     await user.click(await screen.findByRole('button', { name: /Sign in with Acme SSO/ }));
     await waitFor(() =>
       expect(body).toEqual({
-        providerId: 'acme-sso',
+        provider: 'acme-sso',
         callbackURL: '/o/acme/projects',
         errorCallbackURL: '/sign-in?redirect=%2Fo%2Facme%2Fprojects',
       }),
@@ -272,7 +272,7 @@ describe('sign-in methods', () => {
 
   it('pending button reads "Signing in…"', async () => {
     several();
-    server.use(http.post('/auth/sign-in/oauth2', () => new Promise<Response>(() => undefined)));
+    server.use(http.post('/auth/sign-in/social', () => new Promise<Response>(() => undefined)));
     const { user } = await renderRoute('/sign-in', { scenario: scenarios.signedOut });
     await user.click(await screen.findByRole('button', { name: /Sign in with Acme SSO/ }));
     expect(await screen.findByRole('button', { name: /Signing in…/ })).toBeDisabled();
@@ -281,7 +281,7 @@ describe('sign-in methods', () => {
   it('a failed OIDC start shows "Sign-in failed"', async () => {
     several();
     server.use(
-      http.post('/auth/sign-in/oauth2', () =>
+      http.post('/auth/sign-in/social', () =>
         HttpResponse.json({ code: 'PROVIDER_NOT_FOUND', message: 'No' }, { status: 400 }),
       ),
     );
@@ -299,6 +299,22 @@ describe('sign-in methods', () => {
   it('OIDC_EMAIL_NOT_VERIFIED shows "Sign-in failed"', async () => {
     await renderRoute('/sign-in?error=OIDC_EMAIL_NOT_VERIFIED', { scenario: scenarios.signedOut });
     expect(await screen.findByText('Sign-in failed')).toBeInTheDocument();
+  });
+
+  it('a refusal that comes back with a requestId shows it in the "Sign-in failed" banner', async () => {
+    await renderRoute('/sign-in?error=OIDC_EMAIL_NOT_VERIFIED&requestId=req_01JD7Q3M8V2K', {
+      scenario: scenarios.signedOut,
+    });
+    expect(await screen.findByText('Sign-in failed')).toBeInTheDocument();
+    expect(screen.getByText('Request ID: req_01JD7Q3M8V2K')).toBeInTheDocument();
+  });
+
+  it('a requestId that is not a plain id is not shown', async () => {
+    await renderRoute('/sign-in?error=OIDC_EMAIL_NOT_VERIFIED&requestId=%3Cb%3Ex%3C%2Fb%3E', {
+      scenario: scenarios.signedOut,
+    });
+    expect(await screen.findByText('Sign-in failed')).toBeInTheDocument();
+    expect(screen.queryByText(/Request ID/)).toBeNull();
   });
 });
 

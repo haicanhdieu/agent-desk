@@ -62,7 +62,6 @@ const SocialSignInBody = z.object({
 });
 
 const LinkSocialBody = z.object({ provider: z.string(), callbackURL: z.string().optional() });
-const OAuth2LinkBody = z.object({ providerId: z.string(), callbackURL: z.string().optional() });
 const UnlinkAccountBody = z.object({ accountId: z.string() });
 
 const authError = (status: number, code: string, message: string) =>
@@ -172,15 +171,6 @@ export const authHandlers: HttpHandler[] = [
     const body = LinkSocialBody.safeParse(await jsonBody(request));
     if (!body.success) return authError(400, 'VALIDATION_ERROR', 'Invalid body');
     if (!addSignInMethod(body.data.provider)) return authError(400, 'PROVIDER_NOT_FOUND', 'Provider not found');
-    return HttpResponse.json({ url: body.data.callbackURL ?? '/profile', redirect: true });
-  }),
-
-  http.post('/auth/oauth2/link', async ({ request }) => {
-    log(request);
-    if (!mockDb.currentUser()) return authError(401, 'UNAUTHORIZED', 'Unauthorized');
-    const body = OAuth2LinkBody.safeParse(await jsonBody(request));
-    if (!body.success) return authError(400, 'VALIDATION_ERROR', 'Invalid body');
-    if (!addSignInMethod(body.data.providerId)) return authError(400, 'PROVIDER_NOT_FOUND', 'Provider not found');
     return HttpResponse.json({ url: body.data.callbackURL ?? '/profile', redirect: true });
   }),
 

@@ -26,12 +26,19 @@ const SignInSearch = z.object({
       v === NO_INVITATION_CODE ? NO_INVITATION_CODE : isEmailUsedCode(v) ? EMAIL_ALREADY_USED : 'other',
     )
     .optional(),
+  // The id of the request the api refused, so a person can quote it: kept only if it is a plain id.
+  requestId: z
+    .unknown()
+    .transform((v) => (typeof v === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(v) ? v : undefined))
+    .optional(),
 });
 
 export const Route = createFileRoute('/sign-in')({
   // Always returns the keys: match search merges over the root's raw params, so an omitted key would let the raw
-  // `redirect` or `error` through.
-  validateSearch: (search): { redirect?: string | undefined; error?: SignInError | undefined } =>
+  // `redirect`, `error` or `requestId` through.
+  validateSearch: (
+    search,
+  ): { redirect?: string | undefined; error?: SignInError | undefined; requestId?: string | undefined } =>
     SignInSearch.parse(search),
   // Already signed in: on to the landing org (`/` redirects there). A failed session check shows the page.
   beforeLoad: async ({ context: { queryClient } }) => {
@@ -44,7 +51,7 @@ export const Route = createFileRoute('/sign-in')({
 });
 
 function SignInPage() {
-  const { redirect, error } = Route.useSearch();
+  const { redirect, error, requestId } = Route.useSearch();
   const href = Route.fullPath + (redirect === undefined ? '' : `?redirect=${encodeURIComponent(redirect)}`);
   const [failed, setFailed] = useState(false);
   // better-auth answers with the GitHub authorize URL and its redirect plugin moves the page there. A failure comes
@@ -72,6 +79,8 @@ function SignInPage() {
   const shown =
     failure !== null ? (
       <SignInFailedError requestId={failure.requestId} />
+    ) : error === 'other' && requestId !== undefined ? (
+      <SignInFailedError requestId={requestId} />
     ) : failed || error === 'other' ? (
       'Sign-in failed'
     ) : error === NO_INVITATION_CODE ? (

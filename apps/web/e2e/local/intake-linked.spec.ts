@@ -54,7 +54,8 @@ import { REPO_NEW, REPO_P1, REPO_P2 } from './rbac-cast';
 
 test.describe.configure({ timeout: 300_000 });
 
-const TAG = randomBytes(3).toString('hex');
+/** Names this build of the world; renewed by each `beforeAll`, which Playwright runs again for a serial group. */
+let TAG = randomBytes(3).toString('hex');
 const TRIGGER = '/lk-run';
 const RUNNER = { cpuMillicores: 500, memoryMiB: 1024 };
 const WEBHOOK_SECRET = process.env['FAKE_WEBHOOK_SECRET'] ?? 'dev';
@@ -193,6 +194,12 @@ async function makeSide(browser: Browser, label: string): Promise<Side> {
 }
 
 test.beforeAll(async ({ browser, request }) => {
+  // The world (two orgs, six projects, ten people, a Profile link each) takes minutes on a small machine: the default
+  // 30 s hook timeout does not cover it, and the tests' own 5 minutes (describe.configure above) do not apply to hooks.
+  test.setTimeout(900_000);
+  TAG = randomBytes(3).toString('hex');
+  contexts.length = 0;
+  started.length = 0;
   const ready = await request.get(`${API}/readyz`).catch(() => null);
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
 
@@ -598,6 +605,15 @@ test.describe('BR-29: one person in two orgs is checked in each project only', (
       [b, pb, a, p1],
     ];
     for (const [org, own, other, foreign] of mine) {
+      // Step 2 "Switch org": what the org switcher does, so the active org is the one the requests below name.
+      await ok(
+        await xorg.page.request.post('/auth/organization/set-active', {
+          data: { organizationId: org.id },
+          headers: { origin: new URL(xorg.page.url()).origin },
+        }),
+        200,
+        `switch to ${org.slug}`,
+      );
       const ownRuns = RunListResponse.parse(
         await ok(await asXorg(org, `/api/projects/${own.id}/runs?filter=all&pageSize=100`), 200, 'own runs'),
       );

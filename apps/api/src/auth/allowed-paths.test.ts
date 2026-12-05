@@ -15,9 +15,6 @@ describe('isBlockedAuthPath', () => {
       '/link-social',
       '/unlink-account',
       '/list-accounts',
-      '/sign-in/oauth2',
-      '/oauth2/link',
-      '/oauth2/callback/*',
     ]);
   });
 
@@ -34,9 +31,6 @@ describe('isBlockedAuthPath', () => {
     '/auth/link-social',
     '/auth/unlink-account',
     '/auth/list-accounts',
-    '/auth/sign-in/oauth2',
-    '/auth/oauth2/link',
-    '/auth/oauth2/callback/okta',
   ])('%s is open', (path) => {
     expect(isBlockedAuthPath(path)).toBe(false);
   });
@@ -59,11 +53,10 @@ describe('isBlockedAuthPath', () => {
     '/auth/unlink-account/x',
     '/auth/list-accounts/x',
     '/auth/account-info',
-    '/auth/sign-in/oauth2/x',
-    '/auth/oauth2/callback',
-    '/auth/oauth2/callback/',
-    '/auth/oauth2/callback/a/b',
-    '/auth/oauth2/link/x',
+    // better-auth 1.7.22 has no generic-oauth routes of its own: OIDC uses sign-in/social, link-social and callback/:id.
+    '/auth/sign-in/oauth2',
+    '/auth/oauth2/link',
+    '/auth/oauth2/callback/okta',
     '/auth/oauth2',
     '/auth/',
     '/auth',

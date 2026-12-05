@@ -5,6 +5,7 @@ import { seedPlatformAdmin, withOrg } from '@agentdesk/db';
 import { startPg } from '@agentdesk/db/testing';
 import { isPlatformAdmin } from '../src/access/platform-admin';
 import { AUTH, createAuth } from '../src/auth/auth';
+import { requestContext } from '../src/common/request-context';
 import { createTestApp, type TestApp } from './helpers/app';
 import {
   acceptInvite,
@@ -333,8 +334,6 @@ describe('auth', () => {
     '/unlink-account',
     '/list-accounts',
   ];
-  /** Open too, but only installed when an OIDC provider is configured (the generic-oauth plugin). */
-  const OIDC_AUTH_PATHS = ['/sign-in/oauth2', '/oauth2/link'];
 
   it('N-1: answers only the allow-listed better-auth routes and 404 (problem body) for every other one', async () => {
     const { cookie } = await ownerOfNewOrg('auth-surface');
@@ -345,7 +344,7 @@ describe('auth', () => {
       .map((p) => p.replace(/:[A-Za-z]+/g, 'x'));
     // Guards the enumeration itself: better-auth installs dozens of endpoints, not zero.
     expect(endpointPaths.length).toBeGreaterThan(40);
-    const open = new Set([...OPEN_AUTH_PATHS, ...OIDC_AUTH_PATHS]);
+    const open = new Set(OPEN_AUTH_PATHS);
     const answered: string[] = [];
     for (const path of new Set([...endpointPaths, ...OPEN_AUTH_PATHS])) {
       for (const method of ['GET', 'POST'] as const) {
@@ -355,7 +354,7 @@ describe('auth', () => {
           headers: { cookie },
           ...(method === 'POST' ? { payload: {} } : {}),
         });
-        const isOpen = open.has(path) || path.startsWith('/callback/') || path.startsWith('/oauth2/callback/');
+        const isOpen = open.has(path) || path.startsWith('/callback/');
         if (res.statusCode !== 404) answered.push(`${method} ${path}`);
         if (!isOpen) {
           expect(res.statusCode, `${method} ${path}`).toBe(404);
@@ -370,15 +369,9 @@ describe('auth', () => {
         path,
       ).toBe(true);
     }
-    expect(
-      answered.every(
-        (a) =>
-          OPEN_AUTH_PATHS.some((p) => a.endsWith(` ${p}`)) ||
-          OIDC_AUTH_PATHS.some((p) => a.endsWith(` ${p}`)) ||
-          a.includes(' /callback/') ||
-          a.includes(' /oauth2/callback/'),
-      ),
-    ).toBe(true);
+    expect(answered.every((a) => OPEN_AUTH_PATHS.some((p) => a.endsWith(` ${p}`)) || a.includes(' /callback/'))).toBe(
+      true,
+    );
   });
 
   let variantOwner: Promise<string> | undefined;
@@ -709,7 +702,6 @@ describe('OIDC sign-in (ADR 0047)', () => {
     claims: { sub: string; email: string; email_verified: boolean },
   ): Promise<URL> {
     const stub = createOidcStub(issuer, provider.clientId);
-    stub.next(claims, null);
     const social = createAuth(app.config, app.db, [provider]);
     const realFetch = globalThis.fetch;
     vi.stubGlobal(
@@ -723,21 +715,27 @@ describe('OIDC sign-in (ADR 0047)', () => {
     try {
       const base = 'http://localhost:5173/auth';
       const start = await social.handler(
-        new Request(`${base}/sign-in/oauth2`, {
+        new Request(`${base}/sign-in/social`, {
           method: 'POST',
           headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
-          body: JSON.stringify({ providerId: provider.id, callbackURL: '/', errorCallbackURL: '/sign-in' }),
+          body: JSON.stringify({ provider: provider.id, callbackURL: '/', errorCallbackURL: '/sign-in' }),
         }),
       );
       expect(start.status).toBe(200);
-      const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state');
+      const authorizeUrl = new URL(((await start.json()) as { url: string }).url);
+      const state = authorizeUrl.searchParams.get('state');
       expect(state).not.toBeNull();
+      // better-auth 1.7 binds the id token to the sign-in with a nonce: the issuer echoes the one it was asked for.
+      const nonce = authorizeUrl.searchParams.get('nonce');
+      expect(nonce, 'the authorize url carries a nonce').not.toBeNull();
+      stub.next(claims, nonce);
       const cookie = start.headers
         .getSetCookie()
         .map((c) => c.split(';')[0])
         .join('; ');
-      const done = await social.handler(
-        new Request(`${base}/oauth2/callback/${provider.id}?code=x&state=${state}`, { headers: { cookie } }),
+      // The api's request id middleware wraps every request; the redirect of a refusal carries that id.
+      const done = await requestContext.run({ requestId: 'req-oidc-test' }, () =>
+        social.handler(new Request(`${base}/callback/${provider.id}?code=x&state=${state}`, { headers: { cookie } })),
       );
       expect(done.status).toBe(302);
       return new URL(done.headers.get('location') ?? '', 'http://localhost:5173');
@@ -773,6 +771,7 @@ describe('OIDC sign-in (ADR 0047)', () => {
     });
     expect(location.pathname).toBe('/sign-in');
     expect(location.searchParams.get('error')).toBe('OIDC_EMAIL_NOT_VERIFIED');
+    expect(location.searchParams.get('requestId'), 'the page can show the request id').toBe('req-oidc-test');
     expect(await usersWithEmail(t, 'oidcunverified@example.com')).toHaveLength(0);
   });
 
@@ -834,6 +833,11 @@ describe('OIDC sign-in (ADR 0047)', () => {
   it('GET /api/auth-methods lists GitHub and the configured names only, without a session', async () => {
     const withMethods = await createTestApp({
       env: {
+        // The GITHUB_* keys are all-or-none (parseConfig); only the OAuth pair matters to this route.
+        GITHUB_APP_ID: '1',
+        GITHUB_APP_SLUG: 'agentdesk-test',
+        GITHUB_PRIVATE_KEY: 'test-private-key',
+        GITHUB_WEBHOOK_SECRET: 'test-webhook-secret',
         GITHUB_CLIENT_ID: 'cid',
         GITHUB_CLIENT_SECRET: 'csecret',
         AUTH_OIDC_PROVIDERS: JSON.stringify([

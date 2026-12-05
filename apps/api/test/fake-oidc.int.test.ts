@@ -7,7 +7,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { freshStateDir } from './helpers/fixtures';
 
 const ISSUER = 'http://localhost:5173/dev/oidc';
-const REDIRECT = 'http://localhost:5173/api/auth/oauth2/callback/dev-oidc';
+const REDIRECT = 'http://localhost:5173/api/auth/callback/dev-oidc';
 
 let t: TestApp;
 beforeAll(async () => {

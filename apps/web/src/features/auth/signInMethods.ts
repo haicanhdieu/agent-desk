@@ -19,9 +19,15 @@ export function useSignInMethods(): SignInMethodsDto | undefined {
   return useQuery(offeredSignInMethodsQuery).data;
 }
 
-/** Starts the sign-in with one OIDC provider: better-auth answers with its authorize URL and the page moves there. */
+/**
+ * Starts the sign-in with one OIDC provider: better-auth 1.7 serves generic OAuth providers through `sign-in/social`
+ * (the provider id is the `provider`), answers with the authorize URL and the page moves there.
+ */
 export function signInWithOidc(providerId: string, callbackURL: string, errorCallbackURL: string): Promise<unknown> {
   return authCall(() =>
-    authClient.$fetch('/sign-in/oauth2', { method: 'POST', body: { providerId, callbackURL, errorCallbackURL } }),
+    authClient.$fetch('/sign-in/social', {
+      method: 'POST',
+      body: { provider: providerId, callbackURL, errorCallbackURL },
+    }),
   );
 }

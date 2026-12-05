@@ -25,7 +25,7 @@ import { WebSocket } from 'ws';
 import { FORBIDDEN_DETAIL } from '../src/access/authorize';
 import { routeEntryFor } from '../src/access/route-entry';
 import type { Auth } from '../src/auth/auth';
-import { SessionGuard } from '../src/auth/session.guard';
+import { SessionGuard, isPublicPath } from '../src/auth/session.guard';
 import { createTestApp, type TestApp } from './helpers/app';
 import { asPlatformAdmin, createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
@@ -57,7 +57,12 @@ describe('route discovery (deny by default)', () => {
     const dev = found.filter((r) => r.url === '/dev' || r.url.startsWith('/dev/'));
     expect(api.length).toBeGreaterThan(40);
     expect(dev.length).toBeGreaterThan(0);
-    for (const r of api) {
+    // The one `/api` route read before anyone has a session: it carries no tenant data and has no permission to check,
+    // so it has no route entry. The set is pinned: any other public `/api` route fails here, and every other `/api`
+    // route still needs an entry.
+    const publicApi = api.filter((r) => isPublicPath(r.url));
+    expect(publicApi.map((r) => `${r.method} ${r.url}`)).toEqual(['GET /api/auth-methods']);
+    for (const r of api.filter((x) => !isPublicPath(x.url))) {
       expect(routeEntryFor(r.method, r.url).kind, `${r.method} ${r.url}`).toBe('route');
     }
     for (const r of dev) {

@@ -9,6 +9,8 @@ import { API, asPlatformAdmin, createOrg, inviteAndSignIn, inviteViaApi, ok } fr
  * BR-40). The stack configures the built-in fake issuer as the operator's provider, "Dev SSO" (the commented
  * AUTH_OIDC_PROVIDERS line of .env.example). Its page asks for an email and has an "Email not verified" box that makes
  * the id token carry email_verified=false. BR-40's zero and several providers are in the mock spec.
+ * Stack needs: exactly this one OIDC entry (a second one makes "Sign in with Dev SSO" ambiguous) and the GitHub keys of
+ * .env.example, all six or none (TC-40.1 expects the GitHub link; placeholder values do, nothing calls GitHub).
  */
 
 test.describe.configure({ timeout: 180_000 });

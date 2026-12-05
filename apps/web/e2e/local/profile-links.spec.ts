@@ -47,6 +47,16 @@ interface World {
 
 let world: World;
 const contexts: BrowserContext[] = [];
+/** The admin's context lives for the whole file; every person a case signs in is closed when the case ends. */
+let adminContext: BrowserContext | undefined;
+
+// A pod has 4 GiB for the stack and every Chromium: one open context per person of the file starved the later cases
+// (a page that never finished loading), so each case closes its own.
+test.afterEach(async () => {
+  const done = contexts.splice(0).filter((c) => c !== adminContext);
+  if (adminContext !== undefined) contexts.push(adminContext);
+  await Promise.all(done.map((c) => c.close().catch(() => null)));
+});
 
 test.beforeAll(async ({ browser, request }) => {
   const ready = await request.get(`${API}/readyz`).catch(() => null);
@@ -60,6 +70,7 @@ test.beforeAll(async ({ browser, request }) => {
     await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
     const ctx = await browser.newContext();
     contexts.push(ctx);
+    adminContext = ctx;
     const admin = await ctx.newPage();
     await inviteAndSignIn(admin, pa, org.id, `link-admin-${tag}`, 'admin', { type: 'org' });
     // Given: a project whose code is on `fake` and whose board is on `fake-board`.
@@ -275,7 +286,7 @@ test.describe('BR-23: the last sign-in method', () => {
     const email = `e2e-${randomBytes(4).toString('hex')}@dev.local`;
     const invitation = await inviteViaApi(world.pa, world.orgId, email, 'member', { type: 'org' });
     await page.goto('/sign-in');
-    await page.getByRole('button', { name: `Sign in with ${name}` }).click();
+    await page.getByRole('button', { name: `Sign in with ${name}`, exact: true }).click();
     await fillDevSso(page, email);
     await page.waitForURL((u) => !u.pathname.startsWith('/dev/oidc') && !u.pathname.includes('/callback'));
     await acceptViaApi(page, invitation.id);
@@ -305,25 +316,31 @@ test.describe('BR-23: the last sign-in method', () => {
   test('TC-23.2: POST /auth/unlink-account for the only method answers 400 FAILED_TO_UNLINK_LAST_ACCOUNT and the method stays', async ({
     browser,
   }) => {
-    // A dev login signs in with email and password only: that is the one method.
-    const { page } = await person(browser, 'viewer');
-    await page.goto('/profile');
+    // Given: a person with one sign-in method. A dev login holds two better-auth accounts (credential and fake), so the
+    // person signs in with the OIDC method alone, as in TC-23.1.
+    const probe = await person(browser, 'viewer');
+    const [first] = (await methodsOf(probe.page)).oidc;
+    expect(
+      first,
+      'the stack needs an OIDC sign-in method (AUTH_OIDC_PROVIDERS, the Dev SSO of .env.example)',
+    ).toBeTruthy();
+    const { page } = await oidcPerson(browser, first?.name ?? '');
     const origin = new URL(page.url()).origin;
-    // better-auth removes an account by its own id, so the only method's id is read from list-accounts first.
-    const accounts = z
-      .array(z.object({ id: z.string(), providerId: z.string() }))
-      .parse(await ok(await page.request.get('/auth/list-accounts'), 200, 'list accounts'));
-    const only = accounts.find((x) => x.providerId === 'credential');
+    const Accounts = z.array(z.object({ id: z.string(), providerId: z.string() }));
+    const accounts = Accounts.parse(await ok(await page.request.get('/auth/list-accounts'), 200, 'list accounts'));
+    // better-auth removes an account by its own id (not the providerId the case names): the only method's id.
+    expect(
+      accounts.map((x) => x.providerId),
+      'one sign-in method',
+    ).toEqual([first?.id]);
     const res = await page.request.post('/auth/unlink-account', {
-      data: { accountId: only?.id },
+      data: { accountId: accounts[0]?.id },
       headers: { origin },
     });
     expect(res.status(), await res.text()).toBe(400);
     expect(z.object({ code: z.string() }).parse(await res.json()).code).toBe('FAILED_TO_UNLINK_LAST_ACCOUNT');
-    const left = z
-      .array(z.object({ providerId: z.string() }))
-      .parse(await ok(await page.request.get('/auth/list-accounts'), 200, 'list accounts'));
-    expect(left.map((x) => x.providerId)).toEqual(['credential']);
+    const left = Accounts.parse(await ok(await page.request.get('/auth/list-accounts'), 200, 'list accounts'));
+    expect(left.map((x) => x.providerId)).toEqual([first?.id]);
   });
 
   test('TC-23.3: with two sign-in methods one can be removed; the other stays and its Remove is disabled', async ({
@@ -338,7 +355,7 @@ test.describe('BR-23: the last sign-in method', () => {
     ).toBeGreaterThanOrEqual(2);
     const { page, email } = await oidcPerson(browser, first?.name ?? '');
 
-    // Add the second method: it goes through the provider and back to Profile (OIDC linking is better-auth's oauth2 link).
+    // Add the second method: it goes through the provider and back to Profile (OIDC linking is better-auth's link-social).
     await methodRow(page, second?.name ?? '')
       .getByRole('button', { name: 'Add' })
       .click();

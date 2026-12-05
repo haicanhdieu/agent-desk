@@ -124,7 +124,7 @@ export function listAuthAccounts() {
   }));
 }
 
-/** better-auth link (`link-social`, `oauth2/link`): the provider's proof is skipped; the method is added now. */
+/** better-auth link (`link-social`): the provider's proof is skipped; the method is added now. */
 export function addSignInMethod(providerId: string): boolean {
   if (!offeredProviders().includes(providerId)) return false;
   if (!state.signInProviders.includes(providerId)) state.signInProviders.push(providerId);

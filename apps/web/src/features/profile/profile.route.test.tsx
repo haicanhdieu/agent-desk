@@ -1,5 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { renderRoute } from '@/test/renderRoute';
 import { LINKING_PROVIDER_KEY } from './linkReturn';
@@ -143,6 +145,22 @@ describe('Profile page: sign-in methods', () => {
     const section = within(await screen.findByRole('region', { name: 'Sign-in methods' }));
     await user.click(await section.findByRole('button', { name: /add/i }));
     await waitFor(() => expect(section.getAllByText('Added')).toHaveLength(2));
+    await act(async () => undefined);
+  });
+
+  it('Add for an OIDC provider calls better-auth link-social with that provider id', async () => {
+    vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    let body: unknown;
+    server.use(
+      http.post('/auth/link-social', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ url: '/profile', redirect: true });
+      }),
+    );
+    const { user } = await renderRoute('/profile', { scenario: () => scenarios.profile('sign-in-several-oidc') });
+    const section = within(await screen.findByRole('region', { name: 'Sign-in methods' }));
+    await user.click(await section.findByRole('button', { name: /add/i }));
+    await waitFor(() => expect(body).toEqual({ provider: 'acme-sso', callbackURL: '/profile' }));
     await act(async () => undefined);
   });
 });
