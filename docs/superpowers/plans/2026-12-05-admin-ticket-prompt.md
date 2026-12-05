@@ -180,11 +180,11 @@ graph LR
 
 Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps/api` until Task 5 and Task 7 land. Agent call: keep a deprecated `promptSystemLines` export so `pnpm typecheck` stays green between merges; Task 7 deletes it, which is why Task 7 depends on Task 5 (the worker call is gone by then).
 
-- [ ] **Step 1: Write failing tests** in `router.test.ts`: args `see {{ticket_url}} and {{x}}` stay literal; args with `$&`, `$1`, backticks stay as typed; multi-line args collapse to one line; empty args give an empty value; unknown `{{x}}` in the template stays literal; a value containing `{{repository}}` is not re-expanded; skill run is first line then template; custom-prompt rule is its text then template; PR and issue wording.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- router`. Expected: FAIL.
-- [ ] **Step 3: Implement** `renderPromptTemplate` and the new `buildPrompt` in `prompt.ts`; export from the core barrel.
-- [ ] **Step 4: Run** the same command and `pnpm --filter @agentdesk/core typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(core): render the ticket prompt from a template`.
+- [x] **Step 1: Write failing tests** in `router.test.ts`: args `see {{ticket_url}} and {{x}}` stay literal; args with `$&`, `$1`, backticks stay as typed; multi-line args collapse to one line; empty args give an empty value; unknown `{{x}}` in the template stays literal; a value containing `{{repository}}` is not re-expanded; skill run is first line then template; custom-prompt rule is its text then template; PR and issue wording.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- router`. Expected: FAIL.
+- [x] **Step 3: Implement** `renderPromptTemplate` and the new `buildPrompt` in `prompt.ts`; export from the core barrel.
+- [x] **Step 4: Run** the same command and `pnpm --filter @agentdesk/core typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(core): render the ticket prompt from a template`.
 
 ### Task 4: Intake snapshot and template reader
 

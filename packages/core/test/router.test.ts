@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
+import { DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES } from '@agentdesk/contracts';
 import {
   PROMPT_PREVIEW_ARGS,
   PROMPT_PREVIEW_TICKET,
   buildPrompt,
   promptSourceOf,
   promptSystemLines,
+  renderPromptTemplate,
 } from '../src/router/prompt';
 import { parseCommand } from '../src/router/parse-command';
 import { parseReply } from '../src/router/parse-reply';
@@ -387,123 +389,105 @@ describe('routeEvent', () => {
 const RESOURCE_RULE_LINE =
   'RULE: RAM is capped (/sys/fs/cgroup/memory.max); exceeding it kills the pod. You MUST check memory before heavy tasks and order parallel work to fit, and MUST kill unused processes and shells and delete temp files.';
 
+const TEMPLATE = 'Ticket: {{ticket_url}} in {{repository}}.\nArgs: {{user_args}}\nDone.';
+
+const baseInput = {
+  template: TEMPLATE,
+  ticketKind: 'issue' as const,
+  ticketRef: '#7',
+  ticketUrl: 'https://example.test/acme/app/issues/7',
+  repoPath: 'acme/app',
+  args: 'fast',
+};
+
+describe('renderPromptTemplate', () => {
+  const v = { ticketUrl: 'https://example.test/i/7', repository: 'acme/app', userArgs: 'fast' };
+
+  it('fills the three placeholders', () => {
+    expect(renderPromptTemplate('{{ticket_url}}|{{repository}}|{{user_args}}', v)).toBe(
+      'https://example.test/i/7|acme/app|fast',
+    );
+  });
+
+  it('keeps an unknown placeholder literal', () => {
+    expect(renderPromptTemplate('a {{x}} b', v)).toBe('a {{x}} b');
+  });
+
+  it('keeps placeholders typed inside args literal', () => {
+    expect(renderPromptTemplate('{{user_args}}', { ...v, userArgs: 'see {{ticket_url}} and {{x}}' })).toBe(
+      'see {{ticket_url}} and {{x}}',
+    );
+  });
+
+  it('does not expand a placeholder inside a value again', () => {
+    expect(renderPromptTemplate('{{ticket_url}} {{user_args}}', { ...v, ticketUrl: '{{repository}}' })).toBe(
+      '{{repository}} fast',
+    );
+  });
+
+  it('inserts $&, $1 and backticks as typed', () => {
+    expect(renderPromptTemplate('{{user_args}}', { ...v, userArgs: '$& $1 $$ `x`' })).toBe('$& $1 $$ `x`');
+  });
+
+  it('collapses multi-line values to one line', () => {
+    const out = renderPromptTemplate('{{user_args}}', { ...v, userArgs: 'l1\nl2\r\nl3 l4' });
+    expect(out).toBe('l1 l2 l3 l4');
+  });
+
+  it('renders empty args as an empty value', () => {
+    expect(renderPromptTemplate('Args: {{user_args}}', { ...v, userArgs: '' })).toBe('Args: ');
+  });
+
+  it('renders the default template', () => {
+    const out = renderPromptTemplate(DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES);
+    expect(out).toContain('Ticket: https://github.com/acme/widgets/issues/7 in acme/widgets.');
+    expect(out).toContain('Arguments from the user: fix the flaky login test');
+    expect(out).not.toContain('{{');
+  });
+});
+
 describe('buildPrompt', () => {
-  it('renders the six-line template for an issue', () => {
-    expect(
-      buildPrompt({
-        skillName: 'code-review',
-        ticketKind: 'issue',
-        ticketRef: '#7',
-        cli: 'gh',
-        repoPath: 'acme/app',
-        args: 'fast',
-      }),
-    ).toBe(
+  it('puts the skill line first, then the rendered template', () => {
+    expect(buildPrompt({ ...baseInput, skillName: 'code-review' })).toBe(
       [
         'Use the skill "code-review" on issue #7 in acme/app.',
-        'Read the ticket and all its comments with the gh CLI before you start.',
-        'Arguments from the user: fast',
-        'When done, report on the ticket as the skill instructs.',
-        RESOURCE_RULE_LINE,
-        'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.',
+        'Ticket: https://example.test/acme/app/issues/7 in acme/app.',
+        'Args: fast',
+        'Done.',
       ].join('\n'),
     );
   });
 
-  it('always yields six lines even with newline-bearing values', () => {
-    const out = buildPrompt({
-      skillName: 'a\nb\r\nc\u2028d',
-      ticketKind: 'issue',
-      ticketRef: '#1',
-      cli: 'gh',
-      repoPath: 'x\ny/z',
-      args: 'l1\nl2\u2029l3',
-    });
-    expect(out.split('\n')).toHaveLength(6);
-    expect(out).toContain('Use the skill "a b c d" on issue #1 in x y/z.');
-    expect(out).toContain('Arguments from the user: l1 l2 l3');
+  it('puts a custom prompt as written first, then the rendered template', () => {
+    expect(buildPrompt({ ...baseInput, customPrompt: 'Triage this.\nAdd labels.' })).toBe(
+      [
+        'Triage this.',
+        'Add labels.',
+        'Ticket: https://example.test/acme/app/issues/7 in acme/app.',
+        'Args: fast',
+        'Done.',
+      ].join('\n'),
+    );
   });
 
-  it('renders pull request for pr', () => {
-    expect(
-      buildPrompt({ skillName: 's', ticketKind: 'pr', ticketRef: '#1', cli: 'gh', repoPath: 'a/b', args: '' }),
-    ).toContain('on pull request #1 in a/b.');
+  it('says pull request for a pr and keeps the ref as the provider writes it', () => {
+    const out = buildPrompt({ ...baseInput, skillName: 's', ticketKind: 'pr', ticketRef: '!5', repoPath: 'g/p' });
+    expect(out.split('\n')[0]).toBe('Use the skill "s" on pull request !5 in g/p.');
+  });
+
+  it('keeps the skill line to one line', () => {
+    const out = buildPrompt({ ...baseInput, skillName: 'a\nb\r\nc d', ticketRef: '#1', repoPath: 'x\ny/z' });
+    expect(out.split('\n')[0]).toBe('Use the skill "a b c d" on issue #1 in x y/z.');
+  });
+
+  it('renders args literally and on one line in the template', () => {
+    const out = buildPrompt({ ...baseInput, skillName: 's', args: 'see {{ticket_url}} $&\nnext' });
+    expect(out).toContain('Args: see {{ticket_url}} $& next');
   });
 });
 
 const STATUS_LINE =
   'Before you end a turn, run `agentdesk-status done "<one-line summary>"` if the task is complete, or `agentdesk-status needs_input "<your question>"` if you need an answer from the human.';
-
-describe('buildPrompt with a custom prompt', () => {
-  it('renders a custom prompt as written, then the five system lines', () => {
-    expect(
-      buildPrompt({
-        customPrompt: 'Triage this.\nAdd labels.',
-        ticketKind: 'issue',
-        ticketRef: '#7',
-        cli: 'gh',
-        repoPath: 'acme/app',
-        args: 'fast',
-      }),
-    ).toBe(
-      [
-        'Triage this.',
-        'Add labels.',
-        'Ticket: issue #7 in acme/app. Read it and all its comments with the gh CLI before you start.',
-        'Arguments from the user: fast',
-        'When done, report on the ticket.',
-        RESOURCE_RULE_LINE,
-        STATUS_LINE,
-      ].join('\n'),
-    );
-  });
-
-  it('keeps line breaks in the custom prompt but collapses args and repo to one line', () => {
-    const out = buildPrompt({
-      customPrompt: 'a\nb',
-      ticketKind: 'issue',
-      ticketRef: '#7',
-      cli: 'gh',
-      repoPath: 'x\ny/z',
-      args: 'l1\nl2 l3',
-    });
-    expect(out.startsWith('a\nb\n')).toBe(true);
-    expect(out).toContain('Arguments from the user: l1 l2 l3');
-    expect(out.split('\n').slice(-5)).toEqual(
-      promptSystemLines({ ticket: 'issue #7', repoPath: 'x y/z', args: 'l1\nl2 l3', cli: 'gh' }),
-    );
-  });
-
-  it('names the ticket as the provider writes it and the CLI of the plugin (GitLab merge request !5)', () => {
-    const skill = buildPrompt({
-      skillName: 's',
-      ticketKind: 'pr',
-      ticketRef: '!5',
-      cli: 'glab',
-      repoPath: 'g/p',
-      args: '',
-    });
-    expect(skill).toContain('on pull request !5 in g/p.');
-    expect(skill).toContain('with the glab CLI');
-    expect(skill).not.toContain('#0');
-    expect(skill).not.toContain('gh CLI');
-    const custom = buildPrompt({
-      customPrompt: 'p',
-      ticketKind: 'pr',
-      ticketRef: '!5',
-      cli: 'glab',
-      repoPath: 'g/p',
-      args: '',
-    });
-    expect(custom).toContain('Ticket: pull request !5 in g/p. Read it and all its comments with the glab CLI');
-  });
-
-  it('says pull request for a pr in a custom prompt', () => {
-    expect(
-      buildPrompt({ customPrompt: 'p', ticketKind: 'pr', ticketRef: '#3', cli: 'gh', repoPath: 'a/b', args: '' }),
-    ).toContain('Ticket: pull request #3 in a/b.');
-  });
-});
 
 describe('promptSystemLines', () => {
   it('renders the preview placeholders', () => {
