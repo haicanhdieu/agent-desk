@@ -274,9 +274,23 @@ const PluginConfigSchema = z.object(
   Object.fromEntries(BUILTIN_PROVIDER_PACKAGES.flatMap((p) => Object.entries(p.config.shape))),
 );
 
-/** The provider plugin settings in `env` (what the builtin packages' config schemas pick out), passed to every plugin. */
-export function parsePluginConfig(env: Record<string, string | undefined>): Record<string, unknown> {
-  return PluginConfigSchema.parse(env);
+/**
+ * The provider plugin settings in `env` (what the builtin packages' config schemas pick out), passed to every plugin.
+ * A relative FAKE_STATE_DIR is resolved exactly as parseConfig does, so the fake plugin's store is the one the dev
+ * controller and the fake cluster use, whichever package directory the api or the worker runs from.
+ */
+export function parsePluginConfig(
+  env: Record<string, string | undefined>,
+  opts: { cwd?: string } = {},
+): Record<string, unknown> {
+  const parsed = PluginConfigSchema.parse(env);
+  const dir = parsed['FAKE_STATE_DIR'];
+  return typeof dir === 'string' ? { ...parsed, FAKE_STATE_DIR: resolveStateDir(dir, opts.cwd) } : parsed;
+}
+
+/** A relative state dir against the monorepo root (else `cwd`); an absolute one as given. */
+function resolveStateDir(dir: string, cwd: string = process.cwd()): string {
+  return isAbsolute(dir) ? dir : resolve(findWorkspaceRoot(cwd) ?? cwd, dir);
 }
 
 /** The platform pool, or null when either total is unset (the pool is then 0 and every run waits as `pool_unset`). */
@@ -308,10 +322,7 @@ export function parseConfig(env: Record<string, string | undefined>, opts: { cwd
   const result = ConfigSchema.safeParse(env);
   const plugins = PluginConfigSchema.safeParse(env);
   if (result.success && plugins.success) {
-    const dir = result.data.FAKE_STATE_DIR;
-    if (isAbsolute(dir)) return result.data;
-    const cwd = opts.cwd ?? process.cwd();
-    return { ...result.data, FAKE_STATE_DIR: resolve(findWorkspaceRoot(cwd) ?? cwd, dir) };
+    return { ...result.data, FAKE_STATE_DIR: resolveStateDir(result.data.FAKE_STATE_DIR, opts.cwd) };
   }
   const issues = [...(result.success ? [] : result.error.issues), ...(plugins.success ? [] : plugins.error.issues)];
   const lines = issues.map((i) => `  ${i.path.join('.') || '(config)'}: ${i.message}`);

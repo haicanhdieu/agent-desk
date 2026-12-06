@@ -8,6 +8,7 @@ import {
   type Ticket,
 } from '@agentdesk/plugin-sdk';
 import { newComments, toEvents } from './board';
+import { linkedRefsOf } from './board';
 import { FAKE_REPOS, FakeStore, formatTicketRef, parseTicketNumber, sha1 } from './store';
 
 const TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -198,7 +199,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
           title: t.title,
           url: `http://fake.invalid/${t.repoPath}/pull/${t.number}`,
           labels: t.labels,
-          linkedRefs: [],
+          linkedRefs: await linkedRefsOf(store, t),
         };
       }
       const cr = (await store.listChangeRequests()).find((c) => c.repoPath === repoPath && c.id === String(n));
