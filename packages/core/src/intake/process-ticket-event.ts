@@ -210,18 +210,28 @@ function commandColumn(body: string): string | null {
  */
 export async function processTicketEvent(
   deps: IntakeDeps,
-  event: IntakeTicketEvent,
+  received: IntakeTicketEvent,
   channel: IntakeChannel,
   known?: { orgId: string; projectId: string },
   onlyOrgId?: string,
 ): Promise<IntakeResult> {
+  let event = received;
   // `onlyOrgId` is the per-connection webhook route: its secret proves one org's connection, so only that org's projects
   // may start runs even when other orgs share the installation (ADR-0039).
-  const targets = known
-    ? [known]
-    : (await resolveProjects(deps.db, event.provider, event.externalId, event.path, event.side)).filter(
-        (t) => onlyOrgId === undefined || t.orgId === onlyOrgId,
-      );
+  const resolveOn = async (side: TicketSide): Promise<{ orgId: string; projectId: string }[]> =>
+    (await resolveProjects(deps.db, event.provider, event.externalId, event.path, side)).filter(
+      (t) => onlyOrgId === undefined || t.orgId === onlyOrgId,
+    );
+  let targets = known ? [known] : await resolveOn(event.side);
+  // A code host's plugin may report a change-request comment on the board side (GitHub does). In a mixed project the
+  // board is another provider, so nothing matches there: the same event belongs to the project's code side.
+  if (!known && targets.length === 0 && event.side === 'board' && event.ticketKind === 'pr') {
+    const onCode = await resolveOn('code');
+    if (onCode.length > 0) {
+      event = { ...event, side: 'code' };
+      targets = onCode;
+    }
+  }
   if (targets.length === 0) return recordUnknownProject(deps, event, channel);
 
   const results: IntakeResult[] = [];

@@ -2,7 +2,7 @@ import type { QueryResultRow } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { ScheduleNotFoundError, WorkflowNotFoundError } from '@temporalio/client';
-import type { Page, ProjectDto } from '@agentdesk/contracts';
+import type { Page, ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import { SIGNAL, credentialSecretName, projectEnvSecretName, type PluginHost } from '@agentdesk/core';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -995,6 +995,66 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     const id = await pollingProject();
     const dave = await inviteAndLogin(t, aliceOrg, 'dave', 'member', { type: 'project', projectIds: [id] });
     expect((await checkNow(id, dave)).statusCode).toBe(202);
+    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+  });
+});
+
+describe('polling status and Check now in a mixed project (two poll cursors)', () => {
+  /** A polling project whose board is another connection: it has a board cursor and, here, a code cursor too. */
+  async function mixedPollingProject(): Promise<string> {
+    const board = await t.app.inject({
+      method: 'POST',
+      url: '/api/connections/fake-board',
+      headers: { cookie: alice },
+      payload: {
+        method: 'key',
+        fields: { site: 'https://fake-board.example.test', email: 'cursor@example.test', apiKey: 'fake-secret-board1' },
+      },
+    });
+    expect(board.statusCode, board.body).toBeLessThan(300);
+    const created = await createProject({
+      connectionId: undefined,
+      codeConnectionId: connectionId,
+      boardConnectionId: (board.json() as { id: string }).id,
+      boardPath: 'dev/demo',
+      triggerMode: 'polling',
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as ProjectDto).id;
+    await asOrg(
+      aliceOrg,
+      `insert into poll_cursors (project_id, org_id, side, since, paused_reason, next_poll_at, last_error)
+       values ($1, $2, 'code', now(), 'rate_limited', now() + interval '1 hour', 'code side limited')`,
+      [id, aliceOrg],
+    );
+    // Rewriting the board row moves it after the code row in the table, so an unfiltered `limit 1` reads the code row.
+    await asOrg(aliceOrg, "update poll_cursors set since = now() where project_id = $1 and side = 'board'", [id]);
+    t.temporal.reset();
+    return id;
+  }
+
+  it('the polling status reports the board cursor, not the code side pause', async () => {
+    const id = await mixedPollingProject();
+    const res = await t.app.inject({
+      method: 'GET',
+      url: `/api/projects/${id}/connection`,
+      headers: { cookie: alice },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const polling = (res.json() as ProjectConnectionDto).polling;
+    expect(polling?.pausedReason).toBeNull();
+    expect(polling?.lastError).toBeNull();
+    expect(polling?.nextPollAt).toBeNull();
+  });
+
+  it('Check now is not refused because the code side is rate limited', async () => {
+    const id = await mixedPollingProject();
+    const res = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${id}/connection/poll`,
+      headers: { cookie: alice },
+    });
+    expect(res.statusCode, res.body).toBe(202);
     expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
   });
 });

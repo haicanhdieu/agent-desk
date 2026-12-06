@@ -182,6 +182,27 @@ describe('registerWebhook', () => {
     expect(sent.every((s) => !s.url.includes('callbackURL'))).toBe(true);
   });
 
+  it('registers the first 20 boards, then fails with unavailable so the boards left without a webhook are not silent', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => ({
+      id: `5f1a2b3c4d5e6f7a8b9c${String(i).padStart(4, '0')}`,
+      name: `Board ${i}`,
+    }));
+    const { part, sent } = connectOf([
+      { method: 'GET', url: new RegExp(`^${API}/members/me/boards\\?`), status: 200, body: many },
+      { method: 'GET', url: new RegExp(`^${API}/tokens/${TOKEN}/webhooks`), status: 200, body: [] },
+      ...Array.from({ length: 20 }, (): RecordedExchange => ({
+        method: 'POST',
+        url: `${API}/webhooks`,
+        status: 200,
+        body: { id: 'w' },
+      })),
+    ]);
+    await expect(part.registerWebhook?.(ctx, { url, secret: 'unused' })).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(sent.filter((s) => s.method === 'POST')).toHaveLength(20);
+  });
+
   it('fails with not_found when the token reaches no board', async () => {
     const { part } = connectOf([{ method: 'GET', url: /\/members\/me\/boards\?/, status: 200, body: [] }]);
     await expect(part.registerWebhook?.(ctx, { url, secret: 'unused' })).rejects.toMatchObject({ code: 'not_found' });

@@ -15,7 +15,10 @@ let alice: string;
 let bob: string;
 beforeAll(async () => {
   t = await createTestApp({
-    env: { FAKE_STATE_DIR: freshStateDir(), PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board' },
+    env: {
+      FAKE_STATE_DIR: freshStateDir(),
+      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board',
+    },
     wideFakeRepos: true,
   });
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
@@ -362,6 +365,72 @@ describe('connections', () => {
     await complete();
     expect(await reasonOf(failing)).toBeNull();
     expect(t.temporal.callsOfKind('scheduleUnpause').map((c) => c.scheduleId)).toEqual([`poll-${failing}`]);
+  });
+
+  it('a reconnected code connection resumes the code cursor of a mixed project and leaves the board cursor paused', async () => {
+    const fayOrg = (await createOrg(t, 'Fay', 'fay')).id;
+    const fay = await inviteAndLogin(t, fayOrg, 'fay', 'owner', { type: 'org' });
+    const u = (await install(fay)).json() as { url: string };
+    const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: fay } });
+    const codeConnectionId = new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
+    const board = await t.app.inject({
+      method: 'POST',
+      url: '/api/connections/fake-board',
+      headers: { cookie: fay },
+      payload: {
+        method: 'key',
+        fields: { site: 'https://fake-board.example.test', email: 'fay@example.test', apiKey: 'fake-secret-board1' },
+      },
+    });
+    expect(board.statusCode, board.body).toBeLessThan(300);
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: fay },
+      payload: {
+        codeConnectionId,
+        repoPath: 'dev/demo',
+        boardConnectionId: (board.json() as { id: string }).id,
+        boardPath: 'dev/demo',
+        triggerMode: 'polling',
+        pollIntervalSeconds: 300,
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const projectId = (created.json() as { id: string }).id;
+    const sql = async (text: string, params: unknown[] = []) => {
+      const c = await t.db.pool.connect();
+      try {
+        await c.query('begin');
+        await c.query("select set_config('app.org_id', $1, true)", [fayOrg]);
+        const res = await c.query(text, params);
+        await c.query('commit');
+        return res.rows;
+      } finally {
+        c.release();
+      }
+    };
+    await sql("update poll_cursors set paused_reason = 'token_revoked' where project_id = $1 and side = 'board'", [
+      projectId,
+    ]);
+    await sql(
+      "insert into poll_cursors (project_id, org_id, side, since, paused_reason) values ($1, $2, 'code', now(), 'token_revoked')",
+      [projectId, fayOrg],
+    );
+    const reasonOf = async (side: string) =>
+      (await sql('select paused_reason from poll_cursors where project_id = $1 and side = $2', [projectId, side]))[0]
+        ?.paused_reason ?? null;
+
+    t.temporal.reset();
+    const again = await t.app.inject({
+      method: 'GET',
+      url: callbackPath(((await install(fay)).json() as { url: string }).url),
+      headers: { cookie: fay },
+    });
+    expect(again.statusCode).toBe(302);
+    expect(await reasonOf('code')).toBeNull();
+    expect(await reasonOf('board')).toBe('token_revoked');
+    expect(t.temporal.callsOfKind('scheduleUnpause').map((c) => c.scheduleId)).toEqual([`poll-${projectId}`]);
   });
 });
 

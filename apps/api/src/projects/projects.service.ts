@@ -136,6 +136,11 @@ function pollRefusal(
 }
 
 /** The project's runner size; null means the platform default (the RUN_POD_* limits). */
+/** The board cursor of a project: a mixed project has a second one for its code side, which the status never shows. */
+function boardCursor(projectId: string): SQL {
+  return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, 'board')) ?? sql`false`;
+}
+
 function runnerSizeOf(p: Pick<ProjectRow, 'runnerCpuMillicores' | 'runnerMemoryMib'>): RunnerSize | null {
   return p.runnerCpuMillicores === null || p.runnerMemoryMib === null
     ? null
@@ -726,7 +731,7 @@ export class ProjectsService {
           polling: null,
         };
       }
-      const cur = (await tx.select().from(pollCursors).where(eq(pollCursors.projectId, projectId)).limit(1))[0];
+      const cur = (await tx.select().from(pollCursors).where(boardCursor(projectId)).limit(1))[0];
       return {
         mode,
         webhook: null,
@@ -750,7 +755,7 @@ export class ProjectsService {
     const refusal = await withOrg(this.db, org.orgId, async (tx) => {
       await assertProjectVisible(tx, projectId);
       const row = await this.load(tx, projectId);
-      const cursor = (await tx.select().from(pollCursors).where(eq(pollCursors.projectId, projectId)).limit(1))[0];
+      const cursor = (await tx.select().from(pollCursors).where(boardCursor(projectId)).limit(1))[0];
       return pollRefusal(row.triggerMode, cursor, new Date());
     });
     if (refusal) throw new ConflictException(refusal);

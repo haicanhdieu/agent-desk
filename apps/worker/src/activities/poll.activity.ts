@@ -165,11 +165,6 @@ const patchCursor = (
       .where(and(eq(pollCursors.projectId, input.projectId), eq(pollCursors.side, side))),
   );
 
-/**
- * One poll tick (spec 6.4). A project that is gone or no longer polling is a no-op that deletes its own orphaned
- * Schedule. A tick before `next_poll_at` returns at once. The cursor is persisted only after every event was
- * processed (dedupe makes a re-delivery harmless), so a failed tick re-reads the same comments next time.
- */
 /** One tick of one side: the board's tickets, or (mixed projects) the code connection's change-request comments. */
 async function pollSide(
   deps: PollDeps,
@@ -253,6 +248,11 @@ async function pollSide(
   }
 }
 
+/**
+ * One poll tick (spec 6.4). A project that is gone or no longer polling is a no-op that deletes its own orphaned
+ * Schedule. A tick before `next_poll_at` returns at once. The cursor is persisted only after every event was
+ * processed (dedupe makes a re-delivery harmless), so a failed tick re-reads the same comments next time.
+ */
 export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOutcome> {
   const now = deps.clock.now();
   const loaded = await load(deps.db, input, now);

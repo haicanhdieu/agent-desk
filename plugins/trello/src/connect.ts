@@ -69,14 +69,16 @@ export function createConnectPart(client: TrelloClient): ConnectPart {
 
     /**
      * One webhook per open board, signed by Trello with the app secret (the per-connection secret is not used). A board
-     * that already has a webhook for this URL is left alone: a second one would only deliver every event twice.
+     * that already has a webhook for this URL is left alone: a second one would only deliver every event twice. At most
+     * MAX_HOOKS boards get one; with more open boards it fails with `unavailable` after registering those.
      */
     async registerWebhook(ctx, { url }) {
       const auth = client.authFor(ctx);
       const res = await client.request(auth, 'GET', '/members/me/boards', {
         query: { filter: 'open', fields: 'id,name' },
       });
-      const targets = client.parse(BoardList, res.data).slice(0, MAX_HOOKS);
+      const boards = client.parse(BoardList, res.data);
+      const targets = boards.slice(0, MAX_HOOKS);
       if (targets.length === 0) throw new PluginError('not_found');
       const existing = client.parse(
         ExistingHooks,
@@ -88,6 +90,9 @@ export function createConnectPart(client: TrelloClient): ConnectPart {
           body: { callbackURL: url, idModel: board.id, description: 'Agent Desk' },
         });
       }
+      // The first MAX_HOOKS boards are covered. The caller records this error (it never fails the connect), so the boards
+      // past the limit, which have no webhook and rely on polling, show up instead of being dropped silently.
+      if (boards.length > MAX_HOOKS) throw new PluginError('unavailable');
     },
   };
 }
