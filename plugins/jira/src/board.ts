@@ -7,13 +7,26 @@ import { isoTime } from './webhook';
 /** Issues looked at per poll. Later ones are picked up as the cursor moves on (the search is oldest first). */
 const MAX_ISSUES = 50;
 const MAX_PAGES = 10;
+/** Newest comments read from an issue whose search result was cut short. */
+const MAX_COMMENTS = 100;
 const PAGE_SIZE = 50;
+/** Projects whose open count is read when listing boards, and how many counts run at once. */
+const MAX_COUNTED = 25;
+const COUNT_PARALLEL = 5;
 
 const ProjectPage = z.object({
   values: z.array(z.object({ key: z.string().min(1), name: z.string().min(1) })),
   isLast: z.boolean().optional(),
 });
 const Count = z.object({ count: z.number().int().nonnegative() });
+const IssueComment = z.object({
+  id: z.union([z.string(), z.number()]),
+  author: z.object({ accountId: z.string().optional(), displayName: z.string().optional() }).nullish(),
+  body: z.unknown(),
+  created: z.string(),
+  updated: z.string().optional(),
+});
+const CommentPage = z.object({ comments: z.array(IssueComment) });
 const Search = z.object({
   issues: z.array(
     z.object({
@@ -21,17 +34,7 @@ const Search = z.object({
       fields: z.object({
         updated: z.string(),
         comment: z
-          .object({
-            comments: z.array(
-              z.object({
-                id: z.union([z.string(), z.number()]),
-                author: z.object({ accountId: z.string().optional(), displayName: z.string().optional() }).nullish(),
-                body: z.unknown(),
-                created: z.string(),
-                updated: z.string().optional(),
-              }),
-            ),
-          })
+          .object({ total: z.number().int().nonnegative().optional(), comments: z.array(IssueComment) })
           .optional(),
       }),
     }),
@@ -62,20 +65,28 @@ export function createBoardPart(client: JiraClient): BoardPart {
         projects.push(...res.values);
         isLast = res.isLast !== false || res.values.length === 0;
       }
-      const boards = [];
-      for (const p of projects) {
-        let openTickets: number | null = null;
-        try {
-          const counted = await client.request(target, 'POST', '/rest/api/3/search/approximate-count', {
-            body: { jql: `project = "${projectKey(p.key)}" AND statusCategory != Done` },
-          });
-          openTickets = client.parse(Count, counted.data).count;
-        } catch (e) {
-          // A count is a nicety: only a credential that no longer works stops the listing.
-          if (e instanceof PluginError && e.code === 'reauth') throw e;
+      // Counts are a nicety, so they are capped, run a few at a time, and stop at the first rate limit; the rest show
+      // an unknown count. Only a credential that no longer works stops the listing.
+      const boards = projects.map((p) => ({ path: p.key, name: p.name, openTickets: null as number | null }));
+      let next = 0;
+      let limited = false;
+      const countOne = async (): Promise<void> => {
+        for (let i = next++; i < Math.min(boards.length, MAX_COUNTED) && !limited; i = next++) {
+          const p = projects[i];
+          const entry = boards[i];
+          if (!p || !entry) continue;
+          try {
+            const counted = await client.request(target, 'POST', '/rest/api/3/search/approximate-count', {
+              body: { jql: `project = "${projectKey(p.key)}" AND statusCategory != Done` },
+            });
+            entry.openTickets = client.parse(Count, counted.data).count;
+          } catch (e) {
+            if (e instanceof PluginError && e.code === 'reauth') throw e;
+            if (e instanceof PluginError && e.code === 'rate_limited') limited = true;
+          }
         }
-        boards.push({ path: p.key, name: p.name, openTickets });
-      }
+      };
+      await Promise.all(Array.from({ length: COUNT_PARALLEL }, countOne));
       return boards;
     },
 
@@ -99,7 +110,21 @@ export function createBoardPart(client: JiraClient): BoardPart {
       const events: TicketEvent[] = [];
       for (const issue of found.issues) {
         since = later(since, isoTime(issue.fields.updated));
-        for (const c of issue.fields.comment?.comments ?? []) {
+        let comments = issue.fields.comment?.comments ?? [];
+        // Jira cuts the comments embedded in a search result on a busy issue, and the cut drops the newest: read them.
+        const total = issue.fields.comment?.total;
+        if (total !== undefined && total > comments.length) {
+          const page = await client.request(
+            target,
+            'GET',
+            `/rest/api/3/issue/${issueKey(boardPath, issue.key)}/comment`,
+            {
+              query: { orderBy: '-created', maxResults: MAX_COMMENTS },
+            },
+          );
+          comments = client.parse(CommentPage, page.data).comments;
+        }
+        for (const c of comments) {
           const createdAt = isoTime(c.created);
           since = later(since, c.updated ? isoTime(c.updated) : null);
           if (!createdAt || Date.parse(createdAt) < sinceMs) continue;

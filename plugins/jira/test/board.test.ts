@@ -64,6 +64,34 @@ describe('listBoards', () => {
     );
   });
 
+  const manyProjects = (n: number): unknown => ({
+    isLast: true,
+    values: Array.from({ length: n }, (_, i) => ({ key: `P${i}`, name: `Project ${i}` })),
+  });
+
+  it('counts at most 25 projects and leaves the rest with an unknown count', async () => {
+    const { board, calls } = boardOf([
+      { method: 'GET', url: /\/rest\/api\/3\/project\/search\?/, status: 200, body: manyProjects(60) },
+      { method: 'POST', url: `${SITE}/rest/api/3/search/approximate-count`, status: 200, body: { count: 1 } },
+    ]);
+    const boards = await board.listBoards(ctx);
+    expect(boards).toHaveLength(60);
+    expect(boards.filter((b) => b.openTickets === 1)).toHaveLength(25);
+    expect(boards.slice(25).every((b) => b.openTickets === null)).toBe(true);
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(25);
+  });
+
+  it('stops counting once Jira rate limits, but still lists every project', async () => {
+    const { board, calls } = boardOf([
+      { method: 'GET', url: /\/rest\/api\/3\/project\/search\?/, status: 200, body: manyProjects(25) },
+      { method: 'POST', url: `${SITE}/rest/api/3/search/approximate-count`, status: 429 },
+    ]);
+    const boards = await board.listBoards(ctx);
+    expect(boards).toHaveLength(25);
+    expect(boards.every((b) => b.openTickets === null)).toBe(true);
+    expect(calls.filter((c) => c.method === 'POST').length).toBeLessThanOrEqual(5);
+  });
+
   it('keeps a project listed with an unknown count when counting fails', async () => {
     const { board } = boardOf([
       { method: 'GET', url: /\/rest\/api\/3\/project\/search\?/, status: 200, body: fixture('projects.json') },
@@ -104,6 +132,45 @@ describe('pollEvents', () => {
       ],
       cursor: { since: '2026-11-12T09:05:00.000Z', etag: null },
     });
+  });
+
+  it('reads the issue comments when the search result carries fewer than its total (Jira truncates busy issues)', async () => {
+    const search = fixture('search.comments.json') as {
+      issues: { fields: { comment: { total: number; comments: unknown[] } } }[];
+    };
+    const truncated = search.issues[0]!.fields.comment;
+    truncated.total = 3;
+    truncated.comments = truncated.comments.slice(0, 1);
+    const { board, calls } = boardOf([
+      { method: 'POST', url: `${SITE}/rest/api/3/search/jql`, status: 200, body: search },
+      {
+        method: 'GET',
+        url: /\/rest\/api\/3\/issue\/ABC-12\/comment\?/,
+        status: 200,
+        body: {
+          comments: [
+            {
+              id: '10100',
+              author: { accountId: 'a1', displayName: 'Mia Krystof' },
+              body: 'Newest, missing from the search result',
+              created: '2026-11-12T09:00:00.000+0000',
+            },
+          ],
+        },
+      },
+    ]);
+    const result = await board.pollEvents(ctx, { boardPath: 'ABC', cursor });
+    expect(result.kind === 'events' && result.events.map((e) => e.commentId)).toEqual(['10100']);
+    const fetched = calls.find((c) => c.method === 'GET');
+    expect(fetched?.url).toContain('orderBy=-created');
+  });
+
+  it('does not fetch the comments again when the search result is complete', async () => {
+    const { board, calls } = boardOf([
+      { method: 'POST', url: `${SITE}/rest/api/3/search/jql`, status: 200, body: fixture('search.comments.json') },
+    ]);
+    await board.pollEvents(ctx, { boardPath: 'ABC', cursor });
+    expect(calls.filter((c) => c.method === 'GET')).toEqual([]);
   });
 
   it('401 → reauth', async () => {

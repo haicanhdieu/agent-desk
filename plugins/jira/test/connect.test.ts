@@ -69,7 +69,7 @@ describe('completeConnect', () => {
   it('completeConnect(token) reads /myself', async () => {
     const { connect, calls } = connectOf([myself]);
     await expect(connect.completeConnect({ methodId: 'token', fields, redirectUri: REDIRECT })).resolves.toEqual({
-      externalId: '5b10a2844c20165700ede21g',
+      externalId: 'acme.atlassian.net:5b10a2844c20165700ede21g',
       accountName: 'acme.atlassian.net',
       capabilities: { code: false, board: true },
       config: { apiBase: SITE, siteUrl: SITE },
@@ -129,7 +129,7 @@ describe('completeConnect', () => {
     await expect(
       connect.completeConnect({ methodId: 'person', params: { code: 'c1' }, redirectUri: REDIRECT }),
     ).resolves.toEqual({
-      externalId: '5b10a2844c20165700ede21g',
+      externalId: 'acme.atlassian.net:5b10a2844c20165700ede21g',
       accountName: 'acme',
       capabilities: { code: false, board: true },
       config: { apiBase: CLOUD, siteUrl: SITE },

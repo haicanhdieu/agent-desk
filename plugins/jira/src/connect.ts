@@ -16,6 +16,14 @@ const Resources = z.array(
 );
 const ExistingHooks = z.array(z.object({ url: z.string() }));
 
+/**
+ * An accountId is the same on every site the person can reach, so the connection's external id carries the site host:
+ * a second site never matches (and takes over) the first site's connection.
+ */
+function siteExternalId(siteUrl: string, accountId: string): string {
+  return `${new URL(siteUrl).hostname}:${accountId}`;
+}
+
 function personCredential(i: {
   accessToken: string;
   refreshToken: string | null;
@@ -44,7 +52,7 @@ export function createConnectPart(client: JiraClient): ConnectPart {
     };
     const me = await client.myself(target);
     return {
-      externalId: me.accountId,
+      externalId: siteExternalId(siteUrl, me.accountId),
       accountName: new URL(siteUrl).hostname,
       capabilities: boardOnly,
       config: { apiBase: siteUrl, siteUrl },
@@ -79,7 +87,7 @@ export function createConnectPart(client: JiraClient): ConnectPart {
     if (!site) throw new PluginError('not_found');
     const me = await client.myself({ apiBase: site.apiBase, authorization });
     return {
-      externalId: me.accountId,
+      externalId: siteExternalId(site.siteUrl, me.accountId),
       accountName: site.name,
       capabilities: boardOnly,
       config: { apiBase: site.apiBase, siteUrl: site.siteUrl },
