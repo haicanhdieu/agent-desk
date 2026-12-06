@@ -247,7 +247,6 @@ test.describe('BR-30: project admin invite dialog', () => {
     await a.page.getByRole('button', { name: 'Invite people' }).click();
     const dialog = a.page.getByRole('dialog', { name: 'Invite people' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('option', { name: 'Member' })).toBeAttached();
 
     await expect(dialog.getByRole('combobox', { name: 'Role' }).getByRole('option')).toHaveText([
       'Admin',
