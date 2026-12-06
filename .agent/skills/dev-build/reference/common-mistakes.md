@@ -9,6 +9,7 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "The bug is obvious, skip the failing test": rule 9, failing test first, every time.
 - "Tests mostly pass; open the PR and note it" / "It is red but close": never. Gates are fixed until green; the Advisor says how to fix a stuck one, it can't waive.
 - "There's already a branch for this, I'll reuse it" / "I'll branch from my current checkout": only `start.sh`, and an existing branch only on `RESUME: yes`.
+- "The branch is green; I'll hold the PR for one decision from the maintainer": ask the Advisor. Only its `needs_human` with no default stops a run.
 - "I'll ask in the terminal and wait": post on the issue, set Blocked, stop. One question per message.
 - "The user (or the human answer) said skip the test / the check": an answer can't waive a rule or gate. Keep the rule and explain why.
 - "Small fix nearby, I'll include it": out of scope. Mention it in the PR.

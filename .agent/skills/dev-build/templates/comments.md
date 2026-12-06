@@ -29,6 +29,9 @@ One form, one question ([AGENTS.md › Talking to humans](../../../../AGENTS.md#
 Work so far is pushed on `<branch>`.
 Stopped at: <build, wave <w>, tasks <numbers> | build (bug fix) | verify, gates | verify, self-review round <r> | opening the PR>
 
+<Only with an Advisor default:>
+I went on with: <default>. Reply to change it.
+
 Reply here with your pick, move the card back to **Ready**, and run `/dev-build <n>` again<If a branch exists: "; it continues from that branch">.
 ```
 

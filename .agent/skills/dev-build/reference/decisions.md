@@ -35,12 +35,14 @@ The **Advisor** rules on a question that would otherwise wait for a human, from 
 
 **Check its reply before acting** (its ruling is unchecked until you check it):
 
-1. Every section is there. `decided` needs `ESCALATE CHECK: none apply`, `CONFIDENCE` high (or medium with `REVERSIBILITY` cheap), and at least one `SOURCES` line.
+1. Every section is there, `DEFAULT` included for `needs_human`. `decided` needs `ESCALATE CHECK: none apply`, `CONFIDENCE` high (or medium with `REVERSIBILITY` cheap), and at least one `SOURCES` line.
 2. Go through the [MUST ESCALATE list](escalate.md) yourself against the `DECISION`. If any item applies, treat it as `needs_human`.
 3. Open the top source at the cited section and confirm it says that.
 4. The decision does not contradict an earlier decision or the ticket's tasks.
 
-If a check fails, treat it as `needs_human` and write the human question yourself, same form, from its `REASONING`.
+A `DEFAULT` on an item outside 6, 7, 10, 11 is treated as `none, must wait` (you check this yourself, as you do the MUST ESCALATE list).
+
+If a check fails, treat it as `needs_human` and write the human question yourself, same form, from its `REASONING`, with the default `none, must wait`.
 
 **Act on it.**
 
@@ -49,6 +51,8 @@ If a check fails, treat it as `needs_human` and write the human question yoursel
   2. Add it to the ledger: `ledger.sh rule <ledger> D "Advisor <HH:MM>" <<'EOF'`, one line in your own words. Spawn the asker again with the same values plus the decision in `DECISIONS`. For a Self-reviewer finding or PR agent stop, spawn the owning builder with the finding in `FINDINGS_FILE` and the decision in `DECISIONS`. Every later agent this run gets all accepted decisions.
   3. Add its `JUDGMENT CALLS` line to the judgment calls for the PR agent and to your report.
 - **needs_human** (or a failed check, a repeat, a contradiction):
+  - **With a default:** post the question with the line "I went on with: <default>. Reply to change it." Do **not** set the card to Blocked and do not stop. Add the default to the ledger as a decision, and list it under judgment calls in the PR body.
+  - **With `none, must wait`:** as today:
   1. Post **Needs clarification** ("I stopped") with the `HUMAN QUESTION`, plus the branch and `Stopped at:` lines if a branch exists. Check first: one question, Problem at most 2 sentences, at most 3 one-line Solutions, one-line Suggestion, nothing secret.
   2. Push the branch if one exists.
   3. `board.sh status <n> Blocked`.

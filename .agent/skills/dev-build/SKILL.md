@@ -11,7 +11,7 @@ Every run delivers exactly **one** PR to `main`. There is one workflow for every
 
 This is the **build** step of build → review and merge → QA test → done. Columns, labels and who moves what: [docs/runbooks/dev-workflow.md](../../../docs/runbooks/dev-workflow.md). Read it once before your first run.
 
-No human in the loop. **You never halt on your own judgment.** A question that would need a human goes to the **Advisor** first ([Decisions](reference/decisions.md)). Every stop condition (a check stuck on the same failure, an agent that failed twice, a blocked builder, red CI) goes to the Advisor; you stop only on its `needs_human`. Only the stops under "Never ask it" skip it. To stop, post the question on the issue; never wait in the terminal.
+No human in the loop. **You never halt on your own judgment.** A question that would need a human goes to the **Advisor** first ([Decisions](reference/decisions.md)). Every stop condition (a check stuck on the same failure, an agent that failed twice, a blocked builder, red CI) goes to the Advisor; you stop only on its `needs_human`. Only the stops under "Never ask it" skip it. To stop, post the question on the issue; never wait in the terminal. A message that asks a human anything is allowed only when an Advisor reply of this run says `needs_human` for that same question. Before you send one, name the Advisor reply it comes from. Never hold a run in the terminal for an answer. Never send a progress note, an offer ("shall I run a third round?") or a list of options as a question: take the skill's rule and go on.
 
 ## Input
 
