@@ -105,10 +105,24 @@ context_dir="${SERENA_HOME:-$HOME/.serena}/contexts"
 mkdir -p "$context_dir"
 cp "$(dirname "${BASH_SOURCE[0]}")/serena-contexts/$context_name.yml" "$context_dir/$context_name.yml"
 want_args="start-mcp-server --context $context_name --agent-interface tools --project-from-cwd"
+# Claude Code launches scripts/serena-mcp-proxy.mjs, which runs Serena behind it. Claude Code never reconnects a stdio MCP
+# server that dies, so a stopped or killed Serena would be gone for the whole session; the proxy stays up and starts
+# Serena again on the next call (scripts/serena-power.sh stops and starts it on purpose). Absolute paths, like serena's.
+node_bin="$(command -v node || true)"
+if [ -z "$node_bin" ]; then
+  echo "runner-serena: node not found on PATH; the Serena proxy needs it" >&2
+  exit 1
+fi
+proxy="$PWD/scripts/serena-mcp-proxy.mjs"
+if [ ! -f "$proxy" ]; then
+  echo "runner-serena: $proxy not found (run this from the repo root)" >&2
+  exit 1
+fi
+reg_args="$proxy $serena_bin $want_args"
 registered=0
 if got="$(claude mcp get serena 2>/dev/null)"; then
-  if printf '%s\n' "$got" | grep -qxF "  Command: $serena_bin" &&
-    printf '%s\n' "$got" | grep -qxF "  Args: $want_args" &&
+  if printf '%s\n' "$got" | grep -qxF "  Command: $node_bin" &&
+    printf '%s\n' "$got" | grep -qxF "  Args: $reg_args" &&
     printf '%s\n' "$got" | grep -q '^  Scope: User'; then
     echo "already registered"
     registered=1
@@ -121,7 +135,7 @@ if got="$(claude mcp get serena 2>/dev/null)"; then
 fi
 if [ "$registered" = 0 ]; then
   # shellcheck disable=SC2086 # want_args is a fixed word list
-  if ! claude mcp add --scope user serena -- "$serena_bin" $want_args; then
+  if ! claude mcp add --scope user serena -- "$node_bin" "$proxy" "$serena_bin" $want_args; then
     echo "runner-serena: claude mcp add failed; Serena is installed but not registered (run it by hand)" >&2
     exit 1
   fi
