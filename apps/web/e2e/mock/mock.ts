@@ -4,6 +4,7 @@ import { AGENT_SCENARIO_KEY, type AgentScenario } from '../../src/mocks/msw/agen
 import { SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
 import { GITHUB_SYNC_SCENARIO_KEY, type GithubSyncScenario } from '../../src/mocks/msw/githubSync';
 import { PR_STATES_SCENARIO_KEY, type PrStatesScenario } from '../../src/mocks/msw/prStates';
+import { PROFILE_SCENARIO_KEY, type ProfileScenario } from '../../src/mocks/msw/profile';
 import {
   BOARD_SETUP_SCENARIO_KEY,
   UNINSTALLED_PROVIDER_SCENARIO_KEY,
@@ -238,6 +239,20 @@ export async function setUninstalledProvider(page: Page): Promise<void> {
 }
 
 /**
+ * Profile and sign-in scenarios (`profile-empty`, `profile-link-already-yours`, `sign-in-no-oidc`, `sign-in-several-oidc`;
+ * src/mocks/msw/profile.ts `applyProfileScenario`). Call before the first `page.goto`: browser.ts reads the key once when
+ * the mock worker starts.
+ */
+export async function seedProfile(page: Page, scenario: ProfileScenario): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [PROFILE_SCENARIO_KEY, scenario] as const,
+  );
+}
+
+/**
  * Makes `connections.sync` fail for this test until the page signs in with GitHub again (`reauth`: the stored GitHub
  * token is dead; `unavailable`: GitHub is down). Call before the first `page.goto`. The key is seeded once per tab,
  * so the reload that follows the GitHub sign-in does not bring the failure back.
@@ -395,6 +410,21 @@ export async function holdReads(page: Page, config: HoldConfig): Promise<void> {
     },
     [HOLD_KEY, JSON.stringify(config)] as const,
   );
+}
+
+/**
+ * Step 1 of the new-project wizard picks from the org's default GitHub connection (harbor-labs): a repository no seeded
+ * project uses, and a board. The repository and the board each list their own radios, so each pick stays in its group.
+ */
+export async function pickRepoAndBoard(page: Page): Promise<void> {
+  await page
+    .getByRole('radiogroup', { name: 'Repository' })
+    .getByRole('radio', { name: 'harbor-labs/payments-ledger' })
+    .check();
+  await page
+    .getByRole('radiogroup', { name: 'Board' })
+    .getByRole('radio', { name: 'harbor-labs/invoicer-web' })
+    .check();
 }
 
 /** Lets a read held with `hold` go on (`ok`, the default) or answer 500 (`fail`), after the page has loaded. */

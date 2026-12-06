@@ -50,7 +50,7 @@ const columns = {
 };
 
 /**
- * Platform prompt templates: platform data with no org scope (ADR-0047). Callers are platform admins only,
+ * Platform prompt templates: platform data with no org scope (ADR-0048). Callers are platform admins only,
  * checked by the access guard before any method runs. Audit payloads hold the action and the length, never the text.
  */
 @Injectable()

@@ -472,6 +472,7 @@ export function RunDetail({
     ) : undefined;
   return (
     <main
+      id="main"
       className={styles.runShellMain}
       style={narrow && viewportHeight !== undefined ? { height: viewportHeight } : undefined}
     >

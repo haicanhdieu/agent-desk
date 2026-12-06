@@ -311,7 +311,7 @@ export function DeskRules({
       />
     ));
   return (
-    <main className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
+    <main id="main" className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
       {column}
       {pane}
     </main>

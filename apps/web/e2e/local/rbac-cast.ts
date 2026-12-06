@@ -100,13 +100,13 @@ export async function installFake(who: Pick<Actor, 'api'>): Promise<string> {
   const install = InstallResponse.parse(
     await ok(await who.api.post('/api/connections/fake/install'), 201, 'install fake connection'),
   );
-  const url = new URL(install.url);
-  const params = new URLSearchParams(url.search);
-  params.set('continue', '1');
-  const authorize = await who.api.get(`${url.pathname}?${params.toString()}`, { maxRedirects: 0 });
-  expect(authorize.status(), 'fake authorize continue').toBe(302);
-  const next = new URL(authorize.headers()['location'] ?? '', url);
-  const callback = await who.api.get(`${next.pathname}${next.search}`, { maxRedirects: 0 });
+  // The fake consent page (`/dev/fake/authorize`) redirects to the app's callback once `continue=1` is set.
+  const authorize = new URL(install.url);
+  authorize.searchParams.set('continue', '1');
+  const consent = await who.api.get(`${authorize.pathname}${authorize.search}`, { maxRedirects: 0 });
+  expect(consent.status(), 'fake consent continue').toBe(302);
+  const back = new URL(consent.headers()['location'] ?? '', 'http://localhost');
+  const callback = await who.api.get(`${back.pathname}${back.search}`, { maxRedirects: 0 });
   expect(callback.status(), 'fake install callback').toBe(302);
   const connection = new URL(callback.headers()['location'] ?? '', 'http://localhost').searchParams.get('connection');
   expect(connection, 'fake install callback location').toBeTruthy();

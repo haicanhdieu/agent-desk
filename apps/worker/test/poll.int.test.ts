@@ -172,7 +172,7 @@ const deps = (over: Partial<PollDeps> = {}): PollDeps => ({
 
 interface Seed extends PollInput {
   repoPath: string;
-  /** Login of the commenter, linked as account ('fake', author) to `ownerId`; unique per seed. */
+  /** Login of the commenter, linked as linked_accounts ('fake', author) to `ownerId`; unique per seed. */
   author: string;
   ownerId: string;
 }
@@ -184,10 +184,10 @@ async function makeLinkedUser(login: string): Promise<string> {
     login,
     `${login}-${id}@example.test`,
   ]);
-  await admin.query(
-    `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
-    [randomUUID(), login, id],
-  );
+  await admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`, [
+    id,
+    login,
+  ]);
   return id;
 }
 
@@ -279,6 +279,9 @@ beforeAll(async () => {
   const adminUrl = new URL(pgx.adminUrl);
   adminUrl.pathname = '/agentdesk';
   admin = new pg.Pool({ connectionString: adminUrl.toString() });
+  // pool.end() resolves before the sockets close, so the server stop in afterAll can still reach an
+  // ended client with 57P01. Without a listener that error is uncaught and fails an unrelated file.
+  admin.on('error', () => undefined);
   config = parseConfig({
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: 'http://localhost:5173',

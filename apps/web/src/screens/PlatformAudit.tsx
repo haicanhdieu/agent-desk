@@ -39,7 +39,7 @@ export function PlatformAudit({
   onClearFilters,
 }: PlatformAuditProps) {
   return (
-    <main className={styles.shellMain}>
+    <main id="main" className={styles.shellMain}>
       {view.kind === 'loading' && (
         <div className={styles.platformLoading} aria-busy="true" role="status" aria-label="Loading">
           <span aria-hidden="true">

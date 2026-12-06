@@ -55,6 +55,10 @@ export const ProjectDto = z.object({
   createdAt: Timestamp,
   counts: z.object({ needsYou: z.number().int(), running: z.number().int(), queued: z.number().int() }),
   lastRunAt: Timestamp.nullable(),
+  /** The viewer has no linked account for the board provider that the project needs. */
+  boardLinkRequired: z.boolean(),
+  /** The viewer has no linked account for the code provider that the project needs. */
+  codeLinkRequired: z.boolean(),
 });
 export type ProjectDto = z.infer<typeof ProjectDto>;
 

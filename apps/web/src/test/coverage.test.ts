@@ -20,8 +20,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 609 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(609);
+  it('lists exactly the 631 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(631);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -200,6 +200,47 @@ describe('ticket ref and run ref boards (multi-provider projects)', () => {
   });
 });
 
+describe('Profile, sign-in methods and unlinked banner boards (linked accounts)', () => {
+  const boards = [
+    ...[
+      '',
+      'Loading',
+      'Error',
+      'Empty',
+      'Linking',
+      'LinkAnother',
+      'LinkRefused',
+      'LinkRefusedOwn',
+      'Unavailable',
+      'UnlinkConfirm',
+      'Unlinking',
+      'UnlinkFailed',
+      'LastMethod',
+      'MethodAdding',
+      'MethodRemoveFailed',
+      'AccountMenu',
+      'Phone',
+    ].map((s) => `Profile${s}`),
+    'SignInMethods',
+    'SignInSigningIn',
+    'SignInError',
+    'SignInEmailUsed',
+    'RunsUnlinkedBanner',
+  ];
+
+  it('registers the 22 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(22);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
+  });
+});
+
 describe('System prompt boards (platform ticket prompt template)', () => {
   const boards = [
     '',
@@ -239,7 +280,7 @@ describe('System prompt boards (platform ticket prompt template)', () => {
 
 describe('screens layout', () => {
   it('every Screens stories file sets parameters.layout to fullscreen', () => {
-    expect(modules).toHaveLength(14);
+    expect(modules).toHaveLength(15);
     for (const m of modules) {
       const meta = m.default as { title: string; parameters?: { layout?: string } };
       expect(meta.parameters?.layout, meta.title).toBe('fullscreen');

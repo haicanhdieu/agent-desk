@@ -82,6 +82,9 @@ function AccountMenuButton({ login, avatar, onSignOut }: { login: string; avatar
             <span className={`mono faint ${styles.email}`}>{email || login}</span>
           </span>
           <div role="separator" className={styles.separator} />
+          <AppLink href="/profile" role="menuitem" className={styles.item} onClick={() => setOpen(false)}>
+            <span>Profile</span>
+          </AppLink>
           <AppLink href="/invitations" role="menuitem" className={styles.item} onClick={() => setOpen(false)}>
             <span>My invitations</span>
           </AppLink>

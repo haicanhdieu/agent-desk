@@ -46,7 +46,7 @@ export function PlatformAdmins({ view, onAdd, onRevoke, revokeConfirm, addDialog
   );
   if (view.kind === 'forbidden') {
     return (
-      <main className={styles.emptyNotice}>
+      <main id="main" className={styles.emptyNotice}>
         <div className={styles.emptyNoticeCol}>
           <h1>You don&apos;t have access</h1>
           <p className="muted">This area is for platform admins.</p>
@@ -57,7 +57,7 @@ export function PlatformAdmins({ view, onAdd, onRevoke, revokeConfirm, addDialog
   }
 
   return (
-    <main className={styles.shellMain}>
+    <main id="main" className={styles.shellMain}>
       {view.kind === 'loading' && (
         <div className={styles.platformLoading} aria-busy="true" role="status" aria-label="Loading">
           <span aria-hidden="true">

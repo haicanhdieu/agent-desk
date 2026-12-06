@@ -12,6 +12,7 @@ import { handlers } from './handlers';
 import { HOLD_KEY, holdHandlers, parseHoldConfig, type HeldRead, type ReadMode } from './holdScenarios';
 import { GITHUB_SYNC_SCENARIO_KEY, GithubSyncScenario } from './githubSync';
 import { PR_STATES_SCENARIO_KEY } from './prStates';
+import { PROFILE_SCENARIO_KEY, parseProfileScenario } from './profile';
 import { BOARD_SETUP_SCENARIO_KEY, StoredBoardSetupScenario, UNINSTALLED_PROVIDER_SCENARIO_KEY } from './connections';
 import { SKILL_REVIEW_KEY } from './skillReview';
 import { ONBOARDING_SCENARIO_KEY, parseOnboardingScenario } from './onboardingScenarios';
@@ -111,6 +112,17 @@ function loadUninstalledProvider(): void {
     if (sessionStorage.getItem(UNINSTALLED_PROVIDER_SCENARIO_KEY) === '1') scenarios.connectionsUninstalledProvider();
   } catch {
     // Storage blocked: every provider stays installed.
+  }
+}
+
+// The mocked e2e specs pick a Profile or sign-in scenario here before the first load (e2e/mock/mock.ts). An unknown
+// name is ignored.
+function loadProfile(): void {
+  try {
+    const name = parseProfileScenario(sessionStorage.getItem(PROFILE_SCENARIO_KEY));
+    if (name !== undefined) scenarios.profile(name);
+  } catch {
+    // Storage blocked: the default profile applies.
   }
 }
 
@@ -268,6 +280,7 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadAgentModels();
     loadAgents();
     loadPrStates();
+    loadProfile();
     loadGithubSync();
     loadSkillReview();
     // Runs in the terminal lifecycle states (pausing, crashed, resume failed, resumed), for the mocked e2e specs.

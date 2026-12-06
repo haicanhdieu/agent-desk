@@ -1,6 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ORG, startSignedOut } from './mock';
 
+// Step 1 picks from the org's default GitHub connection (harbor-labs): a repository no seeded project uses, and a board.
+const REPO = 'harbor-labs/payments-ledger';
+const BOARD = 'harbor-labs/invoicer-web';
+
+/** Step 1's two pickers: the repository and the board each list their own radios, so each pick stays in its group. */
+async function pickRepoAndBoard(page: Page) {
+  await page.getByRole('radiogroup', { name: 'Repository' }).getByRole('radio', { name: REPO }).check();
+  await page.getByRole('radiogroup', { name: 'Board' }).getByRole('radio', { name: BOARD }).check();
+}
+
 test('sign in with GitHub, set up a project in five steps and land on its runs', async ({ page }) => {
   await startSignedOut(page);
   await page.goto(`/o/${ORG}/projects/new/repo`);
@@ -13,7 +23,7 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
   await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
   await expect(page.getByText('Step 1 of 5')).toBeVisible();
   await page.getByRole('textbox', { name: 'Project name' }).fill('demo');
-  await page.getByRole('radio', { name: 'dev/demo' }).check();
+  await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
 
   // Step 2: the agent (nothing is picked on a first visit).
@@ -43,7 +53,7 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
   await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/\/new\/ready\?project=/);
   const summary = page.getByRole('main');
-  await expect(summary.getByRole('definition').filter({ hasText: 'dev/demo' })).toBeVisible();
+  await expect(summary.getByRole('definition').filter({ hasText: REPO })).toBeVisible();
   await expect(summary.getByRole('definition').filter({ hasText: 'code-build, code-review' })).toBeVisible();
 
   // The saved script was never tested: a warning, not a block.
@@ -61,7 +71,7 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
 
 test('a failing setup test warns on the Ready step and does not block going to runs', async ({ page }) => {
   await page.goto(`/o/${ORG}/projects/new/repo`);
-  await page.getByRole('radio', { name: 'dev/demo' }).check();
+  await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: 'Claude Code' }).check();
   await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
@@ -88,7 +98,7 @@ test('a failing setup test warns on the Ready step and does not block going to r
 
 test('skipping the workspace, skills and first rule steps still finishes setup', async ({ page }) => {
   await page.goto(`/o/${ORG}/projects/new/repo`);
-  await page.getByRole('radio', { name: 'dev/demo' }).check();
+  await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: 'Claude Code' }).check();
   await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
@@ -126,7 +136,7 @@ async function startWizard(page: Page) {
 
 async function saveRepoAndAgent(page: Page) {
   await page.getByRole('textbox', { name: 'Project name' }).fill('demo');
-  await page.getByRole('radio', { name: 'dev/demo' }).check();
+  await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
   await page.getByRole('radio', { name: 'Claude Code' }).check();
@@ -204,7 +214,8 @@ test.describe('BR-37: Exit setup', () => {
     await page.getByRole('link', { name: 'Back' }).click();
     await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('demo');
-    await expect(page.getByRole('radio', { name: 'dev/demo' })).toBeChecked();
+    await expect(page.getByRole('radiogroup', { name: 'Repository' }).getByRole('radio', { name: REPO })).toBeChecked();
+    await expect(page.getByRole('radiogroup', { name: 'Board' }).getByRole('radio', { name: BOARD })).toBeChecked();
   });
 
   test('TC-37.2: at 1024 Exit setup is in the stepper column once, the label is above the title, and there is no header row', async ({

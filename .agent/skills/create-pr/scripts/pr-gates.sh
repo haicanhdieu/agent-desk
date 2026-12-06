@@ -1,30 +1,63 @@
 #!/usr/bin/env bash
 # create-pr's local gates for a branch, limited to what the diff against <base> touches: fix once, then lint / typecheck /
-# tests / changed-line coverage / build, and with --e2e the changed e2e specs. Tests are scoped to the change
-# (vitest --changed <base>), never a full suite (vitest itself reruns a package whole when its package.json or vitest
-# config changes). Remote CI runs everything, including the package, baseline and sensitive-path coverage floors.
+# tests / changed-line coverage / build, and with --e2e the changed e2e specs. The tests are the files select-tests.mjs
+# picks for the branch (changed tests, the test beside a changed file, tests that import it directly, one import level;
+# never `vitest --changed`, never a whole package). A changed package.json or test config is left to CI (LEFT TO CI).
+# Remote CI runs everything, including the package, baseline and sensitive-path coverage floors.
 #
-#   pr-gates.sh <worktree> <base> [--e2e]
+#   pr-gates.sh <worktree> <base> [--e2e] [--force]
 #
 # <base> is origin/main. Leave out --e2e only when the caller already has e2e results for this head.
-# Prints one COMMAND / EXIT / OUTPUT block per command and a final VERIFY line; exit 0 only if all pass.
+# Once per head: when <git dir>/dev-build/gates.tsv holds a passing pr-gates row for this head, merge-base and options and
+# the tree is clean, it prints REUSED, VERIFY: PASS and ends at once. --force runs anyway.
+# Prints one COMMAND / EXIT / OUTPUT block per command, a TIMING line per job and a final VERIFY line; exit 0 only if all
+# pass. On exit it appends one row to the gate record (a killed run writes none: that is the signal "no result").
 set -u
-wt=${1:?worktree}; base=${2:?base}; e2e=${3:-}
-[ -z "$e2e" ] || [ "$e2e" = "--e2e" ] || { echo "unknown option: $e2e" >&2; exit 2; }
+wt=${1:?worktree}; base=${2:?base}; shift 2
+e2e=''; force=no
+for opt in "$@"; do
+  case $opt in
+    --e2e) e2e=--e2e ;;
+    --force) force=yes ;;
+    *) echo "unknown option: $opt" >&2; exit 2 ;;
+  esac
+done
 lib=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) # before cd: the script may be called by a relative path
 cd "$wt" || exit 2
+
+head=$(git rev-parse HEAD); mbase=$(git merge-base "$base" HEAD 2>/dev/null || echo "$base"); opts=${e2e:+e2e}; opts=${opts:--}
+record="$(git rev-parse --git-path dev-build)/gates.tsv"
+if [ "$force" = no ] && [ -f "$record" ] && [ -z "$(git status --porcelain)" ]; then
+  row=$(awk -F'\t' -v h="$head" -v m="$mbase" -v o="$opts" '$2 == "pr-gates" && $3 == h && $4 == m && $9 == o { r = $0 } END { print r }' "$record")
+  if [ -n "$row" ] && [ "$(printf '%s' "$row" | cut -f8)" = 0 ]; then
+    echo "REUSED: pr-gates PASS @$head ($(printf '%s' "$row" | cut -f1))"
+    echo "VERIFY: PASS"
+    exit 0
+  fi
+fi
 
 # One verify at a time per machine. Each lint, typecheck or test command is a memory-heavy node process, so the verifies
 # of several runs on one machine must take turns. The lock is lock.sh, shared with pod-lock.sh.
 . "$lib/../../dev-build/scripts/lock.sh" # the same machine-wide lock as dev-build's verify.sh: heavy runs take turns
 lock_acquire
 out=$(mktemp -d)
-trap 'rm -rf "$out"; lock_release' EXIT
+scope=branch; sel_unit=0; sel_int=0
+finish() { # the gate record: one row per run; a killed run (TERM, INT) leaves none
+  local rc=$? t="" f
+  if [ "$rc" -ne 143 ] && [ "$rc" -ne 130 ]; then
+    for f in "$out"/*.sec; do [ -f "$f" ] && t="$t${t:+,}$(basename "$f" .sec)=$(cat "$f")"; done
+    mkdir -p "$(dirname "$record")" 2>/dev/null &&
+      printf '%s\tpr-gates\t%s\t%s\t%s\tunit=%s,int=%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$head" "$mbase" "$scope" \
+        "$sel_unit" "$sel_int" "$t" "$rc" "$opts" >>"$record"
+  fi
+  rm -rf "$out"; lock_release
+}
+trap finish EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 fail=0
 
-echo "HEAD: $(git rev-parse HEAD)"
+echo "HEAD: $head"
 files=$(git diff --name-only "$base"...HEAD)
 present=$(git diff --name-only --diff-filter=d "$base"...HEAD)
 pkgs=$(printf '%s\n' "$files" | sed -nE 's#^(apps|packages|images)/([^/]+)/.*#\1/\2#p' | sort -u)
@@ -46,8 +79,21 @@ echo "COMMAND: $fixcmd"; echo "EXIT: $fixrc"; echo "OUTPUT (last 20 lines):"; ta
 dirty=$(git status --porcelain)
 if [ -n "$dirty" ]; then echo "FAIL: fix changed files the builder did not commit:"; echo "$dirty"; fail=1; fi
 
-# 2. Integration tests (Docker, slow): only when the diff touches one or the DB package, and then
-#    only those the change reaches. Otherwise CI's integration shards run them.
+# 2. The tests: the picker decides (branch scope). It reads git and files only. A class with nothing selected starts no process.
+echo "SCOPE: since=$scope"
+picker=("$lib/../../dev-build/scripts/select-tests.mjs" . "$base")
+node "${picker[@]}" --format log
+jobs=$(node "${picker[@]}" --format jobs) || { echo "FAIL: the test picker failed"; fail=1; jobs=''; }
+while IFS='|' read -r cls dir tfiles; do
+  [ -n "$tfiles" ] || continue
+  n=$(printf '%s\n' $tfiles | wc -l | tr -d ' ')
+  case $cls in unit) sel_unit=$((sel_unit + n)) ;; int) sel_int=$((sel_int + n)) ;; esac
+done <<JOBS
+$jobs
+JOBS
+
+# Integration tests (Docker, slow) run at the start only when the diff touches one or the DB package, and then only
+# the files the picker selected. Otherwise they run once, in step 4, if changed-line coverage is short.
 want_int=no
 printf '%s\n' "$files" | grep -qE '\.int\.test\.ts$|^packages/db/' && want_int=yes
 export TESTCONTAINERS_RYUK_DISABLED=${TESTCONTAINERS_RYUK_DISABLED:-true}
@@ -60,42 +106,45 @@ fi
 #    memory-heavy node process. Test jobs then run one at a time: several jsdom/vitest suites
 #    at once starve each other of CPU and time out.
 light=(); tests=(); reports=''
-changed_test() { # changed_test "<id>" "<package name>" "<vitest filter and options>"; collects changed-line coverage
-  tests+=("$1|pnpm --filter $2 exec vitest run --changed $base --passWithNoTests $3 --coverage.enabled --coverage.reporter=json --coverage.reportsDirectory=$out/cov/$1")
+pkgname() { # package name of a directory; @agentdesk/<dir> when it has none
+  local n; n=$(node -e 'try{process.stdout.write(require(process.argv[1]).name||"")}catch{}' "$PWD/$1/package.json" 2>/dev/null)
+  echo "${n:-@agentdesk/${1#*/}}"
+}
+covered_test() { # covered_test <id> <package name> "<files> " "<options>"; collects changed-line coverage
+  tests+=("$1|pnpm --filter $2 exec vitest run $3--passWithNoTests $4 --coverage.enabled --coverage.reporter=json --coverage.reportsDirectory=$out/cov/$1")
   reports="$reports $out/cov/$1/coverage-final.json"
 }
-int_jobs() { # integration tests the change reaches, in the gated packages that have any (web has none)
-  for dir in $pkgs; do
+rel_files() { printf '%s\n' $2 | sed "s#^$1/##" | tr '\n' ' '; } # rel_files <dir> "<files>"
+int_jobs() { # the picker's integration files, in the gated packages that have any (web has none)
+  while IFS='|' read -r cls dir tfiles; do
+    case $cls in int) ;; *) continue ;; esac
     case $dir in apps/web | images/*) continue ;; esac
-    changed_test "${dir//\//_}.testint" "@agentdesk/${dir#*/}" "int.test"
-  done
+    [ -n "$tfiles" ] && covered_test "${dir//\//_}.testint" "$(pkgname "$dir")" "$(rel_files "$dir" "$tfiles")" ""
+  done <<JOBS
+$jobs
+JOBS
 }
 for dir in $pkgs; do
   name=@agentdesk/${dir#*/}; id=${dir//\//_}
   light+=("$id.lint|pnpm --filter $name lint" "$id.typecheck|pnpm --filter $name typecheck")
-  case $dir in
-    images/*) tests+=("$id.test|pnpm --filter $name exec vitest run --changed $base --passWithNoTests") ;; # not coverage-gated
-    apps/web) changed_test "$id.test" "$name" "--testTimeout=15000 --exclude **/*.int.test.ts" ;;
-    *) changed_test "$id.test" "$name" "--exclude **/*.int.test.ts" ;;
-  esac
 done
-[ "$want_int" = yes ] && int_jobs
-
-# Shell scripts and image files have no import graph for --changed to follow: run the tests that name the changed file.
-names=$(printf '%s\n' "$files" | grep -E '(\.(sh|mjs|py)|(^|/)(Dockerfile|nginx\.conf))$' | sed 's#.*/##' | sort -u)
-related() { # related <test dir>: basenames of the test files in it that mention a changed file
-  [ -n "$names" ] && [ -d "$1" ] || return 0
-  printf '%s\n' "$names" | while read -r n; do grep -rlF --include='*.test.ts' --exclude-dir=node_modules -- "$n" "$1"; done |
-    sed 's#.*/##' | sort -u | tr '\n' ' '
-}
-script_related=$(related scripts)
 if printf '%s\n' "$files" | grep -q '^scripts/'; then
   light+=("scripts.typecheck|pnpm exec tsc -p scripts")
-  tests+=("scripts.test|pnpm exec vitest run --root scripts --changed $base --passWithNoTests")
 fi
-[ -n "$script_related" ] && tests+=("scripts.related|pnpm exec vitest run --root scripts $script_related")
-runner_related=$(related images/runner/test)
-[ -n "$runner_related" ] && tests+=("runner.related|pnpm --filter @agentdesk/runner exec vitest run $runner_related")
+while IFS='|' read -r cls dir tfiles; do
+  case $cls in unit) ;; *) continue ;; esac
+  [ -n "$tfiles" ] || continue # never an empty file list: `vitest run` without a file is the whole package
+  rel=$(rel_files "$dir" "$tfiles")
+  case $dir in
+    scripts) tests+=("scripts.test|pnpm exec vitest run --root scripts $rel") ;;
+    images/*) tests+=("${dir//\//_}.test|pnpm --filter $(pkgname "$dir") exec vitest run $rel--passWithNoTests") ;; # not coverage-gated
+    apps/web) covered_test "${dir//\//_}.test" "$(pkgname "$dir")" "$rel" "--testTimeout=15000" ;;
+    *) covered_test "${dir//\//_}.test" "$(pkgname "$dir")" "$rel" "" ;;
+  esac
+done <<JOBS
+$jobs
+JOBS
+[ "$want_int" = yes ] && int_jobs
 
 # Build: the web bundle when the web app or the contracts it imports change; an image when its build files change.
 builds=()
@@ -122,8 +171,9 @@ if [ -n "$images" ]; then
 fi
 
 exec_job() { # exec_job "<id>|<command>"  (command is split on spaces; no quoting needed)
-  local id=${1%%|*} cmd=${1#*|}
+  local id=${1%%|*} cmd=${1#*|} t0=$SECONDS
   set -f; $cmd >"$out/$id.log" 2>&1; echo $? >"$out/$id.rc"; set +f
+  echo $((SECONDS - t0)) >"$out/$id.sec"
 }
 max_parallel=${VERIFY_MAX_PARALLEL:-${CHECK_CONCURRENCY:-2}}; started=0
 for j in ${light[@]+"${light[@]}"}; do
@@ -138,6 +188,7 @@ report() { # report "<id>|<command>"...
   for j in "$@"; do
     id=${j%%|*}; cmd=${j#*|}; rc=$(cat "$out/$id.rc" 2>/dev/null || echo 1)
     echo "COMMAND: $cmd"; echo "EXIT: $rc"; echo "OUTPUT (last 20 lines):"; tail -20 "$out/$id.log"
+    echo "TIMING: $id $(cat "$out/$id.sec" 2>/dev/null || echo 0)"
     [ "$rc" -eq 0 ] || fail=1
   done
 }

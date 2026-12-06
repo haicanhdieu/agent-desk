@@ -48,6 +48,7 @@ function resultOf(entry: RouteAccess, access: Access): Result {
   switch (entry.scope) {
     case 'self':
     case 'user':
+    case 'public':
       return 'any';
     case 'platform':
       return 'no';
@@ -139,12 +140,16 @@ const MATRIX: Record<RouteKey, Row> = {
   'runs.transcript': ALL,
   'runs.events': ALL,
   'runs.terminal': OWN_RUN,
+  'auth.methods': ALL,
   'me.access': ALL,
   'me.platform': ALL,
   'me.listInvitations': ALL,
   'me.getInvitation': ALL,
   'me.acceptInvitation': ALL,
   'me.declineInvitation': ALL,
+  'me.linkedAccounts': ALL,
+  'me.startLink': ALL,
+  'me.unlink': ALL,
   'roles.list': ADMINS,
   'projectMembers.list': ADMINS,
   'projectMembers.add': ADMINS,

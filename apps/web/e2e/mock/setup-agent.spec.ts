@@ -7,6 +7,7 @@ import {
   OTHER,
   openAgentDestination,
   options,
+  pickRepoAndBoard,
   seedAgents,
   setAgentModels,
 } from './mock';
@@ -27,7 +28,7 @@ async function startWizard(page: Page) {
   // Through the projects list, so Back reaches it again.
   await page.goto(`/o/${ORG}/projects`);
   await page.getByRole('link', { name: 'New project' }).click();
-  await page.getByRole('radio', { name: 'dev/demo' }).check();
+  await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(agentHeading(page)).toBeVisible();
 }
@@ -195,7 +196,7 @@ async function openAgentsTab(page: Page): Promise<void> {
     await expect(page).not.toHaveURL(from);
   }
   await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
-  await page.getByRole('link', { name: 'demo', exact: true }).click();
+  await page.getByRole('link', { name: 'payments-ledger', exact: true }).click();
   await openAgentDestination(page, 'Agents');
   await expect(agentsList(page).first()).toBeVisible();
 }

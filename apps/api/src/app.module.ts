@@ -10,6 +10,8 @@ import { ConfigModule } from './config/config.module';
 import { ConnectionsController } from './connections/connections.controller';
 import { ConnectionsService } from './connections/connections.service';
 import { ProvidersController } from './connections/providers.controller';
+import { LinkedAccountsController } from './linked-accounts/linked-accounts.controller';
+import { LinkedAccountsService } from './linked-accounts/linked-accounts.service';
 import { CLOCK } from './common/clock';
 import { DbModule } from './db/db.module';
 import { IntakeModule } from './intake/intake.module';
@@ -67,6 +69,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     HealthController,
     ConnectionsController,
     ProvidersController,
+    LinkedAccountsController,
     ProjectsController,
     AgentsController,
     RulesController,
@@ -77,6 +80,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
   ],
   providers: [
     ConnectionsService,
+    LinkedAccountsService,
     { provide: CLOCK, useValue: systemClock },
     ProjectSchedules,
     ProjectsService,

@@ -80,6 +80,7 @@ describe('pr-gates.sh', () => {
   const calls = async (
     args: string[] = [],
     extra: NodeJS.ProcessEnv = {},
+    baseArg: string = base,
   ): Promise<{ code: number | null; log: string }> => {
     for (const name of ['pnpm', 'docker', 'curl']) {
       const body = name === 'curl' ? 'exit 7' : 'exit 0';
@@ -87,19 +88,87 @@ describe('pr-gates.sh', () => {
       chmodSync(join(bin, name), 0o755);
     }
     const code = await new Promise<number | null>((done) => {
-      spawn('bash', [gates, repo, base, ...args], { env: env(extra), stdio: 'ignore' }).on('close', done);
+      const child = spawn('bash', [gates, repo, baseArg, ...args], { env: env(extra) });
+      let out = '';
+      child.stdout.on('data', (d: Buffer) => (out += d.toString()));
+      child.on('close', (c) => {
+        writeFileSync(join(state, 'out'), out);
+        done(c);
+      });
     });
     return { code, log: readFileSync(join(state, 'calls'), 'utf8') };
   };
 
-  it('runs only the tests the change reaches, shared packages included, and gates changed-line coverage', async () => {
+  it("runs only the picker's test files, shared packages included, and gates changed-line coverage", async () => {
+    commit({ 'coverage-thresholds.json': '{}', 'packages/a/index.test.ts': 't' });
+    const { code, log } = await calls();
+    expect(code).toBe(0);
+    expect(log).toContain(
+      'pnpm --filter @agentdesk/a exec vitest run index.test.ts --passWithNoTests --coverage.enabled',
+    );
+    expect(log).not.toMatch(/--changed|test:unit|test:scripts|pnpm typecheck/);
+    expect(log).toMatch(/patch-coverage\.ts .*coverage-thresholds\.json/);
+  });
+
+  it('starts no test process when the picker selects nothing, and patch coverage runs on the reports that exist', async () => {
     commit({ 'coverage-thresholds.json': '{}' });
     const { code, log } = await calls();
     expect(code).toBe(0);
-    expect(log).toContain(`pnpm --filter @agentdesk/a exec vitest run --changed ${base}`);
-    expect(log).not.toMatch(/test:unit|test:scripts|pnpm typecheck/);
-    expect(log).toContain('--coverage.enabled');
-    expect(log).toMatch(/patch-coverage\.ts .*coverage-thresholds\.json/);
+    expect(log).not.toContain('vitest');
+  });
+
+  it('leaves a package.json change to CI instead of running the whole package', async () => {
+    commit({ 'packages/a/package.json': '{"name":"@agentdesk/a"}' });
+    const { log } = await calls();
+    expect(log).not.toContain('vitest');
+    const text = readFileSync(join(state, 'out'), 'utf8');
+    expect(text).toContain('LEFT TO CI: packages/a/package.json (config change)');
+  });
+
+  it("runs only the picker's integration files in the coverage fallback", async () => {
+    commit({ 'coverage-thresholds.json': '{}', 'packages/a/index.test.ts': 't', 'packages/a/index.int.test.ts': 't' });
+    const { log } = await calls();
+    // an int file is changed, so the integration job runs at the start, named by file and never by --changed
+    expect(log).toContain('exec vitest run index.int.test.ts --passWithNoTests --coverage.enabled');
+    expect(log).not.toContain('--changed');
+  });
+
+  it('writes one gate record row and reuses a pass on the same head', async () => {
+    commit({ 'packages/a/index.test.ts': 't' });
+    const head = sh(repo, 'git rev-parse HEAD');
+    await calls();
+    const rec = join(repo, sh(repo, 'git rev-parse --git-path dev-build'), 'gates.tsv');
+    const cols = readFileSync(rec, 'utf8').trim().split('\t');
+    expect(cols.slice(1, 5)).toEqual(['pr-gates', head, base, 'branch']);
+    expect(cols[7]).toBe('0');
+    expect(cols[8]).toBe('-');
+    const second = await calls();
+    expect(readFileSync(join(state, 'out'), 'utf8')).toContain(`REUSED: pr-gates PASS @${head}`);
+    expect(readFileSync(join(state, 'out'), 'utf8')).toContain('VERIFY: PASS');
+    expect(second.log.split('\n').filter((l) => l.includes('vitest'))).toHaveLength(1); // only the first run ran it
+  });
+
+  it('does not reuse after a new commit, with a dirty tree, after a failed row, or with other options', async () => {
+    commit({ 'packages/a/index.test.ts': 't' });
+    await calls();
+    const runs = (log: string): number => log.split('\n').filter((l) => l.includes('vitest')).length;
+    commit({ 'packages/a/more.test.ts': 't' });
+    expect(runs((await calls()).log)).toBe(2); // a new head runs again
+    writeFileSync(join(repo, 'dirty.txt'), 'x');
+    expect(runs((await calls()).log)).toBe(3); // a dirty tree runs again
+    rmSync(join(repo, 'dirty.txt'));
+    const rec = join(repo, sh(repo, 'git rev-parse --git-path dev-build'), 'gates.tsv');
+    writeFileSync(rec, readFileSync(rec, 'utf8').replace(/\t0\t-\n/g, '\t1\t-\n'));
+    expect(runs((await calls()).log)).toBe(4); // a failed row never counts
+    expect(runs((await calls(['--force'])).log)).toBe(5); // --force runs anyway
+  });
+
+  it('does not reuse when the base moved', async () => {
+    commit({ 'packages/a/index.test.ts': 't' });
+    await calls();
+    const runs = (log: string): number => log.split('\n').filter((l) => l.includes('vitest')).length;
+    // the same head, a later base: another merge-base, another scope
+    expect(runs((await calls([], {}, sh(repo, 'git rev-parse HEAD~1'))).log)).toBe(2);
   });
 
   it('checks the runner image package and runs the tests that name a changed shell script', async () => {

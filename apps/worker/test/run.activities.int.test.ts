@@ -653,15 +653,33 @@ describe('refreshWorkspaceToken', () => {
 });
 
 describe('createRunSecretAndJob', () => {
-  const authorEnvOf = async (triggeredBy: string | null, externalId: string | null) => {
+  let nextAccount = 4200;
+  /** A run with the given trigger person and ticket side; `ownerLogin` also gives it an owner with one linked account. */
+  const authorEnvOf = async (
+    triggeredBy: string | null,
+    externalId: string | null,
+    opts: { side?: 'board' | 'code'; ownerLogin?: string } = {},
+  ) => {
     const runId = await seedRun('x');
-    await asOwner((c) =>
-      c.query('update runs set triggered_by = $1, triggered_by_external_id = $2 where id = $3', [
-        triggeredBy,
-        externalId,
-        runId,
-      ]),
-    );
+    await asOwner(async (c) => {
+      let ownerId: string | null = null;
+      if (opts.ownerLogin !== undefined) {
+        ownerId = `owner-${runId}`;
+        await c.query('insert into "user" (id, name, email, handle) values ($1, $2, $3, $2)', [
+          ownerId,
+          opts.ownerLogin,
+          `${ownerId}@example.com`,
+        ]);
+        await c.query(
+          "insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $3)",
+          [ownerId, String(nextAccount++), opts.ownerLogin],
+        );
+      }
+      await c.query(
+        'update runs set triggered_by = $1, triggered_by_external_id = $2, ticket_side = $3, owner_user_id = $4 where id = $5',
+        [triggeredBy, externalId, opts.side ?? 'board', ownerId, runId],
+      );
+    });
     const acts = createRunActivities(deps());
     await acts.createRunSecretAndJob(await ctxFor(runId));
     const env = await kube.podEnv(`run-${runId}`);
@@ -669,8 +687,8 @@ describe('createRunSecretAndJob', () => {
     return env;
   };
 
-  it('credits the trigger person as author and authorizer in the Job env, and keeps the bot for the trailer', async () => {
-    const env = await authorEnvOf('alice', '42');
+  it('credits the commenter on a code-side ticket as author and authorizer in the Job env, and keeps the bot for the trailer', async () => {
+    const env = await authorEnvOf('alice', '42', { side: 'code' });
     expect(env).toMatchObject({
       RUN_AUTHOR_NAME: 'alice',
       RUN_AUTHOR_EMAIL: 'alice@users.noreply.fake.invalid',
@@ -678,6 +696,20 @@ describe('createRunSecretAndJob', () => {
       BOT_NAME: config.BOT_NAME,
       BOT_EMAIL: config.BOT_EMAIL,
     });
+  });
+
+  it("credits the owner's one linked code-host account on a board-side ticket (BR-44)", async () => {
+    const env = await authorEnvOf('someone-else', '99', { side: 'board', ownerLogin: 'alice' });
+    expect(env).toMatchObject({
+      RUN_AUTHOR_NAME: 'alice',
+      RUN_AUTHOR_EMAIL: 'alice@users.noreply.fake.invalid',
+      RUN_AUTHORIZED_BY: 'alice',
+    });
+  });
+
+  it('keeps the bot on a board-side ticket whose run has no owner, whatever the trigger recorded', async () => {
+    const env = await authorEnvOf('alice', '42', { side: 'board' });
+    expect(env).toMatchObject({ RUN_AUTHOR_NAME: config.BOT_NAME, RUN_AUTHORIZED_BY: config.BOT_NAME });
   });
 
   it('keeps the bot as author and authorizer for an older run with no trigger person', async () => {

@@ -9,6 +9,7 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "The bug is obvious, skip the failing test": rule 9, failing test first, every time.
 - "Tests mostly pass; open the PR and note it" / "It is red but close": never. Gates are fixed until green; the Advisor says how to fix a stuck one, it can't waive.
 - "There's already a branch for this, I'll reuse it" / "I'll branch from my current checkout": only `start.sh`, and an existing branch only on `RESUME: yes`.
+- "The branch is green; I'll hold the PR for one decision from the maintainer": ask the Advisor. Only its `needs_human` with no default stops a run.
 - "I'll ask in the terminal and wait": post on the issue, set Blocked, stop. One question per message.
 - "The user (or the human answer) said skip the test / the check": an answer can't waive a rule or gate. Keep the rule and explain why.
 - "Small fix nearby, I'll include it": out of scope. Mention it in the PR.
@@ -17,7 +18,7 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "The Gate verifier says TEST_ISSUE, accept it": decide the class yourself from the case, then open the builder's test commit. A loosened assertion is a hidden product bug.
 - "The test passes, so the rule is met" / "The e2e fails but the code looks right": the rule is the truth; code and tests are both under suspicion.
 - "The rule is outdated; adjust the case or the test": never edit a rule to fit code. Advisor, then a human.
-- "Hit the memory cap; list the rest as not run": red gates. Rerun the unrun tests one at a time until done.
+- "Hit the memory cap; list the rest as not run": red gates. Tests a kill left without a result run again alone, once per head; tests blocked by a failure in their file run again with the file after the fix.
 - "The Advisor ruled, just do what it says": check MUST ESCALATE and open its top source. Post the decision on the issue and list it in the PR.
 - "A check is stuck / the agent keeps failing; I'll stop and report": ask the Advisor first. Only `needs_human` stops.
 - "The plan has 10 phases; open 10 PRs" / "Open a sub-PR per wave": one PR to `main` per run, from the run's one branch; CI runs once, on it.
@@ -32,6 +33,12 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "Resuming; rebuild task 2 to be safe": a task with a `Task: <t>` commit on the run branch is done.
 - "I'll just run `verify.sh` / the regression check / the e2e myself, it's quicker" / "No `E2E REQUIREMENTS`, so nobody owns the e2e; I'll run it": you never run work. The Gate verifier runs every gate on every run, bug or feature.
 - "The stack won't start / a spec fails oddly; let me look at the logs and processes": you never debug. Re-spawn the Gate verifier with the evidence in `NOTE`; a second failure goes to the Advisor.
+- "Run the whole mock suite once to see what else broke": never locally. The picker's list is the local gate; CI runs the rest on the PR.
+- "Five specs outside the diff fail; ask the maintainer whether to fix them": no question. They are left to CI and listed in the PR.
+- "A fix landed; run every gate on the whole branch diff again, to be safe": no. Pass `SINCE` and `RED`; a passed case stays passed until a fix changes it or a file it imports directly. Lint and typecheck still cover the whole branch.
+- "The gate passed on this head; run the preflight again to be sure": the script reuses its own pass. Never start it with `--force` on a head that passed.
+- "The tests run in the background; I'll reply now and report later": never. Block until every command you started has exited, then reply once, in full.
+- "The agent has been quiet for a long time; spawn a new one": first look at its log. A running test script is never cut off. Spawn again only when the job has ended with no reply.
 - "`start.sh` is just a script, I'll run it" / "The install failed, I'll rerun it": the Starter runs it; a failure is re-spawned once, then the Advisor.
 - "It's a one-line fix, faster if I do it" / "The agent failed, I'll patch it myself": the orchestrator never writes code. Spawn a `medium` Implementer or Fixer; if it fails twice, ask the Advisor.
 - "`git add -A` (or `git commit -a`, or a plain `git commit`) is quicker for this task": it takes other builders' half-written files. A task commits only through `commit-task.sh`, which commits its owned paths only.

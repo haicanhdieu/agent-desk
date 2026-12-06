@@ -293,7 +293,8 @@
 }
 .runShellMain > header {
   flex: 0 0 auto;
-  padding: 16px 24px;
+  /* the same inset as the other shell pages (.shellMain), so the h1 sits at the same offset (BR-8) */
+  padding: 24px 32px 16px;
   border-bottom: 1px solid var(--line);
 }
 .runBody {
@@ -1228,6 +1229,17 @@
     flex: 0 0 auto;
     min-height: 680px;
     overflow: visible;
+  }
+  /* The page's own 16px gutter already holds the column: the editor and its label take the full width, no second inset. */
+  .setupEditorBox {
+    margin: 0;
+  }
+  .setupDeskHead,
+  .setupDeskBody,
+  .setupDeskBanner,
+  .setupDeskLabel {
+    padding-left: 0;
+    padding-right: 0;
   }
   .setupDeskRow > aside {
     width: 100%;

@@ -18,6 +18,20 @@ function linkedRefs(numbers: readonly number[]): string[] {
     .map((n) => `#${n}`);
 }
 
+/** A PR's linked issues as refs: its own `linked` plus the issues whose `linked` lists it; [] for an issue. */
+export async function linkedRefsOf(
+  store: FakeStore,
+  t: { kind: string; repoPath: string; number: number; linked?: readonly number[] | undefined },
+): Promise<string[]> {
+  if (t.kind !== 'pr') return [];
+  return linkedRefs([
+    ...(t.linked ?? []),
+    ...(await store.listTickets())
+      .filter((o) => o.kind === 'issue' && o.repoPath === t.repoPath && o.linked?.includes(t.number))
+      .map((o) => o.number),
+  ]);
+}
+
 /** The event of one stored comment; `ticketKind` is set when the ticket is known. */
 export async function toEvents(
   store: FakeStore,
@@ -84,15 +98,7 @@ export function createBoardPart(store: FakeStore): BoardPart {
       const n = parseTicketNumber(ref);
       const t = n === null ? undefined : await store.getTicket(boardPath, n);
       if (!t) throw new PluginError('not_found');
-      const linked =
-        t.kind === 'pr'
-          ? linkedRefs([
-              ...(t.linked ?? []),
-              ...(await store.listTickets())
-                .filter((o) => o.kind === 'issue' && o.repoPath === t.repoPath && o.linked?.includes(t.number))
-                .map((o) => o.number),
-            ])
-          : [];
+      const linked = await linkedRefsOf(store, t);
       return {
         ref: formatTicketRef(t),
         kind: t.kind,

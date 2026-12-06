@@ -5,6 +5,7 @@ import { SCROLLBACK_ENDED_RUN, STOPPED_RUN, sessionEventFixtures, sessionRunFixt
 import { mockDb } from '@/mocks/msw/db';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { setViewportWidth } from '@/test/fakeMatchMedia';
+import { FakeEventSource } from '@/test/fakeEventSource';
 import { FakeFitAddon, FakeXterm } from '@/test/fakeXterm';
 import { FakeWebSocket } from '@/test/fakeWebSocket';
 import { renderRoute } from '@/test/renderRoute';
@@ -19,6 +20,7 @@ const base = `/o/acme/p/${P1}`;
 const IDLE = 62;
 const PAUSED = 64;
 const SUCCEEDED = 60;
+const runId = (n: number) => ids.run(1, n);
 const ALICE = ids.user.alice;
 const OTHER = 'user-someone-else';
 const PHONE_WIDTH = 390;
@@ -285,6 +287,54 @@ describe('phone run page, the Terminal | Details switch', () => {
     act(() => notify());
     act(() => vi.advanceTimersByTime(RESIZE_DEBOUNCE_MS * 3));
     expect(ws.textFrames()).toHaveLength(before);
+  });
+});
+
+describe('run page, the terminal size in the bar (TC-65.7)', () => {
+  it('a live run shows the size its terminal fitted to', async () => {
+    FakeFitAddon.nextSize = { cols: 132, rows: 44 };
+    const { ws } = await openLive();
+    act(() => ws.open());
+    const main = await screen.findByRole('main');
+    await waitFor(() => expect(main).toHaveTextContent('132×44'));
+  });
+
+  it('a run that goes not live and live again shows no size until the new terminal reports one', async () => {
+    FakeFitAddon.nextSize = { cols: 132, rows: 44 };
+    const { ws } = await openLive();
+    act(() => ws.open());
+    const main = await screen.findByRole('main');
+    await waitFor(() => expect(main).toHaveTextContent('132×44'));
+    const stream = FakeEventSource.matching(`/api/runs/${runId(IDLE)}/events`).at(-1);
+    if (!stream) throw new Error('no run stream');
+    const status = (state: 'paused' | 'running', seq: number) => ({
+      runId: runId(IDLE),
+      number: IDLE,
+      status: state,
+      seq,
+      exitCode: null,
+      failureReason: null,
+      waitingOn: null,
+      agentNote: null,
+      pausedAt: state === 'paused' ? new Date().toISOString() : null,
+      sessionExpiresAt: state === 'paused' ? new Date(Date.now() + 6 * 24 * 3_600_000).toISOString() : null,
+      sessionEndingAt: null,
+      pauseReason: state === 'paused' ? 'pod_lost' : null,
+      reopenedAt: null,
+    });
+    act(() => stream.emit('status', status('paused', 900), 900));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Claude Code terminal' })).not.toBeInTheDocument());
+    // The new terminal is not laid out yet (0 by 0), so it reports no size.
+    FakeXterm.hostSize = { width: 0, height: 0 };
+    act(() => stream.emit('status', status('running', 901), 901));
+    await screen.findByRole('group', { name: 'Claude Code terminal' });
+    expect(main).not.toHaveTextContent(/\d+×\d+/);
+  });
+
+  it('a run with no live terminal shows no size', async () => {
+    await open(`${base}/runs/${SUCCEEDED}`);
+    const main = await screen.findByRole('main');
+    expect(main).not.toHaveTextContent(/\d+×\d+/);
   });
 });
 

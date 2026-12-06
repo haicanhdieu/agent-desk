@@ -77,7 +77,7 @@ export function PlatformCapacity({
 }: PlatformCapacityProps) {
   if (state.kind === 'forbidden') {
     return (
-      <main className={styles.emptyNotice}>
+      <main id="main" className={styles.emptyNotice}>
         <div className={styles.emptyNoticeCol}>
           <h1>You don&apos;t have access</h1>
           <p className="muted">Only platform admins can see platform capacity.</p>
@@ -88,7 +88,7 @@ export function PlatformCapacity({
 
   if (state.kind === 'loading') {
     return (
-      <main className={styles.shellMain} aria-busy="true">
+      <main id="main" className={styles.shellMain} aria-busy="true">
         <PageHeader title={PAGE} />
         <SettingsSection title="Platform capacity">
           <ResourceSummary figures={null} state="loading" onRetry={() => undefined} />
@@ -104,7 +104,7 @@ export function PlatformCapacity({
 
   if (state.kind === 'error') {
     return (
-      <main className={styles.shellMain}>
+      <main id="main" className={styles.shellMain}>
         <PageHeader title={PAGE} />
         <Banner
           tone="err"
@@ -175,7 +175,7 @@ export function PlatformCapacity({
 
   return (
     <>
-      <main className={styles.shellMain}>
+      <main id="main" className={styles.shellMain}>
         <PageHeader
           title={PAGE}
           banner={banners.length > 0 ? <div className={styles.stack8}>{banners}</div> : undefined}

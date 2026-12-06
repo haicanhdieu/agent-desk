@@ -12,7 +12,7 @@ The **Advisor** rules on a question that would otherwise wait for a human, from 
 - **Phase 5, PR agent stopped:** a judgment call (e.g. a diff well over about 5,000 lines) or a failed preflight (it says what to fix, never to skip).
 - **Stop condition:** any place this skill says stop or block (below).
 
-**Stop conditions.** Before posting "I stopped", ask the Advisor with the evidence: which condition, the verbatim last failing output, and every earlier attempt with its diff summary. The ruling must be a next action: a different approach, a split, a fresh agent told the earlier attempts "did not work", or one more attempt of the capped kind. A decided ruling on a cap grants **one** extra round or attempt of that kind; hitting the same cap again is a new Advisor question. A red check, a hit cap, a failed or blocked agent, and "the cause is outside this change" are never escalate items by themselves (main is green, so this branch owns the failure).
+**Stop conditions.** Before posting "I stopped", ask the Advisor with the evidence: which condition, the verbatim last failing output, and every earlier attempt with its diff summary. The ruling must be a next action: a different approach, a split, a fresh agent told the earlier attempts "did not work", or one more attempt of the capped kind. A decided ruling on a cap grants **one** extra round or attempt of that kind; hitting the same cap again is a new Advisor question. A red check, a hit cap, a failed or blocked agent, and "the cause is outside this change" are never escalate items by themselves (main is green, so this branch owns the failure). A failing test the branch did not change, that no changed file imports and the ticket does not name is not a stop condition: it is left to CI and listed in the PR body.
 
 **Never ask it.** These stop (or are answered) without the Advisor, because nothing has started or a human must act now:
 
@@ -35,12 +35,14 @@ The **Advisor** rules on a question that would otherwise wait for a human, from 
 
 **Check its reply before acting** (its ruling is unchecked until you check it):
 
-1. Every section is there. `decided` needs `ESCALATE CHECK: none apply`, `CONFIDENCE` high (or medium with `REVERSIBILITY` cheap), and at least one `SOURCES` line.
+1. Every section is there, `DEFAULT` included for `needs_human`. `decided` needs `ESCALATE CHECK: none apply`, `CONFIDENCE` high (or medium with `REVERSIBILITY` cheap), and at least one `SOURCES` line.
 2. Go through the [MUST ESCALATE list](escalate.md) yourself against the `DECISION`. If any item applies, treat it as `needs_human`.
 3. Open the top source at the cited section and confirm it says that.
 4. The decision does not contradict an earlier decision or the ticket's tasks.
 
-If a check fails, treat it as `needs_human` and write the human question yourself, same form, from its `REASONING`.
+A `DEFAULT` on an item outside 6, 7, 10, 11 is treated as `none, must wait` (you check this yourself, as you do the MUST ESCALATE list).
+
+If a check fails, treat it as `needs_human` and write the human question yourself, same form, from its `REASONING`, with the default `none, must wait`.
 
 **Act on it.**
 
@@ -49,7 +51,9 @@ If a check fails, treat it as `needs_human` and write the human question yoursel
   2. Add it to the ledger: `ledger.sh rule <ledger> D "Advisor <HH:MM>" <<'EOF'`, one line in your own words. Spawn the asker again with the same values plus the decision in `DECISIONS`. For a Self-reviewer finding or PR agent stop, spawn the owning builder with the finding in `FINDINGS_FILE` and the decision in `DECISIONS`. Every later agent this run gets all accepted decisions.
   3. Add its `JUDGMENT CALLS` line to the judgment calls for the PR agent and to your report.
 - **needs_human** (or a failed check, a repeat, a contradiction):
-  1. Post **Needs clarification** ("I stopped") with the `HUMAN QUESTION`, plus the branch and `Stopped at:` lines if a branch exists. Check first: one question, Problem at most 2 sentences, at most 3 one-line Solutions, one-line Suggestion, nothing secret.
-  2. Push the branch if one exists.
-  3. `board.sh status <n> Blocked`.
-  4. Report and **stop**.
+  - **With a default:** post the question with the line "I went on with: <default>. Reply to change it." Do **not** set the card to Blocked and do not stop. Add the default to the ledger as a decision, and list it under judgment calls in the PR body.
+  - **With `none, must wait`:** as today:
+    1. Post **Needs clarification** ("I stopped") with the `HUMAN QUESTION`, plus the branch and `Stopped at:` lines if a branch exists. Check first: one question, Problem at most 2 sentences, at most 3 one-line Solutions, one-line Suggestion, nothing secret.
+    2. Push the branch if one exists.
+    3. `board.sh status <n> Blocked`.
+    4. Report and **stop**.

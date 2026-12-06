@@ -181,10 +181,14 @@ function shellNotice(title: string, text?: string, actions?: ReactNode) {
  */
 function shellBody(state: InvitationAcceptState, h: Handlers) {
   if (state.kind === 'notAvailable') {
-    return <main className={styles.emptyNotice}>{body(state, h)}</main>;
+    return (
+      <main id="main" className={styles.emptyNotice}>
+        {body(state, h)}
+      </main>
+    );
   }
   return (
-    <main className={styles.shellMain}>
+    <main id="main" className={styles.shellMain}>
       {state.kind === 'loading' && (
         <div className={styles.welcomeLoading} aria-busy="true" role="status" aria-label="Loading">
           <Skeleton variant="block" height={28} width={260} />

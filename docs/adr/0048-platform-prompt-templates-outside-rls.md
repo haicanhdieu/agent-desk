@@ -1,4 +1,4 @@
-# 0047. Platform prompt templates live in a table without `org_id`, snapshotted per run at intake
+# 0048. Platform prompt templates live in a table without `org_id`, snapshotted per run at intake
 
 - Status: Accepted
 - Date: 2026-12-05

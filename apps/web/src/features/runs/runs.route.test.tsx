@@ -1081,6 +1081,54 @@ describe('runs route, repository and board health', () => {
   });
 });
 
+describe('runs route, unlinked providers', () => {
+  const flag = (over: Partial<ProjectDto>) => () => {
+    const row = mockDb.state.projects.find((p) => p.id === projectId);
+    if (!row) throw new Error('project missing');
+    Object.assign(row, over);
+  };
+
+  it('a member without a link sees "Link your {Provider} account" with Link to the Profile', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: flag({ boardProvider: 'jira', boardLinkRequired: true }),
+    });
+    expect(await screen.findByText('Link your Jira account')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Link' })).toHaveAttribute('href', '/profile');
+  });
+
+  it('a mixed project names both providers', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: flag({
+        boardProvider: 'jira',
+        codeProvider: 'github',
+        boardLinkRequired: true,
+        codeLinkRequired: true,
+      }),
+    });
+    expect(await screen.findByText('Link your Jira account')).toBeInTheDocument();
+    expect(screen.getByText('Link your GitHub account')).toBeInTheDocument();
+  });
+
+  it('names a provider once when the board and the code host are the same', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: flag({
+        boardProvider: 'github',
+        codeProvider: 'github',
+        boardLinkRequired: true,
+        codeLinkRequired: true,
+      }),
+    });
+    expect(await screen.findByText('Link your GitHub account')).toBeInTheDocument();
+    expect(screen.getAllByText('Link your GitHub account')).toHaveLength(1);
+  });
+
+  it('a viewer sees no notice (flags false)', async () => {
+    await renderRoute(`${base}/runs`);
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    expect(screen.queryByText(/^Link your /)).toBeNull();
+  });
+});
+
 describe('runs route, in the app shell', () => {
   const menu = () => screen.getByRole('navigation', { name: 'Project menu' });
   const runsLink = () => within(menu()).getByRole('link', { name: /^Runs/ });

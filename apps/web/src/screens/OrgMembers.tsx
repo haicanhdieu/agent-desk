@@ -107,7 +107,7 @@ export function OrgMembers({
   if (state.kind === 'forbidden') {
     return (
       <>
-        <main className={styles.emptyNotice}>
+        <main id="main" className={styles.emptyNotice}>
           <div className={styles.emptyNoticeCol}>
             <h1>You don&apos;t have access</h1>
             <p className="muted">Ask an owner of this organization to give you access.</p>
@@ -120,7 +120,7 @@ export function OrgMembers({
 
   return (
     <>
-      <main className={styles.shellMain}>
+      <main id="main" className={styles.shellMain}>
         {state.kind === 'loading' && (
           <div className={styles.membersLoading} aria-busy="true" role="status" aria-label="Loading">
             <span aria-hidden="true">

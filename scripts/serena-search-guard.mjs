@@ -43,8 +43,9 @@ const REASON =
   'Serena is on for this checkout: read and search TypeScript with its tools, not the shell. ' +
   'mcp__serena__get_symbols_overview (relative_path=<file>) lists a file; mcp__serena__find_symbol ' +
   '(name_path_pattern, relative_path=<file or folder>, include_body=true) reads one symbol; ' +
-  'mcp__serena__find_referencing_symbols finds callers; mcp__serena__search_for_pattern (relative_path=<file or folder>) ' +
-  'is the text search. Edit with mcp__serena__replace_content, mcp__serena__replace_symbol_body, ' +
+  'mcp__serena__find_referencing_symbols finds callers. Use these first: Serena denies a run of grep-like calls, ' +
+  'and mcp__serena__search_for_pattern (relative_path=<file or folder>) counts as one. Keep it as a last resort, ' +
+  'for text that is not code or a symbol. Edit with mcp__serena__replace_content, mcp__serena__replace_symbol_body, ' +
   'mcp__serena__insert_after_symbol or mcp__serena__insert_before_symbol (the Write tool is for new files). The whole command line was blocked and nothing in it ran: ' +
   'rerun the parts that are not the TypeScript read or search. ' +
   'A resume or an earlier disconnect is not a failure: call a Serena tool now. ' +

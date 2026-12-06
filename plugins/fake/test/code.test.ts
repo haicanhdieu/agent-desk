@@ -297,6 +297,14 @@ describe('fake code part: change requests', () => {
     });
   });
 
+  it("getChangeRequest gives a PR's linkedRefs as the board does: its own linked plus the issues whose linked lists it", async () => {
+    const base = { repoPath: 'dev/demo', title: 'T', labels: [] };
+    await store.addTicket({ ...base, number: 10, kind: 'pr', linked: [3] });
+    await store.addTicket({ ...base, number: 4, kind: 'issue', linked: [10] });
+    await store.addTicket({ ...base, number: 5, kind: 'issue', linked: [99] });
+    expect((await code.getChangeRequest(ctx, { repoPath: 'dev/demo', ref: '#10' })).linkedRefs).toEqual(['#3', '#4']);
+  });
+
   it('comments on a change request and polls only the comments on PR tickets', async () => {
     await store.addTicket({ repoPath: 'dev/demo', number: 5, kind: 'pr', title: 'P', labels: [] });
     await store.addTicket({ repoPath: 'dev/demo', number: 6, kind: 'issue', title: 'I', labels: [] });

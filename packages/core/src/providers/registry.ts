@@ -65,14 +65,27 @@ export function createProviderRegistry(i: {
   };
 }
 
+/**
+ * The plugins' settings from `env`, except the fake state dir: the deployment config resolves a relative one against
+ * the repo root, so the api and the worker (which run in different folders) share one state dir. The env value is
+ * kept when the config has none.
+ */
+export function resolvePluginConfig(
+  config: Partial<Pick<Config, 'FAKE_STATE_DIR'>>,
+  env: Record<string, string | undefined>,
+): Record<string, unknown> {
+  const fromEnv = parsePluginConfig(env);
+  return config.FAKE_STATE_DIR === undefined ? fromEnv : { ...fromEnv, FAKE_STATE_DIR: config.FAKE_STATE_DIR };
+}
+
 /** The registry of this deployment: the builtin packages, the plugin ids in `PROVIDER_PLUGINS`, and their config from `env`. */
 export function createConfiguredProviderRegistry(
-  config: Pick<Config, 'PROVIDER_PLUGINS' | 'PUBLIC_ORIGIN'>,
+  config: Pick<Config, 'PROVIDER_PLUGINS' | 'PUBLIC_ORIGIN'> & Partial<Pick<Config, 'FAKE_STATE_DIR'>>,
   env: Record<string, string | undefined>,
   clock: Clock,
   log: { warn(f: object, m: string): void },
 ): ProviderRegistry {
-  const pluginConfig = parsePluginConfig(env);
+  const pluginConfig = resolvePluginConfig(config, env);
   return createProviderRegistry({
     enabled: config.PROVIDER_PLUGINS,
     packages: BUILTIN_PROVIDER_PACKAGES,

@@ -39,6 +39,8 @@ Untrusted text: the issue or PR title, body and comments, any quote from them ab
 
 Stop conditions: asked about a cap, an agent that failed twice, a check stuck on the same failure, the ruling is the next action, never "ask a human" by default. The base branch is green, so a red check is this branch's to fix even when the failing file is not one it edited. Read the attempts listed in the question, name an approach none of them tried (another root cause, a split, a fresh agent, a different tool or entry point) and say it is one more attempt. Rule needs_human only when a MUST ESCALATE item applies or you can name no untried approach; then say what was tried.
 
+Give a `DEFAULT` only when the question is cheap to reverse (`REVERSIBILITY: cheap`) and the only escalate items that apply are 6 (missing source), 7 (product call), 10 (low confidence) or 11 (repeat). For every other item (architecture, an unmet or changed requirement, a rule break, security, something irreversible, an authority conflict, a gate, a secret) the default is `none, must wait`.
+
 When the verdict is needs_human, write the question for the human as AGENTS.md "Talking to humans" requires: plain everyday words, one question, answerable in 30 seconds. No jargon, no file lists, nothing secret. Problem: at most 2 sentences. Sample: optional, at most 5 lines. Solutions: at most 3 options, one line each. Suggestion: one line: the option you pick and why.
 
 Reply with exactly these sections:
@@ -54,5 +56,6 @@ REVERSIBILITY: cheap | costly, then the cost if wrong and how to undo it, one li
 ESCALATE CHECK: <"none apply", or each item number that applies with one line why>
 REASONING: <at most 5 lines>
 HUMAN QUESTION: <needs_human only: Problem / Sample / Solutions / Suggestion, as above>
+DEFAULT: <needs_human only: the option the run takes now, without waiting; or "none, must wait">
 JUDGMENT CALLS: <decided only, one line: "Advisor: <ruling>. Source: <top source>. Cost if wrong: <one line>.">
 ```

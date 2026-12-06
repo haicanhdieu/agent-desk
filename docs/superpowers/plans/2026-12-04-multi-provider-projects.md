@@ -34,7 +34,7 @@
 - A webhook for a connection whose plugin was removed, whose org was deleted or whose secret is missing: 404 or 401 with no database query, never 500. Pinned in Task 15.
 - In-flight runs started before migration 0055 still post results with digit refs (`12`): the GitHub and fake plugins accept `12` and `#12`. Pinned in Task 6 and Task 8.
 - Existing GitHub App connections have no SecretStore entry: the host binds an empty credential and they keep working with no owner action (BR-28). Pinned in Task 5 and Task 16.
-- A link callback whose state was replayed, swapped between providers, or redeemed by a different signed-in user is refused and adds no row. Pinned in Task 41.
+- A link callback whose state is not bound to the signed-in user and the provider, or has expired (10 minutes), is refused and adds no row, and so is a replayed state (the nonce cookie set at start is cleared at the callback). Pinned in Task 41.
 - Hostile provider text (repo/board names, ticket titles, account logins with markup or shell metacharacters) is shown as text and never reaches a job spec; a manifest logo with non-path data falls back to the monogram. Pinned in Task 13, Task 23 and Task 7.
 
 Agent call: one `ProviderPackage` export per provider package exposes its connect, webhook and capability parts; capability plugin ids are `<provider>-<capability>` matched exactly against the ids the installed packages generate, so the board-only fake's board plugin is `fake-board-board` and `fake-board` means the `fake` provider's board (reason: T8 per-capability ids without ambiguity).
@@ -1341,7 +1341,7 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 ### Task 29: Ticket refs as given: drop the ticket number from contracts, API and web
 
-**Depends on:** Task 18, Task 25, Task 28
+**Depends on:** Task 4, Task 14, Task 18, Task 21, Task 25, Task 28
 
 **Files:**
 
@@ -1524,15 +1524,15 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: `LinkedAccountsDto = { provider: Provider; accounts: { id: Id; login: string; linkedAt: Timestamp }[]; neededBy: { projectId: Id; projectName: string; orgSlug: string }[] }[]`; `LinkStartResponse = { url: string }`; `LinkResult = z.enum(['linked','already_yours','linked_to_other','failed'])` (query param on the Profile return); `SignInMethodsDto = { github: boolean; oidc: { id: string; name: string }[] }`; `ProjectDto` adds `boardLinkRequired: boolean`, `codeLinkRequired: boolean`. Routes: `me.linkedAccounts` `GET /api/me/linked-accounts`; `me.startLink` `POST /api/me/linked-accounts/:provider/start` → `LinkStartResponse`; `me.unlink` `DELETE /api/me/linked-accounts/:linkedAccountId` → empty; all `{ scope: 'user' }`. Placeholder: projects service sets both flags `false` (replaced by Task 41).
 
-- [ ] **Step 1: Write failing tests**: `LinkedAccountsDto allows several accounts per provider`, `ProjectDto requires both link flags`, `me routes are user scope`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test`; expect FAIL.
-- [ ] **Step 3: Implement** with the placeholder and fixtures.
-- [ ] **Step 4: Run** contracts tests, api typecheck, web contract test; expect PASS.
-- [ ] **Step 5: Commit** `feat(contracts): add linked accounts, sign-in methods and project link flags`.
+- [x] **Step 1: Write failing tests**: `LinkedAccountsDto allows several accounts per provider`, `ProjectDto requires both link flags`, `me routes are user scope`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test`; expect FAIL.
+- [x] **Step 3: Implement** with the placeholder and fixtures.
+- [x] **Step 4: Run** contracts tests, api typecheck, web contract test; expect PASS.
+- [x] **Step 5: Commit** `feat(contracts): add linked accounts, sign-in methods and project link flags`.
 
 ### Task 37: Phase 2 migration: linked accounts with backfill
 
-**Depends on:** Task 4
+**Depends on:** Task 4, Task 29
 
 **Files:**
 
@@ -1548,11 +1548,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces: table `linked_accounts` (`id uuid pk default gen_random_uuid()`, `user_id text not null references "user"(id) on delete cascade`, `provider text not null`, `external_id text not null`, `login text not null`, `linked_at timestamptz not null default now()`), unique `linked_accounts_provider_external_id_key (provider, external_id)`, index `linked_accounts_user_provider_idx (user_id, provider)`; grants to `agentdesk_app` like the better-auth tables; no RLS. Backfill from `account` where `provider_id in ('github','fake')`, one row per account, skipping any `(provider_id, account_id)` held by two users (fail closed, as 0025). Drizzle export `linkedAccounts`.
 
-- [ ] **Step 1: Write failing tests**: migrate int: `0057 backfills each GitHub and fake sign-in account as one linked account`, `an account held by two users is skipped`, `no unique index on (user_id, provider)`; linked-accounts int: `two rows for one user at one provider insert`, `a duplicate (provider, external_id) is refused`, `deleting the user cascades`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test:integration -- migrate linked-accounts`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(db): add linked_accounts with backfill from sign-in accounts`.
+- [x] **Step 1: Write failing tests**: migrate int: `0057 backfills each GitHub and fake sign-in account as one linked account`, `an account held by two users is skipped`, `no unique index on (user_id, provider)`; linked-accounts int: `two rows for one user at one provider insert`, `a duplicate (provider, external_id) is refused`, `deleting the user cascades`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test:integration -- migrate linked-accounts`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(db): add linked_accounts with backfill from sign-in accounts`.
 
 ### Task 38: Core run owner and commit author from linked accounts
 
@@ -1571,13 +1571,13 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 **Interfaces:**
 
-- Produces: `findLinkedUser(tx: Tx, provider: string, externalId: string): Promise<string | null>` reads `linked_accounts` (unique, so one or none); `resolveRunAuthor(run: { triggeredBy: string | null; triggeredByExternalId: string | null; ticketSide: TicketSide; ownerUserId: string | null }, codeProvider: ProviderId, ownerCodeAccounts: { login: string; externalId: string }[], bot, code: Pick<BoundCode, 'commitIdentity'>): RunAuthor` per BR-44: code-side trigger → commenter; board-side → the owner's only linked account at the code provider; none or several → bot; the existing unsafe-value guard stays. Worker loads `ownerCodeAccounts` with one `linked_accounts` query by `ownerUserId` and code provider. Dev-login inserts a `linked_accounts` row `('fake', handle, handle)` next to its `account` row.
+- Produces: `findLinkedUser(tx: Tx, provider: string, externalId: string): Promise<string | null>` reads `linked_accounts` (unique, so one or none); `resolveRunAuthor(run: { triggeredBy: string | null; triggeredByExternalId: string | null; ticketSide: TicketSide; ownerUserId: string | null }, ownerCodeAccounts: { login: string; externalId: string }[], bot, code: Pick<BoundCode, 'commitIdentity'>): RunAuthor` per BR-44: code-side trigger → commenter; board-side → the owner's only linked account at the code provider; none or several → bot; the existing unsafe-value guard stays. Worker loads `ownerCodeAccounts` with one `linked_accounts` query by `ownerUserId` and code provider. Dev-login inserts a `linked_accounts` row `('fake', handle, handle)` next to its `account` row.
 
-- [ ] **Step 1: Write failing tests**: run-author: the four BR-44 cases plus `an unsafe login falls back to the bot`; job-spec: `RUN_AUTHOR_NAME/EMAIL carry the resolved author`; run-owner int: `a person with two accounts at one provider is found from either` (BR-43), `an unlinked author is null` (BR-13); intake int: `a comment from account #2 in P2 creates a run owned by the person`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- run-author job-spec` and `pnpm --filter @agentdesk/core test:integration -- run-owner intake`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests and worker/api typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): recognise commenters and commit authors through linked accounts`.
+- [x] **Step 1: Write failing tests**: run-author: the four BR-44 cases plus `an unsafe login falls back to the bot`; job-spec: `RUN_AUTHOR_NAME/EMAIL carry the resolved author`; run-owner int: `a person with two accounts at one provider is found from either` (BR-43), `an unlinked author is null` (BR-13); intake int: `a comment from account #2 in P2 creates a run owned by the person`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- run-author job-spec` and `pnpm --filter @agentdesk/core test:integration -- run-owner intake`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests and worker/api typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(core): recognise commenters and commit authors through linked accounts`.
 
 ### Task 39: API OIDC sign-in, sign-in methods route and ADR 0047
 
@@ -1602,13 +1602,13 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 **Interfaces:**
 
-- Produces: config `AUTH_OIDC_PROVIDERS` (JSON array of `{ id: slug, name: string(1..40), issuer: https URL, clientId: string, clientSecretName: string }`, default `[]`), secrets read by name; `interface IdentityProviderSource { list(): Promise<OidcProvider[]> }` with `configIdentityProviderSource(config)`; better-auth `genericOAuth` with one entry per provider, `mapProfileToUser` refusing `email_verified !== true` (error code `OIDC_EMAIL_NOT_VERIFIED`), `account.accountLinking.enabled = false` for sign-in so a new method whose email matches an existing user is refused with code `EMAIL_ALREADY_USED` and no user row; GitHub social sign-in unchanged (and kept as a linked account by Task 37's backfill and Task 41's link). `GET /api/auth-methods` → `SignInMethodsDto` (public, allow-listed). Removing the last sign-in method is better-auth's built-in `FAILED_TO_UNLINK_LAST_ACCOUNT` (asserted). ADR 0047 amends 0008.
+- Produces: config `AUTH_OIDC_PROVIDERS` (JSON array of `{ id: slug, name: string(1..40), issuer: https URL, clientId: string, clientSecretName: string }`, default `[]`), secrets read by name; `interface IdentityProviderSource { list(): Promise<OidcProvider[]> }` with `configIdentityProviderSource(config)`; better-auth `genericOAuth` with one entry per provider, `mapProfileToUser` refusing `email_verified !== true` (error code `OIDC_EMAIL_NOT_VERIFIED`), `account.accountLinking = { enabled: true, disableImplicitLinking: true }` (explicit `link-social` works; sign-in never attaches by email) so a sign-in whose email matches an existing user is refused with code `EMAIL_ALREADY_USED` and no user row; GitHub social sign-in unchanged (and kept as a linked account by Task 37's backfill and Task 41's link). `GET /api/auth-methods` → `SignInMethodsDto` (public, allow-listed). Removing the last sign-in method is better-auth's built-in `FAILED_TO_UNLINK_LAST_ACCOUNT` (asserted). ADR 0047 amends 0008.
 
-- [ ] **Step 1: Write failing tests**: auth int (loopback OIDC and GitHub stubs): `an invited verified OIDC email signs in with one user` (BR-25), `email_verified false creates no user` (BR-39), `an email matching an existing user is refused with EMAIL_ALREADY_USED and no second user` (BR-26), `an existing GitHub user signs in as before and keeps a linked account` (BR-27), `unlinking the last account answers 400 FAILED_TO_UNLINK_LAST_ACCOUNT` (BR-23), `GET /api/auth-methods lists GitHub and the configured names only`; config: `AUTH_OIDC_PROVIDERS refuses an http issuer`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- auth` and `pnpm --filter @agentdesk/api test -- identity-provider-source allowed-paths`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): sign in through operator-configured OIDC providers`.
+- [x] **Step 1: Write failing tests**: auth int (loopback OIDC and GitHub stubs): `an invited verified OIDC email signs in with one user` (BR-25), `email_verified false creates no user` (BR-39), `an email matching an existing user is refused with EMAIL_ALREADY_USED and no second user` (BR-26), `an existing GitHub user signs in as before and keeps a linked account` (BR-27), `unlinking the last account answers 400 FAILED_TO_UNLINK_LAST_ACCOUNT` (BR-23), `GET /api/auth-methods lists GitHub and the configured names only`; config: `AUTH_OIDC_PROVIDERS refuses an http issuer`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- auth` and `pnpm --filter @agentdesk/api test -- identity-provider-source allowed-paths`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(api): sign in through operator-configured OIDC providers`.
 
 ### Task 40: API dev fake OIDC issuer
 
@@ -1626,11 +1626,11 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 - Produces (loaded only when `AUTH_DEV_LOGIN` and not production): `/dev/oidc/.well-known/openid-configuration`, `/dev/oidc/jwks`, `/dev/oidc/authorize` (form: email and an `unverified` checkbox), `/dev/oidc/token`; RS256 keys generated at boot with `node:crypto`, tokens valid 24 h; `.env.example` dev value `AUTH_OIDC_PROVIDERS=[{"id":"dev-oidc","name":"Dev SSO","issuer":"http://localhost:3000/dev/oidc",...}]` with an explicit dev-only http allowance in config when `AUTH_DEV_LOGIN` is on.
 
-- [ ] **Step 1: Write failing tests**: `discovery lists the endpoints`, `id_token verifies against JWKS`, `unverified flag sets email_verified false`, `routes answer 404 in production mode`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- fake-oidc`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): add a dev-only fake OIDC issuer for local e2e`.
+- [x] **Step 1: Write failing tests**: `discovery lists the endpoints`, `id_token verifies against JWKS`, `unverified flag sets email_verified false`, `routes answer 404 in production mode`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- fake-oidc`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(api): add a dev-only fake OIDC issuer for local e2e`.
 
 ### Task 41: API linked accounts routes and project link flags
 
@@ -1648,13 +1648,13 @@ Blocker from the spec ("Storybook first"): Task 29 and Task 53 wait for this tas
 
 **Interfaces:**
 
-- Produces: `GET /api/me/linked-accounts` (own rows grouped per installed identity provider, sorted by provider then login; `neededBy` = projects in each of the person's orgs, read per org under `withOrg` and `visibleProjects`, where they hold `run:create` and have no account at the board provider); `POST /api/me/linked-accounts/:provider/start` (unknown/not identity → 404; state HMAC-signed with `{ userId, provider, nonce, exp }`, 10 min; `selectAccount: true` when they already have one there); `GET /api/me/linked-accounts/:provider/callback` (state must match the session user and path provider; then `completeLink`; insert; same user + same account → redirect `?link=already_yours&login=`; another user → `?link=linked_to_other` with no name; success → `?link=linked&login=`; tokens dropped); `DELETE /api/me/linked-accounts/:linkedAccountId` (own row only; other/unknown → 404; a body `userId` ignored); `ProjectDto.boardLinkRequired`/`codeLinkRequired` true only when the viewer holds `run:create` and has no account at that provider (replaces the Task 36 placeholder).
+- Produces: `GET /api/me/linked-accounts` (own rows grouped per installed identity provider, sorted by provider then login; `neededBy` = projects in each of the person's orgs, read per org under `withOrg` and `visibleProjects`, where they hold `run:create` and have no account at the board provider); `POST /api/me/linked-accounts/:provider/start` (unknown/not identity → 404; state HMAC-signed with `{ userId, provider, nonce, exp }`, 10 min, and its nonce also set as an HttpOnly `SameSite=Lax` cookie scoped to `/api/me/linked-accounts`; `selectAccount: true` when they already have one there); `GET /api/me/linked-accounts/:provider/callback` (state must match the session user and path provider and its nonce the cookie, which is cleared; then `completeLink`; insert; same user + same account → redirect `?link=already_yours&login=`; another user → `?link=linked_to_other` with no name; success → `?link=linked&login=`; tokens dropped); `DELETE /api/me/linked-accounts/:linkedAccountId` (own row only; other/unknown → 404; a body `userId` ignored); `ProjectDto.boardLinkRequired`/`codeLinkRequired` true only when the viewer holds `run:create` and has no account at that provider (replaces the Task 36 placeholder).
 
-- [ ] **Step 1: Write failing tests**: `lists only own rows` (two users), `DELETE another person's row answers 404`, `a replayed state is refused`, `a state for provider A redeemed on provider B is refused`, `a state redeemed by another signed-in user is refused`, `re-linking the same account adds no row and reports already_yours` (BR-21), `an account of another user reports linked_to_other with no name` (BR-20), `two accounts at one provider both link` (BR-19), `neededBy lists a project only where the person has run:create` (viewer excluded, org B project never leaks), `no token in any row or DTO`; projects int: `boardLinkRequired true for a member without a fake-board account, false for a viewer`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- linked-accounts projects`; expect FAIL.
-- [ ] **Step 3: Implement**; register the controller.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): link and unlink provider accounts from the profile`.
+- [x] **Step 1: Write failing tests**: `lists only own rows` (two users), `DELETE another person's row answers 404`, `a replayed state is refused and adds no row`, `a state for provider A redeemed on provider B is refused`, `a state redeemed by another signed-in user is refused`, `re-linking the same account adds no row and reports already_yours` (BR-21), `an account of another user reports linked_to_other with no name` (BR-20), `two accounts at one provider both link` (BR-19), `neededBy lists a project only where the person has run:create` (viewer excluded, org B project never leaks), `no token in any row or DTO`; projects int: `boardLinkRequired true for a member without a fake-board account, false for a viewer`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- linked-accounts projects`; expect FAIL.
+- [x] **Step 3: Implement**; register the controller.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(api): link and unlink provider accounts from the profile`.
 
 ### Task 42: Storybook: Profile, sign-in methods, account menu and unlinked banner
 
@@ -1696,11 +1696,11 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 - Produces: `LinkedAccountGroup({ provider, accounts, neededBy, unavailable, linking, onLink, onUnlink })`, `LinkedAccountRow({ account, provider, onUnlink })` (button name "Unlink @{login} ({Provider})"), `SignInMethodRow({ name, added, isLast, adding, onAdd, onRemove })`, `Profile` screen (states: loading, error, empty, link banners, unlink confirm/in flight/failed, unavailable, last method, adding, remove failed, phone) drawn in the non-org shell, `AccountMenu` items name/email then "Profile", "My invitations", "Logout", `SignIn({ methods, pending, error })` with one button per OIDC method, `ProjectNotices` unlinked variant ("Link your {Provider} account", action "Link" to `/profile`). Fixtures per spec (two GitHub accounts, GitLab not linked + Needed by, Jira one). Mock scenarios `profile-empty`, `profile-link-already-yours`, `sign-in-no-oidc`, `sign-in-several-oidc`.
 - Stories: Profile, ProfileLoading, ProfileError, ProfileEmpty, ProfileLinking, ProfileLinkAnother, ProfileLinkRefused, ProfileLinkRefusedOwn, ProfileUnavailable, ProfileUnlinkConfirm, ProfileUnlinking, ProfileUnlinkFailed, ProfileLastMethod, ProfileMethodAdding, ProfileMethodRemoveFailed, ProfileAccountMenu, ProfilePhone, SignInMethods, SignInSigningIn, SignInError, SignInEmailUsed, RunsUnlinkedBanner; component stories Empty, One, Several, NeededBy, Linking, Unavailable; registrations.
 
-- [ ] **Step 1: Write failing tests**: `group with an account offers "Link another {Provider} account" with the hint`, `empty group shows "Not linked" and "Needed by"`, `unavailable group keeps Unlink and hides Link`, `last method disables Remove with the hint`, `unlink confirm returns focus to the next row's Unlink`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- LinkedAccountGroup SignInMethodRow`; expect FAIL.
-- [ ] **Step 3: Implement** components, screens, fixtures, handlers, stories and registrations.
-- [ ] **Step 4: Run** the tests and the parity check as in Task 23 for the new boards; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add Profile, sign-in methods and unlinked-notice stories`.
+- [x] **Step 1: Write failing tests**: `group with an account offers "Link another {Provider} account" with the hint`, `empty group shows "Not linked" and "Needed by"`, `unavailable group keeps Unlink and hides Link`, `last method disables Remove with the hint`, `unlink confirm returns focus to the next row's Unlink`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- LinkedAccountGroup SignInMethodRow`; expect FAIL.
+- [x] **Step 3: Implement** components, screens, fixtures, handlers, stories and registrations.
+- [x] **Step 4: Run** the tests and the parity check as in Task 23 for the new boards; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add Profile, sign-in methods and unlinked-notice stories`.
 
 ### Task 43: Web: Profile page
 
@@ -1720,13 +1720,13 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 **Interfaces:**
 
-- Produces: query key `['session', 'linkedAccounts']`; link start navigates to the returned URL; `parseLinkReturn(search): { result: LinkResult; login?: string } | null` drives the live banner and clears the query; unlink removes the row only after the server answers and invalidates `['session','linkedAccounts']` and the projects' queries; sign-in methods via the better-auth client (`listAccounts`, `linkSocial`/`oauth2.link`, `unlinkAccount`); account menu "Profile" item.
+- Produces: query key `['session', 'linkedAccounts']`; link start navigates to the returned URL; `parseLinkReturn(search): { result: LinkResult; login?: string } | null` drives the live banner and clears the query; unlink removes the row only after the server answers and invalidates `['session','linkedAccounts']` and the projects' queries; sign-in methods via the better-auth client (`listAccounts`, `linkSocial` (OIDC providers through `/link-social` with the provider id), `unlinkAccount`); account menu "Profile" item.
 
-- [ ] **Step 1: Write failing tests**: `link=linked shows "Linked @{login}" and focuses the heading`, `link=linked_to_other shows the refusal with no name`, `link=already_yours keeps rows`, `unlink failure keeps the dialog open with the requestId`, `account menu has Profile above My invitations`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- profile appBar`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): add the Profile page for linked accounts and sign-in methods`.
+- [x] **Step 1: Write failing tests**: `link=linked shows "Linked @{login}" and focuses the heading`, `link=linked_to_other shows the refusal with no name`, `link=already_yours keeps rows`, `unlink failure keeps the dialog open with the requestId`, `account menu has Profile above My invitations`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- profile appBar`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): add the Profile page for linked accounts and sign-in methods`.
 
 ### Task 44: Web: sign-in methods on the sign-in page
 
@@ -1741,13 +1741,13 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 **Interfaces:**
 
-- Produces: `GET /api/auth-methods` query; OIDC buttons call better-auth `signIn.oauth2({ providerId })`; error codes `EMAIL_ALREADY_USED` → the email-used banner, `OIDC_EMAIL_NOT_VERIFIED` and others → "Sign-in failed" + requestId.
+- Produces: `GET /api/auth-methods` query; OIDC buttons call better-auth `POST /sign-in/social` with `{ provider: <id> }`; error codes `EMAIL_ALREADY_USED` → the email-used banner, `OIDC_EMAIL_NOT_VERIFIED` and others → "Sign-in failed" + requestId.
 
-- [ ] **Step 1: Write failing tests**: `renders GitHub plus one button per OIDC method`, `EMAIL_ALREADY_USED shows the email-used banner`, `pending button reads "Signing in…"`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- auth`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): offer OIDC sign-in methods`.
+- [x] **Step 1: Write failing tests**: `renders GitHub plus one button per OIDC method`, `EMAIL_ALREADY_USED shows the email-used banner`, `pending button reads "Signing in…"`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- auth`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): offer OIDC sign-in methods`.
 
 ### Task 45: Web: unlinked-provider notice on project pages
 
@@ -1762,11 +1762,11 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 - Produces: the runs page shows `ProjectNotices` unlinked entries for `boardLinkRequired` (board provider) and `codeLinkRequired` (code provider, only when different), action "Link" to `/profile`.
 
-- [ ] **Step 1: Write failing tests**: `member without a link sees "Link your {Provider} account"`, `a mixed project names both providers`, `a viewer sees no notice (flags false)`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs.route`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): tell people which board accounts to link`.
+- [x] **Step 1: Write failing tests**: `member without a link sees "Link your {Provider} account"`, `a mixed project names both providers`, `a viewer sees no notice (flags false)`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs.route`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): tell people which board accounts to link`.
 
 ### Task 46: E2E: Profile and linking (local and mock)
 
@@ -1785,9 +1785,9 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 - Covers BR-18, BR-19, BR-20, BR-21, BR-22 (UI part), BR-23, BR-24: TC-18.1, TC-19.1, TC-19.2, TC-20.1, TC-20.2, TC-22.1, TC-22.4, TC-23.1, TC-23.2, TC-23.3, TC-24.1, TC-24.2, TC-24.3 (local); TC-18.2, TC-21.1, TC-21.2 (mock). TC-24.2 is the lower-role case.
 - Agent call: TC-18.2 runs in mock (`ProfileEmpty` scenario) instead of local, because a local stack that runs the fake plugins always has identity-capable providers installed.
 
-- [ ] **Step 1: Write** both specs.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/profile-links.spec.ts` and the mock spec; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for linking accounts on the Profile page`.
+- [x] **Step 1: Write** both specs.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/profile-links.spec.ts` and the mock spec; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for linking accounts on the Profile page`.
 
 ### Task 47: E2E: OIDC sign-in (local and mock)
 
@@ -1803,9 +1803,9 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 - Covers BR-25, BR-26, BR-39, BR-40: TC-25.1, TC-26.1, TC-39.1, TC-39.2, TC-40.1 (local, fake OIDC issuer "Dev SSO"); TC-40.2, TC-40.3 (mock). TC-23.2's API refusal is in Task 46.
 
-- [ ] **Step 1: Write** both specs.
-- [ ] **Step 2: Run** them; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for OIDC sign-in`.
+- [x] **Step 1: Write** both specs.
+- [x] **Step 2: Run** them; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for OIDC sign-in`.
 
 ### Task 48: E2E: comments start runs through linked accounts (local)
 
@@ -1819,9 +1819,9 @@ Blocker from the spec ("Storybook first"): Task 43, Task 44 and Task 45 wait for
 
 - Covers BR-12 (same connection), BR-13, BR-14, BR-15, BR-16, BR-22 (runs part), BR-29, BR-43: TC-12.2, TC-13.1, TC-13.2, TC-14.1, TC-14.2, TC-14.3, TC-15.1, TC-15.2, TC-15.3, TC-16.1, TC-16.2, TC-22.2, TC-22.3, TC-29.1, TC-29.2, TC-43.1. TC-14.x are lower-role cases (pattern `rbac-triggers.spec.ts`, `org-switch.spec.ts`).
 
-- [ ] **Step 1: Write** the spec.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/intake-linked.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for runs started by linked accounts`.
+- [x] **Step 1: Write** the spec.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/intake-linked.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for runs started by linked accounts`.
 
 ## Phase 3: Jira, Trello and mixed projects
 

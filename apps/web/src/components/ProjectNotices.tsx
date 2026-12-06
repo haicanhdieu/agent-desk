@@ -9,21 +9,52 @@ export const needsReconnectMessage = (provider: string) =>
 export const unavailableMessage = (provider: string) =>
   `${provider} is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.`;
 
+/** What a person with no linked account at a provider of the project says: runs cannot start from that board yet. */
+export const unlinkedMessage = (provider: string, project?: string) =>
+  `Link your ${provider} account to start runs from ${project === undefined ? "this project's" : `the ${project}`} board.`;
+
 export interface ProjectNoticesProps {
   /** Providers of this project's connections that no longer accept them. */
   needsReconnect: readonly ProviderDto[];
   /** Providers of this project's connections whose plugin is no longer installed. */
   unavailable: readonly ProviderDto[];
-  /** Providers the person has no linked account at; drawn once the Profile page exists. */
-  unlinked: readonly [];
+  /** Providers of this project the person has no linked account at: they cannot start runs from there until they link one. */
+  unlinked: readonly ProviderDto[];
+  /** The project's name, for the message; without it the message says "this project's board". */
+  projectName?: string;
+  /** Where Link goes; the Profile page by default. */
+  profileHref?: string;
   /** The Connections page. Given only to people who may connect (`connection:create`); without it there is no action. */
   connectionsHref?: string;
 }
 
 /** The banners above a project's runs: a connection needs reconnecting, or its provider is no longer installed. */
-export function ProjectNotices({ needsReconnect, unavailable, connectionsHref }: ProjectNoticesProps) {
+export function ProjectNotices({
+  needsReconnect,
+  unavailable,
+  unlinked,
+  projectName,
+  profileHref = '/profile',
+  connectionsHref,
+}: ProjectNoticesProps) {
   return (
     <>
+      {unlinked.map((p) => (
+        <Banner
+          key={`unlinked-${p.id}`}
+          tone="warn"
+          icon={<Icon name="warning" size={16} />}
+          title={`Link your ${p.displayName} account`}
+          live="polite"
+          actions={
+            <Button size="sm" href={profileHref}>
+              Link
+            </Button>
+          }
+        >
+          {unlinkedMessage(p.displayName, projectName)}
+        </Banner>
+      ))}
       {needsReconnect.map((p) => (
         <Banner
           key={`reconnect-${p.id}`}

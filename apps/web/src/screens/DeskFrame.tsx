@@ -66,7 +66,7 @@ export function DeskFrame({
   // The shell draws the bar and the menu: the frame is only the page's `main`, its header and the body.
   const banner = warning && active !== 'setup' ? <SetupWarningBanner warning={warning} /> : undefined;
   return (
-    <main className={fill ? styles.shellMainFill : styles.shellMain}>
+    <main id="main" className={fill ? styles.shellMainFill : styles.shellMain}>
       {title !== undefined ? <PageHeader title={title} meta={meta} actions={actions} banner={banner} /> : banner}
       {children}
     </main>

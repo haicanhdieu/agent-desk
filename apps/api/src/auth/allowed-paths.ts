@@ -13,6 +13,12 @@ export const ALLOWED_AUTH_PATHS: readonly string[] = [
   '/organization/set-active',
   '/ok',
   '/error',
+  // Adding and removing a sign-in method from the profile. Both need a session and act on the caller's own accounts.
+  '/link-social',
+  '/unlink-account',
+  // The Profile's sign-in methods list. OIDC providers (generic-oauth) need no path of their own in better-auth 1.7:
+  // they sign in through `/sign-in/social`, link through `/link-social` and return on `/callback/*`.
+  '/list-accounts',
 ];
 
 const PREFIX = '/auth';

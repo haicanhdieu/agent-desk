@@ -4738,9 +4738,185 @@
    "title": "Runs — grouped, a change request with no ticket",
    "expand": "fill"
   },
+  "Profile.dc.html": {
+   "x": 0,
+   "y": 145400,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile: sign-in methods and linked accounts",
+   "expand": "fill"
+  },
+  "ProfileLoading.dc.html": {
+   "x": 1520,
+   "y": 145400,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (loading)",
+   "expand": "fill"
+  },
+  "ProfileError.dc.html": {
+   "x": 3040,
+   "y": 145400,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (failed to load)",
+   "expand": "fill"
+  },
+  "ProfileEmpty.dc.html": {
+   "x": 0,
+   "y": 146380,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (nothing to link)",
+   "expand": "fill"
+  },
+  "ProfileLinking.dc.html": {
+   "x": 1520,
+   "y": 146380,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (linking)",
+   "expand": "fill"
+  },
+  "ProfileLinkAnother.dc.html": {
+   "x": 3040,
+   "y": 146380,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (linking another account)",
+   "expand": "fill"
+  },
+  "ProfileLinkRefused.dc.html": {
+   "x": 0,
+   "y": 147360,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (link refused, another user)",
+   "expand": "fill"
+  },
+  "ProfileLinkRefusedOwn.dc.html": {
+   "x": 1520,
+   "y": 147360,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (link refused, already yours)",
+   "expand": "fill"
+  },
+  "ProfileUnavailable.dc.html": {
+   "x": 3040,
+   "y": 147360,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (provider unavailable)",
+   "expand": "fill"
+  },
+  "ProfileUnlinkConfirm.dc.html": {
+   "x": 0,
+   "y": 148340,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (unlink, confirm)",
+   "expand": "fill"
+  },
+  "ProfileUnlinking.dc.html": {
+   "x": 1520,
+   "y": 148340,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (unlinking)",
+   "expand": "fill"
+  },
+  "ProfileUnlinkFailed.dc.html": {
+   "x": 3040,
+   "y": 148340,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (unlink failed)",
+   "expand": "fill"
+  },
+  "ProfileLastMethod.dc.html": {
+   "x": 0,
+   "y": 149320,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (last sign-in method)",
+   "expand": "fill"
+  },
+  "ProfileMethodAdding.dc.html": {
+   "x": 1520,
+   "y": 149320,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (adding a sign-in method)",
+   "expand": "fill"
+  },
+  "ProfileMethodRemoveFailed.dc.html": {
+   "x": 3040,
+   "y": 149320,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (removing a sign-in method failed)",
+   "expand": "fill"
+  },
+  "ProfileAccountMenu.dc.html": {
+   "x": 0,
+   "y": 150300,
+   "w": 1440,
+   "h": 900,
+   "title": "Account menu with Profile",
+   "expand": "fill"
+  },
+  "ProfilePhone.dc.html": {
+   "x": 1520,
+   "y": 150300,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: profile, one column",
+   "expand": "fill"
+  },
+  "SignInMethods.dc.html": {
+   "x": 0,
+   "y": 151280,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in (several methods)",
+   "expand": "fill"
+  },
+  "SignInSigningIn.dc.html": {
+   "x": 1520,
+   "y": 151280,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in (signing in with a provider)",
+   "expand": "fill"
+  },
+  "SignInError.dc.html": {
+   "x": 3040,
+   "y": 151280,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in (failed)",
+   "expand": "fill"
+  },
+  "SignInEmailUsed.dc.html": {
+   "x": 0,
+   "y": 152260,
+   "w": 1440,
+   "h": 900,
+   "title": "Sign in (email already used)",
+   "expand": "fill"
+  },
+  "RunsUnlinkedBanner.dc.html": {
+   "x": 1520,
+   "y": 152260,
+   "w": 1440,
+   "h": 1000,
+   "title": "Runs (link your account banner)",
+   "expand": "fill"
+  },
   "PlatformSystemPrompt.dc.html": {
    "x": 0,
-   "y": 145520,
+   "y": 153780,
    "w": 1440,
    "h": 900,
    "title": "System prompt, default",
@@ -4748,7 +4924,7 @@
   },
   "PlatformSystemPromptCustomized.dc.html": {
    "x": 1520,
-   "y": 145520,
+   "y": 153780,
    "w": 1440,
    "h": 900,
    "title": "System prompt, customized",
@@ -4756,7 +4932,7 @@
   },
   "PlatformSystemPromptDirty.dc.html": {
    "x": 3040,
-   "y": 145520,
+   "y": 153780,
    "w": 1440,
    "h": 900,
    "title": "System prompt, edited",
@@ -4764,7 +4940,7 @@
   },
   "PlatformSystemPromptInvalid.dc.html": {
    "x": 0,
-   "y": 146600,
+   "y": 154860,
    "w": 1440,
    "h": 900,
    "title": "System prompt, missing placeholders",
@@ -4772,7 +4948,7 @@
   },
   "PlatformSystemPromptSaving.dc.html": {
    "x": 1520,
-   "y": 146600,
+   "y": 154860,
    "w": 1440,
    "h": 900,
    "title": "System prompt, saving",
@@ -4780,7 +4956,7 @@
   },
   "PlatformSystemPromptSaveFailed.dc.html": {
    "x": 3040,
-   "y": 146600,
+   "y": 154860,
    "w": 1440,
    "h": 900,
    "title": "System prompt, save failed",
@@ -4788,7 +4964,7 @@
   },
   "PlatformSystemPromptSaved.dc.html": {
    "x": 0,
-   "y": 147680,
+   "y": 155940,
    "w": 1440,
    "h": 900,
    "title": "System prompt, saved",
@@ -4796,7 +4972,7 @@
   },
   "PlatformSystemPromptPreview.dc.html": {
    "x": 1520,
-   "y": 147680,
+   "y": 155940,
    "w": 1440,
    "h": 900,
    "title": "System prompt, preview shown",
@@ -4804,7 +4980,7 @@
   },
   "PlatformSystemPromptPreviewing.dc.html": {
    "x": 3040,
-   "y": 147680,
+   "y": 155940,
    "w": 1440,
    "h": 900,
    "title": "System prompt, previewing",
@@ -4812,7 +4988,7 @@
   },
   "PlatformSystemPromptPreviewError.dc.html": {
    "x": 0,
-   "y": 148760,
+   "y": 157020,
    "w": 1440,
    "h": 900,
    "title": "System prompt, preview failed",
@@ -4820,7 +4996,7 @@
   },
   "PlatformSystemPromptPreviewInvalid.dc.html": {
    "x": 1520,
-   "y": 148760,
+   "y": 157020,
    "w": 1440,
    "h": 900,
    "title": "System prompt, preview of invalid text",
@@ -4828,7 +5004,7 @@
   },
   "PlatformSystemPromptLoading.dc.html": {
    "x": 3040,
-   "y": 148760,
+   "y": 157020,
    "w": 1440,
    "h": 900,
    "title": "System prompt, loading",
@@ -4836,7 +5012,7 @@
   },
   "PlatformSystemPromptError.dc.html": {
    "x": 0,
-   "y": 149840,
+   "y": 158100,
    "w": 1440,
    "h": 900,
    "title": "System prompt, error",
@@ -4844,7 +5020,7 @@
   },
   "PlatformSystemPromptForbidden.dc.html": {
    "x": 1520,
-   "y": 149840,
+   "y": 158100,
    "w": 1440,
    "h": 900,
    "title": "System prompt, forbidden",
@@ -4852,7 +5028,7 @@
   },
   "PlatformSystemPromptRestoreConfirm.dc.html": {
    "x": 3040,
-   "y": 149840,
+   "y": 158100,
    "w": 1440,
    "h": 900,
    "title": "System prompt, restore confirmation",
@@ -4860,7 +5036,7 @@
   },
   "PlatformSystemPromptRestoreRestoring.dc.html": {
    "x": 0,
-   "y": 150920,
+   "y": 159180,
    "w": 1440,
    "h": 900,
    "title": "System prompt, restoring",
@@ -4868,7 +5044,7 @@
   },
   "PlatformSystemPromptRestoreError.dc.html": {
    "x": 1520,
-   "y": 150920,
+   "y": 159180,
    "w": 1440,
    "h": 900,
    "title": "System prompt, restore failed",
@@ -4876,7 +5052,7 @@
   },
   "PlatformSystemPromptRestored.dc.html": {
    "x": 3040,
-   "y": 150920,
+   "y": 159180,
    "w": 1440,
    "h": 900,
    "title": "System prompt, default restored",
@@ -5475,6 +5651,28 @@
   "RunSucceededMixed.dc.html",
   "RunChangeRequestNotOpened.dc.html",
   "RunsChangeRequestOnly.dc.html",
+  "Profile.dc.html",
+  "ProfileLoading.dc.html",
+  "ProfileError.dc.html",
+  "ProfileEmpty.dc.html",
+  "ProfileLinking.dc.html",
+  "ProfileLinkAnother.dc.html",
+  "ProfileLinkRefused.dc.html",
+  "ProfileLinkRefusedOwn.dc.html",
+  "ProfileUnavailable.dc.html",
+  "ProfileUnlinkConfirm.dc.html",
+  "ProfileUnlinking.dc.html",
+  "ProfileUnlinkFailed.dc.html",
+  "ProfileLastMethod.dc.html",
+  "ProfileMethodAdding.dc.html",
+  "ProfileMethodRemoveFailed.dc.html",
+  "ProfileAccountMenu.dc.html",
+  "ProfilePhone.dc.html",
+  "SignInMethods.dc.html",
+  "SignInSigningIn.dc.html",
+  "SignInError.dc.html",
+  "SignInEmailUsed.dc.html",
+  "RunsUnlinkedBanner.dc.html",
   "PlatformSystemPrompt.dc.html",
   "PlatformSystemPromptCustomized.dc.html",
   "PlatformSystemPromptDirty.dc.html",
@@ -5593,9 +5791,16 @@
    "kind": "title1",
    "maxW": 6000
   },
+  "t-profile": {
+   "x": 0,
+   "y": 145280,
+   "text": "Profile, sign-in methods and linked accounts",
+   "kind": "title1",
+   "maxW": 6000
+  },
   "t-system-prompt": {
    "x": 0,
-   "y": 145400,
+   "y": 153660,
    "text": "System prompt",
    "kind": "title1",
    "maxW": 6000

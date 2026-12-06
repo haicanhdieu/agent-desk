@@ -77,10 +77,11 @@ async function makeLinkedUser(handle: string, accountId: string): Promise<string
     handle,
     `${handle}-${id}@example.test`,
   ]);
-  await admin.query(
-    `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
-    [randomUUID(), accountId, id],
-  );
+  await admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $3)`, [
+    id,
+    accountId,
+    handle,
+  ]);
   return id;
 }
 
@@ -110,8 +111,8 @@ async function seed(
   const ownerId = over.like?.ownerId ?? (await makeLinkedUser(author, author));
   for (const extra of over.extraAccountIds ?? []) {
     await admin.query(
-      `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
-      [randomUUID(), extra, ownerId],
+      `insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`,
+      [ownerId, extra],
     );
   }
   const orgId = randomUUID();
@@ -307,6 +308,15 @@ describe('processTicketEvent', () => {
     expect(h.getTicket).toHaveBeenCalledTimes(1); // router had no need for it, the snapshot did
     expect(h.startRun).toHaveBeenCalledExactlyOnceWith(s.orgId, r.runId);
     expect((await inboundOf(s))[0]).toMatchObject({ outcome: 'run_created', orgId: s.orgId, projectId: s.projectId });
+  });
+
+  it('a comment from account #2 in P2 creates a run owned by the person', async () => {
+    const second = `ext-${randomUUID()}`;
+    const s = await seed({ extraAccountIds: [second] });
+    const h = harness();
+    const e = eventFor(s, { authorId: second, author: 'alice-second' });
+    expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('run_created');
+    expect((await runsOf(s))[0]).toMatchObject({ ownerUserId: s.ownerId, triggeredByExternalId: second });
   });
 
   it('stores the provider user id of the person who triggered the run', async () => {
@@ -1115,10 +1125,10 @@ describe('processTicketEvent: linked issue refs', () => {
 
   it('a PR run stores linked_issue_refs from the prefetched ticket', async () => {
     const s = await seed();
-    const h = harness({}, async (ref) => prTicket(Number(ref), ['150', '142']));
+    const h = harness({}, async (ref) => prTicket(Number(ref), ['#150', '#142']));
     expect((await processTicketEvent(h.deps, prEvent(s, 148), 'webhook')).outcome).toBe('run_created');
     const [run] = await runsOf(s);
-    expect(run?.linkedIssueRefs).toEqual(['142', '150']);
+    expect(run?.linkedIssueRefs).toEqual(['#150', '#142']);
   });
 
   it("an issue run stores '{}' even when its ticket has linkedRefs", async () => {
@@ -1129,16 +1139,13 @@ describe('processTicketEvent: linked issue refs', () => {
     expect(run?.linkedIssueRefs).toEqual([]);
   });
 
-  it('stored refs are positive integers only, deduplicated and capped at 10', async () => {
+  it('stored refs drop empty and control-character refs, are deduplicated and capped at 10', async () => {
     const s = await seed();
-    const more = Array.from({ length: 12 }, (_, i) => String(200 + i));
-    const h = harness({}, async (ref) =>
-      prTicket(Number(ref), ['acme/other#5', '0', '-1', 'x', '142', '142', ...more]),
-    );
+    const more = Array.from({ length: 12 }, (_, i) => `#${200 + i}`);
+    const h = harness({}, async (ref) => prTicket(Number(ref), ['', 'a\nb', 'a\0b', ' #7', '#142', '#142', ...more]));
     expect((await processTicketEvent(h.deps, prEvent(s, 148), 'webhook')).outcome).toBe('run_created');
     const [run] = await runsOf(s);
-    expect(run?.linkedIssueRefs).toEqual(['142', ...more.slice(0, 9)]);
-    expect(JSON.stringify(run?.linkedIssueRefs)).not.toContain('acme/other#5');
+    expect(run?.linkedIssueRefs).toEqual(['#142', ...more.slice(0, 9)]);
   });
 
   it("a failed lookup still starts the PR run, with '{}'", async () => {

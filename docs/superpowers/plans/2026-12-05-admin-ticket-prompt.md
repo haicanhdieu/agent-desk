@@ -147,7 +147,7 @@ graph LR
 - Modify: `packages/db/src/schema/app.ts`
 - Modify: `packages/db/src/schema/index.ts`
 - Modify: `packages/db/test/migrate.int.test.ts`
-- Create: `docs/adr/0047-platform-prompt-templates-outside-rls.md`
+- Create: `docs/adr/0048-platform-prompt-templates-outside-rls.md`
 - Modify: `docs/adr/README.md`
 - Modify: `docs/conventions/database.md`
 - Modify: `docs/superpowers/specs/2026-11-13-rule-custom-prompt-design.md` (find the exact filename; add the note that platform admins can now edit the system part)
