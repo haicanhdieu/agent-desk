@@ -19,7 +19,7 @@ const authorOf = (
   run: Parameters<typeof resolveRunAuthor>[0],
   accounts: { login: string; externalId: string }[],
   host = trustingHost,
-) => resolveRunAuthor(run, 'fake', accounts, bot, host);
+) => resolveRunAuthor(run, accounts, bot, host);
 
 describe('resolveRunAuthor', () => {
   it('credits the commenter when the trigger is on the code host', () => {

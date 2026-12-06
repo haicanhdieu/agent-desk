@@ -846,7 +846,6 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         botEmail: deps.config.BOT_EMAIL,
         author: resolveRunAuthor(
           d,
-          d.codeProvider,
           await ownerCodeAccounts(d),
           { name: deps.config.BOT_NAME, email: deps.config.BOT_EMAIL },
           codeHost,

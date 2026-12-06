@@ -1,5 +1,5 @@
 /** The one thing resolveRunAuthor needs from a code host: the git identity that credits a person. */
-import type { ProviderId, TicketSide } from '@agentdesk/contracts';
+import type { TicketSide } from '@agentdesk/contracts';
 
 export interface CommitIdentityResolver {
   /** Null when the login or id is not valid for the provider. */
@@ -37,8 +37,7 @@ export function resolveRunAuthor(
     ticketSide: TicketSide;
     ownerUserId: string | null;
   },
-  // The provider of the project's code connection; the owner's accounts passed in are already limited to it.
-  _codeProvider: ProviderId,
+  // The owner's accounts passed in are already limited to the provider of the project's code connection.
   ownerCodeAccounts: { login: string; externalId: string }[],
   bot: { name: string; email: string },
   code: CommitIdentityResolver,
