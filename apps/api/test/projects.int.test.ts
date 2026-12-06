@@ -1047,6 +1047,34 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
     expect(polling?.nextPollAt).toBeNull();
   });
 
+  it('switching back to polling resets the code cursor too: no stale since, failures or pause', async () => {
+    const id = await mixedPollingProject();
+    await asOrg(
+      aliceOrg,
+      "update poll_cursors set failures = 3, since = now() - interval '2 days' where project_id = $1 and side = 'code'",
+      [id],
+    );
+    expect((await patch(id, { triggerMode: 'webhook' })).statusCode).toBe(200);
+    const before = Date.now();
+    expect((await patch(id, { triggerMode: 'polling' })).statusCode).toBe(200);
+    const rows = await asOrg(
+      aliceOrg,
+      'select side, since, failures, paused_reason, next_poll_at, last_error from poll_cursors where project_id = $1 order by side',
+      [id],
+    );
+    expect(rows.rows.map((r: { side: string }) => r.side)).toEqual(['board', 'code']);
+    for (const r of rows.rows as {
+      since: Date;
+      failures: number;
+      paused_reason: string | null;
+      next_poll_at: Date | null;
+      last_error: string | null;
+    }[]) {
+      expect(r.since.getTime()).toBeGreaterThanOrEqual(before - 1000);
+      expect([r.failures, r.paused_reason, r.next_poll_at, r.last_error]).toEqual([0, null, null, null]);
+    }
+  });
+
   it('Check now is not refused because the code side is rate limited', async () => {
     const id = await mixedPollingProject();
     const res = await t.app.inject({

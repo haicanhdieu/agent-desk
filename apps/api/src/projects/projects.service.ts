@@ -623,6 +623,11 @@ export class ProjectsService {
             target: [pollCursors.projectId, pollCursors.side],
             set: { since: new Date(), etag: null, lastError: null, failures: 0, nextPollAt: null, pausedReason: null },
           });
+        // A mixed project's code cursor restarts too: an older `since`, failure count or pause would otherwise carry over.
+        await tx
+          .update(pollCursors)
+          .set({ since: new Date(), etag: null, lastError: null, failures: 0, nextPollAt: null, pausedReason: null })
+          .where(and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, 'code')));
       }
       return { before, after, ctx: await this.contextOf(tx, [after], org.userId) };
     });
