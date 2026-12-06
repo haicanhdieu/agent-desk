@@ -6,11 +6,13 @@ import {
   InstallRequest,
   Provider,
   ReconnectRequest,
+  ReturnRequest,
   routes,
   type BoardDto,
   type ConnectionDto,
   type InstallResponse,
   type ReconnectResponse,
+  type ReturnResponse,
   type RepoDto,
 } from '@agentdesk/contracts';
 import { CurrentOrg, type OrgContext } from '../auth/org-context';
@@ -24,6 +26,7 @@ const CallbackQuery = new ZodPipe(z.record(z.string(), z.string()));
 /** Install and reconnect may be sent with no body at all: that is the same as an empty one. */
 const InstallBody = new ZodPipe(InstallRequest.optional().transform((b) => b ?? {}));
 const ConnectFormBody = new ZodPipe(ConnectFormRequest);
+const ReturnBody = new ZodPipe(ReturnRequest);
 const ReconnectBody = new ZodPipe(ReconnectRequest.optional().transform((b) => b ?? {}));
 
 /** Registered here (not in the route table): the provider redirects the browser to this path after install. */
@@ -80,6 +83,18 @@ export class ConnectionsController {
   ): Promise<void> {
     const location = await this.service.complete(provider, params, org.userId);
     void reply.redirect(location, 302);
+  }
+
+  /** The web landing page's call for a provider that returns in the address fragment; the values arrive in the body. */
+  @Post(routePath(routes.connections.complete))
+  @HttpCode(200)
+  async completeFromLanding(
+    @Param('provider', ProviderParam) provider: Provider,
+    @CurrentOrg() org: OrgContext,
+    @Body(ReturnBody) body: ReturnRequest,
+  ): Promise<ReturnResponse> {
+    // state goes last: a value named state in params must not replace the signed one
+    return { location: await this.service.complete(provider, { ...body.params, state: body.state }, org.userId) };
   }
 
   @Get(routePath(routes.connections.repos))

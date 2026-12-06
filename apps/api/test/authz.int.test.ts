@@ -734,6 +734,7 @@ const platformRoute = (pa: number): Expected => ({ none: 403, viewer: 403, pa })
 const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'connections.list': tenant(403),
   'connections.install': tenant(403),
+  'connections.complete': tenant(403),
   'connections.sync': tenant(403),
   'connections.repos': tenant(403),
   'connections.connectForm': tenant(403),
@@ -828,6 +829,8 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   // user scope: open to every signed-in user; unlinking a row that is not theirs is 404
   'me.linkedAccounts': { none: 200, viewer: 200, pa: 200 },
   'me.startLink': { none: 200, viewer: 200, pa: 200 },
+  // user scope: open to every signed-in user; a state that is not theirs is refused as invalid
+  'me.completeLink': { none: 400, viewer: 400, pa: 400 },
   'me.unlink': { none: 404, viewer: 404, pa: 404 },
   'platform.createOrg': platformRoute(201),
   'platform.listOrgs': platformRoute(200),
@@ -1166,6 +1169,7 @@ describe('denial table over every route, stream and terminal', () => {
       number: '1',
     };
     bodies = {
+      'me.completeLink': { state: 'not-a-state', params: {} },
       'platform.grantAdmin': { email: 'dt-spare@dev.local' },
       'projects.create': { connectionId: connA, repoPath: 'dev/p-denied', triggerMode: 'webhook' },
       'projects.update': { pollIntervalSeconds: 600 },

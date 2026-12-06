@@ -8,6 +8,10 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   beforeLoad: async ({ context: { queryClient }, location }) => {
     if (location.pathname === '/sign-in') return;
     const session = await queryClient.ensureQueryData(sessionQuery);
-    if (!session) throw redirect({ to: '/sign-in', search: { redirect: location.href } });
+    // A provider's return carries a token in its fragment: it must not be copied into the sign-in address.
+    const back = location.pathname.startsWith('/provider-return/')
+      ? `${location.pathname}${location.searchStr}`
+      : location.href;
+    if (!session) throw redirect({ to: '/sign-in', search: { redirect: back } });
   },
 });

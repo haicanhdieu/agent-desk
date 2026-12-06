@@ -29,6 +29,8 @@ export const trelloManifest: ProviderManifest = {
   ],
   intake: ['webhook', 'polling'],
   offers: { code: false, board: true, identity: true },
+  // Trello puts the token in the fragment of the return address, so the host returns to its web landing page.
+  returnsInFragment: true,
   // Trello tokens are 64 hex characters, newer ones with an `ATTA` prefix.
   secretShapes: ['(?:ATTA)?[0-9a-f]{64}'],
 };

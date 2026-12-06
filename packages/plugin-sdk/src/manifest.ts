@@ -47,6 +47,12 @@ export const ProviderManifestSchema = z.object({
   connect: z.array(ConnectMethodSchema),
   intake: z.array(IntakeModeSchema).min(1),
   offers: z.object({ code: z.boolean(), board: z.boolean(), identity: z.boolean() }),
+  /**
+   * True when the provider hands the result of a redirect connect or link back in the address fragment (Trello's
+   * token), which a server never sees. The host then sets the return address to its web landing page, which passes the
+   * values on in a request body, instead of to its own callback route. Absent means the result comes in the query.
+   */
+  returnsInFragment: z.boolean().optional(),
   /** RegExp sources for redaction of this provider's tokens. */
   secretShapes: z.array(z.string().refine(isRegExpSource, 'not a valid regular expression')),
 });

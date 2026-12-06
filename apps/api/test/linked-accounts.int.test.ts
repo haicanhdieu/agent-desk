@@ -405,3 +405,74 @@ describe('linked accounts', () => {
     });
   });
 });
+
+describe('a provider that returns its result in the address fragment', () => {
+  const host = (): PluginHost => t.app.get<PluginHost>(PLUGIN_HOST);
+  const fakeManifest = (): { returnsInFragment?: boolean } => {
+    const provider = host().registry.get('fake');
+    if (!provider) throw new Error('no fake provider');
+    return provider.manifest;
+  };
+  beforeAll(() => {
+    fakeManifest().returnsInFragment = true;
+  });
+  afterAll(() => {
+    delete fakeManifest().returnsInFragment;
+  });
+
+  const complete = (cookie: string | undefined, nonce: string | undefined, body: unknown) =>
+    t.app.inject({
+      method: 'POST',
+      url: '/api/me/linked-accounts/fake/callback',
+      headers:
+        cookie === undefined ? {} : { cookie: nonce === undefined ? cookie : `${cookie}; ad_link_nonce=${nonce}` },
+      payload: body as object,
+    });
+
+  it('returns to the web landing page, not the API callback', async () => {
+    const s = await started(alice);
+    expect(s.path).toBe('/provider-return/link/fake');
+  });
+
+  it('links from a body, answers where to go and clears the nonce cookie', async () => {
+    const n = account();
+    const s = await started(alice);
+    const res = await complete(alice, s.nonce, { state: s.state, params: { account: String(n) } });
+    expect(res.statusCode, res.body).toBe(200);
+    const { location } = expectContract('me.completeLink', res) as { location: string };
+    const target = new URL(location);
+    expect(target.pathname).toBe('/profile');
+    expect(target.searchParams.get('link')).toBe('linked');
+    expect(String(res.headers['set-cookie'])).toMatch(/ad_link_nonce=; Max-Age=0/);
+    expect((await accountsAt(alice, 'fake')).map((a) => a.login)).toContain(`e2e-${n}`);
+    // a state works once: the browser dropped the cleared cookie, so the replay carries no nonce
+    const again = await complete(alice, undefined, { state: s.state, params: { account: String(account()) } });
+    expect(again.statusCode).toBe(400);
+  });
+
+  it('a value named state in params cannot replace the signed state', async () => {
+    const s = await started(alice);
+    const res = await complete(alice, s.nonce, {
+      state: s.state,
+      params: { state: 'forged', account: String(account()) },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+  });
+
+  it('refuses a state without the starting browser nonce (400) and adds no row', async () => {
+    const n = account();
+    const s = await started(alice);
+    const res = await complete(alice, undefined, { state: s.state, params: { account: String(n) } });
+    expect(res.statusCode).toBe(400);
+    expect(await rowCount(`e2e-${n}`)).toBe(0);
+  });
+
+  it("refuses another person's state (403), a forged one (400) and no session (401)", async () => {
+    const n = account();
+    const s = await started(alice);
+    expect((await complete(bob, s.nonce, { state: s.state, params: { account: String(n) } })).statusCode).toBe(403);
+    expect((await complete(alice, s.nonce, { state: 'forged.state', params: {} })).statusCode).toBe(400);
+    expect((await complete(undefined, undefined, { state: s.state, params: {} })).statusCode).toBe(401);
+    expect(await rowCount(String(n))).toBe(0);
+  });
+});

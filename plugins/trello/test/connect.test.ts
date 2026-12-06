@@ -227,3 +227,10 @@ describe('registerWebhook with a pasted key', () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe('manifest', () => {
+  it('says the token comes back in the address fragment, so the host returns to its web landing page', async () => {
+    const { trelloManifest } = await import('../src/manifest');
+    expect(trelloManifest.returnsInFragment).toBe(true);
+  });
+});

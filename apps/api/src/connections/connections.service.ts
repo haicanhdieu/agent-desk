@@ -149,8 +149,12 @@ export class ConnectionsService {
     return provider;
   }
 
-  private redirectUri(providerId: string): string {
-    return `${this.config.PUBLIC_ORIGIN}/api/connections/${encodeURIComponent(providerId)}/callback`;
+  /** Where the provider sends the browser back: our callback route, or the web landing page for a fragment return. */
+  private redirectUri(provider: InstalledProvider): string {
+    const id = encodeURIComponent(provider.manifest.id);
+    return provider.manifest.returnsInFragment
+      ? `${this.config.PUBLIC_ORIGIN}/provider-return/connect/${id}`
+      : `${this.config.PUBLIC_ORIGIN}/api/connections/${id}/callback`;
   }
 
   /** A method of the provider by id, or its first one when none is named. */
@@ -240,7 +244,7 @@ export class ConnectionsService {
       const { url } = await i.provider.runtime().connect.startConnect({
         methodId: i.method.id,
         state,
-        redirectUri: this.redirectUri(i.provider.manifest.id),
+        redirectUri: this.redirectUri(i.provider),
       });
       return { url };
     } catch (e) {
@@ -299,7 +303,7 @@ export class ConnectionsService {
         completed = await provider.runtime().connect.completeConnect({
           methodId: method.id,
           params: providerParams,
-          redirectUri: this.redirectUri(providerId),
+          redirectUri: this.redirectUri(provider),
         });
       } catch (e) {
         this.logger.warn(`connect refused provider=${providerId} method=${method.id} code=${codeOf(e)}`);
@@ -359,7 +363,7 @@ export class ConnectionsService {
       return await provider.runtime().connect.completeConnect({
         methodId: method.id,
         fields,
-        redirectUri: this.redirectUri(provider.manifest.id),
+        redirectUri: this.redirectUri(provider),
       });
     } catch (e) {
       throw pluginFailure(e);
