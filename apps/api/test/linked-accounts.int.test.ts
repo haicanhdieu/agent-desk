@@ -280,6 +280,21 @@ describe('linked accounts', () => {
       headers: { cookie: `${alice}; ad_link_nonce=${s.nonce}` },
     });
     expect(outcome(res).get('link')).toBe('failed');
+    // Characterization: a refused code still spends the nonce, so the browser drops the cookie.
+    expect(String(res.headers['set-cookie'])).toMatch(/ad_link_nonce=;.*Max-Age=0/);
+  });
+
+  it('start sets the nonce cookie a browser will send back to the callback (characterization)', async () => {
+    const res = await start(alice);
+    const url = new URL((expectContract('me.startLink', res) as LinkStartResponse).url);
+    const callbackPath = new URL(url.searchParams.get('redirect_uri') ?? '').pathname;
+    const cookie = String(res.headers['set-cookie']);
+    expect(cookie).toMatch(/^ad_link_nonce=[^;]+;/);
+    expect(cookie).toContain('Path=/api/me/linked-accounts');
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=Lax');
+    expect(cookie).toContain('Max-Age=600');
+    expect(callbackPath.startsWith('/api/me/linked-accounts')).toBe(true);
   });
 
   it('DELETE removes an own row only', async () => {
