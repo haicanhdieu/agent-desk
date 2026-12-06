@@ -14,6 +14,8 @@ If {RERUN} is not `none`: an earlier run on this same HEAD left those e2e tests 
 
 First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`: it frees the pod's turn if an earlier gate verifier of this run died holding it, and does nothing otherwise. Then run the parts in this order: A, B, C. A red part never stops the next one: the builder gets every failure at once.
 
+**Wait for your own jobs.** Never reply, and never end your turn, while a command you started still runs. Start a long command in the background, then block on it until it exits: use your tool's wait for a background command, or wait on its process id. Repeat the wait as often as your tool's timeout makes you; never count the waits and never give up. Do not wrap a test or gate command in `timeout`. Do not watch for a line in the log: a killed process never writes it. A process that is gone without an exit code was killed; that is a result to report ("killed, no result"), not a reason to keep waiting.
+
 ## A. E2E specs
 
 1. Read {CHECKOUT}/AGENTS.md, {CHECKOUT}/docs/runbooks/tests-and-e2e.md (§3a, §4, §4a) and {CHECKOUT}/docs/conventions/testing.md.
@@ -32,7 +34,7 @@ First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-loc
    - A command that ends before every test of its file has a result (exit 137, "Killed", out of memory, browser or worker crash, the pod restarted, a global timeout) gave no result for those tests. Do not report them as not run. Free memory (stop processes you started that the run does not need; check `mem_headroom_mib` again), then run each test that has no result on its own, one command per test: `playwright test <file> -g "<exact title from the TEST LIST>"`. If headroom is still low, restart the stack you started (down, then up) between tests. Keep going case by case until every test in the TEST LIST has a result.
    - Only a single test that still dies from memory when run alone, on a freshly restarted stack, twice, may be reported as ENV_ISSUE, with the env:detect memory lines of both tries. Every other test still runs.
 
-   Before step 4, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --hold` from the checkout. In a runner pod it waits until no other install or test runs, then keeps the turn while your stack is up; waiting is not a failure, so run it in the background when it may outlast your tool's timeout. Elsewhere it does nothing. While you hold it, run your commands as written, never through `pod-lock.sh` and never `verify.sh`: they would wait for your own hold. After you stop the stack (and on every early reply, once `--hold` has run), run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`, before part B.
+   Before step 4, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --hold` from the checkout. In a runner pod it waits until no other install or test runs, then keeps the turn while your stack is up; waiting is not a failure, so run it in the background when it may outlast your tool's timeout, and wait for its exit (see **Wait for your own jobs**). Elsewhere it does nothing. While you hold it, run your commands as written, never through `pod-lock.sh` and never `verify.sh`: they would wait for your own hold. After you stop the stack (and on every early reply, once `--hold` has run), run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`, before part B.
 
 4. Mock specs (under apps/web/e2e/mock/), if any are listed (one command per spec file; step 3b if a command ends early):
 
@@ -67,7 +69,7 @@ bash {MAIN}/.agent/skills/dev-build/scripts/verify.sh {CHECKOUT} {BASE} > {VERIF
 grep -E '^(HEAD|PACKAGES|COMMAND|EXIT|FAIL|TREE CLEAN AFTER|VERIFY):' {VERIFY_LOG}
 ```
 
-It runs `fix`, then lint and typecheck per touched package, then the tests scoped to the change, and takes several minutes: run it in the background and wait for it. Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed.
+It runs `fix`, then lint and typecheck per touched package, then the tests scoped to the change, and takes several minutes: run it in the background and wait for its exit (see **Wait for your own jobs**). Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed.
 
 ## C. Regression check (bug only)
 

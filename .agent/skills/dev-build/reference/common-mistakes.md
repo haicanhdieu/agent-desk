@@ -32,6 +32,8 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "Resuming; rebuild task 2 to be safe": a task with a `Task: <t>` commit on the run branch is done.
 - "I'll just run `verify.sh` / the regression check / the e2e myself, it's quicker" / "No `E2E REQUIREMENTS`, so nobody owns the e2e; I'll run it": you never run work. The Gate verifier runs every gate on every run, bug or feature.
 - "The stack won't start / a spec fails oddly; let me look at the logs and processes": you never debug. Re-spawn the Gate verifier with the evidence in `NOTE`; a second failure goes to the Advisor.
+- "The tests run in the background; I'll reply now and report later": never. Block until every command you started has exited, then reply once, in full.
+- "The agent has been quiet for a long time; spawn a new one": first look at its log. A running test script is never cut off. Spawn again only when the job has ended with no reply.
 - "`start.sh` is just a script, I'll run it" / "The install failed, I'll rerun it": the Starter runs it; a failure is re-spawned once, then the Advisor.
 - "It's a one-line fix, faster if I do it" / "The agent failed, I'll patch it myself": the orchestrator never writes code. Spawn a `medium` Implementer or Fixer; if it fails twice, ask the Advisor.
 - "`git add -A` (or `git commit -a`, or a plain `git commit`) is quicker for this task": it takes other builders' half-written files. A task commits only through `commit-task.sh`, which commits its owned paths only.
