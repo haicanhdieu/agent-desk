@@ -9,6 +9,7 @@ import {
   type RunStatsDto,
 } from '@agentdesk/contracts';
 import type { TicketKind, TicketRefProviderInfo } from '@/ds/TicketRef';
+import type { RunRowRefs } from '@/components/RunRow';
 import { waitNote } from '@/screens/RunDetail';
 import { connectionCopy } from '@/mocks/connection';
 import type {
@@ -219,6 +220,39 @@ export function runRefsOf(
     ticketRef: run.ticket.ref,
     ticketProvider,
     changeRequest: cr && crProvider && !repeated ? { ref: cr.ref, url: cr.url, provider: crProvider } : null,
+  };
+}
+
+/**
+ * The refs the runs list draws: a run row shows its ticket head and change request, a group header the lead ticket's
+ * ref. Each is empty until the provider catalog has loaded, so the row keeps its number-built text meanwhile.
+ */
+export function listRefsOf(
+  items: readonly RunListItem[],
+  providers: readonly Pick<ProviderDto, 'id' | 'displayName' | 'changeRequestLabel'>[],
+): {
+  refsOf(run: RunSummary): RunRowRefs;
+  groupRefsOf(group: TicketGroup): Pick<RunRowRefs, 'ticketRef' | 'ticketProvider'>;
+} {
+  const byNumber = new Map(items.map((r) => [r.number, r]));
+  const refsOfNumber = (n: number): RunProviderRefs | undefined => {
+    const item = byNumber.get(n);
+    return item && runRefsOf(item, providers);
+  };
+  return {
+    refsOf: (run) => {
+      const refs = refsOfNumber(run.id);
+      return refs
+        ? { ticketRef: refs.ticketRef, ticketProvider: refs.ticketProvider, changeRequest: refs.changeRequest }
+        : {};
+    },
+    groupRefsOf: (group) => {
+      const lead = group.runs.find(
+        (r) => r.ticket.kind === group.ticket.kind && r.ticket.number === group.ticket.number,
+      );
+      const refs = lead && refsOfNumber(lead.id);
+      return refs ? { ticketRef: refs.ticketRef, ticketProvider: refs.ticketProvider } : {};
+    },
   };
 }
 
