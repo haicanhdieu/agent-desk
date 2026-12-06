@@ -1,16 +1,24 @@
-import { notImplementedPackage, type ProviderManifest, type ProviderPackage } from '@agentdesk/plugin-sdk';
+import type { ProviderPackage } from '@agentdesk/plugin-sdk';
+import { createBoardPart } from './board';
+import { JiraClient } from './client';
+import { JiraConfigSchema, readJiraConfig } from './config';
+import { createConnectPart } from './connect';
+import { createIdentityPart } from './identity';
+import { jiraManifest } from './manifest';
+import { createWebhookPart } from './webhook';
 
-export const jiraManifest: ProviderManifest = {
-  id: 'jira',
-  contractVersion: '1.0.0',
-  displayName: 'Jira',
-  logo: null,
-  changeRequestLabel: 'Pull request',
-  connect: [],
-  intake: ['webhook', 'polling'],
-  offers: { code: false, board: true, identity: true },
-  secretShapes: [],
+export { jiraManifest };
+
+export const jiraProvider: ProviderPackage = {
+  manifest: jiraManifest,
+  config: JiraConfigSchema,
+  create(deps) {
+    const client = new JiraClient(deps, readJiraConfig(deps.config));
+    return {
+      connect: createConnectPart(client),
+      webhook: createWebhookPart(),
+      board: createBoardPart(client),
+      identity: createIdentityPart(client),
+    };
+  },
 };
-
-/** Placeholder until the Jira plugin lands: valid manifest, `create()` refuses. */
-export const jiraProvider: ProviderPackage = notImplementedPackage(jiraManifest, 'the Jira plugin');

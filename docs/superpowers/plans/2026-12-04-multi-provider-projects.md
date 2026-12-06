@@ -1895,11 +1895,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Produces: `jiraProvider`, `changeRequestLabel: 'Pull request'` (unused, board only), intake `['webhook','polling']`, connect `token` (form: `site` url, `email` text, `apiToken` secret) and `person` (Atlassian OAuth 3LO, `actsAsPerson: true`); config `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET`; refs are issue keys (`ABC-12`) as given; boards are Jira projects (`path` = project key); comments posted as ADF built from plain text, ADF bodies parsed to plain text (never executed); `authorTrusted: true` (T4); webhook registered with a per-connection secret and verified by HMAC-SHA256 header (`X-Hub-Signature`) in constant time; `secretShapes` for Atlassian API tokens. Fixtures from Atlassian's published examples, scrubbed, sources in README.
 
-- [ ] **Step 1: Write failing tests**: `a comment_created webhook parses to side board with ref ABC-12 and authorTrusted true` (BR-15 Jira), `hostile ADF (marks, mentions, code with shell metacharacters) becomes inert text`, `a bad signature is refused`, `pollEvents uses JQL updated since cursor`, `401 → reauth`, `listBoards lists projects with open counts`, `completeConnect(token) reads /myself`, `completeLink returns accountId and display name`, contract test.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-jira test`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests and the S3 check; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-jira): add the Jira board and identity plugin`.
+- [x] **Step 1: Write failing tests**: `a comment_created webhook parses to side board with ref ABC-12 and authorTrusted true` (BR-15 Jira), `hostile ADF (marks, mentions, code with shell metacharacters) becomes inert text`, `a bad signature is refused`, `pollEvents uses JQL updated since cursor`, `401 → reauth`, `listBoards lists projects with open counts`, `completeConnect(token) reads /myself`, `completeLink returns accountId and display name`, contract test.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-jira test`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests and the S3 check; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-jira): add the Jira board and identity plugin`.
 
 ### Task 51: Trello plugin
 

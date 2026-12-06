@@ -1,0 +1,10 @@
+{
+  "id": "10002",
+  "key": "ABC-12",
+  "self": "https://acme.atlassian.net/rest/api/3/issue/10002",
+  "fields": {
+    "summary": "Login page returns 500",
+    "labels": ["backend", "urgent"],
+    "project": { "id": "10001", "key": "ABC" }
+  }
+}
