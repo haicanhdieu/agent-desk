@@ -130,6 +130,9 @@ function RunDetailRoute() {
   // The Stop confirm belongs to the live run: once the run leaves the live terminal (pausing, paused, ended) it closes,
   // so it does not reopen unprompted when the run is live again.
   if (confirmingStop && !live) setConfirmingStop(false);
+  // The fitted size belongs to one live terminal: once the run is not live it is dropped, so the run going live again
+  // shows no size until its new terminal reports one.
+  if (fitted !== undefined && !live) setFitted(undefined);
   const [panelCollapsed, setPanelCollapsed] = useState(false);
   const onError = (e: unknown) => toast.show(toastFromError(e));
   const cancel = useCancelRun(org, projectId, { onError });
