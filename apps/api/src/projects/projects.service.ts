@@ -135,12 +135,12 @@ function pollRefusal(
   }
 }
 
-/** The project's runner size; null means the platform default (the RUN_POD_* limits). */
 /** The board cursor of a project: a mixed project has a second one for its code side, which the status never shows. */
 function boardCursor(projectId: string): SQL {
   return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, 'board')) ?? sql`false`;
 }
 
+/** The project's runner size; null means the platform default (the RUN_POD_* limits). */
 function runnerSizeOf(p: Pick<ProjectRow, 'runnerCpuMillicores' | 'runnerMemoryMib'>): RunnerSize | null {
   return p.runnerCpuMillicores === null || p.runnerMemoryMib === null
     ? null
