@@ -287,6 +287,34 @@ describe('pollOnce: mixed projects (board and code on different connections)', (
     expect(codePollInputs).toHaveLength(1);
   });
 
+  it('a revoked code connection pauses the code cursor as token_revoked, keeps the board polling and is not called again', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    await comment(s);
+    codePollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
+    // The pause is the code side's: the tick still answers for the board, which keeps its own cursor and run.
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(1);
+    const board = await cursorOf(s);
+    expect([board.pausedReason, board.failures]).toEqual([null, 0]);
+    const code = (await cursorsOf(s, 'code'))[0]!;
+    expect([code.pausedReason, code.lastError]).toEqual([
+      'token_revoked',
+      'connection credentials were rejected by the provider',
+    ]);
+    expect(scheduleCalls).toEqual([]);
+    expect(codePollInputs).toHaveLength(1);
+
+    // While it is paused the board is still polled and the revoked code connection is not asked again.
+    advance(60);
+    await comment(s, '/code-review', s.author, '9');
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(2);
+    expect(codePollInputs).toHaveLength(1);
+  });
+
   it('a code-side failure backs off the code cursor only', async () => {
     reset();
     const s = await seed({ mixed: true });
