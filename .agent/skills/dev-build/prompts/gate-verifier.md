@@ -25,7 +25,7 @@ First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-loc
 ## A. E2E specs
 
 1. Read {CHECKOUT}/AGENTS.md, {CHECKOUT}/docs/runbooks/tests-and-e2e.md (§3a, §4, §4a) and {CHECKOUT}/docs/conventions/testing.md.
-2. List the specs: `git -C {CHECKOUT} diff --name-only {BASE}...HEAD -- apps/web/e2e`. Copy the list. If it is empty, report exactly "no e2e spec added or changed on this branch" and go to part B.
+2. List the specs and cases: `node {MAIN}/.agent/skills/dev-build/scripts/select-tests.mjs {CHECKOUT} {BASE} --format jobs`, with `--since {SINCE}` when {SINCE} is not `none`, `--red {RED}` when {RED} is not `none`, and `--e2e-ids {E2E_FILES}` when {E2E_FILES} is not `none`. Keep only the `e2e:mock` and `e2e:local` lines: a line of files names whole specs; a line `<spec>::<title>` is one case (run it with `-g "<exact title>"`). Copy the list. If it is empty, report exactly "no e2e spec added or changed on this branch" (with {SINCE}: "no e2e case selected for this change") and go to part B.
    Skipped tests: `grep -nE "\.(skip|fixme|only)\(|test\.describe\.configure" <each listed spec>`. Copy the output; empty is fine.
 3. Find the environment: run `bash scripts/detect-env.sh` in the checkout (same as `pnpm env:detect`, without needing pnpm on PATH) and copy its `mode=` and `tests=` lines. Follow the runbook for that mode, and only that runbook:
    - `mode=human-devbox` (or `human-docker`): docs/runbooks/tests-and-e2e.md §3a and §4.
@@ -34,7 +34,7 @@ First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-loc
    The only case where the local stack may stay down: the machine has no container engine and is not a runner pod (env:detect shows no Docker engine). Report that as `NO_ENGINE` with the env:detect output. Mock specs still run.
 
    3b. Plan the run to fit this machine. Copy env:detect's `mem_limit_mib` and `mem_headroom_mib`.
-   - List every test first: `pnpm --filter @agentdesk/web exec playwright test --list <the listed specs, relative to apps/web>`. Copy the output: this is the TEST LIST. Each test in it must get a passed or failed line on HEAD; none may be left without one.
+   - List every test first: `pnpm --filter @agentdesk/web exec playwright test --list <the listed specs, relative to apps/web>` (a case line adds `-g "<exact title>"`). Copy the output: this is the TEST LIST. Each test in it must get a passed or failed line on HEAD; none may be left without one.
    - Run nothing else heavy while the e2e runs (no typecheck, lint, unit tests, `verify.sh` or a second stack). Keep `E2E_WORKERS=1` (a runner pod sets it in `scripts/runner-env.sh`; set it yourself in any runner pod).
    - Run one spec file per playwright command, never all files in one command.
    - A command that ends before every test of its file has a result (exit 137, "Killed", out of memory, browser or worker crash, the pod restarted, a global timeout) gave no result for those tests. Do not report them as not run. Free memory (stop processes you started that the run does not need; check `mem_headroom_mib` again), then run each test that lost its result to the kill on its own, one command per test (not tests that are `blocked` by a failure in their file): `playwright test <file> -g "<exact title from the TEST LIST>"`. If headroom is still low, restart the stack you started (down, then up) between tests. Keep going case by case until every test in the TEST LIST has a result (`passed`, `failed` or `blocked`).
@@ -71,11 +71,11 @@ First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-loc
 With the hold released (part A, step 3b) and nothing else running, from {MAIN}:
 
 ```sh
-bash {MAIN}/.agent/skills/dev-build/scripts/verify.sh {CHECKOUT} {BASE} > {VERIFY_LOG} 2>&1; echo "exit=$?"
-grep -E '^(HEAD|PACKAGES|COMMAND|EXIT|FAIL|TREE CLEAN AFTER|VERIFY):' {VERIFY_LOG}
+bash {MAIN}/.agent/skills/dev-build/scripts/verify.sh {CHECKOUT} {BASE} [--since {SINCE}] [--red {RED}] > {VERIFY_LOG} 2>&1; echo "exit=$?"
+grep -E '^(HEAD|SCOPE|PACKAGES|SELECTED|UNCOVERED|LEFT TO CI|COMMAND|EXIT|FAIL|TIMING|TREE CLEAN AFTER|VERIFY):' {VERIFY_LOG}
 ```
 
-It runs `fix`, then lint and typecheck per touched package, then the tests scoped to the change, and takes several minutes: run it in the background and wait for its exit (see **Wait for your own jobs**). Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed.
+Pass `--since {SINCE}` only when {SINCE} is not `none`, and `--red {RED}` only when {RED} is not `none`. It runs `fix`, then lint and typecheck per touched package, then the tests the picker selects for the change (never a whole package), and takes several minutes: run it in the background and wait for its exit (see **Wait for your own jobs**). Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed.
 
 ## C. Regression check (bug only)
 
