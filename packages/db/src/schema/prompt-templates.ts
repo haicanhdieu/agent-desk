@@ -16,7 +16,7 @@ export const platformPromptTemplates = pgTable(
     template: text('template').notNull(),
     updatedAt: ts('updated_at').notNull().defaultNow(),
     /** The platform admin's user id, like `platform_audit_log.actor_user_id`. */
-    updatedBy: text('updated_by'),
+    updatedBy: text('updated_by').notNull(),
   },
   (t) => [
     unique('platform_prompt_templates_purpose_key').on(t.purpose),

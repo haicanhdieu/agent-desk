@@ -2917,7 +2917,7 @@ describe('migrations 0047, 0048, 0049 (multiple agent configurations)', () => {
   });
 });
 
-describe('migration 0057: runs.prompt_template', () => {
+describe('migration 0058: runs.prompt_template', () => {
   let old: Awaited<ReturnType<typeof startPgAt>>;
   const orgId = randomUUID();
 

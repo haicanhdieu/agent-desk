@@ -20,7 +20,7 @@ afterAll(async () => {
   await env?.stop();
 });
 
-describe('platform_prompt_templates (migration 0057)', () => {
+describe('platform_prompt_templates (migration 0058)', () => {
   it('has no org_id column and row level security is off', async () => {
     const cols = await owner.query<{ column_name: string }>(
       `select column_name from information_schema.columns where table_name = 'platform_prompt_templates'`,
@@ -35,7 +35,9 @@ describe('platform_prompt_templates (migration 0057)', () => {
   });
 
   it('lets the app role select, insert, update and delete', async () => {
-    await app.query(`insert into platform_prompt_templates (purpose, template) values ('ticket-execution', 'a')`);
+    await app.query(
+      `insert into platform_prompt_templates (purpose, template, updated_by) values ('ticket-execution', 'a', 'admin-1')`,
+    );
     const read = await app.query<{ template: string }>(`select template from platform_prompt_templates`);
     expect(read.rows.map((r) => r.template)).toEqual(['a']);
     await app.query(`update platform_prompt_templates set template = 'b' where purpose = 'ticket-execution'`);
@@ -47,16 +49,20 @@ describe('platform_prompt_templates (migration 0057)', () => {
   });
 
   it('rejects a second row for the same purpose', async () => {
-    await app.query(`insert into platform_prompt_templates (purpose, template) values ('ticket-execution', 'a')`);
+    await app.query(
+      `insert into platform_prompt_templates (purpose, template, updated_by) values ('ticket-execution', 'a', 'admin-1')`,
+    );
     await expect(
-      app.query(`insert into platform_prompt_templates (purpose, template) values ('ticket-execution', 'b')`),
+      app.query(
+        `insert into platform_prompt_templates (purpose, template, updated_by) values ('ticket-execution', 'b', 'admin-1')`,
+      ),
     ).rejects.toMatchObject({ code: '23505' });
     await app.query(`delete from platform_prompt_templates`);
   });
 
   it('rejects an unknown purpose', async () => {
     await expect(
-      app.query(`insert into platform_prompt_templates (purpose, template) values ('x', 'a')`),
+      app.query(`insert into platform_prompt_templates (purpose, template, updated_by) values ('x', 'a', 'admin-1')`),
     ).rejects.toMatchObject({ code: '23514' });
   });
 

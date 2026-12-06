@@ -458,9 +458,10 @@ describe('prompt preview', () => {
   });
 
   it('with a saved template the lines are the rendered saved text', async () => {
-    await asOwner('insert into platform_prompt_templates (purpose, template) values ($1, $2)', [
+    await asOwner('insert into platform_prompt_templates (purpose, template, updated_by) values ($1, $2, $3)', [
       'ticket-execution',
       'Open {{ticket_url}}\nRepo: {{repository}}\nAsk: {{user_args}}',
+      'seed-admin',
     ]);
     const res = await preview();
     expect(res.statusCode).toBe(200);

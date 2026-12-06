@@ -19,7 +19,7 @@
 - Validation failures are 400 problem+json with pointer `/template`, not 422. First create for a purpose is 201; a second is 409; DELETE is 204 then 404.
 - No provider names in tables, types, routes or default text; default names the CLI generically ("the code host's command-line client (for example gh)"), no `{{cli}}`.
 - Audit actions `system_prompt.updated` and `system_prompt.restored`, targetType `prompt_template`, targetId = row id; payload is action and length, never the body.
-- No new dependency, no env var, no workflow or signal change. Never edit an applied migration; 0057 is new.
+- No new dependency, no env var, no workflow or signal change. Never edit an applied migration; 0058 is new.
 - UI: design tokens only, CSS Modules, ds `TextArea`, every state in the spec has a story.
 
 ## Review Focus
@@ -43,7 +43,7 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 | Wave | Task | Depends on |
 | ---- | ---- | ---------- |
 | 1 | Task 1: Contracts foundation (permissions, routes, template schema, default text) | none |
-| 1 | Task 2: Database table, runs snapshot column, migration 0057, ADR and docs | none |
+| 1 | Task 2: Database table, runs snapshot column, migration 0058, ADR and docs | none |
 | 2 | Task 3: Core prompt rendering and buildPrompt | Task 1 |
 | 2 | Task 8: Web components PlaceholderList and RestoreDefaultDialog (Storybook) | Task 1 |
 | 2 | Task 9: Web mocks for platform prompt templates | Task 1 |
@@ -59,7 +59,7 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 ```mermaid
 graph LR
   T1["1: Contracts foundation (permissions, routes, template schema, default text)"]
-  T2["2: Database table, runs snapshot column, migration 0057, ADR and docs"]
+  T2["2: Database table, runs snapshot column, migration 0058, ADR and docs"]
   T3["3: Core prompt rendering and buildPrompt"]
   T4["4: Intake snapshot and template reader"]
   T5["5: Worker startRun renders the run's snapshot"]
@@ -132,7 +132,7 @@ graph LR
 - [x] **Step 4: Run** `pnpm --filter @agentdesk/contracts test && pnpm --filter @agentdesk/contracts typecheck`. Expected: PASS.
 - [x] **Step 5: Commit** `feat(contracts): platform prompt template routes, permissions and default text`.
 
-### Task 2: Database table, runs snapshot column, migration 0057, ADR and docs
+### Task 2: Database table, runs snapshot column, migration 0058, ADR and docs
 
 **Depends on:** none
 
@@ -159,9 +159,9 @@ graph LR
 
 - [x] **Step 1: Write failing tests** in `platform-prompt-templates.int.test.ts` (rls.int.test.ts style): table has no `org_id` and RLS off; the app role can select, insert, update and delete; a second insert of `'ticket-execution'` fails on the unique constraint; purpose `'x'` fails the check. In `migrate.int.test.ts`: `runs.prompt_template` is nullable and rows migrated from existing data read null.
 - [x] **Step 2: Run** `pnpm --filter @agentdesk/db test -- platform-prompt-templates migrate`. Expected: FAIL.
-- [x] **Step 3: Implement** schema, run `pnpm --filter @agentdesk/db generate` for 0057 (journal, snapshot), add grants by hand in the SQL like 0052, append the checksum line to `applied-migrations.sha256` as that file's own check requires. Write the ADR (exception to org_id/RLS for platform data; snapshot at intake), update `database.md` section 2 and the 2026-11-13 spec note.
+- [x] **Step 3: Implement** schema, run `pnpm --filter @agentdesk/db generate` for 0058 (journal, snapshot), add grants by hand in the SQL like 0052, append the checksum line to `applied-migrations.sha256` as that file's own check requires. Write the ADR (exception to org_id/RLS for platform data; snapshot at intake), update `database.md` section 2 and the 2026-11-13 spec note.
 - [x] **Step 4: Run** the same command plus `pnpm --filter @agentdesk/db typecheck`. Expected: PASS.
-- [x] **Step 5: Commit** `feat(db): platform_prompt_templates table and runs.prompt_template (0057)`.
+- [x] **Step 5: Commit** `feat(db): platform_prompt_templates table and runs.prompt_template (0058)`.
 
 ### Task 3: Core prompt rendering and `buildPrompt`
 

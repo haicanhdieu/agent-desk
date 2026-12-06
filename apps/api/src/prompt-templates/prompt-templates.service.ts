@@ -4,12 +4,12 @@ import { renderPromptTemplate } from '@agentdesk/core';
 import { platformPromptTemplates, user, type Db } from '@agentdesk/db';
 import {
   PROMPT_PREVIEW_VALUES,
+  PromptPurpose,
   pageWindow,
   toPage,
   type CreatePromptTemplateRequest,
   type Page,
   type PageQuery,
-  type PromptPurpose,
   type PromptPreviewResponse,
   type PromptTemplateBody,
   type PromptTemplateDto,
@@ -17,25 +17,22 @@ import {
 import { writePlatformAuditEntry } from '../audit/platform-audit-entry';
 import { DB } from '../db/db.module';
 
-/** Used only when a row has no recorded author (rows written outside the API). */
-const UNKNOWN_AUTHOR = '00000000-0000-0000-0000-000000000000';
-
 type Row = {
   id: string;
   purpose: string;
   template: string;
   updatedAt: Date;
-  updatedBy: string | null;
+  updatedBy: string;
   updatedByName: string | null;
 };
 
 function toDto(row: Row): PromptTemplateDto {
   return {
     id: row.id,
-    purpose: row.purpose as PromptPurpose,
+    purpose: PromptPurpose.parse(row.purpose),
     template: row.template,
     updatedAt: row.updatedAt.toISOString(),
-    updatedBy: row.updatedBy ?? UNKNOWN_AUTHOR,
+    updatedBy: row.updatedBy,
     ...(row.updatedByName === null ? {} : { updatedByName: row.updatedByName }),
   };
 }

@@ -1251,7 +1251,7 @@ describe('processTicketEvent: prompt template snapshot', () => {
   const saveTemplate = (template: string) =>
     db.orm
       .insert(platformPromptTemplates)
-      .values({ purpose: 'ticket-execution', template })
+      .values({ purpose: 'ticket-execution', template, updatedBy: 'seed-admin' })
       .onConflictDoUpdate({ target: platformPromptTemplates.purpose, set: { template } });
   const clearTemplates = () => db.orm.delete(platformPromptTemplates);
   const runWith = async (ref: string) => {

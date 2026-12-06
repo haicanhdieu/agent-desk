@@ -3,7 +3,7 @@ CREATE TABLE "platform_prompt_templates" (
 	"purpose" text NOT NULL,
 	"template" text NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_by" text,
+	"updated_by" text NOT NULL,
 	CONSTRAINT "platform_prompt_templates_purpose_key" UNIQUE("purpose"),
 	CONSTRAINT "platform_prompt_templates_purpose_check" CHECK ("platform_prompt_templates"."purpose" in ('ticket-execution'))
 );

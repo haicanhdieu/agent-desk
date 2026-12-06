@@ -1133,7 +1133,7 @@ describe('createRunSecretAndJob prompt', () => {
       const acts = createRunActivities(deps());
       await asOwner((c) =>
         c.query(
-          `insert into platform_prompt_templates (purpose, template) values ('ticket-execution', 'LATER {{user_args}}')
+          `insert into platform_prompt_templates (purpose, template, updated_by) values ('ticket-execution', 'LATER {{user_args}}', 'seed-admin')
            on conflict (purpose) do update set template = excluded.template`,
         ),
       );

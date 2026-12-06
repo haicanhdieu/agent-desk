@@ -1141,7 +1141,7 @@ describe('denial table over every route, stream and terminal', () => {
     // a seeded platform template: the platform admin's update and remove act on it (it is the only row for its purpose)
     const promptText = PROMPT_PLACEHOLDERS.map((p) => p.token).join(' ');
     const seededTemplate = await t.db.pool.query<{ id: string }>(
-      "insert into platform_prompt_templates (purpose, template) values ('ticket-execution', $1) returning id",
+      "insert into platform_prompt_templates (purpose, template, updated_by) values ('ticket-execution', $1, 'seed-admin') returning id",
       [promptText],
     );
     const templateId = seededTemplate.rows[0]?.id;

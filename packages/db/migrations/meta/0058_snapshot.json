@@ -5307,7 +5307,7 @@
           "name": "updated_by",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         }
       },
       "indexes": {},
