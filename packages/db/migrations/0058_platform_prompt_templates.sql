@@ -9,5 +9,5 @@ CREATE TABLE "platform_prompt_templates" (
 );
 --> statement-breakpoint
 ALTER TABLE "runs" ADD COLUMN "prompt_template" text;--> statement-breakpoint
--- Hand-written: a platform table (no org_id, no RLS, ADR-0047); the app role gets DML only.
+-- Hand-written: a platform table (no org_id, no RLS, ADR-0048); the app role gets DML only.
 GRANT SELECT, INSERT, UPDATE, DELETE ON "platform_prompt_templates" TO agentdesk_app;

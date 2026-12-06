@@ -139,7 +139,7 @@ graph LR
 **Files:**
 
 - Create: `packages/db/src/schema/prompt-templates.ts`
-- Create: `packages/db/migrations/0057_platform_prompt_templates.sql`
+- Create: `packages/db/migrations/0058_platform_prompt_templates.sql`
 - Create: `packages/db/test/platform-prompt-templates.int.test.ts`
 - Modify: `packages/db/migrations/meta/_journal.json`
 - Create: `packages/db/migrations/meta/0057_snapshot.json`
