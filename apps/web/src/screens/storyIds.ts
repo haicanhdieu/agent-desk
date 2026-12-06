@@ -18,6 +18,7 @@ const resources = 'Screens/Resources';
 const connections = 'Screens/Connections';
 const systemPrompt = 'Screens/System prompt';
 const profile = 'Screens/Profile';
+const providerReturn = 'Screens/Provider return';
 
 /** The boards of design/prototype/project/canvas.json, in canvas order. */
 export const boardStories = {
@@ -784,6 +785,10 @@ export const stateStories = {
   PlatformAuditResourceLimits: { title: platform, exportName: 'PlatformAuditResourceLimits', board: 'PlatformAudit' },
   OrgAuditResourceLimits: { title: orgSettings, exportName: 'OrgAuditResourceLimits', board: 'OrgAudit' },
   DeskAuditResourceLimits: { title: desk, exportName: 'DeskAuditResourceLimits', board: 'DeskAudit' },
+  ProviderReturnWorking: { title: providerReturn, exportName: 'Working', board: 'ProfileLinking' },
+  ProviderReturnNothingToFinish: { title: providerReturn, exportName: 'NothingToFinish', board: 'OrgConnections' },
+  ProviderReturnFailed: { title: providerReturn, exportName: 'Failed', board: 'OrgConnections' },
+  ProviderReturnLinkFailed: { title: providerReturn, exportName: 'LinkFailed', board: 'ProfileLinking' },
 } as const satisfies Record<string, BoardStory & { board: BoardName }>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

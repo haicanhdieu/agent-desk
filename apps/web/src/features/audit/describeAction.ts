@@ -21,6 +21,7 @@ const PAST: Record<string, string> = {
   end: 'ended',
   cancel: 'cancelled',
   finish: 'finished',
+  complete: 'completed',
   resume: 'resumed',
   stop: 'stopped',
   close: 'closed',
