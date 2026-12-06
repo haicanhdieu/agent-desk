@@ -148,7 +148,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(128);
+    expect(Object.keys(flat)).toHaveLength(130);
     expect(flat['providers.list']).toMatchObject({ method: 'GET', path: '/api/providers' });
     expect(flat['connections.connectForm']).toMatchObject({ method: 'POST', path: '/api/connections/:provider' });
     expect(flat['connections.reconnect']).toMatchObject({
