@@ -23,6 +23,8 @@ describe('linked_accounts table', () => {
     env = await startPg();
     // The app role: DML only, the way the api and worker connect.
     pool = new pg.Pool({ connectionString: env.appUrl, max: 2 });
+    // Stopping the container ends idle clients with 57P01; without a listener that is an unhandled error.
+    pool.on('error', () => undefined);
   }, 180_000);
 
   afterAll(async () => {
