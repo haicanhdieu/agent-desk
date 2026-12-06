@@ -18,6 +18,11 @@ describe('SignIn', () => {
     expect(container).not.toHaveTextContent('Single user per project');
   });
 
+  it('gives the main landmark the id the skip link targets', () => {
+    render(<SignIn signInHref="/x" />);
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+  });
+
   it('links "Sign in with GitHub" to signInHref', () => {
     render(<SignIn signInHref="/auth/github" />);
     expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toHaveAttribute('href', '/auth/github');

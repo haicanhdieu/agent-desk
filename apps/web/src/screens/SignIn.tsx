@@ -35,7 +35,7 @@ export function SignIn({
   // With an operator-configured identity provider the page no longer speaks of GitHub alone.
   const several = methods.oidc.length > 0;
   return (
-    <main className={styles.signIn}>
+    <main id="main" className={styles.signIn}>
       <div className={styles.signInLeft}>
         <Brand size={26} />
         <div className={styles.signInCopy}>

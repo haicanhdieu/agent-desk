@@ -814,6 +814,13 @@ const impl: Impl = {
         ? conn
         : db().connections.find((c) => c.id === body.boardConnectionId && c.orgId === orgId);
     if (!boardConn) throw invalid('/boardConnectionId', 'Unknown connection.');
+    // As the API: a named board must be one the board connection lists (a 400 on `/boardPath`).
+    if (
+      body.boardConnectionId !== undefined &&
+      !(boardFixtures[boardConn.id] ?? []).some((b) => b.path === body.boardPath)
+    ) {
+      throw invalid('/boardPath', 'board is not accessible through this connection');
+    }
     if (!(db().repos[conn.id] ?? []).some((r) => r.repoPath === body.repoPath)) {
       throw invalid('/repoPath', 'The connection cannot see this repository.');
     }

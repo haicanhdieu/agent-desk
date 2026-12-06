@@ -619,6 +619,22 @@ describe('MSW handler semantics', () => {
     expect(p).toMatchObject({ repoPath: 'harbor-labs/payments-ledger', boardPath: 'harbor-labs/invoicer-web' });
   });
 
+  it('refuses a board path that the board connection does not list, as the API does', async () => {
+    const err = await rejection(
+      api.projects.create({
+        body: {
+          codeConnectionId: ids.connection.harbor,
+          repoPath: 'harbor-labs/payments-ledger',
+          boardConnectionId: ids.connection.harbor,
+          boardPath: 'harbor-labs/no-such-board',
+          triggerMode: 'webhook',
+        },
+      }),
+    );
+    expect(err.status).toBe(400);
+    expect(err.errors?.[0]?.pointer).toBe('/boardPath');
+  });
+
   it('creates a project at setup step agent with an agent and a connection', async () => {
     const p = await api.projects.create({
       body: {
