@@ -1998,9 +1998,9 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Covers BR-12 (mixed), BR-17, BR-34, BR-35, BR-36, BR-42: TC-12.1, TC-17.1, TC-17.2, TC-34.1, TC-35.1, TC-36.1, TC-36.2 (`mixed-project.spec.ts`); TC-42.1, TC-42.2 (`ticket-refs.spec.ts`).
 
-- [ ] **Step 1: Write** both specs.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/mixed-project.spec.ts e2e/local/ticket-refs.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for mixed projects and provider ids`.
+- [x] **Step 1: Write** both specs.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/mixed-project.spec.ts e2e/local/ticket-refs.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for mixed projects and provider ids`.
 
 ### Task 55: CI rows and coverage floors for Jira and Trello
 
