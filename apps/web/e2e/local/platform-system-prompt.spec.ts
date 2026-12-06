@@ -325,9 +325,9 @@ test.describe('BR-14: a run uses the saved template', () => {
 
 test.describe('BR-15: earlier runs keep their prompt', () => {
   async function newRun(page: Page, args: string, tail = ''): Promise<string> {
-    const { projectId } = await projectFor(page);
+    const { handle, projectId } = await projectFor(page);
     const number = await addFakeTicket(page, 'issue');
-    const comment = await commentOn(page, projectId, number, `/code-review ${args}${tail}`);
+    const comment = await commentOn(page, projectId, number, `/code-review ${args}${tail}`, handle);
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
     const runId = comment.runId ?? '';
     await expect
