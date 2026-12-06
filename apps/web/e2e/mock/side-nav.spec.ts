@@ -2181,6 +2181,8 @@ test.describe('BR-6: the side menu stays in place', () => {
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: 'Runs' })).toBeVisible();
     const heading = page.getByRole('heading', { level: 1, name: 'Runs' });
+    await expect(heading).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
     const before = await box(heading);
     const open = menu.getByRole('link', { name: 'Open repository' });
     await open.scrollIntoViewIfNeeded();
