@@ -1955,11 +1955,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 - Consumes: Task 49 `pollCursors.side`; Task 14 side-aware intake.
 - Produces: replaces the Task 14 placeholder: in a project whose board connection differs from its code connection, code-side events start runs only for `ticketKind 'pr'` (change requests); code-host issues record `ignored_target` (BR-35); the commenter is recognised through their linked account at the code provider; replies go to the change request. Polling a mixed project polls the board (side `board` cursor) and the code plugin's `pollChangeRequestEvents` (side `code` cursor); same-connection projects poll once as today.
 
-- [ ] **Step 1: Write failing tests**: intake int: `a change-request comment in a mixed project creates a run with ticket_side code` (BR-34), `a code-host issue comment in a mixed project creates nothing` (BR-35), `a same-connection project still handles issues and PRs as today` (BR-28); worker: `a mixed project keeps separate board and code cursors`, `code-side rate limiting backs off without stopping board polling` (time-skipping env).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test:integration -- intake` and `pnpm --filter @agentdesk/worker test -- poll.retry` and `pnpm --filter @agentdesk/worker test:integration -- poll`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): start runs from change-request comments in mixed projects`.
+- [x] **Step 1: Write failing tests**: intake int: `a change-request comment in a mixed project creates a run with ticket_side code` (BR-34), `a code-host issue comment in a mixed project creates nothing` (BR-35), `a same-connection project still handles issues and PRs as today` (BR-28); worker: `a mixed project keeps separate board and code cursors`, `code-side rate limiting backs off without stopping board polling` (time-skipping env).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test:integration -- intake` and `pnpm --filter @agentdesk/worker test -- poll.retry` and `pnpm --filter @agentdesk/worker test:integration -- poll`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(core): start runs from change-request comments in mixed projects`.
 
 ### Task 53: Web: mixed run refs on run detail and runs list
 

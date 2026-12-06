@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { Provider } from '@agentdesk/contracts';
 import {
   ProviderReauthRequiredError,
@@ -80,16 +80,31 @@ const NO_RUNNABLE_PROJECT = 'none' as const;
 type PollResult = Awaited<ReturnType<BoundBoard['pollEvents']>>;
 
 interface Loaded {
-  project: { boardConnectionId: string; boardPath: string; provider: Provider; pollIntervalSeconds: number };
-  cursor: typeof pollCursors.$inferSelect;
+  project: {
+    boardConnectionId: string;
+    codeConnectionId: string;
+    boardPath: string;
+    repoPath: string;
+    provider: Provider;
+    pollIntervalSeconds: number;
+  };
+  cursor: PollCursorRow;
+  /** Only a mixed project (board and code on different connections) polls the code connection too. */
+  code?: { provider: Provider; cursor: PollCursorRow };
 }
+
+/** Which of a project's connections a cursor polls: tickets on the board, or change-request comments on the code host. */
+type PollSide = 'board' | 'code';
+type PollCursorRow = typeof pollCursors.$inferSelect;
 
 async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeof NO_RUNNABLE_PROJECT> {
   return withOrg(db, input.orgId, async (tx) => {
     const rows = await tx
       .select({
         boardConnectionId: projects.boardConnectionId,
+        codeConnectionId: projects.codeConnectionId,
         boardPath: projects.boardPath,
+        repoPath: projects.repoPath,
         triggerMode: projects.triggerMode,
         pollIntervalSeconds: projects.pollIntervalSeconds,
         provider: connections.provider,
@@ -100,78 +115,112 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
       .limit(1);
     const row = rows[0];
     if (!row || row.triggerMode !== 'polling') return NO_RUNNABLE_PROJECT;
-    // A polling project without a cursor row starts now (same rule as switching to polling).
+    const mixed = row.codeConnectionId !== row.boardConnectionId;
+    const codeProvider = mixed
+      ? (
+          await tx
+            .select({ provider: connections.provider })
+            .from(connections)
+            .where(eq(connections.id, row.codeConnectionId))
+        )[0]?.provider
+      : undefined;
+    // A mixed project whose code connection is gone has nothing to poll on that side.
+    const sides: PollSide[] = mixed && codeProvider === undefined ? ['board'] : mixed ? ['board', 'code'] : ['board'];
+    // A polling project without a cursor row starts now (same rule as switching to polling); a mixed one has one per side.
     await tx
       .insert(pollCursors)
-      .values({ projectId: input.projectId, orgId: input.orgId, since: now })
+      .values(sides.map((side) => ({ projectId: input.projectId, orgId: input.orgId, side, since: now })))
       .onConflictDoNothing();
-    const cursor = (await tx.select().from(pollCursors).where(eq(pollCursors.projectId, input.projectId)))[0];
+    const cursorRows = await tx.select().from(pollCursors).where(eq(pollCursors.projectId, input.projectId));
+    const cursor = cursorRows.find((c) => c.side === 'board');
     if (!cursor) return NO_RUNNABLE_PROJECT;
+    const codeCursor = cursorRows.find((c) => c.side === 'code');
     return {
       project: {
         boardConnectionId: row.boardConnectionId,
+        codeConnectionId: row.codeConnectionId,
         boardPath: row.boardPath,
+        repoPath: row.repoPath,
         provider: Provider.parse(row.provider),
         pollIntervalSeconds: row.pollIntervalSeconds,
       },
       cursor,
+      ...(codeProvider !== undefined && codeCursor
+        ? { code: { provider: Provider.parse(codeProvider), cursor: codeCursor } }
+        : {}),
     };
   });
 }
 
-const patchCursor = (db: Db, input: PollInput, set: Partial<typeof pollCursors.$inferInsert>) =>
-  withOrg(db, input.orgId, (tx) => tx.update(pollCursors).set(set).where(eq(pollCursors.projectId, input.projectId)));
+const patchCursor = (
+  db: Db,
+  input: PollInput,
+  set: Partial<typeof pollCursors.$inferInsert>,
+  side: PollSide = 'board',
+) =>
+  withOrg(db, input.orgId, (tx) =>
+    tx
+      .update(pollCursors)
+      .set(set)
+      .where(and(eq(pollCursors.projectId, input.projectId), eq(pollCursors.side, side))),
+  );
 
 /**
  * One poll tick (spec 6.4). A project that is gone or no longer polling is a no-op that deletes its own orphaned
  * Schedule. A tick before `next_poll_at` returns at once. The cursor is persisted only after every event was
  * processed (dedupe makes a re-delivery harmless), so a failed tick re-reads the same comments next time.
  */
-export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOutcome> {
-  const now = deps.clock.now();
-  const loaded = await load(deps.db, input, now);
-  if (loaded === NO_RUNNABLE_PROJECT) {
-    try {
-      await deps.schedules.remove(input.projectId);
-    } catch (err) {
-      deps.log?.warn('orphan poll schedule delete failed', { err: err instanceof Error ? err.name : 'unknown' });
-    }
-    return 'ok';
-  }
-  const { project, cursor } = loaded;
+/** One tick of one side: the board's tickets, or (mixed projects) the code connection's change-request comments. */
+async function pollSide(
+  deps: PollDeps,
+  input: PollInput,
+  project: Loaded['project'],
+  side: PollSide,
+  cursor: PollCursorRow,
+  provider: Provider,
+  now: Date,
+): Promise<PollOutcome> {
   if (cursor.pausedReason === 'token_revoked') return { pause: 'token_revoked' };
   if (cursor.nextPollAt && now < cursor.nextPollAt) return 'skipped';
 
+  const failBackoff = () => backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now, side);
   const healthy = { lastError: null, failures: 0, nextPollAt: null, pausedReason: null, lastPolledAt: now };
+  const since = { since: (cursor.since ?? now).toISOString(), etag: cursor.etag };
   let result: PollResult;
   try {
     // The host marks the connection revoked on a reauth; a plugin that was removed cannot be loaded (back-off).
-    const bound = await deps.host.load(input.orgId, project.boardConnectionId);
-    if (!bound) return backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now);
-    result = await bound.board().pollEvents({
-      boardPath: project.boardPath,
-      cursor: { since: (cursor.since ?? now).toISOString(), etag: cursor.etag },
-    });
+    const bound = await deps.host.load(
+      input.orgId,
+      side === 'board' ? project.boardConnectionId : project.codeConnectionId,
+    );
+    if (!bound) return failBackoff();
+    result =
+      side === 'board'
+        ? await bound.board().pollEvents({ boardPath: project.boardPath, cursor: since })
+        : await bound.code().pollChangeRequestEvents({ repoPath: project.repoPath, cursor: since });
   } catch (err) {
     if (err instanceof ProviderReauthRequiredError) {
-      await patchCursor(deps.db, input, {
-        lastPolledAt: now,
-        lastError: 'connection credentials were rejected by the provider',
-        pausedReason: 'token_revoked',
-      });
+      await patchCursor(
+        deps.db,
+        input,
+        {
+          lastPolledAt: now,
+          lastError: 'connection credentials were rejected by the provider',
+          pausedReason: 'token_revoked',
+        },
+        side,
+      );
       return { pause: 'token_revoked' };
     }
     if (err instanceof ProviderUnavailableError && err.rateLimited && err.retryAfter !== undefined) {
-      return rateLimitPause(deps, input, new Date(err.retryAfter), now, () =>
-        backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now),
-      );
+      return rateLimitPause(deps, input, new Date(err.retryAfter), now, failBackoff, side);
     }
-    return backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now);
+    return failBackoff();
   }
 
   switch (result.kind) {
     case 'not_modified':
-      await patchCursor(deps.db, input, healthy);
+      await patchCursor(deps.db, input, healthy, side);
       return 'not_modified';
     case 'events': {
       const log = deps.log && {
@@ -188,19 +237,41 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
       };
       try {
         for (const event of result.events) {
-          await processTicketEvent(intake, { ...event, provider: project.provider, side: 'board' }, 'poll', input);
+          await processTicketEvent(intake, { ...event, provider, side }, 'poll', input);
         }
       } catch {
-        return backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now);
+        return failBackoff();
       }
-      await patchCursor(deps.db, input, {
-        ...healthy,
-        since: new Date(result.cursor.since),
-        etag: result.cursor.etag,
-      });
+      await patchCursor(
+        deps.db,
+        input,
+        { ...healthy, since: new Date(result.cursor.since), etag: result.cursor.etag },
+        side,
+      );
       return 'ok';
     }
   }
+}
+
+export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOutcome> {
+  const now = deps.clock.now();
+  const loaded = await load(deps.db, input, now);
+  if (loaded === NO_RUNNABLE_PROJECT) {
+    try {
+      await deps.schedules.remove(input.projectId);
+    } catch (err) {
+      deps.log?.warn('orphan poll schedule delete failed', { err: err instanceof Error ? err.name : 'unknown' });
+    }
+    return 'ok';
+  }
+  const { project } = loaded;
+  const boardOutcome = await pollSide(deps, input, project, 'board', loaded.cursor, project.provider, now);
+  // The schedule is the board's: it is paused, or the project has one connection, and then there is nothing more to poll.
+  if (loaded.code === undefined || (typeof boardOutcome === 'object' && 'pause' in boardOutcome)) return boardOutcome;
+  // The code side keeps its own cursor, back-off and rate-limit window. Its outcome never pauses the schedule: the
+  // board keeps ticking while the code host is limited or failing.
+  await pollSide(deps, input, project, 'code', loaded.code.cursor, loaded.code.provider, now);
+  return boardOutcome;
 }
 
 /**
@@ -213,17 +284,23 @@ async function rateLimitPause(
   resetAt: Date,
   now: Date,
   fallback: () => Promise<PollOutcome>,
+  side: PollSide = 'board',
 ): Promise<PollOutcome> {
   const resetMs = resetAt.getTime();
   if (!Number.isFinite(resetMs)) return fallback();
   const maxHold = Math.max(deps.config.POLL_MAX_BACKOFF_SECONDS, 3600) * 1000;
   const until = new Date(Math.min(Math.max(resetMs, now.getTime()), now.getTime() + maxHold));
-  await patchCursor(deps.db, input, {
-    lastPolledAt: now,
-    lastError: 'rate limited by the provider',
-    nextPollAt: until,
-    pausedReason: 'rate_limited',
-  });
+  await patchCursor(
+    deps.db,
+    input,
+    {
+      lastPolledAt: now,
+      lastError: 'rate limited by the provider',
+      nextPollAt: until,
+      pausedReason: 'rate_limited',
+    },
+    side,
+  );
   return { pause: 'rate_limited', until: until.toISOString() };
 }
 
@@ -234,16 +311,22 @@ async function backoff(
   intervalSeconds: number,
   failuresSoFar: number,
   now: Date,
+  side: PollSide = 'board',
 ): Promise<PollOutcome> {
   const failures = failuresSoFar + 1;
   const backoffSeconds = Math.min(intervalSeconds * 2 ** Math.min(failures, 30), deps.config.POLL_MAX_BACKOFF_SECONDS);
-  await patchCursor(deps.db, input, {
-    failures,
-    lastPolledAt: now,
-    // Generic text only: provider error messages can carry URLs or tokens.
-    lastError: 'poll failed (network or provider error)',
-    nextPollAt: new Date(now.getTime() + backoffSeconds * 1000),
-  });
+  await patchCursor(
+    deps.db,
+    input,
+    {
+      failures,
+      lastPolledAt: now,
+      // Generic text only: provider error messages can carry URLs or tokens.
+      lastError: 'poll failed (network or provider error)',
+      nextPollAt: new Date(now.getTime() + backoffSeconds * 1000),
+    },
+    side,
+  );
   return { backoffSeconds };
 }
 
@@ -262,14 +345,13 @@ export async function pausePollSchedule(deps: PollDeps, input: PausePollInput): 
 export async function resumePollSchedule(deps: PollDeps, input: ResumePollInput): Promise<ResumeResult> {
   const now = deps.clock.now();
   const cursor = await withOrg(deps.db, input.orgId, async (tx) => {
-    const row = (await tx.select().from(pollCursors).where(eq(pollCursors.projectId, input.projectId)))[0];
+    // The schedule belongs to the board side; the code side (mixed projects) never pauses it.
+    const onBoard = and(eq(pollCursors.projectId, input.projectId), eq(pollCursors.side, 'board'));
+    const row = (await tx.select().from(pollCursors).where(onBoard))[0];
     if (!row) return undefined;
     if (row.pausedReason === 'rate_limited' && row.nextPollAt && row.nextPollAt > now) return row;
     if (row.pausedReason === 'rate_limited') {
-      await tx
-        .update(pollCursors)
-        .set({ pausedReason: null, nextPollAt: null })
-        .where(eq(pollCursors.projectId, input.projectId));
+      await tx.update(pollCursors).set({ pausedReason: null, nextPollAt: null }).where(onBoard);
     }
     return row;
   });
