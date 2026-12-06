@@ -42,6 +42,24 @@ To let people sign in with your identity provider (Okta, Keycloak, Entra), set `
 3. Restart the api: the list is read at boot, so adding, changing or removing a provider needs a restart.
 4. A person needs a verified email at the provider, and an invitation (or a platform-admin entry) as for any new user. An email that already belongs to an Agent Desk user is refused until that person adds the method from their Profile.
 
+### Jira and Trello (optional)
+
+Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `PROVIDER_PLUGINS` and restart the api and worker ([ADR-0045](../adr/0045-provider-plugin-sdk-and-independent-plugin-packages.md)).
+
+**Jira.** The pasted token way (site URL, email, API token) needs no deployment config. To offer "Sign in with Atlassian":
+
+1. In the Atlassian developer console, create an OAuth 2.0 (3LO) app with the scopes `read:jira-work`, `write:jira-work`, `read:me` and offline access.
+2. Register the callback URL `<PUBLIC_ORIGIN>/api/connections/jira/callback`.
+3. Set `JIRA_CLIENT_ID` and `JIRA_CLIENT_SECRET` and restart. One grant can cover several sites; the connection uses the first site Atlassian lists and shows its name, so use the token way for another site.
+4. Connecting also tries to register a `comment_created` webhook. That needs Jira admin permission on the site; if it is refused the api logs it and the project keeps polling.
+
+**Trello.**
+
+1. Create a Trello Power-Up to get an API key and secret, and set `TRELLO_API_KEY` and `TRELLO_API_SECRET`.
+2. Webhook deliveries are signed with that secret, so a webhook is registered only for a connection made with the deployment's own key. A connection made with a pasted key (the "API key and token" way) is polled.
+3. At connect, one webhook is registered for each of the first 20 open boards. Boards past the 20th have no webhook and are polled; the api logs the failed registration.
+4. Trello calls the callback with `HEAD` before it accepts a webhook, so the callback `<PUBLIC_ORIGIN>/webhooks/trello/<org>/<connection>` must be reachable from the internet.
+
 [`.env.example`](../../.env.example) is the reference list of every key with a development value. Keep secrets in your secret store, not in the repository.
 
 ## 3. Create the database roles and migrate
