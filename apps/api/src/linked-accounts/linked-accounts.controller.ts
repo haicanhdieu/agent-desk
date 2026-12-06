@@ -1,10 +1,11 @@
-import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Res } from '@nestjs/common';
-import type { FastifyReply } from 'fastify';
+import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { routes, type LinkStartResponse, type LinkedAccountsDto } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { CurrentSessionUser, type SessionUser } from '../access/session-user';
 import { routePath } from '../common/route-path';
 import { ZodPipe } from '../common/zod-validation';
+import { readLinkNonce } from './link-state';
 import { LinkedAccountsService } from './linked-accounts.service';
 
 const ProviderParam = new ZodPipe(routes.me.startLink.params.shape.provider);
@@ -23,11 +24,14 @@ export class LinkedAccountsController {
 
   @Post(routePath(routes.me.startLink))
   @HttpCode(200)
-  start(
+  async start(
     @CurrentSessionUser() user: SessionUser,
     @Param('provider', ProviderParam) provider: string,
+    @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<LinkStartResponse> {
-    return this.service.start(user.userId, provider);
+    const { body, setCookie } = await this.service.start(user.userId, provider);
+    void reply.header('set-cookie', setCookie);
+    return body;
   }
 
   /** Where the provider sends the browser back; it shares the `me.startLink` access entry (user scope). */
@@ -36,9 +40,16 @@ export class LinkedAccountsController {
     @CurrentSessionUser() user: SessionUser,
     @Param('provider', ProviderParam) provider: string,
     @Query(CallbackQuery) params: Record<string, string>,
+    @Req() req: FastifyRequest,
     @Res() reply: FastifyReply,
   ): Promise<void> {
-    const location = await this.service.complete(provider, params, user.userId);
+    const { location, setCookie } = await this.service.complete(
+      provider,
+      params,
+      user.userId,
+      readLinkNonce(req.headers.cookie),
+    );
+    void reply.header('set-cookie', setCookie);
     void reply.redirect(location, 302);
   }
 

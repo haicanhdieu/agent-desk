@@ -15,7 +15,7 @@ import { loadAccess, type InstalledProvider, type PluginHost } from '@agentdesk/
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
-import { signLinkState, verifyLinkState } from './link-state';
+import { clearLinkNonceCookie, linkNonceCookie, nonceMatches, signLinkState, verifyLinkState } from './link-state';
 
 type NeededBy = LinkedAccountsDto[number]['neededBy'];
 
@@ -138,7 +138,7 @@ export class LinkedAccountsService {
   }
 
   /** The provider's authorize URL for a state bound to this user and provider; asks to choose an account when one is linked. */
-  async start(userId: string, provider: string): Promise<LinkStartResponse> {
+  async start(userId: string, provider: string): Promise<{ body: LinkStartResponse; setCookie: string }> {
     const part = this.identityProvider(provider).runtime().identity;
     if (!part) throw new NotFoundException(NOT_FOUND);
     const [existing] = await this.db.orm
@@ -146,13 +146,15 @@ export class LinkedAccountsService {
       .from(linkedAccounts)
       .where(and(eq(linkedAccounts.userId, userId), eq(linkedAccounts.provider, provider)))
       .limit(1);
-    const state = signLinkState(this.config.BETTER_AUTH_SECRET, { userId, provider, nonce: randomUUID() });
+    const nonce = randomUUID();
+    const state = signLinkState(this.config.BETTER_AUTH_SECRET, { userId, provider, nonce });
     try {
-      return await part.startLink({
+      const body = await part.startLink({
         state,
         redirectUri: this.redirectUri(provider),
         ...(existing ? { selectAccount: true } : {}),
       });
+      return { body, setCookie: linkNonceCookie(nonce, this.secureCookies()) };
     } catch (e) {
       this.logger.warn(`link start refused provider=${provider} error=${e instanceof Error ? e.name : 'unknown'}`);
       throw new ServiceUnavailableException('The provider is not available');
@@ -160,19 +162,41 @@ export class LinkedAccountsService {
   }
 
   /**
-   * Finishes a link and answers the Profile address to send the browser to. The state must be ours, unexpired, for this
-   * provider and for the user who is signed in now (a forged, expired or foreign state is refused). The state carries no
-   * single-use mark: the provider's own one-time code is the replay guard, and redeeming twice only reports
-   * `already_yours`. Tokens are never kept: only the external id and login are stored.
+   * Finishes a link and answers the Profile address to send the browser to, and the cookie header that clears the
+   * nonce. The state must be ours, unexpired, for this provider and for the user who is signed in now, and its nonce
+   * must match the cookie set at start (so it is bound to that browser); the cookie is cleared here, so a state works
+   * once (a forged, expired, foreign or replayed state is refused and adds no row). Tokens are never kept: only the
+   * external id and login are stored.
    */
-  async complete(provider: string, params: Record<string, string>, sessionUserId: string): Promise<string> {
+  async complete(
+    provider: string,
+    params: Record<string, string>,
+    sessionUserId: string,
+    cookieNonce: string | undefined,
+  ): Promise<{ location: string; setCookie: string }> {
     const state = verifyLinkState(this.config.BETTER_AUTH_SECRET, params['state'] ?? '');
     if (!state) throw new BadRequestException('Invalid or expired link state');
     if (state.userId !== sessionUserId) throw new ForbiddenException('Link state belongs to another user');
     if (state.provider !== provider) throw new BadRequestException('Invalid or expired link state');
+    if (!nonceMatches(state.nonce, cookieNonce)) throw new BadRequestException('Invalid or expired link state');
     const part = this.identityProvider(provider).runtime().identity;
     if (!part) throw new NotFoundException(NOT_FOUND);
+    return {
+      location: await this.finish(provider, params, sessionUserId, part),
+      setCookie: clearLinkNonceCookie(this.secureCookies()),
+    };
+  }
 
+  private secureCookies(): boolean {
+    return this.config.PUBLIC_ORIGIN.startsWith('https://');
+  }
+
+  private async finish(
+    provider: string,
+    params: Record<string, string>,
+    sessionUserId: string,
+    part: NonNullable<ReturnType<InstalledProvider['runtime']>['identity']>,
+  ): Promise<string> {
     let who: { externalId: string; login: string };
     try {
       const { state: _state, ...providerParams } = params;

@@ -58,24 +58,29 @@ const start = (cookie: string, provider = 'fake') =>
   t.app.inject({ method: 'POST', url: `/api/me/linked-accounts/${provider}/start`, headers: { cookie } });
 
 /** The state and callback path that a start answered, as the provider's redirect would carry them back. */
-async function started(cookie: string, provider = 'fake'): Promise<{ state: string; path: string; url: URL }> {
+async function started(
+  cookie: string,
+  provider = 'fake',
+): Promise<{ state: string; path: string; url: URL; nonce: string }> {
   const res = await start(cookie, provider);
   const url = new URL((expectContract('me.startLink', res) as LinkStartResponse).url);
   const redirect = new URL(url.searchParams.get('redirect_uri') ?? '');
-  return { state: url.searchParams.get('state') ?? '', path: redirect.pathname, url };
+  const nonce = /ad_link_nonce=([^;]+)/.exec(String(res.headers['set-cookie']))?.[1] ?? '';
+  return { state: url.searchParams.get('state') ?? '', path: redirect.pathname, url, nonce };
 }
 
-const callback = (cookie: string, path: string, state: string, n: number) =>
+/** The browser's request back from the provider: its session cookie plus the nonce cookie start set, when it has one. */
+const callback = (cookie: string, path: string, state: string, n: number, nonce?: string) =>
   t.app.inject({
     method: 'GET',
     url: `${path}?state=${encodeURIComponent(state)}&account=${n}`,
-    headers: { cookie },
+    headers: { cookie: nonce === undefined ? cookie : `${cookie}; ad_link_nonce=${nonce}` },
   });
 
 /** Starts and completes a link; answers the callback's response. */
 async function link(cookie: string, n: number, provider = 'fake') {
   const s = await started(cookie, provider);
-  return callback(cookie, s.path, s.state, n);
+  return callback(cookie, s.path, s.state, n, s.nonce);
 }
 
 const outcome = (res: { statusCode: number; headers: Record<string, unknown> }): URLSearchParams => {
@@ -189,12 +194,35 @@ describe('linked accounts', () => {
     expect((await accountsAt(alice, 'fake')).map((a) => a.login)).not.toContain(`e2e-${n}`);
   });
 
-  it('a replayed state adds no row: the provider code is single-use and a second redeem only reports already_yours', async () => {
+  it('a replayed state is refused and adds no row: the nonce cookie is cleared at the callback', async () => {
+    const n = account();
+    const m = account();
+    const s = await started(alice);
+    const first = await callback(alice, s.path, s.state, n, s.nonce);
+    expect(outcome(first).get('link')).toBe('linked');
+    expect(String(first.headers['set-cookie'])).toMatch(/ad_link_nonce=;.*Max-Age=0/);
+    // The browser dropped the cookie; a leaked state with another provider code has none to present.
+    const replay = await callback(alice, s.path, s.state, m);
+    expect(replay.statusCode).toBe(400);
+    expect(await rowCount(`fake-acct-${m}`)).toBe(0);
+    expect(await rowCount(`fake-acct-${n}`)).toBe(1);
+  });
+
+  it('a state is bound to the browser that started it: another browser has no nonce cookie', async () => {
     const n = account();
     const s = await started(alice);
-    expect(outcome(await callback(alice, s.path, s.state, n)).get('link')).toBe('linked');
-    expect(outcome(await callback(alice, s.path, s.state, n)).get('link')).toBe('already_yours');
-    expect(await rowCount(`fake-acct-${n}`)).toBe(1);
+    expect((await callback(alice, s.path, s.state, n)).statusCode).toBe(400);
+    expect((await callback(alice, s.path, s.state, n, 'someone-elses-nonce')).statusCode).toBe(400);
+    expect(await rowCount(`fake-acct-${n}`)).toBe(0);
+  });
+
+  it('a callback for a provider that is not installed answers 404 and adds no row', async () => {
+    const n = account();
+    const userId = await userIdOf(t, 'alice');
+    const state = signLinkState(t.config.BETTER_AUTH_SECRET, { userId, provider: 'nope', nonce: 'n1' });
+    const res = await callback(alice, '/api/me/linked-accounts/nope/callback', state, n, 'n1');
+    expect(res.statusCode).toBe(404);
+    expect(await rowCount(`fake-acct-${n}`)).toBe(0);
   });
 
   it('an expired state is refused', async () => {
@@ -210,7 +238,19 @@ describe('linked accounts', () => {
   it('a forged state is refused', async () => {
     const n = account();
     const s = await started(alice);
-    const res = await callback(alice, s.path, `${s.state}x`, n);
+    const res = await callback(alice, s.path, `${s.state}x`, n, s.nonce);
+    expect(res.statusCode).toBe(400);
+    expect(await rowCount(`fake-acct-${n}`)).toBe(0);
+  });
+
+  it('a state whose payload was changed under the same signature is refused', async () => {
+    const n = account();
+    const s = await started(alice);
+    const [payload = '', sig = ''] = s.state.split('.');
+    const body = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>;
+    const exp = Number(body['exp']) + 60_000;
+    const tampered = Buffer.from(JSON.stringify({ ...body, exp })).toString('base64url');
+    const res = await callback(alice, s.path, `${tampered}.${sig}`, n, s.nonce);
     expect(res.statusCode).toBe(400);
     expect(await rowCount(`fake-acct-${n}`)).toBe(0);
   });
@@ -237,7 +277,7 @@ describe('linked accounts', () => {
     const res = await t.app.inject({
       method: 'GET',
       url: `${s.path}?state=${encodeURIComponent(s.state)}&account=..%2Fx`,
-      headers: { cookie: alice },
+      headers: { cookie: `${alice}; ad_link_nonce=${s.nonce}` },
     });
     expect(outcome(res).get('link')).toBe('failed');
   });
