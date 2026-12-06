@@ -2016,9 +2016,9 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Produces: unit rows for `plugin-jira`, `plugin-trello` (same shape as Task 35), floors 80/70, their `webhook.ts` and `connect.ts` in the sensitive globs, baselines from the first CI run. Protected files: waits for a human.
 
-- [ ] **Step 1: Add** the rows and entries.
-- [ ] **Step 2: Run** `pnpm test:scripts -- ci-matrix coverage-check`; expect PASS.
-- [ ] **Step 3: Commit** `ci: add Jira and Trello plugins to the unit matrix and coverage gates`.
+- [x] **Step 1: Add** the rows and entries.
+- [x] **Step 2: Run** `pnpm test:scripts -- ci-matrix coverage-check`; expect PASS.
+- [x] **Step 3: Commit** `ci: add Jira and Trello plugins to the unit matrix and coverage gates`.
 
 ## Phase 4: invitation chain
 
