@@ -14,7 +14,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { PrState } from '@agentdesk/contracts';
 import { connections, projects } from '@agentdesk/db';
@@ -263,7 +263,13 @@ export class FakeController {
       tx
         .select({ externalId: connections.externalId })
         .from(projects)
-        .innerJoin(connections, eq(connections.id, projects.boardConnectionId))
+        // `fake` is also a code host: in a mixed project its connection is the code side.
+        .innerJoin(
+          connections,
+          provider === 'fake'
+            ? or(eq(connections.id, projects.boardConnectionId), eq(connections.id, projects.codeConnectionId))
+            : eq(connections.id, projects.boardConnectionId),
+        )
         .where(and(eq(connections.provider, provider), projectId ? and(eq(projects.id, projectId), onPath) : onPath))
         .orderBy(desc(projects.createdAt))
         .limit(1),

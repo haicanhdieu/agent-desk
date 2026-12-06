@@ -109,6 +109,27 @@ describe('dev fake routes on the fake plugin package', () => {
     expect(row).toMatchObject({ ticketRef: 'FB-12', ticketTitle: 'Board ticket' });
   });
 
+  it('a fake code-side comment by webhook finds the project through its code connection', async () => {
+    const ticket = await post('/dev/fake/tickets', {
+      repoPath: 'dev/demo',
+      number: 13,
+      kind: 'pr',
+      title: 'Change request',
+    });
+    expect(ticket.statusCode).toBe(201);
+    const res = await post('/dev/fake/comments', {
+      provider: 'fake',
+      repoPath: 'dev/demo',
+      ticketNumber: 13,
+      body: '/fix please',
+      author: 'alice',
+      deliver: 'webhook',
+      projectId,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json()).toMatchObject({ outcome: expect.any(String) });
+  });
+
   it('a fake comment from an untrusted author reaches intake as untrusted and starts no run', async () => {
     const own = await post('/api/projects', {
       connectionId: codeConnectionId,
