@@ -36,7 +36,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
 
 type Msg = {
   id: number;
-  result?: { pid: number; tools: unknown[]; serverInfo: { name: string } };
+  result: { pid: number; tools: unknown[]; serverInfo: { name: string } };
   error?: unknown;
 };
 let dir: string;
@@ -145,20 +145,20 @@ describe('serena-mcp-proxy.mjs', () => {
 
 describe('dead language server', () => {
   it('starts a fresh Serena before the next call when the language server died', async () => {
-    const first = (await rpc('tools/call', { name: 'find_symbol', arguments: { crashLs: true } })).result!.pid;
+    const first = (await rpc('tools/call', { name: 'find_symbol', arguments: { crashLs: true } })).result.pid;
     await new Promise((r) => setTimeout(r, 300)); // the stderr line reaches the proxy
-    const second = (await callTool()).result!.pid;
+    const second = (await callTool()).result.pid;
     expect(second).not.toBe(first);
     expect(() => process.kill(first, 0)).toThrow();
-    expect((await callTool()).result!.pid).toBe(second); // and only once
+    expect((await callTool()).result.pid).toBe(second); // and only once
   });
 });
 
 describe('serena-power.sh', () => {
   it('restart gives a fresh Serena', async () => {
-    const first = (await callTool()).result!.pid;
+    const first = (await callTool()).result.pid;
     expect(powerCmd('restart').status).toBe(0);
-    expect((await callTool()).result!.pid).not.toBe(first);
+    expect((await callTool()).result.pid).not.toBe(first);
   });
 
   it('fails clearly when no proxy is running', () => {
