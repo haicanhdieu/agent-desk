@@ -354,6 +354,11 @@ describe('Profile states', () => {
     expect(screen.getAllByText('Added')).toHaveLength(2);
   });
 
+  it('shows the add-failed banner when the provider refused a new sign-in method', () => {
+    render(<Profile state="ready" {...base} banner={{ kind: 'addFailed' }} />);
+    expect(screen.getByText(/Could not add that sign-in method/)).toBeInTheDocument();
+  });
+
   it('marks a provider the deployment no longer serves as unavailable', () => {
     render(<Profile state="ready" {...base} unavailableProviderIds={['jira']} />);
     expect(within(screen.getByRole('region', { name: 'Jira' })).queryByRole('button', { name: /^Link/ })).toBeNull();

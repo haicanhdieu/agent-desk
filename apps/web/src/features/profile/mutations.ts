@@ -57,12 +57,14 @@ export function useAddSignInMethod(): UseMutationResult<unknown, ApiError, SignI
   return useMutation<unknown, ApiError, SignInMethodTarget>({
     mutationFn: (method) =>
       method.kind === 'github'
-        ? authCall(() => authClient.linkSocial({ provider: 'github', callbackURL: PROFILE_PATH }))
+        ? authCall(() =>
+            authClient.linkSocial({ provider: 'github', callbackURL: PROFILE_PATH, errorCallbackURL: PROFILE_PATH }),
+          )
         : authCall(() =>
             // better-auth 1.7 links a generic OAuth provider through `link-social`, by its provider id.
             authClient.$fetch('/link-social', {
               method: 'POST',
-              body: { provider: method.id, callbackURL: PROFILE_PATH },
+              body: { provider: method.id, callbackURL: PROFILE_PATH, errorCallbackURL: PROFILE_PATH },
             }),
           ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: authAccountsKey }),

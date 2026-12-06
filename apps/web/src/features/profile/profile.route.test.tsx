@@ -172,7 +172,17 @@ describe('Profile page: sign-in methods', () => {
     const { user } = await renderRoute('/profile', { scenario: () => scenarios.profile('sign-in-several-oidc') });
     const section = within(await screen.findByRole('region', { name: 'Sign-in methods' }));
     await user.click(await section.findByRole('button', { name: /add/i }));
-    await waitFor(() => expect(body).toEqual({ provider: 'acme-sso', callbackURL: '/profile' }));
+    await waitFor(() =>
+      expect(body).toEqual({ provider: 'acme-sso', callbackURL: '/profile', errorCallbackURL: '/profile' }),
+    );
     await act(async () => undefined);
+  });
+
+  it('a refused add comes back to Profile with ?error and shows the add-failed banner once', async () => {
+    const { router } = await renderRoute('/profile?error=email_doesn%27t_match', {
+      scenario: () => scenarios.profile('sign-in-several-oidc'),
+    });
+    expect(await screen.findByText(/Could not add that sign-in method/)).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
   });
 });

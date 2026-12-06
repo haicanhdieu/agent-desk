@@ -14,6 +14,7 @@ export type ProfileBanner =
   | { kind: 'linked'; login?: string | undefined }
   | { kind: 'already_yours'; login?: string | undefined }
   | { kind: 'linked_to_other'; providerId: string }
+  | { kind: 'addFailed' }
   | { kind: 'removeFailed'; method: string; requestId?: string | undefined };
 
 /** The unlink the person is asked about: confirming, in flight, or refused by the server (the dialog stays open). */
@@ -246,6 +247,17 @@ function ProfileNotice({ banner, providerOf }: { banner: ProfileBanner; provider
         live="assertive"
         centered
         title={`That ${providerOf(banner.providerId).displayName} account is already linked to another Agent Desk user.`}
+      />
+    );
+  }
+  if (banner.kind === 'addFailed') {
+    return (
+      <Banner
+        tone="err"
+        icon={icon}
+        live="assertive"
+        centered
+        title="Could not add that sign-in method. The provider refused it or its email does not match yours."
       />
     );
   }

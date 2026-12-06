@@ -33,16 +33,19 @@ import { Profile, type ProfileBanner, type ProfileUnlink } from '@/screens/Profi
 interface ProfileSearch {
   link?: string;
   login?: string;
+  /** better-auth's refusal code for adding a sign-in method (`errorCallbackURL`); only its presence is used. */
+  error?: string;
 }
 
 export const Route = createFileRoute('/profile')({
   staticData: { chrome: { mode: 'standard', scope: 'personal', crumb: 'Profile' } },
   // Keeps only the two plain strings the return can carry; `parseLinkReturn` decides what they mean.
   validateSearch: (search): ProfileSearch => {
-    const { link, login } = search;
+    const { link, login, error } = search;
     return {
       ...(typeof link === 'string' && { link }),
       ...(typeof login === 'string' && { login }),
+      ...(typeof error === 'string' && { error }),
     };
   },
   loader: ({ context: { queryClient } }) =>
@@ -78,7 +81,11 @@ function ProfilePage() {
   const toastError = (e: unknown) => toast.show(toastFromError(e));
 
   // The return is read once, on arrival. The provider remembered at link start names a refusal.
-  const [returned] = useState(() => ({ ret: parseLinkReturn(search), providerId: readLinkingProvider() }));
+  const [returned] = useState(() => ({
+    ret: parseLinkReturn(search),
+    providerId: readLinkingProvider(),
+    addFailed: search.error !== undefined,
+  }));
   const [notice, setNotice] = useState<ProfileBanner | null | undefined>(undefined);
   const [unlink, setUnlink] = useState<ProfileUnlink | null>(null);
   // The page draws its own loading and error states, so the queries do not suspend.
@@ -86,14 +93,16 @@ function ProfilePage() {
   const banner: ProfileBanner | null =
     notice !== undefined
       ? notice
-      : returned.ret === null
-        ? null
-        : bannerOf(returned.ret, returned.providerId ?? firstProvider, ownLoginOf(returned.ret.login, linked.data));
+      : returned.addFailed
+        ? { kind: 'addFailed' }
+        : returned.ret === null
+          ? null
+          : bannerOf(returned.ret, returned.providerId ?? firstProvider, ownLoginOf(returned.ret.login, linked.data));
 
   useEffect(() => {
-    if (returned.ret === null) return;
+    if (returned.ret === null && !returned.addFailed) return;
     forgetLinkingProvider();
-    if (returned.ret.result === 'failed') toast.show({ tone: 'err', title: 'Could not link the account' });
+    if (returned.ret?.result === 'failed') toast.show({ tone: 'err', title: 'Could not link the account' });
     document.getElementById('main')?.querySelector('h1')?.focus();
     void navigate({ to: '/profile', search: {}, replace: true });
     // Once, on arrival: the return is state from then on.
