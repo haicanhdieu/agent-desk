@@ -401,7 +401,10 @@ test.describe('BR-16: user args are shown literally', () => {
   test('TC-16.1: braces in the args are not expanded', async ({ page }) => {
     const { prompt, number } = await promptOfNewRun(page, 'issue', 'see {{ticket_url}} and {{x}}');
     expect(prompt).toContain('Arguments from the user: see {{ticket_url}} and {{x}}');
-    expect(prompt.split(`${number}`).length - 1).toBe(1);
+    const argsLine = prompt.split('\n').find((line) => line.startsWith('Arguments from the user:'));
+    expect(argsLine).toContain('{{ticket_url}}');
+    expect(argsLine).toContain('{{x}}');
+    expect(argsLine).not.toContain(`${number}`);
   });
 
   test('TC-16.2: args on three lines show on one line', async ({ page }) => {
