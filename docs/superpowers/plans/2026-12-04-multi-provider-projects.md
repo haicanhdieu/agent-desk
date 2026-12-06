@@ -2037,6 +2037,6 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Covers BR-30, BR-31, BR-32, BR-33 (exist; T5, no new route, permission or schema): TC-30.1, TC-31.1, TC-31.2, TC-32.1, TC-33.1, TC-33.2, TC-33.3. Compare each TC with the existing specs and add only missing assertions (for example the "Some projects" Access card with only P1 selectable, the audit sentences listed in TC-33.1/33.2); no access test is weakened.
 
-- [ ] **Step 1: Map** each TC to an existing `test()`; add the missing assertions.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/rbac-project-admin-invitations.spec.ts e2e/local/rbac-invitations.spec.ts e2e/local/org-audit.spec.ts e2e/local/rbac-project-admin-audit.spec.ts e2e/local/rbac-denials.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): re-check the invitation chain after multi-provider changes`.
+- [x] **Step 1: Map** each TC to an existing `test()`; add the missing assertions.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/rbac-project-admin-invitations.spec.ts e2e/local/rbac-invitations.spec.ts e2e/local/org-audit.spec.ts e2e/local/rbac-project-admin-audit.spec.ts e2e/local/rbac-denials.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): re-check the invitation chain after multi-provider changes`.

@@ -1,17 +1,18 @@
 import { randomBytes } from 'node:crypto';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { AuditEntryDto, ProjectDto, pageOf } from '@agentdesk/contracts';
-import { API, inviteViaApi, ok } from './helpers';
+import { API, inviteViaApi, ok, signInAs } from './helpers';
 import { buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
-import { auditUrl, projectAuditApi } from './project-admin';
+import { auditUrl, membersUrl, projectAuditApi } from './project-admin';
 
 /*
- * Local end-to-end for the invitation entries of P1's Audit log (spec "E2E requirements": BR-27, TC-27.9 to TC-27.11).
+ * Local end-to-end for the invitation entries of P1's Audit log (spec "E2E requirements": BR-27, TC-27.9 to TC-27.11; BR-30, TC-30.1; BR-33, TC-33.2 and TC-33.3).
  * A is the admin of P1 only, O the owner (`buildCast`); every case runs in a fresh org. O's invitations are made over
  * the org's own invitation route as O (the signed-in owner's cookie, through the real guard), so O is the actor of each
  * entry; what a case reads is the Audit log page in the browser, and the audit API for what a page cannot show (the
  * absence of an email or of P2's id). A dev-login person's name is their handle. An invitee's email is only an address
- * of the case: nobody accepts the invitation, and each pending invitation is revoked in a `finally`.
+ * of the case: only TC-33.2 has anyone accept or decline (in its own browser contexts), and each invitation still
+ * pending is revoked in a `finally`.
  *
  * The expired case of BR-27 is not e2e (expiry is 2 days and a local spec cannot move it): the API integration test
  * proves it.
@@ -169,5 +170,96 @@ test.describe('BR-27: invitation entries per viewer on P1 Audit log', () => {
     } finally {
       await revokeAll(made);
     }
+  });
+});
+
+test.describe('BR-33: invitation events on the project audit', () => {
+  test('TC-33.2: A invites three people on P1 and one accepts, one declines and one is revoked; the P1 Audit log shows each sentence', async ({
+    browser,
+  }) => {
+    const { a, p1 } = cast;
+    const made: Made = { ids: [] };
+    const contexts: BrowserContext[] = [];
+    try {
+      const { p1: p1Name } = await names();
+      const create = async (tag: string): Promise<{ id: string; email: string; handle: string }> => {
+        const email = `e2e-${tag}-${hex()}@dev.local`;
+        const { id } = await inviteViaApi(
+          a.api,
+          cast.orgId,
+          email,
+          'member',
+          { type: 'project', projectIds: [p1] },
+          'tenant',
+        );
+        made.ids.push(id);
+        return { id, email, handle: email.split('@')[0] ?? '' };
+      };
+      const accepting = await create('acc');
+      const declining = await create('dec');
+      const revoked = await create('rev');
+      await ok(await a.api.delete(`/api/orgs/${cast.orgId}/invitations/${revoked.id}`), 204, 'A revokes an invitation');
+
+      for (const who of [accepting, declining]) {
+        const ctx = await browser.newContext();
+        contexts.push(ctx);
+        const page = await signInAs(ctx, who.handle);
+        if (who === accepting) await ok(await page.request.post(`/api/me/invitations/${who.id}/accept`), 200, 'accept');
+        else await ok(await page.request.post(`/api/me/invitations/${who.id}/decline`), 204, 'decline');
+      }
+
+      await openLog(a.page, auditUrl(cast, p1));
+      await expect(entries(a.page, `${a.handle} invited ${accepting.email} as Member to ${p1Name}`)).toHaveCount(1);
+      await expect(entries(a.page, `${accepting.handle} accepted an invitation as Member to ${p1Name}`)).toHaveCount(1);
+      await expect(entries(a.page, `${declining.handle} declined an invitation to ${p1Name}`)).toHaveCount(1);
+      await expect(entries(a.page, `${a.handle} revoked the invitation for ${revoked.email} to ${p1Name}`)).toHaveCount(
+        1,
+      );
+    } finally {
+      for (const ctx of contexts) await quietly(() => ctx.close());
+      await revokeAll(made);
+    }
+  });
+
+  test('TC-33.3: A opens the org audit and is refused; the project-level events are only in the P1 Audit log', async () => {
+    const { a, p1 } = cast;
+    const made: Made = { ids: [] };
+    try {
+      const x = await invite(made, 'x', [p1]);
+      const refused = await a.api.get(`/api/orgs/${cast.orgId}/audit?pageSize=100`);
+      expect(refused.status(), 'A, a project admin only, reads no org audit').toBe(403);
+      const shown = await projectEntries(a, p1);
+      expect(
+        shown.some((e) => e.target.id === x.id),
+        "the invitation's event is in A's P1 audit",
+      ).toBe(true);
+    } finally {
+      await revokeAll(made);
+    }
+  });
+});
+
+test.describe('BR-30: project admin invite dialog', () => {
+  test('TC-30.1: A opens the invite dialog in the members of P1; Access offers Some projects with only P1 selectable, no Whole organization, and the roles are Admin, Member and Viewer', async () => {
+    const { a, p1 } = cast;
+    const { p1: p1Name } = await names();
+    await a.page.goto(membersUrl(cast, p1));
+    await a.page.getByRole('button', { name: 'Invite people' }).click();
+    const dialog = a.page.getByRole('dialog', { name: 'Invite people' });
+    await expect(dialog).toBeVisible();
+
+    await expect(dialog.getByRole('combobox', { name: 'Role' }).getByRole('option')).toHaveText([
+      'Admin',
+      'Member',
+      'Viewer',
+    ]);
+    await expect(dialog.getByText('Some projects')).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: 'Whole organization' })).toHaveCount(0);
+    await expect(dialog.getByText('Whole organization')).toHaveCount(0);
+    // P1 is the only project on offer (A administers no other), and it is the one selected.
+    const boxes = dialog.getByRole('checkbox');
+    await expect(boxes).toHaveCount(1);
+    await expect(boxes.first()).toBeChecked();
+    await expect(boxes.first()).toHaveAccessibleName(p1Name);
   });
 });
