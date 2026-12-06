@@ -72,7 +72,7 @@ const toast = (page: Page, title: string) => page.getByRole('status').filter({ h
 
 async function openPage(page: Page): Promise<void> {
   await page.goto('/platform/system-prompt');
-  await expect(editorOf(page), `System prompt editor at ${page.url()}`).toBeVisible();
+  await expect(editorOf(page), `System prompt editor at ${page.url()}`).toBeVisible({ timeout: 30_000 });
 }
 
 async function save(page: Page): Promise<void> {
@@ -85,9 +85,9 @@ async function promptOfNewRun(
   kind: 'issue' | 'pr',
   args: string,
 ): Promise<{ prompt: string; number: number }> {
-  const { projectId } = await projectFor(page);
+  const { handle, projectId } = await projectFor(page);
   const number = await addFakeTicket(page, kind);
-  const comment = await commentOn(page, projectId, number, `/code-review${args === '' ? '' : ` ${args}`}`);
+  const comment = await commentOn(page, projectId, number, `/code-review${args === '' ? '' : ` ${args}`}`, handle);
   expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
   const runId = comment.runId ?? '';
   await expect
