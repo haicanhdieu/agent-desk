@@ -8,7 +8,7 @@ import { toastFromError } from '@/app/boundaries';
 import { WHOLE_SET } from '@/app/pagination';
 import { useNow } from '@/app/useNow';
 import type { TerminalKey, TranscriptProps } from '@/components';
-import type { LiveTerminalHandle } from '@/components/LiveTerminal';
+import type { LiveTerminalHandle, TerminalSize } from '@/components/LiveTerminal';
 import { ProjectNotices } from '@/components/ProjectNotices';
 import { BELOW_DESKTOP, Banner, Skeleton, useMediaQuery, useToast } from '@/ds';
 import { useAccess } from '@/features/access/guards';
@@ -107,6 +107,16 @@ function RunDetailRoute() {
     if (handle) setTermReady(true);
   }, []);
   const term = useTerminal(dto.id, live && termReady, termRef, { org, projectId, number });
+  // The size the live terminal fitted to, for the bar ("132×44"). Kept with its run, so another run never shows it.
+  const [fitted, setFitted] = useState<{ runId: string; size: string } | undefined>(undefined);
+  const { onResize: sendResize } = term;
+  const onTermResize = useCallback(
+    (next: TerminalSize) => {
+      setFitted({ runId: dto.id, size: `${next.cols}×${next.rows}` });
+      sendResize(next);
+    },
+    [dto.id, sendResize],
+  );
   // The saved Transcript: asked for only once there is no pod to ask (not live, starting or resuming), and reloaded
   // when the pod goes away.
   const wantsTranscript = area !== 'live' && area !== 'starting' && area !== 'resuming';
@@ -196,7 +206,11 @@ function RunDetailRoute() {
     ? { ...mapped, connection: transcriptConnection(area, !transcriptFailed && !transcriptLoading && !hasEntries) }
     : stored
       ? mapped
-      : { ...mapped, connection: live ? terminalConnection(term.state, stream) : streamConnection(stream) };
+      : {
+          ...mapped,
+          connection: live ? terminalConnection(term.state, stream) : streamConnection(stream),
+          ...(live && fitted?.runId === dto.id && { termSize: fitted.size }),
+        };
   const scrollback = transcript ? undefined : scrollbackStored;
   // Keyed by the scrollback event too, so a later (re-stored) scrollback opens a new terminal with it.
   const scrollbackSeq = events.filter((e) => e.type === 'scrollback').at(-1)?.seq;
@@ -211,7 +225,7 @@ function RunDetailRoute() {
           ref={attachTerm}
           agentKind={dto.agent.provider}
           onData={term.onData}
-          onResize={term.onResize}
+          onResize={onTermResize}
         />
       </Suspense>
     );
