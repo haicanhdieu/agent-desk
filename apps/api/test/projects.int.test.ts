@@ -1062,14 +1062,8 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
       'select side, since, failures, paused_reason, next_poll_at, last_error from poll_cursors where project_id = $1 order by side',
       [id],
     );
-    expect(rows.rows.map((r: { side: string }) => r.side)).toEqual(['board', 'code']);
-    for (const r of rows.rows as {
-      since: Date;
-      failures: number;
-      paused_reason: string | null;
-      next_poll_at: Date | null;
-      last_error: string | null;
-    }[]) {
+    expect(rows.rows.map((r) => r.side)).toEqual(['board', 'code']);
+    for (const r of rows.rows) {
       expect(r.since.getTime()).toBeGreaterThanOrEqual(before - 1000);
       expect([r.failures, r.paused_reason, r.next_poll_at, r.last_error]).toEqual([0, null, null, null]);
     }
