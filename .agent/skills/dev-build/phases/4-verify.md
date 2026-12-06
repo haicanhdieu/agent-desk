@@ -16,7 +16,7 @@ It only runs and reports: it edits and commits nothing, test code included (the 
 
 Green on a new head: push it ([Keep origin current](3-build.md#keep-origin-current)) before the next step.
 
-**Final run.** When self-review is done and the gates are green, the **last** gates run uses `pr-gates.sh` in place of `verify.sh` for its part B (Gate verifier value `FINAL: yes`; it skips parts A and C, because the e2e already ran, and reports them `not rerun (FINAL)`). A red result goes to a fix builder like any gate failure. The PR agent then reuses its result.
+**Final run.** When self-review is done and the gates are green, the **last** gates run uses `pr-gates.sh` in place of `verify.sh` for its part B (Gate verifier value `FINAL: yes`). It also runs part A over the whole branch (no `--since`, no `--red`): every e2e case the branch changed or added, on the last head, so a fix that broke an earlier case shows before the PR opens. It skips part C and reports it `not rerun (FINAL)`. A red result goes to a fix builder like any gate failure; after the fix, the final run starts again on the new head. The PR agent then reuses its result.
 
 **No repeated checks.** Builders run only the tests they wrote. The Gate verifier's run is the one local gate; the PR agent runs `pr-gates.sh`, which reuses the last gate's result on the same head and reruns nothing. Full suites and integration shards are CI's job.
 

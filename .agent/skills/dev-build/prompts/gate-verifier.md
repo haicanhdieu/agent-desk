@@ -18,7 +18,7 @@ No gate is ever skipped, shortened, or replaced by another one (unit tests for e
 
 If {RERUN} is not `none`: an earlier run on this same HEAD left those e2e tests without a result because a process was killed, and its `verify.sh` and regression check stand. Do part A only, for those tests: run each of them on its own, one playwright command per test, with nothing else heavy running; restart the stack between tests if headroom is low (step 3b). Skip parts B and C and report them as `not rerun (RERUN)`.
 
-If {FINAL} is `yes`: this is the last gates run, after self-review. Do part B only, with `pr-gates.sh` (part B says how), and skip parts A and C, reported as `not rerun (FINAL)`.
+If {FINAL} is `yes`: this is the last gates run, after self-review, on the head the PR opens from. Do part A over the whole branch (step 2 says how: no `--since`, no `--red`), then part B with `pr-gates.sh` (part B says how), and skip part C, reported as `not rerun (FINAL)`.
 
 First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`: it frees the pod's turn if an earlier gate verifier of this run died holding it, and does nothing otherwise. Then run the parts in this order: A, B, C. A red part never stops the next one: the builder gets every failure at once.
 
@@ -27,7 +27,7 @@ First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-loc
 ## A. E2E specs
 
 1. Read {CHECKOUT}/AGENTS.md, {CHECKOUT}/docs/runbooks/tests-and-e2e.md (§3a, §4, §4a) and {CHECKOUT}/docs/conventions/testing.md.
-2. List the specs and cases: `node {MAIN}/.agent/skills/dev-build/scripts/select-tests.mjs {CHECKOUT} {BASE} --format jobs`, with `--since {SINCE}` when {SINCE} is not `none`, `--red {RED}` when {RED} is not `none`, and `--e2e-ids {E2E_FILES}` when {E2E_FILES} is not `none`. Keep only the `e2e:mock` and `e2e:local` lines: a line of files names whole specs; a line `<spec>::<title>` is one case (run it with `-g "<exact title>"`). Copy the list. If it is empty, report exactly "no e2e spec added or changed on this branch" (with {SINCE}: "no e2e case selected for this change") and go to part B.
+2. List the specs and cases: `node {MAIN}/.agent/skills/dev-build/scripts/select-tests.mjs {CHECKOUT} {BASE} --format jobs`, with `--since {SINCE}` when {SINCE} is not `none` and {FINAL} is `no`, `--red {RED}` when {RED} is not `none` and {FINAL} is `no`, and `--e2e-ids {E2E_FILES}` when {E2E_FILES} is not `none`. Keep only the `e2e:mock` and `e2e:local` lines: a line of files names whole specs; a line `<spec>::<title>` is one case (run it with `-g "<exact title>"`). Copy the list. If it is empty, report exactly "no e2e spec added or changed on this branch" (with {SINCE}: "no e2e case selected for this change") and go to part B.
    Skipped tests: `grep -nE "\.(skip|fixme|only)\(|test\.describe\.configure" <each listed spec>`. Copy the output; empty is fine.
 3. Find the environment: run `bash scripts/detect-env.sh` in the checkout (same as `pnpm env:detect`, without needing pnpm on PATH) and copy its `mode=` and `tests=` lines. Follow the runbook for that mode, and only that runbook:
    - `mode=human-devbox` (or `human-docker`): docs/runbooks/tests-and-e2e.md §3a and §4.
@@ -77,7 +77,7 @@ bash {MAIN}/.agent/skills/dev-build/scripts/verify.sh {CHECKOUT} {BASE} [--since
 grep -E '^(HEAD|SCOPE|PACKAGES|SELECTED|UNCOVERED|LEFT TO CI|COMMAND|EXIT|FAIL|TIMING|REUSED|TREE CLEAN AFTER|VERIFY):' {VERIFY_LOG}
 ```
 
-With {FINAL} `yes`, run `bash {MAIN}/.agent/skills/create-pr/scripts/pr-gates.sh {CHECKOUT} {BASE} > {VERIFY_LOG} 2>&1; echo "exit=$?"` instead (no `--e2e`; the e2e already ran); same log, same `grep`. Otherwise pass `--since {SINCE}` only when {SINCE} is not `none`, and `--red {RED}` only when {RED} is not `none`. It runs `fix`, then lint and typecheck per touched package, then the tests the picker selects for the change (never a whole package), and takes several minutes: run it in the background and wait for its exit (see **Wait for your own jobs**). Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed.
+With {FINAL} `yes`, run `bash {MAIN}/.agent/skills/create-pr/scripts/pr-gates.sh {CHECKOUT} {BASE} > {VERIFY_LOG} 2>&1; echo "exit=$?"` instead (no `--e2e`; part A already ran the e2e on this head); same log, same `grep`. Otherwise pass `--since {SINCE}` only when {SINCE} is not `none`, and `--red {RED}` only when {RED} is not `none`. It runs `fix`, then lint and typecheck per touched package, then the tests the picker selects for the change (never a whole package), and takes several minutes: run it in the background and wait for its exit (see **Wait for your own jobs**). Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed.
 
 ## C. Regression check (bug only)
 
