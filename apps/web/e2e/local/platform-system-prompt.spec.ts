@@ -386,7 +386,7 @@ test.describe('BR-15: earlier runs keep their prompt', () => {
     await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('paused');
 
     await saveTemplate(pa, `AFTER-MARK\n${PLACEHOLDERS}`);
-    await ok(await page.request.post(`/api/runs/${runId}/resume`), 200, 'resume run');
+    await ok(await page.request.post(`/api/runs/${runId}/resume`), 204, 'resume run');
     await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).not.toBe('paused');
     expect(await promptOf(page, runId)).toBe(created);
     expect(await promptOf(page, runId)).not.toContain('AFTER-MARK');
