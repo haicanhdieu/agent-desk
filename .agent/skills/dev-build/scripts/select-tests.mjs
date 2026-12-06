@@ -72,12 +72,12 @@ const isE2eDir = (f) => f.startsWith('apps/web/e2e/');
 const isSpec = (f) => isE2eDir(f) && /\.spec\.ts$/.test(f);
 const isTest = (f) => TEST_RE.test(f);
 const pkgOf = (f) => {
-  const m = /^(apps|packages|images)\/([^/]+)\//.exec(f);
+  const m = /^(apps|packages|images|plugins)\/([^/]+)\//.exec(f);
   if (m) return `${m[1]}/${m[2]}`;
   return f.startsWith('scripts/') ? 'scripts' : '.';
 };
 const isSource = (f) =>
-  /^(apps|packages|images|scripts)\//.test(f) &&
+  /^(apps|packages|images|plugins|scripts)\//.test(f) &&
   /\.(ts|tsx|mts|cts)$/.test(f) &&
   !isTest(f) &&
   !isE2eDir(f) &&
@@ -119,7 +119,7 @@ const readJson = (f) => {
 };
 const workspaces = new Map(); // package name -> { dir, exports, entry }
 for (const f of tracked) {
-  if (!/^(apps|packages|images)\/[^/]+\/package\.json$/.test(f)) continue;
+  if (!/^(apps|packages|images|plugins)\/[^/]+\/package\.json$/.test(f)) continue;
   const json = readJson(f);
   if (!json?.name) continue;
   const dir = posix.dirname(f);
