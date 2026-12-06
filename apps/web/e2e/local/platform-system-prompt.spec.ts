@@ -11,6 +11,7 @@ import {
   projectFor,
   REPO,
   runOf,
+  setAutoResumeMax,
 } from './helpers';
 
 /*
@@ -376,6 +377,8 @@ test.describe('BR-15: earlier runs keep their prompt', () => {
 
   test('TC-15.3: a run resumed after a save keeps the prompt it was created with', async ({ page }) => {
     await saveTemplate(pa, `BEFORE-MARK\n${PLACEHOLDERS}`);
+    // autoResumeMax 0 so the crash pauses at once instead of auto-resuming, as the other specs do.
+    await setAutoResumeMax(page, (await projectFor(page)).projectId, 0);
     // The fake agent exits after its first turn and the run parks as paused: it can be resumed.
     const runId = await newRun(page, 'crash ', '--fake-fail');
     const created = await promptOf(page, runId);
