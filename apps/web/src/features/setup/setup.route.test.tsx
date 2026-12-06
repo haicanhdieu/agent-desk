@@ -711,7 +711,9 @@ describe('setup flow fixes', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
     try {
       await renderRoute(`${base}/repo`);
-      await screen.findByRole('radio', { name: 'harbor-labs/invoicer-api' });
+      // The board list on the same step names a board after the repository too: look in the Repository group.
+      const repoGroup = await screen.findByRole('region', { name: 'Repository' });
+      await within(repoGroup).findByRole('radio', { name: 'harbor-labs/invoicer-api' });
       mockDb.state.repos[ids.connection.harbor]?.push({
         repoPath: 'harbor-labs/new-repo',
         private: true,
@@ -723,7 +725,7 @@ describe('setup flow fixes', () => {
         focusManager.setFocused(false);
         focusManager.setFocused(true);
       });
-      expect(await screen.findByRole('radio', { name: 'harbor-labs/new-repo' })).toBeInTheDocument();
+      expect(await within(repoGroup).findByRole('radio', { name: 'harbor-labs/new-repo' })).toBeInTheDocument();
     } finally {
       focusManager.setFocused(undefined);
       vi.useRealTimers();

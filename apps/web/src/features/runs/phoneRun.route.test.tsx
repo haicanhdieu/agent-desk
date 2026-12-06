@@ -288,6 +288,22 @@ describe('phone run page, the Terminal | Details switch', () => {
   });
 });
 
+describe('run page, the terminal size in the bar (TC-65.7)', () => {
+  it('a live run shows the size its terminal fitted to', async () => {
+    FakeFitAddon.nextSize = { cols: 132, rows: 44 };
+    const { ws } = await openLive();
+    act(() => ws.open());
+    const main = await screen.findByRole('main');
+    await waitFor(() => expect(main).toHaveTextContent('132×44'));
+  });
+
+  it('a run with no live terminal shows no size', async () => {
+    await open(`${base}/runs/${SUCCEEDED}`);
+    const main = await screen.findByRole('main');
+    expect(main).not.toHaveTextContent(/\d+×\d+/);
+  });
+});
+
 describe('phone run page, the visual viewport (BR-60)', () => {
   class FakeVisualViewport extends EventTarget {
     height = 400;

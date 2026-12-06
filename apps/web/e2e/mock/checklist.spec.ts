@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
 import type { OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios';
-import { seedOnboarding } from './mock';
+import { pickRepoAndBoard, seedOnboarding } from './mock';
 
 /*
  * The first-run checklist and the Projects page controls (spec 2026-11-21-org-onboarding-design.md "E2E requirements":
@@ -216,7 +216,7 @@ test.describe('BR-64, BR-68: "Add an agent" follows the default agent of a proje
   async function startWizard(page: Page): Promise<void> {
     await page.goto('/o/alice/projects');
     await page.getByRole('link', { name: 'New project' }).click();
-    await page.getByRole('radio', { name: 'dev/demo' }).check();
+    await pickRepoAndBoard(page);
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
   }

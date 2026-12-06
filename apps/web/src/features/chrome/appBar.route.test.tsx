@@ -47,3 +47,15 @@ describe('Manage in Platform (BR-20)', () => {
     expect(menu.queryByRole('link', { name: 'Manage in Platform' })).not.toBeInTheDocument();
   });
 });
+
+describe('account menu', () => {
+  it('has Profile above My invitations, and Profile opens /profile', async () => {
+    const { user, router } = await renderRoute('/o/alice/projects');
+    await user.click(await screen.findByRole('button', { name: /^Account menu for / }));
+    const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
+    expect(items).toEqual(['Profile', 'My invitations', 'Logout']);
+    await user.click(screen.getByRole('menuitem', { name: 'Profile' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Profile' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/profile');
+  });
+});

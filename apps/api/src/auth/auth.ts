@@ -1,9 +1,9 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
-import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx } from 'better-auth/api';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { organization as organizationPlugin } from 'better-auth/plugins';
-import { and, asc, eq } from 'drizzle-orm';
+import { genericOAuth, organization as organizationPlugin } from 'better-auth/plugins';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { NO_INVITATION_CODE } from '@agentdesk/contracts';
 import {
   account,
@@ -17,8 +17,10 @@ import {
   type Db,
 } from '@agentdesk/db';
 import { isPlatformAdmin } from '../access/platform-admin';
+import { requestContext } from '../common/request-context';
 import type { Config } from '../config/config.schema';
 import { devSignUp } from './dev-signup';
+import { isEmailTaken, mapOidcProfile, type OidcProvider } from './identity-provider-source';
 
 export const AUTH = Symbol('AUTH');
 
@@ -45,11 +47,32 @@ export function devPassword(config: Pick<Config, 'BETTER_AUTH_SECRET'>, email: s
   return createHmac('sha256', config.BETTER_AUTH_SECRET).update(`dev-login:${email}`).digest('hex');
 }
 
+/** The `code` of an `APIError` the OIDC profile gate threw; anything else is not ours to turn into a redirect. */
+function refusalCode(error: unknown): string | undefined {
+  if (!(error instanceof APIError)) return undefined;
+  const body: unknown = error.body;
+  if (typeof body !== 'object' || body === null || !('code' in body)) return undefined;
+  return typeof body.code === 'string' ? body.code : undefined;
+}
+
+/** `errorURL` with `?error=<code>` (a relative url stays relative, like better-auth's own error redirects). */
+function withErrorCode(errorURL: string, code: string, origin: string, requestId?: string): string {
+  const url = new URL(errorURL, origin);
+  url.searchParams.set('error', code);
+  // The sign-in page shows the id so a person can quote it.
+  if (requestId !== undefined) url.searchParams.set('requestId', requestId);
+  return /^[a-z][a-z0-9+.-]*:/i.test(errorURL) ? url.toString() : `${url.pathname}${url.search}${url.hash}`;
+}
+
 function handleFromEmail(email: string): string {
   return email.split('@')[0] || 'user';
 }
 
-export function createAuth(config: Config, db: Db) {
+/**
+ * `oidcProviders` are the operator-configured OIDC sign-in methods (secrets already read). Each becomes one
+ * better-auth generic OAuth entry; GitHub stays a built-in social provider.
+ */
+export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcProvider[] = []) {
   const orm = db.orm;
   const github =
     config.GITHUB_CLIENT_ID !== undefined && config.GITHUB_CLIENT_SECRET !== undefined
@@ -61,6 +84,28 @@ export function createAuth(config: Config, db: Db) {
           },
         }
       : {};
+
+  /** True when a user already owns this email and has never signed in with this provider account. */
+  async function emailTaken(
+    email: string,
+    providerId: string,
+    accountId: string,
+    linkingUserId?: string,
+  ): Promise<boolean> {
+    const owners = await orm
+      .select({ id: user.id })
+      .from(user)
+      .where(sql`lower(${user.email}) = ${email}`)
+      .limit(1);
+    const owner = owners[0];
+    if (owner === undefined) return false;
+    const own = await orm
+      .select({ id: account.id })
+      .from(account)
+      .where(and(eq(account.userId, owner.id), eq(account.providerId, providerId), eq(account.accountId, accountId)))
+      .limit(1);
+    return isEmailTaken(owner.id, own.length > 0, linkingUserId);
+  }
 
   /** The oldest membership: the org a session starts in. */
   async function oldestMembership(userId: string): Promise<string | null> {
@@ -147,7 +192,51 @@ export function createAuth(config: Config, db: Db) {
     emailAndPassword: { enabled: config.AUTH_DEV_LOGIN && config.NODE_ENV !== 'production', autoSignIn: true },
     socialProviders: github,
     user: { additionalFields: { handle: { type: 'string', required: false, input: false } } },
-    plugins: [orgPlugin],
+    // Linking is on so the Profile's explicit `linkSocial` calls (GitHub and OIDC alike) work, but sign-in never attaches a
+    // new method to an existing person by email (ADR 0047): implicit linking stays off.
+    account: { accountLinking: { enabled: true, disableImplicitLinking: true } },
+    plugins: [
+      orgPlugin,
+      ...(oidcProviders.length === 0
+        ? []
+        : [
+            genericOAuth({
+              config: oidcProviders.map((p) => ({
+                providerId: p.id,
+                discoveryUrl: `${p.issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`,
+                clientId: p.clientId,
+                clientSecret: p.clientSecret,
+                scopes: ['openid', 'email', 'profile'],
+                pkce: true,
+                // The generic-oauth callback runs this for a sign-in and for an explicit link alike (better-auth 1.7.22
+                // plugins/generic-oauth/index.mjs:178 resolveUserInfo, called from oauth2/callback.mjs:39 before
+                // api/routes/callback.mjs:116 branches on `link`). The request's OAuth state tells them apart:
+                // parseState (oauth2/state.mjs:63) stores the parsed state, and `link` is set only by linkSocial from
+                // the live session (api/routes/account.mjs:242-250); generateState (oauth2/state.mjs:23-29) puts
+                // `link` after the client's additionalData, so a sign-in request cannot forge it.
+                mapProfileToUser: async (profile) => {
+                  const state = await getOAuthState();
+                  try {
+                    return await mapOidcProfile(profile, p.id, emailTaken, state?.link?.userId);
+                  } catch (error) {
+                    // exchangeOAuthCallback (oauth2/callback.mjs:39) does not catch a throw from here, so a plain refusal
+                    // would reach the browser as a JSON 403. Turn it into the redirect the sign-in page reads.
+                    const code = refusalCode(error);
+                    if (code === undefined) throw error;
+                    throw new APIError('FOUND', undefined, {
+                      Location: withErrorCode(
+                        state?.errorURL ?? `${config.PUBLIC_ORIGIN}/auth/error`,
+                        code,
+                        config.PUBLIC_ORIGIN,
+                        requestContext.get()?.requestId,
+                      ),
+                    });
+                  }
+                },
+              })),
+            }),
+          ]),
+    ],
     databaseHooks: {
       user: {
         create: {

@@ -65,6 +65,20 @@ describe('route discovery (deny by default)', () => {
     }
   });
 
+  it('the public kind is unauthenticated and lists only GET /api/auth-methods; other routes still need a session', async () => {
+    const publicKeys = (Object.keys(routeAccess) as RouteKey[]).filter((k) => routeAccess[k].scope === 'public');
+    expect(publicKeys).toEqual(['auth.methods']);
+    const publicRoutes = registeredRoutes(t)
+      .filter((r) => {
+        const m = routeEntryFor(r.method, r.url);
+        return m.kind === 'route' && m.entry.scope === 'public';
+      })
+      .map((r) => `${r.method} ${r.url}`);
+    expect(publicRoutes).toEqual(['GET /api/auth-methods']);
+    expect((await t.app.inject({ method: 'GET', url: '/api/auth-methods' })).statusCode).toBe(200);
+    expect((await t.app.inject({ method: 'GET', url: '/api/projects' })).statusCode).toBe(401);
+  });
+
   it('no controller route uses ALL, so every route has exactly one method', () => {
     expect(registeredRoutes(t).filter((r) => r.method === 'ALL' && !r.url.startsWith('/auth'))).toEqual([]);
   });
@@ -789,6 +803,7 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'runs.transcript': tenant(200),
   'runs.events': tenant('stream'),
   // anyone signed in reads their own access: empty for a member with no assignment, platformAdmin only with no active org
+  'auth.methods': { none: 200, viewer: 200, pa: 200 },
   'me.access': { none: 200, viewer: 200, pa: 200 },
   'me.platform': { none: 200, viewer: 200, pa: 200 },
   'roles.list': tenant(403),
@@ -810,6 +825,10 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'me.getInvitation': { none: 404, viewer: 404, pa: 404 },
   'me.acceptInvitation': { none: 404, viewer: 404, pa: 404 },
   'me.declineInvitation': { none: 404, viewer: 404, pa: 404 },
+  // user scope: open to every signed-in user; unlinking a row that is not theirs is 404
+  'me.linkedAccounts': { none: 200, viewer: 200, pa: 200 },
+  'me.startLink': { none: 200, viewer: 200, pa: 200 },
+  'me.unlink': { none: 404, viewer: 404, pa: 404 },
   'platform.createOrg': platformRoute(201),
   'platform.listOrgs': platformRoute(200),
   'platform.getOrg': platformRoute(200),
@@ -846,16 +865,19 @@ const isPlatformKey = (key: string): boolean => key.startsWith('platform.') || k
 const TABLE_KEYS = Object.keys(DENIAL_TABLE) as HttpKey[];
 // keys whose controller a later task adds are in the table but not exercised until that task deletes its NOT_REGISTERED_YET line
 const ALL_KEYS = TABLE_KEYS.filter((k) => !NOT_REGISTERED_YET.includes(k));
-const TENANT_KEYS = ALL_KEYS.filter((k) => !isPlatformKey(k));
+const TENANT_KEYS = ALL_KEYS.filter((k) => !isPlatformKey(k) && routeAccess[k].scope !== 'public');
 const PLATFORM_KEYS = ALL_KEYS.filter(isPlatformKey);
 
 /** A stray session (active org it is not in) is refused everywhere except on a user route, which ignores orgs. */
 const strayStatus = (k: HttpKey): number => {
-  if (routeAccess[k].scope !== 'user') return 403;
+  if (routeAccess[k].scope !== 'user' && routeAccess[k].scope !== 'public') return 403;
   const { viewer } = DENIAL_TABLE[k];
   // a stream the viewer may open answers 200
   return viewer === 'stream' ? 200 : viewer;
 };
+
+/** Without a session every route answers 401, except the one `public` route, which answers its list. */
+const unauthStatus = (k: HttpKey): number => (routeAccess[k].scope === 'public' ? 200 : 401);
 
 describe('denial table over every route, stream and terminal', () => {
   const ORIGIN = 'http://localhost:5173';
@@ -1118,6 +1140,7 @@ describe('denial table over every route, stream and terminal', () => {
       userId: spareId,
       connectionId: connA,
       provider: 'fake',
+      linkedAccountId: '5b0f5d6e-8f4e-4c55-9d52-0c2f3a9a1e11',
       name: 'fix',
       version: '1',
       number: '1',
@@ -1184,7 +1207,7 @@ describe('denial table over every route, stream and terminal', () => {
   });
 
   it('no session gets 401 on every route and 4401 on both terminals', async () => {
-    expect(await mismatches(ALL_KEYS, undefined, () => 401)).toEqual([]);
+    expect(await mismatches(ALL_KEYS, undefined, unauthStatus)).toEqual([]);
     for (const path of terminalPaths()) expect(await terminal(path)).toEqual({ code: 4401, bytes: 0 });
   });
 
@@ -1239,7 +1262,7 @@ describe('denial table over every route, stream and terminal', () => {
     // runs the refused requests itself, so it does not depend on the order of the other tests
     t.temporal.reset();
     const before = await snapshot(orgA, orgB);
-    expect(await mismatches(ALL_KEYS, undefined, () => 401)).toEqual([]);
+    expect(await mismatches(ALL_KEYS, undefined, unauthStatus)).toEqual([]);
     expect(await mismatches(ALL_KEYS, noneCookie, (k) => DENIAL_TABLE[k].none)).toEqual([]);
     expect(
       await mismatches(

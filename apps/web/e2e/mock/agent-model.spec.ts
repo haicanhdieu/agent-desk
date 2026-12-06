@@ -8,6 +8,7 @@ import {
   OTHER,
   openAgentDestination,
   options,
+  pickRepoAndBoard,
   setAgentModels,
 } from './mock';
 
@@ -43,12 +44,12 @@ const addressInput = (page: Page) => page.getByLabel('API address');
 async function openAgentWithoutCredential(page: Page) {
   await page.goto(`/o/${ORG}/projects`);
   await page.getByRole('link', { name: 'New project' }).click();
-  await page.getByRole('radio', { name: 'dev/demo' }).check();
+  await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
   await page.goBack();
   await page.goBack();
-  await page.getByRole('link', { name: 'demo', exact: true }).click();
+  await page.getByRole('link', { name: 'payments-ledger', exact: true }).click();
   await openAgentDestination(page, 'Agents');
   await editClaude(page);
 }

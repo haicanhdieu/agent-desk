@@ -14,6 +14,8 @@ export function expectShellOwnedPage(
   expect(screen.getAllByRole('navigation', { name: menu })).toHaveLength(1);
   const main = screen.getByRole('main');
   expect(screen.getAllByRole('main')).toHaveLength(1);
+  // The skip link points at #main, so the one main carries that id (BR-14: axe flags a skip link with no target).
+  expect(main).toHaveAttribute('id', 'main');
   expect(within(main).queryByRole('navigation', { name: menu })).toBeNull();
   const headings = screen.queryAllByRole('heading', { level: 1 });
   if (h1 === null) expect(headings).toHaveLength(0);

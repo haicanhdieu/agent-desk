@@ -6,6 +6,7 @@ import {
   INVOICER_API,
   openAgentDestination,
   ORG,
+  pickRepoAndBoard,
   queuedRun,
   queuedRunsOf,
   resourcesOf,
@@ -197,7 +198,7 @@ test.describe('BR-9: "Runs at once" is calculated and read-only', () => {
   }) => {
     await page.goto(`/o/${ORG}/projects`);
     await page.getByRole('link', { name: 'New project' }).click();
-    await page.getByRole('radio', { name: 'dev/demo' }).check();
+    await pickRepoAndBoard(page);
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
 

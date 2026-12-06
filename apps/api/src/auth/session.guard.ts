@@ -30,6 +30,9 @@ import { AUTH, type Auth } from './auth';
 export function isPublicPath(routePattern: string): boolean {
   const path = routePattern.split('?')[0] ?? '';
   if (path === '/api/docs' || path.startsWith('/api/docs/')) return true;
+  // The dev fake OIDC issuer is called by the browser and by the server's own token exchange, never with a session.
+  // Only its own prefix; the controller answers 404 unless AUTH_DEV_LOGIN is on and NODE_ENV is not production.
+  if (path.startsWith('/dev/oidc/')) return true;
   return !(path === '/api' || path.startsWith('/api/') || path === '/dev' || path.startsWith('/dev/'));
 }
 
@@ -52,7 +55,7 @@ function stringParams(params: unknown): Record<string, string | undefined> {
 }
 
 function permissionLabel(entry: RouteAccess): string | null {
-  if (entry.scope === 'self' || entry.scope === 'user') return null;
+  if (entry.scope === 'self' || entry.scope === 'user' || entry.scope === 'public') return null;
   return entry.scope === 'org-admin' ? entry.anyOf.join(' | ') : entry.permission;
 }
 
@@ -104,10 +107,12 @@ export class SessionGuard implements CanActivate {
     // so a missing pattern on an /api url is not public and ends in the unknown-route deny.
     const pattern = req.routeOptions.url;
     if (isPublicPath(pattern === undefined || pattern === '' ? req.url : pattern)) return true;
+    const match = routeEntryFor(req.method, req.routeOptions.url ?? '');
+    // The public kind of the route entry (one method and url, no prefix): no session, no permission, no tenant data.
+    if (match.kind === 'route' && match.entry.scope === 'public') return true;
     const session = await this.auth.api.getSession({ headers: toHeaders(req) });
     if (!session) throw new UnauthorizedException('Authentication required');
     const userId = session.user.id;
-    const match = routeEntryFor(req.method, req.routeOptions.url ?? '');
 
     if (match.kind === 'route' && match.entry.scope === 'platform') {
       if (!(await isPlatformAdmin(this.db, session.user))) {

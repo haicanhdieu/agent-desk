@@ -31,6 +31,8 @@ const PAST: Record<string, string> = {
   resend: 'resent',
   grant: 'granted',
   revoke: 'revoked',
+  start: 'started',
+  unlink: 'unlinked',
 };
 
 /** What the rest of the verb segment names (lowercased and joined), when it is not the group's own noun. */
@@ -45,9 +47,15 @@ const QUALIFIER_NOUN: Record<string, string> = {
   credential: 'credential',
   session: 'session',
   role: 'role',
+  link: 'account link',
   default: 'default agent',
   platformresourceallocations: 'resource limits',
   orgresourceallocations: 'resource limits',
+};
+
+/** Route keys whose noun is not their group's (`me` is the invitations group by default). */
+const KEY_NOUN: Record<string, string> = {
+  'me.unlink': 'linked account',
 };
 
 /** Words that only qualify the verb and name nothing (`pollNow`). */
@@ -101,7 +109,7 @@ function requestPhrase(routeKey: string, label: string | null): AuditTextPart[] 
   const past = verbWord === undefined ? undefined : PAST[verbWord];
   if (past === undefined) return null;
   const rest = w.filter((x, i) => i !== at && !IGNORED.has(x)).join('');
-  const noun = rest === '' ? GROUP_NOUN[group] : QUALIFIER_NOUN[rest];
+  const noun = KEY_NOUN[routeKey] ?? (rest === '' ? GROUP_NOUN[group] : QUALIFIER_NOUN[rest]);
   if (noun === undefined) return null;
   return label === null ? [plain(` ${past} ${withArticle(noun)}`)] : [plain(` ${past} ${noun} `), strong(label)];
 }

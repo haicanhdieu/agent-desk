@@ -33,6 +33,15 @@ Rules the config enforces when `NODE_ENV=production`:
 - `RUN_VOLUME_STORAGE_CLASS` must name a storage class with `reclaimPolicy: Delete`.
 - The `GITHUB_*` keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) are all set or all empty. Signing in needs at least `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 
+### OIDC sign-in (optional)
+
+To let people sign in with your identity provider (Okta, Keycloak, Entra), set `AUTH_OIDC_PROVIDERS` to a JSON array of `{ id, name, issuer, clientId, clientSecretName }` ([ADR-0047](../adr/0047-sign-in-separate-from-linked-accounts-and-connections.md)):
+
+1. At the identity provider, create an OIDC client and register the redirect URI `<PUBLIC_ORIGIN>/auth/callback/<id>` (`<id>` is the `id` you chose; it cannot be `github`). The issuer must be `https`.
+2. Create the client secret in the secret store under the name you put in `clientSecretName`, with the secret text in the key `value`. A provider whose secret is missing is not offered on the sign-in page. Never put the secret in `AUTH_OIDC_PROVIDERS`.
+3. Restart the api: the list is read at boot, so adding, changing or removing a provider needs a restart.
+4. A person needs a verified email at the provider, and an invitation (or a platform-admin entry) as for any new user. An email that already belongs to an Agent Desk user is refused until that person adds the method from their Profile.
+
 [`.env.example`](../../.env.example) is the reference list of every key with a development value. Keep secrets in your secret store, not in the repository.
 
 ## 3. Create the database roles and migrate

@@ -66,7 +66,7 @@ const PAGE = 'Resources';
 export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResourcesProps) {
   if (state.kind === 'forbidden') {
     return (
-      <main className={styles.emptyNotice}>
+      <main id="main" className={styles.emptyNotice}>
         <div className={styles.emptyNoticeCol}>
           <h1>You don&apos;t have access</h1>
           <p className="muted">Ask an owner of this organization to give you access.</p>
@@ -77,7 +77,7 @@ export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResource
 
   if (state.kind === 'loading') {
     return (
-      <main className={styles.shellMain} aria-busy="true">
+      <main id="main" className={styles.shellMain} aria-busy="true">
         <PageHeader title={PAGE} />
         <SettingsSection title="Organization capacity">
           <ResourceSummary figures={null} state="loading" onRetry={() => undefined} />
@@ -93,7 +93,7 @@ export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResource
 
   if (state.kind === 'error') {
     return (
-      <main className={styles.shellMain}>
+      <main id="main" className={styles.shellMain}>
         <PageHeader title={PAGE} />
         <Banner
           tone="err"
@@ -183,7 +183,7 @@ export function OrgResources({ state, onChange, onSave, onDiscard }: OrgResource
 
   return (
     <>
-      <main className={styles.shellMain}>
+      <main id="main" className={styles.shellMain}>
         <PageHeader
           title={PAGE}
           banner={banners.length > 0 ? <div className={styles.stack8}>{banners}</div> : undefined}

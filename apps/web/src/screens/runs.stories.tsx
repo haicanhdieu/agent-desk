@@ -695,9 +695,9 @@ const noticeColumns = [
   { key: 'usage', header: 'Usage' },
   { key: 'actions', header: <span className="sr-only">Actions</span> },
 ];
-const withNotices = (menu: ProjectShellFrameProps['menu'], notices: ReactNode) =>
+const withNotices = (menu: ProjectShellFrameProps['menu'], notices: ReactNode, height?: number) =>
   shellRuns(
-    { menu },
+    { menu, ...(height !== undefined && { height }) },
     <RunsPage {...common} filter="all" counts={counts} search={search} banners={notices}>
       <section aria-label="Run results" className={styles.scroll}>
         <DataTable columns={noticeColumns}>
@@ -732,6 +732,21 @@ export const RunsProviderUnavailable: Story = {
     withNotices(
       'boardUnavailable',
       <ProjectNotices needsReconnect={[]} unavailable={[providerOf('jira')]} unlinked={[]} />,
+    ),
+};
+export const RunsUnlinkedBanner: Story = {
+  name: 'Runs, the person has not linked the board tool',
+  globals: viewport(1440, 1000),
+  render: () =>
+    withNotices(
+      'board',
+      <ProjectNotices
+        needsReconnect={[]}
+        unavailable={[]}
+        unlinked={[providerOf('jira')]}
+        projectName="invoicer-api"
+      />,
+      1000,
     ),
 };
 export const RunsSideProjectSwitcher: Story = {

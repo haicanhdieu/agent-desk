@@ -157,7 +157,7 @@ export function DeskAgent({
   const lead = frame.warning ? <SetupWarningBanner warning={frame.warning} /> : undefined;
   // The shell draws the bar and the menu: one main holding the column (header and panel) and the side pane.
   return (
-    <main className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
+    <main id="main" className={styles.shellSplitMain} data-pane-open={paneOpen || undefined}>
       <div className={`${styles.agentSettingsMain} ${styles.shellSplitCol}`}>
         <PageHeader
           title={withConnectionPanel ? 'Repository and board' : agentDestinationTitle(active)}

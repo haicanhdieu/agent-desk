@@ -12,6 +12,8 @@ export type RouteAccess =
   | { scope: 'project-list'; permission: Permission }
   | { scope: 'self' }
   | { scope: 'user' }
+  /** No session and no permission: only for a route that reads no tenant data (the sign-in page's method list). */
+  | { scope: 'public' }
   | { scope: 'org-admin'; anyOf: readonly Permission[] }
   | { scope: 'platform'; permission: PlatformPermission };
 
@@ -92,12 +94,16 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'runs.transcript': project('run:read', 'runId'),
   'runs.events': project('run:read', 'runId'),
   'runs.terminal': project('terminal:attach', 'runId'),
+  'auth.methods': { scope: 'public' },
   'me.access': { scope: 'self' },
   'me.platform': { scope: 'user' },
   'me.listInvitations': { scope: 'user' },
   'me.getInvitation': { scope: 'user' },
   'me.acceptInvitation': { scope: 'user' },
   'me.declineInvitation': { scope: 'user' },
+  'me.linkedAccounts': { scope: 'user' },
+  'me.startLink': { scope: 'user' },
+  'me.unlink': { scope: 'user' },
   'roles.list': orgAdmin('assignment:read'),
   'projectMembers.list': project('assignment:read'),
   'projectMembers.add': project('assignment:create'),

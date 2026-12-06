@@ -70,6 +70,8 @@ export interface TestAppOptions {
   logger?: Logger;
   /** Replaces the clock services read the current time from (default: the system clock). */
   clock?: Clock;
+  /** Secrets put in the store before the app boots (boot-time readers, such as the OIDC providers, see them). */
+  secretsAtBoot?: Record<string, Record<string, string>>;
   /** Seeds admin@dev.local as platform admin once the database is created (default true). */
   seedDevAdmin?: boolean;
 }
@@ -131,6 +133,7 @@ export async function createTestApp(options: TestAppOptions = {}): Promise<TestA
     if (options.seedDevAdmin !== false) await seedPlatformAdmin(db, 'admin@dev.local');
     const temporal = new FakeTemporalClient();
     const secrets = new MemorySecretStore();
+    for (const [name, value] of Object.entries(options.secretsAtBoot ?? {})) await secrets.put(name, value);
     const builder = Test.createTestingModule({ imports: [AppModule], controllers: options.controllers ?? [] });
     if (options.kube) builder.overrideProvider(KUBE_GATEWAY).useValue(options.kube);
     if (options.clock) builder.overrideProvider(CLOCK).useValue(options.clock);

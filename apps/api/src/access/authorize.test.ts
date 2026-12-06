@@ -48,10 +48,11 @@ const cast: Record<string, Access> = {
   'no grants': access(),
 };
 
-type Entry = Exclude<RouteAccess, { scope: 'platform' | 'user' }>;
+type Entry = Exclude<RouteAccess, { scope: 'platform' | 'user' | 'public' }>;
 const entryOf = (key: RouteKey): Entry => {
   const e = routeAccess[key];
-  if (e.scope === 'platform' || e.scope === 'user') throw new Error(`${key} is not a tenant route`);
+  if (e.scope === 'platform' || e.scope === 'user' || e.scope === 'public')
+    throw new Error(`${key} is not a tenant route`);
   return e;
 };
 

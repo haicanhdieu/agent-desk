@@ -34,7 +34,7 @@ export function ProjectsEmpty({
 }: ProjectsEmptyProps) {
   if (!canCreate) {
     return (
-      <main className={styles.emptyNotice}>
+      <main id="main" className={styles.emptyNotice}>
         <div className={styles.emptyNoticeCol}>
           {invitationsBanner && <InvitationsBanner {...invitationsBanner} />}
           <h1>No projects yet</h1>
@@ -57,7 +57,7 @@ export function ProjectsEmpty({
     </>
   );
   return (
-    <main className={styles.shellMain}>
+    <main id="main" className={styles.shellMain}>
       <PageHeader
         title="Create your first project"
         meta={<span className="muted">{createLeadFor(providerName)}</span>}

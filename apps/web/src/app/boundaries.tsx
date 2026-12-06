@@ -49,7 +49,11 @@ function StatePage({
   children: ReactNode;
 }) {
   useReportPageState(state);
-  return <main className={centered ? `${styles.main} ${styles.centered}` : styles.main}>{children}</main>;
+  return (
+    <main id="main" className={centered ? `${styles.main} ${styles.centered}` : styles.main}>
+      {children}
+    </main>
+  );
 }
 
 export function NotFound() {
@@ -119,6 +123,7 @@ export function RootErrorBoundary({ error }: { error: unknown }) {
     <div className={styles.page}>
       <EmptyState
         title="Something went wrong"
+        headingLevel={1}
         body="An unexpected error stopped this page. Reload to try again."
         action={
           <Button icon="refresh" onClick={() => window.location.reload()}>

@@ -4,8 +4,15 @@ import { userEvent, waitFor, within } from 'storybook/test';
 import { EmptyState, NO_PAGE_CRUMBS, RouteLoadError, RouteSkeleton, type OrgSwitchProps } from '@/components';
 import { Button } from '@/ds';
 import { checklistSteps, pagedProjects, projects, user } from '@/mocks';
+import { signInMethodsSeveral } from '@/mocks/dto/signInMethods';
 import type { Actor, OrgOption, Project } from '@/mocks/types';
-import { SignIn as SignInScreen, SignInNoInvitationError } from './SignIn';
+import {
+  SignIn as SignInScreen,
+  SignInEmailUsedError,
+  SignInFailedError,
+  SignInNoInvitationError,
+  type SignInProps,
+} from './SignIn';
 import { ProjectsEmpty as ProjectsEmptyBase, type ProjectsEmptyProps } from './ProjectsEmpty';
 import { Projects as ProjectsBase, type ProjectsProps } from './Projects';
 import { OrgSuspended as OrgSuspendedScreen } from './OrgSuspended';
@@ -311,6 +318,28 @@ export const SignInNoInvitation: Story = {
 export const SignInProofOfConcept: Story = {
   name: 'Sign in, shortened footer',
   render: () => <SignInScreen signInHref="#" />,
+};
+
+// An operator configured an OIDC identity provider: GitHub plus one button per provider, in neutral copy.
+const withSeveralMethods = (over: Partial<SignInProps> = {}) => (
+  <SignInScreen signInHref="#" methods={signInMethodsSeveral} onSignInWith={noop} {...over} />
+);
+
+export const SignInMethods: Story = {
+  name: 'Sign in, several methods',
+  render: () => withSeveralMethods(),
+};
+export const SignInSigningIn: Story = {
+  name: 'Sign in, signing in with a provider',
+  render: () => withSeveralMethods({ pending: 'acme-sso' }),
+};
+export const SignInError: Story = {
+  name: 'Sign in, failed',
+  render: () => withSeveralMethods({ error: <SignInFailedError requestId="req_01JD7Q3M8V2K" /> }),
+};
+export const SignInEmailUsed: Story = {
+  name: 'Sign in, email already used',
+  render: () => withSeveralMethods({ error: <SignInEmailUsedError /> }),
 };
 
 /** A member of a suspended org: the top bar keeps the org name and the switcher, with no Projects or Settings tabs. */

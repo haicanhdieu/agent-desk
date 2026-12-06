@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Provider } from './enums';
 import { AuditEntryDto } from './schemas/audit';
+import { SignInMethodsDto } from './schemas/auth-methods';
 import {
   AccessDto,
   AssignmentDto,
@@ -62,6 +63,7 @@ import {
   RepoDto,
 } from './schemas/connections';
 import { ProviderDto } from './schemas/providers';
+import { LinkedAccountsDto, LinkStartResponse } from './schemas/linked-accounts';
 import {
   CreateProjectRequest,
   IgnoredEventDto,
@@ -139,6 +141,10 @@ const orgQuery = { orgId: z.uuid().optional() };
 const empty = z.null();
 
 export const routes = {
+  auth: {
+    /** Public: the sign-in methods the sign-in page offers, read before anyone has a session. */
+    methods: { method: 'GET', path: '/api/auth-methods', response: SignInMethodsDto },
+  },
   providers: {
     list: { method: 'GET', path: '/api/providers', response: z.array(ProviderDto) },
   },
@@ -561,6 +567,19 @@ export const routes = {
       method: 'POST',
       path: '/api/me/invitations/:invitationId/decline',
       params: invitationParams,
+      response: empty,
+    },
+    linkedAccounts: { method: 'GET', path: '/api/me/linked-accounts', response: LinkedAccountsDto },
+    startLink: {
+      method: 'POST',
+      path: '/api/me/linked-accounts/:provider/start',
+      params: z.object({ provider: Provider }),
+      response: LinkStartResponse,
+    },
+    unlink: {
+      method: 'DELETE',
+      path: '/api/me/linked-accounts/:linkedAccountId',
+      params: z.object({ linkedAccountId: z.uuid() }),
       response: empty,
     },
   },

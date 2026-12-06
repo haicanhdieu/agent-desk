@@ -47,6 +47,33 @@ const TolerationSchema = z.object({
   tolerationSeconds: z.number().int().optional(),
 });
 
+/** One operator-configured OIDC identity provider for sign-in. The client secret is read by name from the SecretStore. */
+export const OidcProviderConfigSchema = z.object({
+  /** A slug; it becomes the better-auth provider id, so it cannot be `github`. */
+  id: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,31}$/, 'must be a slug')
+    .refine((v) => v !== 'github', 'github is the built-in method'),
+  name: z.string().min(1).max(40),
+  issuer: z.url().refine((v) => {
+    try {
+      const u = new URL(v);
+      // http passes here only so the dev fake issuer can be named; the ConfigSchema refinement below refuses it
+      // unless AUTH_DEV_LOGIN is on (which production refuses).
+      return (u.protocol === 'https:' || u.protocol === 'http:') && u.username === '' && u.password === '';
+    } catch {
+      return false;
+    }
+  }, 'must be an https URL without credentials'),
+  clientId: z.string().min(1),
+  clientSecretName: z
+    .string()
+    .min(1)
+    .max(253)
+    .regex(/^[a-z0-9-]+$/, 'must be a lowercase secret name'),
+});
+export type OidcProviderConfig = z.infer<typeof OidcProviderConfigSchema>;
+
 export const ConfigSchema = z
   .object({
     NODE_ENV: blankDefault(z.enum(['development', 'test', 'production']).default('development')),
@@ -143,6 +170,14 @@ export const ConfigSchema = z
     RESOURCE_POOL_CPU_MILLICORES: optional(z.coerce.number().int().min(0)),
     RESOURCE_POOL_MEMORY_MIB: optional(z.coerce.number().int().min(0)),
     AUTH_DEV_LOGIN: blankDefault(bool.default(false)),
+    /** Operator-configured OIDC sign-in providers (JSON array); each client secret is read by name from the SecretStore. */
+    AUTH_OIDC_PROVIDERS: blankDefault(
+      jsonValue(
+        z.array(OidcProviderConfigSchema).refine((list) => new Set(list.map((p) => p.id)).size === list.length, {
+          message: 'provider ids must be unique',
+        }),
+      ).default([]),
+    ),
     SSE_SAFETY_TICK_MS: blankDefault(z.coerce.number().int().min(10).default(30000)),
     SSE_DRAIN_TIMEOUT_MS: blankDefault(z.coerce.number().int().min(10).default(30000)),
     SSE_HEARTBEAT_MS: blankDefault(z.coerce.number().int().min(10).default(15000)),
@@ -181,6 +216,18 @@ export const ConfigSchema = z
         path: ['TERMINAL_LEASE_INTERVAL_MS'],
         message:
           'must be at most half of RUN_LEASE_TTL_SECONDS (in ms), so one missed lease signal does not drop a terminal',
+      });
+    }
+    // An http issuer is allowed only for the dev fake issuer, which only runs with the dev login on.
+    if (!cfg.AUTH_DEV_LOGIN) {
+      cfg.AUTH_OIDC_PROVIDERS.forEach((p, i) => {
+        if (new URL(p.issuer).protocol !== 'https:') {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['AUTH_OIDC_PROVIDERS', i, 'issuer'],
+            message: 'must be an https URL without credentials',
+          });
+        }
       });
     }
     if (cfg.NODE_ENV === 'production') {

@@ -18,6 +18,11 @@ describe('SignIn', () => {
     expect(container).not.toHaveTextContent('Single user per project');
   });
 
+  it('gives the main landmark the id the skip link targets', () => {
+    render(<SignIn signInHref="/x" />);
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'main');
+  });
+
   it('links "Sign in with GitHub" to signInHref', () => {
     render(<SignIn signInHref="/auth/github" />);
     expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toHaveAttribute('href', '/auth/github');
@@ -383,7 +388,7 @@ describe('route states and the suspended page in the shell', () => {
   it('a load error inside the shell main has the menu, one main and no h1', () => {
     render(
       <OrgShellFrame page="projects">
-        <main>
+        <main id="main">
           <RouteLoadError title="Internal server error" onRetry={vi.fn()} />
         </main>
       </OrgShellFrame>,

@@ -59,6 +59,7 @@ import {
 import {
   agents,
   connections,
+  linkedAccounts,
   notifyRunStatus,
   organization,
   platformOrgAllocations,
@@ -306,6 +307,10 @@ interface RunDetails {
   /** Login and provider user id of the person who triggered the run; null on runs created before they were recorded. */
   triggeredBy: string | null;
   triggeredByExternalId: string | null;
+  /** The person the run belongs to (null when unowned); their linked accounts credit board-side runs' commits. */
+  ownerUserId: string | null;
+  /** Provider of the project's code connection. */
+  codeProvider: string;
   /** The organization's status now: a suspended organization's run is not started (a resume still is). */
   orgStatus: 'active' | 'suspended';
   /** The agent's last note (already capped and redacted when stored) and when the run last became idle; null when unset. */
@@ -412,6 +417,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         agentId: runs.agentId,
         triggeredBy: runs.triggeredBy,
         triggeredByExternalId: runs.triggeredByExternalId,
+        ownerUserId: runs.ownerUserId,
+        codeProvider: code.provider,
         agentNote: runs.agentNote,
         idleSince: runs.idleSince,
       })
@@ -464,6 +471,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       agentId: r.agentId,
       triggeredBy: r.triggeredBy,
       triggeredByExternalId: r.triggeredByExternalId,
+      ownerUserId: r.ownerUserId,
+      codeProvider: r.codeProvider,
       agentNote: r.agentNote,
       idleSince: r.idleSince,
     };
@@ -473,6 +482,15 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     const d = await withOrg(db, orgId, (tx) => details(tx, orgId, runId));
     if (!d) throw ApplicationFailure.nonRetryable('run not found');
     return d;
+  };
+
+  /** The owner's linked accounts at the code provider (one query); none for an unowned run. Platform table, no RLS. */
+  const ownerCodeAccounts = async (d: RunDetails): Promise<{ login: string; externalId: string }[]> => {
+    if (d.ownerUserId === null) return [];
+    return db.orm
+      .select({ login: linkedAccounts.login, externalId: linkedAccounts.externalId })
+      .from(linkedAccounts)
+      .where(and(eq(linkedAccounts.userId, d.ownerUserId), eq(linkedAccounts.provider, d.codeProvider)));
   };
 
   const codeOf = async (orgId: string, d: RunDetails): Promise<BoundCode> => {
@@ -826,7 +844,12 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         resumeNote: resume && opts.note ? resumeNoteText(opts.note, deps.config.RUN_POD_MEMORY_LIMIT) : undefined,
         botName: deps.config.BOT_NAME,
         botEmail: deps.config.BOT_EMAIL,
-        author: resolveRunAuthor(d, { name: deps.config.BOT_NAME, email: deps.config.BOT_EMAIL }, codeHost),
+        author: resolveRunAuthor(
+          d,
+          await ownerCodeAccounts(d),
+          { name: deps.config.BOT_NAME, email: deps.config.BOT_EMAIL },
+          codeHost,
+        ),
         pluginMarketplaces: deps.config.RUN_PLUGIN_MARKETPLACES,
         setupTimeoutSeconds: deps.config.RUN_SETUP_TIMEOUT_SECONDS,
         setupScript,

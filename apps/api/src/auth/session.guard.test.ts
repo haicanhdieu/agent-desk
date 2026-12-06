@@ -102,6 +102,27 @@ describe('SessionGuard public paths', () => {
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('lets the public route entry through with no session lookup, and only that entry', async () => {
+    const { guard, auth } = setup();
+    auth.api.getSession.mockResolvedValue(null);
+    const reqOf = (url: string, method = 'GET') => ({
+      id: 'r',
+      url,
+      method,
+      headers: {},
+      routeOptions: { url },
+    });
+    const ctxOf = (req: object) => ({ switchToHttp: () => ({ getRequest: () => req }) }) as unknown as ExecutionContext;
+    await expect(guard.canActivate(ctxOf(reqOf('/api/auth-methods')))).resolves.toBe(true);
+    expect(auth.api.getSession).not.toHaveBeenCalled();
+    // another method on the same url has no entry, so it needs a session
+    await expect(guard.canActivate(ctxOf(reqOf('/api/auth-methods', 'POST')))).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    // a session-required route without a session is still refused
+    await expect(guard.canActivate(ctxOf(reqOf('/api/projects')))).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
   it.each([[''], [undefined]])(
     'fails closed when the matched route pattern is missing (%s) on an /api url',
     async (pattern) => {
@@ -118,6 +139,18 @@ describe('SessionGuard public paths', () => {
     ['/dev/fake/tickets', false],
     ['/api/docs', true],
     ['/api/docs/json', true],
+    ['/api/auth-methods', false],
+    ['/api/auth-methods/x', false],
+    ['/api/auth-methods/', false],
+    ['/api/auth-methodsX', false],
+    ['/dev/oidc/jwks', true],
+    ['/dev/oidc/.well-known/openid-configuration', true],
+    ['/dev/oidc/authorize', true],
+    ['/dev/oidc/token', true],
+    ['/dev/oidcX', false],
+    ['/dev/oidc', false],
+    ['/dev/fake/authorize', false],
+    ['/dev/fake', false],
     ['/healthz', true],
     ['/webhooks/:provider', true],
     ['/auth/*', true],

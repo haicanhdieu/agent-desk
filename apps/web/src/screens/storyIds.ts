@@ -16,6 +16,7 @@ const orgSettings = 'Screens/OrgSettings';
 const platform = 'Screens/Platform';
 const resources = 'Screens/Resources';
 const connections = 'Screens/Connections';
+const profile = 'Screens/Profile';
 
 /** The boards of design/prototype/project/canvas.json, in canvas order. */
 export const boardStories = {
@@ -613,6 +614,28 @@ export const boardStories = {
   RunSucceededMixed: { title: detail, exportName: 'RunSucceededMixed' },
   RunChangeRequestNotOpened: { title: detail, exportName: 'RunChangeRequestNotOpened' },
   RunsChangeRequestOnly: { title: runs, exportName: 'RunsChangeRequestOnly' },
+  Profile: { title: profile, exportName: 'Profile' },
+  ProfileLoading: { title: profile, exportName: 'ProfileLoading' },
+  ProfileError: { title: profile, exportName: 'ProfileError' },
+  ProfileEmpty: { title: profile, exportName: 'ProfileEmpty' },
+  ProfileLinking: { title: profile, exportName: 'ProfileLinking' },
+  ProfileLinkAnother: { title: profile, exportName: 'ProfileLinkAnother' },
+  ProfileLinkRefused: { title: profile, exportName: 'ProfileLinkRefused' },
+  ProfileLinkRefusedOwn: { title: profile, exportName: 'ProfileLinkRefusedOwn' },
+  ProfileUnavailable: { title: profile, exportName: 'ProfileUnavailable' },
+  ProfileUnlinkConfirm: { title: profile, exportName: 'ProfileUnlinkConfirm' },
+  ProfileUnlinking: { title: profile, exportName: 'ProfileUnlinking' },
+  ProfileUnlinkFailed: { title: profile, exportName: 'ProfileUnlinkFailed' },
+  ProfileLastMethod: { title: profile, exportName: 'ProfileLastMethod' },
+  ProfileMethodAdding: { title: profile, exportName: 'ProfileMethodAdding' },
+  ProfileMethodRemoveFailed: { title: profile, exportName: 'ProfileMethodRemoveFailed' },
+  ProfileAccountMenu: { title: profile, exportName: 'ProfileAccountMenu' },
+  ProfilePhone: { title: profile, exportName: 'ProfilePhone' },
+  SignInMethods: { title: entry, exportName: 'SignInMethods' },
+  SignInSigningIn: { title: entry, exportName: 'SignInSigningIn' },
+  SignInError: { title: entry, exportName: 'SignInError' },
+  SignInEmailUsed: { title: entry, exportName: 'SignInEmailUsed' },
+  RunsUnlinkedBanner: { title: runs, exportName: 'RunsUnlinkedBanner' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;

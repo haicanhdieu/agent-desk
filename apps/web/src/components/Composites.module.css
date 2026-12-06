@@ -203,6 +203,12 @@
 .full {
   grid-column: 1 / -1;
 }
+/* Phone (BR-65): a field pair stacks, so a wide control (the Posted on switch) never runs past the 16px gutter. */
+@media (max-width: 639px) {
+  .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .promptHelp {
   display: flex;
   justify-content: space-between;
@@ -668,6 +674,12 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+/* Phone (BR-65): the sentence and its switch wrap inside the card instead of running past the page gutter. */
+@media (max-width: 639px) {
+  .followUp {
+    flex-wrap: wrap;
+  }
+}
 
 .tplTitle {
   display: flex;
@@ -800,8 +812,9 @@
     border-radius: var(--radius-8);
     padding: 6px;
   }
+  /* The page's own 16px gutter already holds the bar: no second inset. */
   .commitBar {
-    padding: 12px 16px 0;
+    padding: 12px 0 0;
   }
   .commitRow {
     flex-wrap: wrap;
