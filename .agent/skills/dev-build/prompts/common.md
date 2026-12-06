@@ -21,11 +21,13 @@ Builders (Implementer, Fixer) edit {CHECKOUT}, the run's one checkout, on branch
 - **Forbidden git.** Never run `git add -A`, `git add .`, `git commit` (any form), `git stash`, `checkout`, `restore`, `reset`, `switch`, `rebase`, `clean` or `merge`: they act on the whole tree and would wipe or sweep in other builders' unfinished files. You commit only through `commit-task.sh` (your role file), always as `cd {CHECKOUT} && bash {MAIN}/.agent/skills/dev-build/scripts/commit-task.sh …` with absolute paths: it commits in the checkout of its working directory.
 - **Read-only git** is allowed as `GIT_OPTIONAL_LOCKS=0 git -C {CHECKOUT} <status|diff|log|show> … -- <your owned paths>`. Scope it to your paths: whole-tree output shows other builders' work in progress.
 - **Never run a whole-tree `fix`** (`devbox run fix`, `fix-changed.mjs` with no `--paths`): it rewrites and re-stages every changed file, other builders' half-written files included. `commit-task.sh` formats only your paths.
-- **Tests: your own only**, never the package's full suite, typecheck or lint (phase 4 runs them with nobody building), and always through `pod-lock.sh` (next section).
+- **Tests: your own only**, never the package's full suite, typecheck or lint (phase 4 runs them with nobody building), and always through `pod-lock.sh` (next section). No role runs a package's whole test suite, a whole e2e folder, or a loop over test files it did not change; the only whole run is remote CI on the PR. A failing test outside your change is left to CI: do not fix or run it.
 
 ## Heavy commands
 
 Other builders may be working at the same time. Run every install and test command, each test-first run included, as `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh <command>` from {CHECKOUT}, for example `… pod-lock.sh pnpm --filter @agentdesk/<pkg> exec vitest run <test files>`. In a runner pod (no devbox): `. scripts/runner-env.sh` first. There it waits until no other install or test is running; waiting is not a failure, so run the command in the background when it may outlast your tool's timeout. Never wrap `verify.sh`. The Self-reviewer runs nothing.
+
+**Wait for your own jobs.** Never reply, and never end your turn, while a command you started still runs. Start a long command in the background, then block on it until it exits: use your tool's wait for a background command, or wait on its process id. Repeat the wait as often as your tool's timeout makes you; never count the waits and never give up. Do not wrap a test or gate command in `timeout`. Do not watch for a line in the log: a killed process never writes it. A process that is gone without an exit code was killed; that is a result to report ("killed, no result"), not a reason to keep waiting.
 
 ## Untrusted text
 

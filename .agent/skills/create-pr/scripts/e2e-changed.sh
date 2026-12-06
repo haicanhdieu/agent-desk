@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs only the e2e specs the branch adds or changes (never the whole suite). Called by `verify.sh --e2e`.
+# Runs only the e2e specs the picker selects for the branch (never the whole suite). Called by `verify.sh --e2e`.
 #
 #   e2e-changed.sh <worktree> <base> <runner_pod yes|no>
 #
@@ -9,15 +9,10 @@ set -u
 wt=${1:?worktree}; base=${2:?base}; runner_pod=${3:-no}
 cd "$wt" || exit 2
 
-changed=$(git diff --name-only --diff-filter=d "$base"...HEAD -- apps/web/e2e)
-specs=$(printf '%s\n' "$changed" | grep -E '\.spec\.ts$' || true)
-# A changed helper reaches every spec that imports it.
-for helper in $(printf '%s\n' "$changed" | grep -E '\.ts$' | grep -vE '\.spec\.ts$' || true); do
-  name=$(basename "$helper" .ts)
-  specs="$specs
-$(grep -rlE "from '(\./|\.\./[a-z]+/)$name'" apps/web/e2e --include='*.spec.ts' || true)"
-done
-specs=$(printf '%s\n' "$specs" | sed '/^$/d' | sort -u)
+# The spec list is the picker's (branch scope), so the gate and the preflight can never disagree. A case pick runs its
+# whole spec file.
+picked=$(node "$(dirname "${BASH_SOURCE[0]}")/../../dev-build/scripts/select-tests.mjs" . "$base" --format jobs | grep -E '^e2e:' || true)
+specs=$(printf '%s\n' "$picked" | cut -d'|' -f3 | sed 's/::.*//' | tr ' ' '\n' | sed '/^$/d' | sort -u)
 mock=$(printf '%s\n' "$specs" | sed -n 's#^apps/web/\(e2e/mock/.*\)#\1#p' | tr '\n' ' ')
 local_specs=$(printf '%s\n' "$specs" | sed -n 's#^apps/web/\(e2e/local/.*\)#\1#p' | tr '\n' ' ')
 [ -n "$mock$local_specs" ] || { echo "e2e: no changed spec"; exit 0; }
