@@ -126,6 +126,47 @@ describe('run detail route', () => {
     });
   });
 
+  describe('mixed run refs (BR-17, TC-17.1, TC-17.2)', () => {
+    const mixed = (changeRequest: boolean) => {
+      const r = dbRun(62);
+      r.ticketProvider = 'fake-board';
+      r.ticket = { ...r.ticket, ref: 'FB-12', url: 'https://board.example.com/FB-12' };
+      r.changeRequest = changeRequest ? { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' } : null;
+    };
+
+    it('mixed run shows "Open in Fake Board" and "Open in Fake"', async () => {
+      mixed(true);
+      await renderRoute(`${base}/runs/62`);
+      const header = await waitFor(() => {
+        const h = runHeader();
+        within(h).getByRole('link', { name: 'Open in Fake' });
+        return h;
+      });
+      expect(within(header).getByText('FB-12')).toBeInTheDocument();
+      expect(within(header).getByText('#7')).toBeInTheDocument();
+      expect(within(header).getByRole('link', { name: 'Open in Fake Board' })).toHaveAttribute(
+        'href',
+        'https://board.example.com/FB-12',
+      );
+      expect(within(header).getByRole('link', { name: 'Open in Fake' })).toHaveAttribute(
+        'href',
+        'https://fake.example.com/r/7',
+      );
+    });
+
+    it('no change request shows only the ticket ref', async () => {
+      mixed(false);
+      await renderRoute(`${base}/runs/62`);
+      const header = await waitFor(() => {
+        const h = runHeader();
+        within(h).getByRole('link', { name: 'Open in Fake Board' });
+        return h;
+      });
+      expect(within(header).queryByRole('link', { name: 'Open in Fake' })).not.toBeInTheDocument();
+      expect(within(header).getByText('No change request yet')).toBeInTheDocument();
+    });
+  });
+
   describe('the run bar (BR-46, BR-47)', () => {
     it("TC-46.1, TC-43.5: has crumbs only, org / project / Runs / Run 62 (TC-46.2: Runs links to the project's list), with no tabs and the bell", async () => {
       await renderRoute(`${base}/runs/62`);
@@ -1048,7 +1089,7 @@ describe('run detail route, PR states', () => {
     await renderRoute(`${base}/runs/62`);
     await screen.findByText('The agent is waiting for your answer');
     expect(screen.queryByLabelText('Merged')).not.toBeInTheDocument();
-    expect(within(runHeader()).getAllByText('PR #148').length).toBeGreaterThan(0);
+    expect(within(runHeader()).getAllByText('148').length).toBeGreaterThan(0);
     release();
     await waitFor(() => expect(within(runHeader()).getByLabelText('Merged')).toBeInTheDocument());
   });
@@ -1177,7 +1218,7 @@ describe('run detail route, in the app shell', () => {
     await loaded();
     const bar = banner();
     expect(within(header()).getByText('Needs you')).toBeInTheDocument();
-    expect(within(header()).getByText(/issue #|PR #/i)).toBeInTheDocument();
+    expect(within(header()).getByText(/^\d+$/)).toBeInTheDocument();
     expect(within(header()).getByRole('button', { name: 'Finish run' })).toBeEnabled();
     expect(within(header()).getByRole('button', { name: 'Cancel run' })).toBeEnabled();
     expect(within(bar).queryByText('Needs you')).not.toBeInTheDocument();

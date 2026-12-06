@@ -24,7 +24,7 @@ import {
   waitingOf,
   withDetailPrStates,
 } from '@/features/runs/detail.map';
-import { isFinal, numberOfRef, prRefsOf } from '@/features/runs/map';
+import { isFinal, numberOfRef, prRefsOf, runRefsOf } from '@/features/runs/map';
 import { useCancelRun, useCloseSession, useFinishRun, useResumeRun, useStopRun } from '@/features/runs/mutations';
 import { useProjectPage } from '@/features/runs/page';
 import { runsQueries, usePrStates } from '@/features/runs/queries';
@@ -250,6 +250,8 @@ function RunDetailRoute() {
   // A run that is still going cannot report back through a connection that needs a person or lost its plugin: the
   // page says so. A finished run has nothing left to report, so it shows none.
   const providers = useQuery(providersQuery(org));
+  // The ticket and the change request, each with its own provider's name (they differ in a mixed project).
+  const refs = runRefsOf(dto, providers.data ?? []);
   const notices =
     final || providers.isPending ? undefined : (
       <ProjectNotices
@@ -265,6 +267,7 @@ function RunDetailRoute() {
   return (
     <RunDetail
       data={data}
+      {...(refs && { refs })}
       notices={notices}
       {...(waiting && { waiting })}
       lines={stored && !transcript ? scrollbackLines(events) : undefined}

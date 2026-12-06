@@ -1979,11 +1979,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 - Consumes: Task 25 `RunDetail`/`RunRow` props; Task 29 `RunDto.changeRequest`, `ticketProvider`.
 - Produces: run detail shows the board ticket ref and the change-request ref with one "Open in {Provider}" each when providers differ (BR-17), only the ticket ref while no change request exists; runs list groups a change-request-only run on its own and shows "ticket head + change ref" for ticket runs.
 
-- [ ] **Step 1: Write failing tests**: `mixed run shows "Open in Fake Board" and "Open in Fake"`, `no change request shows only the ticket ref`, `a change-request-only run gets its own group`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs/detail runs/map`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): link both ticket and change request on mixed runs`.
+- [x] **Step 1: Write failing tests**: `mixed run shows "Open in Fake Board" and "Open in Fake"`, `no change request shows only the ticket ref`, `a change-request-only run gets its own group`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs/detail runs/map`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): link both ticket and change request on mixed runs`.
 
 ### Task 54: E2E: mixed projects and provider ids (local)
 

@@ -1,6 +1,7 @@
 import type { IgnoredEventDto, LinkedTicketDto, ProjectConnectionDto, RunDto, RunListItem } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ConnectionStatus, TicketGroup } from '@/mocks/types';
+import { providerFixtures } from '@/mocks/dto/providers';
 import { runFixtures } from '@/mocks/dto/runs';
 import {
   chainNoteOf,
@@ -12,6 +13,7 @@ import {
   linkedTicketsByRun,
   numberOfRef,
   prRefsOf,
+  runRefsOf,
   safeHref,
   startOfLocalDay,
   ticketRunCounts,
@@ -262,6 +264,62 @@ describe('groupByTicket', () => {
   it('orders groups by their newest run', () => {
     const groups = groupByTicket([summary(3, 5), summary(8, 6), summary(10, 5)], 10);
     expect(groups.map((g) => g.ticket.number)).toEqual([5, 6]);
+  });
+});
+
+describe('runRefsOf, mixed projects', () => {
+  const board = {
+    ticket: { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
+    ticketProvider: 'fake-board' as const,
+  };
+  const cr = { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' as const };
+
+  it('gives the board ticket head and the change request with each provider own names', () => {
+    const refs = runRefsOf(run({ ...board, changeRequest: cr }), providerFixtures);
+    expect(refs?.ticketRef).toBe('FB-12');
+    expect(refs?.ticketProvider.displayName).toBe('Fake Board');
+    expect(refs?.changeRequest).toEqual({
+      ref: '#7',
+      url: 'https://fake.example.com/r/7',
+      provider: { displayName: 'Fake', changeRequestLabel: 'Pull request' },
+    });
+  });
+
+  it('has no change request while the run opened none', () => {
+    expect(runRefsOf(run({ ...board, changeRequest: null }), providerFixtures)?.changeRequest).toBeNull();
+  });
+
+  it('has no refs until the provider catalog has loaded', () => {
+    expect(runRefsOf(run({ ...board, changeRequest: cr }), [])).toBeUndefined();
+  });
+
+  it('does not repeat a pull request that is itself the ticket', () => {
+    const pr = { ref: '#7', url: 'https://fake.example.com/r/7' };
+    const refs = runRefsOf(
+      run({
+        ticket: { ...base.ticket, ...pr, kind: 'pr' },
+        ticketProvider: 'fake',
+        changeRequest: { ...pr, provider: 'fake' },
+      }),
+      providerFixtures,
+    );
+    expect(refs?.changeRequest).toBeNull();
+  });
+
+  it('a change-request-only run gets its own group, apart from a board ticket run', () => {
+    const prOnly = toRunSummary(
+      run({
+        number: 20,
+        ticket: { ...base.ticket, ref: '#7', kind: 'pr' },
+        ticketProvider: 'fake',
+        changeRequest: null,
+      }),
+      now,
+    );
+    const onBoard = toRunSummary(run({ number: 21, ...board, changeRequest: cr }), now);
+    const groups = groupByTicket([prOnly, onBoard], 10);
+    expect(groups.map((g) => g.runs.map((r) => r.id))).toEqual([[21], [20]]);
+    expect(groups.map((g) => g.ticket.kind)).toEqual(['issue', 'pr']);
   });
 });
 
