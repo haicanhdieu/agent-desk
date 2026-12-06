@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { AuditEntryDto, ProjectDto, pageOf } from '@agentdesk/contracts';
 import { API, inviteViaApi, ok } from './helpers';
 import { buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
-import { auditUrl, projectAuditApi } from './project-admin';
+import { auditUrl, membersUrl, projectAuditApi } from './project-admin';
 
 /*
  * Local end-to-end for the invitation entries of P1's Audit log (spec "E2E requirements": BR-27, TC-27.9 to TC-27.11).
@@ -169,5 +169,98 @@ test.describe('BR-27: invitation entries per viewer on P1 Audit log', () => {
     } finally {
       await revokeAll(made);
     }
+  });
+});
+
+test.describe('BR-33: invitation events on the project audit', () => {
+  test('TC-33.2: A invites three people on P1 and one accepts, one declines and one is revoked; the P1 Audit log shows each sentence', async ({
+    browser,
+  }) => {
+    const { a, p1 } = cast;
+    const made: Made = { ids: [] };
+    const contexts: BrowserContext[] = [];
+    const sentenceRow = (page: Page, text: string): Locator =>
+      page.locator('tbody tr').filter({ has: page.locator(WHAT, { hasText: text }) });
+    try {
+      const { p1: p1Name } = await names();
+      const create = async (tag: string): Promise<{ id: string; email: string; handle: string }> => {
+        const email = `e2e-${tag}-${hex()}@dev.local`;
+        const { id } = await inviteViaApi(
+          a.api,
+          cast.orgId,
+          email,
+          'member',
+          { type: 'project', projectIds: [p1] },
+          'tenant',
+        );
+        made.ids.push(id);
+        return { id, email, handle: email.split('@')[0] ?? '' };
+      };
+      const accepting = await create('acc');
+      const declining = await create('dec');
+      const revoked = await create('rev');
+      await ok(await a.api.delete(`/api/orgs/${cast.orgId}/invitations/${revoked.id}`), 204, 'A revokes an invitation');
+
+      for (const who of [accepting, declining]) {
+        const ctx = await browser.newContext();
+        contexts.push(ctx);
+        const page = await ctx.newPage();
+        await page.goto(`/auth/dev-login?handle=${who.handle}&redirect=/`);
+        if (who === accepting) await ok(await page.request.post(`/api/me/invitations/${who.id}/accept`), 200, 'accept');
+        else await ok(await page.request.post(`/api/me/invitations/${who.id}/decline`), 204, 'decline');
+      }
+
+      await openLog(a.page, auditUrl(cast, p1));
+      await expect(sentenceRow(a.page, `${a.handle} invited ${accepting.email} as Member to ${p1Name}`)).toHaveCount(1);
+      await expect(sentenceRow(a.page, `${accepting.handle} accepted an invitation as Member`)).toHaveCount(1);
+      await expect(sentenceRow(a.page, `${declining.handle} declined an invitation`)).toHaveCount(1);
+      await expect(sentenceRow(a.page, `${a.handle} revoked the invitation for ${revoked.email}`)).toHaveCount(1);
+    } finally {
+      for (const ctx of contexts) await quietly(() => ctx.close());
+      await revokeAll(made);
+    }
+  });
+
+  test('TC-33.3: A opens the org audit and is refused; the project-level events are only in the P1 Audit log', async () => {
+    const { a, p1 } = cast;
+    const made: Made = { ids: [] };
+    try {
+      const x = await invite(made, 'x', [p1]);
+      const refused = await a.api.get(`/api/orgs/${cast.orgId}/audit?pageSize=100`);
+      expect(refused.status(), 'A, a project admin only, reads no org audit').toBe(403);
+      const shown = await projectEntries(a, p1);
+      expect(
+        shown.some((e) => e.target.id === x.id),
+        "the invitation's event is in A's P1 audit",
+      ).toBe(true);
+    } finally {
+      await revokeAll(made);
+    }
+  });
+});
+
+test.describe('BR-30: project admin invite dialog', () => {
+  test('TC-30.1: A opens the invite dialog in the members of P1; Access offers Some projects with only P1 selectable, no Whole organization, and the roles are Admin, Member and Viewer', async () => {
+    const { a, p1 } = cast;
+    const { p1: p1Name } = await names();
+    await a.page.goto(membersUrl(cast, p1));
+    await a.page.getByRole('button', { name: 'Invite people' }).click();
+    const dialog = a.page.getByRole('dialog', { name: 'Invite people' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('option', { name: 'Member' })).toBeAttached();
+
+    await expect(dialog.getByRole('combobox', { name: 'Role' }).getByRole('option')).toHaveText([
+      'Admin',
+      'Member',
+      'Viewer',
+    ]);
+    await expect(dialog.getByText('Some projects')).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: 'Whole organization' })).toHaveCount(0);
+    await expect(dialog.getByText('Whole organization')).toHaveCount(0);
+    // P1 is the only project on offer (A administers no other), and it is the one selected.
+    const boxes = dialog.getByRole('checkbox');
+    await expect(boxes).toHaveCount(1);
+    await expect(boxes.first()).toBeChecked();
+    await expect(boxes.first()).toHaveAccessibleName(p1Name);
   });
 });

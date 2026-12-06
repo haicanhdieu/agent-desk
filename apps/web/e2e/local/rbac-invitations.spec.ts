@@ -416,6 +416,31 @@ test.describe('BR-55: an invited person signs in with the invited scope', () => 
       'the one invitation for the address shows status accepted',
     ).toEqual([{ id: invitation.id, status: 'accepted' }]);
   });
+
+  test('TC-32.1: A (admin of P1) invites an email outside the org as member on P1; the person accepts, joins the org and sees P1 only', async ({
+    browser,
+  }) => {
+    const handle = `e2e-h5-${tagOf()}`;
+    const email = emailOfHandle(handle);
+    expect(await invitationsFor(cast.orgId, email), 'the address has no invitation yet').toEqual([]);
+    const invitation = await invite(
+      cast.a.api,
+      orgInvitationsPath(cast.orgId),
+      cast.orgId,
+      email,
+      cast.roleIds.member,
+      projectScope(cast.p1),
+    );
+
+    const ctx = await newContext(browser);
+    await signInAndAccept(ctx, handle, invitation.id);
+
+    expect(await projectsOf(ctx), 'the list shows P1 only').toEqual(byId(p1));
+    const member = await requireMember(cast.orgId, email);
+    expect(assignmentTexts(member), 'the member holds member on P1 and nothing else').toEqual([
+      `member:project:${cast.p1}`,
+    ]);
+  });
 });
 
 // ---- BR-56 ----
@@ -590,6 +615,26 @@ test.describe('BR-60: invitation rights follow grant rights', () => {
     });
     await expect403(res, 'A invites for P1 and P2');
     await expectNoInvitationFor(cast.orgId, email, 'P1+P2 invitation by A');
+  });
+
+  test('TC-31.1: A (admin of P1) inviting as owner, and inviting for P2 only, both get 403 and create no invitation', async () => {
+    const ownerEmail = newEmail();
+    const ownerRes = await postInvitation(cast.a.api, orgInvitationsPath(cast.orgId), cast.orgId, {
+      email: ownerEmail,
+      roleId: cast.roleIds.owner,
+      scope: { type: 'org' },
+    });
+    await expect403(ownerRes, 'A invites an owner');
+    await expectNoInvitationFor(cast.orgId, ownerEmail, 'owner invitation by A');
+
+    const p2Email = newEmail();
+    const p2Res = await postInvitation(cast.a.api, orgInvitationsPath(cast.orgId), cast.orgId, {
+      email: p2Email,
+      roleId: cast.roleIds.member,
+      scope: projectScope(cast.p2),
+    });
+    await expect403(p2Res, 'A invites for P2');
+    await expectNoInvitationFor(cast.orgId, p2Email, 'P2 invitation by A');
   });
 
   test('TC-60.4: B (member) inviting for P1 as member gets 403', async () => {
