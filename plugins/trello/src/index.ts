@@ -1,16 +1,24 @@
-import { notImplementedPackage, type ProviderManifest, type ProviderPackage } from '@agentdesk/plugin-sdk';
+import type { ProviderPackage } from '@agentdesk/plugin-sdk';
+import { createBoardPart } from './board';
+import { TrelloClient } from './client';
+import { TrelloConfigSchema, readTrelloConfig } from './config';
+import { createConnectPart } from './connect';
+import { createIdentityPart } from './identity';
+import { trelloManifest } from './manifest';
+import { createWebhookPart } from './webhook';
 
-export const trelloManifest: ProviderManifest = {
-  id: 'trello',
-  contractVersion: '1.0.0',
-  displayName: 'Trello',
-  logo: null,
-  changeRequestLabel: 'Pull request',
-  connect: [],
-  intake: ['webhook', 'polling'],
-  offers: { code: false, board: true, identity: true },
-  secretShapes: [],
+export { trelloManifest };
+
+export const trelloProvider: ProviderPackage = {
+  manifest: trelloManifest,
+  config: TrelloConfigSchema,
+  create(deps) {
+    const client = new TrelloClient(deps, readTrelloConfig(deps.config));
+    return {
+      connect: createConnectPart(client),
+      webhook: createWebhookPart(client),
+      board: createBoardPart(client),
+      identity: createIdentityPart(client),
+    };
+  },
 };
-
-/** Placeholder until the Trello plugin lands: valid manifest, `create()` refuses. */
-export const trelloProvider: ProviderPackage = notImplementedPackage(trelloManifest, 'the Trello plugin');

@@ -1931,11 +1931,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Produces: `trelloProvider`, intake `['webhook','polling']`, connect `key` (form: `apiKey` text, `token` secret) and `person` (Trello authorize redirect, `actsAsPerson: true`); config `TRELLO_API_KEY`, `TRELLO_API_SECRET`; refs are the card short id as Trello gives it; boards by board id with name; `authorTrusted: true`; webhook verified by Trello's HMAC-SHA1 of body + callback URL (`X-Trello-Webhook`) in constant time, callback URL is the per-connection route; markdown comments treated as text; `secretShapes` for Trello tokens.
 
-- [ ] **Step 1: Write failing tests**: `a commentCard action parses to side board with the card short id`, `a bad X-Trello-Webhook is refused`, `pollEvents reads board actions since the cursor`, `401 → reauth`, `completeConnect(key) reads members/me`, `completeLink returns id and username`, contract test.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-trello test`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests and the S3 check; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-trello): add the Trello board and identity plugin`.
+- [x] **Step 1: Write failing tests**: `a commentCard action parses to side board with the card short id`, `a bad X-Trello-Webhook is refused`, `pollEvents reads board actions since the cursor`, `401 → reauth`, `completeConnect(key) reads members/me`, `completeLink returns id and username`, contract test.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-trello test`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests and the S3 check; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-trello): add the Trello board and identity plugin`.
 
 ### Task 52: Mixed projects: change-request comments start runs and are polled
 
