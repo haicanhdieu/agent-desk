@@ -8,6 +8,8 @@ Two parts, in this order: **Gates** (fix until green), then **Self-review** (exa
 
 Run after every wave is done ([waves.md](waves.md)), and again after every fix. One **Gate verifier** ([prompts/gate-verifier.md](../prompts/gate-verifier.md)) runs every gate on one head, for every run: bug or feature, with or without E2E requirements. Spawn it alone in the checkout (no builder running) and wait. **Never skip it**, for any reason (a red unit test, a long stack start, a hurry), and never run any of its gates yourself. It runs, in order:
 
+**Serena and memory.** If the gates do not fit in RAM, free Serena's memory only with `bash scripts/serena-power.sh down` before a verifier that reads no code, never by killing its process ([code-tools.md](../../../code-tools.md)). Run `bash scripts/serena-power.sh up` as soon as that verifier replies, and always before you spawn a Fixer, the Self-reviewer or any other role that reads or edits code.
+
 1. the e2e cases the picker (`select-tests.mjs`) selects for this change, mock and local: the cases the fix changed or added, and what directly covers them. The first gates run of a run has no earlier result, so it uses the branch scope (the specs this branch adds or changes). In a runner pod it holds the pod's turn while its stack is up, so other installs and tests wait;
 2. **`verify.sh`**: `fix`, lint and typecheck per touched package (the whole branch), and the unit and integration tests the picker selects for the change (one import level deep, never a whole package), even when the e2e found product bugs, so the builder gets every failure at once;
 3. **bug only, the regression check**: the regression test must fail without the fix.

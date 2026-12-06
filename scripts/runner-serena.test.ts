@@ -29,6 +29,9 @@ let sys: string;
 let log: string;
 let state: string;
 let serenaBin: string;
+// What the script registers: node runs the proxy, which runs serena (Claude Code never reconnects a dead stdio server).
+const registered = (): string =>
+  `${join(sys, 'node')} ${join(repo, 'scripts', 'serena-mcp-proxy.mjs')} ${serenaBin} ${ARGS}`;
 
 const SYSTEM_TOOLS = [
   'mktemp',
@@ -101,6 +104,8 @@ beforeEach(() => {
   writeFileSync(log, '');
   writeFileSync(join(dir, 'fake-serena'), `${FAKE_SERENA}\n`);
   for (const tool of SYSTEM_TOOLS) if (which(tool) !== '') symlinkSync(which(tool), join(sys, tool));
+  mkdirSync(join(repo, 'scripts'), { recursive: true });
+  writeFileSync(join(repo, 'scripts', 'serena-mcp-proxy.mjs'), '');
   spawnSync('git', ['init', '-q', repo]);
   stub('uname', 'if [ "$1" = -m ]; then echo x86_64; else echo Linux; fi');
   stub(
@@ -192,7 +197,7 @@ describe('runner-serena.sh', () => {
     expect(count('curl')).toBe(1);
     expect(calls().find((l) => l.startsWith('curl'))).toContain('--proto =https --tlsv1.2');
     expect(calls()).toContain('uv tool install --python 3.12 serena-agent==2.1.0');
-    expect(calls()).toContain(`claude mcp add --scope user serena -- ${serenaBin} ${ARGS}`);
+    expect(calls()).toContain(`claude mcp add --scope user serena -- ${registered()}`);
   });
 
   it('is a no-op on the second run', () => {
@@ -209,7 +214,7 @@ describe('runner-serena.sh', () => {
   });
 
   it('does not register twice when already registered for the working directory', () => {
-    writeFileSync(join(state, 'registered'), `${serenaBin} ${ARGS}\n`);
+    writeFileSync(join(state, 'registered'), `${registered()}\n`);
     run();
     expect(count('claude mcp add')).toBe(0);
     expect(count('claude mcp remove')).toBe(0);
@@ -224,7 +229,7 @@ describe('runner-serena.sh', () => {
     expect(calls()).toContain('claude mcp remove --scope local serena');
     expect(calls()).toContain('claude mcp remove --scope user serena');
     expect(count('claude mcp add')).toBe(1);
-    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(`${serenaBin} ${ARGS}`);
+    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(registered());
   });
 
   it('installs the custom context that offers search_for_pattern', () => {
@@ -257,7 +262,7 @@ describe('runner-serena.sh', () => {
     expect(calls()).toContain('claude mcp remove --scope local serena');
     expect(calls()).toContain('claude mcp remove --scope user serena');
     expect(count('claude mcp add')).toBe(1);
-    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(`${serenaBin} ${ARGS}`);
+    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(registered());
   });
 
   // A uv already in ~/.local/bin reporting the given versions (null = no serena-agent installed).
