@@ -68,12 +68,16 @@ export function createConnectPart(client: TrelloClient): ConnectPart {
     },
 
     /**
+     * Only for a connection made with the deployment's own key (the app secret signs the deliveries); others poll.
      * One webhook per open board, signed by Trello with the app secret (the per-connection secret is not used). A board
      * that already has a webhook for this URL is left alone: a second one would only deliver every event twice. At most
      * MAX_HOOKS boards get one; with more open boards it fails with `unavailable` after registering those.
      */
     async registerWebhook(ctx, { url }) {
       const auth = client.authFor(ctx);
+      // Trello signs with the secret of the app that owns the key. A pasted key is another app's, so its deliveries could
+      // never verify (401): leave that connection to polling instead of registering hooks that only fail.
+      if (!client.config.apiSecret || auth.apiKey !== client.config.apiKey) return;
       const res = await client.request(auth, 'GET', '/members/me/boards', {
         query: { filter: 'open', fields: 'id,name' },
       });
@@ -90,8 +94,8 @@ export function createConnectPart(client: TrelloClient): ConnectPart {
           body: { callbackURL: url, idModel: board.id, description: 'Agent Desk' },
         });
       }
-      // The first MAX_HOOKS boards are covered. The caller records this error (it never fails the connect), so the boards
-      // past the limit, which have no webhook and rely on polling, show up instead of being dropped silently.
+      // The first MAX_HOOKS boards are covered. The caller logs this error (it never fails the connect), so the boards
+      // past the limit, which have no webhook and rely on polling, are logged instead of being dropped silently.
       if (boards.length > MAX_HOOKS) throw new PluginError('unavailable');
     },
   };

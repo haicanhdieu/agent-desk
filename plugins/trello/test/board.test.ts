@@ -25,7 +25,7 @@ interface Sent {
   body: unknown;
 }
 
-function boardOf(exchanges: RecordedExchange[]): { part: BoardPart; sent: Sent[] } {
+function boardOf(exchanges: RecordedExchange[], warned: string[] = []): { part: BoardPart; sent: Sent[] } {
   const t = recordedTransport(exchanges);
   const sent: Sent[] = [];
   const deps: PluginDeps = {
@@ -41,7 +41,7 @@ function boardOf(exchanges: RecordedExchange[]): { part: BoardPart; sent: Sent[]
     },
     now: () => NOW,
     publicOrigin: 'https://desk.test',
-    log: { warn: () => undefined },
+    log: { warn: (_fields, msg) => void warned.push(msg) },
   };
   const board = trelloProvider.create(deps).board;
   if (!board) throw new Error('trello has no board part');
@@ -104,6 +104,26 @@ describe('pollEvents', () => {
         expect.objectContaining({ commentId: '6021c0ffee0123456789abce', ticketRef: '13', author: 'jdoe' }),
       ],
     });
+  });
+
+  it('logs when the poll returned a full page, because older comments past the limit are not read', async () => {
+    const warned: string[] = [];
+    const full = Array.from({ length: 1000 }, (_, i) => ({
+      id: `6021c0ffee0123456789${String(i).padStart(4, '0')}`,
+      type: 'commentCard',
+      date: new Date(Date.parse('2026-11-12T09:00:01Z') + i * 1000).toISOString(),
+      data: { text: 'c', card: { id: '5f1a2b3c4d5e6f7a8b9c0d77', name: 'n', idShort: 12, shortLink: 'x1y2z3Q9' } },
+    }));
+    const { part } = boardOf([get(/\/actions\?/, full)], warned);
+    await part.pollEvents(ctx, { boardPath: BOARD, cursor: { since: '2026-11-12T09:00:00.000Z', etag: null } });
+    expect(warned).toEqual(['poll hit the action limit; older comments may be missed']);
+  });
+
+  it('does not log for a page below the limit', async () => {
+    const warned: string[] = [];
+    const { part } = boardOf([get(/\/actions\?/, fixture('board.actions.json'))], warned);
+    await part.pollEvents(ctx, { boardPath: BOARD, cursor: { since: '2026-11-12T09:00:00.000Z', etag: null } });
+    expect(warned).toEqual([]);
   });
 
   it('keeps the cursor when nothing is new', async () => {

@@ -85,6 +85,11 @@ export class TrelloClient {
     readonly config: TrelloConfig,
   ) {}
 
+  /** The host's logger, for plugin parts that report a condition (never ticket text). */
+  get log(): PluginDeps['log'] {
+    return this.deps.log;
+  }
+
   /** The deployment's API key, or `unavailable` when the Power-Up is not configured. */
   deploymentKey(): string {
     if (!this.config.apiKey) throw new PluginError('unavailable');

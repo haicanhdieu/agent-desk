@@ -70,6 +70,9 @@ export function createBoardPart(client: TrelloClient): BoardPart {
         }
         throw e;
       }
+      // Newest first with a hard limit: a full page means older comments in the window were not returned.
+      if (actions.length >= MAX_ACTIONS)
+        client.log.warn({ limit: MAX_ACTIONS }, 'poll hit the action limit; older comments may be missed');
       const since = Date.parse(cursor.since);
       const fresh = actions
         .map((a) => ({ a, at: Date.parse(a.date) }))

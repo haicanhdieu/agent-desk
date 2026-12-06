@@ -161,6 +161,8 @@ describe('checkConnection', () => {
 });
 
 describe('registerWebhook', () => {
+  // Trello signs deliveries with the deployment's app secret, so only a connection made with the deployment's key can verify.
+  const deployCtx: ConnectionContext = { ...ctx, credential: { apiKey: 'deploy-key', token: TOKEN } };
   const url = 'https://desk.test/api/webhooks/trello/c1';
 
   it('registers one webhook per open board that has none for the URL', async () => {
@@ -174,7 +176,7 @@ describe('registerWebhook', () => {
       },
       { method: 'POST', url: `${API}/webhooks`, status: 200, body: { id: 'w1' } },
     ]);
-    await part.registerWebhook?.(ctx, { url, secret: 'unused' });
+    await part.registerWebhook?.(deployCtx, { url, secret: 'unused' });
     const posts = sent.filter((s) => s.method === 'POST');
     expect(posts.map((p) => p.body)).toEqual([
       { callbackURL: url, idModel: '5f1a2b3c4d5e6f7a8b9c0d1f', description: 'Agent Desk' },
@@ -197,7 +199,7 @@ describe('registerWebhook', () => {
         body: { id: 'w' },
       })),
     ]);
-    await expect(part.registerWebhook?.(ctx, { url, secret: 'unused' })).rejects.toMatchObject({
+    await expect(part.registerWebhook?.(deployCtx, { url, secret: 'unused' })).rejects.toMatchObject({
       code: 'unavailable',
     });
     expect(sent.filter((s) => s.method === 'POST')).toHaveLength(20);
@@ -205,6 +207,23 @@ describe('registerWebhook', () => {
 
   it('fails with not_found when the token reaches no board', async () => {
     const { part } = connectOf([{ method: 'GET', url: /\/members\/me\/boards\?/, status: 200, body: [] }]);
-    await expect(part.registerWebhook?.(ctx, { url, secret: 'unused' })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(part.registerWebhook?.(deployCtx, { url, secret: 'unused' })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+  });
+});
+
+describe('registerWebhook with a pasted key', () => {
+  it('registers nothing when the connection uses its own key, because Trello signs with the deployment secret', async () => {
+    const { part, sent } = connectOf([]);
+    await part.registerWebhook?.(ctx, { url: 'https://desk.test/api/webhooks/trello/c1', secret: 'unused' });
+    expect(sent).toEqual([]);
+  });
+
+  it('registers nothing when the deployment has no app secret', async () => {
+    const { part, sent } = connectOf([], { TRELLO_API_KEY: 'deploy-key' });
+    const withDeployKey: ConnectionContext = { ...ctx, credential: { apiKey: 'deploy-key', token: TOKEN } };
+    await part.registerWebhook?.(withDeployKey, { url: 'https://desk.test/api/webhooks/trello/c1', secret: 'unused' });
+    expect(sent).toEqual([]);
   });
 });
