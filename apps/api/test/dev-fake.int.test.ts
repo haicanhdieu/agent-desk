@@ -130,6 +130,28 @@ describe('dev fake routes on the fake plugin package', () => {
     expect(res.json()).toMatchObject({ outcome: expect.any(String) });
   });
 
+  it('a fake code-host issue comment in a mixed project is ignored as a wrong target, not an unknown project', async () => {
+    const ticket = await post('/dev/fake/tickets', {
+      repoPath: 'dev/demo',
+      number: 14,
+      kind: 'issue',
+      title: 'Code-host issue',
+    });
+    expect(ticket.statusCode).toBe(201);
+    const res = await post('/dev/fake/comments', {
+      provider: 'fake',
+      repoPath: 'dev/demo',
+      ticketNumber: 14,
+      body: '/fix please',
+      author: 'alice',
+      deliver: 'webhook',
+      projectId,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json()).toMatchObject({ outcome: 'ignored_target' });
+    expect((res.json() as { runId?: string }).runId).toBeUndefined();
+  });
+
   it('a fake comment from an untrusted author reaches intake as untrusted and starts no run', async () => {
     const own = await post('/api/projects', {
       connectionId: codeConnectionId,
