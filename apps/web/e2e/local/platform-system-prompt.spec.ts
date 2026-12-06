@@ -1,5 +1,5 @@
 import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
-import { DEFAULT_TICKET_PROMPT_TEMPLATE } from '@agentdesk/contracts';
+import { DEFAULT_TICKET_PROMPT_TEMPLATE, RuleDto, pageOf } from '@agentdesk/contracts';
 import { buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 import {
   addFakeTicket,
@@ -80,12 +80,28 @@ async function save(page: Page): Promise<void> {
 }
 
 /** A run from a comment on a new ticket; returns its recorded final prompt. */
+/**
+ * The setup wizard's /code-review follow-up rule targets pull requests only, so a comment on an issue starts no run.
+ * A project allows one rule per command, so the rule is widened to `any` (issues and pull requests) instead of a second
+ * rule being added. Idempotent: a rule that already targets `any` is left alone.
+ */
+async function allowIssueFollowUp(page: Page, projectId: string): Promise<void> {
+  const { items } = pageOf(RuleDto).parse(
+    await ok(await page.request.get(`/api/projects/${projectId}/rules?pageSize=100`), 200, 'rules'),
+  );
+  const rule = items.find((r) => r.command === 'code-review');
+  expect(rule, 'the /code-review follow-up rule from the setup').toBeTruthy();
+  if (rule === undefined || rule.target === 'any') return;
+  await ok(await page.request.patch(`/api/rules/${rule.id}`, { data: { target: 'any' } }), 200, 'widen rule target');
+}
+
 async function promptOfNewRun(
   page: Page,
   kind: 'issue' | 'pr',
   args: string,
 ): Promise<{ prompt: string; number: number }> {
   const { handle, projectId } = await projectFor(page);
+  await allowIssueFollowUp(page, projectId);
   const number = await addFakeTicket(page, kind);
   const comment = await commentOn(page, projectId, number, `/code-review${args === '' ? '' : ` ${args}`}`, handle);
   expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
@@ -326,6 +342,7 @@ test.describe('BR-14: a run uses the saved template', () => {
 test.describe('BR-15: earlier runs keep their prompt', () => {
   async function newRun(page: Page, args: string, tail = ''): Promise<string> {
     const { handle, projectId } = await projectFor(page);
+    await allowIssueFollowUp(page, projectId);
     const number = await addFakeTicket(page, 'issue');
     const comment = await commentOn(page, projectId, number, `/code-review ${args}${tail}`, handle);
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
