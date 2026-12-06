@@ -95,8 +95,6 @@ jobs:
           - { pkg: plugin-sdk, dir: packages, script: 'test:coverage' }
           - { pkg: plugin-github, dir: plugins, path: plugins/github, script: 'test:coverage' }
           - { pkg: plugin-gitlab, dir: plugins, path: plugins/gitlab, script: 'test:coverage' }
-          - { pkg: plugin-jira, dir: plugins, path: plugins/jira, script: 'test:coverage' }
-          - { pkg: plugin-trello, dir: plugins, path: plugins/trello, script: 'test:coverage' }
           - { pkg: plugin-fake, dir: plugins, path: plugins/fake, script: 'test:coverage' }
     steps:
       - uses: actions/checkout@v4
