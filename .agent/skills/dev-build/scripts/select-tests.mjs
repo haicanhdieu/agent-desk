@@ -60,9 +60,12 @@ if (opt.since !== null && !commitOk(opt.since)) die(`unknown --since sha: ${opt.
 for (const f of [opt.red, ...opt.e2eIds]) if (f && !existsSync(f)) die(`file not found: ${f}`);
 
 const scopeRef = opt.since ?? base;
-const changed = lines(gitOut('diff', '--name-only', '--diff-filter=d', `${scopeRef}...HEAD`)).sort();
+const notVendored = (f) => !f.split('/').includes('node_modules');
+const changed = lines(gitOut('diff', '--name-only', '--diff-filter=d', `${scopeRef}...HEAD`))
+  .filter(notVendored)
+  .sort();
 const branchAll = lines(gitOut('diff', '--name-only', `${base}...HEAD`)).sort();
-const tracked = new Set(lines(gitOut('ls-files')));
+const tracked = new Set(lines(gitOut('ls-files')).filter(notVendored));
 const read = (f) => readFileSync(`${checkout}/${f}`, 'utf8');
 const read2 = (f) => readFileSync(f, 'utf8');
 
