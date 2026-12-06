@@ -91,10 +91,12 @@ describe('project link flags (BR-19, BR-20)', () => {
     });
     const url = new URL((started.json() as { url: string }).url);
     const redirect = new URL(url.searchParams.get('redirect_uri') ?? '');
+    // The browser keeps the nonce cookie the start set and sends it back with the provider's redirect.
+    const nonce = /ad_link_nonce=([^;]+)/.exec(String(started.headers['set-cookie']))?.[1] ?? '';
     const done = await t.app.inject({
       method: 'GET',
       url: `${redirect.pathname}?state=${encodeURIComponent(url.searchParams.get('state') ?? '')}&account=${account}`,
-      headers: { cookie },
+      headers: { cookie: `${cookie}; ad_link_nonce=${nonce}` },
     });
     expect(done.statusCode).toBe(302);
   }
