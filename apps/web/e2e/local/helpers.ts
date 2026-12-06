@@ -798,7 +798,15 @@ let shared: { handle: string; projectId: string } | undefined;
 /** One dev-login user and project per worker: made on first use, signed in again on the next. */
 export async function projectFor(page: Page): Promise<{ handle: string; projectId: string }> {
   if (shared === undefined) {
-    shared = await signInAndCreateProject(page);
+    const created = await signInAndCreateProject(page);
+    // A new org has no allocation (0/0), so its runs wait at the resource gate (local-dev.md section 10, ADR-0043).
+    const pa = await asPlatformAdmin();
+    try {
+      await seedOrgLimits(pa, await platformOrgIdBySlug(pa, created.handle), AMPLE_LIMITS);
+    } finally {
+      await pa.dispose();
+    }
+    shared = created;
   } else {
     await page.goto(`/auth/dev-login?handle=${shared.handle}&redirect=/`);
     await expect(page).toHaveURL(new RegExp(`/o/${shared.handle}/projects$`));
