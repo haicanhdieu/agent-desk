@@ -308,6 +308,32 @@ test.describe('BR-10: preview saves nothing', () => {
   });
 });
 
+test.describe('The org rules form shows the active template', () => {
+  test('a saved template shows in the system part of the custom prompt form; restoring the default removes it', async ({
+    page,
+  }) => {
+    const marker = 'ORG-FORM-TEMPLATE-MARK';
+    const { handle, projectId } = await projectFor(page);
+    const systemPart = async () => {
+      await page.goto(`/o/${handle}/p/${projectId}/desk/rules`);
+      await page.getByRole('button', { name: 'New rule' }).first().click();
+      const form = page.getByRole('complementary', { name: 'New rule' });
+      await form.getByRole('radio', { name: 'Custom prompt' }).click();
+      const added = form.getByRole('group', { name: "Added by Agent Desk (can't be edited)" });
+      await expect(added).toBeVisible();
+      return added;
+    };
+
+    await saveTemplate(pa, `${marker}\n${PLACEHOLDERS}`);
+    await expect(await systemPart()).toContainText(marker);
+
+    await restoreDefault(pa);
+    const restored = await systemPart();
+    await expect(restored).toContainText('agentdesk-status');
+    await expect(restored).not.toContainText(marker);
+  });
+});
+
 test.describe('BR-14: a run uses the saved template', () => {
   test('TC-14.1: an issue comment run uses the saved template with its real values', async ({ page }) => {
     await saveTemplate(pa, `CUSTOM-MARK\n${PLACEHOLDERS}`);
@@ -409,14 +435,14 @@ test.describe('BR-16: user args are shown literally', () => {
 
   // This e2e cannot prove multi-line args: a comment delivers only its first line
   // (packages/core/src/router/parse-command.ts), so newlines never reach the renderer.
-  // The behaviour is proven at apps/worker/test/run.activities.int.test.ts:1141
+  // The behaviour is proven in apps/worker/test/run.activities.int.test.ts
   // ("arguments with braces, $& and newlines render literally on one line").
   // Spec table row TC-16.2 is therefore not met in e2e.
   test('TC-16.2: args on three lines show on one line', () => {
-    test.info().annotations.push({
-      type: 'not-run',
-      description: 'Proven at apps/worker/test/run.activities.int.test.ts:1141, not in e2e',
-    });
+    test.skip(
+      true,
+      'Proven by the worker test "arguments with braces, $& and newlines render literally on one line", not e2e',
+    );
   });
 
   test('TC-16.3: replacement patterns and backticks show as typed', async ({ page }) => {
