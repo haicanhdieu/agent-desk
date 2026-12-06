@@ -24,6 +24,8 @@ COPY packages/plugin-sdk/package.json packages/plugin-sdk/
 COPY plugins/fake/package.json plugins/fake/
 COPY plugins/github/package.json plugins/github/
 COPY plugins/gitlab/package.json plugins/gitlab/
+COPY plugins/jira/package.json plugins/jira/
+COPY plugins/trello/package.json plugins/trello/
 RUN pnpm install --frozen-lockfile --prod --filter @agentdesk/api...
 
 COPY tsconfig.base.json ./
