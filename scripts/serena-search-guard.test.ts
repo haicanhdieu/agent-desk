@@ -184,6 +184,18 @@ describe('serena-search-guard.mjs', () => {
     expect(denied(bash(command))).toBe(true);
   });
 
+  // #414: Serena's own remind hook counts search_for_pattern as a grep, so the reason must lead with the symbolic tools.
+  it('names the symbolic tools before search_for_pattern and calls the text search a last resort', () => {
+    const reason: string = JSON.parse(bash('cat apps/api/src/x.ts').out).hookSpecificOutput.permissionDecisionReason;
+    const at = (tool: string) => reason.indexOf(tool);
+    expect(at('mcp__serena__get_symbols_overview')).toBeGreaterThan(-1);
+    expect(at('mcp__serena__get_symbols_overview')).toBeLessThan(at('mcp__serena__search_for_pattern'));
+    expect(at('mcp__serena__find_symbol')).toBeLessThan(at('mcp__serena__search_for_pattern'));
+    expect(at('mcp__serena__find_referencing_symbols')).toBeLessThan(at('mcp__serena__search_for_pattern'));
+    expect(reason).toContain('last resort');
+    expect(reason).not.toContain('is the text search');
+  });
+
   it('names the search and edit tools and says the whole line was blocked', () => {
     const reason: string = JSON.parse(bash('cat apps/api/src/x.ts').out).hookSpecificOutput.permissionDecisionReason;
     for (const tool of [
