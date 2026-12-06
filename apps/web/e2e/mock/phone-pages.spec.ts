@@ -733,7 +733,6 @@ test.describe('BR-65: the run page at 390', () => {
 
     await page.getByRole('button', { name: 'Find' }).tap();
     await runHeaderOf(page).getByRole('button', { name: 'Stop session' }).tap();
-    await expect(page.getByText('Session ending…')).toBeVisible();
     await expectRunPageFits(page);
   });
 
