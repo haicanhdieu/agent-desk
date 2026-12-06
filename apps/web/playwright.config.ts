@@ -3,9 +3,9 @@ import { defineConfig, devices } from '@playwright/test';
 // Two suites, one per run:
 // - mock (`pnpm test:e2e:mock`): the app built with `vite build --mode mock` (the script builds it first) and served by
 //   `vite preview --mode mock`, so MSW answers the API in the browser. No API, no network beyond localhost.
-// - local (`pnpm test:e2e:local`, or `playwright test e2e/local`): the Vite dev server, whose proxy forwards `/api`
-//   (with the terminal WebSocket), `/auth` and `/dev` to the real API on :3000. Needs the stack from `pnpm dev` at the
-//   repo root (KUBE_MODE=fake, PROVIDER_PLUGINS naming the fake plugins, AUTH_DEV_LOGIN=true); a running dev server is reused.
+// - local (`pnpm test:e2e:local`, or `playwright test e2e/local`): the app built with `vite build --mode development` and served by `vite preview`,
+//   whose proxy forwards `/api` (with the terminal WebSocket), `/auth` and `/dev` to the real API on :3000. Needs the stack from `pnpm dev` at the
+//   repo root (KUBE_MODE=fake, PROVIDER_PLUGINS naming the fake plugins, AUTH_DEV_LOGIN=true); a running server on :5173 is reused.
 // The suite comes from E2E_TARGET (`local` | `mock`, set by the package scripts); only when it is unset (e.g. devbox's
 // `playwright test e2e/local`) is it read from the CLI path.
 const target = process.env['E2E_TARGET'];
@@ -40,9 +40,11 @@ export default defineConfig({
     : [{ name: 'mock', testMatch: 'mock/**/*.spec.ts', use: { ...devices['Desktop Chrome'] } }],
   webServer: local
     ? {
-        command: `vite --port ${LOCAL_PORT} --strictPort`,
+        command: `vite build --mode development && vite preview --mode development --port ${LOCAL_PORT} --strictPort`,
         url: BASE_URL,
         reuseExistingServer: true,
+        // Room for the build that runs before the preview server starts.
+        timeout: 300_000,
       }
     : {
         command: `vite preview --mode mock --port ${MOCK_PORT} --strictPort`,
