@@ -73,6 +73,10 @@ async function runsOf(who: Actor, projectId: string): Promise<RunListResponse['i
   ).items;
 }
 
+/** A stored ticket ref names the ticket number; the fake provider writes it as `#N` (earlier stored form: `N`). */
+const isTicket = (ref: string | null, ticketNumber: number): boolean =>
+  ref !== null && ref.replace(/^#/, '') === String(ticketNumber);
+
 const idsOf = (runs: { id: string }[]): string[] => runs.map((r) => r.id).sort();
 
 async function ignoredOf(who: Actor, projectId: string): Promise<IgnoredEventDto[]> {
@@ -148,7 +152,7 @@ async function addFollowUpRule(c: Cast): Promise<void> {
 
 /** The runs of the project that were started for the ticket. */
 async function runsOnTicket(who: Actor, projectId: string, ticketNumber: number): Promise<RunListResponse['items']> {
-  return (await runsOf(who, projectId)).filter((r) => r.ticket.ref === String(ticketNumber));
+  return (await runsOf(who, projectId)).filter((r) => isTicket(r.ticket.ref, ticketNumber));
 }
 
 /** The run that appears for the ticket in the project (as `who` sees the list); remembered for cancelling. */
@@ -177,7 +181,7 @@ async function expectIgnored(
   outcome: typeof NOT_PERMITTED | typeof UNLINKED,
 ): Promise<void> {
   const forTicket = async (): Promise<IgnoredEventDto[]> =>
-    (await ignoredOf(who, projectId)).filter((e) => e.ticketRef === String(ticketNumber));
+    (await ignoredOf(who, projectId)).filter((e) => isTicket(e.ticketRef, ticketNumber));
   await expect.poll(async () => (await forTicket()).length, { timeout: 60_000, intervals: [500, 1000] }).toBe(1);
   const [entry] = await forTicket();
   expect(entry?.outcome, 'the ignored list shows the outcome').toBe(outcome);
@@ -188,7 +192,7 @@ async function expectIgnored(
 async function expectRuns(who: Actor, projectId: string, ids: string[], ticketNumber: number): Promise<void> {
   const runs = await runsOf(who, projectId);
   expect(
-    runs.filter((r) => r.ticket.ref === String(ticketNumber)),
+    runs.filter((r) => isTicket(r.ticket.ref, ticketNumber)),
     'no run for the ticket',
   ).toEqual([]);
   expect(idsOf(runs), 'the project has only the runs it had').toEqual([...ids].sort());
@@ -424,7 +428,7 @@ test.describe('BO-1, BO-4: a bot-written trigger on a PR takes the owner from th
     return z
       .array(z.object({ ticketRef: z.string(), body: z.string() }))
       .parse(res)
-      .filter((c) => c.ticketRef === String(ticket))
+      .filter((c) => isTicket(c.ticketRef, ticket))
       .map((c) => c.body);
   }
 
