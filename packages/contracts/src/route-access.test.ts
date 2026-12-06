@@ -22,6 +22,7 @@ const platform = (permission: Extract<RouteAccess, { scope: 'platform' }>['permi
 const expected: Record<RouteKey, RouteAccess> = {
   'connections.list': org('connection:read'),
   'connections.install': org('connection:create'),
+  'connections.complete': org('connection:create'),
   'connections.sync': org('connection:create'),
   'connections.repos': org('connection:read'),
   'providers.list': { scope: 'user' },
@@ -96,6 +97,7 @@ const expected: Record<RouteKey, RouteAccess> = {
   'me.declineInvitation': { scope: 'user' },
   'me.linkedAccounts': { scope: 'user' },
   'me.startLink': { scope: 'user' },
+  'me.completeLink': { scope: 'user' },
   'me.unlink': { scope: 'user' },
   'roles.list': admin('assignment:read'),
   'projectMembers.list': project('assignment:read'),
@@ -153,8 +155,8 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 128 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(128);
+  it('matches the approved permission map for all 130 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(130);
     expect(routeAccess).toEqual(expected);
   });
 

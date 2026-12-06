@@ -27,6 +27,7 @@ import { projectsQueries } from '@/features/projects/queries';
 import {
   groupByTicket,
   linkedTicketsByRun,
+  listRefsOf,
   idleSlotNote,
   slotsOf,
   prRefsOf,
@@ -262,6 +263,7 @@ function ListView({
     <Runs
       {...common}
       banners={notices}
+      {...listRefsOf(listed.items, providers.data ?? [])}
       filter={filter}
       grouped={grouped}
       onGroupedChange={setGrouped}

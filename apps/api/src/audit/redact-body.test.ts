@@ -39,6 +39,17 @@ describe('DROPPED_FIELD_BY_ACTION', () => {
   );
 });
 
+describe('connections.complete audit body (R3-1)', () => {
+  it('drops every provider-declared param, whatever its key is called', () => {
+    const audited = redactBody(
+      { state: 'S1', params: { token: 'tok-abc', verifier: 'ver-xyz', anything: 'val-123' } },
+      'POST connections.complete',
+    );
+    expect(audited).toEqual({ state: 'S1' });
+    expect(JSON.stringify(audited)).not.toMatch(/tok-abc|ver-xyz|val-123/);
+  });
+});
+
 describe('redactBody', () => {
   it('drops secret-looking keys at any depth', () => {
     expect(

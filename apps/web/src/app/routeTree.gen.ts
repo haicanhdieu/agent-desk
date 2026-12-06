@@ -29,6 +29,7 @@ import { Route as OOrgSettingsRouteImport } from './routes/o.$org.settings';
 import { Route as PlatformOrgsIndexRouteImport } from './routes/platform.orgs.index';
 import { Route as PlatformOrgsOrgIdRouteImport } from './routes/platform.orgs.$orgId';
 import { Route as PlatformOrgsNewRouteImport } from './routes/platform.orgs.new';
+import { Route as ProviderReturnKindProviderRouteImport } from './routes/provider-return.$kind.$provider';
 import { Route as OOrgPProjectRouteImport } from './routes/o.$org.p.$project';
 import { Route as OOrgProjectsIndexRouteImport } from './routes/o.$org.projects.index';
 import { Route as OOrgSettingsIndexRouteImport } from './routes/o.$org.settings.index';
@@ -154,6 +155,12 @@ const PlatformOrgsNewRoute = PlatformOrgsNewRouteImport.update({
   path: '/orgs/new',
   getParentRoute: () => PlatformRoute,
 } as any);
+const ProviderReturnKindProviderRoute =
+  ProviderReturnKindProviderRouteImport.update({
+    id: '/provider-return/$kind/$provider',
+    path: '/provider-return/$kind/$provider',
+    getParentRoute: () => rootRouteImport,
+  } as any);
 const OOrgPProjectRoute = OOrgPProjectRouteImport.update({
   id: '/p/$project',
   path: '/p/$project',
@@ -297,6 +304,7 @@ export interface FileRoutesByFullPath {
   '/o/$org/settings': typeof OOrgSettingsRouteWithChildren;
   '/platform/orgs/$orgId': typeof PlatformOrgsOrgIdRouteWithChildren;
   '/platform/orgs/new': typeof PlatformOrgsNewRoute;
+  '/provider-return/$kind/$provider': typeof ProviderReturnKindProviderRoute;
   '/o/$org/': typeof OOrgIndexRoute;
   '/platform/orgs/': typeof PlatformOrgsIndexRoute;
   '/o/$org/p/$project': typeof OOrgPProjectRouteWithChildren;
@@ -339,6 +347,7 @@ export interface FileRoutesByTo {
   '/platform': typeof PlatformIndexRoute;
   '/o/$org/invitations': typeof OOrgInvitationsRoute;
   '/platform/orgs/new': typeof PlatformOrgsNewRoute;
+  '/provider-return/$kind/$provider': typeof ProviderReturnKindProviderRoute;
   '/o/$org': typeof OOrgIndexRoute;
   '/platform/orgs': typeof PlatformOrgsIndexRoute;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
@@ -385,6 +394,7 @@ export interface FileRoutesById {
   '/o/$org/settings': typeof OOrgSettingsRouteWithChildren;
   '/platform/orgs/$orgId': typeof PlatformOrgsOrgIdRouteWithChildren;
   '/platform/orgs/new': typeof PlatformOrgsNewRoute;
+  '/provider-return/$kind/$provider': typeof ProviderReturnKindProviderRoute;
   '/o/$org/': typeof OOrgIndexRoute;
   '/platform/orgs/': typeof PlatformOrgsIndexRoute;
   '/o/$org/p/$project': typeof OOrgPProjectRouteWithChildren;
@@ -433,6 +443,7 @@ export interface FileRouteTypes {
     | '/o/$org/settings'
     | '/platform/orgs/$orgId'
     | '/platform/orgs/new'
+    | '/provider-return/$kind/$provider'
     | '/o/$org/'
     | '/platform/orgs/'
     | '/o/$org/p/$project'
@@ -475,6 +486,7 @@ export interface FileRouteTypes {
     | '/platform'
     | '/o/$org/invitations'
     | '/platform/orgs/new'
+    | '/provider-return/$kind/$provider'
     | '/o/$org'
     | '/platform/orgs'
     | '/o/$org/settings/audit'
@@ -520,6 +532,7 @@ export interface FileRouteTypes {
     | '/o/$org/settings'
     | '/platform/orgs/$orgId'
     | '/platform/orgs/new'
+    | '/provider-return/$kind/$provider'
     | '/o/$org/'
     | '/platform/orgs/'
     | '/o/$org/p/$project'
@@ -558,6 +571,7 @@ export interface RootRouteChildren {
   OOrgRoute: typeof OOrgRouteWithChildren;
   OrgsNewRoute: typeof OrgsNewRoute;
   InvitationsIndexRoute: typeof InvitationsIndexRoute;
+  ProviderReturnKindProviderRoute: typeof ProviderReturnKindProviderRoute;
 }
 
 declare module '@tanstack/react-router' {
@@ -701,6 +715,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/platform/orgs/new';
       preLoaderRoute: typeof PlatformOrgsNewRouteImport;
       parentRoute: typeof PlatformRoute;
+    };
+    '/provider-return/$kind/$provider': {
+      id: '/provider-return/$kind/$provider';
+      path: '/provider-return/$kind/$provider';
+      fullPath: '/provider-return/$kind/$provider';
+      preLoaderRoute: typeof ProviderReturnKindProviderRouteImport;
+      parentRoute: typeof rootRouteImport;
     };
     '/o/$org/p/$project': {
       id: '/o/$org/p/$project';
@@ -1000,6 +1021,7 @@ const rootRouteChildren: RootRouteChildren = {
   OOrgRoute: OOrgRouteWithChildren,
   OrgsNewRoute: OrgsNewRoute,
   InvitationsIndexRoute: InvitationsIndexRoute,
+  ProviderReturnKindProviderRoute: ProviderReturnKindProviderRoute,
 };
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

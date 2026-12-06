@@ -1,0 +1,66 @@
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import type { PluginDeps } from '@agentdesk/plugin-sdk';
+import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
+import { describe, expect, it } from 'vitest';
+import { trelloProvider } from '../src/index';
+
+const API = 'https://api.trello.com/1';
+const text = (name: string): string => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+const json = (name: string): unknown => JSON.parse(text(name));
+
+describe('Trello provider contract', () => {
+  it('runContractChecks passes', async () => {
+    const t = recordedTransport([
+      { method: 'GET', url: /\/members\/me\?/, status: 200, body: json('members.me.json') },
+      { method: 'GET', url: /\/members\/me\/boards\?/, status: 200, body: json('members.me.boards.json') },
+      {
+        method: 'GET',
+        url: /\/boards\/5f1a2b3c4d5e6f7a8b9c0d1e\/actions\?/,
+        status: 200,
+        body: json('board.actions.json'),
+      },
+      { method: 'GET', url: /\/boards\/5f1a2b3c4d5e6f7a8b9c0d1e\/cards\/12\?/, status: 200, body: json('card.json') },
+    ]);
+    const deps: PluginDeps = {
+      config: { TRELLO_API_KEY: 'deploy-key', TRELLO_API_SECRET: 'app-secret' },
+      fetch: t.fetch,
+      now: () => new Date('2026-11-12T10:00:00Z'),
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    };
+    const rawBody = text('action.commentCard.json');
+    const headers = {
+      'x-trello-webhook': createHmac('sha1', 'app-secret')
+        .update(rawBody + `${API}/cb`)
+        .digest('base64'),
+    };
+    const token = `ATTA${'a'.repeat(64)}`;
+    const report = await runContractChecks({
+      pkg: trelloProvider,
+      deps,
+      fixtures: {
+        connection: {
+          connectionId: 'c1',
+          externalId: '5e1a2b3c4d5e6f7a8b9c0001',
+          config: {},
+          // One sample per declared secret shape, so the redaction pattern is proven against a real-looking value.
+          credential: { apiKey: 'k'.repeat(32), token },
+        },
+        webhook: {
+          headers,
+          rawBody,
+          secret: null,
+          expectSide: 'board',
+          badHeaders: { 'x-trello-webhook': 'wrong' },
+        },
+        boardPath: '5f1a2b3c4d5e6f7a8b9c0d1e',
+        ticketRef: '12',
+        form: { methodId: 'key', fields: { apiKey: 'k'.repeat(32), token } },
+      },
+    });
+
+    expect(report.failures).toEqual([]);
+    expect(report.checks.length).toBeGreaterThan(10);
+  });
+});

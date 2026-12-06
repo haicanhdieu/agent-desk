@@ -1,0 +1,20 @@
+{
+  "model": {
+    "id": "5f1a2b3c4d5e6f7a8b9c0d1e",
+    "name": "Widgets",
+    "shortLink": "aB3dE5fG"
+  },
+  "action": {
+    "id": "6021c0ffee0123456789abcd",
+    "idMemberCreator": "5e1a2b3c4d5e6f7a8b9c0001",
+    "type": "commentCard",
+    "date": "2026-11-12T09:30:00.000Z",
+    "data": {
+      "text": "@agent-desk please look at this\n\n```\n$(rm -rf /)\n```",
+      "card": { "id": "5f1a2b3c4d5e6f7a8b9c0d77", "name": "Fix login", "idShort": 12, "shortLink": "x1y2z3Q9" },
+      "board": { "id": "5f1a2b3c4d5e6f7a8b9c0d1e", "name": "Widgets", "shortLink": "aB3dE5fG" },
+      "list": { "id": "5f1a2b3c4d5e6f7a8b9c0d20", "name": "To do" }
+    },
+    "memberCreator": { "id": "5e1a2b3c4d5e6f7a8b9c0001", "username": "jdoe", "fullName": "Jane Doe" }
+  }
+}

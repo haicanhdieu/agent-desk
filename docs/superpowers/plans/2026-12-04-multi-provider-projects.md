@@ -23,7 +23,7 @@
 - Tickets and change requests are stored and shown by the provider's own id string (`#12`, `!5`, `ABC-12`, `FB-12`); internal `TicketKind` stays `issue | pr`; `runs.ticket_number` is kept but no longer written or read.
 - `linked_accounts`: unique `(provider, external_id)`, plain index `(user_id, provider)` (not unique), no RLS, no token columns. Refusal copy: "That {Provider} account is already linked to another Agent Desk user." and "@{login} is already linked to you."
 - Access: every new route has a `routeAccess` entry and passes `checkTenantAccess`, except the two browser callbacks and `GET /api/auth-methods` (public, allow-listed). Connections: org `connection:read` / `connection:create`; projects create: org `project:create`; `/api/me/linked-accounts*` and `/api/providers`: `user`, own rows only. No change to `packages/contracts/src/access.ts`. ADR-0036 guard order; never 403 for another org's record.
-- Migrations: 0055 (phase 1), 0056 (Task 29: `runs.change_request_ref`), 0057 (phase 2), 0058 (phase 3); phase 4 has none. Never edit an applied migration.
+- Migrations: 0055 (phase 1), 0056 (Task 29: `runs.change_request_ref`), 0057 (phase 2), 0059 (phase 3; 0058 went to #422); phase 4 has none. Never edit an applied migration.
 - UI copy is taken verbatim from the spec's "UI and Storybook › Copy" and screen sections; tokens only; StatusTone ok/warn/off for working/needs reconnect/unavailable. Plugin logos are path data painted by `ProviderMark` in currentColor with a monogram fallback, never markup.
 - Storybook first is a blocker from the spec, not an ordering preference: every task that implements or wires UI depends on the Storybook task for that UI.
 - Sensitive paths (`review:sensitive`): webhooks, connection credentials/refresh, auth (OIDC, linking), `resolve_project`, migrations, runner tools, intake owner lookup. Protected files (`coverage-thresholds.json`, `coverage-baseline.json`, `.github/workflows/ci.yml`) wait for a human.
@@ -42,7 +42,7 @@ Agent call: a provider's identity capability is installed whenever any of its co
 Agent call: the registry validates manifests at boot and creates a provider's runtime lazily on first use (reason: plugin skeletons can merge before their implementation without breaking boot).
 Agent call: `CreateProjectRequest` keeps `connectionId` as a deprecated alias of `codeConnectionId`, and an absent board pair means the code connection and repo path (reason: TC-28.1 runs `run.spec.ts` and `e2e-local.ts` unchanged; BR-9 default).
 Agent call: `ProjectDto` gets `boardLinkRequired` (spec) plus `codeLinkRequired` (reason: BR-36 names each unlinked provider of a mixed project).
-Agent call: migration split 0055 = `board_path`, `ticket_side`, `change_request_url`, ref rewrite, `resolve_project`; 0056 = `runs.change_request_ref` (Task 29); 0057 = `linked_accounts`; 0058 = `poll_cursors.side` (reason: one migration per phase that changes the schema).
+Agent call: migration split 0055 = `board_path`, `ticket_side`, `change_request_url`, ref rewrite, `resolve_project`; 0056 = `runs.change_request_ref` (Task 29); 0057 = `linked_accounts`; 0059 = `poll_cursors.side` (reason: one migration per phase that changes the schema).
 Agent call: `GET /api/auth-methods` is registered outside the route table (public, allow-listed like `/auth`), with `SignInMethodsDto` in contracts (reason: routeAccess has no public scope).
 Agent call: GitHub and fake provider code is copied into the plugin packages in phase 1 and the old `packages/core/src/adapters/{github,fake}` are deleted in Task 22 once no caller uses them (reason: callers move in parallel tasks).
 Agent call: `PluginError` carries an optional fixed `reason` code for the skill and repo-file errors core already distinguishes (reason: no provider text, keeps `SkillConflictError` etc.).
@@ -1833,8 +1833,8 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 **Files:**
 
-- Create: `packages/db/migrations/0058_poll_cursor_side.sql`
-- Create: `packages/db/migrations/meta/0058_snapshot.json`
+- Create: `packages/db/migrations/0059_poll_cursor_side.sql`
+- Create: `packages/db/migrations/meta/0059_snapshot.json`
 - Modify: `packages/db/migrations/meta/_journal.json`
 - Modify: `packages/db/src/schema/app.ts`
 - Modify: `packages/db/test/migrate.int.test.ts`
@@ -1856,11 +1856,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Produces: `poll_cursors.side text not null default 'board'` (check `in ('board','code')`), primary key becomes `(project_id, side)`; Drizzle `pollCursors.side`. Placeholders `jiraProvider` (manifest id `jira`, `displayName: 'Jira'`, offers board + identity, replaced by Task 50) and `trelloProvider` (id `trello`, `displayName: 'Trello'`, offers board + identity, replaced by Task 51) via `notImplementedPackage`; both registered in `BUILTIN_PROVIDER_PACKAGES`; `.env.example` lists `JIRA_*` and `TRELLO_*` keys (commented) and how to add `jira-board`, `trello-board` to `PROVIDER_PLUGINS`.
 
-- [ ] **Step 1: Write failing tests**: `0058 keeps existing cursors as side board`, `a project may hold a board and a code cursor`, `registry lists jira and trello manifests when enabled`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test:integration -- migrate` and `pnpm --filter @agentdesk/core test -- registry`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests and the S3 check; expect PASS.
-- [ ] **Step 5: Commit** `feat(db): key poll cursors by side and register Jira and Trello packages`.
+- [x] **Step 1: Write failing tests**: `0059 keeps existing cursors as side board`, `a project may hold a board and a code cursor`, `registry lists jira and trello manifests when enabled`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test:integration -- migrate` and `pnpm --filter @agentdesk/core test -- registry`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests and the S3 check; expect PASS.
+- [x] **Step 5: Commit** `feat(db): key poll cursors by side and register Jira and Trello packages`.
 
 ### Task 50: Jira plugin
 
@@ -1895,11 +1895,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Produces: `jiraProvider`, `changeRequestLabel: 'Pull request'` (unused, board only), intake `['webhook','polling']`, connect `token` (form: `site` url, `email` text, `apiToken` secret) and `person` (Atlassian OAuth 3LO, `actsAsPerson: true`); config `JIRA_CLIENT_ID`, `JIRA_CLIENT_SECRET`; refs are issue keys (`ABC-12`) as given; boards are Jira projects (`path` = project key); comments posted as ADF built from plain text, ADF bodies parsed to plain text (never executed); `authorTrusted: true` (T4); webhook registered with a per-connection secret and verified by HMAC-SHA256 header (`X-Hub-Signature`) in constant time; `secretShapes` for Atlassian API tokens. Fixtures from Atlassian's published examples, scrubbed, sources in README.
 
-- [ ] **Step 1: Write failing tests**: `a comment_created webhook parses to side board with ref ABC-12 and authorTrusted true` (BR-15 Jira), `hostile ADF (marks, mentions, code with shell metacharacters) becomes inert text`, `a bad signature is refused`, `pollEvents uses JQL updated since cursor`, `401 → reauth`, `listBoards lists projects with open counts`, `completeConnect(token) reads /myself`, `completeLink returns accountId and display name`, contract test.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-jira test`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests and the S3 check; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-jira): add the Jira board and identity plugin`.
+- [x] **Step 1: Write failing tests**: `a comment_created webhook parses to side board with ref ABC-12 and authorTrusted true` (BR-15 Jira), `hostile ADF (marks, mentions, code with shell metacharacters) becomes inert text`, `a bad signature is refused`, `pollEvents uses JQL updated since cursor`, `401 → reauth`, `listBoards lists projects with open counts`, `completeConnect(token) reads /myself`, `completeLink returns accountId and display name`, contract test.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-jira test`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests and the S3 check; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-jira): add the Jira board and identity plugin`.
 
 ### Task 51: Trello plugin
 
@@ -1931,11 +1931,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Produces: `trelloProvider`, intake `['webhook','polling']`, connect `key` (form: `apiKey` text, `token` secret) and `person` (Trello authorize redirect, `actsAsPerson: true`); config `TRELLO_API_KEY`, `TRELLO_API_SECRET`; refs are the card short id as Trello gives it; boards by board id with name; `authorTrusted: true`; webhook verified by Trello's HMAC-SHA1 of body + callback URL (`X-Trello-Webhook`) in constant time, callback URL is the per-connection route; markdown comments treated as text; `secretShapes` for Trello tokens.
 
-- [ ] **Step 1: Write failing tests**: `a commentCard action parses to side board with the card short id`, `a bad X-Trello-Webhook is refused`, `pollEvents reads board actions since the cursor`, `401 → reauth`, `completeConnect(key) reads members/me`, `completeLink returns id and username`, contract test.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-trello test`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests and the S3 check; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-trello): add the Trello board and identity plugin`.
+- [x] **Step 1: Write failing tests**: `a commentCard action parses to side board with the card short id`, `a bad X-Trello-Webhook is refused`, `pollEvents reads board actions since the cursor`, `401 → reauth`, `completeConnect(key) reads members/me`, `completeLink returns id and username`, contract test.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-trello test`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests and the S3 check; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-trello): add the Trello board and identity plugin`.
 
 ### Task 52: Mixed projects: change-request comments start runs and are polled
 
@@ -1955,11 +1955,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 - Consumes: Task 49 `pollCursors.side`; Task 14 side-aware intake.
 - Produces: replaces the Task 14 placeholder: in a project whose board connection differs from its code connection, code-side events start runs only for `ticketKind 'pr'` (change requests); code-host issues record `ignored_target` (BR-35); the commenter is recognised through their linked account at the code provider; replies go to the change request. Polling a mixed project polls the board (side `board` cursor) and the code plugin's `pollChangeRequestEvents` (side `code` cursor); same-connection projects poll once as today.
 
-- [ ] **Step 1: Write failing tests**: intake int: `a change-request comment in a mixed project creates a run with ticket_side code` (BR-34), `a code-host issue comment in a mixed project creates nothing` (BR-35), `a same-connection project still handles issues and PRs as today` (BR-28); worker: `a mixed project keeps separate board and code cursors`, `code-side rate limiting backs off without stopping board polling` (time-skipping env).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test:integration -- intake` and `pnpm --filter @agentdesk/worker test -- poll.retry` and `pnpm --filter @agentdesk/worker test:integration -- poll`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): start runs from change-request comments in mixed projects`.
+- [x] **Step 1: Write failing tests**: intake int: `a change-request comment in a mixed project creates a run with ticket_side code` (BR-34), `a code-host issue comment in a mixed project creates nothing` (BR-35), `a same-connection project still handles issues and PRs as today` (BR-28); worker: `a mixed project keeps separate board and code cursors`, `code-side rate limiting backs off without stopping board polling` (time-skipping env).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test:integration -- intake` and `pnpm --filter @agentdesk/worker test -- poll.retry` and `pnpm --filter @agentdesk/worker test:integration -- poll`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(core): start runs from change-request comments in mixed projects`.
 
 ### Task 53: Web: mixed run refs on run detail and runs list
 
@@ -1979,11 +1979,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 - Consumes: Task 25 `RunDetail`/`RunRow` props; Task 29 `RunDto.changeRequest`, `ticketProvider`.
 - Produces: run detail shows the board ticket ref and the change-request ref with one "Open in {Provider}" each when providers differ (BR-17), only the ticket ref while no change request exists; runs list groups a change-request-only run on its own and shows "ticket head + change ref" for ticket runs.
 
-- [ ] **Step 1: Write failing tests**: `mixed run shows "Open in Fake Board" and "Open in Fake"`, `no change request shows only the ticket ref`, `a change-request-only run gets its own group`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs/detail runs/map`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): link both ticket and change request on mixed runs`.
+- [x] **Step 1: Write failing tests**: `mixed run shows "Open in Fake Board" and "Open in Fake"`, `no change request shows only the ticket ref`, `a change-request-only run gets its own group`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs/detail runs/map`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests; expect PASS.
+- [x] **Step 5: Commit** `feat(web): link both ticket and change request on mixed runs`.
 
 ### Task 54: E2E: mixed projects and provider ids (local)
 
@@ -1998,9 +1998,9 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Covers BR-12 (mixed), BR-17, BR-34, BR-35, BR-36, BR-42: TC-12.1, TC-17.1, TC-17.2, TC-34.1, TC-35.1, TC-36.1, TC-36.2 (`mixed-project.spec.ts`); TC-42.1, TC-42.2 (`ticket-refs.spec.ts`).
 
-- [ ] **Step 1: Write** both specs.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/mixed-project.spec.ts e2e/local/ticket-refs.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): e2e for mixed projects and provider ids`.
+- [x] **Step 1: Write** both specs.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/local/mixed-project.spec.ts e2e/local/ticket-refs.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): e2e for mixed projects and provider ids`.
 
 ### Task 55: CI rows and coverage floors for Jira and Trello
 
@@ -2016,9 +2016,9 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Produces: unit rows for `plugin-jira`, `plugin-trello` (same shape as Task 35), floors 80/70, their `webhook.ts` and `connect.ts` in the sensitive globs, baselines from the first CI run. Protected files: waits for a human.
 
-- [ ] **Step 1: Add** the rows and entries.
-- [ ] **Step 2: Run** `pnpm test:scripts -- ci-matrix coverage-check`; expect PASS.
-- [ ] **Step 3: Commit** `ci: add Jira and Trello plugins to the unit matrix and coverage gates`.
+- [x] **Step 1: Add** the rows and entries.
+- [x] **Step 2: Run** `pnpm test:scripts -- ci-matrix coverage-check`; expect PASS.
+- [x] **Step 3: Commit** `ci: add Jira and Trello plugins to the unit matrix and coverage gates`.
 
 ## Phase 4: invitation chain
 

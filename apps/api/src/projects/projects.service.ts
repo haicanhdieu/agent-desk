@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ScheduleNotFoundError, WorkflowNotFoundError, type Client } from '@temporalio/client';
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import {
   agents,
   connections,
@@ -133,6 +133,11 @@ function pollRefusal(
     default:
       return 'Polling is paused. Check the connection, then try again.';
   }
+}
+
+/** The board cursor of a project: a mixed project has a second one for its code side, which the status never shows. */
+function boardCursor(projectId: string): SQL {
+  return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, 'board')) ?? sql`false`;
 }
 
 /** The project's runner size; null means the platform default (the RUN_POD_* limits). */
@@ -613,11 +618,16 @@ export class ProjectsService {
         // Switching to polling: the cursor starts at the switch time.
         await tx
           .insert(pollCursors)
-          .values({ projectId, orgId: org.orgId, since: new Date() })
+          .values({ projectId, side: 'board', orgId: org.orgId, since: new Date() })
           .onConflictDoUpdate({
-            target: pollCursors.projectId,
+            target: [pollCursors.projectId, pollCursors.side],
             set: { since: new Date(), etag: null, lastError: null, failures: 0, nextPollAt: null, pausedReason: null },
           });
+        // A mixed project's code cursor restarts too: an older `since`, failure count or pause would otherwise carry over.
+        await tx
+          .update(pollCursors)
+          .set({ since: new Date(), etag: null, lastError: null, failures: 0, nextPollAt: null, pausedReason: null })
+          .where(and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, 'code')));
       }
       return { before, after, ctx: await this.contextOf(tx, [after], org.userId) };
     });
@@ -726,7 +736,7 @@ export class ProjectsService {
           polling: null,
         };
       }
-      const cur = (await tx.select().from(pollCursors).where(eq(pollCursors.projectId, projectId)).limit(1))[0];
+      const cur = (await tx.select().from(pollCursors).where(boardCursor(projectId)).limit(1))[0];
       return {
         mode,
         webhook: null,
@@ -750,7 +760,7 @@ export class ProjectsService {
     const refusal = await withOrg(this.db, org.orgId, async (tx) => {
       await assertProjectVisible(tx, projectId);
       const row = await this.load(tx, projectId);
-      const cursor = (await tx.select().from(pollCursors).where(eq(pollCursors.projectId, projectId)).limit(1))[0];
+      const cursor = (await tx.select().from(pollCursors).where(boardCursor(projectId)).limit(1))[0];
       return pollRefusal(row.triggerMode, cursor, new Date());
     });
     if (refusal) throw new ConflictException(refusal);

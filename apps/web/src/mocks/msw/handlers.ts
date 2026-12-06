@@ -775,6 +775,10 @@ const impl: Impl = {
           : 'https://fake-provider.invalid/install',
     };
   },
+  'connections.complete': () => {
+    session();
+    return { location: '/' };
+  },
   'providers.list': () => {
     session();
     return listProviders();
@@ -1483,6 +1487,10 @@ const impl: Impl = {
   'me.startLink': ({ params }) => {
     sessionUser();
     return startLink(params.provider);
+  },
+  'me.completeLink': ({ params }) => {
+    sessionUser();
+    return { location: startLink(params.provider).url };
   },
   'me.unlink': ({ params }) => {
     sessionUser();

@@ -14,7 +14,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { PrState } from '@agentdesk/contracts';
 import { connections, projects } from '@agentdesk/db';
@@ -178,10 +178,11 @@ export class FakeController {
     const trusted =
       body.trusted ?? (body.authorAssociation ? TRUSTED_ASSOCIATIONS.includes(body.authorAssociation) : true);
     // Resolve the project first so a bad projectId leaves no orphan comment behind.
-    const externalId =
+    const connection =
       body.deliver === 'webhook'
         ? await this.connectionExternalId(body.provider, body.repoPath, body.projectId)
         : undefined;
+    const externalId = connection?.externalId;
     const comment = await this.controls.addComment({
       repoPath: body.repoPath,
       ticketRef,
@@ -214,7 +215,8 @@ export class FakeController {
     const parsed = verdict === 'ok' ? await part.parseWebhook({ headers, rawBody }) : null;
     if (parsed === null) throw new BadRequestException('Could not build a webhook event');
     const result = await this.intake.process(
-      { ...parsed.event, provider: body.provider, side: parsed.side },
+      // The plugin cannot tell a code-host issue from a board ticket; the project's wiring can.
+      { ...parsed.event, provider: body.provider, side: connection?.codeOnly ? 'code' : parsed.side },
       'webhook',
     );
     return { commentId: comment.id, outcome: result.outcome, ...(result.runId ? { runId: result.runId } : {}) };
@@ -251,25 +253,42 @@ export class FakeController {
     if (!rows[0]) throw new NotFoundException('Connection not found');
   }
 
-  /** The `externalId` of the board connection of a project in the session's org. */
+  /**
+   * The `externalId` of the connection of a project in the session's org, and whether it is only the project's code side
+   * (a mixed project's code connection: everything it delivers is code-side).
+   */
   private async connectionExternalId(
     provider: z.output<typeof FakeProvider>,
     path: string,
     projectId: string | undefined,
-  ): Promise<string> {
+  ): Promise<{ externalId: string; codeOnly: boolean }> {
     // `fake` boards live on the repository path; a `fake-board` board has its own path.
     const onPath = provider === 'fake' ? eq(projects.repoPath, path) : eq(projects.boardPath, path);
     const rows = await this.orgDb.run((tx) =>
       tx
-        .select({ externalId: connections.externalId })
+        .select({
+          externalId: connections.externalId,
+          connectionId: connections.id,
+          boardConnectionId: projects.boardConnectionId,
+          codeConnectionId: projects.codeConnectionId,
+        })
         .from(projects)
-        .innerJoin(connections, eq(connections.id, projects.boardConnectionId))
+        // `fake` is also a code host: in a mixed project its connection is the code side.
+        .innerJoin(
+          connections,
+          provider === 'fake'
+            ? or(eq(connections.id, projects.boardConnectionId), eq(connections.id, projects.codeConnectionId))
+            : eq(connections.id, projects.boardConnectionId),
+        )
         .where(and(eq(connections.provider, provider), projectId ? and(eq(projects.id, projectId), onPath) : onPath))
         .orderBy(desc(projects.createdAt))
         .limit(1),
     );
     const row = rows[0];
     if (!row) throw new NotFoundException('Project not found');
-    return row.externalId;
+    return {
+      externalId: row.externalId,
+      codeOnly: row.connectionId === row.codeConnectionId && row.connectionId !== row.boardConnectionId,
+    };
   }
 }

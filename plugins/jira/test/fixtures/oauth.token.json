@@ -1,0 +1,7 @@
+{
+  "access_token": "eyJhbGciOiJIUzI1NiJ9.example-access.signature",
+  "refresh_token": "example-refresh-token-1",
+  "expires_in": 3600,
+  "scope": "read:jira-work write:jira-work read:me offline_access",
+  "token_type": "Bearer"
+}

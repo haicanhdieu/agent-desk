@@ -42,6 +42,96 @@ async function query<T extends pg.QueryResultRow>(url: string, sql: string, para
   }
 }
 
+describe('migration 0059: poll_cursors keyed by (project_id, side)', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  let projectId = '';
+  const owner = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  };
+
+  beforeAll(async () => {
+    old = await startPgAt('0057_linked_accounts');
+    await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+      orgId,
+    ]);
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const c = await client.query<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name)
+         values ($1, 'fake', '{"code":true,"board":true}', 'fake', 'acct') returning id`,
+        [orgId],
+      );
+      const p = await client.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'p', 'fake/repo', $2, $2) returning id`,
+        [orgId, c.rows[0]?.id],
+      );
+      projectId = p.rows[0]?.id ?? '';
+      await client.query(`insert into poll_cursors (org_id, project_id, failures) values ($1, $2, 3)`, [
+        orgId,
+        projectId,
+      ]);
+      await client.query('commit');
+    } finally {
+      await client.end();
+    }
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0059 keeps existing cursors as side board', async () => {
+    const rows = await owner<{ side: string; failures: number }>(
+      'select side, failures from poll_cursors where project_id = $1',
+      [projectId],
+    );
+    expect(rows).toEqual([{ side: 'board', failures: 3 }]);
+  });
+
+  it('a project may hold a board and a code cursor', async () => {
+    await owner(`insert into poll_cursors (org_id, project_id, side) values ($1, $2, 'code')`, [orgId, projectId]);
+    const rows = await owner<{ side: string }>('select side from poll_cursors where project_id = $1 order by side', [
+      projectId,
+    ]);
+    expect(rows.map((r) => r.side)).toEqual(['board', 'code']);
+  });
+
+  it('a second cursor for the same side is refused and an unknown side is refused', async () => {
+    const dup = await owner(`insert into poll_cursors (org_id, project_id, side) values ($1, $2, 'board')`, [
+      orgId,
+      projectId,
+    ]).then(
+      () => undefined,
+      (e: { code?: string }) => e.code,
+    );
+    expect(dup).toBe('23505');
+    const bad = await owner(`insert into poll_cursors (org_id, project_id, side) values ($1, $2, 'other')`, [
+      orgId,
+      projectId,
+    ]).then(
+      () => undefined,
+      (e: { code?: string }) => e.code,
+    );
+    expect(bad).toBe('23514');
+  });
+});
+
 describe('migration 0057: linked_accounts backfilled from sign-in accounts', () => {
   let old: Awaited<ReturnType<typeof startPgAt>>;
   const run = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> =>

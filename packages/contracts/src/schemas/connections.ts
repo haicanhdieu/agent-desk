@@ -31,6 +31,21 @@ export type ConnectStartResponse = InstallResponse;
 export const InstallRequest = z.object({ method: z.string().min(1).optional() });
 export type InstallRequest = z.infer<typeof InstallRequest>;
 
+/**
+ * What the web landing page sends when a provider hands its result back in the address fragment (which never reaches a
+ * server): the signed `state` that came back in the query, and the provider's own values, e.g. a token. The values go in
+ * the body, never in a URL.
+ */
+export const ReturnRequest = z.object({
+  state: z.string().min(1).max(2048),
+  params: z.record(z.string().max(64), z.string().max(4096)),
+});
+export type ReturnRequest = z.infer<typeof ReturnRequest>;
+
+/** Where the page goes next: an absolute address on this app's own origin. */
+export const ReturnResponse = z.object({ location: z.string().min(1) });
+export type ReturnResponse = z.infer<typeof ReturnResponse>;
+
 export const ConnectFormRequest = z.object({
   method: z.string().min(1),
   fields: z.record(z.string(), z.string().max(4096)),

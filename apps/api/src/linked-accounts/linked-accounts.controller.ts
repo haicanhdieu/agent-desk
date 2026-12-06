@@ -1,6 +1,12 @@
-import { Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { routes, type LinkStartResponse, type LinkedAccountsDto } from '@agentdesk/contracts';
+import {
+  ReturnRequest,
+  routes,
+  type LinkStartResponse,
+  type LinkedAccountsDto,
+  type ReturnResponse,
+} from '@agentdesk/contracts';
 import { z } from 'zod';
 import { CurrentSessionUser, type SessionUser } from '../access/session-user';
 import { routePath } from '../common/route-path';
@@ -10,6 +16,7 @@ import { LinkedAccountsService } from './linked-accounts.service';
 
 const ProviderParam = new ZodPipe(routes.me.startLink.params.shape.provider);
 const UnlinkParams = new ZodPipe(routes.me.unlink.params);
+const ReturnBody = new ZodPipe(ReturnRequest);
 const CallbackQuery = new ZodPipe(z.record(z.string(), z.string()));
 
 /** `/api/me/linked-accounts`: a signed-in user's own linked provider accounts. No org; the org header is ignored. */
@@ -51,6 +58,26 @@ export class LinkedAccountsController {
     );
     void reply.header('set-cookie', setCookie);
     void reply.redirect(location, 302);
+  }
+
+  /** The web landing page's call for a provider that returns in the address fragment; the values arrive in the body. */
+  @Post(routePath(routes.me.completeLink))
+  @HttpCode(200)
+  async completeFromLanding(
+    @CurrentSessionUser() user: SessionUser,
+    @Param('provider', ProviderParam) provider: string,
+    @Body(ReturnBody) body: ReturnRequest,
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<ReturnResponse> {
+    const { location, setCookie } = await this.service.complete(
+      provider,
+      { ...body.params, state: body.state },
+      user.userId,
+      readLinkNonce(req.headers.cookie),
+    );
+    void reply.header('set-cookie', setCookie);
+    return { location };
   }
 
   @Delete(routePath(routes.me.unlink))

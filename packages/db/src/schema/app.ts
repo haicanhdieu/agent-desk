@@ -552,8 +552,10 @@ export const pollCursors = pgTable(
   'poll_cursors',
   {
     projectId: uuid('project_id')
-      .primaryKey()
+      .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    /** Which of the project's connections this cursor polls: 'board' (tickets) or 'code' (change request comments). */
+    side: text('side').notNull().default('board'),
     orgId: uuid('org_id').notNull(),
     since: ts('since'),
     etag: text('etag'),
@@ -563,7 +565,12 @@ export const pollCursors = pgTable(
     nextPollAt: ts('next_poll_at'),
     pausedReason: text('paused_reason'),
   },
-  (t) => [index('poll_cursors_org_idx').on(t.orgId), orgPolicy()],
+  (t) => [
+    primaryKey({ name: 'poll_cursors_pkey', columns: [t.projectId, t.side] }),
+    index('poll_cursors_org_idx').on(t.orgId),
+    check('poll_cursors_side_check', sql`${t.side} in ('board','code')`),
+    orgPolicy(),
+  ],
 );
 
 export const auditLog = pgTable(

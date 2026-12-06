@@ -408,9 +408,9 @@ describe('runs route', () => {
     it('shows issue #142 and PR #148 under one ticket header', async () => {
       await renderRoute(`${base}/runs`);
       await screen.findByRole('heading', { level: 1, name: 'Runs' });
-      const header = headerOf('Issue #142');
+      const header = headerOf('Ticket 142');
       expect(header).toHaveTextContent('Issue #142 (1 of 10 runs) → PR #148 (1 of 10 runs)');
-      expect(headers().some((r) => within(r).queryByRole('link', { name: /PR #148$/ }))).toBe(false);
+      expect(headers().some((r) => within(r).queryByRole('link', { name: /Pull request 148$/ }))).toBe(false);
       const rows: HTMLElement[] = [];
       for (
         let el = header.nextElementSibling;
@@ -440,8 +440,8 @@ describe('runs route', () => {
       ];
       await renderRoute(`${base}/runs`);
       await screen.findByRole('heading', { level: 1, name: 'Runs' });
-      expect(screen.getByRole('link', { name: 'Issue #142' })).toBeInTheDocument();
-      const pr = headerOf(/PR #148$/);
+      expect(screen.getByRole('link', { name: 'Ticket 142' })).toBeInTheDocument();
+      const pr = headerOf(/Pull request 148$/);
       expect(pr).toHaveTextContent('2 of 10 runs');
     });
 
@@ -928,7 +928,7 @@ describe('runs route, PR states', () => {
     applyMockLists({ ticketRuns: [{ kind: 'pr', number: 102 }] });
     await renderRoute(`${base}/runs`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
-    await waitFor(() => expect(within(rowOf(/PR #102$/)).getByLabelText('Open')).toBeInTheDocument());
+    await waitFor(() => expect(within(rowOf(/Pull request pr-102$/)).getByLabelText('Open')).toBeInTheDocument());
     expect(askedSet(asked)).toContain('102');
     expect(askedSet(asked)).not.toContain('pr-102');
     expect(within(rowOf('Run 1')).getByLabelText('Open')).toBeInTheDocument();

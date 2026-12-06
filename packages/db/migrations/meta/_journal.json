@@ -414,6 +414,13 @@
       "when": 1796482978061,
       "tag": "0058_platform_prompt_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1796551715423,
+      "tag": "0059_poll_cursor_side",
+      "breakpoints": true
     }
   ]
 }

@@ -127,9 +127,12 @@ function connectionProblem(host: PluginHost, p: ProjectContext): 'needs_reconnec
   return health.includes('unavailable') ? 'unavailable' : null;
 }
 
-/** Code-side events are served only while the board and the code connection are one connection (until Task 52). */
-function sideUnsupported(side: TicketSide, p: ProjectContext): boolean {
-  return side === 'code' && p.board.id !== p.code.id;
+/**
+ * In a mixed project (board and code on different connections) the code side serves change requests only: issues
+ * live on the board, so a code-host issue event starts nothing (BR-35).
+ */
+function codeHostIssue(event: IntakeTicketEvent, p: ProjectContext): boolean {
+  return event.side === 'code' && p.board.id !== p.code.id && event.ticketKind === 'issue';
 }
 
 /** The ticket (board side) or change request (code side) through the connection of the event's side. */
@@ -207,18 +210,28 @@ function commandColumn(body: string): string | null {
  */
 export async function processTicketEvent(
   deps: IntakeDeps,
-  event: IntakeTicketEvent,
+  received: IntakeTicketEvent,
   channel: IntakeChannel,
   known?: { orgId: string; projectId: string },
   onlyOrgId?: string,
 ): Promise<IntakeResult> {
+  let event = received;
   // `onlyOrgId` is the per-connection webhook route: its secret proves one org's connection, so only that org's projects
   // may start runs even when other orgs share the installation (ADR-0039).
-  const targets = known
-    ? [known]
-    : (await resolveProjects(deps.db, event.provider, event.externalId, event.path, event.side)).filter(
-        (t) => onlyOrgId === undefined || t.orgId === onlyOrgId,
-      );
+  const resolveOn = async (side: TicketSide): Promise<{ orgId: string; projectId: string }[]> =>
+    (await resolveProjects(deps.db, event.provider, event.externalId, event.path, side)).filter(
+      (t) => onlyOrgId === undefined || t.orgId === onlyOrgId,
+    );
+  let targets = known ? [known] : await resolveOn(event.side);
+  // A code host's plugin may report a change-request comment on the board side (GitHub does). In a mixed project the
+  // board is another provider, so nothing matches there: the same event belongs to the project's code side.
+  if (!known && targets.length === 0 && event.side === 'board' && event.ticketKind === 'pr') {
+    const onCode = await resolveOn('code');
+    if (onCode.length > 0) {
+      event = { ...event, side: 'code' };
+      targets = onCode;
+    }
+  }
   if (targets.length === 0) return recordUnknownProject(deps, event, channel);
 
   const results: IntakeResult[] = [];
@@ -354,7 +367,7 @@ async function prefetchTicket(
     const proj = await loadProjectContext(tx, projectId);
     if (!proj) return undefined;
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
-    if (connectionProblem(deps.host, proj) !== null || sideUnsupported(event.side, proj)) return undefined;
+    if (connectionProblem(deps.host, proj) !== null || codeHostIssue(event, proj)) return undefined;
     // The desk's own bot is trusted to cause a fetch: its owner comes from the PR's links, which need the ticket.
     if (event.author === deps.botLogin) return proj;
     // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the provider.
@@ -487,8 +500,11 @@ async function decideInTx(
   // A connection that needs reconnecting, or whose plugin is not installed, takes no events: nothing is read or posted.
   const problem = connectionProblem(deps.host, proj);
   if (problem !== null) return finish('ignored_connection', problem);
-  if (sideUnsupported(event.side, proj)) {
-    return finish('ignored_target', 'code-side events need the board and code connection to be one connection');
+  if (codeHostIssue(event, proj)) {
+    return finish(
+      'ignored_target',
+      'a code-host issue is not a ticket here: this project keeps its tickets on the board',
+    );
   }
 
   // Serialise deliveries of the same comment: the loser waits here until the winner commits, then sees its run below
@@ -630,6 +646,13 @@ async function decideInTx(
   }
   const kind = ticket?.kind ?? event.ticketKind;
   if (!kind) return finish('ignored_target', 'ticket kind unknown');
+  // The event did not say what it was and the fetched code-side item is not a change request (BR-35).
+  if (kind !== 'pr' && event.side === 'code' && proj.board.id !== proj.code.id) {
+    return finish(
+      'ignored_target',
+      'a code-host issue is not a ticket here: this project keeps its tickets on the board',
+    );
+  }
   // The ref is the provider's own string (#12, !5); it is used as given, and a PR ref with no digit cannot name a checkout.
   if (kind === 'pr' && !/\d/.test(event.ticketRef)) return finish('ignored_target', 'pull request ref unknown');
   // The checkout ref is the code connection's plugin's call, whichever side the trigger came from; it needs no credential.

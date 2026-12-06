@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { createLocalTestEnv } from './helpers/temporal-env';
@@ -84,6 +84,9 @@ let pollImpl: ((cursor: PollCursor) => Promise<PollResult>) | undefined;
 /** What the activity asked the board connection's pollEvents for. */
 const pollInputs: { boardPath: string; cursor: PollCursor }[] = [];
 let pollCalls = 0;
+/** The code connection's change-request poll (mixed projects): what it answers and what it was asked. */
+let codePollImpl: ((cursor: PollCursor) => Promise<PollResult>) | undefined;
+const codePollInputs: { repoPath: string; cursor: PollCursor }[] = [];
 
 async function defaultPoll(boardPath: string, cursor: PollCursor): Promise<PollResult> {
   const fresh = boardComments
@@ -138,7 +141,23 @@ function stubHost(): PluginHost {
       }),
       comment: async () => ({ commentId: 'posted-1' }),
     } as unknown as Runtime['board'],
-    code: { checkoutRef: () => 'main' } as unknown as Runtime['code'],
+    code: {
+      checkoutRef: (t: { kind: string; ref: string }) => (t.kind === 'pr' ? `refs/pull/${t.ref}/head` : 'main'),
+      pollChangeRequestEvents: async (_ctx: unknown, i: { repoPath: string; cursor: PollCursor }) => {
+        codePollInputs.push(i);
+        return codePollImpl
+          ? codePollImpl(i.cursor)
+          : ({ kind: 'events', events: [], cursor: i.cursor } satisfies PollResult);
+      },
+      getChangeRequest: async (_ctx: unknown, i: { ref: string }) => ({
+        ref: i.ref,
+        kind: 'pr',
+        title: 'CR',
+        url: `http://fake.invalid/pulls/${i.ref}`,
+        labels: [],
+        linkedRefs: [],
+      }),
+    } as unknown as Runtime['code'],
   };
   return createPluginHost({
     db,
@@ -177,6 +196,140 @@ interface Seed extends PollInput {
   ownerId: string;
 }
 
+/** A change-request comment on the code connection of a mixed project (id 8 is a pull request). */
+let codeSeq = 0;
+const codeComment = (s: Seed, createdAtMs: number, ticketRef = '8'): BoardEvent => {
+  codeSeq += 1;
+  return {
+    deliveryId: `poll-code-${codeSeq}`,
+    commentId: `code-${codeSeq}`,
+    externalId: `fake-code-${s.orgId}`,
+    path: s.repoPath,
+    ticketRef,
+    body: '/code-review',
+    author: s.author,
+    authorId: s.author,
+    authorTrusted: true,
+    createdAt: new Date(createdAtMs).toISOString(),
+  };
+};
+/** The code poll answers with the given comments after the cursor, as a real plugin would. */
+const codeFeed = (all: BoardEvent[]) => async (cursor: PollCursor) => {
+  const fresh = all.filter((c) => c.createdAt > cursor.since).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return {
+    kind: 'events' as const,
+    events: fresh,
+    cursor: { since: fresh.at(-1)?.createdAt ?? cursor.since, etag: cursor.etag },
+  };
+};
+
+describe('pollOnce: mixed projects (board and code on different connections)', () => {
+  it('a mixed project keeps separate board and code cursors', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    const board = await comment(s);
+    const codeEvents = [codeComment(s, nowMs + 5000)];
+    codePollImpl = codeFeed(codeEvents);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+
+    const boardCursor = await cursorOf(s);
+    const codeCursor = (await cursorsOf(s, 'code'))[0]!;
+    expect(boardCursor.since?.toISOString()).toBe(board.createdAt);
+    expect(codeCursor.since?.toISOString()).toBe(codeEvents[0]!.createdAt);
+    expect(codePollInputs).toHaveLength(1);
+    expect(codePollInputs[0]!.repoPath).toBe(s.repoPath);
+
+    const rs = await runsOf(s);
+    expect(rs.map((r) => [r.ticketSide, r.ticketRef, r.ticketKind]).sort()).toEqual([
+      ['board', '7', 'issue'],
+      ['code', '8', 'pr'],
+    ]);
+    // The next tick asks the code connection from its own cursor, so the comment is not read twice.
+    advance(10);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(codePollInputs[1]!.cursor.since).toBe(codeEvents[0]!.createdAt);
+    expect(await runsOf(s)).toHaveLength(2);
+  });
+
+  it('a project with one connection polls once and keeps a single cursor', async () => {
+    reset();
+    const s = await seed();
+    await comment(s);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(codePollInputs).toHaveLength(0);
+    expect(await cursorsOf(s, 'code')).toHaveLength(0);
+  });
+
+  it('code-side rate limiting backs off without stopping board polling', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    await comment(s);
+    const resetAt = new Date(nowMs + 120_000);
+    codePollImpl = rateLimited(resetAt.toISOString());
+    // The tick is not a pause: the schedule keeps ticking for the board.
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(1);
+    const board = await cursorOf(s);
+    expect([board.pausedReason, board.nextPollAt]).toEqual([null, null]);
+    const code = (await cursorsOf(s, 'code'))[0]!;
+    expect([code.pausedReason, code.nextPollAt?.getTime(), code.lastError]).toEqual([
+      'rate_limited',
+      resetAt.getTime(),
+      'rate limited by the provider',
+    ]);
+    expect(scheduleCalls).toEqual([]);
+
+    // Inside the window the board is still polled and the code connection is left alone.
+    advance(60);
+    await comment(s, '/code-review', s.author, '9');
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(2);
+    expect(codePollInputs).toHaveLength(1);
+  });
+
+  it('a revoked code connection pauses the code cursor as token_revoked, keeps the board polling and is not called again', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    await comment(s);
+    codePollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
+    // The pause is the code side's: the tick still answers for the board, which keeps its own cursor and run.
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(1);
+    const board = await cursorOf(s);
+    expect([board.pausedReason, board.failures]).toEqual([null, 0]);
+    const code = (await cursorsOf(s, 'code'))[0]!;
+    expect([code.pausedReason, code.lastError]).toEqual([
+      'token_revoked',
+      'connection credentials were rejected by the provider',
+    ]);
+    expect(scheduleCalls).toEqual([]);
+    expect(codePollInputs).toHaveLength(1);
+
+    // While it is paused the board is still polled and the revoked code connection is not asked again.
+    advance(60);
+    await comment(s, '/code-review', s.author, '9');
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(2);
+    expect(codePollInputs).toHaveLength(1);
+  });
+
+  it('a code-side failure backs off the code cursor only', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    codePollImpl = async () => {
+      throw new Error('network');
+    };
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    const board = await cursorOf(s);
+    const code = (await cursorsOf(s, 'code'))[0]!;
+    expect([board.failures, board.lastError]).toEqual([0, null]);
+    expect(code.failures).toBe(1);
+    expect(code.nextPollAt && code.nextPollAt.getTime() > nowMs).toBe(true);
+  });
+});
+
 async function makeLinkedUser(login: string): Promise<string> {
   const id = randomUUID();
   await admin.query(`insert into "user" (id, name, email, handle) values ($1, $2, $3, $2)`, [
@@ -193,7 +346,7 @@ async function makeLinkedUser(login: string): Promise<string> {
 
 let seq = 0;
 async function seed(
-  over: { interval?: number; mode?: string; role?: 'member' | 'viewer' | 'none' } = {},
+  over: { interval?: number; mode?: string; role?: 'member' | 'viewer' | 'none'; mixed?: boolean } = {},
 ): Promise<Seed> {
   seq += 1;
   const author = `alice-${seq}-${randomUUID().slice(0, 8)}`;
@@ -211,13 +364,26 @@ async function seed(
         capabilities: { code: true, board: true },
       })
       .returning({ id: connections.id });
+    // A mixed project keeps its change requests on a second connection (here the same stub provider, own external id).
+    const [codeConn] = over.mixed
+      ? await tx
+          .insert(connections)
+          .values({
+            orgId,
+            provider: 'fake',
+            externalId: `fake-code-${orgId}`,
+            accountName: 'acme-code',
+            capabilities: { code: true, board: true },
+          })
+          .returning({ id: connections.id })
+      : [conn];
     const [p] = await tx
       .insert(projects)
       .values({
         orgId,
         name: repoPath,
         repoPath,
-        codeConnectionId: conn!.id,
+        codeConnectionId: codeConn!.id,
         boardConnectionId: conn!.id,
         triggerMode: over.mode ?? 'polling',
         pollIntervalSeconds: over.interval ?? 300,
@@ -237,6 +403,9 @@ async function seed(
       labelFilter: [],
     });
     await tx.insert(pollCursors).values({ projectId: p!.id, orgId, since: new Date(nowMs - 1000) });
+    if (over.mixed) {
+      await tx.insert(pollCursors).values({ projectId: p!.id, orgId, side: 'code', since: new Date(nowMs - 1000) });
+    }
     await copyRoleTemplates(tx, orgId);
     const role = over.role ?? 'member';
     if (role !== 'none') {
@@ -269,8 +438,14 @@ const comment = (s: Seed, body = '/code-review', author = s.author, ticketRef = 
   boardComments.push(created);
   return Promise.resolve(created);
 };
-const cursorOf = async (s: Seed) =>
-  (await withOrg(db, s.orgId, (tx) => tx.select().from(pollCursors).where(eq(pollCursors.projectId, s.projectId))))[0]!;
+const cursorsOf = (s: Seed, side: 'board' | 'code') =>
+  withOrg(db, s.orgId, (tx) =>
+    tx
+      .select()
+      .from(pollCursors)
+      .where(and(eq(pollCursors.projectId, s.projectId), eq(pollCursors.side, side))),
+  );
+const cursorOf = async (s: Seed) => (await cursorsOf(s, 'board'))[0]!;
 const runsOf = (s: Seed) => withOrg(db, s.orgId, (tx) => tx.select().from(runs).where(eq(runs.projectId, s.projectId)));
 
 beforeAll(async () => {
@@ -309,6 +484,8 @@ const reset = () => {
   pollImpl = undefined;
   pollCalls = 0;
   pollInputs.length = 0;
+  codePollImpl = undefined;
+  codePollInputs.length = 0;
   boardComments.length = 0;
   started.length = 0;
   updates.length = 0;

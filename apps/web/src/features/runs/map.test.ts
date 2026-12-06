@@ -1,6 +1,7 @@
 import type { IgnoredEventDto, LinkedTicketDto, ProjectConnectionDto, RunDto, RunListItem } from '@agentdesk/contracts';
 import { describe, expect, it } from 'vitest';
 import type { ConnectionStatus, TicketGroup } from '@/mocks/types';
+import { providerFixtures } from '@/mocks/dto/providers';
 import { runFixtures } from '@/mocks/dto/runs';
 import {
   chainNoteOf,
@@ -10,8 +11,10 @@ import {
   idleSlotNote,
   slotsOf,
   linkedTicketsByRun,
+  listRefsOf,
   numberOfRef,
   prRefsOf,
+  runRefsOf,
   safeHref,
   startOfLocalDay,
   ticketRunCounts,
@@ -265,6 +268,111 @@ describe('groupByTicket', () => {
   });
 });
 
+describe('runRefsOf, mixed projects', () => {
+  const board = {
+    ticket: { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
+    ticketProvider: 'fake-board' as const,
+  };
+  const cr = { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' as const };
+
+  it('gives the board ticket head and the change request with each provider own names', () => {
+    const refs = runRefsOf(run({ ...board, changeRequest: cr }), providerFixtures);
+    expect(refs?.ticketRef).toBe('FB-12');
+    expect(refs?.ticketProvider.displayName).toBe('Fake Board');
+    expect(refs?.changeRequest).toEqual({
+      ref: '#7',
+      url: 'https://fake.example.com/r/7',
+      provider: { displayName: 'Fake', changeRequestLabel: 'Pull request' },
+    });
+  });
+
+  it('has no change request while the run opened none', () => {
+    expect(runRefsOf(run({ ...board, changeRequest: null }), providerFixtures)?.changeRequest).toBeNull();
+  });
+
+  it('has no refs until the provider catalog has loaded', () => {
+    expect(runRefsOf(run({ ...board, changeRequest: cr }), [])).toBeUndefined();
+  });
+
+  it('does not repeat a pull request that is itself the ticket', () => {
+    const pr = { ref: '#7', url: 'https://fake.example.com/r/7' };
+    const refs = runRefsOf(
+      run({
+        ticket: { ...base.ticket, ...pr, kind: 'pr' },
+        ticketProvider: 'fake',
+        changeRequest: { ...pr, provider: 'fake' },
+      }),
+      providerFixtures,
+    );
+    expect(refs?.changeRequest).toBeNull();
+  });
+
+  it('a change-request-only run gets its own group, apart from a board ticket run', () => {
+    const prOnly = toRunSummary(
+      run({
+        number: 20,
+        ticket: { ...base.ticket, ref: '#7', kind: 'pr' },
+        ticketProvider: 'fake',
+        changeRequest: null,
+      }),
+      now,
+    );
+    const onBoard = toRunSummary(run({ number: 21, ...board, changeRequest: cr }), now);
+    const groups = groupByTicket([prOnly, onBoard], 10);
+    expect(groups.map((g) => g.runs.map((r) => r.id))).toEqual([[21], [20]]);
+    expect(groups.map((g) => g.ticket.kind)).toEqual(['issue', 'pr']);
+  });
+});
+
+describe('listRefsOf, the runs list refs', () => {
+  const board = {
+    ticket: { ...base.ticket, ref: 'FB-12', kind: 'issue' as const },
+    ticketProvider: 'fake-board' as const,
+  };
+  const cr = { ref: '#7', url: 'https://fake.example.com/r/7', provider: 'fake' as const };
+  const item = (r: RunDto): RunListItem => ({ ...r, ticketRunCount: 1, linkedTickets: [] });
+
+  it('a ticket run shows the board ticket head and its change request', () => {
+    const r = run({ number: 21, ...board, changeRequest: cr });
+    const { refsOf } = listRefsOf([item(r)], providerFixtures);
+    const refs = refsOf(toRunSummary(r, now));
+    expect(refs.ticketRef).toBe('FB-12');
+    expect(refs.ticketProvider?.displayName).toBe('Fake Board');
+    expect(refs.changeRequest?.ref).toBe('#7');
+    expect(refs.changeRequest?.provider.displayName).toBe('Fake');
+  });
+
+  it('a group header takes the lead ticket ref and provider', () => {
+    const r = run({ number: 21, ...board, changeRequest: cr });
+    const [group] = groupByTicket([toRunSummary(r, now)], 10);
+    if (!group) throw new Error('no group');
+    const head = listRefsOf([item(r)], providerFixtures).groupRefsOf(group);
+    expect(head.ticketRef).toBe('FB-12');
+    expect(head.ticketProvider?.displayName).toBe('Fake Board');
+    expect('changeRequest' in head).toBe(false);
+  });
+
+  it('a change-request-only group uses its own provider words', () => {
+    const r = run({
+      number: 20,
+      ticket: { ...base.ticket, ref: '#7', kind: 'pr' },
+      ticketProvider: 'fake',
+      changeRequest: null,
+    });
+    const [group] = groupByTicket([toRunSummary(r, now)], 10);
+    if (!group) throw new Error('no group');
+    const head = listRefsOf([item(r)], providerFixtures).groupRefsOf(group);
+    expect(head.ticketRef).toBe('#7');
+    expect(head.ticketProvider?.displayName).toBe('Fake');
+  });
+
+  it('draws the number-built text until the provider catalog has loaded', () => {
+    const r = run({ number: 21, ...board, changeRequest: cr });
+    const { refsOf } = listRefsOf([item(r)], []);
+    expect(refsOf(toRunSummary(r, now))).toEqual({});
+  });
+});
+
 describe('groupByTicket, linked tickets', () => {
   const entry = (kind: 'issue' | 'pr', number: number, ticketRunCount = 1, over: Partial<LinkedTicketDto> = {}) => ({
     ref: `#${number}`,
@@ -395,6 +503,31 @@ describe('groupByTicket, linked tickets', () => {
     const groups = groupByTicket([sum(62, 'pr', 148)], 10, undefined, links([62, [bad]]));
     expect(groups[0]?.ticket.href).toBe('');
     expect(groups[0]?.ticket.labels).toEqual([{ name: 'x', color: '' }]);
+  });
+});
+
+describe('listRefsOf, a group led by a ticket with no run on the page', () => {
+  it("does not borrow a change-request run's ref as the ticket ref", () => {
+    const pr = run({
+      number: 62,
+      ticket: { ...base.ticket, ref: 'pr-13', kind: 'pr' },
+      ticketProvider: 'fake',
+      changeRequest: null,
+    });
+    const linkedIssue = {
+      ref: '#12',
+      kind: 'issue' as const,
+      title: 'issue 12 title',
+      url: 'https://fake.example.com/i/12',
+      labels: [],
+      ticketRunCount: 1,
+    };
+    const [group] = groupByTicket([toRunSummary(pr, now)], 10, undefined, new Map([[62, [linkedIssue]]]));
+    if (!group) throw new Error('no group');
+    expect(group.ticket.kind).toBe('issue');
+    expect(
+      listRefsOf([{ ...pr, ticketRunCount: 1, linkedTickets: [linkedIssue] }], providerFixtures).groupRefsOf(group),
+    ).toEqual({});
   });
 });
 

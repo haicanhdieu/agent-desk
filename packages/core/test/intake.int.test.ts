@@ -1716,13 +1716,50 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
     expect(h.getTicket).not.toHaveBeenCalled();
   });
 
-  it('a code-side comment in a project whose board connection differs is recorded ignored_target', async () => {
+  it('a change-request comment in a mixed project creates a run with ticket_side code (BR-34)', async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const r = await processTicketEvent(h.deps, codeEvent(s, { externalId: s.codeExternalId }), 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([
+      { ticketSide: 'code', ticketKind: 'pr', ticketRef: '8', checkoutRef: 'refs/pull/8/head', ownerUserId: s.ownerId },
+    ]);
+    expect(h.getChangeRequest).toHaveBeenCalledWith(expect.anything(), { repoPath: s.repoPath, ref: '8' });
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('a code-host issue comment in a mixed project creates nothing (BR-35)', async () => {
     const s = await seed({ separateCode: true });
     const h = harness();
-    const r = await processTicketEvent(h.deps, codeEvent(s, { externalId: s.codeExternalId }), 'webhook');
+    const r = await processTicketEvent(
+      h.deps,
+      codeEvent(s, { externalId: s.codeExternalId, ticketKind: 'issue' }),
+      'webhook',
+    );
     expect(r.outcome).toBe('ignored_target');
     expect(await runsOf(s)).toHaveLength(0);
     expect(h.getChangeRequest).not.toHaveBeenCalled();
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('a code-side event whose fetched kind is an issue in a mixed project creates nothing (BR-35)', async () => {
+    const s = await seed({ separateCode: true });
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'issue' }));
+    const e = codeEvent(s, { externalId: s.codeExternalId });
+    delete e.ticketKind;
+    const r = await processTicketEvent(h.deps, e, 'webhook');
+    expect(r.outcome).toBe('ignored_target');
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
+  it('a same-connection project still handles issues and pull requests as today (BR-28)', async () => {
+    const s = await seed();
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: ref === '8' ? 'pr' : 'issue' }));
+    expect(
+      (await processTicketEvent(h.deps, eventFor(s, { ticketRef: '9', ticketKind: 'issue' }), 'webhook')).outcome,
+    ).toBe('run_created');
+    expect((await processTicketEvent(h.deps, codeEvent(s), 'webhook')).outcome).toBe('run_created');
+    expect(await runsOf(s)).toHaveLength(2);
   });
 
   describe('the reply is delivered to the ticket side', () => {

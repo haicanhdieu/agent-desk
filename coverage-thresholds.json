@@ -9,6 +9,8 @@
     "plugin-sdk": { "lines": 80, "branches": 70 },
     "plugin-github": { "lines": 80, "branches": 70 },
     "plugin-gitlab": { "lines": 80, "branches": 70 },
+    "plugin-jira": { "lines": 80, "branches": 70 },
+    "plugin-trello": { "lines": 80, "branches": 70 },
     "plugin-fake": { "lines": 80, "branches": 70 }
   },
   "patch": { "lines": 80 },
@@ -16,7 +18,13 @@
     { "name": "auth", "globs": ["apps/api/src/auth/**"], "lines": 90, "branches": 72 },
     {
       "name": "webhooks",
-      "globs": ["apps/api/src/intake/**", "plugins/github/src/webhook.ts", "plugins/gitlab/src/webhook.ts"],
+      "globs": [
+        "apps/api/src/intake/**",
+        "plugins/github/src/webhook.ts",
+        "plugins/gitlab/src/webhook.ts",
+        "plugins/jira/src/webhook.ts",
+        "plugins/trello/src/webhook.ts"
+      ],
       "lines": 90,
       "branches": 75
     },
@@ -31,7 +39,9 @@
         "plugins/github/src/connect.ts",
         "plugins/github/src/client.ts",
         "plugins/gitlab/src/connect.ts",
-        "plugins/gitlab/src/client.ts"
+        "plugins/gitlab/src/client.ts",
+        "plugins/jira/src/connect.ts",
+        "plugins/trello/src/connect.ts"
       ],
       "lines": 84,
       "branches": 73

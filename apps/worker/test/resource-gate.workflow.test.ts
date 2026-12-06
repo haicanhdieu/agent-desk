@@ -110,6 +110,18 @@ const allocate = (c: Ctx, projectId: string | null, l: AllocationLimits, org = O
 
 const grants = (c: Ctx, name: string) => c.stubs[name]!.query<number>(grantsQuery);
 
+/**
+ * Waits until the run has been told `count` times. `settle` alone cannot prove a signal was applied: the gate reports
+ * settled before it has handled a signal the client already sent, so a count read right after it can be stale.
+ */
+async function untilGrants(c: Ctx, name: string, count: number): Promise<void> {
+  for (let i = 0; i < 200; i += 1) {
+    if ((await grants(c, name)) >= count) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`run ${name} was not granted ${count} times`);
+}
+
 async function settle(h: WorkflowHandle): Promise<ResourceGateState> {
   for (let i = 0; i < 200; i += 1) {
     const st = await h.query<ResourceGateState>(resourceGateState);
@@ -190,10 +202,12 @@ describe('ResourceGateWorkflow', () => {
     await allocate(c, null, limits(0, 2));
     await allocate(c, 'p1', limits(0, 2));
     await request(c, 'r1');
+    await untilGrants(c, 'r1', 1);
     await settle(c.gate);
     // A restart after a pod crash asks again while the lease is still held: granted again, reserved once.
     await request(c, 'r1', { kind: 'restart' });
     await request(c, 'r1');
+    await untilGrants(c, 'r1', 3);
     await settle(c.gate);
     expect(await grants(c, 'r1')).toBe(3);
     expect((await c.gate.query<GateTotals>(gateTotals)).poolReserved).toEqual(pods(1));

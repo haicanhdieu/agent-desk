@@ -15,7 +15,10 @@ let alice: string;
 let bob: string;
 beforeAll(async () => {
   t = await createTestApp({
-    env: { FAKE_STATE_DIR: freshStateDir(), PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board' },
+    env: {
+      FAKE_STATE_DIR: freshStateDir(),
+      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board',
+    },
     wideFakeRepos: true,
   });
   const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
@@ -363,6 +366,72 @@ describe('connections', () => {
     expect(await reasonOf(failing)).toBeNull();
     expect(t.temporal.callsOfKind('scheduleUnpause').map((c) => c.scheduleId)).toEqual([`poll-${failing}`]);
   });
+
+  it('a reconnected code connection resumes the code cursor of a mixed project and leaves the board cursor paused', async () => {
+    const fayOrg = (await createOrg(t, 'Fay', 'fay')).id;
+    const fay = await inviteAndLogin(t, fayOrg, 'fay', 'owner', { type: 'org' });
+    const u = (await install(fay)).json() as { url: string };
+    const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: fay } });
+    const codeConnectionId = new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
+    const board = await t.app.inject({
+      method: 'POST',
+      url: '/api/connections/fake-board',
+      headers: { cookie: fay },
+      payload: {
+        method: 'key',
+        fields: { site: 'https://fake-board.example.test', email: 'fay@example.test', apiKey: 'fake-secret-board1' },
+      },
+    });
+    expect(board.statusCode, board.body).toBeLessThan(300);
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: fay },
+      payload: {
+        codeConnectionId,
+        repoPath: 'dev/demo',
+        boardConnectionId: (board.json() as { id: string }).id,
+        boardPath: 'dev/demo',
+        triggerMode: 'polling',
+        pollIntervalSeconds: 300,
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const projectId = (created.json() as { id: string }).id;
+    const sql = async (text: string, params: unknown[] = []) => {
+      const c = await t.db.pool.connect();
+      try {
+        await c.query('begin');
+        await c.query("select set_config('app.org_id', $1, true)", [fayOrg]);
+        const res = await c.query(text, params);
+        await c.query('commit');
+        return res.rows;
+      } finally {
+        c.release();
+      }
+    };
+    await sql("update poll_cursors set paused_reason = 'token_revoked' where project_id = $1 and side = 'board'", [
+      projectId,
+    ]);
+    await sql(
+      "insert into poll_cursors (project_id, org_id, side, since, paused_reason) values ($1, $2, 'code', now(), 'token_revoked')",
+      [projectId, fayOrg],
+    );
+    const reasonOf = async (side: string) =>
+      (await sql('select paused_reason from poll_cursors where project_id = $1 and side = $2', [projectId, side]))[0]
+        ?.paused_reason ?? null;
+
+    t.temporal.reset();
+    const again = await t.app.inject({
+      method: 'GET',
+      url: callbackPath(((await install(fay)).json() as { url: string }).url),
+      headers: { cookie: fay },
+    });
+    expect(again.statusCode).toBe(302);
+    expect(await reasonOf('code')).toBeNull();
+    expect(await reasonOf('board')).toBe('token_revoked');
+    expect(t.temporal.callsOfKind('scheduleUnpause').map((c) => c.scheduleId)).toEqual([`poll-${projectId}`]);
+  });
 });
 
 describe('connections: permission (BR-16, connection:create re-check on the callback)', () => {
@@ -426,5 +495,92 @@ describe('connections: permission (BR-16, connection:create re-check on the call
     });
     expect(cb.statusCode).toBe(403);
     expect(await connectionRows(stateOrg)).toEqual([]);
+  });
+});
+
+describe('a provider that returns its result in the address fragment', () => {
+  const host = (): PluginHost => t.app.get<PluginHost>(PLUGIN_HOST);
+  const fakeManifest = (): { returnsInFragment?: boolean } => {
+    const provider = host().registry.get('fake');
+    if (!provider) throw new Error('no fake provider');
+    return provider.manifest;
+  };
+  beforeAll(() => {
+    fakeManifest().returnsInFragment = true;
+  });
+  afterAll(() => {
+    delete fakeManifest().returnsInFragment;
+  });
+
+  /** What the landing page reads: the state from the query. The provider's values come from the fragment (not modelled). */
+  async function started(cookie: string): Promise<{ state: string; returnUrl: URL }> {
+    const u = (await install(cookie)).json() as { url: string };
+    const url = new URL(u.url);
+    return {
+      state: url.searchParams.get('state') ?? '',
+      returnUrl: new URL(url.searchParams.get('redirect_uri') ?? ''),
+    };
+  }
+
+  const complete = (cookie: string | undefined, body: unknown) =>
+    t.app.inject({
+      method: 'POST',
+      url: '/api/connections/fake/callback',
+      headers: cookie === undefined ? {} : { cookie },
+      payload: body as object,
+    });
+
+  it('returns to the web landing page, not the API callback', async () => {
+    const { returnUrl } = await started(alice);
+    expect(returnUrl.origin + returnUrl.pathname).toBe(`${t.config.PUBLIC_ORIGIN}/provider-return/connect/fake`);
+  });
+
+  it('completes from a body and answers where to go; the values are not read from the query', async () => {
+    const orgId = (await createOrg(t, 'Landing', 'landing')).id;
+    const cookie = await inviteAndLogin(t, orgId, 'landing', 'owner', { type: 'org' });
+    const { state } = await started(cookie);
+    const res = await complete(cookie, { state, params: { account: '77' } });
+    expect(res.statusCode, res.body).toBe(200);
+    const { location } = expectContract('connections.complete', res) as { location: string };
+    const target = new URL(location);
+    expect(target.origin).toBe(t.config.PUBLIC_ORIGIN);
+    expect(target.pathname).toBe('/o/landing/settings/connections');
+    expect(target.searchParams.get('connected')).toBe('fake');
+    const conns = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } });
+    expect(conns.json()).toHaveLength(1);
+  });
+
+  it('a value named state in params cannot replace the signed state', async () => {
+    const orgId = (await createOrg(t, 'Landing State', 'landing-state')).id;
+    const cookie = await inviteAndLogin(t, orgId, 'landing-state', 'owner', { type: 'org' });
+    const { state } = await started(cookie);
+    const res = await complete(cookie, { state, params: { state: 'forged', account: '78' } });
+    expect(res.statusCode, res.body).toBe(200);
+  });
+
+  it('refuses a forged state (400) and adds no connection', async () => {
+    const orgId = (await createOrg(t, 'Landing Forged', 'landing-forged')).id;
+    const cookie = await inviteAndLogin(t, orgId, 'landing-forged', 'owner', { type: 'org' });
+    const res = await complete(cookie, { state: 'forged.state', params: {} });
+    expect(res.statusCode).toBe(400);
+    const conns = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } });
+    expect(conns.json()).toEqual([]);
+  });
+
+  it('refuses a body without a state (400)', async () => {
+    expect((await complete(alice, { params: {} })).statusCode).toBe(400);
+  });
+
+  it('refuses a state started by someone else, in another org (403)', async () => {
+    const { state } = await started(alice);
+    const res = await complete(bob, { state, params: { account: '79' } });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('refuses a person who cannot connect (403, before the state is read) and no session (401)', async () => {
+    const orgId = (await createOrg(t, 'Landing Viewer', 'landing-viewer')).id;
+    const viewer = await inviteAndLogin(t, orgId, 'landing-viewer', 'viewer', { type: 'org' });
+    expect((await complete(viewer, { state: 'x', params: {} })).statusCode).toBe(403);
+    expect((await complete(undefined, { state: 'x', params: {} })).statusCode).toBe(401);
   });
 });

@@ -35,8 +35,12 @@ export class LinkedAccountsService {
     @Inject(PLUGIN_HOST) private readonly host: PluginHost,
   ) {}
 
+  /** Where the provider sends the browser back: our callback route, or the web landing page for a fragment return. */
   private redirectUri(provider: string): string {
-    return `${this.config.PUBLIC_ORIGIN}/api/me/linked-accounts/${encodeURIComponent(provider)}/callback`;
+    const id = encodeURIComponent(provider);
+    return this.host.registry.get(provider)?.manifest.returnsInFragment
+      ? `${this.config.PUBLIC_ORIGIN}/provider-return/link/${id}`
+      : `${this.config.PUBLIC_ORIGIN}/api/me/linked-accounts/${id}/callback`;
   }
 
   /** An installed provider that can say who a person is, else the one 404. */

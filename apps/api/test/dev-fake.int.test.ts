@@ -1,7 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
 import { runs, withOrg } from '@agentdesk/db';
+import type { PluginHost } from '@agentdesk/core';
+import { FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake';
+import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { FakeStore } from '@agentdesk/plugin-fake/dev';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
@@ -107,6 +110,88 @@ describe('dev fake routes on the fake plugin package', () => {
     expect(body.outcome).toBe('run_created');
     const [row] = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.id, body.runId)));
     expect(row).toMatchObject({ ticketRef: 'FB-12', ticketTitle: 'Board ticket' });
+  });
+
+  it('a fake code-side comment by webhook finds the project through its code connection', async () => {
+    const ticket = await post('/dev/fake/tickets', {
+      repoPath: 'dev/demo',
+      number: 13,
+      kind: 'pr',
+      title: 'Change request',
+    });
+    expect(ticket.statusCode).toBe(201);
+    const res = await post('/dev/fake/comments', {
+      provider: 'fake',
+      repoPath: 'dev/demo',
+      ticketNumber: 13,
+      body: '/fix please',
+      author: 'alice',
+      deliver: 'webhook',
+      projectId,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json()).toMatchObject({ outcome: expect.any(String) });
+  });
+
+  it('a fake code-host issue comment in a mixed project is ignored as a wrong target, not an unknown project', async () => {
+    const ticket = await post('/dev/fake/tickets', {
+      repoPath: 'dev/demo',
+      number: 14,
+      kind: 'issue',
+      title: 'Code-host issue',
+    });
+    expect(ticket.statusCode).toBe(201);
+    const res = await post('/dev/fake/comments', {
+      provider: 'fake',
+      repoPath: 'dev/demo',
+      ticketNumber: 14,
+      body: '/fix please',
+      author: 'alice',
+      deliver: 'webhook',
+      projectId,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json()).toMatchObject({ outcome: 'ignored_target' });
+    expect((res.json() as { runId?: string }).runId).toBeUndefined();
+  });
+
+  it('a webhook on a pull request that the plugin reports on the board side still finds the mixed project through its code connection', async () => {
+    // The GitHub plugin reports every issue_comment on the board side, pull requests included.
+    const part = t.app.get<PluginHost>(PLUGIN_HOST).registry.get('fake')?.runtime().webhook;
+    if (!part) throw new Error('fake webhook part missing');
+    const original = part.parseWebhook.bind(part);
+    const spy = vi.spyOn(part, 'parseWebhook').mockImplementation(async (input) => {
+      const parsed = await original(input);
+      return parsed === null ? null : { ...parsed, side: 'board' };
+    });
+    try {
+      const raw = JSON.stringify({
+        deliveryId: 'wh-mixed-pr-1',
+        commentId: 'wc-mixed-pr-1',
+        repoPath: 'dev/demo',
+        ticketRef: '#13',
+        ticketKind: 'pr',
+        body: '/fix please',
+        author: 'alice',
+        authorTrusted: true,
+        externalId: await externalIdOf(codeConnectionId),
+      });
+      const res = await t.app.inject({
+        method: 'POST',
+        url: '/webhooks/fake',
+        headers: {
+          'content-type': 'application/json',
+          [FAKE_SIGNATURE_HEADER]: fakeSignature(t.config.FAKE_WEBHOOK_SECRET, raw),
+        },
+        payload: raw,
+      });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      expect((res.json() as { outcome: string }).outcome).not.toBe('ignored_unknown_project');
+      const rows = await admin.query('select project_id from inbound_events where delivery_id = $1', ['wh-mixed-pr-1']);
+      expect(rows.rows).toEqual([{ project_id: projectId }]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('a fake comment from an untrusted author reaches intake as untrusted and starts no run', async () => {

@@ -8,7 +8,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { connections, organization, pollCursors, projects, user, withOrg, type Db } from '@agentdesk/db';
 import {
   can,
@@ -149,8 +149,12 @@ export class ConnectionsService {
     return provider;
   }
 
-  private redirectUri(providerId: string): string {
-    return `${this.config.PUBLIC_ORIGIN}/api/connections/${encodeURIComponent(providerId)}/callback`;
+  /** Where the provider sends the browser back: our callback route, or the web landing page for a fragment return. */
+  private redirectUri(provider: InstalledProvider): string {
+    const id = encodeURIComponent(provider.manifest.id);
+    return provider.manifest.returnsInFragment
+      ? `${this.config.PUBLIC_ORIGIN}/provider-return/connect/${id}`
+      : `${this.config.PUBLIC_ORIGIN}/api/connections/${id}/callback`;
   }
 
   /** A method of the provider by id, or its first one when none is named. */
@@ -240,7 +244,7 @@ export class ConnectionsService {
       const { url } = await i.provider.runtime().connect.startConnect({
         methodId: i.method.id,
         state,
-        redirectUri: this.redirectUri(i.provider.manifest.id),
+        redirectUri: this.redirectUri(i.provider),
       });
       return { url };
     } catch (e) {
@@ -299,7 +303,7 @@ export class ConnectionsService {
         completed = await provider.runtime().connect.completeConnect({
           methodId: method.id,
           params: providerParams,
-          redirectUri: this.redirectUri(providerId),
+          redirectUri: this.redirectUri(provider),
         });
       } catch (e) {
         this.logger.warn(`connect refused provider=${providerId} method=${method.id} code=${codeOf(e)}`);
@@ -359,7 +363,7 @@ export class ConnectionsService {
       return await provider.runtime().connect.completeConnect({
         methodId: method.id,
         fields,
-        redirectUri: this.redirectUri(provider.manifest.id),
+        redirectUri: this.redirectUri(provider),
       });
     } catch (e) {
       throw pluginFailure(e);
@@ -497,24 +501,31 @@ export class ConnectionsService {
    * reason (the Schedule is still paused), so the next successful callback retries it.
    */
   private async resumeRevokedPolling(orgId: string, connectionId: string): Promise<void> {
+    // A cursor belongs to the connection of its side: the board cursor to the board connection, the code cursor to the
+    // code connection. Only the cursors of this connection resume; the other side of a mixed project may still be revoked.
     const candidates = await withOrg(this.db, orgId, (tx) =>
       tx
-        .select({ id: projects.id })
+        .select({ id: projects.id, side: pollCursors.side })
         .from(projects)
         .innerJoin(pollCursors, eq(pollCursors.projectId, projects.id))
         .where(
           and(
-            eq(projects.boardConnectionId, connectionId),
             eq(projects.triggerMode, 'polling'),
             eq(pollCursors.pausedReason, 'token_revoked'),
+            or(
+              and(eq(pollCursors.side, 'board'), eq(projects.boardConnectionId, connectionId)),
+              and(eq(pollCursors.side, 'code'), eq(projects.codeConnectionId, connectionId)),
+            ),
           ),
         ),
     );
-    const resumed: string[] = [];
-    for (const { id } of candidates) {
+    const sidesByProject = new Map<string, string[]>();
+    for (const { id, side } of candidates) sidesByProject.set(id, [...(sidesByProject.get(id) ?? []), side]);
+    const resumed: { id: string; sides: string[] }[] = [];
+    for (const [id, sides] of sidesByProject) {
       try {
         await this.schedules.unpause(id);
-        resumed.push(id);
+        resumed.push({ id, sides });
       } catch (err) {
         this.logger.warn(
           `unpause poll schedule failed for project ${id}: ${err instanceof Error ? err.name : 'error'}`,
@@ -522,12 +533,20 @@ export class ConnectionsService {
       }
     }
     if (resumed.length === 0) return;
-    await withOrg(this.db, orgId, (tx) =>
-      tx
-        .update(pollCursors)
-        .set({ pausedReason: null, lastError: null, failures: 0, nextPollAt: null })
-        .where(and(inArray(pollCursors.projectId, resumed), eq(pollCursors.pausedReason, 'token_revoked'))),
-    );
+    await withOrg(this.db, orgId, async (tx) => {
+      for (const { id, sides } of resumed) {
+        await tx
+          .update(pollCursors)
+          .set({ pausedReason: null, lastError: null, failures: 0, nextPollAt: null })
+          .where(
+            and(
+              eq(pollCursors.projectId, id),
+              inArray(pollCursors.side, sides),
+              eq(pollCursors.pausedReason, 'token_revoked'),
+            ),
+          );
+      }
+    });
   }
 
   private async bound(orgId: string, connectionId: string) {

@@ -106,7 +106,14 @@ describe.each(ALL)('apps/%s/Dockerfile workspace members', (app) => {
   const text = read(`apps/${app}/Dockerfile`);
 
   it('copies the manifest of every plugin and plugin-sdk, which the lockfile install needs', () => {
-    for (const dir of ['packages/plugin-sdk', 'plugins/fake', 'plugins/github', 'plugins/gitlab']) {
+    for (const dir of [
+      'packages/plugin-sdk',
+      'plugins/fake',
+      'plugins/github',
+      'plugins/gitlab',
+      'plugins/jira',
+      'plugins/trello',
+    ]) {
       expect(text).toContain(`COPY ${dir}/package.json ${dir}/`);
     }
   });

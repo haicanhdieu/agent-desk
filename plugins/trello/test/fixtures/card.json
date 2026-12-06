@@ -1,0 +1,11 @@
+{
+  "id": "5f1a2b3c4d5e6f7a8b9c0d77",
+  "idShort": 12,
+  "idBoard": "5f1a2b3c4d5e6f7a8b9c0d1e",
+  "name": "Fix login",
+  "shortUrl": "https://trello.com/c/x1y2z3Q9",
+  "labels": [
+    { "id": "5f1a2b3c4d5e6f7a8b9c0e01", "name": "bug", "color": "red" },
+    { "id": "5f1a2b3c4d5e6f7a8b9c0e02", "name": "", "color": "green" }
+  ]
+}
