@@ -253,7 +253,14 @@ describe('runner-serena.sh', () => {
     run();
     expect(calls()).toContain('claude mcp remove --scope user serena');
     expect(count('claude mcp add')).toBe(1);
-    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(`${serenaBin} ${ARGS}`);
+    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(registered());
+  });
+
+  it('moves a direct registration (no proxy) behind the proxy', () => {
+    writeFileSync(join(state, 'registered'), `${serenaBin} ${ARGS}\n`);
+    run();
+    expect(count('claude mcp add')).toBe(1);
+    expect(readFileSync(join(state, 'registered'), 'utf8').trim()).toBe(registered());
   });
 
   it('replaces a stale registration that uses the bare serena command', () => {
