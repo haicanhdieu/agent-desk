@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Logger } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { flattenRoutes, routeAccess, routes, type RouteKey } from '@agentdesk/contracts';
+import { PROMPT_PLACEHOLDERS, flattenRoutes, routeAccess, routes, type RouteKey } from '@agentdesk/contracts';
 import {
   roleAssignments,
   roles,
@@ -853,6 +853,12 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'resources.platformResourceAllocationsList': platformRoute(200),
   'resources.platformResourceAllocationsUpdate': platformRoute(200),
   'resources.platformResourcePool': platformRoute(200),
+  // update and remove act on the seeded template (ids.templateId); create comes after remove, because one row per purpose
+  'platformPromptTemplates.list': platformRoute(200),
+  'platformPromptTemplates.update': platformRoute(200),
+  'platformPromptTemplates.remove': platformRoute(204),
+  'platformPromptTemplates.create': platformRoute(201),
+  'platformPromptPreviews.create': platformRoute(200),
   // org-level resource-allocation:read and :update are held by owner and admin only; project usage is a project read
   'resources.orgResources': tenant(403),
   'resources.orgResourceAllocationsList': tenant(403),
@@ -860,7 +866,11 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'resources.projectResources': tenant(200),
 };
 
-const isPlatformKey = (key: string): boolean => key.startsWith('platform.') || key.startsWith('resources.platform');
+const isPlatformKey = (key: string): boolean =>
+  key.startsWith('platform.') ||
+  key.startsWith('resources.platform') ||
+  key.startsWith('platformPromptTemplates.') ||
+  key.startsWith('platformPromptPreviews.');
 // Object.keys widens the key type to string; DENIAL_TABLE is complete by type, so its keys are exactly HttpKey
 const TABLE_KEYS = Object.keys(DENIAL_TABLE) as HttpKey[];
 // keys whose controller a later task adds are in the table but not exercised until that task deletes its NOT_REGISTERED_YET line
@@ -1128,7 +1138,17 @@ describe('denial table over every route, stream and terminal', () => {
     const revokeAdminId = revokeEntry.rows[0]?.id;
     if (revokeAdminId === undefined) throw new Error('no dt-revoke entry');
 
+    // a seeded platform template: the platform admin's update and remove act on it (it is the only row for its purpose)
+    const promptText = PROMPT_PLACEHOLDERS.map((p) => p.token).join(' ');
+    const seededTemplate = await t.db.pool.query<{ id: string }>(
+      "insert into platform_prompt_templates (purpose, template, updated_by) values ('ticket-execution', $1, 'seed-admin') returning id",
+      [promptText],
+    );
+    const templateId = seededTemplate.rows[0]?.id;
+    if (templateId === undefined) throw new Error('no seeded prompt template');
+
     ids = {
+      templateId,
       adminId: revokeAdminId,
       projectId: p1,
       runId,
@@ -1193,6 +1213,9 @@ describe('denial table over every route, stream and terminal', () => {
           { projectId: p1, limits: { cpu: { guaranteed: 0, maximum: 0 }, memory: { guaranteed: 0, maximum: 0 } } },
         ],
       },
+      'platformPromptTemplates.create': { purpose: 'ticket-execution', template: promptText },
+      'platformPromptTemplates.update': { template: promptText },
+      'platformPromptPreviews.create': { template: promptText },
     };
     t.temporal.reset();
   });

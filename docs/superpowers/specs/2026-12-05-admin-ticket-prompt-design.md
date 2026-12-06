@@ -1,7 +1,7 @@
 <!-- dev-plan: kind=spec id=admin-ticket-prompt rev=3 hash=85987b589400 source=issue#406 -->
 # Admin ticket-execution prompt design
 
-Status: draft. Sensitive paths: run Job/runner (the prompt path into the run Job), migrations (0057), auth (platform guard and new platform permissions).
+Status: draft. Sensitive paths: run Job/runner (the prompt path into the run Job), migrations (0058), auth (platform guard and new platform permissions).
 Source: issue #406
 
 ## Summary
@@ -122,7 +122,7 @@ Layers: contracts (built-in default text and placeholder list as constants, temp
 
 ### Data model
 
-Migration: one new migration (0057) adds the table and the column; no backfill.
+Migration: one new migration (0058) adds the table and the column; no backfill.
 
 ```mermaid
 erDiagram
@@ -273,7 +273,7 @@ Confirmed by the human at planning time.
 | — | Create and duplicate: POST 201; second POST for the purpose 409; two concurrent POSTs give one 201 and one 409; 404 on PUT or DELETE of an unknown id; the web refetches after a 409 and the next Save is a PUT | integration; component/story; e2e | api int test; screen test; mock and local spec | local |
 | — | Audit row on save and restore: action and length, no body; last write wins with two saves both audited | integration | api int test | — |
 | — | Org `GET rules prompt-preview` renders the active template; a member still sees it | integration | `apps/api/test/rules.int.test.ts` | — |
-| — | Migration 0057: `platform_prompt_templates` has no org_id/RLS, the app role has SELECT/INSERT/UPDATE/DELETE, a second insert of the same purpose fails on the unique constraint, a bad purpose fails the check; `runs.prompt_template` is nullable and existing rows read null | integration | `packages/db/test/migrate.int.test.ts` on existing data; grant test in `packages/db/test` (rls.int.test.ts style) | — |
+| — | Migration 0058: `platform_prompt_templates` has no org_id/RLS, the app role has SELECT/INSERT/UPDATE/DELETE, a second insert of the same purpose fails on the unique constraint, a bad purpose fails the check; `runs.prompt_template` is nullable and existing rows read null | integration | `packages/db/test/migrate.int.test.ts` on existing data; grant test in `packages/db/test` (rls.int.test.ts style) | — |
 
 ### Not provable by e2e
 

@@ -7,7 +7,7 @@ export type { PlatformAuditAction } from '@agentdesk/contracts';
 export interface PlatformAuditEntry {
   actorUserId: string;
   action: PlatformAuditAction;
-  targetType: 'platform_admin' | 'org' | 'assignment' | 'invitation';
+  targetType: 'platform_admin' | 'org' | 'assignment' | 'invitation' | 'prompt_template';
   targetId: string;
   /** The organization the row is about (suspend, reactivate, edit); left out for rows that target no org. */
   targetOrgId?: string;

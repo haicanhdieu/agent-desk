@@ -184,9 +184,9 @@ describe('PERMISSION_LEVEL', () => {
       ].sort(),
     );
   });
-  it('has 37 tenant and 19 platform permissions', () => {
+  it('has 37 tenant and 21 platform permissions', () => {
     expect(TENANT).toHaveLength(37);
-    expect(Permission.options).toHaveLength(56);
+    expect(Permission.options).toHaveLength(58);
   });
   it('platform-audit:read is a platform permission the owner never holds (BR-45)', () => {
     expect(PERMISSION_LEVEL['platform-audit:read']).toBe('platform');

@@ -17,12 +17,14 @@ describe('Platform audit log', () => {
     await renderRoute('/platform/audit', { scenario: asAdmin });
     await ready();
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'Who', 'What']);
-    expect(rows()).toHaveLength(12);
-    expect(rows()[0]).toHaveTextContent('Dev Admin updated the resource limits of Acme');
-    expect(rows()[1]).toHaveTextContent(
+    expect(rows()).toHaveLength(14);
+    expect(rows()[0]).toHaveTextContent('Dev Admin restored the default system prompt');
+    expect(rows()[1]).toHaveTextContent('Dev Admin updated the system prompt');
+    expect(rows()[2]).toHaveTextContent('Dev Admin updated the resource limits of Acme');
+    expect(rows()[3]).toHaveTextContent(
       'Dev Admin revoked the invitation for new@example.com to a deleted organization',
     );
-    expect(rows()[11]).toHaveTextContent('Dev Admin added pat@example.com as a platform admin');
+    expect(rows()[13]).toHaveTextContent('Dev Admin added pat@example.com as a platform admin');
   });
 
   it('BR-45: a suspended entry carries its reason as a note', async () => {
@@ -34,14 +36,14 @@ describe('Platform audit log', () => {
   it('BR-50: the Action select puts action in the URL and All actions removes it', async () => {
     const { user, router } = await renderRoute('/platform/audit', { scenario: asAdmin });
     await ready();
-    expect(within(screen.getByRole('combobox', { name: 'Action' })).getAllByRole('option')).toHaveLength(13);
+    expect(within(screen.getByRole('combobox', { name: 'Action' })).getAllByRole('option')).toHaveLength(15);
     await user.selectOptions(screen.getByRole('combobox', { name: 'Action' }), 'Organization suspended');
     await waitFor(() => expect(router.state.location.search).toMatchObject({ action: 'org.suspended' }));
     await waitFor(() => expect(rows()).toHaveLength(1));
     expect(rows()[0]).toHaveTextContent('Dev Admin suspended Orbit Systems');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Action' }), 'All actions');
     await waitFor(() => expect(router.state.location.search).not.toHaveProperty('action'));
-    await waitFor(() => expect(rows()).toHaveLength(12));
+    await waitFor(() => expect(rows()).toHaveLength(14));
   });
 
   it('BR-50: an empty filtered list offers Clear filters', async () => {
@@ -68,7 +70,7 @@ describe('Platform audit log', () => {
     expect(screen.queryByRole('combobox', { name: 'Organization' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Remove filter Organization: Acme' }));
     await waitFor(() => expect(router.state.location.search).not.toHaveProperty('org'));
-    await waitFor(() => expect(rows()).toHaveLength(12));
+    await waitFor(() => expect(rows()).toHaveLength(14));
     expect(screen.queryByText('Organization: Acme')).not.toBeInTheDocument();
     server.events.removeAllListeners();
   });
@@ -124,7 +126,7 @@ describe('Platform audit log', () => {
     server.resetHandlers();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await ready();
-    expect(rows()).toHaveLength(12);
+    expect(rows()).toHaveLength(14);
   });
 
   it('a 403 from the list shows the forbidden state', async () => {

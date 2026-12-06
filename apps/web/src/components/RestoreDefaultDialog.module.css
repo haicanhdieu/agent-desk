@@ -1,0 +1,10 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.text {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--text);
+}

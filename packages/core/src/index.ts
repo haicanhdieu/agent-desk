@@ -19,6 +19,7 @@ export * from './router/parse-command';
 export * from './router/parse-reply';
 export * from './router/route-event';
 export * from './router/prompt';
+export * from './prompt-template-store';
 export * from './intake/process-ticket-event';
 export * from './intake/start-run';
 export * from './intake/deliver-reply';

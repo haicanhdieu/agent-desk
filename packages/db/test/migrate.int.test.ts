@@ -2917,6 +2917,70 @@ describe('migrations 0047, 0048, 0049 (multiple agent configurations)', () => {
   });
 });
 
+describe('migration 0058: runs.prompt_template', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+
+  beforeAll(async () => {
+    old = await startPgAt('0056_change_request_ref');
+    await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+      orgId,
+    ]);
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const c = await client.query<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name)
+         values ($1, 'fake', '{"code":true,"board":true}', 'fake', 'acct') returning id`,
+        [orgId],
+      );
+      const p = await client.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'p', 'fake/repo', $2, $2) returning id`,
+        [orgId, c.rows[0]?.id],
+      );
+      await client.query(
+        `insert into runs (org_id, project_id, command, ticket_ref, ticket_kind, ticket_number, checkout_ref, trigger_source)
+         values ($1, $2, 'c', '#1', 'issue', 1, 'main', 'webhook')`,
+        [orgId, p.rows[0]?.id],
+      );
+      await client.query('commit');
+    } finally {
+      await client.end();
+    }
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('adds runs.prompt_template as a nullable text column', async () => {
+    const rows = await query<{ is_nullable: string; data_type: string }>(
+      old.ownerUrl,
+      `select is_nullable, data_type from information_schema.columns
+       where table_name = 'runs' and column_name = 'prompt_template'`,
+    );
+    expect(rows).toEqual([{ is_nullable: 'YES', data_type: 'text' }]);
+  });
+
+  it('reads null for runs that existed before the migration', async () => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<{ prompt_template: string | null }>('select prompt_template from runs');
+      await client.query('rollback');
+      expect(r.rows).toEqual([{ prompt_template: null }]);
+    } finally {
+      await client.end();
+    }
+  });
+});
+
 describe('applied migrations are immutable', () => {
   it('every migration up to 0046 still has the checksum it had when it was applied', async () => {
     const list = await readFile(new URL('./applied-migrations.sha256', import.meta.url), 'utf8');

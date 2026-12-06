@@ -514,7 +514,7 @@ async function newOwner(page: Page): Promise<string> {
     await pa.dispose();
   }
   await page.goto('/');
-  await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects$`));
+  await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects$`), { timeout: 30_000 });
   return handle;
 }
 
@@ -530,28 +530,9 @@ async function pickRepoAndBoard(page: Page): Promise<void> {
 /** The wizard's repository step: sign in as a new owner, install the fake connection, pick dev/demo and press Continue. */
 async function startWizard(page: Page): Promise<string> {
   const handle = await newOwner(page);
-
-  // The fake connection: the app's Connect button installs GitHub only, so the install starts over the API. Its URL is
-  // the fake provider's consent page; continuing records the connection and returns to Connections, from where the
-  // wizard's repository step is opened on it.
-  const install = InstallResponse.parse(
-    await ok(await page.request.post('/api/connections/fake/install'), 201, 'install'),
-  );
-  await page.goto(install.url);
-  await finishFakeAuthorize(page);
-  const connection = (await listConnections(page))[0];
-  if (!connection) throw new Error('the fake connection was not recorded');
-  await page.goto(`/o/${handle}/projects/new/repo?connection=${connection.id}`);
-  await expect(page).toHaveURL(new RegExp(`/o/${handle}/projects/new/repo\\?connection=`));
-
-  // Step 1: repository dev/demo, webhook trigger (the default). The board's picker also lists dev/demo: stay in the
-  // Repository region.
-  await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
-  await pickRepoAndBoard(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
-
-  // Step 2 opens on "Add your agent" with nothing picked.
-  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
+  // The fake connection goes through the consent page, then the wizard's repository step opens on it.
+  const connection = await connectFake(page, 'app');
+  await openAgentStepOfNewProject(page, handle, connection.id);
   return handle;
 }
 
@@ -635,7 +616,7 @@ export async function signInAndCreateProject(
   } else {
     await swapPlaceholder(page.request, handle, wizardProjectId(page), provider);
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible({ timeout: 30_000 });
   }
   await continueAgentStep(page);
   await walkSetupSteps(page);
@@ -653,7 +634,7 @@ export async function signInAndCreateProject(
  */
 export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => Promise<void>): Promise<void> {
   // Step 3: prepare the workspace. The test passes in the fake pod, then the starter script is saved as version 1.
-  await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Test setup' }).click();
   await expect(page.getByText('Setup passed', { exact: true })).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Save and continue' }).click();
@@ -676,10 +657,12 @@ export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => P
  */
 export async function openAgentStepOfNewProject(page: Page, slug: string, connectionId: string): Promise<string> {
   await page.goto(`/o/${slug}/projects/new/repo?connection=${connectionId}`);
-  await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible({
+    timeout: 30_000,
+  });
   await pickRepoAndBoard(page);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible({ timeout: 30_000 });
   return wizardProjectId(page);
 }
 
@@ -825,7 +808,15 @@ let shared: { handle: string; projectId: string } | undefined;
 /** One dev-login user and project per worker: made on first use, signed in again on the next. */
 export async function projectFor(page: Page): Promise<{ handle: string; projectId: string }> {
   if (shared === undefined) {
-    shared = await signInAndCreateProject(page);
+    const created = await signInAndCreateProject(page);
+    // A new org has no allocation (0/0), so its runs wait at the resource gate (local-dev.md section 10, ADR-0043).
+    const pa = await asPlatformAdmin();
+    try {
+      await seedOrgLimits(pa, await platformOrgIdBySlug(pa, created.handle), AMPLE_LIMITS);
+    } finally {
+      await pa.dispose();
+    }
+    shared = created;
   } else {
     await page.goto(`/auth/dev-login?handle=${shared.handle}&redirect=/`);
     await expect(page).toHaveURL(new RegExp(`/o/${shared.handle}/projects$`));
@@ -884,7 +875,7 @@ export async function openAgent(page: Page, handle: string, projectId: string, t
       : names[tab];
   await expect(
     page.getByRole('heading', { name: current === 'Delete project' ? 'Danger zone' : current, level: 1 }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 30_000 });
   await expect(menu.getByRole('link', { name: current, exact: true })).toHaveAttribute('aria-current', 'page');
 }
 

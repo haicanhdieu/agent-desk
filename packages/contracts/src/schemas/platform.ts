@@ -121,6 +121,8 @@ export const PlatformAuditAction = z.enum([
   'invitation.created',
   'invitation.resent',
   'invitation.revoked',
+  'system_prompt.updated',
+  'system_prompt.restored',
 ]);
 export type PlatformAuditAction = z.infer<typeof PlatformAuditAction>;
 

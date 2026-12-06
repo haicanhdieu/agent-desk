@@ -143,8 +143,9 @@ export function platformMenu(i: { item?: MenuItemKey }): MenuModel {
       {
         items: [
           item('platformOrgs', i.item, 'Organizations', '/platform/orgs', 'grid'),
-          item('platformAdmins', i.item, 'Platform admins', '/platform/admins', 'users'),
           item('platformCapacity', i.item, 'Capacity', '/platform/capacity', 'panel'),
+          item('platformAdmins', i.item, 'Platform admins', '/platform/admins', 'users'),
+          item('platformSystemPrompt', i.item, 'System prompt', '/platform/system-prompt', 'transcript'),
           item('platformAudit', i.item, 'Audit log', '/platform/audit', 'clock'),
         ],
       },

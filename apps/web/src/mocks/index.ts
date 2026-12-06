@@ -127,6 +127,7 @@ export {
   type ProjectMenuPage,
 } from './shellMenus';
 export { checklistSteps, pendingInvitationsCount } from './onboarding';
+export { customTemplateText, defaultTemplateText, promptTemplateDto } from './dto/promptTemplates';
 export {
   invitationCards,
   invitationDetails,

@@ -6,6 +6,7 @@ import {
   can,
   flattenRoutes,
   holdsAnywhere,
+  isPlatformPermission,
   routeAccess,
   routes,
   type Access,
@@ -191,6 +192,11 @@ const MATRIX: Record<RouteKey, Row> = {
   'resources.platformResourceAllocationsList': NOBODY,
   'resources.platformResourceAllocationsUpdate': NOBODY,
   'resources.platformResourcePool': NOBODY,
+  'platformPromptTemplates.list': NOBODY,
+  'platformPromptTemplates.create': NOBODY,
+  'platformPromptTemplates.update': NOBODY,
+  'platformPromptTemplates.remove': NOBODY,
+  'platformPromptPreviews.create': NOBODY,
   'resources.orgResources': ADMINS,
   'resources.orgResourceAllocationsList': ADMINS,
   'resources.orgResourceAllocationsUpdate': ADMINS,
@@ -236,6 +242,18 @@ describe('role matrix over routeAccess', () => {
     }
     expect(Permission.options).toContain('platform-resource:read');
     expect(Permission.options).toContain('platform-resource:update');
+  });
+
+  it('keeps the platform setting permissions out of every org role and tags them platform level', () => {
+    for (const key of ROLE_KEYS) {
+      const held = ROLES[key].map((l) => l.permission as string);
+      expect(held).not.toContain('platform-setting:read');
+      expect(held).not.toContain('platform-setting:update');
+    }
+    expect(Permission.options).toContain('platform-setting:read');
+    expect(Permission.options).toContain('platform-setting:update');
+    expect(isPlatformPermission('platform-setting:read')).toBe(true);
+    expect(isPlatformPermission('platform-setting:update')).toBe(true);
   });
 
   it('every new route has a routeAccess entry', () => {

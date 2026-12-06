@@ -43,6 +43,8 @@ export default defineConfig(({ mode }) => {
       ...(allowedHosts.length > 0 ? { allowedHosts } : {}),
       ...(mode === 'mock' ? {} : { proxy }),
     },
+    // `vite preview` serves the built app for the local e2e suite; it needs the same proxy to reach the API (none in mock mode).
+    preview: mode === 'mock' ? {} : { proxy },
     test: {
       environment: 'jsdom',
       globals: true,

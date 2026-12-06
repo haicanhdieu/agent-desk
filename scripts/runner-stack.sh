@@ -130,9 +130,12 @@ up() {
     return
   fi
   echo "==> api (:$api_port) and worker"
+  # .env holds a relative FAKE_STATE_DIR; core resolves it against the repo root but the fake plugin reads it raw, so
+  # the api (cwd apps/api) would look in the wrong place. An exported variable wins over --env-file-if-exists.
+  export FAKE_STATE_DIR="$root/.agentdesk/fake"
   # The pod's own BOT_NAME (its QA identity) must not leak in: the e2e specs expect the default bot login (.env.example).
-  HOST=127.0.0.1 start_bg api env -u BOT_NAME pnpm --filter @agentdesk/api dev
-  start_bg worker env -u BOT_NAME pnpm --filter @agentdesk/worker dev
+  HOST=127.0.0.1 start_bg api env -u BOT_NAME pnpm --filter @agentdesk/api exec tsx --env-file-if-exists=../../.env src/main.ts
+  start_bg worker env -u BOT_NAME pnpm --filter @agentdesk/worker exec tsx --env-file-if-exists=../../.env src/main.ts
   wait_for api 120 api_ready
   echo "==> up. Logs: $logs. Next: pnpm test:e2e:local"
 }

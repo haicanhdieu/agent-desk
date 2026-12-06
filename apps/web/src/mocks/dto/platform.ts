@@ -172,6 +172,15 @@ export const platformAuditFixtures: PlatformAuditEntryDto[] = [
   entry(12, '2026-11-19T10:55:00.000Z', 'resource_allocation.updated', {
     target: { type: 'org', id: acme.id, label: 'Acme' },
   }),
+  // The prompt text and its length stay out of the entry; the target is the template row.
+  entry(13, '2026-11-19T11:00:00.000Z', 'system_prompt.updated', {
+    org: null,
+    target: { type: 'prompt_template', id: auditId(113), label: null },
+  }),
+  entry(14, '2026-11-19T11:05:00.000Z', 'system_prompt.restored', {
+    org: null,
+    target: { type: 'prompt_template', id: auditId(113), label: null },
+  }),
 ];
 
 // The org detail tabs. Every directory org serves these until a scenario seeds others (a new org starts with none).

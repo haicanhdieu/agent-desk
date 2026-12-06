@@ -4913,6 +4913,150 @@
    "h": 1000,
    "title": "Runs (link your account banner)",
    "expand": "fill"
+  },
+  "PlatformSystemPrompt.dc.html": {
+   "x": 0,
+   "y": 153780,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, default",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptCustomized.dc.html": {
+   "x": 1520,
+   "y": 153780,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, customized",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptDirty.dc.html": {
+   "x": 3040,
+   "y": 153780,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, edited",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptInvalid.dc.html": {
+   "x": 0,
+   "y": 154860,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, missing placeholders",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptSaving.dc.html": {
+   "x": 1520,
+   "y": 154860,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, saving",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptSaveFailed.dc.html": {
+   "x": 3040,
+   "y": 154860,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, save failed",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptSaved.dc.html": {
+   "x": 0,
+   "y": 155940,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, saved",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptPreview.dc.html": {
+   "x": 1520,
+   "y": 155940,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, preview shown",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptPreviewing.dc.html": {
+   "x": 3040,
+   "y": 155940,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, previewing",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptPreviewError.dc.html": {
+   "x": 0,
+   "y": 157020,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, preview failed",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptPreviewInvalid.dc.html": {
+   "x": 1520,
+   "y": 157020,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, preview of invalid text",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptLoading.dc.html": {
+   "x": 3040,
+   "y": 157020,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, loading",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptError.dc.html": {
+   "x": 0,
+   "y": 158100,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, error",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptForbidden.dc.html": {
+   "x": 1520,
+   "y": 158100,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, forbidden",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptRestoreConfirm.dc.html": {
+   "x": 3040,
+   "y": 158100,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, restore confirmation",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptRestoreRestoring.dc.html": {
+   "x": 0,
+   "y": 159180,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, restoring",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptRestoreError.dc.html": {
+   "x": 1520,
+   "y": 159180,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, restore failed",
+   "expand": "fill"
+  },
+  "PlatformSystemPromptRestored.dc.html": {
+   "x": 3040,
+   "y": 159180,
+   "w": 1440,
+   "h": 900,
+   "title": "System prompt, default restored",
+   "expand": "fill"
   }
  },
  "order": [
@@ -5528,7 +5672,25 @@
   "SignInSigningIn.dc.html",
   "SignInError.dc.html",
   "SignInEmailUsed.dc.html",
-  "RunsUnlinkedBanner.dc.html"
+  "RunsUnlinkedBanner.dc.html",
+  "PlatformSystemPrompt.dc.html",
+  "PlatformSystemPromptCustomized.dc.html",
+  "PlatformSystemPromptDirty.dc.html",
+  "PlatformSystemPromptInvalid.dc.html",
+  "PlatformSystemPromptSaving.dc.html",
+  "PlatformSystemPromptSaveFailed.dc.html",
+  "PlatformSystemPromptSaved.dc.html",
+  "PlatformSystemPromptPreview.dc.html",
+  "PlatformSystemPromptPreviewing.dc.html",
+  "PlatformSystemPromptPreviewError.dc.html",
+  "PlatformSystemPromptPreviewInvalid.dc.html",
+  "PlatformSystemPromptLoading.dc.html",
+  "PlatformSystemPromptError.dc.html",
+  "PlatformSystemPromptForbidden.dc.html",
+  "PlatformSystemPromptRestoreConfirm.dc.html",
+  "PlatformSystemPromptRestoreRestoring.dc.html",
+  "PlatformSystemPromptRestoreError.dc.html",
+  "PlatformSystemPromptRestored.dc.html"
  ],
  "notes": {
   "t-intro": {
@@ -5633,6 +5795,13 @@
    "x": 0,
    "y": 145280,
    "text": "Profile, sign-in methods and linked accounts",
+   "kind": "title1",
+   "maxW": 6000
+  },
+  "t-system-prompt": {
+   "x": 0,
+   "y": 153660,
+   "text": "System prompt",
    "kind": "title1",
    "maxW": 6000
   }

@@ -22,7 +22,7 @@ const entry = (at: string, label: string, who: string | null, parts: Parts, note
 };
 const by = (who: string | null) => p(who ?? 'Deleted user', true);
 
-/** The twelve `PlatformAuditAction` labels for the Action select; the value is the action key. */
+/** The fourteen `PlatformAuditAction` labels for the Action select; the value is the action key. */
 export const platformAuditActions: { value: string; label: string }[] = [
   { value: 'platform_admin.granted', label: 'Platform admin added' },
   { value: 'platform_admin.revoked', label: 'Platform admin revoked' },
@@ -36,6 +36,8 @@ export const platformAuditActions: { value: string; label: string }[] = [
   { value: 'invitation.created', label: 'Invitation created' },
   { value: 'invitation.resent', label: 'Invitation resent' },
   { value: 'invitation.revoked', label: 'Invitation revoked' },
+  { value: 'system_prompt.updated', label: 'System prompt updated' },
+  { value: 'system_prompt.restored', label: 'System prompt restored' },
 ];
 
 export const platformAuditRows: AuditRowView[] = [

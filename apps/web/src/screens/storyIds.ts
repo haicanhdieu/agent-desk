@@ -16,6 +16,7 @@ const orgSettings = 'Screens/OrgSettings';
 const platform = 'Screens/Platform';
 const resources = 'Screens/Resources';
 const connections = 'Screens/Connections';
+const systemPrompt = 'Screens/System prompt';
 const profile = 'Screens/Profile';
 
 /** The boards of design/prototype/project/canvas.json, in canvas order. */
@@ -636,6 +637,24 @@ export const boardStories = {
   SignInError: { title: entry, exportName: 'SignInError' },
   SignInEmailUsed: { title: entry, exportName: 'SignInEmailUsed' },
   RunsUnlinkedBanner: { title: runs, exportName: 'RunsUnlinkedBanner' },
+  PlatformSystemPrompt: { title: systemPrompt, exportName: 'PlatformSystemPrompt' },
+  PlatformSystemPromptCustomized: { title: systemPrompt, exportName: 'PlatformSystemPromptCustomized' },
+  PlatformSystemPromptDirty: { title: systemPrompt, exportName: 'PlatformSystemPromptDirty' },
+  PlatformSystemPromptInvalid: { title: systemPrompt, exportName: 'PlatformSystemPromptInvalid' },
+  PlatformSystemPromptSaving: { title: systemPrompt, exportName: 'PlatformSystemPromptSaving' },
+  PlatformSystemPromptSaveFailed: { title: systemPrompt, exportName: 'PlatformSystemPromptSaveFailed' },
+  PlatformSystemPromptSaved: { title: systemPrompt, exportName: 'PlatformSystemPromptSaved' },
+  PlatformSystemPromptPreview: { title: systemPrompt, exportName: 'PlatformSystemPromptPreview' },
+  PlatformSystemPromptPreviewing: { title: systemPrompt, exportName: 'PlatformSystemPromptPreviewing' },
+  PlatformSystemPromptPreviewError: { title: systemPrompt, exportName: 'PlatformSystemPromptPreviewError' },
+  PlatformSystemPromptPreviewInvalid: { title: systemPrompt, exportName: 'PlatformSystemPromptPreviewInvalid' },
+  PlatformSystemPromptLoading: { title: systemPrompt, exportName: 'PlatformSystemPromptLoading' },
+  PlatformSystemPromptError: { title: systemPrompt, exportName: 'PlatformSystemPromptError' },
+  PlatformSystemPromptForbidden: { title: systemPrompt, exportName: 'PlatformSystemPromptForbidden' },
+  PlatformSystemPromptRestoreConfirm: { title: systemPrompt, exportName: 'PlatformSystemPromptRestoreConfirm' },
+  PlatformSystemPromptRestoreRestoring: { title: systemPrompt, exportName: 'PlatformSystemPromptRestoreRestoring' },
+  PlatformSystemPromptRestoreError: { title: systemPrompt, exportName: 'PlatformSystemPromptRestoreError' },
+  PlatformSystemPromptRestored: { title: systemPrompt, exportName: 'PlatformSystemPromptRestored' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;

@@ -52,6 +52,36 @@ describe('resource allocation routes', () => {
   });
 });
 
+describe('platform prompt template routes', () => {
+  const flat = flattenRoutes(routes);
+  const want = {
+    'platformPromptTemplates.list': ['GET', '/api/platform/prompt-templates'],
+    'platformPromptTemplates.create': ['POST', '/api/platform/prompt-templates'],
+    'platformPromptTemplates.update': ['PUT', '/api/platform/prompt-templates/:templateId'],
+    'platformPromptTemplates.remove': ['DELETE', '/api/platform/prompt-templates/:templateId'],
+    'platformPromptPreviews.create': ['POST', '/api/platform/prompt-previews'],
+  } as const;
+
+  it('exposes the five routes with their methods and paths', () => {
+    for (const [key, [method, path]] of Object.entries(want)) {
+      expect([flat[key]?.method, flat[key]?.path], key).toEqual([method, path]);
+    }
+  });
+
+  it('list takes a page query plus a purpose', () => {
+    const q = routes.platformPromptTemplates.list.query;
+    expect(q.parse({ purpose: 'ticket-execution' }).purpose).toBe('ticket-execution');
+    expect(q.safeParse({ purpose: 'x' }).success).toBe(false);
+    expect(q.safeParse({ limit: '5' }).success).toBe(true);
+  });
+
+  it('update and remove need a uuid templateId', () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    expect(routes.platformPromptTemplates.update.params.safeParse({ templateId: id }).success).toBe(true);
+    expect(routes.platformPromptTemplates.remove.params.safeParse({ templateId: 'nope' }).success).toBe(false);
+  });
+});
+
 const validRule = {
   command: 'review',
   labelFilter: [],
@@ -118,7 +148,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(123);
+    expect(Object.keys(flat)).toHaveLength(128);
     expect(flat['providers.list']).toMatchObject({ method: 'GET', path: '/api/providers' });
     expect(flat['connections.connectForm']).toMatchObject({ method: 'POST', path: '/api/connections/:provider' });
     expect(flat['connections.reconnect']).toMatchObject({

@@ -60,6 +60,8 @@ const PLATFORM_PERMISSIONS = [
   'platform-audit:read',
   'platform-resource:read',
   'platform-resource:update',
+  'platform-setting:read',
+  'platform-setting:update',
 ] as const;
 
 export const Permission = z.enum([...TENANT_PERMISSIONS, ...PLATFORM_PERMISSIONS]);

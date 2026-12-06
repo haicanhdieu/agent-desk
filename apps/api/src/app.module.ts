@@ -20,6 +20,7 @@ import { MembersModule } from './members/members.module';
 import { KubeGatewayModule } from './kube/kube-gateway.module';
 import { OrgsModule } from './orgs/orgs.module';
 import { PlatformAdminsModule } from './platform-admins/platform-admins.module';
+import { PromptTemplatesModule } from './prompt-templates/prompt-templates.module';
 import { ResourcesModule } from './resources/resources.module';
 import { TerminalModule } from './terminal/terminal.module';
 import { HealthController } from './health/health.controller';
@@ -61,6 +62,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     MembersModule,
     PlatformAdminsModule,
     ResourcesModule,
+    PromptTemplatesModule,
     AuditModule,
   ],
   controllers: [

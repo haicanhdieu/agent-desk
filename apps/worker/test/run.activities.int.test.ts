@@ -53,6 +53,7 @@ const NO_SETUP_TEST_DELETES = {
 };
 const AGENT = '55555555-5555-4555-8555-555555555555';
 const CRED = 'sk-ant-oat01-CREDENTIAL-VALUE-xyz';
+const TICKET_URL = 'https://example.test/dev/demo/issues/7';
 let pgx: TestPg;
 let db: Db;
 let dir: string;
@@ -95,8 +96,8 @@ async function seedRun(args: string, status = 'starting'): Promise<string> {
   return asOwner(async (c) => {
     const r = await c.query<{ id: string }>(
       `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, ticket_number,
-         checkout_ref, args, status, trigger_source)
-       values ($1, $2, $3, 'fix', 'fix', '7', 'issue', 7, 'main', $4, $5, 'manual') returning id`,
+         checkout_ref, args, status, trigger_source, ticket_url)
+       values ($1, $2, $3, 'fix', 'fix', '7', 'issue', 7, 'main', $4, $5, 'manual', '${TICKET_URL}') returning id`,
       [ORG, projectId, AGENT, args, status],
     );
     const id = r.rows[0]?.id;
@@ -109,8 +110,8 @@ async function seedPromptRun(prompt: string, args: string, ruleId: string | null
   return asOwner(async (c) => {
     const r = await c.query<{ id: string }>(
       `insert into runs (org_id, project_id, agent_id, command, skill_name, prompt, rule_id, ticket_ref, ticket_kind,
-         ticket_number, checkout_ref, args, status, trigger_source)
-       values ($1, $2, $3, 'fix', null, $4, $6, '#7', 'issue', 7, 'main', $5, 'starting', 'manual') returning id`,
+         ticket_number, checkout_ref, args, status, trigger_source, ticket_url)
+       values ($1, $2, $3, 'fix', null, $4, $6, '#7', 'issue', 7, 'main', $5, 'starting', 'manual', '${TICKET_URL}') returning id`,
       [ORG, projectId, AGENT, prompt, args, ruleId],
     );
     const id = r.rows[0]?.id;
@@ -1052,7 +1053,7 @@ describe('createRunSecretAndJob prompt', () => {
     await acts.createRunSecretAndJob(await ctxFor(runId));
     const prompt = (await kube.podEnv(`run-${runId}`))?.PROMPT ?? '';
     expect(prompt.startsWith('Triage this.\nAdd labels.')).toBe(true);
-    expect(prompt).toContain('Ticket: issue #7 in dev/demo.');
+    expect(prompt).toContain(`Ticket: ${TICKET_URL} in dev/demo.`);
     expect(prompt).not.toContain('Use the skill');
     await acts.deleteJob(await ctxFor(runId));
   });
@@ -1099,6 +1100,125 @@ describe('createRunSecretAndJob prompt', () => {
     await acts.createRunSecretAndJob(await ctxFor(runId));
     expect((await kube.podEnv(`run-${runId}`))?.PROMPT?.startsWith('old')).toBe(true);
     await acts.deleteJob(await ctxFor(runId));
+  });
+
+  describe('ticket prompt template snapshot', () => {
+    const setRun = (runId: string, set: string, value: string | null) =>
+      asOwner((c) => c.query(`update runs set ${set} = $2 where id = $1`, [runId, value]));
+    const promptOf = async (runId: string) => (await kube.podEnv(`run-${runId}`))?.PROMPT ?? '';
+
+    it("renders the run's snapshot with the real ticket URL, repository and arguments", async () => {
+      const runId = await seedRun('please fix');
+      await setRun(runId, 'prompt_template', 'MARKER {{ticket_url}} | {{repository}} | {{user_args}}');
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(await ctxFor(runId));
+      expect(await promptOf(runId)).toContain(`MARKER ${TICKET_URL} | dev/demo | please fix`);
+      await acts.deleteJob(await ctxFor(runId));
+    });
+
+    it('a run with no snapshot renders the built-in default template', async () => {
+      const runId = await seedRun('please fix');
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(await ctxFor(runId));
+      const prompt = await promptOf(runId);
+      expect(prompt).toContain(`Ticket: ${TICKET_URL} in dev/demo.`);
+      expect(prompt).toContain('Arguments from the user: please fix');
+      await acts.deleteJob(await ctxFor(runId));
+    });
+
+    it('a template saved after the run was seeded does not change its PROMPT', async () => {
+      const runId = await seedRun('x');
+      await setRun(runId, 'prompt_template', 'SNAPSHOT {{user_args}}');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await asOwner((c) =>
+        c.query(
+          `insert into platform_prompt_templates (purpose, template, updated_by) values ('ticket-execution', 'LATER {{user_args}}', 'seed-admin')
+           on conflict (purpose) do update set template = excluded.template`,
+        ),
+      );
+      try {
+        await acts.createRunSecretAndJob(ctx);
+        expect(await promptOf(runId)).toContain('SNAPSHOT x');
+        expect(await promptOf(runId)).not.toContain('LATER');
+      } finally {
+        await asOwner((c) => c.query(`delete from platform_prompt_templates where purpose = 'ticket-execution'`));
+        await acts.deleteJob(ctx);
+      }
+    });
+
+    it('a retry keeps the first recorded final_prompt', async () => {
+      const runId = await seedRun('x');
+      await setRun(runId, 'prompt_template', 'FIRST {{user_args}}');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      await setRun(runId, 'prompt_template', 'SECOND {{user_args}}');
+      await acts.createRunSecretAndJob(ctx);
+      expect((await load(runId)).run?.finalPrompt).toContain('FIRST x');
+      await acts.deleteJob(ctx);
+    });
+
+    it('a resume reuses the snapshot and keeps the recorded final_prompt', async () => {
+      const runId = await seedRun('x');
+      await setRun(runId, 'prompt_template', 'SNAP {{user_args}}');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      await acts.deleteJob(ctx);
+      await acts.createRunSecretAndJob(ctx, { resume: true, deadlineSeconds: 5000 });
+      expect((await load(runId)).run?.finalPrompt).toContain('SNAP x');
+      await acts.deleteJob(ctx);
+    });
+
+    it('arguments with braces, $& and newlines render literally on one line', async () => {
+      const runId = await seedRun('a {{repository}} $& $1\nb\r\nc');
+      await setRun(runId, 'prompt_template', 'ARGS[{{user_args}}]');
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(await ctxFor(runId));
+      expect(await promptOf(runId)).toContain('ARGS[a {{repository}} $& $1 b c]');
+      await acts.deleteJob(await ctxFor(runId));
+    });
+
+    it('a missing ticket URL fails non-retryably and creates no Secret or Job', async () => {
+      const runId = await seedRun('x');
+      await setRun(runId, 'ticket_url', null);
+      const err = await createRunActivities(deps())
+        .createRunSecretAndJob(await ctxFor(runId))
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    });
+
+    it('an empty repository fails non-retryably and creates no Secret or Job', async () => {
+      const runId = await seedRun('x');
+      await asOwner((c) => c.query(`update projects set repo_path = '' where id = $1`, [projectId]));
+      try {
+        const err = await createRunActivities(deps())
+          .createRunSecretAndJob(await ctxFor(runId))
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ApplicationFailure);
+        expect((err as ApplicationFailure).nonRetryable).toBe(true);
+        expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+        expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+      } finally {
+        await asOwner((c) => c.query(`update projects set repo_path = 'dev/demo' where id = $1`, [projectId]));
+      }
+    });
+
+    it('final_prompt of a snapshot run is redacted while PROMPT keeps the value', async () => {
+      const runId = await seedRun('x');
+      await setRun(runId, 'prompt_template', `T {{user_args}} ${CRED}`);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(await ctxFor(runId));
+      const { run } = await load(runId);
+      expect(run?.finalPrompt).toContain('***');
+      expect(run?.finalPrompt).not.toContain(CRED);
+      expect(await promptOf(runId)).toContain(CRED);
+      await acts.deleteJob(await ctxFor(runId));
+    });
   });
 });
 
@@ -2614,8 +2734,8 @@ describe('run activities on the plugin host', () => {
     asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
         `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, ticket_number,
-           checkout_ref, args, status, trigger_source, ticket_side)
-         values ($1, $2, $3, 'fix', 'fix', $4, $5, $6, 'main', 'x', 'starting', 'manual', $7) returning id`,
+           checkout_ref, args, status, trigger_source, ticket_side, ticket_url)
+         values ($1, $2, $3, 'fix', 'fix', $4, $5, $6, 'main', 'x', 'starting', 'manual', $7, '${TICKET_URL}') returning id`,
         [ORG, splitProject, AGENT, ticketRef, side === 'code' ? 'pr' : 'issue', side === 'code' ? 12 : null, side],
       );
       return r.rows[0]?.id ?? '';
@@ -2713,7 +2833,7 @@ describe('run activities on the plugin host', () => {
     expect(await urlOf(runId)).toBeNull();
   });
 
-  it('a GitLab-shaped run names the merge request as given and the glab CLI in the prompt (R1-3)', async () => {
+  it('a GitLab-shaped run names the merge request as given and no provider CLI in the prompt (R1-3)', async () => {
     pluginCli = 'glab';
     const runId = await seedSplitRun('code', '!5');
     const ctx = await ctxFor(runId);
@@ -2721,7 +2841,6 @@ describe('run activities on the plugin host', () => {
     await acts.createRunSecretAndJob(ctx);
     const prompt = (await kube.podEnv(`run-${runId}`))?.PROMPT ?? '';
     expect(prompt).toContain('on pull request !5 in dev/demo.');
-    expect(prompt).toContain('with the glab CLI');
     expect(prompt).not.toContain('#0');
     expect(prompt).not.toContain('gh CLI');
     await acts.deleteJob(ctx);
@@ -3568,8 +3687,8 @@ describe('per-kind credentials and the run own agent', () => {
     return asOwner(async (c) => {
       const r = await c.query<{ id: string }>(
         `insert into runs (org_id, project_id, agent_id, model, command, skill_name, ticket_ref, ticket_kind,
-           ticket_number, checkout_ref, args, status, trigger_source)
-         values ($1, $2, $3, $4, 'fix', 'fix', '7', 'issue', 7, 'main', 'x', $5, 'manual') returning id`,
+           ticket_number, checkout_ref, args, status, trigger_source, ticket_url)
+         values ($1, $2, $3, $4, 'fix', 'fix', '7', 'issue', 7, 'main', 'x', $5, 'manual', '${TICKET_URL}') returning id`,
         [ORG, projectId, agentId, model, status],
       );
       return r.rows[0]?.id ?? '';

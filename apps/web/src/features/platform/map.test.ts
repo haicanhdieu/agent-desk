@@ -216,6 +216,8 @@ describe('PLATFORM_AUDIT_ACTION_LABELS', () => {
       'Invitation created',
       'Invitation resent',
       'Invitation revoked',
+      'System prompt updated',
+      'System prompt restored',
     ]);
   });
 });
@@ -246,6 +248,11 @@ describe('toPlatformAuditRow', () => {
     expect(t('invitation.resent', { target: inviteTarget })).toBe('Dev Admin resent the invitation for r@x.io to Acme');
     expect(t('invitation.revoked', { target: inviteTarget })).toBe(
       'Dev Admin revoked the invitation for r@x.io to Acme',
+    );
+    const promptTarget = { type: 'prompt_template', id: 'p1', label: null };
+    expect(t('system_prompt.updated', { org: null, target: promptTarget })).toBe('Dev Admin updated the system prompt');
+    expect(t('system_prompt.restored', { org: null, target: promptTarget })).toBe(
+      'Dev Admin restored the default system prompt',
     );
   });
 

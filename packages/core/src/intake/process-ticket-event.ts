@@ -26,6 +26,7 @@ import { connectionHealth } from '../providers/to-dto';
 import { normalizeLinkedRefs } from '../providers/linked-refs';
 import { resolveRunOwner, runOwnerLogFields } from '../access/run-owner';
 import { isUniqueViolation } from './pg-errors';
+import { loadTicketPromptTemplate } from '../prompt-template-store';
 import type { IntakeLogger } from './start-run';
 
 export type IntakeChannel = 'webhook' | 'poll';
@@ -655,6 +656,8 @@ async function decideInTx(
   if (!agent)
     throw new Error('no agent to run on: the rule agent is not in this project or the project has no default');
   const runModel = decision.rule.model ?? agent.model;
+  // Freeze the platform's ticket prompt template on the run (null: the built-in default), so a later save changes only later runs.
+  const promptTemplate = await loadTicketPromptTemplate(tx);
 
   try {
     // A savepoint: a unique violation must not abort the surrounding transaction.
@@ -672,6 +675,7 @@ async function decideInTx(
           command: decision.command,
           skillName: decision.rule.skillName,
           prompt: decision.rule.prompt,
+          promptTemplate,
           ticketRef: event.ticketRef,
           ticketSide: event.side,
           ticketKind: kind,

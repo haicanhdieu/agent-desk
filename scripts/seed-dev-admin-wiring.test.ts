@@ -107,8 +107,8 @@ describe('runner-stack.sh up', () => {
       'pnpm',
       [
         'case "$*" in',
-        `*"@agentdesk/api dev"*) echo "\${BOT_NAME-unset}" > "${seen('api')}";;`,
-        `*"@agentdesk/worker dev"*) echo "\${BOT_NAME-unset}" > "${seen('worker')}";;`,
+        `*"@agentdesk/api exec tsx --env-file-if-exists=../../.env src/main.ts"*) echo "\${BOT_NAME-unset}" > "${seen('api')}";;`,
+        `*"@agentdesk/worker exec tsx --env-file-if-exists=../../.env src/main.ts"*) echo "\${BOT_NAME-unset}" > "${seen('worker')}";;`,
         'esac',
         'exit 0',
       ].join('\n'),

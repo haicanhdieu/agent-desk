@@ -19,7 +19,7 @@
 - Validation failures are 400 problem+json with pointer `/template`, not 422. First create for a purpose is 201; a second is 409; DELETE is 204 then 404.
 - No provider names in tables, types, routes or default text; default names the CLI generically ("the code host's command-line client (for example gh)"), no `{{cli}}`.
 - Audit actions `system_prompt.updated` and `system_prompt.restored`, targetType `prompt_template`, targetId = row id; payload is action and length, never the body.
-- No new dependency, no env var, no workflow or signal change. Never edit an applied migration; 0057 is new.
+- No new dependency, no env var, no workflow or signal change. Never edit an applied migration; 0058 is new.
 - UI: design tokens only, CSS Modules, ds `TextArea`, every state in the spec has a story.
 
 ## Review Focus
@@ -43,7 +43,7 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 | Wave | Task | Depends on |
 | ---- | ---- | ---------- |
 | 1 | Task 1: Contracts foundation (permissions, routes, template schema, default text) | none |
-| 1 | Task 2: Database table, runs snapshot column, migration 0057, ADR and docs | none |
+| 1 | Task 2: Database table, runs snapshot column, migration 0058, ADR and docs | none |
 | 2 | Task 3: Core prompt rendering and buildPrompt | Task 1 |
 | 2 | Task 8: Web components PlaceholderList and RestoreDefaultDialog (Storybook) | Task 1 |
 | 2 | Task 9: Web mocks for platform prompt templates | Task 1 |
@@ -59,7 +59,7 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 ```mermaid
 graph LR
   T1["1: Contracts foundation (permissions, routes, template schema, default text)"]
-  T2["2: Database table, runs snapshot column, migration 0057, ADR and docs"]
+  T2["2: Database table, runs snapshot column, migration 0058, ADR and docs"]
   T3["3: Core prompt rendering and buildPrompt"]
   T4["4: Intake snapshot and template reader"]
   T5["5: Worker startRun renders the run's snapshot"]
@@ -126,20 +126,20 @@ graph LR
   - Routes `routes.platformPromptTemplates.{list,create,update,remove}` (GET/POST `/api/platform/prompt-templates`, PUT/DELETE `/api/platform/prompt-templates/:templateId`; list query is `PageQuery` plus `purpose`) and `routes.platformPromptPreviews.create` (POST `/api/platform/prompt-previews`).
   - Permissions `platform-setting:read|update`; `routeAccess` entries `platformPromptTemplates.list` and `platformPromptPreviews.create` need read, the other three need update; platform audit actions `system_prompt.updated`, `system_prompt.restored`.
 
-- [ ] **Step 1: Write failing tests.** In `prompt-templates.test.ts`: `validateTemplate` accepts the default; rejects `''` and `' \n '` as `blank`; rejects 8001 chars as `too_long` and accepts exactly 8000; reports `missing` in placeholder order for text lacking `{{ticket_url}}` and `{{user_args}}`; rejects `{{ticketurl}}` as missing `{{ticket_url}}`; accepts `"{{ticket_url}} {{repository}} {{user_args}}"`. One golden test of `DEFAULT_TICKET_PROMPT_TEMPLATE` (BR-13): contains `Read it and all its comments`, `report back on the ticket`, `/sys/fs/cgroup/memory.max`, `delete temp files`, `agentdesk-status done`, `agentdesk-status needs_input`, all three tokens, no `{{cli}}` and no provider name. Extend `routes.test.ts` (five new entries), `route-access.test.ts`, `role-matrix.test.ts` (platform admin holds both permissions; no tenant role holds them; the five route keys are `NOBODY` for tenant roles), `platform.test.ts` (new audit actions parse).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test`. Expected: FAIL (missing exports).
-- [ ] **Step 3: Implement** the schemas file, the routes, `routeAccess` entries, permissions, audit actions and the barrel export per the Produces block. Agent call: `validateTemplate` checks blank before length before placeholders, for one deterministic reason per input.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/contracts test && pnpm --filter @agentdesk/contracts typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(contracts): platform prompt template routes, permissions and default text`.
+- [x] **Step 1: Write failing tests.** In `prompt-templates.test.ts`: `validateTemplate` accepts the default; rejects `''` and `' \n '` as `blank`; rejects 8001 chars as `too_long` and accepts exactly 8000; reports `missing` in placeholder order for text lacking `{{ticket_url}}` and `{{user_args}}`; rejects `{{ticketurl}}` as missing `{{ticket_url}}`; accepts `"{{ticket_url}} {{repository}} {{user_args}}"`. One golden test of `DEFAULT_TICKET_PROMPT_TEMPLATE` (BR-13): contains `Read it and all its comments`, `report back on the ticket`, `/sys/fs/cgroup/memory.max`, `delete temp files`, `agentdesk-status done`, `agentdesk-status needs_input`, all three tokens, no `{{cli}}` and no provider name. Extend `routes.test.ts` (five new entries), `route-access.test.ts`, `role-matrix.test.ts` (platform admin holds both permissions; no tenant role holds them; the five route keys are `NOBODY` for tenant roles), `platform.test.ts` (new audit actions parse).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test`. Expected: FAIL (missing exports).
+- [x] **Step 3: Implement** the schemas file, the routes, `routeAccess` entries, permissions, audit actions and the barrel export per the Produces block. Agent call: `validateTemplate` checks blank before length before placeholders, for one deterministic reason per input.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/contracts test && pnpm --filter @agentdesk/contracts typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(contracts): platform prompt template routes, permissions and default text`.
 
-### Task 2: Database table, runs snapshot column, migration 0057, ADR and docs
+### Task 2: Database table, runs snapshot column, migration 0058, ADR and docs
 
 **Depends on:** none
 
 **Files:**
 
 - Create: `packages/db/src/schema/prompt-templates.ts`
-- Create: `packages/db/migrations/0057_platform_prompt_templates.sql`
+- Create: `packages/db/migrations/0058_platform_prompt_templates.sql`
 - Create: `packages/db/test/platform-prompt-templates.int.test.ts`
 - Modify: `packages/db/migrations/meta/_journal.json`
 - Create: `packages/db/migrations/meta/0057_snapshot.json`
@@ -147,7 +147,7 @@ graph LR
 - Modify: `packages/db/src/schema/app.ts`
 - Modify: `packages/db/src/schema/index.ts`
 - Modify: `packages/db/test/migrate.int.test.ts`
-- Create: `docs/adr/0047-platform-prompt-templates-outside-rls.md`
+- Create: `docs/adr/0048-platform-prompt-templates-outside-rls.md`
 - Modify: `docs/adr/README.md`
 - Modify: `docs/conventions/database.md`
 - Modify: `docs/superpowers/specs/2026-11-13-rule-custom-prompt-design.md` (find the exact filename; add the note that platform admins can now edit the system part)
@@ -157,11 +157,11 @@ graph LR
 - Consumes: nothing.
 - Produces: Drizzle `platformPromptTemplates` (`id uuid pk default gen_random_uuid()`, `purpose text not null unique check in ('ticket-execution')`, `template text not null`, `updatedAt timestamp not null default now`, `updatedBy` reference to the platform admin like `platform_audit_log`'s actor column) exported from `@agentdesk/db`; `runs.promptTemplate` (`prompt_template text null`). The app role gets SELECT/INSERT/UPDATE/DELETE on the table; no `org_id`, no RLS.
 
-- [ ] **Step 1: Write failing tests** in `platform-prompt-templates.int.test.ts` (rls.int.test.ts style): table has no `org_id` and RLS off; the app role can select, insert, update and delete; a second insert of `'ticket-execution'` fails on the unique constraint; purpose `'x'` fails the check. In `migrate.int.test.ts`: `runs.prompt_template` is nullable and rows migrated from existing data read null.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test -- platform-prompt-templates migrate`. Expected: FAIL.
-- [ ] **Step 3: Implement** schema, run `pnpm --filter @agentdesk/db generate` for 0057 (journal, snapshot), add grants by hand in the SQL like 0052, append the checksum line to `applied-migrations.sha256` as that file's own check requires. Write the ADR (exception to org_id/RLS for platform data; snapshot at intake), update `database.md` section 2 and the 2026-11-13 spec note.
-- [ ] **Step 4: Run** the same command plus `pnpm --filter @agentdesk/db typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(db): platform_prompt_templates table and runs.prompt_template (0057)`.
+- [x] **Step 1: Write failing tests** in `platform-prompt-templates.int.test.ts` (rls.int.test.ts style): table has no `org_id` and RLS off; the app role can select, insert, update and delete; a second insert of `'ticket-execution'` fails on the unique constraint; purpose `'x'` fails the check. In `migrate.int.test.ts`: `runs.prompt_template` is nullable and rows migrated from existing data read null.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test -- platform-prompt-templates migrate`. Expected: FAIL.
+- [x] **Step 3: Implement** schema, run `pnpm --filter @agentdesk/db generate` for 0058 (journal, snapshot), add grants by hand in the SQL like 0052, append the checksum line to `applied-migrations.sha256` as that file's own check requires. Write the ADR (exception to org_id/RLS for platform data; snapshot at intake), update `database.md` section 2 and the 2026-11-13 spec note.
+- [x] **Step 4: Run** the same command plus `pnpm --filter @agentdesk/db typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(db): platform_prompt_templates table and runs.prompt_template (0058)`.
 
 ### Task 3: Core prompt rendering and `buildPrompt`
 
@@ -180,11 +180,11 @@ graph LR
 
 Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps/api` until Task 5 and Task 7 land. Agent call: keep a deprecated `promptSystemLines` export so `pnpm typecheck` stays green between merges; Task 7 deletes it, which is why Task 7 depends on Task 5 (the worker call is gone by then).
 
-- [ ] **Step 1: Write failing tests** in `router.test.ts`: args `see {{ticket_url}} and {{x}}` stay literal; args with `$&`, `$1`, backticks stay as typed; multi-line args collapse to one line; empty args give an empty value; unknown `{{x}}` in the template stays literal; a value containing `{{repository}}` is not re-expanded; skill run is first line then template; custom-prompt rule is its text then template; PR and issue wording.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- router`. Expected: FAIL.
-- [ ] **Step 3: Implement** `renderPromptTemplate` and the new `buildPrompt` in `prompt.ts`; export from the core barrel.
-- [ ] **Step 4: Run** the same command and `pnpm --filter @agentdesk/core typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(core): render the ticket prompt from a template`.
+- [x] **Step 1: Write failing tests** in `router.test.ts`: args `see {{ticket_url}} and {{x}}` stay literal; args with `$&`, `$1`, backticks stay as typed; multi-line args collapse to one line; empty args give an empty value; unknown `{{x}}` in the template stays literal; a value containing `{{repository}}` is not re-expanded; skill run is first line then template; custom-prompt rule is its text then template; PR and issue wording.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- router`. Expected: FAIL.
+- [x] **Step 3: Implement** `renderPromptTemplate` and the new `buildPrompt` in `prompt.ts`; export from the core barrel.
+- [x] **Step 4: Run** the same command and `pnpm --filter @agentdesk/core typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(core): render the ticket prompt from a template`.
 
 ### Task 4: Intake snapshot and template reader
 
@@ -202,11 +202,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `platformPromptTemplates`, `runs.promptTemplate` (Task 2).
 - Produces: `loadTicketPromptTemplate(db: Db | Tx): Promise<string | null>` (the saved `ticket-execution` template or null for the default); intake sets `runs.prompt_template` on the single `insert(runs)` from it.
 
-- [ ] **Step 1: Write failing tests** in `intake.int.test.ts`: with no row, a created run has `promptTemplate` null; with a saved row, the run stores that text; saving a different text afterwards leaves the earlier run's snapshot unchanged and the next run gets the new text; deleting the row leaves the earlier snapshot unchanged.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- intake`. Expected: FAIL.
-- [ ] **Step 3: Implement** the reader (platform table read through the plain db handle, no `withOrg`, since it has no org) and the snapshot at intake.
-- [ ] **Step 4: Run** the same plus typecheck. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(core): snapshot the prompt template at intake`.
+- [x] **Step 1: Write failing tests** in `intake.int.test.ts`: with no row, a created run has `promptTemplate` null; with a saved row, the run stores that text; saving a different text afterwards leaves the earlier run's snapshot unchanged and the next run gets the new text; deleting the row leaves the earlier snapshot unchanged.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- intake`. Expected: FAIL.
+- [x] **Step 3: Implement** the reader (platform table read through the plain db handle, no `withOrg`, since it has no org) and the snapshot at intake.
+- [x] **Step 4: Run** the same plus typecheck. Expected: PASS.
+- [x] **Step 5: Commit** `feat(core): snapshot the prompt template at intake`.
 
 ### Task 5: Worker `startRun` renders the run's snapshot
 
@@ -222,11 +222,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `buildPrompt` and `renderPromptTemplate` (Task 3), `runs.promptTemplate` and `runs.ticketUrl` (Task 2), `DEFAULT_TICKET_PROMPT_TEMPLATE` (Task 1).
 - Produces: `startRun` calls `buildPrompt({ ...promptSourceOf(d), template: d.promptTemplate ?? DEFAULT_TICKET_PROMPT_TEMPLATE, ticketKind, ticketRef, ticketUrl: d.ticketUrl, repoPath: d.repoPath, args: d.args })`; a null or empty `ticketUrl` or `repoPath` throws `ApplicationFailure.nonRetryable` before any Secret or Job is created. The loader of `d` selects the two new fields. Removes the deprecated `promptSystemLines` use.
 
-- [ ] **Step 1: Write failing tests** in `run.activities.int.test.ts` (read PROMPT via `kube.podEnv`): snapshot template with a marker renders with the real URL, repo and args; null snapshot renders the default; setting a different row after seeding leaves PROMPT unchanged; a retry keeps the first `final_prompt`; resume reuses the snapshot; args with braces, `$&`, newlines render literally on one line; missing ticket URL and missing repository each fail non-retryable with no Job in the fake kube; `final_prompt` is redacted.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.activities`. Expected: FAIL.
-- [ ] **Step 3: Implement** the change in the activity.
-- [ ] **Step 4: Run** the same plus `pnpm --filter @agentdesk/worker typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(worker): start runs from the prompt snapshot`.
+- [x] **Step 1: Write failing tests** in `run.activities.int.test.ts` (read PROMPT via `kube.podEnv`): snapshot template with a marker renders with the real URL, repo and args; null snapshot renders the default; setting a different row after seeding leaves PROMPT unchanged; a retry keeps the first `final_prompt`; resume reuses the snapshot; args with braces, `$&`, newlines render literally on one line; missing ticket URL and missing repository each fail non-retryable with no Job in the fake kube; `final_prompt` is redacted.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.activities`. Expected: FAIL.
+- [x] **Step 3: Implement** the change in the activity.
+- [x] **Step 4: Run** the same plus `pnpm --filter @agentdesk/worker typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(worker): start runs from the prompt snapshot`.
 
 ### Task 6: API platform prompt templates and previews
 
@@ -246,11 +246,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: routes and schemas (Task 1), table (Task 2), `renderPromptTemplate` (Task 3), the platform audit writer used by `platform-resources.service.ts` (Clock-stamped).
 - Produces: five handlers, each with a comment naming its routes key, built like `platform-resources.controller.ts` (`ZodPipe`, `routePath`); `PromptTemplatesService` with `list(purpose, page)`, `create(admin, body)` (409 on the unique violation, including two concurrent POSTs), `update(admin, id, body)` (404 unknown id), `remove(admin, id)` (204; 404 on repeat), and `preview(body)` rendering `PROMPT_PREVIEW_VALUES` and storing nothing. Each write audits `system_prompt.updated` or `system_prompt.restored` with the length only.
 
-- [ ] **Step 1: Write failing tests** through the real guard: platform admin allowed on all five (201 / 200 / 204 / list / preview 200); 403 for org admin, member, viewer and a project-role user on all five, including a random uuid on PUT and DELETE; 401 signed out; preview needs read only and writes no row and no run; 400 with pointer `/template` for missing placeholders, blank, 8001 chars (8000 saves); second POST 409; two concurrent POSTs give one 201 and one 409; PUT or DELETE of an unknown id 404; second DELETE 404; list empty then one item; audit rows carry action and length and no body; two saves are both audited (last write wins); response bodies for a tenant user hold no template text; an org context cannot select the table beyond the intended server path.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- platform-prompt-templates`. Expected: FAIL.
-- [ ] **Step 3: Implement** the module and register it in `app.module.ts`.
-- [ ] **Step 4: Run** the same plus `pnpm --filter @agentdesk/api typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(api): platform prompt templates and previews`.
+- [x] **Step 1: Write failing tests** through the real guard: platform admin allowed on all five (201 / 200 / 204 / list / preview 200); 403 for org admin, member, viewer and a project-role user on all five, including a random uuid on PUT and DELETE; 401 signed out; preview needs read only and writes no row and no run; 400 with pointer `/template` for missing placeholders, blank, 8001 chars (8000 saves); second POST 409; two concurrent POSTs give one 201 and one 409; PUT or DELETE of an unknown id 404; second DELETE 404; list empty then one item; audit rows carry action and length and no body; two saves are both audited (last write wins); response bodies for a tenant user hold no template text; an org context cannot select the table beyond the intended server path.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- platform-prompt-templates`. Expected: FAIL.
+- [x] **Step 3: Implement** the module and register it in `app.module.ts`.
+- [x] **Step 4: Run** the same plus `pnpm --filter @agentdesk/api typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(api): platform prompt templates and previews`.
 
 ### Task 7: Org rules preview renders the active template
 
@@ -267,11 +267,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `loadTicketPromptTemplate` (Task 4), `renderPromptTemplate` (Task 3), `PROMPT_PREVIEW_VALUES` and `DEFAULT_TICKET_PROMPT_TEMPLATE` (Task 1).
 - Produces: `RulesService.promptPreview` keeps its route and `PromptPreviewDto { systemLines: string[] }`; the lines are the active template (saved or default) rendered with the project's `repoPath` and the preview ticket and args values, split on newlines. Deletes the deprecated `promptSystemLines` export from `prompt.ts` (Task 5 already stopped using it).
 
-- [ ] **Step 1: Write failing tests** in `rules.int.test.ts`: with no row the lines are the rendered default; with a saved row they are the rendered saved text; an org member still gets 200; the preview never reads another org's data.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test -- rules.int`. Expected: FAIL.
-- [ ] **Step 3: Implement** the change and remove the deprecated export.
-- [ ] **Step 4: Run** the same plus `pnpm typecheck` for api and core. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(api): rules prompt preview shows the active template`.
+- [x] **Step 1: Write failing tests** in `rules.int.test.ts`: with no row the lines are the rendered default; with a saved row they are the rendered saved text; an org member still gets 200; the preview never reads another org's data.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test -- rules.int`. Expected: FAIL.
+- [x] **Step 3: Implement** the change and remove the deprecated export.
+- [x] **Step 4: Run** the same plus `pnpm typecheck` for api and core. Expected: PASS.
+- [x] **Step 5: Commit** `feat(api): rules prompt preview shows the active template`.
 
 ### Task 8: Web components PlaceholderList and RestoreDefaultDialog (Storybook)
 
@@ -293,11 +293,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `PROMPT_PLACEHOLDERS` (Task 1); ds `Button`, `Dialog`, `Banner`.
 - Produces: `PlaceholderList({ missing: readonly PromptPlaceholderToken[]; onInsert: (token: PromptPlaceholderToken) => void })` (rows with token, text status "present"/"missing", meaning, "Sample: <value>", button labelled `Insert {{token}}`; controlled); `RestoreDefaultDialog({ open: boolean; state: 'idle' | 'restoring' | 'error'; onConfirm: () => void; onCancel: () => void })` (title "Restore the default prompt?", body, buttons "Restore default" / "Cancel", "Restoring…", error "Could not restore. Nothing was applied." with "Try again.").
 
-- [ ] **Step 1: Write failing tests**: all three rows render with meaning and sample; `missing=['{{ticket_url}}']` shows exactly that row "missing" and the others "present"; clicking Insert calls `onInsert` with the token; dialog texts per state; Confirm and Cancel callbacks; Confirm disabled while `restoring`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- PlaceholderList RestoreDefaultDialog`. Expected: FAIL.
-- [ ] **Step 3: Implement** both components and stories (PlaceholderList: AllPresent, SomeMissing; dialog: Confirm, Restoring, Error) with tokens only.
-- [ ] **Step 4: Run** the same plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): placeholder list and restore-default dialog`.
+- [x] **Step 1: Write failing tests**: all three rows render with meaning and sample; `missing=['{{ticket_url}}']` shows exactly that row "missing" and the others "present"; clicking Insert calls `onInsert` with the token; dialog texts per state; Confirm and Cancel callbacks; Confirm disabled while `restoring`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- PlaceholderList RestoreDefaultDialog`. Expected: FAIL.
+- [x] **Step 3: Implement** both components and stories (PlaceholderList: AllPresent, SomeMissing; dialog: Confirm, Restoring, Error) with tokens only.
+- [x] **Step 4: Run** the same plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): placeholder list and restore-default dialog`.
 
 ### Task 9: Web mocks for platform prompt templates
 
@@ -317,11 +317,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: Task 1 schemas, routes and constants.
 - Produces: `promptTemplateDto` fixture and `customTemplateText` parsed with `PromptTemplateDto`, exported from `@/mocks`; MSW handlers for the five routes (list, POST 201, PUT 200, DELETE 204, previews 200 rendered with `PROMPT_PREVIEW_VALUES`), problem 400 with pointer `/template` through `validateTemplate`, 409 on a second create; scenarios `PromptTemplateScenario = 'default' | 'customized' | 'slowList' | 'listError' | 'saveServerError' | 'createConflict' | 'deleteNotFound' | 'deleteServerError' | 'previewError'` selected like `platformScenarios.ts`, plus a helper `useMockPromptTemplateScenario(page, scenario)` in `e2e/mock/mock.ts`.
 
-- [ ] **Step 1: Write failing tests** in `contract.test.ts`: each handler response parses with its contract schema; a missing placeholder gives 400 with pointer `/template`; the second POST gives 409; DELETE of an unknown id gives 404.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- contract`. Expected: FAIL.
-- [ ] **Step 3: Implement** fixtures, handlers, scenarios, helper and exports.
-- [ ] **Step 4: Run** the same plus typecheck. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): mocks for platform prompt templates`.
+- [x] **Step 1: Write failing tests** in `contract.test.ts`: each handler response parses with its contract schema; a missing placeholder gives 400 with pointer `/template`; the second POST gives 409; DELETE of an unknown id gives 404.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- contract`. Expected: FAIL.
+- [x] **Step 3: Implement** fixtures, handlers, scenarios, helper and exports.
+- [x] **Step 4: Run** the same plus typecheck. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): mocks for platform prompt templates`.
 
 ### Task 10: Web screen PlatformSystemPrompt and stories (Storybook)
 
@@ -342,11 +342,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `PlaceholderList`, `RestoreDefaultDialog` (Task 8), fixtures (Task 9), `validateTemplate`, `PROMPT_TEMPLATE_MAX_CHARS` (Task 1), `PlatformForbidden`, `PageHeader`, `SettingsSection`, `Banner`, `Skeleton`, `Toast`, `Field`, ds `TextArea`.
 - Produces: `PlatformSystemPrompt(props: { view: 'loading' | 'error' | 'forbidden' | 'ready'; tag: 'Default' | 'Customized'; text: string; onTextChange: (t: string) => void; saveState: 'idle' | 'saving' | 'failed'; previewState: { kind: 'none' | 'loading' | 'ready' | 'error'; text?: string }; restoreDialog: { open: boolean; state: 'idle' | 'restoring' | 'error' }; requestId?: string; onSave; onPreview; onRetry; onRestoreOpen; onRestoreConfirm; onRestoreCancel })` with props and callbacks only; Insert puts the token at the caret and returns focus to the editor; Save disabled while invalid or any action is in flight; footer "<n> of 8000 characters. Do not put secrets in the template: it is stored in the database."; story ids registered in `storyIds.ts`, `parity.mjs` and `canvas.json` together.
 
-- [ ] **Step 1: Write failing tests**: invalid text shows "Missing required placeholders: {{ticket_url}}, {{user_args}}" with `aria-invalid`, disables Save and Preview does not render a preview; Insert at the caret turns "AB" into "A{{repository}}B"; `0 of 8000` and `8001 of 8000` footers and blank/over-length errors; valid text enables Save; saving shows "Saving…"; save failure shows the Banner and keeps the text; loading shows a busy skeleton; error shows Retry and request id; forbidden shows "You don't have access"; preview in a `<pre>`; "Previewing…" label.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- platformSystemPrompt`. Expected: FAIL.
-- [ ] **Step 3: Implement** the screen and the stories Default, Customized, Dirty, Invalid, Saving, SaveFailed, Saved, Preview, Previewing, PreviewError, PreviewInvalid, Loading, Error, Forbidden, RestoreConfirm, RestoreRestoring, RestoreError, Restored, matching the 18 prototype boards in `design/prototype/project/PlatformSystemPrompt*.dc.html`; register each board.
-- [ ] **Step 4: Run** the same, `pnpm --filter @agentdesk/web typecheck`, and the repo's parity check from `docs/runbooks/tests-and-e2e.md`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): system prompt screen and stories`.
+- [x] **Step 1: Write failing tests**: invalid text shows "Missing required placeholders: {{ticket_url}}, {{user_args}}" with `aria-invalid`, disables Save and Preview does not render a preview; Insert at the caret turns "AB" into "A{{repository}}B"; `0 of 8000` and `8001 of 8000` footers and blank/over-length errors; valid text enables Save; saving shows "Saving…"; save failure shows the Banner and keeps the text; loading shows a busy skeleton; error shows Retry and request id; forbidden shows "You don't have access"; preview in a `<pre>`; "Previewing…" label.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- platformSystemPrompt`. Expected: FAIL.
+- [x] **Step 3: Implement** the screen and the stories Default, Customized, Dirty, Invalid, Saving, SaveFailed, Saved, Preview, Previewing, PreviewError, PreviewInvalid, Loading, Error, Forbidden, RestoreConfirm, RestoreRestoring, RestoreError, Restored, matching the 18 prototype boards in `design/prototype/project/PlatformSystemPrompt*.dc.html`; register each board.
+- [x] **Step 4: Run** the same, `pnpm --filter @agentdesk/web typecheck`, and the repo's parity check from `docs/runbooks/tests-and-e2e.md`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): system prompt screen and stories`.
 
 ### Task 11: Web route, queries, mutations, menu and audit labels
 
@@ -373,11 +373,11 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: screen (Task 10), routes and schemas (Task 1), MSW handlers and scenarios (Task 9).
 - Produces: route `/platform/system-prompt` with chrome `{mode:'standard', scope:'platform', item:'platformSystemPrompt'}`; "System prompt" menu item between Capacity and Audit log (an existing `Icon` name not used by Capacity); `platformKeys.promptTemplates(purpose)`; `usePromptTemplates`, `useSavePromptTemplate` (POST when the list is empty, PUT with `:templateId` when it has one, first item if several; sets the cache and invalidates), `useRestorePromptTemplate` (DELETE then refetch; a 404 refetches silently; empty list closes the dialog with no request), `usePreviewPrompt` (writes no cache); a 400 with pointer `/template` is the only status mapped to the field error; a 409 on create shows the save Banner and refetches; audit entry labels for `system_prompt.updated` and `system_prompt.restored`.
 
-- [ ] **Step 1: Write failing tests** (`systemPrompt.route.test.tsx`, `nav.test.ts`, `map.test.ts`): empty list shows default text and "Default"; one item shows "Customized"; Save with empty list POSTs and with one item PUTs; 409 refetches and the next Save PUTs; restore with a saved template DELETEs, refetches and shows "Default prompt restored"; restore with the default in force sends no request and shows no toast or error; DELETE 404 refreshes silently; DELETE 5xx shows the dialog error; menu order Organizations, Capacity, Platform admins, System prompt, Audit log; a tenant user sees the forbidden page; audit labels.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- systemPrompt nav map`. Expected: FAIL.
-- [ ] **Step 3: Implement** the route, queries, mutations, chrome, menu and labels; regenerate `routeTree.gen.ts` with the router generator already in the web scripts.
-- [ ] **Step 4: Run** the same plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(web): platform system prompt page`.
+- [x] **Step 1: Write failing tests** (`systemPrompt.route.test.tsx`, `nav.test.ts`, `map.test.ts`): empty list shows default text and "Default"; one item shows "Customized"; Save with empty list POSTs and with one item PUTs; 409 refetches and the next Save PUTs; restore with a saved template DELETEs, refetches and shows "Default prompt restored"; restore with the default in force sends no request and shows no toast or error; DELETE 404 refreshes silently; DELETE 5xx shows the dialog error; menu order Organizations, Capacity, Platform admins, System prompt, Audit log; a tenant user sees the forbidden page; audit labels.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- systemPrompt nav map`. Expected: FAIL.
+- [x] **Step 3: Implement** the route, queries, mutations, chrome, menu and labels; regenerate `routeTree.gen.ts` with the router generator already in the web scripts.
+- [x] **Step 4: Run** the same plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5: Commit** `feat(web): platform system prompt page`.
 
 ### Task 12: Mock e2e for the System prompt page
 
@@ -392,9 +392,9 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: `useMockPromptTemplateScenario` and the scenarios (Task 9), the page (Task 11).
 - Produces: one mock Playwright spec with fixed mock clock and unique `e2e-<rand>` tags covering BR-2 (TC-2.1, TC-2.2), BR-3 (TC-3.1, TC-3.2), BR-5 (TC-5.1 to TC-5.6), BR-6 (TC-6.1 to TC-6.5), BR-7 (TC-7.1, TC-7.2), BR-8 (TC-8.1 to TC-8.3), BR-9 (TC-9.1 to TC-9.3), BR-10 (TC-10.1, TC-10.2, TC-10.3, TC-10.5), BR-11 (TC-11.1, TC-11.2), BR-12 (TC-12.1 to TC-12.7). BR-13 and BR-17 are Not e2e (Task 1 golden test, Task 5 integration).
 
-- [ ] **Step 1: Write the spec** with one `test` per TC id in its title.
-- [ ] **Step 2: Run only this spec** per `docs/runbooks/tests-and-e2e.md` section 3a: `pnpm --filter @agentdesk/web exec -- sh -c "vite build --mode mock && E2E_TARGET=mock playwright test e2e/mock/platform-system-prompt.spec.ts"`. Expected: all pass. Fix any product bug found in the owning web file, not the test.
-- [ ] **Step 3: Commit** `test(web): mock e2e for the system prompt page`.
+- [x] **Step 1: Write the spec** with one `test` per TC id in its title.
+- [x] **Step 2: Run only this spec** per `docs/runbooks/tests-and-e2e.md` section 3a: `pnpm --filter @agentdesk/web exec -- sh -c "vite build --mode mock && E2E_TARGET=mock playwright test e2e/mock/platform-system-prompt.spec.ts"`. Expected: all pass. Fix any product bug found in the owning web file, not the test.
+- [x] **Step 3: Commit** `test(web): mock e2e for the system prompt page`.
 
 ### Task 13: Local e2e for access, save and run prompts
 
@@ -409,6 +409,6 @@ Note: removing `promptSystemLines` breaks the callers in `apps/worker` and `apps
 - Consumes: the running stack (API, worker, fake pod), `rbac-cast.ts` and `helpers.ts` (read only; no edit, so no overlap).
 - Produces: one serial local spec (the setting is global; it restores the default in `finally` and never runs concurrently with another spec of itself) covering BR-1 (TC-1.1 to TC-1.7, one user per named role; Q3 open), BR-4 (TC-4.1 to TC-4.5), BR-10 (TC-10.4), BR-14 (TC-14.1 to TC-14.3), BR-15 (TC-15.1 to TC-15.4), BR-16 (TC-16.1 to TC-16.4). Final prompt content is asserted where the run detail shows it (Q1 open); TC-15.3 asserts only that the prompt after retry or resume equals the one at creation (Q4 open).
 
-- [ ] **Step 1: Write the spec** with one `test` per TC id.
-- [ ] **Step 2: Run only this spec** with the stack up, per `docs/runbooks/tests-and-e2e.md` section 3a. Expected: all pass. If the stack cannot start, say so in the PR and list it as written, not run.
-- [ ] **Step 3: Commit** `test(web): local e2e for the admin ticket prompt`.
+- [x] **Step 1: Write the spec** with one `test` per TC id.
+- [x] **Step 2: Run only this spec** with the stack up, per `docs/runbooks/tests-and-e2e.md` section 3a. Expected: all pass. If the stack cannot start, say so in the PR and list it as written, not run.
+- [x] **Step 3: Commit** `test(web): local e2e for the admin ticket prompt`.

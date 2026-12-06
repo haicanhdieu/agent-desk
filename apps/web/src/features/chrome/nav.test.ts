@@ -428,16 +428,26 @@ describe('projectMenuModel', () => {
 });
 
 describe('platformMenu', () => {
-  it('lists Capacity between Platform admins and Audit log', () => {
+  it('TC-2.1: lists Organizations, Capacity, Platform admins, System prompt, Audit log in that order', () => {
     const m = platformMenu({});
     expect(m.label).toBe('Platform menu');
     expect(m.state).toBe('ready');
     expect(itemsOf(m).map((i) => [i.label, i.href])).toEqual([
       ['Organizations', '/platform/orgs'],
-      ['Platform admins', '/platform/admins'],
       ['Capacity', '/platform/capacity'],
+      ['Platform admins', '/platform/admins'],
+      ['System prompt', '/platform/system-prompt'],
       ['Audit log', '/platform/audit'],
     ]);
+  });
+
+  it('marks System prompt when it is the current item, with an icon Capacity does not use', () => {
+    const m = platformMenu({ item: 'platformSystemPrompt' });
+    const items = itemsOf(m);
+    expect(items.filter((i) => i.active).map((i) => i.label)).toEqual(['System prompt']);
+    const iconOf = (label: string) => items.find((i) => i.label === label)?.icon;
+    expect(iconOf('System prompt')).toBeDefined();
+    expect(iconOf('System prompt')).not.toBe(iconOf('Capacity'));
   });
 
   it('marks Capacity when it is the current item', () => {

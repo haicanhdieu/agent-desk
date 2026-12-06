@@ -1,4 +1,4 @@
-import type { PageQuery } from '@agentdesk/contracts';
+import type { PageQuery, PromptPurpose } from '@agentdesk/contracts';
 
 /**
  * Query keys of the platform area. They start `['platform', …]`, outside `['org', slug]`: an org switch clears the
@@ -15,4 +15,5 @@ export const platformKeys = {
     ['platform', 'orgs', orgId, list, q] as const,
   orgRoles: (orgId: string) => ['platform', 'orgs', orgId, 'roles'] as const,
   audit: (q: object) => ['platform', 'audit', q] as const,
+  promptTemplates: (purpose: PromptPurpose) => ['platform', 'prompt-templates', purpose] as const,
 };

@@ -59,6 +59,13 @@ describe('platformCrumbs', () => {
     });
   });
 
+  it('the system prompt page reads System prompt', () => {
+    expect(platformCrumbs('/platform/system-prompt', { state: 'none' })).toEqual({
+      crumbs: [{ label: 'System prompt' }],
+      tab: 'prompt',
+    });
+  });
+
   it('the create page reads Organizations / Create organization', () => {
     expect(platformCrumbs('/platform/orgs/new', { state: 'none' })).toEqual({
       crumbs: [ORGS, { label: 'Create organization' }],

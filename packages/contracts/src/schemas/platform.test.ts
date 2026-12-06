@@ -227,10 +227,12 @@ describe('OrgStatusChangeRequest (BR-33)', () => {
 });
 
 describe('PlatformAuditAction (BR-53)', () => {
-  it('has the twelve actions, including org.updated and resource_allocation.updated', () => {
-    expect(PlatformAuditAction.options).toHaveLength(12);
+  it('has the fourteen actions, including org.updated and resource_allocation.updated', () => {
+    expect(PlatformAuditAction.options).toHaveLength(14);
     expect(PlatformAuditAction.options).toEqual(
       expect.arrayContaining([
+        'system_prompt.updated',
+        'system_prompt.restored',
         'org.suspended',
         'org.reactivated',
         'org.updated',

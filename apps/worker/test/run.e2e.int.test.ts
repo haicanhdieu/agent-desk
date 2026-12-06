@@ -143,6 +143,7 @@ describe('RunWorkflow end to end (KUBE_MODE=fake, fake provider)', () => {
           ticketRef: '3',
           ticketKind: 'issue',
           ticketNumber: 3,
+          ticketUrl: 'https://example.test/dev/demo/issues/3',
           checkoutRef: 'main',
           args: 'make it work',
           triggerSource: 'manual',
