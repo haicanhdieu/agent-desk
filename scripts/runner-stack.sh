@@ -131,8 +131,8 @@ up() {
   fi
   echo "==> api (:$api_port) and worker"
   # The pod's own BOT_NAME (its QA identity) must not leak in: the e2e specs expect the default bot login (.env.example).
-  HOST=127.0.0.1 start_bg api env -u BOT_NAME pnpm --filter @agentdesk/api start
-  start_bg worker env -u BOT_NAME pnpm --filter @agentdesk/worker start
+  HOST=127.0.0.1 start_bg api env -u BOT_NAME pnpm --filter @agentdesk/api exec tsx --env-file-if-exists=../../.env src/main.ts
+  start_bg worker env -u BOT_NAME pnpm --filter @agentdesk/worker exec tsx --env-file-if-exists=../../.env src/main.ts
   wait_for api 120 api_ready
   echo "==> up. Logs: $logs. Next: pnpm test:e2e:local"
 }
