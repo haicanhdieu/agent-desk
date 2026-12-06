@@ -65,4 +65,12 @@ describe('linked_accounts table', () => {
     const rows = await db().select().from(linkedAccounts).where(eq(linkedAccounts.userId, userId));
     expect(rows).toEqual([]);
   });
+
+  it('the app role may select, insert and delete but not update (rows are never edited)', async () => {
+    const grants = await pool.query<{ p: string }>(
+      `select privilege_type as p from information_schema.role_table_grants
+       where table_name = 'linked_accounts' and grantee = current_user order by 1`,
+    );
+    expect(grants.rows.map((r) => r.p)).toEqual(['DELETE', 'INSERT', 'SELECT']);
+  });
 });

@@ -11,8 +11,8 @@ CREATE TABLE "linked_accounts" (
 ALTER TABLE "linked_accounts" ADD CONSTRAINT "linked_accounts_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "linked_accounts_user_provider_idx" ON "linked_accounts" USING btree ("user_id","provider");--> statement-breakpoint
 -- Hand-written below: grants and the backfill. Runs as agentdesk_owner. Like the better-auth tables, linked_accounts has
--- no org_id and no RLS; the app role gets plain DML.
-GRANT SELECT, INSERT, UPDATE, DELETE ON "linked_accounts" TO agentdesk_app;--> statement-breakpoint
+-- no org_id and no RLS; the app role gets SELECT, INSERT and DELETE only (rows are never edited).
+GRANT SELECT, INSERT, DELETE ON "linked_accounts" TO agentdesk_app;--> statement-breakpoint
 -- Backfill: every GitHub or fake sign-in account becomes one linked account (login = the user's handle). An account
 -- (provider_id, account_id) held by two users is ambiguous and skipped, so it is never linked to the wrong person
 -- (fail closed, as the run owner backfill 0027 does). Idempotent.
