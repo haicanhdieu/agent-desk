@@ -324,6 +324,28 @@ describe('POST /webhooks/:provider', () => {
     expect(nonsense.statusCode).toBe(404);
   });
 
+  it('HEAD answers 200 with no body for an installed provider (Trello checks the callback before it registers) and 404 for an unknown one', async () => {
+    const deployment = await t.app.inject({ method: 'HEAD', url: '/webhooks/fake' });
+    expect(deployment.statusCode).toBe(200);
+    const perConnection = await t.app.inject({ method: 'HEAD', url: `/webhooks/fake/${orgId}/${connectionId}` });
+    expect(perConnection.statusCode).toBe(200);
+    expect(perConnection.body).toBe('');
+    expect((await t.app.inject({ method: 'HEAD', url: '/webhooks/nope' })).statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'HEAD', url: `/webhooks/nope/${orgId}/${connectionId}` })).statusCode).toBe(
+      404,
+    );
+  });
+
+  it('HEAD on a per-connection route reveals nothing about the connection (an unknown id answers the same 200) and starts nothing', async () => {
+    const before = await inboundCount();
+    const unknown = await t.app.inject({
+      method: 'HEAD',
+      url: '/webhooks/fake/00000000-0000-4000-8000-000000000000/00000000-0000-4000-8000-000000000001',
+    });
+    expect(unknown.statusCode).toBe(200);
+    expect(await inboundCount()).toBe(before);
+  });
+
   it('oversized bodies are rejected with 413 before verification', async () => {
     const res = await t.app.inject({
       method: 'POST',

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Controller,
+  Head,
   HttpCode,
   Inject,
   NotFoundException,
@@ -56,6 +57,22 @@ export class WebhooksController {
     const part = this.host.registry.get(provider.data)?.runtime().webhook;
     if (!part) throw new NotFoundException('Unknown provider');
     return { provider: provider.data, part };
+  }
+
+  /**
+   * Trello calls the callback with HEAD before it accepts a webhook (ADR-0045 G4). Public like the POST routes; it reads
+   * nothing and answers the same for any id, so it reveals no connection.
+   */
+  @Head(':provider')
+  @HttpCode(200)
+  headDeployment(@Param('provider') providerParam: string): void {
+    this.webhookPart(providerParam);
+  }
+
+  @Head(':provider/:orgId/:connectionId')
+  @HttpCode(200)
+  headConnection(@Param('provider') providerParam: string): void {
+    this.webhookPart(providerParam);
   }
 
   /** The deployment-wide route: the plugin verifies with its own deployment secret. */
