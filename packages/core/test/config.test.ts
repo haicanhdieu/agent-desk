@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { findWorkspaceRoot, parseConfig, poolFromConfig } from '../src/config';
+import { findWorkspaceRoot, parseConfig, parsePluginConfig, poolFromConfig } from '../src/config';
 
 const base = {
   PUBLIC_ORIGIN: 'http://localhost:5173',
@@ -176,6 +176,15 @@ describe('FAKE_STATE_DIR (R21)', () => {
     const fromWorker = parseConfig(base, { cwd: worker }).FAKE_STATE_DIR; // default '.agentdesk/fake'
     expect(fromApi).toBe(join(resolve(root), '.agentdesk/fake'));
     expect(fromWorker).toBe(fromApi);
+  });
+
+  it("the plugins get the same resolved dir as the host's own config, not the raw relative one", () => {
+    // The fake plugin builds its store from this value: a raw relative dir would split the plugin's state (under the
+    // api's or the worker's package dir) from the dev controller's and the kube fake's.
+    const raw = { ...base, FAKE_STATE_DIR: '.agentdesk/fake' };
+    expect(parsePluginConfig(raw, { cwd: api })['FAKE_STATE_DIR']).toBe(parseConfig(raw, { cwd: api }).FAKE_STATE_DIR);
+    expect(parsePluginConfig(base, { cwd: worker })['FAKE_STATE_DIR']).toBe(join(resolve(root), '.agentdesk/fake'));
+    expect(parsePluginConfig({ ...base, FAKE_STATE_DIR: '/tmp/x' }, { cwd: api })['FAKE_STATE_DIR']).toBe('/tmp/x');
   });
 
   it('an absolute dir is kept; no workspace root → relative to cwd', () => {

@@ -382,6 +382,14 @@ describe('resolveRunOwner: bot comment on a PR with linked issues', () => {
     expect(await resolve(w, onPr(w.p1, ['208']))).toEqual({ kind: 'owner', userId: w.b, originRunId: origin });
   });
 
+  it('matches a provider ref written as #N, the form stored in runs.ticket_ref after migration 0055', async () => {
+    const w = await makeWorld();
+    const origin = await addRun(w, { projectId: w.p1, ticketRef: '#400', ownerUserId: w.b, startedAt: T0 });
+    await addRun(w, { projectId: w.p1, ticketRef: '#401', ownerUserId: w.v, startedAt: T0 });
+    await addRun(w, { projectId: w.p1, ticketRef: '#402', ownerUserId: w.v, startedAt: T0 });
+    expect(await resolve(w, onPr(w.p1, ['#400']))).toEqual({ kind: 'owner', userId: w.b, originRunId: origin });
+  });
+
   it('takes the latest run when the linked issue has several runs of one owner', async () => {
     const w = await makeWorld();
     await addRun(w, { projectId: w.p1, ticketRef: '208', ownerUserId: w.b, startedAt: T0, finishedAt: T1 });

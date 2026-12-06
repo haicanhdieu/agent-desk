@@ -17,4 +17,4 @@ export {
 } from './registry';
 export { connectionHealth, toProviderDto } from './to-dto';
 export { stubProviderPackage } from './testing';
-export { MAX_LINKED_REFS, normalizeLinkedRefs } from './linked-refs';
+export { MAX_LINKED_REFS, MAX_LINKED_REF_LENGTH, normalizeLinkedRefs } from './linked-refs';

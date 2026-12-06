@@ -1,18 +1,22 @@
 export const MAX_LINKED_REFS = 10;
+export const MAX_LINKED_REF_LENGTH = 200;
 
-const MAX_REF = 2147483647;
-const PLAIN_REF = /^[1-9]\d{0,9}$/;
+// Control characters (incl. NUL, which Postgres text rejects) or edge whitespace: never a ref a provider wrote.
+// eslint-disable-next-line no-control-regex
+const UNSAFE_REF = /[\u0000-\u001f\u007f]|^\s|\s$/;
 
-/** Refs 1..2147483647 written as plain digits (numbers must be safe integers in range), as strings,
- *  deduplicated, ascending by number, at most MAX_LINKED_REFS. Anything else is dropped. */
-export function normalizeLinkedRefs(refs: readonly (string | number)[]): string[] {
-  const kept = new Set<number>();
+/**
+ * Refs the way the provider plugin wrote them (`#400` for GitHub), so they equal `runs.ticket_ref`. The shape is the
+ * plugin's business, not core's: this only bounds untrusted input. Strings only, non-empty, at most
+ * MAX_LINKED_REF_LENGTH characters, no control characters or edge whitespace, deduplicated in first-seen order, at most
+ * MAX_LINKED_REFS. Anything else is dropped. Callers bind the result as query parameters, never interpolate it.
+ */
+export function normalizeLinkedRefs(refs: readonly unknown[]): string[] {
+  const kept = new Set<string>();
   for (const ref of refs) {
-    const n = typeof ref === 'number' ? ref : PLAIN_REF.test(ref) ? Number(ref) : Number.NaN;
-    if (Number.isSafeInteger(n) && n >= 1 && n <= MAX_REF) kept.add(n);
+    if (typeof ref !== 'string' || ref === '' || ref.length > MAX_LINKED_REF_LENGTH || UNSAFE_REF.test(ref)) continue;
+    kept.add(ref);
+    if (kept.size === MAX_LINKED_REFS) break;
   }
-  return [...kept]
-    .sort((a, b) => a - b)
-    .slice(0, MAX_LINKED_REFS)
-    .map(String);
+  return [...kept];
 }
