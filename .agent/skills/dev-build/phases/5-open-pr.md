@@ -5,7 +5,7 @@ Ends with the PR open against `main` and the card in `In review`.
 Spawn the **PR agent**. It runs the **`create-pr`** skill, which owns the title, body template, labels, local preflight and `gh pr create`. Neither you nor the agent writes a PR body or runs `gh pr create` by hand for a PR to `main`. Its values:
 
 - `TYPE` `bugfix` or `feature` (Triage's `KIND`), the issue number (it writes `Closes #<n>`, so merging closes the issue);
-- `VERIFY`: the head the last Gate verifier's `verify.sh` passed on and its `VERIFY_LOG` path, so `create-pr` reuses it;
+- `VERIFY`: the head the last `pr-gates.sh` pass (the `FINAL: yes` Gate verifier) ran on and its `VERIFY_LOG` path, so `create-pr` reuses it;
 - the summary, root cause (bugs), plan path (feature), and the judgment calls of the builders, Self-reviewers, Advisor and you (ownership extensions included);
 - `SIZE_REASON`: when the diff is over about 5,000 changed lines (counted as in [phase 4](4-verify.md#b-self-review-at-most-2-rounds-no-advisor)), the reason for its size, which the PR body states: one ticket's tasks built in waves, each task its own `Task: <t>` commit, and self-review round 1 run in slices of about 5,000 lines; else `none`;
 - `E2E`: the last Gate verifier's e2e commands and their results (or "no e2e spec added or changed on this branch"); with E2E requirements also the number of cases covered out of the section's total; and any local spec "written, not run" with the reason. "Written, not run" is allowed only for `NO_ENGINE`. A test cut short by memory, a killed process or a pod restart never reaches this phase: it is a red [phase 4](4-verify.md) round.

@@ -36,6 +36,7 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "Run the whole mock suite once to see what else broke": never locally. The picker's list is the local gate; CI runs the rest on the PR.
 - "Five specs outside the diff fail; ask the maintainer whether to fix them": no question. They are left to CI and listed in the PR.
 - "A fix landed; run every gate on the whole branch diff again, to be safe": no. Pass `SINCE` and `RED`; a passed case stays passed until a fix changes it or a file it imports directly. Lint and typecheck still cover the whole branch.
+- "The gate passed on this head; run the preflight again to be sure": the script reuses its own pass. Never start it with `--force` on a head that passed.
 - "The tests run in the background; I'll reply now and report later": never. Block until every command you started has exited, then reply once, in full.
 - "The agent has been quiet for a long time; spawn a new one": first look at its log. A running test script is never cut off. Spawn again only when the job has ended with no reply.
 - "`start.sh` is just a script, I'll run it" / "The install failed, I'll rerun it": the Starter runs it; a failure is re-spawned once, then the Advisor.

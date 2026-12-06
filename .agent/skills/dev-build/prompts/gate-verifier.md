@@ -18,6 +18,8 @@ No gate is ever skipped, shortened, or replaced by another one (unit tests for e
 
 If {RERUN} is not `none`: an earlier run on this same HEAD left those e2e tests without a result because a process was killed, and its `verify.sh` and regression check stand. Do part A only, for those tests: run each of them on its own, one playwright command per test, with nothing else heavy running; restart the stack between tests if headroom is low (step 3b). Skip parts B and C and report them as `not rerun (RERUN)`.
 
+If {FINAL} is `yes`: this is the last gates run, after self-review. Do part B only, with `pr-gates.sh` (part B says how), and skip parts A and C, reported as `not rerun (FINAL)`.
+
 First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`: it frees the pod's turn if an earlier gate verifier of this run died holding it, and does nothing otherwise. Then run the parts in this order: A, B, C. A red part never stops the next one: the builder gets every failure at once.
 
 **Wait for your own jobs.** Never reply, and never end your turn, while a command you started still runs. Start a long command in the background, then block on it until it exits: use your tool's wait for a background command, or wait on its process id. Repeat the wait as often as your tool's timeout makes you; never count the waits and never give up. Do not wrap a test or gate command in `timeout`. Do not watch for a line in the log: a killed process never writes it. A process that is gone without an exit code was killed; that is a result to report ("killed, no result"), not a reason to keep waiting.
@@ -72,10 +74,10 @@ With the hold released (part A, step 3b) and nothing else running, from {MAIN}:
 
 ```sh
 bash {MAIN}/.agent/skills/dev-build/scripts/verify.sh {CHECKOUT} {BASE} [--since {SINCE}] [--red {RED}] > {VERIFY_LOG} 2>&1; echo "exit=$?"
-grep -E '^(HEAD|SCOPE|PACKAGES|SELECTED|UNCOVERED|LEFT TO CI|COMMAND|EXIT|FAIL|TIMING|TREE CLEAN AFTER|VERIFY):' {VERIFY_LOG}
+grep -E '^(HEAD|SCOPE|PACKAGES|SELECTED|UNCOVERED|LEFT TO CI|COMMAND|EXIT|FAIL|TIMING|REUSED|TREE CLEAN AFTER|VERIFY):' {VERIFY_LOG}
 ```
 
-Pass `--since {SINCE}` only when {SINCE} is not `none`, and `--red {RED}` only when {RED} is not `none`. It runs `fix`, then lint and typecheck per touched package, then the tests the picker selects for the change (never a whole package), and takes several minutes: run it in the background and wait for its exit (see **Wait for your own jobs**). Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed.
+With {FINAL} `yes`, run `bash {MAIN}/.agent/skills/create-pr/scripts/pr-gates.sh {CHECKOUT} {BASE} > {VERIFY_LOG} 2>&1; echo "exit=$?"` instead (no `--e2e`; the e2e already ran); same log, same `grep`. Otherwise pass `--since {SINCE}` only when {SINCE} is not `none`, and `--red {RED}` only when {RED} is not `none`. It runs `fix`, then lint and typecheck per touched package, then the tests the picker selects for the change (never a whole package), and takes several minutes: run it in the background and wait for its exit (see **Wait for your own jobs**). Never wrap it in `pod-lock.sh` (it takes the lock itself), never run its commands again yourself, and never substitute the full `pnpm test`. Do not debug or fix a failure: copy the failing command's whole block (`COMMAND`, `EXIT`, `OUTPUT`) from the log verbatim. An integration test it calls unavailable (no container engine) is a failure, not passed.
 
 ## C. Regression check (bug only)
 
