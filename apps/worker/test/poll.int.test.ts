@@ -279,6 +279,9 @@ beforeAll(async () => {
   const adminUrl = new URL(pgx.adminUrl);
   adminUrl.pathname = '/agentdesk';
   admin = new pg.Pool({ connectionString: adminUrl.toString() });
+  // pool.end() resolves before the sockets close, so the server stop in afterAll can still reach an
+  // ended client with 57P01. Without a listener that error is uncaught and fails an unrelated file.
+  admin.on('error', () => undefined);
   config = parseConfig({
     NODE_ENV: 'test',
     PUBLIC_ORIGIN: 'http://localhost:5173',
