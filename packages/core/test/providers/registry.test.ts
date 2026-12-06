@@ -130,4 +130,17 @@ describe('provider registry', () => {
     expect(registry.get('fake')?.runtime().code).toBeDefined();
     expect(registry.get('fake-board')?.runtime().board).toBeDefined();
   });
+
+  it('registry lists jira and trello manifests when enabled', () => {
+    const registry = createConfiguredProviderRegistry(
+      { PROVIDER_PLUGINS: ['jira-board', 'trello-board'], PUBLIC_ORIGIN: 'http://localhost:5173' },
+      {},
+      { now: () => new Date() },
+      log(),
+    );
+    expect(registry.list().map((p) => p.manifest.id)).toEqual(['jira', 'trello']);
+    expect(registry.list().map((p) => p.manifest.displayName)).toEqual(['Jira', 'Trello']);
+    expect(registry.get('jira')?.capabilities).toEqual({ code: false, board: true, identity: true });
+    expect(registry.get('trello')?.capabilities).toEqual({ code: false, board: true, identity: true });
+  });
 });

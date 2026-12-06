@@ -613,9 +613,9 @@ export class ProjectsService {
         // Switching to polling: the cursor starts at the switch time.
         await tx
           .insert(pollCursors)
-          .values({ projectId, orgId: org.orgId, since: new Date() })
+          .values({ projectId, side: 'board', orgId: org.orgId, since: new Date() })
           .onConflictDoUpdate({
-            target: pollCursors.projectId,
+            target: [pollCursors.projectId, pollCursors.side],
             set: { since: new Date(), etag: null, lastError: null, failures: 0, nextPollAt: null, pausedReason: null },
           });
       }

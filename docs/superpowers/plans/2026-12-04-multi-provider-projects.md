@@ -23,7 +23,7 @@
 - Tickets and change requests are stored and shown by the provider's own id string (`#12`, `!5`, `ABC-12`, `FB-12`); internal `TicketKind` stays `issue | pr`; `runs.ticket_number` is kept but no longer written or read.
 - `linked_accounts`: unique `(provider, external_id)`, plain index `(user_id, provider)` (not unique), no RLS, no token columns. Refusal copy: "That {Provider} account is already linked to another Agent Desk user." and "@{login} is already linked to you."
 - Access: every new route has a `routeAccess` entry and passes `checkTenantAccess`, except the two browser callbacks and `GET /api/auth-methods` (public, allow-listed). Connections: org `connection:read` / `connection:create`; projects create: org `project:create`; `/api/me/linked-accounts*` and `/api/providers`: `user`, own rows only. No change to `packages/contracts/src/access.ts`. ADR-0036 guard order; never 403 for another org's record.
-- Migrations: 0055 (phase 1), 0056 (Task 29: `runs.change_request_ref`), 0057 (phase 2), 0058 (phase 3); phase 4 has none. Never edit an applied migration.
+- Migrations: 0055 (phase 1), 0056 (Task 29: `runs.change_request_ref`), 0057 (phase 2), 0059 (phase 3; 0058 went to #422); phase 4 has none. Never edit an applied migration.
 - UI copy is taken verbatim from the spec's "UI and Storybook › Copy" and screen sections; tokens only; StatusTone ok/warn/off for working/needs reconnect/unavailable. Plugin logos are path data painted by `ProviderMark` in currentColor with a monogram fallback, never markup.
 - Storybook first is a blocker from the spec, not an ordering preference: every task that implements or wires UI depends on the Storybook task for that UI.
 - Sensitive paths (`review:sensitive`): webhooks, connection credentials/refresh, auth (OIDC, linking), `resolve_project`, migrations, runner tools, intake owner lookup. Protected files (`coverage-thresholds.json`, `coverage-baseline.json`, `.github/workflows/ci.yml`) wait for a human.
@@ -42,7 +42,7 @@ Agent call: a provider's identity capability is installed whenever any of its co
 Agent call: the registry validates manifests at boot and creates a provider's runtime lazily on first use (reason: plugin skeletons can merge before their implementation without breaking boot).
 Agent call: `CreateProjectRequest` keeps `connectionId` as a deprecated alias of `codeConnectionId`, and an absent board pair means the code connection and repo path (reason: TC-28.1 runs `run.spec.ts` and `e2e-local.ts` unchanged; BR-9 default).
 Agent call: `ProjectDto` gets `boardLinkRequired` (spec) plus `codeLinkRequired` (reason: BR-36 names each unlinked provider of a mixed project).
-Agent call: migration split 0055 = `board_path`, `ticket_side`, `change_request_url`, ref rewrite, `resolve_project`; 0056 = `runs.change_request_ref` (Task 29); 0057 = `linked_accounts`; 0058 = `poll_cursors.side` (reason: one migration per phase that changes the schema).
+Agent call: migration split 0055 = `board_path`, `ticket_side`, `change_request_url`, ref rewrite, `resolve_project`; 0056 = `runs.change_request_ref` (Task 29); 0057 = `linked_accounts`; 0059 = `poll_cursors.side` (reason: one migration per phase that changes the schema).
 Agent call: `GET /api/auth-methods` is registered outside the route table (public, allow-listed like `/auth`), with `SignInMethodsDto` in contracts (reason: routeAccess has no public scope).
 Agent call: GitHub and fake provider code is copied into the plugin packages in phase 1 and the old `packages/core/src/adapters/{github,fake}` are deleted in Task 22 once no caller uses them (reason: callers move in parallel tasks).
 Agent call: `PluginError` carries an optional fixed `reason` code for the skill and repo-file errors core already distinguishes (reason: no provider text, keeps `SkillConflictError` etc.).
@@ -1833,8 +1833,8 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 **Files:**
 
-- Create: `packages/db/migrations/0058_poll_cursor_side.sql`
-- Create: `packages/db/migrations/meta/0058_snapshot.json`
+- Create: `packages/db/migrations/0059_poll_cursor_side.sql`
+- Create: `packages/db/migrations/meta/0059_snapshot.json`
 - Modify: `packages/db/migrations/meta/_journal.json`
 - Modify: `packages/db/src/schema/app.ts`
 - Modify: `packages/db/test/migrate.int.test.ts`
@@ -1856,11 +1856,11 @@ S3: no task in this phase edits a file under `plugins/github/` or `plugins/gitla
 
 - Produces: `poll_cursors.side text not null default 'board'` (check `in ('board','code')`), primary key becomes `(project_id, side)`; Drizzle `pollCursors.side`. Placeholders `jiraProvider` (manifest id `jira`, `displayName: 'Jira'`, offers board + identity, replaced by Task 50) and `trelloProvider` (id `trello`, `displayName: 'Trello'`, offers board + identity, replaced by Task 51) via `notImplementedPackage`; both registered in `BUILTIN_PROVIDER_PACKAGES`; `.env.example` lists `JIRA_*` and `TRELLO_*` keys (commented) and how to add `jira-board`, `trello-board` to `PROVIDER_PLUGINS`.
 
-- [ ] **Step 1: Write failing tests**: `0058 keeps existing cursors as side board`, `a project may hold a board and a code cursor`, `registry lists jira and trello manifests when enabled`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test:integration -- migrate` and `pnpm --filter @agentdesk/core test -- registry`; expect FAIL.
-- [ ] **Step 3: Implement**.
-- [ ] **Step 4: Run** the tests and the S3 check; expect PASS.
-- [ ] **Step 5: Commit** `feat(db): key poll cursors by side and register Jira and Trello packages`.
+- [x] **Step 1: Write failing tests**: `0059 keeps existing cursors as side board`, `a project may hold a board and a code cursor`, `registry lists jira and trello manifests when enabled`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test:integration -- migrate` and `pnpm --filter @agentdesk/core test -- registry`; expect FAIL.
+- [x] **Step 3: Implement**.
+- [x] **Step 4: Run** the tests and the S3 check; expect PASS.
+- [x] **Step 5: Commit** `feat(db): key poll cursors by side and register Jira and Trello packages`.
 
 ### Task 50: Jira plugin
 
