@@ -8,9 +8,15 @@ The truth for each failure is the requirement. With {E2E_FILES} not `none`, that
 
 Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit nothing: Serena's reading tools only.
 
-No gate is ever skipped, shortened, or replaced by another one (unit tests for e2e, a full suite for `verify.sh`). "Unavailable" is not passed. Every test in the listed specs must end with a passed or failed line from the current HEAD. Running out of memory, a killed process, a pod restart or a slow machine is never a reason to stop with tests left unrun: make the run smaller (step 3b) and keep going until every test has a result.
+No gate is ever skipped, shortened, or replaced by another one (unit tests for e2e, a full suite for `verify.sh`). "Unavailable" is not passed. Every test in the listed specs must end as `passed`, `failed` or `blocked` (below) from the current HEAD. Running out of memory, a killed process, a pod restart or a slow machine is never a reason to stop with tests left unrun: make the run smaller (step 3b) and keep going until every test has a result.
 
-If {RERUN} is not `none`: an earlier run on this same HEAD left those e2e tests without a result, and its `verify.sh` and regression check stand. Do part A only, for those tests: run each of them on its own, one playwright command per test, with nothing else heavy running; restart the stack between tests if headroom is low (step 3b). Skip parts B and C and report them as `not rerun (RERUN)`.
+**Three states, not two.** Every selected test ends as one of: `passed`, `failed`, or `blocked` (it did not run because an earlier test in the same file failed, or the file stopped at its first failure). A `failed` test is a result. A `blocked` test is not run again by itself: it runs again with its file after the fix. Report blocked tests under `BLOCKED:` with the failure that blocked them.
+
+**One command per test only after a kill.** Only a test that lost its result because the process was killed (exit 137, a crash, a restart) is run again, and then alone: once per head, with nothing else heavy running. A test that is killed again when run alone on a fresh stack goes to the Advisor, as today. It is never waived and never reported as passed.
+
+**Green.** The gate is green only when every selected test has a real `passed` line. `failed` and `blocked` both keep the gate red.
+
+If {RERUN} is not `none`: an earlier run on this same HEAD left those e2e tests without a result because a process was killed, and its `verify.sh` and regression check stand. Do part A only, for those tests: run each of them on its own, one playwright command per test, with nothing else heavy running; restart the stack between tests if headroom is low (step 3b). Skip parts B and C and report them as `not rerun (RERUN)`.
 
 First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`: it frees the pod's turn if an earlier gate verifier of this run died holding it, and does nothing otherwise. Then run the parts in this order: A, B, C. A red part never stops the next one: the builder gets every failure at once.
 
@@ -31,7 +37,7 @@ First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-loc
    - List every test first: `pnpm --filter @agentdesk/web exec playwright test --list <the listed specs, relative to apps/web>`. Copy the output: this is the TEST LIST. Each test in it must get a passed or failed line on HEAD; none may be left without one.
    - Run nothing else heavy while the e2e runs (no typecheck, lint, unit tests, `verify.sh` or a second stack). Keep `E2E_WORKERS=1` (a runner pod sets it in `scripts/runner-env.sh`; set it yourself in any runner pod).
    - Run one spec file per playwright command, never all files in one command.
-   - A command that ends before every test of its file has a result (exit 137, "Killed", out of memory, browser or worker crash, the pod restarted, a global timeout) gave no result for those tests. Do not report them as not run. Free memory (stop processes you started that the run does not need; check `mem_headroom_mib` again), then run each test that has no result on its own, one command per test: `playwright test <file> -g "<exact title from the TEST LIST>"`. If headroom is still low, restart the stack you started (down, then up) between tests. Keep going case by case until every test in the TEST LIST has a result.
+   - A command that ends before every test of its file has a result (exit 137, "Killed", out of memory, browser or worker crash, the pod restarted, a global timeout) gave no result for those tests. Do not report them as not run. Free memory (stop processes you started that the run does not need; check `mem_headroom_mib` again), then run each test that lost its result to the kill on its own, one command per test (not tests that are `blocked` by a failure in their file): `playwright test <file> -g "<exact title from the TEST LIST>"`. If headroom is still low, restart the stack you started (down, then up) between tests. Keep going case by case until every test in the TEST LIST has a result (`passed`, `failed` or `blocked`).
    - Only a single test that still dies from memory when run alone, on a freshly restarted stack, twice, may be reported as ENV_ISSUE, with the env:detect memory lines of both tries. Every other test still runs.
 
    Before step 4, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --hold` from the checkout. In a runner pod it waits until no other install or test runs, then keeps the turn while your stack is up; waiting is not a failure, so run it in the background when it may outlast your tool's timeout, and wait for its exit (see **Wait for your own jobs**). Elsewhere it does nothing. While you hold it, run your commands as written, never through `pod-lock.sh` and never `verify.sh`: they would wait for your own hold. After you stop the stack (and on every early reply, once `--hold` has run), run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`, before part B.
@@ -93,7 +99,8 @@ SKIP GREP: <output of the grep in step 2, or "empty">
 MEMORY: <mem_limit_mib and mem_headroom_mib from step 3b; each command that ended early, why, and
   how you split the rest (one test per command, stack restarts); or "no early end">
 TEST LIST: <the --list output from step 3b, verbatim, with its total count; or "no specs">
-NOT RUN: <every TEST LIST title with no passed or failed line on HEAD; must be "none">
+NOT RUN: <every TEST LIST title killed twice with no result on HEAD; must be "none">
+BLOCKED: <each test title -> the failed test that blocked it; or "none">
 RESULTS: one block per playwright command of your run on HEAD (per file, or per test after a split):
   COMMAND: <exact command>
   EXIT: <exit code>

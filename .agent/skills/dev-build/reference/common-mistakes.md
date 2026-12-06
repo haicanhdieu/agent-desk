@@ -17,7 +17,7 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "The Gate verifier says TEST_ISSUE, accept it": decide the class yourself from the case, then open the builder's test commit. A loosened assertion is a hidden product bug.
 - "The test passes, so the rule is met" / "The e2e fails but the code looks right": the rule is the truth; code and tests are both under suspicion.
 - "The rule is outdated; adjust the case or the test": never edit a rule to fit code. Advisor, then a human.
-- "Hit the memory cap; list the rest as not run": red gates. Rerun the unrun tests one at a time until done.
+- "Hit the memory cap; list the rest as not run": red gates. Tests a kill left without a result run again alone, once per head; tests blocked by a failure in their file run again with the file after the fix.
 - "The Advisor ruled, just do what it says": check MUST ESCALATE and open its top source. Post the decision on the issue and list it in the PR.
 - "A check is stuck / the agent keeps failing; I'll stop and report": ask the Advisor first. Only `needs_human` stops.
 - "The plan has 10 phases; open 10 PRs" / "Open a sub-PR per wave": one PR to `main` per run, from the run's one branch; CI runs once, on it.
@@ -32,6 +32,8 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "Resuming; rebuild task 2 to be safe": a task with a `Task: <t>` commit on the run branch is done.
 - "I'll just run `verify.sh` / the regression check / the e2e myself, it's quicker" / "No `E2E REQUIREMENTS`, so nobody owns the e2e; I'll run it": you never run work. The Gate verifier runs every gate on every run, bug or feature.
 - "The stack won't start / a spec fails oddly; let me look at the logs and processes": you never debug. Re-spawn the Gate verifier with the evidence in `NOTE`; a second failure goes to the Advisor.
+- "Run the whole mock suite once to see what else broke": never locally. The picker's list is the local gate; CI runs the rest on the PR.
+- "Five specs outside the diff fail; ask the maintainer whether to fix them": no question. They are left to CI and listed in the PR.
 - "The tests run in the background; I'll reply now and report later": never. Block until every command you started has exited, then reply once, in full.
 - "The agent has been quiet for a long time; spawn a new one": first look at its log. A running test script is never cut off. Spawn again only when the job has ended with no reply.
 - "`start.sh` is just a script, I'll run it" / "The install failed, I'll rerun it": the Starter runs it; a failure is re-spawned once, then the Advisor.
