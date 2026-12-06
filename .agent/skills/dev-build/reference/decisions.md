@@ -53,7 +53,7 @@ If a check fails, treat it as `needs_human` and write the human question yoursel
 - **needs_human** (or a failed check, a repeat, a contradiction):
   - **With a default:** post the question with the line "I went on with: <default>. Reply to change it." Do **not** set the card to Blocked and do not stop. Add the default to the ledger as a decision, and list it under judgment calls in the PR body.
   - **With `none, must wait`:** as today:
-  1. Post **Needs clarification** ("I stopped") with the `HUMAN QUESTION`, plus the branch and `Stopped at:` lines if a branch exists. Check first: one question, Problem at most 2 sentences, at most 3 one-line Solutions, one-line Suggestion, nothing secret.
-  2. Push the branch if one exists.
-  3. `board.sh status <n> Blocked`.
-  4. Report and **stop**.
+    1. Post **Needs clarification** ("I stopped") with the `HUMAN QUESTION`, plus the branch and `Stopped at:` lines if a branch exists. Check first: one question, Problem at most 2 sentences, at most 3 one-line Solutions, one-line Suggestion, nothing secret.
+    2. Push the branch if one exists.
+    3. `board.sh status <n> Blocked`.
+    4. Report and **stop**.
