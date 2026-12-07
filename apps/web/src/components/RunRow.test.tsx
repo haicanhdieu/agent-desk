@@ -143,4 +143,25 @@ describe('TicketGroupRow with a provider ref', () => {
     expect(screen.getByRole('link', { name: 'Open in GitLab' })).toHaveAttribute('href', pr.href);
     expect(screen.getByRole('link', { name: 'Merge request !5' })).toBeInTheDocument();
   });
+
+  it('opens the group row ticket in a new tab', () => {
+    const pr = {
+      kind: 'pr' as const,
+      number: 5,
+      title: 'Fix export',
+      labels: [],
+      href: 'https://gitlab.example/p/-/merge_requests/5',
+    };
+    inTable(
+      <TicketGroupRow
+        group={{ ticket: pr, runs: [], runsUsed: 1, runsMax: 10 }}
+        colSpan={9}
+        ticketRef="!5"
+        ticketProvider={gitlab}
+      />,
+    );
+    const open = screen.getByRole('link', { name: 'Open in GitLab' });
+    expect(open).toHaveAttribute('target', '_blank');
+    expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+  });
 });

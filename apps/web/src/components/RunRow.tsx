@@ -62,6 +62,8 @@ export function TicketGroupRow({
           {ticket.href && (
             <a
               href={ticket.href}
+              target="_blank"
+              rel="noopener noreferrer"
               className={styles.faint}
               aria-label={ticketProvider ? `Open in ${ticketProvider.displayName}` : `Open #${ticket.number} in GitHub`}
             >
