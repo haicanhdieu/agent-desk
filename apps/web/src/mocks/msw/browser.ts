@@ -14,7 +14,7 @@ import { GITHUB_SYNC_SCENARIO_KEY, GithubSyncScenario } from './githubSync';
 import { PR_STATES_SCENARIO_KEY } from './prStates';
 import { PROFILE_SCENARIO_KEY, parseProfileScenario } from './profile';
 import { BOARD_SETUP_SCENARIO_KEY, StoredBoardSetupScenario, UNINSTALLED_PROVIDER_SCENARIO_KEY } from './connections';
-import { SKILL_REVIEW_KEY } from './skillReview';
+import { SKILL_LINK_GAPS_KEY, SKILL_REVIEW_KEY } from './skillReview';
 import { ONBOARDING_SCENARIO_KEY, parseOnboardingScenario } from './onboardingScenarios';
 import { PLATFORM_SCENARIO_KEY, parsePlatformScenario } from './platformScenarios';
 import { scenarios, setScenarioTarget } from './scenarios';
@@ -84,6 +84,23 @@ function loadAgents(): void {
   }
   const name = parseAgentScenario(raw);
   if (name !== undefined) scenarios.agents(name);
+}
+
+const StoredSkillLinkGaps = z.object({
+  provider: z.string(),
+  missing: z.array(z.string()).optional(),
+  conflicts: z.array(z.string()).optional(),
+});
+
+function loadSkillLinkGaps(): void {
+  try {
+    const raw = sessionStorage.getItem(SKILL_LINK_GAPS_KEY);
+    if (raw === null) return;
+    const parsed = StoredSkillLinkGaps.safeParse(JSON.parse(raw));
+    if (parsed.success) scenarios.skillLinkGaps(parsed.data.provider, parsed.data);
+  } catch {
+    // Storage blocked or corrupt: every agent reads as linked.
+  }
 }
 
 function loadSkillReview(): void {
@@ -283,6 +300,7 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadProfile();
     loadGithubSync();
     loadSkillReview();
+    loadSkillLinkGaps();
     // Runs in the terminal lifecycle states (pausing, crashed, resume failed, resumed), for the mocked e2e specs.
     mockDb.addRuns(lifecycleRunFixtures, lifecycleEventFixtures);
     // Runs after an unexpected pod end with automatic resume (gave up, waiting between tries, resumed), for the mocked e2e specs.

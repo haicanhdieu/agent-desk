@@ -284,6 +284,11 @@ describe('skills: code connection', () => {
 describe('skills: folders follow the project default agent', () => {
   const CLAUDE = '.claude/skills';
   const GENERIC = '.agents/skills';
+  /** Where a new skill is stored once; each agent folder gets a relative link to `<STORE>/<name>`. */
+  const STORE = '.agent/skills';
+  // The fake store keeps a skill as `<folder>/<name>.md`, so its links carry the `.md` too.
+  const linkPath = (folder: string, name: string) => `${folder}/${name}.md`;
+  const link = (name: string) => `../../${STORE}/${name}.md`;
   const listOf = async (projectId: string, cookie = alice) =>
     (
       expectContract(
@@ -330,7 +335,7 @@ describe('skills: folders follow the project default agent', () => {
     ]);
   });
 
-  it('edits go to the folder the skill is in; a new skill goes to the default agent folder', async () => {
+  it('edits go to the folder the skill is in; a new skill is stored once in the shared store and linked in the default agent folder', async () => {
     const p = await fresh();
     await makeDefault(p.projectId, 'opencode');
     const OWN = '.opencode/skills';
@@ -339,6 +344,9 @@ describe('skills: folders follow the project default agent', () => {
     expect((await store.readSkillFile(p.repoPath, GENERIC, 'fix'))?.body).toBe('v2');
     expect(await store.readSkillFile(p.repoPath, OWN, 'fix')).toBeNull();
     expect((await putIn(p.projectId, 'fresh', { body: 'new', message: 'add' })).statusCode).toBe(200);
+    // The canonical file is in the shared store; the agent's own folder holds a relative link to it.
+    expect((await store.readSkillFile(p.repoPath, STORE, 'fresh'))?.body).toBe('new');
+    expect(await store.linkState(p.repoPath, linkPath(OWN, 'fresh'), link('fresh'))).toBe('linked');
     expect((await store.readSkillFile(p.repoPath, OWN, 'fresh'))?.body).toBe('new');
     const del = await t.app.inject({
       method: 'DELETE',
@@ -349,17 +357,19 @@ describe('skills: folders follow the project default agent', () => {
     expect(await store.readSkillFile(p.repoPath, GENERIC, 'fix')).toBeNull();
   });
 
-  it('a Codex project sees .agents/skills only, and creates there', async () => {
+  it('a Codex project sees .agents/skills only, and a new skill is stored once and linked there', async () => {
     const p = await fresh();
     await makeDefault(p.projectId, 'codex');
     await store.writeSkillFile(p.repoPath, CLAUDE, 'claude-only', 'x');
     await store.writeSkillFile(p.repoPath, GENERIC, 'shared', 'x');
     expect((await listOf(p.projectId)).map((x) => x.path)).toEqual(['.agents/skills/shared/SKILL.md']);
     expect((await putIn(p.projectId, 'made', { body: 'new', message: 'add' })).statusCode).toBe(200);
+    expect((await store.readSkillFile(p.repoPath, STORE, 'made'))?.body).toBe('new');
+    expect(await store.linkState(p.repoPath, linkPath(GENERIC, 'made'), link('made'))).toBe('linked');
     expect((await store.readSkillFile(p.repoPath, GENERIC, 'made'))?.body).toBe('new');
   });
 
-  it('an OpenCode project lists .opencode/skills first and creates there', async () => {
+  it('an OpenCode project lists .opencode/skills first, and a new skill is stored once and linked there', async () => {
     const p = await fresh();
     await makeDefault(p.projectId, 'opencode');
     await store.writeSkillFile(p.repoPath, GENERIC, 'shared', 'x');
@@ -374,6 +384,8 @@ describe('skills: folders follow the project default agent', () => {
       '.agents/skills/shared/SKILL.md',
     ]);
     expect((await putIn(p.projectId, 'made', { body: 'new', message: 'add' })).statusCode).toBe(200);
+    expect((await store.readSkillFile(p.repoPath, STORE, 'made'))?.body).toBe('new');
+    expect(await store.linkState(p.repoPath, linkPath('.opencode/skills', 'made'), link('made'))).toBe('linked');
     expect((await store.readSkillFile(p.repoPath, '.opencode/skills', 'made'))?.body).toBe('new');
   });
 

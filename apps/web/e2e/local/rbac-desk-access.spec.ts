@@ -44,6 +44,7 @@ const deskReads = (p: string, agentId: string): string[] => [
   `/api/projects/${p}/plugins`,
   `/api/projects/${p}/setup-tests/latest`,
   `/api/projects/${p}/skills`,
+  `/api/projects/${p}/skill-links`,
   `/api/projects/${p}/rules`,
   `/api/projects/${p}/rules/prompt-preview`,
 ];
@@ -115,6 +116,9 @@ test.describe('a member and a viewer', () => {
         await who.api.put(`/api/projects/${cast.p1}/setup-script`, { data: { body: 'echo x', baseVersion: null } }),
         await who.api.post(`/api/projects/${cast.p1}/setup-tests`, { data: { script: 'echo x' } }),
         await who.api.put(`/api/projects/${cast.p1}/skills/x`, { data: { body: 'x', message: 'x' } }),
+        // The agent symlinks of the shared skills (issue 432): read needs skill:read, creating them skill:update.
+        await who.api.get(`/api/projects/${cast.p1}/skill-links`),
+        await who.api.post(`/api/projects/${cast.p1}/skill-links`, { data: { agentId } }),
         await who.api.post(`/api/projects/${cast.p1}/rules`, {
           data: { kind: 'prompt', command: 'x', labelFilter: [], target: 'issue', prompt: 'p', enabled: true },
         }),
@@ -143,6 +147,7 @@ test.describe('an owner, an org admin and a project admin', () => {
     for (const path of [
       `/api/projects/${cast.p2}/agent`,
       `/api/projects/${cast.p2}/skills`,
+      `/api/projects/${cast.p2}/skill-links`,
       `/api/projects/${cast.p2}/rules`,
     ]) {
       expect((await cast.a.api.get(path)).status(), path).toBe(404);

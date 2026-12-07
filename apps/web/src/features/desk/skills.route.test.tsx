@@ -405,8 +405,8 @@ describe('desk skills folders follow the default agent', () => {
     mockDb.state.skills[projectId] = [];
     await renderRoute(`${base}/skills`);
     const empty = await screen.findByRole('heading', { name: /No skills yet/ });
-    expect(screen.getByText('.agents/skills/ on main')).toBeInTheDocument();
-    expect(empty.parentElement).toHaveTextContent('under .agents/skills/');
+    expect(screen.getByText('.agent/skills/ or .agents/skills/ on main')).toBeInTheDocument();
+    expect(empty.parentElement).toHaveTextContent('under .agent/skills/ or .agents/skills/');
     expect(empty.parentElement).not.toHaveTextContent('.claude/skills/');
   });
 
@@ -414,7 +414,7 @@ describe('desk skills folders follow the default agent', () => {
     setDefaultProvider('opencode');
     await renderRoute(`${base}/skills`);
     expect(
-      await screen.findByText('.opencode/skills/ or .agents/skills/ or .claude/skills/ on main'),
+      await screen.findByText('.agent/skills/ or .opencode/skills/ or .agents/skills/ or .claude/skills/ on main'),
     ).toBeInTheDocument();
   });
 
@@ -437,13 +437,13 @@ describe('desk skills folders follow the default agent', () => {
     expect(empty.parentElement).toHaveTextContent("under the project's skill folders");
     expect(screen.queryByText(/claude\/skills/)).toBeNull();
     release();
-    expect(await screen.findByText('.agents/skills/ on main')).toBeInTheDocument();
+    expect(await screen.findByText('.agent/skills/ or .agents/skills/ on main')).toBeInTheDocument();
     expect(empty.parentElement).not.toHaveTextContent('.claude/skills/');
   });
 
-  it('a Claude project names .claude/skills/ only', async () => {
+  it('a Claude project names the shared store first, then .claude/skills/ (never .agents/skills/)', async () => {
     await renderRoute(`${base}/skills`);
-    expect(await screen.findByText('.claude/skills/ on main')).toBeInTheDocument();
+    expect(await screen.findByText('.agent/skills/ or .claude/skills/ on main')).toBeInTheDocument();
   });
 });
 
@@ -709,7 +709,7 @@ describe('desk skills new skill', () => {
     expect(screen.getByLabelText('SKILL.md source')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /No skills yet/ })).toBeNull();
     await user.type(name, 'my-skill');
-    expect(screen.getByText('.claude/skills/my-skill/SKILL.md')).toBeInTheDocument();
+    expect(screen.getByText('.agent/skills/my-skill/SKILL.md')).toBeInTheDocument();
     await user.type(screen.getByLabelText('SKILL.md source'), 'x');
     expect(puts).toHaveLength(0);
     expect(mockDb.state.skills[projectId]).toHaveLength(0);
@@ -769,13 +769,13 @@ describe('desk skills new skill', () => {
     expect(puts).toHaveLength(0);
   });
 
-  it('a Codex project shows the .agents/skills path', async () => {
+  it('a Codex project also creates in the shared store: the path shown is .agent/skills', async () => {
     const row = mockDb.state.agents.find((a) => a.projectId === projectId && a.isDefault);
     if (!row) throw new Error('default agent missing');
     row.provider = 'codex';
     const { user } = await renderRoute(`${base}/skills`);
     await user.type(await startNew(user), 'my-skill');
-    expect(await screen.findByText('.agents/skills/my-skill/SKILL.md')).toBeInTheDocument();
+    expect(await screen.findByText('.agent/skills/my-skill/SKILL.md')).toBeInTheDocument();
   });
 
   it('an invalid name is refused with a message and nothing is sent', async () => {

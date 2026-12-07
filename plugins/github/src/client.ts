@@ -171,7 +171,7 @@ export class GithubClient {
 
   async request(
     auth: Auth,
-    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     target: string,
     opts: RequestOptions = {},
   ): Promise<ApiResult> {

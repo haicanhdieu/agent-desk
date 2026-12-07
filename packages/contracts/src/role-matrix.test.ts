@@ -104,6 +104,8 @@ const MATRIX: Record<RouteKey, Row> = {
   'skills.get': ADMINS,
   'skills.put': ADMINS,
   'skills.remove': ADMINS,
+  'skills.links': ADMINS,
+  'skills.createLinks': ADMINS,
   'rules.list': ADMINS,
   'rules.create': ADMINS,
   'rules.update': ADMINS,

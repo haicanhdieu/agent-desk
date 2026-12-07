@@ -43,6 +43,7 @@ describe('Desk configuration access by role', () => {
     ['setupTests.latest', `/api/projects/${p1}/setup-tests/latest`],
     ['skills.list', `/api/projects/${p1}/skills`],
     ['skills.get', `/api/projects/${p1}/skills/fix`],
+    ['skills.links', `/api/projects/${p1}/skill-links`],
     ['rules.list', `/api/projects/${p1}/rules`],
     ['rules.promptPreview', `/api/projects/${p1}/rules/prompt-preview`],
   ];
@@ -62,6 +63,7 @@ describe('Desk configuration access by role', () => {
     ['setupTests.end', 'POST', `/api/setup-tests/${setupTestId}/end`],
     ['skills.put', 'PUT', `/api/projects/${p1}/skills/new`, { body: '---\ndescription: N\n---\nN.\n', message: 'm' }],
     ['skills.remove', 'DELETE', `/api/projects/${p1}/skills/fix`],
+    ['skills.createLinks', 'POST', `/api/projects/${p1}/skill-links`, { agentId }],
     [
       'rules.create',
       'POST',

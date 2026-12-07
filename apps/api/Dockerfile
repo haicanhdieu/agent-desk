@@ -38,6 +38,11 @@ FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8
 # uid 10001 matches the securityContext used when the image runs on Kubernetes.
 RUN groupadd -g 10001 agentdesk \
  && useradd -u 10001 -g 10001 -M -d /tmp -s /usr/sbin/nologin agentdesk
+# git: a GitLab skill symlink is committed with the git client, as GitLab's commits API cannot create one. ca-certificates
+# lets it reach an https GitLab host (the slim base ships none).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app /app
 
 # Read-only root file system: tsx and Node write their caches under HOME, so mount a writable /tmp.

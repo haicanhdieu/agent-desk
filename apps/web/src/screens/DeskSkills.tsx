@@ -8,8 +8,10 @@ import {
   EmptyState,
   Pagination,
   SkillDiff,
+  SkillLinksPanel,
   SkillList,
   SkillPreviewPane,
+  type SkillLinksPanelProps,
   type SkillPreviewPaneProps,
   type PaginationProps,
 } from '@/components';
@@ -90,6 +92,8 @@ export interface DeskSkillsProps {
   onCancelNew?(): void;
   /** Submit the new skill: its name, SKILL.md text and the commit message. */
   onCreate?(name: string, body: string, message: string): void;
+  /** Whether each configured agent links the shared skills, and the action that creates the missing links. */
+  agentLinks?: SkillLinksPanelProps;
 }
 
 const views: { value: View; label: string }[] = [
@@ -337,6 +341,7 @@ export function DeskSkills({
   onNew,
   onCancelNew,
   onCreate,
+  agentLinks,
 }: DeskSkillsProps) {
   const active = activeSkill ?? skills.find((s) => s.name === activeName) ?? skills[0];
   const branchLabel = defaultBranch ?? 'the default branch';
@@ -376,6 +381,7 @@ export function DeskSkills({
             footer={skills.length > 0 && pagination ? <Pagination {...pagination} /> : undefined}
           />
           <div className={styles.skillsMain}>
+            {agentLinks && <SkillLinksPanel {...agentLinks} />}
             {submission && <SubmissionNotice submission={submission} onDismiss={onDismissSubmission} />}
             {creating ? (
               <NewSkillEditor
@@ -429,7 +435,7 @@ export function DeskSkills({
         <ConfirmDeleteDialog
           open
           name={doomed.name}
-          path={`.claude/skills/${doomed.name}/`}
+          path={doomed.path.replace(/SKILL\.md$/, '')}
           branch={branchLabel}
           pending={deletePending}
           defaultMessage={`Remove ${doomed.name} skill`}

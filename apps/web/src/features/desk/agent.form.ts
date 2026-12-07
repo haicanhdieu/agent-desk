@@ -317,6 +317,8 @@ async function refreshAgentData(qc: QueryClient, org: string, projectId: string,
     qc.invalidateQueries({ queryKey: agentsKey(org, projectId) }),
     qc.invalidateQueries({ queryKey: rulesKey(org, projectId) }),
     qc.invalidateQueries({ queryKey: deskQueries.agent(org, projectId).queryKey }),
+    // The agent set decides which folders hold links, so the links scan is stale with it.
+    qc.invalidateQueries({ queryKey: deskQueries.skillLinks(org, projectId).queryKey }),
     qc.invalidateQueries({ queryKey: checklistKey(org) }),
     agentId === undefined
       ? undefined

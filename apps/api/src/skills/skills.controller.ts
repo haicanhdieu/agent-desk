@@ -1,6 +1,9 @@
-import { Body, Controller, Delete, Get, Inject, Param, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import {
   routes,
+  type CreateSkillLinksRequest,
+  type CreateSkillLinksResponse,
+  type SkillLinksResponse,
   type DeleteSkillQuery,
   type DeleteSkillResponse,
   type Page,
@@ -20,6 +23,7 @@ const ListQuery = new ZodPipe(routes.skills.list.query);
 const SkillParams = new ZodPipe(routes.skills.get.params);
 const PutBody = new ZodPipe(routes.skills.put.body);
 const DeleteQuery = new ZodPipe(routes.skills.remove.query);
+const CreateLinksBody = new ZodPipe(routes.skills.createLinks.body);
 
 interface SkillParams {
   projectId: string;
@@ -51,6 +55,20 @@ export class SkillsController {
     @Body(PutBody) body: PutSkillRequest,
   ): Promise<PutSkillResponse> {
     return this.service.put(org, p.projectId, p.name, body);
+  }
+
+  @Get(routePath(routes.skills.links))
+  links(@CurrentOrg() org: OrgContext, @Param(ProjectParam) p: { projectId: string }): Promise<SkillLinksResponse> {
+    return this.service.links(org, p.projectId);
+  }
+
+  @Post(routePath(routes.skills.createLinks))
+  createLinks(
+    @CurrentOrg() org: OrgContext,
+    @Param(ProjectParam) p: { projectId: string },
+    @Body(CreateLinksBody) body: CreateSkillLinksRequest,
+  ): Promise<CreateSkillLinksResponse> {
+    return this.service.createLinks(org, p.projectId, body.agentId);
   }
 
   @Delete(routePath(routes.skills.remove))

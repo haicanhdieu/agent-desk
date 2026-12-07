@@ -185,6 +185,11 @@ export interface MockState {
   skills: Record<string, SkillDto[]>;
   /** When set, skill writes and deletes answer with a pending change request instead of a commit (a protected default branch). */
   skillReviewRequired?: boolean;
+  /**
+   * Skills an agent provider has no symlink for yet, and the link paths that are taken by something else, per provider.
+   * An agent whose provider is absent has every shared skill linked.
+   */
+  skillLinkGaps?: Partial<Record<string, { missing: string[]; conflicts: string[] }>>;
   rules: RuleDto[];
   runs: MockRun[];
   runEvents: Record<string, RunEventDto[]>;

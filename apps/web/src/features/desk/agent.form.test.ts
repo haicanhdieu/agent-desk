@@ -460,6 +460,8 @@ describe('useSaveAgent add', () => {
     expect(keys).toContainEqual(agentsKey('alice', projectId));
     expect(keys).toContainEqual(rulesKey('alice', projectId));
     expect(keys).toContainEqual(checklistKey('alice'));
+    // An agent added later gets its folder links; the scan must not wait out its staleTime.
+    expect(keys).toContainEqual(deskQueries.skillLinks('alice', projectId).queryKey);
   });
 });
 

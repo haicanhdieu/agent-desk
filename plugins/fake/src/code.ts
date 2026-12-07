@@ -5,7 +5,10 @@ import {
   type PrState,
   type RepoTarget,
   type SkillChangeResult,
+  type SkillLink,
   type Ticket,
+  SKILL_STORE_FOLDER,
+  skillLinkTarget,
 } from '@agentdesk/plugin-sdk';
 import { newComments, toEvents } from './board';
 import { linkedRefsOf } from './board';
@@ -46,7 +49,7 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
 
   async function changeRequest(
     t: RepoTarget,
-    action: 'create' | 'update' | 'delete',
+    action: 'create' | 'update' | 'delete' | 'link',
     name: string,
     message: string,
   ): Promise<SkillChangeResult> {
@@ -66,6 +69,24 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
       url: `${deps.publicOrigin}/fake/${t.repoPath}/pulls/${id}`,
       id,
     };
+  }
+
+  /** The fake keeps one `<name>.md` per skill, so its link is a link to that file. */
+  const linkPath = (folder: string, name: string): string => `${folder}/${name}.md`;
+  const linkTargetOf = (folder: string, name: string): string => `${skillLinkTarget(folder, name)}.md`;
+
+  async function linkStates(t: RepoTarget, names: string[]): Promise<SkillLink[]> {
+    const out: SkillLink[] = [];
+    for (const folder of t.linkFolders ?? []) {
+      for (const name of names) {
+        out.push({
+          folder,
+          name,
+          state: await store.linkState(t.repoPath, linkPath(folder, name), linkTargetOf(folder, name)),
+        });
+      }
+    }
+    return out;
   }
 
   return {
@@ -134,15 +155,22 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
       await store.assertActive(ctx.externalId);
       // GitHub semantics: updating needs the current sha; creating must not carry one.
       const given = sha === '' ? undefined : sha; // empty sha is treated as absent, like GitHub
-      // A new skill goes to the default agent's folder; an edit goes to the folder the skill is in.
+      // A new skill goes to the first folder (the shared store); an edit goes to the folder the skill is in.
       const target = skillFoldersOf(t)[0] ?? '';
       const folder = given === undefined ? target : ((await find(t, name))?.folder ?? target);
       const existing = await store.readSkillFile(t.repoPath, folder, name);
       if (existing ? given !== existing.sha : given !== undefined) throw conflict();
+      // A new shared skill and its links are one change: a taken link path stops it before anything is written.
+      const creating = !existing && folder === SKILL_STORE_FOLDER;
+      const links = creating ? await linkStates(t, [name]) : [];
+      if (links.some((l) => l.state === 'conflict')) throw conflict();
       if (await store.isBranchProtected(t.repoPath)) {
         return changeRequest(t, existing ? 'update' : 'create', name, message);
       }
       const commitSha = await store.writeSkillFile(t.repoPath, folder, name, body);
+      for (const l of links) {
+        await store.linkSkillPath(t.repoPath, linkPath(l.folder, name), linkTargetOf(l.folder, name));
+      }
       return { kind: 'commit', commitSha, targetBranch: t.defaultBranch ?? 'main' };
     },
 
@@ -154,10 +182,48 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
       if (!(await store.deleteSkillFile(t.repoPath, found.folder, name))) {
         throw new PluginError('not_found', { reason: 'skill_not_found' });
       }
+      if (found.folder === SKILL_STORE_FOLDER) {
+        // Only the links this feature makes (to exactly this skill) go; anything else at those paths stays.
+        for (const folder of t.linkFolders ?? []) {
+          await store.unlinkSkillPath(t.repoPath, linkPath(folder, name), linkTargetOf(folder, name));
+        }
+      }
       return {
         kind: 'commit',
         commitSha: sha1(`delete:${name}:${message}`),
         targetBranch: t.defaultBranch ?? 'main',
+      };
+    },
+
+    async listSkillLinks(ctx, t) {
+      await store.assertActive(ctx.externalId);
+      return linkStates(t, await store.listSkillNames(t.repoPath, SKILL_STORE_FOLDER));
+    },
+
+    async createSkillLinks(ctx, t, { links, message }) {
+      await store.assertActive(ctx.externalId);
+      const known = new Set(await store.listSkillNames(t.repoPath, SKILL_STORE_FOLDER));
+      const allowed = new Set(t.linkFolders ?? []);
+      const created: { folder: string; name: string }[] = [];
+      const conflicts: { folder: string; name: string }[] = [];
+      for (const { folder, name } of links) {
+        // Only links to skills in the shared store, in the project's agent folders.
+        if (!known.has(name) || !allowed.has(folder)) throw new PluginError('not_found', { reason: 'skill_not_found' });
+        const state = await store.linkState(t.repoPath, linkPath(folder, name), linkTargetOf(folder, name));
+        if (state === 'conflict') conflicts.push({ folder, name });
+        else if (state === 'missing') created.push({ folder, name });
+      }
+      if (created.length === 0) return { change: null, created, conflicts };
+      if (await store.isBranchProtected(t.repoPath)) {
+        return { change: await changeRequest(t, 'link', created[0]?.name ?? '', message), created, conflicts };
+      }
+      for (const { folder, name } of created) {
+        await store.linkSkillPath(t.repoPath, linkPath(folder, name), linkTargetOf(folder, name));
+      }
+      return {
+        change: { kind: 'commit', commitSha: sha1(`link:${message}`), targetBranch: t.defaultBranch ?? 'main' },
+        created,
+        conflicts,
       };
     },
 
