@@ -38,7 +38,6 @@ function assertSafePath(path: string): void {
   }
 }
 
-/** Git's own wording for a push the remote turned down because the branch moved, or a ref that already exists. */
 /**
  * Refuses a path whose parent folders, inside the clone, are anything but real directories (a committed symlink such as
  * `.agent -> /etc` would send the write outside the clone). A folder that does not exist yet is fine: it is created fresh.
@@ -62,6 +61,7 @@ async function assertNoLinkedAncestor(repo: string, path: string, file: boolean)
   }
 }
 
+/** Git's own wording for a push the remote turned down because the branch moved, or a ref that already exists. */
 const MOVED = /non-fast-forward|fetch first|stale info|already exists|failed to update ref/i;
 /** A credential the host refused. */
 const REFUSED =
