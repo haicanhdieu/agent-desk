@@ -98,7 +98,6 @@ const views: { value: View; label: string }[] = [
   { value: 'diff', label: 'Diff' },
 ];
 
-/** The editor column for one skill. Keyed by `editorKey` (default: the skill name), so the draft and view reset when it changes. */
 const NAME_HELP = 'Use lowercase letters, digits and hyphens only.';
 
 const starterBody = (name: string) =>
@@ -166,6 +165,7 @@ function NewSkillEditor({
   );
 }
 
+/** The editor column for one skill. Keyed by `editorKey` (default: the skill name), so the draft and view reset when it changes. */
 function SkillEditor({
   skill,
   dirty: markedDirty,
