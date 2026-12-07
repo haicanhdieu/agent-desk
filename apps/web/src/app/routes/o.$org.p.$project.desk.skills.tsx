@@ -19,10 +19,11 @@ import { useToast } from '@/ds';
 import { requireProjectPermission } from '@/features/access/guards';
 import { projectPaths, useDeskFrame } from '@/features/desk/frame';
 import { rulesUsing, skillFileHref, toSkill } from '@/features/desk/map';
-import { isStaleSkill, useCommitSkill, useDeleteSkill } from '@/features/desk/mutations';
+import { isStaleSkill, useCommitSkill, useCreateSkillLinks, useDeleteSkill } from '@/features/desk/mutations';
 import { deskQueries } from '@/features/desk/queries';
 import { useSkillFolders } from '@/features/desk/skillFolders';
 import { projectsQueries } from '@/features/projects/queries';
+import type { SkillLinksPanelProps } from '@/components';
 import { DeskSkills, type SkillSubmission } from '@/screens';
 
 const SkillsSearch = z.object({ ...PageSearch.shape, skill: z.string().optional().catch(undefined) });
@@ -93,6 +94,17 @@ function DeskSkillsPage() {
   const commit = useCommitSkill(org, projectId);
   const remove = useDeleteSkill(org, projectId);
   const [deleting, setDeleting] = useState<string>();
+  // Each configured agent's symlinks to the shared skills; read beside the page, so it never blocks it.
+  const linksQuery = useQuery(deskQueries.skillLinks(org, projectId));
+  const createLinks = useCreateSkillLinks(org, projectId);
+  const [linkResult, setLinkResult] = useState<NonNullable<SkillLinksPanelProps['result']>>();
+  const onCreateLinks = (agentId: string) => {
+    setLinkResult(undefined);
+    createLinks.mutate(agentId, {
+      onSuccess: (response) => setLinkResult({ agentId, response }),
+      onError: (e) => toast.show(toastFromError(e)),
+    });
+  };
   // The last change request opened for review: pending, not merged, so it never replaces the skill shown.
   const [submission, setSubmission] = useState<SkillSubmission>();
   const { data: projectDto } = useSuspenseQuery(projectsQueries.detail(org, projectId));
@@ -246,6 +258,16 @@ function DeskSkillsPage() {
       rulesUsing={deleting === undefined ? [] : rulesUsing(deleting, rules)}
       onCloseDelete={() => setDeleting(undefined)}
       onConfirmDelete={onConfirmDelete}
+      agentLinks={{
+        links: linksQuery.data,
+        loading: linksQuery.isPending,
+        failed: linksQuery.isError,
+        creatingAgentId: createLinks.isPending ? createLinks.variables : undefined,
+        result: linkResult,
+        onCreate: onCreateLinks,
+        onRetry: () => void linksQuery.refetch(),
+        onDismissResult: () => setLinkResult(undefined),
+      }}
     />
   );
 }

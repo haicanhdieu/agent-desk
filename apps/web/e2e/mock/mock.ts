@@ -1,7 +1,7 @@
 import { expect, type Locator, Page } from '@playwright/test';
 import { AGENT_MODELS_SCENARIO_KEY, type AgentModelsScenario } from '../../src/mocks/msw/agentModels';
 import { AGENT_SCENARIO_KEY, type AgentScenario } from '../../src/mocks/msw/agentScenarios';
-import { SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
+import { SKILL_LINK_GAPS_KEY, SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
 import { GITHUB_SYNC_SCENARIO_KEY, type GithubSyncScenario } from '../../src/mocks/msw/githubSync';
 import { PR_STATES_SCENARIO_KEY, type PrStatesScenario } from '../../src/mocks/msw/prStates';
 import { PROFILE_SCENARIO_KEY, type ProfileScenario } from '../../src/mocks/msw/profile';
@@ -278,6 +278,23 @@ export async function setSkillReviewRequired(page: Page): Promise<void> {
       sessionStorage.setItem(key, '1');
     },
     [SKILL_REVIEW_KEY] as const,
+  );
+}
+
+/**
+ * Agents of `provider` miss the symlinks to the shared skills named in `missing` (or have a path taken, `conflicts`) for
+ * this test. Call before the first `page.goto`: browser.ts reads the key once when the mock worker starts.
+ */
+export async function setSkillLinkGaps(
+  page: Page,
+  provider: string,
+  gaps: { missing?: string[]; conflicts?: string[] },
+): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [SKILL_LINK_GAPS_KEY, JSON.stringify({ provider, ...gaps })] as const,
   );
 }
 

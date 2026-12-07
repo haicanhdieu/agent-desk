@@ -62,6 +62,15 @@ export function useDeleteSkill(org: string, projectId: string) {
   });
 }
 
+/** Creates the missing symlinks of one agent. The links are checked again when they landed on the target branch. */
+export function useCreateSkillLinks(org: string, projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (agentId: string) => api.skills.createLinks({ params: { projectId }, body: { agentId } }),
+    onSettled: () => qc.invalidateQueries({ queryKey: deskQueries.skillLinks(org, projectId).queryKey }),
+  });
+}
+
 // Rules (spec §4.3): the enable toggle is optimistic on every cached page of the rules list; create, edit and delete
 // invalidate them all.
 

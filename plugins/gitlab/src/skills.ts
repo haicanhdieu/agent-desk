@@ -6,12 +6,23 @@ import {
   type PluginDeps,
   type RepoTarget,
   type SkillChangeResult,
+  type SkillLink,
+  SKILL_STORE_FOLDER,
+  skillLinkTarget,
 } from '@agentdesk/plugin-sdk';
 import { projectSegment, type GitlabClient } from './client';
+import { commitAndPush, execGit, type GitChange, type GitRunner } from './git';
 
-export type SkillStore = Pick<CodePart, 'listSkills' | 'readSkill' | 'writeSkill' | 'deleteSkill'>;
+export type SkillStore = Pick<
+  CodePart,
+  'listSkills' | 'readSkill' | 'writeSkill' | 'deleteSkill' | 'listSkillLinks' | 'createSkillLinks'
+>;
 
 const SKILL_NAME = /^[a-z0-9-]+$/;
+/** The folders agents load skills from, where links to the shared store live. */
+const LINK_FOLDERS: readonly string[] = ['.claude/skills', '.agents/skills', '.opencode/skills'];
+/** The git mode of a symlink in a tree. */
+const SYMLINK_MODE = '120000';
 /** The folder searched when the host names none (the Claude agent's). */
 const DEFAULT_SKILL_FOLDERS: readonly string[] = ['.claude/skills'];
 /** How many skills a list reads at once: enough to hide latency, few enough to stay clear of rate limits. */
@@ -20,14 +31,34 @@ const SAFE_REF = /^[A-Za-z0-9._/+@-]+$/;
 
 export const REPO_FILE_SEGMENT = /^[A-Za-z0-9._-]+$/;
 
-const TreeEntries = z.array(z.object({ name: z.string(), type: z.string() }));
+const TreeEntries = z.array(z.object({ name: z.string(), type: z.string(), mode: z.string().optional() }));
 export const FileResponse = z.object({ blob_id: z.string(), content: z.string(), encoding: z.string() });
 const CommitResponse = z.object({ id: z.string().min(1) });
 const BranchResponse = z.object({ protected: z.boolean() });
 const MergeRequestResponse = z.object({ iid: z.number().int(), web_url: z.string() });
 
-type SkillAction = 'create' | 'update' | 'delete';
-const VERB: Record<SkillAction, string> = { create: 'Create', update: 'Update', delete: 'Delete' };
+type SkillAction = 'create' | 'update' | 'delete' | 'link';
+const VERB: Record<SkillAction, string> = { create: 'Create', update: 'Update', delete: 'Delete', link: 'Link' };
+
+/**
+ * Where a symlink at `linkPath` points, as a repo path. The target is relative to the folder holding the link. An
+ * absolute target, one that climbs out of the repo, or one with a segment we would not request ourselves gives null.
+ */
+function symlinkTarget(linkPath: string, target: string): string | null {
+  if (target.startsWith('/')) return null;
+  const parts = linkPath.split('/').slice(0, -1);
+  for (const seg of target.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      if (parts.pop() === undefined) return null;
+    } else if (REPO_FILE_SEGMENT.test(seg)) {
+      parts.push(seg);
+    } else {
+      return null;
+    }
+  }
+  return parts.length > 0 ? parts.join('/') : null;
+}
 
 /** A branch or tag name that is safe to put in a URL or a git argument: nothing that reads as an option or a revision. */
 export function isSafeRef(ref: string): boolean {
@@ -103,7 +134,7 @@ interface FileAction {
 }
 
 /** The repository files API as a skill store: each skill is `<folder>/<name>/SKILL.md`, its sha the file's blob id. */
-export function createSkillStore(deps: PluginDeps, client: GitlabClient): SkillStore {
+export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: GitRunner = execGit): SkillStore {
   const foldersOf = (t: RepoTarget): readonly string[] => t.skillFolders ?? DEFAULT_SKILL_FOLDERS;
   const notFound = (): PluginError => new PluginError('not_found', { reason: 'skill_not_found' });
   const filesUrl = (t: RepoTarget, path: string): string =>
@@ -178,17 +209,15 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient): SkillS
     action: SkillAction,
     name: string,
     message: string,
-    file: FileAction,
+    path: string,
+    write: (branch: string, startBranch?: string) => Promise<string>,
   ): Promise<SkillChangeResult> {
     const token = client.tokenFor(ctx);
     const project = projectSegment(t.repoPath);
     const targetBranch = safeRef(t.defaultBranch ?? 'main');
-    const commit = async (extra: Record<string, string>): Promise<string> => {
+    const commit = async (branch: string, startBranch?: string): Promise<string> => {
       try {
-        const res = await client.request(token, 'POST', `/projects/${project}/repository/commits`, {
-          body: { ...extra, commit_message: message, actions: [file] },
-        });
-        return client.parse(CommitResponse, res.data).id;
+        return await write(branch, startBranch);
       } catch (e) {
         if (e instanceof PluginError && (e.upstreamStatus === 400 || e.upstreamStatus === 409)) {
           throw new PluginError('conflict', { upstreamStatus: e.upstreamStatus });
@@ -207,13 +236,13 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient): SkillS
         )
       ).data,
     );
-    if (!meta.protected) return { kind: 'commit', commitSha: await commit({ branch: targetBranch }), targetBranch };
+    if (!meta.protected) return { kind: 'commit', commitSha: await commit(targetBranch), targetBranch };
 
     // The suffix keeps concurrent submissions apart; GitLab refuses to create a branch that exists.
     const sourceBranch = `agent-desk/skill-${action}-${name}-${deps.now().getTime().toString(36)}`;
     let stage: 'skill_cr_commit' | 'skill_cr_change_request' = 'skill_cr_commit';
     try {
-      await commit({ branch: sourceBranch, start_branch: targetBranch });
+      await commit(sourceBranch, targetBranch);
       stage = 'skill_cr_change_request';
       const verb = VERB[action];
       const mr = client.parse(
@@ -224,7 +253,7 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient): SkillS
               title: `${verb} skill: ${name}`,
               source_branch: sourceBranch,
               target_branch: targetBranch,
-              description: `${verb} skill \`${name}\` (\`${file.file_path}\`).\n\n${message}`,
+              description: `${verb} skill \`${name}\` (\`${path}\`).\n\n${message}`,
             },
           })
         ).data,
@@ -235,6 +264,117 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient): SkillS
       throw changeRequestFailure(e, stage);
     }
   }
+
+  /** A commit of one file action through the commits API: the writer `submit` takes. */
+  const apiWrite =
+    (ctx: ConnectionContext, t: RepoTarget, message: string, file: FileAction) =>
+    async (branch: string, startBranch?: string): Promise<string> => {
+      const res = await client.request(
+        client.tokenFor(ctx),
+        'POST',
+        `/projects/${projectSegment(t.repoPath)}/repository/commits`,
+        {
+          body: {
+            branch,
+            ...(startBranch === undefined ? {} : { start_branch: startBranch }),
+            commit_message: message,
+            actions: [file],
+          },
+        },
+      );
+      return client.parse(CommitResponse, res.data).id;
+    };
+
+  /**
+   * A commit of several paths, symlinks included, made with git: the commits API cannot create a symlink. A clone of the
+   * target branch gets the changes and is pushed to `branch` (never forced); the token stays in git's environment.
+   */
+  const gitWrite =
+    (ctx: ConnectionContext, t: RepoTarget, message: string, changes: readonly GitChange[]) =>
+    (branch: string, startBranch?: string): Promise<string> =>
+      commitAndPush(git, {
+        url: `${client.config.baseUrl}/${t.repoPath}.git`,
+        username: 'oauth2',
+        token: client.tokenFor(ctx),
+        base: startBranch ?? branch,
+        branch,
+        message,
+        changes,
+      });
+
+  /**
+   * The state of the link `<folder>/<name>` given the folder's tree entries: only a relative link that resolves to the
+   * shared skill counts as linked. A symlink is a blob of mode 120000 whose content is the target.
+   */
+  async function linkStateIn(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    folder: string,
+    name: string,
+    entries: z.infer<typeof TreeEntries>,
+  ): Promise<SkillLink['state']> {
+    const entry = entries.find((e) => e.name === name);
+    if (!entry) return 'missing';
+    if (entry.mode !== SYMLINK_MODE) return 'conflict';
+    const at = `${folder}/${name}`;
+    const file = await fetchFile(ctx, t, at);
+    if (!file || file.encoding !== 'base64') return 'conflict';
+    return symlinkTarget(at, decodeFile(file).trim()) === `${SKILL_STORE_FOLDER}/${name}` ? 'linked' : 'conflict';
+  }
+
+  /** The entries of a folder on the default branch; a missing folder has none. */
+  async function folderEntries(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    folder: string,
+  ): Promise<z.infer<typeof TreeEntries>> {
+    try {
+      return await client.getPages(
+        client.tokenFor(ctx),
+        `/projects/${projectSegment(t.repoPath)}/repository/tree`,
+        { path: folder, ref: safeRef(t.defaultBranch ?? 'main'), per_page: 100 },
+        TreeEntries,
+      );
+    } catch (e) {
+      if (e instanceof PluginError && e.code === 'not_found') return [];
+      throw e;
+    }
+  }
+
+  /** The state of each link of each given `(folder, name)`. */
+  async function linkStates(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    folders: readonly string[],
+    names: readonly string[],
+  ): Promise<SkillLink[]> {
+    const out: SkillLink[] = [];
+    for (const folder of folders) {
+      const entries = await folderEntries(ctx, t, folder);
+      for (const name of names) out.push({ folder, name, state: await linkStateIn(ctx, t, folder, name, entries) });
+    }
+    return out;
+  }
+
+  /** The skills in the shared store (a folder holding a SKILL.md), by name. */
+  async function sharedSkillNames(ctx: ConnectionContext, t: RepoTarget): Promise<string[]> {
+    const names = await skillDirNames(ctx, t, SKILL_STORE_FOLDER);
+    const out: string[] = [];
+    for (let i = 0; i < names.length; i += LIST_SKILLS_CONCURRENCY) {
+      const batch = names.slice(i, i + LIST_SKILLS_CONCURRENCY);
+      const skills = await Promise.all(batch.map((name) => readIn(ctx, t, SKILL_STORE_FOLDER, name)));
+      batch.forEach((name, j) => {
+        if (skills[j]) out.push(name);
+      });
+    }
+    return out;
+  }
+
+  const linkChange = (folder: string, name: string): GitChange => ({
+    path: `${folder}/${name}`,
+    symlink: true,
+    target: skillLinkTarget(folder, name),
+  });
 
   return {
     async listSkills(ctx, t) {
@@ -270,27 +410,76 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient): SkillS
         // An edit goes to the folder the skill is in, and only when nobody changed it since the caller read it.
         const current = await readFirst(ctx, t, name);
         if (current.sha !== sha) throw new PluginError('conflict');
-        return submit(ctx, t, 'update', name, message, {
-          action: 'update',
-          file_path: current.path,
-          content,
-          encoding: 'base64',
-        });
+        const file: FileAction = { action: 'update', file_path: current.path, content, encoding: 'base64' };
+        return submit(ctx, t, 'update', name, message, current.path, apiWrite(ctx, t, message, file));
       }
-      // A new skill goes to the default agent's folder, and never over one that exists.
+      // A new skill goes to the first folder (the shared store), and never over one that exists.
       const path = skillPath(foldersOf(t)[0] ?? '', name);
       if (await fetchFile(ctx, t, path)) throw new PluginError('conflict');
-      return submit(ctx, t, 'create', name, message, {
-        action: 'create',
-        file_path: path,
-        content,
-        encoding: 'base64',
-      });
+      const linkFolders = t.linkFolders ?? [];
+      if (path === skillPath(SKILL_STORE_FOLDER, name) && linkFolders.length > 0) {
+        // A new shared skill and its links are one commit, so a skill is never created without its links. A taken link
+        // path (anything there at all) stops it before anything is written.
+        const states = await linkStates(ctx, t, linkFolders, [name]);
+        if (states.some((s) => s.state !== 'missing')) throw new PluginError('conflict');
+        const changes: GitChange[] = [{ path, content: body }, ...linkFolders.map((f) => linkChange(f, name))];
+        return submit(ctx, t, 'create', name, message, path, gitWrite(ctx, t, message, changes));
+      }
+      const file: FileAction = { action: 'create', file_path: path, content, encoding: 'base64' };
+      return submit(ctx, t, 'create', name, message, path, apiWrite(ctx, t, message, file));
     },
 
     async deleteSkill(ctx, t, { name, message }) {
       const current = await readFirst(ctx, t, name);
-      return submit(ctx, t, 'delete', name, message, { action: 'delete', file_path: current.path });
+      if (current.folder === SKILL_STORE_FOLDER) {
+        // The shared skill and the links to it go in one commit. Only a link that resolves to this skill is removed:
+        // a file, a folder or a link elsewhere at those paths is not ours.
+        const changes: GitChange[] = [{ path: current.path, remove: true }];
+        for (const l of await linkStates(ctx, t, LINK_FOLDERS, [name])) {
+          if (l.state === 'linked') changes.push({ path: `${l.folder}/${name}`, remove: true });
+        }
+        return submit(ctx, t, 'delete', name, message, current.path, gitWrite(ctx, t, message, changes));
+      }
+      const file: FileAction = { action: 'delete', file_path: current.path };
+      return submit(ctx, t, 'delete', name, message, current.path, apiWrite(ctx, t, message, file));
+    },
+
+    async listSkillLinks(ctx, t) {
+      const folders = t.linkFolders ?? [];
+      if (folders.length === 0) return [];
+      return linkStates(ctx, t, folders, await sharedSkillNames(ctx, t));
+    },
+
+    async createSkillLinks(ctx, t, { links, message }) {
+      const allowed = new Set(t.linkFolders ?? []);
+      const names = new Set(await sharedSkillNames(ctx, t));
+      for (const { folder, name } of links) {
+        // Only links to skills in the shared store, inside the project's agent folders.
+        if (!allowed.has(folder) || !names.has(name)) throw notFound();
+      }
+      const created: { folder: string; name: string }[] = [];
+      const conflicts: { folder: string; name: string }[] = [];
+      const entries = new Map<string, z.infer<typeof TreeEntries>>();
+      for (const folder of new Set(links.map((l) => l.folder)))
+        entries.set(folder, await folderEntries(ctx, t, folder));
+      for (const { folder, name } of links) {
+        const state = await linkStateIn(ctx, t, folder, name, entries.get(folder) ?? []);
+        if (state === 'conflict') conflicts.push({ folder, name });
+        else if (state === 'missing') created.push({ folder, name });
+      }
+      if (created.length === 0) return { change: null, created, conflicts };
+      const label = created.length === 1 ? (created[0]?.name ?? 'links') : 'links';
+      const changes = created.map((l) => linkChange(l.folder, l.name));
+      const change = await submit(
+        ctx,
+        t,
+        'link',
+        label,
+        message,
+        `${SKILL_STORE_FOLDER}/${label}`,
+        gitWrite(ctx, t, message, changes),
+      );
+      return { change, created, conflicts };
     },
   };
 }

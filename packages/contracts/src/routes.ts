@@ -118,6 +118,9 @@ import {
   DeleteSkillResponse,
   PutSkillRequest,
   PutSkillResponse,
+  CreateSkillLinksRequest,
+  CreateSkillLinksResponse,
+  SkillLinksResponse,
   SkillDto,
   SkillName,
   SkillSummaryDto,
@@ -361,6 +364,20 @@ export const routes = {
       params: skillParams,
       query: DeleteSkillQuery,
       response: DeleteSkillResponse,
+    },
+    // Not under `/skills/`: that prefix takes a skill name, and `links` is a valid one.
+    links: {
+      method: 'GET',
+      path: '/api/projects/:projectId/skill-links',
+      params: projectParams,
+      response: SkillLinksResponse,
+    },
+    createLinks: {
+      method: 'POST',
+      path: '/api/projects/:projectId/skill-links',
+      params: projectParams,
+      body: CreateSkillLinksRequest,
+      response: CreateSkillLinksResponse,
     },
   },
   rules: {

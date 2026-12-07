@@ -87,6 +87,8 @@ export const RepoTargetSchema = z.object({
   repoPath: z.string(),
   defaultBranch: z.string().optional(),
   skillFolders: z.array(z.string()).readonly().optional(),
+  /** The agents' own skill folders: where a skill in the shared store gets a symlink. Empty or absent: no links. */
+  linkFolders: z.array(z.string()).readonly().optional(),
 });
 export type RepoTarget = z.infer<typeof RepoTargetSchema>;
 
@@ -109,3 +111,18 @@ export const SkillChangeResultSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 export type SkillChangeResult = z.infer<typeof SkillChangeResultSchema>;
+
+/** One agent folder's link to one shared skill. `conflict`: the path is taken by something that is not that link. */
+export interface SkillLink {
+  folder: string;
+  name: string;
+  state: 'linked' | 'missing' | 'conflict';
+}
+
+/** What a link creation did: the change that carries the links, and which links it covers or left alone. */
+export interface SkillLinksResult {
+  /** Null when nothing needed creating. */
+  change: SkillChangeResult | null;
+  created: { folder: string; name: string }[];
+  conflicts: { folder: string; name: string }[];
+}

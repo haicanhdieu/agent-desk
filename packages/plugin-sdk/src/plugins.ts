@@ -13,6 +13,8 @@ import type {
   RepoTarget,
   RunnerTool,
   SkillChangeResult,
+  SkillLink,
+  SkillLinksResult,
   Ticket,
   TicketKind,
 } from './values';
@@ -89,6 +91,17 @@ export interface CodePart {
     i: { name: string; body: string; message: string; sha?: string },
   ): Promise<SkillChangeResult>;
   deleteSkill(ctx: ConnectionContext, t: RepoTarget, i: { name: string; message: string }): Promise<SkillChangeResult>;
+  /**
+   * The state of each shared skill's symlink in each of `t.linkFolders`. `t.linkFolders` empty: no links, so none
+   * listed. A path that exists but is not the expected relative link to the shared skill is a `conflict`.
+   */
+  listSkillLinks(ctx: ConnectionContext, t: RepoTarget): Promise<SkillLink[]>;
+  /** Creates the given missing links in one change (a commit, or a change request on a protected branch). */
+  createSkillLinks(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    i: { links: { folder: string; name: string }[]; message: string },
+  ): Promise<SkillLinksResult>;
   readRepoFile(ctx: ConnectionContext, t: RepoTarget, path: string): Promise<string | null>;
   changeRequestStates(
     ctx: ConnectionContext,

@@ -1,16 +1,24 @@
 import { BadGatewayException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { agents, projects, withOrg, type Db } from '@agentdesk/db';
 import {
   AgentKind,
+  SKILL_STORE_FOLDER,
   skillFolders,
+  skillLinkFolder,
+  skillLinkFolders,
   slicePage,
+  type AgentSkillLinksDto,
+  type CreateSkillLinksResponse,
   type Page,
   type PageQuery,
   type PutSkillRequest,
   type DeleteSkillResponse,
   type PutSkillResponse,
+  type SkillChangeResponse,
   type SkillDto,
+  type SkillLinksResponse,
+  type SkillLinkState,
   type SkillSummaryDto,
 } from '@agentdesk/contracts';
 import {
@@ -26,9 +34,19 @@ import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 
+/** An agent of the project, as far as skill links care: which folder its CLI loads skills from. */
+export interface LinkAgent {
+  id: string;
+  name: string;
+  provider: string;
+  folder: string;
+}
+
 export interface ProjectCodeHost {
   host: SkillCodeHost;
   project: RepoTarget;
+  /** The project's agents whose provider is a known agent kind. */
+  agents: LinkAgent[];
 }
 
 /** The slice of the project the code part needs: where the repository is and which folders hold skills. */
@@ -40,7 +58,19 @@ export interface SkillCodeHost {
   readSkill(project: RepoTarget, name: string): Promise<SkillDto>;
   writeSkill(project: RepoTarget, name: string, body: string, message: string, sha?: string): Promise<PutSkillResponse>;
   deleteSkill(project: RepoTarget, name: string, message: string): Promise<DeleteSkillResponse>;
+  listSkillLinks(project: RepoTarget): Promise<(SkillLink & { state: SkillLinkState })[]>;
+  createSkillLinks(
+    project: RepoTarget,
+    links: SkillLink[],
+    message: string,
+  ): Promise<{ change: SkillChangeResponse | null; created: SkillLink[]; conflicts: SkillLink[] }>;
   readRepoFile(project: RepoTarget, path: string): Promise<string | null>;
+}
+
+/** One agent folder and one shared skill: the symlink `<folder>/<name>`. */
+export interface SkillLink {
+  folder: string;
+  name: string;
 }
 
 const skillPath = (folder: string, name: string): string => `${folder}/${name}/SKILL.md`;
@@ -70,6 +100,8 @@ function skillHostOf(code: BoundCode): SkillCodeHost {
     writeSkill: (project, name, body, message, sha) =>
       code.writeSkill(project, { name, body, message, ...(sha === undefined ? {} : { sha }) }),
     deleteSkill: (project, name, message) => code.deleteSkill(project, { name, message }),
+    listSkillLinks: (project) => code.listSkillLinks(project),
+    createSkillLinks: (project, links, message) => code.createSkillLinks(project, { links, message }),
     readRepoFile: (project, path) => code.readRepoFile(project, path),
   };
 }
@@ -98,23 +130,31 @@ export class SkillsService {
         .limit(1);
       const row = rows[0];
       if (!row) return undefined;
-      const [def] = await tx
-        .select({ provider: agents.provider })
+      const configured = await tx
+        .select({ id: agents.id, name: agents.name, provider: agents.provider, isDefault: agents.isDefault })
         .from(agents)
-        .where(and(eq(agents.projectId, projectId), eq(agents.isDefault, true)))
-        .limit(1);
-      return { ...row, agentKind: AgentKind.safeParse(def?.provider).data ?? 'claude' };
+        .where(eq(agents.projectId, projectId))
+        .orderBy(agents.name, agents.id);
+      return { ...row, configured };
     });
     if (!row) throw new NotFoundException('Project not found');
     const bound = await this.pluginHost.load(org.orgId, row.codeConnectionId);
     if (!bound) throw new NotFoundException('Project not found');
+    // Every configured agent gets links, in the folder its own CLI loads; reads follow the default agent's folders.
+    const known = row.configured.flatMap((a) => {
+      const kind = AgentKind.safeParse(a.provider);
+      return kind.success ? [{ id: a.id, name: a.name, provider: a.provider, kind: kind.data }] : [];
+    });
+    const defaultKind = AgentKind.safeParse(row.configured.find((a) => a.isDefault)?.provider).data ?? 'claude';
     return {
       host: skillHostOf(bound.code()),
       project: {
         repoPath: row.repoPath,
         ...(row.defaultBranch === null ? {} : { defaultBranch: row.defaultBranch }),
-        skillFolders: skillFolders(row.agentKind),
+        skillFolders: skillFolders(defaultKind),
+        linkFolders: skillLinkFolders(known.map((a) => a.kind)),
       },
+      agents: known.map((a) => ({ id: a.id, name: a.name, provider: a.provider, folder: skillLinkFolder(a.kind) })),
     };
   }
 
@@ -154,6 +194,65 @@ export class SkillsService {
     const { host, project } = await this.codeHostFor(org, projectId);
     try {
       return await host.deleteSkill(project, name, message ?? `Delete skill ${name}`);
+    } catch (err) {
+      throw mapSkillError(err);
+    }
+  }
+
+  /**
+   * Each configured agent's links to the skills in the shared store. Agents that share a provider folder report the
+   * same state. With no shared skills there is nothing to link, so every agent reads as linked and `skillCount` is 0.
+   */
+  async links(org: OrgContext, projectId: string): Promise<SkillLinksResponse> {
+    const { host, project, agents: configured } = await this.codeHostFor(org, projectId);
+    try {
+      const skills = await host.listSkills(project);
+      const skillCount = skills.filter((s) => s.path.startsWith(`${SKILL_STORE_FOLDER}/`)).length;
+      const states = skillCount === 0 ? [] : await host.listSkillLinks(project);
+      return {
+        skillCount,
+        agents: configured.map((a): AgentSkillLinksDto => {
+          const mine = states.filter((l) => l.folder === a.folder);
+          const names = (s: SkillLinkState): string[] => mine.filter((l) => l.state === s).map((l) => l.name);
+          const conflicts = mine.filter((l) => l.state === 'conflict').map((l) => `${l.folder}/${l.name}`);
+          const missing = names('missing');
+          return {
+            agentId: a.id,
+            name: a.name,
+            provider: a.provider,
+            folder: a.folder,
+            state: conflicts.length > 0 ? 'conflict' : missing.length > 0 ? 'missing' : 'linked',
+            linked: names('linked'),
+            missing,
+            conflicts,
+          };
+        }),
+      };
+    } catch (err) {
+      throw mapSkillError(err);
+    }
+  }
+
+  /**
+   * Creates the missing links of one agent's folder: only absent ones, never over a path that is taken. Follows the
+   * branch policy of a skill write (a commit, or a change request on a protected branch).
+   */
+  async createLinks(org: OrgContext, projectId: string, agentId: string): Promise<CreateSkillLinksResponse> {
+    const { host, project, agents: configured } = await this.codeHostFor(org, projectId);
+    const agent = configured.find((a) => a.id === agentId);
+    if (!agent) throw new NotFoundException('Agent not found');
+    try {
+      const mine = (await host.listSkillLinks(project)).filter((l) => l.folder === agent.folder);
+      const todo = mine.filter((l) => l.state === 'missing').map(({ folder, name }) => ({ folder, name }));
+      const taken = mine.filter((l) => l.state === 'conflict').map((l) => `${l.folder}/${l.name}`);
+      if (todo.length === 0) return { change: null, created: [], conflicts: taken };
+      const result = await host.createSkillLinks(project, todo, `Link shared skills into ${agent.folder}`);
+      return {
+        change: result.change,
+        created: result.created.map((l) => `${l.folder}/${l.name}`),
+        // Paths taken before the call, plus any that were taken between the listing and the write.
+        conflicts: [...new Set([...taken, ...result.conflicts.map((l) => `${l.folder}/${l.name}`)])],
+      };
     } catch (err) {
       throw mapSkillError(err);
     }

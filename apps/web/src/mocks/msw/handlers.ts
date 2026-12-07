@@ -27,6 +27,7 @@ import {
   type EnvEntryDto,
   type EnvKind,
   slicePage,
+  skillLinkFolder,
   type LinkedTicketDto,
   type ProjectConnectionDto,
   type ProjectDto,
@@ -1080,6 +1081,51 @@ const impl: Impl = {
     if (db().skillReviewRequired) return changeRequestFor(projectRow(projectId), 'delete', params.name);
     db().skills[projectId] = skillsOf(projectId).filter((s) => s.name !== params.name);
     return { kind: 'commit', commitSha: nextSha(), targetBranch: projectRow(projectId).defaultBranch ?? 'main' };
+  },
+  'skills.links': ({ params }) => {
+    const projectId = projectRow(params.projectId).id;
+    const names = skillsOf(projectId)
+      .map((s) => s.name)
+      .sort();
+    return {
+      skillCount: names.length,
+      agents: agentsOf(projectId).map((a) => {
+        const gap = db().skillLinkGaps?.[a.provider];
+        const folder = skillLinkFolder(a.provider);
+        const missing = names.filter((n) => gap?.missing.includes(n));
+        const conflicts = names.filter((n) => gap?.conflicts.includes(n)).map((n) => `${folder}/${n}`);
+        return {
+          agentId: a.id,
+          name: a.name,
+          provider: a.provider,
+          folder,
+          state: conflicts.length > 0 ? 'conflict' : missing.length > 0 ? 'missing' : 'linked',
+          linked: names.filter((n) => !missing.includes(n) && !conflicts.includes(`${folder}/${n}`)),
+          missing,
+          conflicts,
+        };
+      }),
+    };
+  },
+  'skills.createLinks': ({ params, body }) => {
+    const project = projectRow(params.projectId);
+    const agent = agentsOf(project.id).find((a) => a.id === body.agentId);
+    if (!agent) throw notFound('Agent');
+    const gap = db().skillLinkGaps?.[agent.provider];
+    const folder = skillLinkFolder(agent.provider);
+    const created = (gap?.missing ?? []).map((n) => `${folder}/${n}`);
+    const conflicts = (gap?.conflicts ?? []).map((n) => `${folder}/${n}`);
+    if (created.length === 0) return { change: null, created, conflicts };
+    // On a protected branch the links wait for review: the gap stays until the change request merges.
+    if (db().skillReviewRequired) {
+      return { change: changeRequestFor(project, 'create', 'links'), created, conflicts };
+    }
+    if (gap) gap.missing = [];
+    return {
+      change: { kind: 'commit', commitSha: nextSha(), targetBranch: project.defaultBranch ?? 'main' },
+      created,
+      conflicts,
+    };
   },
 
   'setupScript.get': ({ params }) => setupVersionsOf(projectRow(params.projectId).id).at(-1) ?? null,

@@ -114,6 +114,8 @@ export function isEffortSupported(kind: AgentKind, effort: string): boolean {
 }
 
 /** The folder Codex and OpenCode share; searched after OpenCode's own folder. Claude Code does not read it. */
+/** The one place skills are stored (`<folder>/<name>/SKILL.md`); each agent's own folder holds symlinks to it. */
+export const SKILL_STORE_FOLDER = '.agent/skills';
 export const SKILL_FOLDER_GENERIC = '.agents/skills';
 
 /** The project folder each agent's CLI keeps its own skills in. */
@@ -129,11 +131,32 @@ const AGENT_SKILL_FOLDER: Record<AgentKind, string> = {
  * `.agents/skills` and `.claude/skills`. When a skill name is in several, the first folder wins.
  */
 export function skillFolders(kind: AgentKind): string[] {
-  if (kind === 'claude') return [AGENT_SKILL_FOLDER.claude];
-  const folders = [AGENT_SKILL_FOLDER[kind], SKILL_FOLDER_GENERIC];
+  // The shared store comes first: new skills are created there, and a skill in it wins over a same-named one in a
+  // provider folder. The provider folders stay after it so skills that predate the shared store keep working.
+  const folders = [SKILL_STORE_FOLDER, AGENT_SKILL_FOLDER[kind]];
+  if (kind !== 'claude') folders.push(SKILL_FOLDER_GENERIC);
   // OpenCode (2.4.4, checked against the CLI) also loads `.claude/skills`, after `.opencode` and `.agents`.
   if (kind === 'opencode') folders.push(AGENT_SKILL_FOLDER.claude);
   return [...new Set(folders)];
+}
+
+/** The folder the agent kind's CLI loads skills from: where its symlinks to the shared skills live. */
+export function skillLinkFolder(kind: AgentKind): string {
+  return AGENT_SKILL_FOLDER[kind];
+}
+
+/** The folders to link shared skills into for these agent kinds: one per folder, however many agents share it. */
+export function skillLinkFolders(kinds: readonly AgentKind[]): string[] {
+  return [...new Set(kinds.map(skillLinkFolder))];
+}
+
+/**
+ * The target of the symlink `<folder>/<name>`: a relative path to `.agent/skills/<name>`, never absolute. The link sits
+ * in `folder`, so the target climbs out of it first.
+ */
+export function skillLinkTarget(folder: string, name: string): string {
+  const depth = folder.split('/').length;
+  return `${'../'.repeat(depth)}${SKILL_STORE_FOLDER}/${name}`;
 }
 
 export const AGENT_KINDS_COMING_SOON: readonly { id: string; label: string; logo: string }[] = [

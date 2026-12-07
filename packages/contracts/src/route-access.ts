@@ -59,6 +59,8 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'skills.get': project('skill:read'),
   'skills.put': project('skill:update'),
   'skills.remove': project('skill:delete'),
+  'skills.links': project('skill:read'),
+  'skills.createLinks': project('skill:update'),
   'rules.list': project('rule:read'),
   'rules.create': project('rule:create'),
   'rules.update': project('rule:update', 'ruleId'),

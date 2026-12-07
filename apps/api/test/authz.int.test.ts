@@ -769,6 +769,8 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'skills.get': tenant(403),
   'skills.put': tenant(403),
   'skills.remove': tenant(403),
+  'skills.links': tenant(403),
+  'skills.createLinks': tenant(403),
   'rules.list': tenant(403),
   'rules.create': tenant(403),
   'rules.update': tenant(403),
@@ -1177,6 +1179,7 @@ describe('denial table over every route, stream and terminal', () => {
       'agents.update': { name: 'Denied rename' },
       'agents.put': { model: 'claude-opus-4-1', timeoutSeconds: 3600 },
       'agents.putCredential': { type: 'api_key', value: 'denial-table-secret' },
+      'skills.createLinks': { agentId },
       'skills.put': { body: '---\ndescription: Denied\n---\nDenied.\n', message: 'denied' },
       'rules.create': {
         kind: 'prompt',

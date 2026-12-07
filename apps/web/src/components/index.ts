@@ -80,6 +80,7 @@ export { RunUsage, type RunUsageProps } from './RunUsage';
 export { RuleRow, type RuleRowProps } from './RuleRow';
 export { GuardsCard, type GuardsCardProps } from './GuardsCard';
 export { SkillList, type SkillListProps } from './SkillList';
+export { SkillLinksPanel, type SkillLinksPanelProps } from './SkillLinksPanel';
 export { CommitBar, type CommitBarProps } from './CommitBar';
 export { CommitSummary, type CommitSummaryProps } from './CommitSummary';
 export { CodeBlock } from './CodeBlock';

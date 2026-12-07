@@ -92,6 +92,16 @@ export const scenarios = {
   skillReviewRequired(required = true): void {
     mockDb.state.skillReviewRequired = required;
   },
+  /**
+   * Agents of this provider miss the symlinks to the named shared skills (`missing`), or have a path taken by
+   * something else (`conflicts`, skill names), until the store resets. The Skills page then offers to create them.
+   */
+  skillLinkGaps(provider: string, gaps: { missing?: string[]; conflicts?: string[] }): void {
+    mockDb.state.skillLinkGaps = {
+      ...mockDb.state.skillLinkGaps,
+      [provider]: { missing: gaps.missing ?? [], conflicts: gaps.conflicts ?? [] },
+    };
+  },
   /** No session: get-session returns null, org routes and every API route return 401. */
   signedOut(): void {
     mockDb.signOut();

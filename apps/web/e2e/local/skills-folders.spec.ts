@@ -52,7 +52,7 @@ test('TC-299.1: a Claude project lists only .claude/skills; a skill only in .age
       [own, `.claude/skills/${own}/SKILL.md`],
     ]);
     await page.goto(`/o/${handle}/p/${projectId}/desk/skills`);
-    await expect(page.getByText('.claude/skills/ on main')).toBeVisible();
+    await expect(page.getByText('.agent/skills/ or .claude/skills/ on main')).toBeVisible();
     const list = page.getByRole('navigation', { name: 'Skills' });
     await expect(list.getByRole('link', { name: new RegExp(own) })).toHaveCount(1);
     await expect(list.getByRole('link', { name: new RegExp(generic) })).toHaveCount(0);
@@ -75,7 +75,7 @@ test('TC-299.2: a Codex project lists only .agents/skills, names it, and a new s
     expect(names(await listed(page, projectId), prefix).map((s) => s.name)).toEqual([shared]);
 
     await page.goto(`/o/${handle}/p/${projectId}/desk/skills`);
-    await expect(page.getByText('.agents/skills/ on main')).toBeVisible();
+    await expect(page.getByText('.agent/skills/ or .agents/skills/ on main')).toBeVisible();
     const list = page.getByRole('navigation', { name: 'Skills' });
     await expect(list.getByRole('link', { name: new RegExp(shared) })).toBeVisible();
     await expect(list.getByRole('link', { name: new RegExp(claudeOnly) })).toHaveCount(0);
@@ -85,12 +85,15 @@ test('TC-299.2: a Codex project lists only .agents/skills, names it, and a new s
       200,
       'create skill',
     );
-    expect(names(await listed(page, projectId), made).map((s) => s.path)).toEqual([`.agents/skills/${made}/SKILL.md`]);
+    // Created in the shared store, and linked from the Codex agent's own folder.
+    expect(names(await listed(page, projectId), made).map((s) => s.path)).toEqual([`.agent/skills/${made}/SKILL.md`]);
+    expect((await lstat(skillFile('.agents/skills', made))).isSymbolicLink()).toBe(true);
   } finally {
     for (const [folder, name] of [
       ['.claude/skills', claudeOnly],
       ['.agents/skills', shared],
       ['.agents/skills', made],
+      ['.agent/skills', made],
     ] as const)
       await rm(skillFile(folder, name), { force: true });
   }
@@ -129,7 +132,9 @@ test('TC-299.3: an OpenCode project lists .opencode, .agents and .claude skills;
     );
 
     await page.goto(`/o/${handle}/p/${projectId}/desk/skills`);
-    await expect(page.getByText('.opencode/skills/ or .agents/skills/ or .claude/skills/ on main')).toBeVisible();
+    await expect(
+      page.getByText('.agent/skills/ or .opencode/skills/ or .agents/skills/ or .claude/skills/ on main'),
+    ).toBeVisible();
     const list = page.getByRole('navigation', { name: 'Skills' });
     await expect(list.getByRole('link', { name: new RegExp(claude) })).toBeVisible();
   } finally {
@@ -222,6 +227,7 @@ test('TC-299.5: a project whose .claude/skills folder is a symlink lists, reads,
   } finally {
     await rm(folderLink, { force: true });
     for (const n of [name, made]) await rm(skillFile('.agents/skills', n, REPO_NEW), { force: true });
+    await rm(skillFile('.agent/skills', made, REPO_NEW), { force: true });
   }
 });
 
@@ -238,26 +244,33 @@ test('TC-430.1: New skill opens a draft, Discard writes nothing, and Submit crea
     // A draft is local: typing a name shows the target path and writes nothing.
     await page.getByRole('button', { name: 'New skill' }).click();
     await page.getByLabel('Skill name').fill(discarded);
-    await expect(page.getByText(`.claude/skills/${discarded}/SKILL.md`)).toBeVisible();
+    await expect(page.getByText(`.agent/skills/${discarded}/SKILL.md`)).toBeVisible();
     await page.getByRole('button', { name: 'Discard' }).click();
     await expect(page.getByLabel('Skill name')).toHaveCount(0);
     expect(names(await listed(page, projectId), prefix)).toEqual([]);
+    await expect(lstat(skillFile('.agent/skills', discarded))).rejects.toThrow(/ENOENT/);
     await expect(lstat(skillFile('.claude/skills', discarded))).rejects.toThrow(/ENOENT/);
 
     // Submit writes the skill through the real API and opens it in the editor.
     await page.getByRole('button', { name: 'New skill' }).click();
     await page.getByLabel('Skill name').fill(made);
-    await expect(page.getByText(`.claude/skills/${made}/SKILL.md`)).toBeVisible();
+    await expect(page.getByText(`.agent/skills/${made}/SKILL.md`)).toBeVisible();
     await page.getByRole('button', { name: 'Submit changes' }).click();
     await expect(page.getByRole('heading', { level: 2, name: made })).toBeVisible();
     await expect(
       page.getByRole('navigation', { name: 'Skills' }).getByRole('link', { name: new RegExp(made) }),
     ).toBeVisible();
-    expect(names(await listed(page, projectId), prefix).map((s) => s.path)).toEqual([
-      `.claude/skills/${made}/SKILL.md`,
-    ]);
-    expect((await readFile(skillFile('.claude/skills', made), 'utf8')).length).toBeGreaterThan(0);
+    expect(names(await listed(page, projectId), prefix).map((s) => s.path)).toEqual([`.agent/skills/${made}/SKILL.md`]);
+    // Stored once in the shared store; the Claude agent's own folder holds a symlink to it.
+    expect((await readFile(skillFile('.agent/skills', made), 'utf8')).length).toBeGreaterThan(0);
+    expect((await lstat(skillFile('.claude/skills', made))).isSymbolicLink()).toBe(true);
+    expect(await readFile(skillFile('.claude/skills', made), 'utf8')).toBe(
+      await readFile(skillFile('.agent/skills', made), 'utf8'),
+    );
   } finally {
-    for (const n of [discarded, made]) await rm(skillFile('.claude/skills', n), { force: true });
+    for (const n of [discarded, made]) {
+      await rm(skillFile('.claude/skills', n), { force: true });
+      await rm(skillFile('.agent/skills', n), { force: true });
+    }
   }
 });

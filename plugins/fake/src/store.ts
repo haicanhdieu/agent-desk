@@ -63,7 +63,12 @@ export type StoredChangeRequest = z.infer<typeof StoredChangeRequest>;
 const SKILL_NAME = /^[a-z0-9-]+$/;
 // The folders an agent CLI loads skills from, as the GitHub plugin trusts them: a longer link chain is a loop.
 const MAX_SYMLINK_HOPS = 5;
-const KNOWN_SKILL_FOLDERS: readonly string[] = ['.claude/skills', '.agents/skills', '.opencode/skills'];
+const KNOWN_SKILL_FOLDERS: readonly string[] = [
+  '.agent/skills',
+  '.claude/skills',
+  '.agents/skills',
+  '.opencode/skills',
+];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 /** A path segment or name that is not safe to put in a file path: the plugin's one error for it. */
@@ -336,6 +341,26 @@ export class FakeStore {
     await mkdir(dirname(file), { recursive: true });
     await rm(file, { force: true });
     await symlink(target, file);
+  }
+
+  /** What is at `path`: nothing, a symlink to exactly `target`, or something else (a file, a folder, another link). */
+  async linkState(repoPath: string, path: string, target: string): Promise<'linked' | 'missing' | 'conflict'> {
+    const file = this.path('skills', ...safeSegments(repoPath), ...safeSegments(path));
+    try {
+      return (await readlink(file)) === target ? 'linked' : 'conflict';
+    } catch (e) {
+      const code = e instanceof Error && 'code' in e ? e.code : undefined;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return 'missing';
+      if (code === 'EINVAL') return 'conflict'; // exists, and is not a link
+      throw e;
+    }
+  }
+
+  /** Removes the symlink at `path` only when it points to exactly `target`; anything else there is left alone. */
+  async unlinkSkillPath(repoPath: string, path: string, target: string): Promise<boolean> {
+    if ((await this.linkState(repoPath, path, target)) !== 'linked') return false;
+    await rm(this.path('skills', ...safeSegments(repoPath), ...safeSegments(path)), { force: true });
+    return true;
   }
 
   async readSkillFile(

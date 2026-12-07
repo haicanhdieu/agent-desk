@@ -24,6 +24,12 @@ export const deskQueries = {
     }),
   /** Page 1 at the maximum size: for the readers that need every skill (the rule skill picker, setup checks, a skill off the page). */
   allSkills: (org: string, projectId: string) => deskQueries.skills(org, projectId, WHOLE_SET),
+  /** Each configured agent's symlinks to the shared skills. Under the skills key: a skill change refreshes it. */
+  skillLinks: (org: string, projectId: string) =>
+    queryOptions({
+      queryKey: [...skillsKey(org, projectId), 'links'] as const,
+      queryFn: () => api.skills.links({ params: { projectId } }),
+    }),
   skill: (org: string, projectId: string, name: string) =>
     queryOptions({
       queryKey: [...deskKey(org, projectId), 'skill', name] as const,

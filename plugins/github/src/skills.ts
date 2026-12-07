@@ -6,10 +6,16 @@ import {
   type PluginDeps,
   type RepoTarget,
   type SkillChangeResult,
+  type SkillLink,
+  SKILL_STORE_FOLDER,
+  skillLinkTarget,
 } from '@agentdesk/plugin-sdk';
 import { splitRepoPath, type ApiResult, type GithubClient } from './client';
 
-export type SkillStore = Pick<CodePart, 'listSkills' | 'readSkill' | 'writeSkill' | 'deleteSkill'>;
+export type SkillStore = Pick<
+  CodePart,
+  'listSkills' | 'readSkill' | 'writeSkill' | 'deleteSkill' | 'listSkillLinks' | 'createSkillLinks'
+>;
 
 const SKILL_NAME = /^[a-z0-9-]+$/;
 /** The folder searched when the host names none (the Claude agent's). */
@@ -18,7 +24,14 @@ const DEFAULT_SKILL_FOLDERS: readonly string[] = ['.claude/skills'];
  * Every skill folder an agent kind loads. A SKILL.md link may only lead into one of these or the project's own. The
  * list repeats the contracts' agent table because a plugin may not import contracts.
  */
-const KNOWN_SKILL_FOLDERS: readonly string[] = ['.claude/skills', '.agents/skills', '.opencode/skills'];
+const KNOWN_SKILL_FOLDERS: readonly string[] = [
+  SKILL_STORE_FOLDER,
+  '.claude/skills',
+  '.agents/skills',
+  '.opencode/skills',
+];
+/** The folders agents load skills from: where the symlinks to the shared store live (the known folders but the store). */
+const LINK_FOLDERS: readonly string[] = KNOWN_SKILL_FOLDERS.filter((f) => f !== SKILL_STORE_FOLDER);
 /** Links followed when reading a skill folder or SKILL.md; a longer chain is treated as a loop. */
 const MAX_SYMLINK_HOPS = 5;
 /** How many skills a list reads at once: enough to hide GitHub latency, few enough to stay clear of its rate limits. */
@@ -35,9 +48,16 @@ const WriteResponse = z.object({ commit: z.object({ sha: z.string() }) });
 const BranchResponse = z.object({ protected: z.boolean(), commit: z.object({ sha: z.string() }) });
 const PullResponse = z.object({ number: z.number(), html_url: z.string() });
 const ErrorBody = z.object({ message: z.string() });
+// The Git Data API, which is how a commit gets a symlink (the contents API writes regular files only).
+const RefResponse = z.object({ object: z.object({ sha: z.string() }) });
+const GitCommitResponse = z.object({ tree: z.object({ sha: z.string() }) });
+const ShaResponse = z.object({ sha: z.string() });
 
-type SkillAction = 'create' | 'update' | 'delete';
-const VERB: Record<SkillAction, string> = { create: 'Create', update: 'Update', delete: 'Delete' };
+type SkillAction = 'create' | 'update' | 'delete' | 'link';
+const VERB: Record<SkillAction, string> = { create: 'Create', update: 'Update', delete: 'Delete', link: 'Link' };
+
+/** One path of a tree commit: a file or symlink to write, or a path to remove. */
+type TreeChange = { path: string; content: string; mode: '100644' | '120000' } | { path: string; remove: true };
 
 /** False for branch names that could be read as options or contain shell or ref-special characters. */
 export function isSafeRef(ref: string): boolean {
@@ -314,14 +334,14 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     name: string,
     path: string,
     message: string,
-    write: (branch?: string) => Promise<ApiResult>,
+    write: (branch?: string) => Promise<string>,
   ): Promise<SkillChangeResult> {
     const { owner, repo } = splitRepoPath(t.repoPath);
     const auth = client.authFor(ctx);
     const targetBranch = safeRef(t.defaultBranch ?? 'main');
     const commit = async (branch?: string): Promise<string> => {
       try {
-        return client.parse(WriteResponse, (await write(branch)).data).commit.sha;
+        return await write(branch);
       } catch (e) {
         if (e instanceof PluginError && (e.upstreamStatus === 409 || e.upstreamStatus === 422)) {
           throw new PluginError('conflict', { upstreamStatus: e.upstreamStatus });
@@ -382,6 +402,111 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     }
   }
 
+  /** A contents-API write (one regular file) as the commit sha `submit` wants. */
+  const contentsWrite = async (
+    ctx: ConnectionContext,
+    method: 'PUT' | 'DELETE',
+    path: string,
+    body: object,
+    t: RepoTarget,
+  ) =>
+    client.parse(
+      WriteResponse,
+      (await client.request(client.authFor(ctx), method, contentsUrl(t, path), { body })).data,
+    ).commit.sha;
+
+  /**
+   * What is at `path` itself, without following a symlink: nothing, a symlink (and where it points), or something else
+   * (a file or a folder). The contents API answers a symlink with one object naming its target.
+   */
+  async function entryAt(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    path: string,
+  ): Promise<{ kind: 'missing' } | { kind: 'symlink'; target: string } | { kind: 'other' }> {
+    let data: unknown;
+    try {
+      data = (await client.request(client.authFor(ctx), 'GET', contentsUrl(t, path))).data;
+    } catch (e) {
+      if (e instanceof PluginError && e.code === 'not_found') return { kind: 'missing' };
+      throw e;
+    }
+    const link = SymlinkResponse.safeParse(data);
+    return link.success ? { kind: 'symlink', target: link.data.target } : { kind: 'other' };
+  }
+
+  /** The state of the link `<folder>/<name>`: only a relative link that resolves to the shared skill counts as linked. */
+  async function linkState(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    folder: string,
+    name: string,
+  ): Promise<SkillLink['state']> {
+    const at = `${folder}/${name}`;
+    const entry = await entryAt(ctx, t, at);
+    if (entry.kind === 'missing') return 'missing';
+    if (entry.kind === 'symlink' && symlinkTarget(at, entry.target) === `${SKILL_STORE_FOLDER}/${name}`)
+      return 'linked';
+    return 'conflict';
+  }
+
+  /** The skills in the shared store (a folder holding a SKILL.md), by name. */
+  async function sharedSkillNames(ctx: ConnectionContext, t: RepoTarget): Promise<string[]> {
+    const found = await skillDirNames(ctx, t, SKILL_STORE_FOLDER);
+    const skills = await mapBounded(found.names, LIST_SKILLS_CONCURRENCY, (name) =>
+      readIn(ctx, t, found.folder, name, true),
+    );
+    return found.names.filter((_, i) => skills[i] !== null);
+  }
+
+  /**
+   * One commit of several paths, symlinks included, through the Git Data API: blobs, a tree on top of the branch's
+   * tree, a commit, and a fast-forward of the branch (never forced, so a concurrent change is a conflict).
+   */
+  async function commitTree(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    branch: string,
+    message: string,
+    changes: readonly TreeChange[],
+  ): Promise<string> {
+    const { owner, repo } = splitRepoPath(t.repoPath);
+    const auth = client.authFor(ctx);
+    const base = `/repos/${owner}/${repo}/git`;
+    const head = client.parse(
+      RefResponse,
+      (await client.request(auth, 'GET', `${base}/ref/heads/${pathSegments(branch)}`)).data,
+    ).object.sha;
+    const baseTree = client.parse(
+      GitCommitResponse,
+      (await client.request(auth, 'GET', `${base}/commits/${head}`)).data,
+    ).tree.sha;
+    const tree: { path: string; mode: string; type: 'blob'; sha: string | null }[] = [];
+    for (const change of changes) {
+      if ('remove' in change) {
+        tree.push({ path: change.path, mode: '100644', type: 'blob', sha: null });
+        continue;
+      }
+      const blob = await client.request(auth, 'POST', `${base}/blobs`, {
+        body: { content: change.content, encoding: 'utf-8' },
+      });
+      tree.push({ path: change.path, mode: change.mode, type: 'blob', sha: client.parse(ShaResponse, blob.data).sha });
+    }
+    const newTree = client.parse(
+      ShaResponse,
+      (await client.request(auth, 'POST', `${base}/trees`, { body: { base_tree: baseTree, tree } })).data,
+    ).sha;
+    const commit = client.parse(
+      ShaResponse,
+      (await client.request(auth, 'POST', `${base}/commits`, { body: { message, tree: newTree, parents: [head] } }))
+        .data,
+    ).sha;
+    await client.request(auth, 'PATCH', `${base}/refs/heads/${pathSegments(branch)}`, {
+      body: { sha: commit, force: false },
+    });
+    return commit;
+  }
+
   return {
     async listSkills(ctx, t) {
       const seen = new Set<string>();
@@ -411,28 +536,95 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
 
     async writeSkill(ctx, t, { name, body, message, sha }) {
       assertSkillName(name);
-      // A new skill goes to the default agent's folder. An edit goes to the folder the skill is in (found by its sha).
+      // A new skill goes to the first folder (the shared store). An edit goes to the folder the skill is in.
       const existing = sha ? await pathOf(ctx, t, name) : null;
       const path = existing ?? skillPath(await realFolder(ctx, t, foldersOf(t)[0] ?? ''), name);
+      const linkFolders = t.linkFolders ?? [];
+      if (!sha && path === skillPath(SKILL_STORE_FOLDER, name) && linkFolders.length > 0) {
+        // A new shared skill and its links are one commit, so a skill is never created without its links. A taken path
+        // (the skill, or a link spot holding anything but the link) stops it before anything is written.
+        if ((await entryAt(ctx, t, path)).kind !== 'missing') throw new PluginError('conflict');
+        for (const folder of linkFolders) {
+          if ((await linkState(ctx, t, folder, name)) !== 'missing') throw new PluginError('conflict');
+        }
+        const changes: TreeChange[] = [
+          { path, content: body, mode: '100644' },
+          ...linkFolders.map((folder): TreeChange => ({
+            path: `${folder}/${name}`,
+            content: skillLinkTarget(folder, name),
+            mode: '120000',
+          })),
+        ];
+        return submit(ctx, t, 'create', name, path, message, (branch) =>
+          commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes),
+        );
+      }
       return submit(ctx, t, sha ? 'update' : 'create', name, path, message, (branch) =>
-        client.request(client.authFor(ctx), 'PUT', contentsUrl(t, path), {
-          body: {
+        contentsWrite(
+          ctx,
+          'PUT',
+          path,
+          {
             message,
             content: Buffer.from(body, 'utf8').toString('base64'),
             ...(sha ? { sha } : {}),
             ...(branch ? { branch } : {}),
           },
-        }),
+          t,
+        ),
       );
     },
 
     async deleteSkill(ctx, t, { name, message }) {
       const current = await readFirst(ctx, t, name);
+      if (current.folder === SKILL_STORE_FOLDER) {
+        // The shared skill and the links to it go in one commit. Only a link that resolves to this skill is removed:
+        // a file, a folder or a link elsewhere at those paths is not ours.
+        const changes: TreeChange[] = [{ path: current.path, remove: true }];
+        for (const folder of LINK_FOLDERS) {
+          if ((await linkState(ctx, t, folder, name)) === 'linked')
+            changes.push({ path: `${folder}/${name}`, remove: true });
+        }
+        return submit(ctx, t, 'delete', name, current.path, message, (branch) =>
+          commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes),
+        );
+      }
       return submit(ctx, t, 'delete', name, current.path, message, (branch) =>
-        client.request(client.authFor(ctx), 'DELETE', contentsUrl(t, current.path), {
-          body: { message, sha: current.sha, ...(branch ? { branch } : {}) },
-        }),
+        contentsWrite(ctx, 'DELETE', current.path, { message, sha: current.sha, ...(branch ? { branch } : {}) }, t),
       );
+    },
+
+    async listSkillLinks(ctx, t) {
+      const folders = t.linkFolders ?? [];
+      const names = folders.length > 0 ? await sharedSkillNames(ctx, t) : [];
+      const pairs = folders.flatMap((folder) => names.map((name) => ({ folder, name })));
+      const states = await mapBounded(pairs, LIST_SKILLS_CONCURRENCY, (p) => linkState(ctx, t, p.folder, p.name));
+      return pairs.map((p, i): SkillLink => ({ ...p, state: states[i] ?? 'conflict' }));
+    },
+
+    async createSkillLinks(ctx, t, { links, message }) {
+      const allowed = new Set(t.linkFolders ?? []);
+      const names = new Set(await sharedSkillNames(ctx, t));
+      const created: { folder: string; name: string }[] = [];
+      const conflicts: { folder: string; name: string }[] = [];
+      for (const { folder, name } of links) {
+        // Only links to skills in the shared store, inside the project's agent folders.
+        if (!allowed.has(folder) || !names.has(name)) throw notFound();
+        const state = await linkState(ctx, t, folder, name);
+        if (state === 'conflict') conflicts.push({ folder, name });
+        else if (state === 'missing') created.push({ folder, name });
+      }
+      if (created.length === 0) return { change: null, created, conflicts };
+      const changes = created.map(({ folder, name }): TreeChange => ({
+        path: `${folder}/${name}`,
+        content: skillLinkTarget(folder, name),
+        mode: '120000',
+      }));
+      const label = created.length === 1 ? (created[0]?.name ?? 'links') : 'links';
+      const change = await submit(ctx, t, 'link', label, `${SKILL_STORE_FOLDER}/${label}`, message, (branch) =>
+        commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes),
+      );
+      return { change, created, conflicts };
     },
   };
 }

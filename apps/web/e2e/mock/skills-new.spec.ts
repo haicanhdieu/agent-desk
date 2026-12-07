@@ -9,7 +9,7 @@ test('New skill opens a draft, and submitting creates and opens the skill', asyn
   await page.goto(SKILLS);
   await page.getByRole('button', { name: 'New skill' }).click();
   await page.getByLabel('Skill name').fill('e2e-new-skill');
-  await expect(page.getByText('.claude/skills/e2e-new-skill/SKILL.md')).toBeVisible();
+  await expect(page.getByText('.agent/skills/e2e-new-skill/SKILL.md')).toBeVisible();
   await page.getByRole('button', { name: 'Submit changes' }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'e2e-new-skill' })).toBeVisible();
   await expect(
