@@ -56,7 +56,7 @@ Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `
 **Trello.**
 
 1. Create a Trello Power-Up to get an API key and secret, and set `TRELLO_API_KEY` and `TRELLO_API_SECRET`.
-2. Webhook deliveries are signed with that secret, so a webhook is registered only for a connection made with the deployment's own key. A connection made with a pasted key (the "API key and token" way) is polled.
+2. Webhook deliveries are signed with that secret, so a webhook is registered only for a connection made with the deployment's own key. A connection made with a pasted key (the "API key and token" way) gets webhooks only when the pasted key is the same as `TRELLO_API_KEY`; with any other key it is polled.
 3. At connect, one webhook is registered for each of the first 20 open boards. Boards past the 20th have no webhook and are polled; the api logs the failed registration.
 4. Trello calls the callback with `HEAD` before it accepts a webhook, so the callback `<PUBLIC_ORIGIN>/webhooks/trello/<org>/<connection>` must be reachable from the internet.
 

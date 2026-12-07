@@ -23,6 +23,9 @@ A runbook says **how to do one task**. Write it as numbered steps with commands 
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | [incident-response.md](incident-response.md) | Contain and recover from a leaked secret, rogue run or tenant exposure                             |
 | [platform-setup.md](platform-setup.md)       | Set up a new Agent Desk platform: config, migrate, start, seed the first platform admin, first org |
+| [connect-gitlab.md](connect-gitlab.md)       | Create the GitLab OAuth app for a deployed Agent Desk and hand over its values                     |
+| [connect-jira.md](connect-jira.md)           | Create the Atlassian OAuth 2.0 (3LO) app for Jira and hand over its values                         |
+| [connect-trello.md](connect-trello.md)       | Create the Trello Power-Up API key and hand over its values                                        |
 | `agentdesk-prereqs.md` _(planned)_           | Prepare the Mac mini host before install                                                           |
 | `agentdesk-install.md` _(planned)_           | First QA install: age key, secrets, tunnel, bootstrap, first sign-in                               |
 | `agentdesk-operate.md` _(planned)_           | See what's deployed, read logs, roll back, pause, rotate tokens                                    |
