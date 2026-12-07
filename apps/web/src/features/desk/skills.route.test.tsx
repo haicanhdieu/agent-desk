@@ -730,6 +730,35 @@ describe('desk skills new skill', () => {
     expect(router.state.location.search).toEqual({ skill: 'my-skill' });
   });
 
+  it('the starter text follows the typed name, and an edited text is kept as typed', async () => {
+    mockDb.state.skills[projectId] = [];
+    const puts = capturePuts();
+    const { user } = await renderRoute(`${base}/skills`);
+    await user.type(await startNew(user), 'foo');
+    const source = screen.getByLabelText('SKILL.md source');
+    expect(source).toHaveDisplayValue(/name: foo\n/);
+    expect(source).toHaveDisplayValue(/# foo\n/);
+    expect(source).not.toHaveDisplayValue(/my-skill/);
+    await user.click(screen.getByRole('button', { name: 'Submit changes' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ body: expect.stringContaining('name: foo\n') });
+    expect(puts[0]).toMatchObject({ body: expect.not.stringContaining('my-skill') });
+  });
+
+  it('a change that goes to review shows the notice, writes nothing live and keeps the draft', async () => {
+    scenarios.skillReviewRequired();
+    mockDb.state.skills[projectId] = [];
+    const { user } = await renderRoute(`${base}/skills`);
+    await user.type(await startNew(user), 'my-skill');
+    await user.type(screen.getByLabelText('SKILL.md source'), 'EXTRA');
+    await user.click(screen.getByRole('button', { name: 'Submit changes' }));
+    expect(await screen.findByText('Changes submitted for review')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /View change request/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Skill name')).toHaveValue('my-skill');
+    expect(screen.getByLabelText('SKILL.md source')).toHaveDisplayValue(/EXTRA/);
+    expect(mockDb.state.skills[projectId]).toHaveLength(0);
+  });
+
   it('works when skills already exist, and Discard leaves without writing', async () => {
     const puts = capturePuts();
     const { user } = await renderRoute(`${base}/skills`);

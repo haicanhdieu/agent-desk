@@ -122,7 +122,9 @@ function NewSkillEditor({
   onCancel?(): void;
 }) {
   const [name, setName] = useState('');
-  const [value, setValue] = useState(starterBody(''));
+  // The starter text follows the typed name until the person edits the text themselves.
+  const [edited, setEdited] = useState<string>();
+  const value = edited ?? starterBody(name);
   const [message, setMessage] = useState(commitMessage);
   const [tried, setTried] = useState(false);
   const problem = !SkillName.safeParse(name).success
@@ -146,7 +148,7 @@ function NewSkillEditor({
           </span>
         </div>
       </div>
-      <CodeEditor aria-label="SKILL.md source" value={value} onChange={setValue} changedLines={[]} />
+      <CodeEditor aria-label="SKILL.md source" value={value} onChange={setEdited} changedLines={[]} />
       <CommitBar
         message={message}
         onMessageChange={setMessage}
