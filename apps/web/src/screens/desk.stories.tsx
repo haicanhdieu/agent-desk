@@ -1188,6 +1188,13 @@ export const DeskSkillsEmpty: Story = {
   render: () => <DeskSkillsScreen frame={deskFrame} skills={[]} pagination={pagination(1, 0)} />,
 };
 
+export const DeskSkillsNew: Story = {
+  name: 'Skills, new skill draft',
+  decorators: artboard(900),
+  globals: viewport(1440, 900),
+  render: () => <DeskSkillsScreen {...skillsProps} creating folders={['.claude/skills']} />,
+};
+
 /** Page 2 of 2 of 23 setup script versions; the header counts all 23. */
 export const DeskSetupPaged: Story = {
   name: 'Workspace setup, version history page 2 of 2',

@@ -694,3 +694,78 @@ describe('desk skills paging', () => {
     await waitFor(() => expect(listed()).toHaveLength(2));
   });
 });
+
+describe('desk skills new skill', () => {
+  const startNew = async (user: Awaited<ReturnType<typeof renderRoute>>['user']) => {
+    await user.click(await screen.findByRole('button', { name: 'New skill' }));
+    return screen.findByLabelText('Skill name');
+  };
+
+  it('New skill opens an empty-repo draft with the default agent folder path, and writes nothing yet', async () => {
+    mockDb.state.skills[projectId] = [];
+    const puts = capturePuts();
+    const { user } = await renderRoute(`${base}/skills`);
+    const name = await startNew(user);
+    expect(screen.getByLabelText('SKILL.md source')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /No skills yet/ })).toBeNull();
+    await user.type(name, 'my-skill');
+    expect(screen.getByText('.claude/skills/my-skill/SKILL.md')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('SKILL.md source'), 'x');
+    expect(puts).toHaveLength(0);
+    expect(mockDb.state.skills[projectId]).toHaveLength(0);
+  });
+
+  it('submitting creates the skill without a sha, lists it and opens it', async () => {
+    mockDb.state.skills[projectId] = [];
+    const puts = capturePuts();
+    const { user, router } = await renderRoute(`${base}/skills`);
+    await user.type(await startNew(user), 'my-skill');
+    await user.click(screen.getByRole('button', { name: 'Submit changes' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).not.toHaveProperty('sha');
+    expect(puts[0]).toMatchObject({ body: expect.stringContaining('name: my-skill') });
+    expect(await screen.findByRole('heading', { level: 2, name: 'my-skill' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Skills' });
+    expect(within(nav).getByRole('link', { name: /my-skill/ })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ skill: 'my-skill' });
+  });
+
+  it('works when skills already exist, and Discard leaves without writing', async () => {
+    const puts = capturePuts();
+    const { user } = await renderRoute(`${base}/skills`);
+    await user.type(await startNew(user), 'another');
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'code-build' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Skill name')).toBeNull();
+    expect(puts).toHaveLength(0);
+  });
+
+  it('a Codex project shows the .agents/skills path', async () => {
+    const row = mockDb.state.agents.find((a) => a.projectId === projectId && a.isDefault);
+    if (!row) throw new Error('default agent missing');
+    row.provider = 'codex';
+    const { user } = await renderRoute(`${base}/skills`);
+    await user.type(await startNew(user), 'my-skill');
+    expect(await screen.findByText('.agents/skills/my-skill/SKILL.md')).toBeInTheDocument();
+  });
+
+  it('an invalid name is refused with a message and nothing is sent', async () => {
+    const puts = capturePuts();
+    const { user } = await renderRoute(`${base}/skills`);
+    await user.type(await startNew(user), 'Bad Name');
+    await user.click(screen.getByRole('button', { name: 'Submit changes' }));
+    expect(await screen.findByText(/lowercase letters, digits and hyphens/)).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
+  });
+
+  it('a failed write shows an alert and keeps the draft', async () => {
+    scenarios.serverError('skills.put');
+    const { user } = await renderRoute(`${base}/skills`);
+    await user.type(await startNew(user), 'my-skill');
+    await user.type(screen.getByLabelText('SKILL.md source'), 'EXTRA');
+    await user.click(screen.getByRole('button', { name: 'Submit changes' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByLabelText('Skill name')).toHaveValue('my-skill');
+    expect(screen.getByLabelText('SKILL.md source')).toHaveDisplayValue(/EXTRA/);
+  });
+});
