@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ConnectionContext, PluginDeps, RepoTarget } from '@agentdesk/plugin-sdk';
@@ -47,21 +47,36 @@ const sharedStore = [
 ];
 const symlinkEntry = { name: 'ship', type: 'blob', mode: '120000' };
 
-function storeOf(exchanges: RecordedExchange[], git: GitRunner): { store: SkillStore; sent: string[] } {
+function storeOf(
+  exchanges: RecordedExchange[],
+  git: GitRunner,
+): { store: SkillStore; sent: string[]; bodies: string[] } {
   const t = recordedTransport(exchanges);
   const sent: string[] = [];
+  const bodies: string[] = [];
   const deps: PluginDeps = {
     config: {},
     fetch: (input, init) => {
       sent.push(`${(init?.method ?? 'GET').toUpperCase()} ${String(input)}`);
+      if (typeof init?.body === 'string') bodies.push(init.body);
       return t.fetch(input, init);
     },
     now: () => NOW,
     publicOrigin: 'https://desk.test',
     log: { warn: () => undefined },
   };
-  return { store: createSkillStore(deps, new GitlabClient(deps, readGitlabConfig({})), git), sent };
+  return { store: createSkillStore(deps, new GitlabClient(deps, readGitlabConfig({})), git), sent, bodies };
 }
+
+/** A link folder that is itself a symlink: its own tree is empty, and its parent's tree holds it as a mode-120000 entry. */
+const folderLink = (folder: string, to: string): RecordedExchange[] => {
+  const at = folder.lastIndexOf('/');
+  return [
+    treeOf(folder, []),
+    treeOf(folder.slice(0, at), [{ name: folder.slice(at + 1), type: 'blob', mode: '120000' }]),
+    fileOf(folder, b64(to)),
+  ];
+};
 
 const neverGit: GitRunner = () => Promise.reject(new Error('git must not run'));
 
@@ -326,5 +341,115 @@ describe('GitLab skill links: git writes', () => {
       targetBranch: 'main',
     });
     expect(sent.some((s) => s.includes('/repository/commits'))).toBe(true);
+  });
+
+  describe('a link folder that is itself a symlink (this repo: .claude/skills -> ../.agent/skills)', () => {
+    const viaStore = folderLink('.claude/skills', '../.agent/skills');
+    const foreign = folderLink('.claude/skills', '../elsewhere');
+
+    it('reads as linked when it resolves to the store, and as a conflict when it leads elsewhere', async () => {
+      const ok = storeOf([...sharedStore, ...viaStore, treeOf('.agents/skills', [])], neverGit);
+      await expect(ok.store.listSkillLinks(ctx, target)).resolves.toEqual([
+        { folder: '.claude/skills', name: 'ship', state: 'linked' },
+        { folder: '.agents/skills', name: 'ship', state: 'missing' },
+      ]);
+      const other = storeOf([...sharedStore, ...foreign], neverGit);
+      const states = await other.store.listSkillLinks(ctx, { ...target, linkFolders: ['.claude/skills'] });
+      expect(states).toEqual([{ folder: '.claude/skills', name: 'ship', state: 'conflict' }]);
+    });
+
+    it('a new skill is linked in the other folders only: nothing is written through the folder link', async () => {
+      const { store } = storeOf([branch(false), ...viaStore, treeOf('.agents/skills', [])], localGit);
+      await expect(store.writeSkill(ctx, target, create)).resolves.toMatchObject({ kind: 'commit' });
+      const paths = tree('main');
+      expect(paths).toContain('.agent/skills/ship/SKILL.md');
+      expect(paths).toContain('.agents/skills/ship');
+      expect(paths).not.toContain('.claude/skills/ship');
+    });
+
+    it('a folder link to somewhere else stops a create with a conflict before git runs', async () => {
+      const { store } = storeOf([branch(false), ...foreign, treeOf('.agents/skills', [])], neverGit);
+      await expect(store.writeSkill(ctx, target, create)).rejects.toMatchObject({ code: 'conflict' });
+    });
+
+    it('repair reports a folder link to the store as linked and a foreign one as a conflict, writing nothing', async () => {
+      const links = [{ folder: '.claude/skills', name: 'ship' }];
+      const ok = storeOf([...sharedStore, ...viaStore], neverGit);
+      await expect(ok.store.createSkillLinks(ctx, target, { links, message: 'm' })).resolves.toEqual({
+        change: null,
+        created: [],
+        conflicts: [],
+      });
+      const bad = storeOf([...sharedStore, ...foreign], neverGit);
+      await expect(bad.store.createSkillLinks(ctx, target, { links, message: 'm' })).resolves.toEqual({
+        change: null,
+        created: [],
+        conflicts: [{ folder: '.claude/skills', name: 'ship' }],
+      });
+    });
+
+    it('a delete leaves the folder link alone and removes the shared skill', async () => {
+      const seed = join(work, 'seed');
+      mkdirSync(join(seed, '.agent/skills/ship'), { recursive: true });
+      writeFileSync(join(seed, '.agent/skills/ship/SKILL.md'), '# ship');
+      mkdirSync(join(seed, '.claude'));
+      symlinkSync('../.agent/skills', join(seed, '.claude/skills'));
+      git(seed, 'add', '--all');
+      git(seed, 'commit', '-q', '-m', 'shared store and a folder link');
+      git(seed, 'push', '-q', 'origin', 'main');
+      const { store } = storeOf(
+        [branch(false), ...sharedStore, ...viaStore, treeOf('.agents/skills', []), treeOf('.opencode/skills', [])],
+        localGit,
+      );
+      await store.deleteSkill(ctx, target, { name: 'ship', message: 'Delete ship' });
+      expect(tree('main')).not.toContain('.agent/skills/ship');
+      expect(tree('main')).toContain('.claude/skills');
+    });
+  });
+
+  it('several new links in one change request are not titled like a skill name', async () => {
+    const { store, bodies } = storeOf(
+      [
+        ...sharedStore,
+        branch(true),
+        treeOf('.claude/skills', []),
+        treeOf('.agents/skills', []),
+        ex('POST', `${API}/merge_requests`, 201, {
+          iid: 8,
+          web_url: 'https://gitlab.com/acme/widgets/-/merge_requests/8',
+        }),
+      ],
+      localGit,
+    );
+    await store.createSkillLinks(ctx, target, {
+      links: [
+        { folder: '.claude/skills', name: 'ship' },
+        { folder: '.agents/skills', name: 'ship' },
+      ],
+      message: 'm',
+    });
+    const mr = bodies.map((b) => JSON.parse(b) as { title?: string }).find((b) => b.title !== undefined);
+    expect(mr?.title).toBe('Link skill: several_skills'); // the underscore: never a valid skill name
+    expect(mr?.title).not.toMatch(/^Link skill: [a-z0-9-]+$/);
+  });
+
+  it('a repo path holding 401 or 403 is not a refused credential, but git\'s own "error: 403" is', async () => {
+    const failWith =
+      (stderr: string): GitRunner =>
+      (args, opts) =>
+        args[0] === 'clone' ? Promise.reject(Object.assign(new Error('x'), { stderr })) : localGit(args, opts);
+    const empty = [branch(false), treeOf('.claude/skills', []), treeOf('.agents/skills', [])];
+    const odd = storeOf(empty, failWith('fatal: repository /acme/403/401.git not found'));
+    const err = await odd.store.writeSkill(ctx, target, create).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'unavailable' });
+    expect(err).not.toHaveProperty('upstreamStatus', 403);
+    const real = storeOf(empty, failWith('fatal: unable to access: The requested URL returned error: 403'));
+    await expect(real.store.writeSkill(ctx, target, create)).rejects.toMatchObject({ upstreamStatus: 403 });
+  });
+
+  it('git is told not to follow redirects', async () => {
+    const { store } = storeOf([branch(false), treeOf('.claude/skills', []), treeOf('.agents/skills', [])], localGit);
+    await store.writeSkill(ctx, target, create);
+    expect(calls[0]?.env).toMatchObject({ GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' });
   });
 });

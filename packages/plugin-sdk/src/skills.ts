@@ -8,3 +8,13 @@ export const SKILL_STORE_FOLDER = '.agent/skills';
 export function skillLinkTarget(folder: string, name: string): string {
   return `${'../'.repeat(folder.split('/').length)}${SKILL_STORE_FOLDER}/${name}`;
 }
+
+/**
+ * Whether a link written at `path` (`<folder>/<name>`) points at exactly `.agent/skills/<name>` and nothing else. A
+ * plugin checks this at write time, so a link can never be steered outside the store whatever built the change.
+ */
+export function isSkillLinkTarget(path: string, target: string): boolean {
+  const parts = path.split('/');
+  const name = parts.at(-1);
+  return parts.length > 1 && name !== undefined && target === skillLinkTarget(parts.slice(0, -1).join('/'), name);
+}

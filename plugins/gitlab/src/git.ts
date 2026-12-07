@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { PluginError } from '@agentdesk/plugin-sdk';
+import { PluginError, isSkillLinkTarget } from '@agentdesk/plugin-sdk';
 
 /** Runs `git <args>` in `cwd` with exactly `env`. Resolves with stdout; rejects with the process's stderr as `stderr`. */
 export type GitRunner = (
@@ -65,7 +65,7 @@ async function assertNoLinkedAncestor(repo: string, path: string, file: boolean)
 const MOVED = /non-fast-forward|fetch first|stale info|already exists|failed to update ref/i;
 /** A credential the host refused. */
 const REFUSED =
-  /authentication failed|invalid credentials|http basic: access denied|403|401|not allowed|denied|protected branch/i;
+  /authentication failed|invalid credentials|http basic: access denied|returned error: 40[13]\b|not allowed|denied|protected branch/i;
 
 function failure(e: unknown, stage: 'clone' | 'push'): PluginError {
   const stderr = e instanceof Error && 'stderr' in e ? String(e.stderr) : '';
@@ -95,10 +95,8 @@ export async function commitAndPush(
   for (const c of i.changes) {
     assertSafePath(c.path);
     if ('symlink' in c && c.symlink) {
-      // A link target is a relative path that stays inside the repo: it climbs out of the link's folder and into the store.
-      if (c.target.startsWith('/') || !c.target.split('/').every((s) => s === '..' || PATH_SEGMENT.test(s))) {
-        throw new PluginError('not_found');
-      }
+      // A link is `<folder>/<name>` and points at exactly `.agent/skills/<name>`: nothing else is ever linked.
+      if (!isSkillLinkTarget(c.path, c.target)) throw new PluginError('not_found');
     }
   }
   const work = await mkdtemp(join(tmpdir(), 'agent-desk-skill-'));
@@ -110,9 +108,12 @@ export async function commitAndPush(
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: '/dev/null',
-    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_COUNT: '2',
     GIT_CONFIG_KEY_0: 'http.extraHeader',
     GIT_CONFIG_VALUE_0: header,
+    // The Authorization header must never follow a redirect to another host.
+    GIT_CONFIG_KEY_1: 'http.followRedirects',
+    GIT_CONFIG_VALUE_1: 'false',
   };
   const run = (args: readonly string[], cwd: string): Promise<string> => git(args, { cwd, env });
   try {

@@ -21,6 +21,12 @@ export type SkillStore = Pick<
 const SKILL_NAME = /^[a-z0-9-]+$/;
 /** The folders agents load skills from, where links to the shared store live. */
 const LINK_FOLDERS: readonly string[] = ['.claude/skills', '.agents/skills', '.opencode/skills'];
+/** What a link folder that is a symlink leads to: the shared store, somewhere else, or (null) it is a real folder. */
+type FolderLink = 'store' | 'other' | null;
+/** How a folder symlink reads for every skill: a link to the store is linked, any other is a taken path. */
+const FOLDER_LINK_STATE = { store: 'linked', other: 'conflict' } as const;
+/** The change request label for several links at once: safe in a branch name, and never a valid skill name. */
+const MANY_LINKS = 'several_skills';
 /** The git mode of a symlink in a tree. */
 const SYMLINK_MODE = '120000';
 /** The folder searched when the host names none (the Claude agent's). */
@@ -341,7 +347,32 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: Gi
     }
   }
 
-  /** The state of each link of each given `(folder, name)`. */
+  /**
+   * Whether the link folder is itself a symlink (this repo has `.claude/skills` -> `../.agent/skills`): to the shared
+   * store, to somewhere else, or not a symlink at all. A symlink has no tree of its own, so it is found as an entry of
+   * its parent folder. Nothing may ever be written through it.
+   */
+  async function folderLinkKind(ctx: ConnectionContext, t: RepoTarget, folder: string): Promise<FolderLink> {
+    const at = folder.lastIndexOf('/');
+    const parent = at < 0 ? '' : folder.slice(0, at);
+    const entry = (await folderEntries(ctx, t, parent)).find((e) => e.name === folder.slice(at + 1));
+    if (entry?.mode !== SYMLINK_MODE) return null;
+    const file = await fetchFile(ctx, t, folder);
+    if (!file || file.encoding !== 'base64') return 'other';
+    return symlinkTarget(folder, decodeFile(file).trim()) === SKILL_STORE_FOLDER ? 'store' : 'other';
+  }
+
+  /** A link folder's entries and, when it lists nothing, whether that is because it is a symlink. */
+  async function folderInfo(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    folder: string,
+  ): Promise<{ link: FolderLink; entries: z.infer<typeof TreeEntries> }> {
+    const entries = await folderEntries(ctx, t, folder);
+    return { entries, link: entries.length > 0 ? null : await folderLinkKind(ctx, t, folder) };
+  }
+
+  /** The state of each link of each given `(folder, name)`. A folder that is a link to the store has every skill. */
   async function linkStates(
     ctx: ConnectionContext,
     t: RepoTarget,
@@ -350,8 +381,11 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: Gi
   ): Promise<SkillLink[]> {
     const out: SkillLink[] = [];
     for (const folder of folders) {
-      const entries = await folderEntries(ctx, t, folder);
-      for (const name of names) out.push({ folder, name, state: await linkStateIn(ctx, t, folder, name, entries) });
+      const { entries, link } = await folderInfo(ctx, t, folder);
+      for (const name of names) {
+        const state = link === null ? await linkStateIn(ctx, t, folder, name, entries) : FOLDER_LINK_STATE[link];
+        out.push({ folder, name, state });
+      }
     }
     return out;
   }
@@ -419,10 +453,17 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: Gi
       const linkFolders = t.linkFolders ?? [];
       if (path === skillPath(SKILL_STORE_FOLDER, name) && linkFolders.length > 0) {
         // A new shared skill and its links are one commit, so a skill is never created without its links. A taken link
-        // path (anything there at all) stops it before anything is written.
-        const states = await linkStates(ctx, t, linkFolders, [name]);
-        if (states.some((s) => s.state !== 'missing')) throw new PluginError('conflict');
-        const changes: GitChange[] = [{ path, content: body }, ...linkFolders.map((f) => linkChange(f, name))];
+        // path (anything there at all) stops it before anything is written. A folder that is a link to the store
+        // already reaches the skill; one that leads elsewhere is taken. Nothing is written through either.
+        const todo: string[] = [];
+        for (const folder of linkFolders) {
+          const { entries, link } = await folderInfo(ctx, t, folder);
+          if (link === 'other') throw new PluginError('conflict');
+          if (link === 'store') continue;
+          if ((await linkStateIn(ctx, t, folder, name, entries)) !== 'missing') throw new PluginError('conflict');
+          todo.push(folder);
+        }
+        const changes: GitChange[] = [{ path, content: body }, ...todo.map((f) => linkChange(f, name))];
         return submit(ctx, t, 'create', name, message, path, gitWrite(ctx, t, message, changes));
       }
       const file: FileAction = { action: 'create', file_path: path, content, encoding: 'base64' };
@@ -435,8 +476,12 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: Gi
         // The shared skill and the links to it go in one commit. Only a link that resolves to this skill is removed:
         // a file, a folder or a link elsewhere at those paths is not ours.
         const changes: GitChange[] = [{ path: current.path, remove: true }];
-        for (const l of await linkStates(ctx, t, LINK_FOLDERS, [name])) {
-          if (l.state === 'linked') changes.push({ path: `${l.folder}/${name}`, remove: true });
+        for (const folder of LINK_FOLDERS) {
+          const { entries, link } = await folderInfo(ctx, t, folder);
+          // A folder that is itself a link is left alone: removing through it would change the store's own folder.
+          if (link === null && (await linkStateIn(ctx, t, folder, name, entries)) === 'linked') {
+            changes.push({ path: `${folder}/${name}`, remove: true });
+          }
         }
         return submit(ctx, t, 'delete', name, message, current.path, gitWrite(ctx, t, message, changes));
       }
@@ -459,16 +504,19 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: Gi
       }
       const created: { folder: string; name: string }[] = [];
       const conflicts: { folder: string; name: string }[] = [];
-      const entries = new Map<string, z.infer<typeof TreeEntries>>();
-      for (const folder of new Set(links.map((l) => l.folder)))
-        entries.set(folder, await folderEntries(ctx, t, folder));
+      const infos = new Map<string, Awaited<ReturnType<typeof folderInfo>>>();
+      for (const folder of new Set(links.map((l) => l.folder))) infos.set(folder, await folderInfo(ctx, t, folder));
       for (const { folder, name } of links) {
-        const state = await linkStateIn(ctx, t, folder, name, entries.get(folder) ?? []);
+        const info = infos.get(folder);
+        const state =
+          info === undefined || info.link === null
+            ? await linkStateIn(ctx, t, folder, name, info?.entries ?? [])
+            : FOLDER_LINK_STATE[info.link];
         if (state === 'conflict') conflicts.push({ folder, name });
         else if (state === 'missing') created.push({ folder, name });
       }
       if (created.length === 0) return { change: null, created, conflicts };
-      const label = created.length === 1 ? (created[0]?.name ?? 'links') : 'links';
+      const label = created.length === 1 ? (created[0]?.name ?? MANY_LINKS) : MANY_LINKS;
       const changes = created.map((l) => linkChange(l.folder, l.name));
       const change = await submit(
         ctx,

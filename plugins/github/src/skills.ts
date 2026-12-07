@@ -8,6 +8,7 @@ import {
   type SkillChangeResult,
   type SkillLink,
   SKILL_STORE_FOLDER,
+  isSkillLinkTarget,
   skillLinkTarget,
 } from '@agentdesk/plugin-sdk';
 import { splitRepoPath, type ApiResult, type GithubClient } from './client';
@@ -32,6 +33,12 @@ const KNOWN_SKILL_FOLDERS: readonly string[] = [
 ];
 /** The folders agents load skills from: where the symlinks to the shared store live (the known folders but the store). */
 const LINK_FOLDERS: readonly string[] = KNOWN_SKILL_FOLDERS.filter((f) => f !== SKILL_STORE_FOLDER);
+/** What a link folder that is a symlink leads to: the shared store, somewhere else, or (null) it is a real folder. */
+type FolderLink = 'store' | 'other' | null;
+/** How a folder symlink reads for every skill: a link to the store is linked, any other is a taken path. */
+const FOLDER_LINK_STATE = { store: 'linked', other: 'conflict' } as const;
+/** The change request label for several links at once: safe in a branch name, and never a valid skill name. */
+const MANY_LINKS = 'several_skills';
 /** Links followed when reading a skill folder or SKILL.md; a longer chain is treated as a loop. */
 const MAX_SYMLINK_HOPS = 5;
 /** How many skills a list reads at once: enough to hide GitHub latency, few enough to stay clear of its rate limits. */
@@ -450,6 +457,27 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     return 'conflict';
   }
 
+  /**
+   * Whether the link folder is itself a symlink (this repo has `.claude/skills` -> `../.agent/skills`): to the shared
+   * store, to somewhere else, or not a symlink at all. Nothing may ever be written through it.
+   */
+  async function folderLink(ctx: ConnectionContext, t: RepoTarget, folder: string): Promise<FolderLink> {
+    const entry = await entryAt(ctx, t, folder);
+    if (entry.kind !== 'symlink') return null;
+    return symlinkTarget(folder, entry.target) === SKILL_STORE_FOLDER ? 'store' : 'other';
+  }
+
+  /** `linkState`, except that a folder which is itself a link has every skill: linked when it leads to the store. */
+  async function stateIn(
+    ctx: ConnectionContext,
+    t: RepoTarget,
+    folder: string,
+    name: string,
+    link: FolderLink,
+  ): Promise<SkillLink['state']> {
+    return link === null ? linkState(ctx, t, folder, name) : FOLDER_LINK_STATE[link];
+  }
+
   /** The skills in the shared store (a folder holding a SKILL.md), by name. */
   async function sharedSkillNames(ctx: ConnectionContext, t: RepoTarget): Promise<string[]> {
     const found = await skillDirNames(ctx, t, SKILL_STORE_FOLDER);
@@ -481,6 +509,12 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
       GitCommitResponse,
       (await client.request(auth, 'GET', `${base}/commits/${head}`)).data,
     ).tree.sha;
+    // A link is `<folder>/<name>` and points at exactly `.agent/skills/<name>`: nothing else is ever linked.
+    for (const change of changes) {
+      if (!('remove' in change) && change.mode === '120000' && !isSkillLinkTarget(change.path, change.content)) {
+        throw new PluginError('not_found');
+      }
+    }
     const tree: { path: string; mode: string; type: 'blob'; sha: string | null }[] = [];
     for (const change of changes) {
       if ('remove' in change) {
@@ -544,12 +578,20 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
         // A new shared skill and its links are one commit, so a skill is never created without its links. A taken path
         // (the skill, or a link spot holding anything but the link) stops it before anything is written.
         if ((await entryAt(ctx, t, path)).kind !== 'missing') throw new PluginError('conflict');
+        // A folder that is a link to the store already reaches the skill; one that leads elsewhere is taken. Nothing
+        // is written through either.
+        const todo: string[] = [];
         for (const folder of linkFolders) {
-          if ((await linkState(ctx, t, folder, name)) !== 'missing') throw new PluginError('conflict');
+          const link = await folderLink(ctx, t, folder);
+          if (link === 'store') continue;
+          if (link === 'other' || (await linkState(ctx, t, folder, name)) !== 'missing') {
+            throw new PluginError('conflict');
+          }
+          todo.push(folder);
         }
         const changes: TreeChange[] = [
           { path, content: body, mode: '100644' },
-          ...linkFolders.map((folder): TreeChange => ({
+          ...todo.map((folder): TreeChange => ({
             path: `${folder}/${name}`,
             content: skillLinkTarget(folder, name),
             mode: '120000',
@@ -582,8 +624,10 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
         // a file, a folder or a link elsewhere at those paths is not ours.
         const changes: TreeChange[] = [{ path: current.path, remove: true }];
         for (const folder of LINK_FOLDERS) {
-          if ((await linkState(ctx, t, folder, name)) === 'linked')
+          // A folder that is itself a link is left alone: removing through it would change the store's own folder.
+          if ((await folderLink(ctx, t, folder)) === null && (await linkState(ctx, t, folder, name)) === 'linked') {
             changes.push({ path: `${folder}/${name}`, remove: true });
+          }
         }
         return submit(ctx, t, 'delete', name, current.path, message, (branch) =>
           commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes),
@@ -597,8 +641,12 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     async listSkillLinks(ctx, t) {
       const folders = t.linkFolders ?? [];
       const names = folders.length > 0 ? await sharedSkillNames(ctx, t) : [];
+      const kinds = new Map<string, FolderLink>();
+      for (const folder of folders) kinds.set(folder, names.length > 0 ? await folderLink(ctx, t, folder) : null);
       const pairs = folders.flatMap((folder) => names.map((name) => ({ folder, name })));
-      const states = await mapBounded(pairs, LIST_SKILLS_CONCURRENCY, (p) => linkState(ctx, t, p.folder, p.name));
+      const states = await mapBounded(pairs, LIST_SKILLS_CONCURRENCY, (p) =>
+        stateIn(ctx, t, p.folder, p.name, kinds.get(p.folder) ?? null),
+      );
       return pairs.map((p, i): SkillLink => ({ ...p, state: states[i] ?? 'conflict' }));
     },
 
@@ -607,10 +655,12 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
       const names = new Set(await sharedSkillNames(ctx, t));
       const created: { folder: string; name: string }[] = [];
       const conflicts: { folder: string; name: string }[] = [];
+      const kinds = new Map<string, FolderLink>();
       for (const { folder, name } of links) {
         // Only links to skills in the shared store, inside the project's agent folders.
         if (!allowed.has(folder) || !names.has(name)) throw notFound();
-        const state = await linkState(ctx, t, folder, name);
+        if (!kinds.has(folder)) kinds.set(folder, await folderLink(ctx, t, folder));
+        const state = await stateIn(ctx, t, folder, name, kinds.get(folder) ?? null);
         if (state === 'conflict') conflicts.push({ folder, name });
         else if (state === 'missing') created.push({ folder, name });
       }
@@ -620,7 +670,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
         content: skillLinkTarget(folder, name),
         mode: '120000',
       }));
-      const label = created.length === 1 ? (created[0]?.name ?? 'links') : 'links';
+      const label = created.length === 1 ? (created[0]?.name ?? MANY_LINKS) : MANY_LINKS;
       const change = await submit(ctx, t, 'link', label, `${SKILL_STORE_FOLDER}/${label}`, message, (branch) =>
         commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes),
       );

@@ -383,3 +383,91 @@ describe('skills stored before the shared store', () => {
     expect(skills.map((s) => `${s.folder}:${s.name}`)).toEqual(['.agent/skills:deploy', '.claude/skills:old']);
   });
 });
+
+describe('a link folder that is itself a symlink (this repo: .claude/skills -> ../.agent/skills)', () => {
+  const folderLink = (to: string): RecordedExchange => ex('GET', `${CONTENTS}/.claude/skills`, 200, link(to));
+  const viaStore = folderLink('../.agent/skills');
+  const foreign = folderLink('../elsewhere');
+  const store = ex('GET', `${CONTENTS}/.agent/skills`, 200, [{ name: 'deploy', type: 'dir' }]);
+  const file = ex('GET', `${CONTENTS}/.agent/skills/deploy/SKILL.md`, 200, skillFile);
+  const noWrites = (t: { seen: Seen[] }): Seen[] =>
+    t.seen.filter((s) => s.method !== 'GET' && !s.url.includes('access_tokens'));
+
+  it('reads as linked when it resolves to the store, and as a conflict when it leads elsewhere', async () => {
+    const one = { ...target, linkFolders: ['.claude/skills'] };
+    const ok = spied([mint, store, file, viaStore]);
+    await expect(codeOf(ok.fetch).listSkillLinks(conn, one)).resolves.toEqual([
+      { folder: '.claude/skills', name: 'deploy', state: 'linked' },
+    ]);
+    const bad = spied([mint, store, file, foreign]);
+    await expect(codeOf(bad.fetch).listSkillLinks(conn, one)).resolves.toEqual([
+      { folder: '.claude/skills', name: 'deploy', state: 'conflict' },
+    ]);
+  });
+
+  it('a new skill is linked in the other folders only: nothing is written through the folder link', async () => {
+    const t = spied([mint, viaStore, unprotected, ...treeCommit()]);
+    await codeOf(t.fetch).writeSkill(conn, target, create);
+    expect(bodyOf(t.seen.find((s) => s.url === `${GIT}/trees`)).tree).toEqual([
+      { path: '.agent/skills/new-skill/SKILL.md', mode: '100644', type: 'blob', sha: 'blob1' },
+      { path: '.agents/skills/new-skill', mode: '120000', type: 'blob', sha: 'blob1' },
+    ]);
+  });
+
+  it('a folder link to somewhere else stops a create with a conflict, writing nothing', async () => {
+    const t = spied([mint, foreign, unprotected, ...treeCommit()]);
+    await expect(codeOf(t.fetch).writeSkill(conn, target, create)).rejects.toMatchObject({ code: 'conflict' });
+    expect(noWrites(t)).toEqual([]);
+  });
+
+  it('repair reports a folder link to the store as linked and a foreign one as a conflict, writing nothing', async () => {
+    const input = { links: [{ folder: '.claude/skills', name: 'deploy' }], message: 'm' };
+    const ok = spied([mint, store, file, viaStore]);
+    await expect(codeOf(ok.fetch).createSkillLinks(conn, target, input)).resolves.toEqual({
+      change: null,
+      created: [],
+      conflicts: [],
+    });
+    const bad = spied([mint, store, file, foreign]);
+    await expect(codeOf(bad.fetch).createSkillLinks(conn, target, input)).resolves.toEqual({
+      change: null,
+      created: [],
+      conflicts: [{ folder: '.claude/skills', name: 'deploy' }],
+    });
+    expect(noWrites(ok)).toEqual([]);
+    expect(noWrites(bad)).toEqual([]);
+  });
+
+  it('a delete leaves the folder link alone', async () => {
+    const t = spied([
+      mint,
+      ex('GET', `${CONTENTS}/.agent/skills/deploy/SKILL.md`, 200, skillFile),
+      viaStore,
+      unprotected,
+      ...treeCommit(),
+    ]);
+    await codeOf(t.fetch).deleteSkill(conn, target, { name: 'deploy', message: 'rm' });
+    expect(bodyOf(t.seen.find((s) => s.url === `${GIT}/trees`)).tree).toEqual([
+      { path: '.agent/skills/deploy/SKILL.md', mode: '100644', type: 'blob', sha: null },
+    ]);
+  });
+
+  it('several new links in one pull request are not titled like a skill name', async () => {
+    const t = spied([
+      mint,
+      store,
+      file,
+      protectedBranch,
+      ex('POST', `${REPO}/git/refs`, 201, {}),
+      ...treeCommit(`agent-desk/skill-link-several_skills-${NOW.getTime().toString(36)}`),
+      ex('POST', `${REPO}/pulls`, 201, { number: 5, html_url: 'https://github.com/acme/widgets/pull/5' }),
+    ]);
+    const links = [
+      { folder: '.claude/skills', name: 'deploy' },
+      { folder: '.agents/skills', name: 'deploy' },
+    ];
+    await codeOf(t.fetch).createSkillLinks(conn, target, { links, message: 'm' });
+    const pull = bodyOf(t.seen.find((s) => s.url === `${REPO}/pulls`));
+    expect(pull.title).toBe('Link skill: several_skills');
+  });
+});
