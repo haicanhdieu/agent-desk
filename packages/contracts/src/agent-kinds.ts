@@ -113,9 +113,9 @@ export function isEffortSupported(kind: AgentKind, effort: string): boolean {
   return AGENT_KIND_CAPABILITIES[kind].effortLevels.includes(effort);
 }
 
-/** The folder Codex and OpenCode share; searched after OpenCode's own folder. Claude Code does not read it. */
 /** The one place skills are stored (`<folder>/<name>/SKILL.md`); each agent's own folder holds symlinks to it. */
 export const SKILL_STORE_FOLDER = '.agent/skills';
+/** The folder Codex and OpenCode share; searched after OpenCode's own folder. Claude Code does not read it. */
 export const SKILL_FOLDER_GENERIC = '.agents/skills';
 
 /** The project folder each agent's CLI keeps its own skills in. */
