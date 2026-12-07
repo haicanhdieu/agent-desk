@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PluginError } from '@agentdesk/plugin-sdk';
@@ -39,6 +39,29 @@ function assertSafePath(path: string): void {
 }
 
 /** Git's own wording for a push the remote turned down because the branch moved, or a ref that already exists. */
+/**
+ * Refuses a path whose parent folders, inside the clone, are anything but real directories (a committed symlink such as
+ * `.agent -> /etc` would send the write outside the clone). A folder that does not exist yet is fine: it is created fresh.
+ * With `file`, an existing target that is a symlink is refused too, because writing a file follows it.
+ */
+async function assertNoLinkedAncestor(repo: string, path: string, file: boolean): Promise<void> {
+  const parts = path.split('/');
+  let at = repo;
+  for (const [n, part] of parts.entries()) {
+    at = join(at, part);
+    const last = n === parts.length - 1;
+    if (last && !file) return;
+    let info;
+    try {
+      info = await lstat(at);
+    } catch (e) {
+      if (e instanceof Error && 'code' in e && e.code === 'ENOENT') return;
+      throw new PluginError('unavailable');
+    }
+    if (info.isSymbolicLink() || (!last && !info.isDirectory())) throw new PluginError('not_found');
+  }
+}
+
 const MOVED = /non-fast-forward|fetch first|stale info|already exists|failed to update ref/i;
 /** A credential the host refused. */
 const REFUSED =
@@ -101,6 +124,8 @@ export async function commitAndPush(
     if (i.branch !== i.base) await run(['checkout', '--quiet', '-b', i.branch], repo);
     for (const c of i.changes) {
       const file = join(repo, c.path);
+      // The clone is the repo's own content: a committed symlink must never steer a write or delete out of it.
+      await assertNoLinkedAncestor(repo, c.path, !('remove' in c) && !('symlink' in c && c.symlink));
       if ('remove' in c) {
         await rm(file, { force: true, recursive: false });
         continue;
