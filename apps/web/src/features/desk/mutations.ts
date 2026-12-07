@@ -21,8 +21,8 @@ export interface CommitSkillInput {
   name: string;
   body: string;
   message: string;
-  /** The sha the edit started from; the server refuses the commit when the skill moved on since. */
-  sha: string;
+  /** The sha the edit started from; the server refuses the commit when the skill moved on since. Omitted for a new skill. */
+  sha?: string;
 }
 
 export function useCommitSkill(org: string, projectId: string) {
