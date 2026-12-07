@@ -92,6 +92,61 @@ test('ticket and PR numbers on the Run Board open GitHub in a new window', async
   await expect(groupTicket).toHaveAttribute('rel', 'noopener noreferrer');
 });
 
+/**
+ * The external-link icon on the right of a group header row: the only "Open …" link in a row that has no Run link.
+ * Its label is "Open in <provider>" once the provider catalog has loaded, "Open #N in GitHub" before that.
+ */
+const groupOpenLink = (page: Page): Locator =>
+  page
+    .getByRole('row')
+    .filter({ hasNot: page.getByRole('link', { name: /^Run \d+$/ }) })
+    .filter({ has: page.getByRole('link', { name: /^Open / }) })
+    .getByRole('link', { name: /^Open / });
+
+test.describe('the group row external link', () => {
+  for (const { label, kind, number, url } of [
+    {
+      label: 'ticket',
+      kind: 'issue' as const,
+      number: 142,
+      url: 'https://github.com/harbor-labs/invoicer-api/issues/142',
+    },
+    {
+      label: 'pull request',
+      kind: 'pr' as const,
+      number: 148,
+      url: 'https://github.com/harbor-labs/invoicer-api/pull/148',
+    },
+  ]) {
+    test(`opening the ${label} from a group row keeps the Run List open and shows it in a new tab`, async ({
+      page,
+      context,
+    }) => {
+      await seedLists(page, { ticketRuns: [{ kind, number }] });
+      // The popup must not reach the internet: answer it with a stub page, then read the address it asked for.
+      await context.route('https://github.com/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<title>GitHub</title>' }),
+      );
+      const runsUrl = `/o/${ORG}/p/${INVOICER_API}/runs`;
+      await page.goto(runsUrl);
+      const link = groupOpenLink(page);
+      await expect(link).toHaveAttribute('href', url);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+
+      const opened = page.waitForEvent('popup');
+      await link.click();
+      const popup = await opened;
+      await popup.waitForLoadState();
+      await expect(popup).toHaveTitle('GitHub');
+      expect(popup.url()).toBe(url);
+      // The Run List stays where it was, so the ticket opened in the other tab only.
+      expect(new URL(page.url()).pathname).toBe(runsUrl);
+      await expect(link).toBeVisible();
+    });
+  }
+});
+
 test('the Run List shows the routing rule command in a Routing rule column instead of Skill', async ({ page }) => {
   await openRunsPage(page, 4);
   await expect(page.getByRole('columnheader', { name: 'Routing rule' })).toBeVisible();
