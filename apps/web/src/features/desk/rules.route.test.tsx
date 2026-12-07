@@ -65,7 +65,9 @@ describe('desk rules route', () => {
     );
     expect(screen.getByText(/^14 runs in 30 days · last /)).toBeInTheDocument();
     expect(screen.getAllByText('Never ran').length).toBeGreaterThan(0);
-    expect(screen.getByText(/Skill docs-update is not in \.claude\/skills\/ on main/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Skill docs-update is not in \.agent\/skills\/ or \.claude\/skills\/ on main/),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Change' })).toHaveAttribute('href', `${base}/desk/agent?tab=limits`);
     expect(screen.getByRole('link', { name: 'Runs, Ignored' })).toHaveAttribute('href', `${base}/runs?filter=ignored`);
     expect(screen.queryByRole('complementary')).toBeNull();
@@ -997,7 +999,7 @@ describe('rule agent without the agent list', () => {
     expect(form).toHaveTextContent("From the project's skill folders on main.");
     expect(form).not.toHaveTextContent('.claude/skills/');
     release();
-    await waitFor(() => expect(form).toHaveTextContent('From .agents/skills/ on main.'));
+    await waitFor(() => expect(form).toHaveTextContent('From .agent/skills/, .agents/skills/ on main.'));
   });
 
   it('while the agents load a row does not read Unavailable agent, then shows the real name', async () => {

@@ -79,7 +79,7 @@ test('the Skills header and path line stay in view while the skill list scrolls'
   const list = page.getByRole('navigation', { name: 'Skills' });
   // In the shell the title and the folder line are the page header's, above the list.
   const head = page.getByRole('heading', { level: 1, name: 'Skills' });
-  const path = page.getByText(/^\.claude\/skills\/ on /);
+  const path = page.getByText(/^\.agent\/skills\/ or \.claude\/skills\/ on /);
   await expect(head).toBeVisible();
   const before = { head: await box(head), path: await box(path) };
 
