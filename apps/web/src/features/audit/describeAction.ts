@@ -49,6 +49,7 @@ const QUALIFIER_NOUN: Record<string, string> = {
   session: 'session',
   role: 'role',
   link: 'account link',
+  links: 'skill links',
   default: 'default agent',
   platformresourceallocations: 'resource limits',
   orgresourceallocations: 'resource limits',
