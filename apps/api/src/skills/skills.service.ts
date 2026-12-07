@@ -3,7 +3,6 @@ import { eq } from 'drizzle-orm';
 import { agents, projects, withOrg, type Db } from '@agentdesk/db';
 import {
   AgentKind,
-  SKILL_STORE_FOLDER,
   skillFolders,
   skillLinkFolder,
   skillLinkFolders,
@@ -206,9 +205,9 @@ export class SkillsService {
   async links(org: OrgContext, projectId: string): Promise<SkillLinksResponse> {
     const { host, project, agents: configured } = await this.codeHostFor(org, projectId);
     try {
-      const skills = await host.listSkills(project);
-      const skillCount = skills.filter((s) => s.path.startsWith(`${SKILL_STORE_FOLDER}/`)).length;
-      const states = skillCount === 0 ? [] : await host.listSkillLinks(project);
+      // One scan: the links list holds every shared skill once per agent folder, so it also gives the count.
+      const states = await host.listSkillLinks(project);
+      const skillCount = new Set(states.map((l) => l.name)).size;
       return {
         skillCount,
         agents: configured.map((a): AgentSkillLinksDto => {

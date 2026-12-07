@@ -29,6 +29,9 @@ export const deskQueries = {
     queryOptions({
       queryKey: [...skillsKey(org, projectId), 'links'] as const,
       queryFn: () => api.skills.links({ params: { projectId } }),
+      // A scan costs a provider call per skill and agent folder. A skill change or a repair invalidates it, so a minute
+      // of staleness only affects a change made outside the app.
+      staleTime: 60_000,
     }),
   skill: (org: string, projectId: string, name: string) =>
     queryOptions({

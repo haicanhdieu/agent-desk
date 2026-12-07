@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { SlugName, Timestamp } from './common';
 
+/** The longest commit message a skill write or delete accepts. */
+export const SKILL_MESSAGE_MAX = 2000;
+
 export const SkillName = SlugName;
 export type SkillName = z.infer<typeof SkillName>;
 
@@ -17,7 +20,8 @@ export type SkillDto = z.infer<typeof SkillDto>;
 
 export const PutSkillRequest = z.object({
   body: z.string(),
-  message: z.string().min(1),
+  // The message becomes a commit message passed to git as one argument: a bounded length keeps it far from the OS limit.
+  message: z.string().min(1).max(SKILL_MESSAGE_MAX),
   sha: z.string().optional(),
 });
 export type PutSkillRequest = z.infer<typeof PutSkillRequest>;
@@ -44,7 +48,7 @@ export type PutSkillResponse = SkillChangeResponse;
 export const DeleteSkillResponse = SkillChangeResponse;
 export type DeleteSkillResponse = SkillChangeResponse;
 
-export const DeleteSkillQuery = z.object({ message: z.string().optional() });
+export const DeleteSkillQuery = z.object({ message: z.string().max(SKILL_MESSAGE_MAX).optional() });
 export type DeleteSkillQuery = z.infer<typeof DeleteSkillQuery>;
 
 /** `linked`: the agent's folder links every shared skill. `missing`: some links are absent. `conflict`: a path is taken. */

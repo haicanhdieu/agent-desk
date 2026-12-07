@@ -104,7 +104,7 @@ export function SkillLinksPanel({
 }: SkillLinksPanelProps) {
   if (loading) {
     return (
-      <div className={styles.panel} aria-busy="true" aria-label="Agent skill links">
+      <div className={styles.panel} role="status" aria-busy="true" aria-label="Agent skill links">
         <Skeleton variant="text" lines={2} />
       </div>
     );
