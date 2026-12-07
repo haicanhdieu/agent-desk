@@ -92,6 +92,19 @@ describe('skill symlinks: create', () => {
     expect(listed.items.map((s) => s.path)).toEqual([`${SHARED}/fix/SKILL.md`]);
   });
 
+  it('a new skill is one file in .agent/skills and a link in the folder of every configured agent, none missing', async () => {
+    const p = await fresh();
+    await addAgent(p.projectId, 'codex', 'Codex all');
+    await addAgent(p.projectId, 'opencode', 'Open all');
+    expect((await putSkill(p.projectId, 'every')).statusCode).toBe(200);
+    expect(await store.listSkillNames(p.repoPath, SHARED)).toEqual(['every']);
+    for (const folder of [CLAUDE, CODEX, OPENCODE]) {
+      expect(await store.linkState(p.repoPath, `${folder}/every.md`, `${contractLinkTarget(folder, 'every')}.md`)).toBe(
+        'linked',
+      );
+    }
+  });
+
   it('agents that share a provider folder get one link, and an edit changes only the shared file', async () => {
     const p = await fresh();
     await addAgent(p.projectId, 'claude', 'Claude A');
