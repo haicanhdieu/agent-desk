@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ConnectionContext, PluginDeps, RepoTarget } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GitlabClient } from '../src/client';
 import { readGitlabConfig } from '../src/config';
 import { execGit, type GitRunner } from '../src/git';
@@ -195,6 +195,23 @@ describe('GitLab skill links: git writes', () => {
     });
     // Nothing of the token is left in the clone's own config either (it was never written there).
     expect(calls.some((c) => c.args.includes('config'))).toBe(false);
+  });
+
+  it('git inherits the private CA and proxy settings of the API process, and nothing else of its environment', async () => {
+    vi.stubEnv('GIT_SSL_CAINFO', '/etc/ssl/corp-ca.pem');
+    vi.stubEnv('HTTPS_PROXY', 'http://proxy.internal:3128');
+    vi.stubEnv('UNRELATED_SECRET', 'nope');
+    try {
+      const { store } = storeOf([branch(false)], localGit);
+      await store.writeSkill(ctx, target, create);
+      expect(calls[0]?.env).toMatchObject({
+        GIT_SSL_CAINFO: '/etc/ssl/corp-ca.pem',
+        HTTPS_PROXY: 'http://proxy.internal:3128',
+      });
+      expect(calls[0]?.env).not.toHaveProperty('UNRELATED_SECRET');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('on a protected branch it pushes a new branch and opens a merge request; main is untouched', async () => {

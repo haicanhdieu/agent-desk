@@ -21,7 +21,8 @@ export type SkillDto = z.infer<typeof SkillDto>;
 export const PutSkillRequest = z.object({
   body: z.string(),
   // The message becomes a commit message passed to git as one argument: a bounded length keeps it far from the OS limit.
-  message: z.string().min(1).max(SKILL_MESSAGE_MAX),
+  // Trimmed first: a blank message would make git abort with "empty commit message".
+  message: z.string().trim().min(1).max(SKILL_MESSAGE_MAX),
   sha: z.string().optional(),
 });
 export type PutSkillRequest = z.infer<typeof PutSkillRequest>;

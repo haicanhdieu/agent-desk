@@ -77,9 +77,11 @@ const bodyOf = (s: Seen | undefined): Record<string, unknown> => JSON.parse(s?.b
 const branchUrl = `${REPO}/branches/main`;
 const unprotected = ex('GET', branchUrl, 200, { protected: false, commit: { sha: 'base1' } });
 const protectedBranch = ex('GET', branchUrl, 200, { protected: true, commit: { sha: 'base1' } });
+/** The default branch's head, read before the checks of a tree commit and used as its parent. */
+const mainHead = ex('GET', `${GIT}/ref/heads/main`, 200, { object: { sha: 'base1' } });
 /** The Git Data API calls of one tree commit; `branch` is the ref it moves. */
 const treeCommit = (branch = 'main', commit = 'c9'): RecordedExchange[] => [
-  ex('GET', `${GIT}/ref/heads/${branch}`, 200, { object: { sha: 'base1' } }),
+  mainHead,
   ex('GET', `${GIT}/commits/base1`, 200, { tree: { sha: 'tree0' } }),
   ex('POST', `${GIT}/blobs`, 201, { sha: 'blob1' }),
   ex('POST', `${GIT}/trees`, 201, { sha: 'tree1' }),
@@ -153,7 +155,12 @@ describe('writeSkill with agent links', () => {
   });
 
   it('stops with a conflict when the shared skill already exists', async () => {
-    const t = spied([mint, ex('GET', `${CONTENTS}/.agent/skills/new-skill/SKILL.md`, 200, skillFile), unprotected]);
+    const t = spied([
+      mint,
+      mainHead,
+      ex('GET', `${CONTENTS}/.agent/skills/new-skill/SKILL.md`, 200, skillFile),
+      unprotected,
+    ]);
     await expect(codeOf(t.fetch).writeSkill(conn, target, create)).rejects.toMatchObject({ code: 'conflict' });
   });
 
@@ -161,6 +168,17 @@ describe('writeSkill with agent links', () => {
     const moved = treeCommit().map((e) => (e.method === 'PATCH' ? ex('PATCH', `${GIT}/refs/heads/main`, 422) : e));
     const t = spied([mint, unprotected, ...moved]);
     await expect(codeOf(t.fetch).writeSkill(conn, target, create)).rejects.toMatchObject({ code: 'conflict' });
+  });
+
+  it('reads the branch head before any check and builds the commit on it, so a path taken meanwhile is a conflict', async () => {
+    const t = spied([mint, unprotected, ...treeCommit()]);
+    await codeOf(t.fetch).writeSkill(conn, target, create);
+    const heads = t.seen.filter((s) => s.url === `${GIT}/ref/heads/main`);
+    expect(heads).toHaveLength(1);
+    const firstCheck = t.seen.findIndex((s) => s.url === `${CONTENTS}/.agent/skills/new-skill/SKILL.md`);
+    expect(firstCheck).toBeGreaterThan(-1);
+    expect(t.seen.indexOf(heads[0] as Seen)).toBeLessThan(firstCheck);
+    expect(bodyOf(t.seen.find((s) => s.url === `${GIT}/commits` && s.method === 'POST')).parents).toEqual(['base1']);
   });
 
   it('with no agent folders to link it is a plain file write', async () => {
@@ -328,6 +346,7 @@ describe('createSkillLinks', () => {
   it('with nothing missing there is no commit at all', async () => {
     const t = spied([
       mint,
+      mainHead,
       store,
       file,
       ex('GET', `${CONTENTS}/.claude/skills/deploy`, 200, link('../../.agent/skills/deploy')),
@@ -359,7 +378,7 @@ describe('createSkillLinks', () => {
     ['a folder that is not one of the project agents', { folder: '.opencode/skills', name: 'deploy' }],
     ['a folder that climbs out of the repo', { folder: '../..', name: 'deploy' }],
   ])('refuses %s', async (_, one) => {
-    const t = spied([mint, store, file]);
+    const t = spied([mint, mainHead, store, file]);
     await expect(codeOf(t.fetch).createSkillLinks(conn, target, { ...input, links: [one] })).rejects.toMatchObject({
       code: 'not_found',
     });
@@ -422,13 +441,13 @@ describe('a link folder that is itself a symlink (this repo: .claude/skills -> .
 
   it('repair reports a folder link to the store as linked and a foreign one as a conflict, writing nothing', async () => {
     const input = { links: [{ folder: '.claude/skills', name: 'deploy' }], message: 'm' };
-    const ok = spied([mint, store, file, viaStore]);
+    const ok = spied([mint, mainHead, store, file, viaStore]);
     await expect(codeOf(ok.fetch).createSkillLinks(conn, target, input)).resolves.toEqual({
       change: null,
       created: [],
       conflicts: [],
     });
-    const bad = spied([mint, store, file, foreign]);
+    const bad = spied([mint, mainHead, store, file, foreign]);
     await expect(codeOf(bad.fetch).createSkillLinks(conn, target, input)).resolves.toEqual({
       change: null,
       created: [],

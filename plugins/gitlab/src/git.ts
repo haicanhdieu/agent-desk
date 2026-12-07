@@ -12,11 +12,27 @@ export type GitRunner = (
 
 /** One path of a commit: a regular file, a symlink (git mode 120000) to a relative target, or a path to remove. */
 export type GitChange =
-  | { path: string; content: string; symlink?: false }
+  /** `create`: the file must not exist yet; a file already there (taken since the caller looked) is a conflict. */
+  | { path: string; content: string; symlink?: false; create?: true }
   | { path: string; symlink: true; target: string }
   | { path: string; remove: true };
 
 const GIT_TIMEOUT_MS = 60_000;
+/** The only environment git inherits besides its own settings: where its TLS trust and proxy come from. */
+const NETWORK_ENV = [
+  'GIT_SSL_CAINFO',
+  'GIT_SSL_CAPATH',
+  'SSL_CERT_FILE',
+  'SSL_CERT_DIR',
+  'HTTPS_PROXY',
+  'https_proxy',
+  'HTTP_PROXY',
+  'http_proxy',
+  'ALL_PROXY',
+  'all_proxy',
+  'NO_PROXY',
+  'no_proxy',
+] as const;
 const MAX_OUTPUT = 1024 * 1024;
 const PATH_SEGMENT = /^[A-Za-z0-9._-]+$/;
 /** The commit author. A bot identity: the person behind the change is in the commit message and the audit log. */
@@ -115,6 +131,11 @@ export async function commitAndPush(
     GIT_CONFIG_KEY_1: 'http.followRedirects',
     GIT_CONFIG_VALUE_1: 'false',
   };
+  // A self-hosted GitLab behind a private CA or a proxy works over REST only if git sees the same settings.
+  for (const key of NETWORK_ENV) {
+    const value = process.env[key];
+    if (value) env[key] = value;
+  }
   const run = (args: readonly string[], cwd: string): Promise<string> => git(args, { cwd, env });
   try {
     try {
@@ -133,9 +154,19 @@ export async function commitAndPush(
       }
       await mkdir(dirname(file), { recursive: true });
       if ('symlink' in c && c.symlink) await symlink(c.target, file);
-      else await writeFile(file, c.content, 'utf8');
+      else {
+        try {
+          // `wx` fails on an existing path, so a skill that appeared after the caller's check is never overwritten.
+          await writeFile(file, c.content, { encoding: 'utf8', flag: c.create ? 'wx' : 'w' });
+        } catch (e) {
+          if (c.create && e instanceof Error && 'code' in e && e.code === 'EEXIST') throw new PluginError('conflict');
+          throw e;
+        }
+      }
     }
-    await run(['-c', 'core.symlinks=true', 'add', '--all'], repo);
+    // `--force`: a repo may ignore the agent folders (`.claude/`, `.agents/`), and an ignored link would be skipped
+    // silently, leaving a push that succeeds without its links.
+    await run(['-c', 'core.symlinks=true', 'add', '--force', '--all'], repo);
     await run([...IDENTITY, 'commit', '--quiet', '--no-gpg-sign', '-m', i.message], repo);
     const sha = (await run(['rev-parse', 'HEAD'], repo)).trim();
     try {

@@ -488,8 +488,24 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
   }
 
   /**
-   * One commit of several paths, symlinks included, through the Git Data API: blobs, a tree on top of the branch's
-   * tree, a commit, and a fast-forward of the branch (never forced, so a concurrent change is a conflict).
+   * The head of the default branch. Read it before the checks that decide a write and hand it to `commitTree` as the
+   * parent: a branch that moved after the checks then fails the fast-forward (a conflict) and no path is overwritten.
+   */
+  async function headOf(ctx: ConnectionContext, t: RepoTarget): Promise<string> {
+    const { owner, repo } = splitRepoPath(t.repoPath);
+    const branch = safeRef(t.defaultBranch ?? 'main');
+    const res = await client.request(
+      client.authFor(ctx),
+      'GET',
+      `/repos/${owner}/${repo}/git/ref/heads/${pathSegments(branch)}`,
+    );
+    return client.parse(RefResponse, res.data).object.sha;
+  }
+
+  /**
+   * One commit of several paths, symlinks included, through the Git Data API: blobs, a tree on top of the parent's
+   * tree, a commit, and a fast-forward of the branch to it (never forced, so a branch that is no longer at `head`, or
+   * any concurrent change, is a conflict).
    */
   async function commitTree(
     ctx: ConnectionContext,
@@ -497,14 +513,11 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     branch: string,
     message: string,
     changes: readonly TreeChange[],
+    head: string,
   ): Promise<string> {
     const { owner, repo } = splitRepoPath(t.repoPath);
     const auth = client.authFor(ctx);
     const base = `/repos/${owner}/${repo}/git`;
-    const head = client.parse(
-      RefResponse,
-      (await client.request(auth, 'GET', `${base}/ref/heads/${pathSegments(branch)}`)).data,
-    ).object.sha;
     const baseTree = client.parse(
       GitCommitResponse,
       (await client.request(auth, 'GET', `${base}/commits/${head}`)).data,
@@ -577,7 +590,9 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
       const linkFolders = t.linkFolders ?? [];
       if (!sha && path === skillPath(SKILL_STORE_FOLDER, name) && linkFolders.length > 0) {
         // A new shared skill and its links are one commit, so a skill is never created without its links. A taken path
-        // (the skill, or a link spot holding anything but the link) stops it before anything is written.
+        // (the skill, or a link spot holding anything but the link) stops it before anything is written. The head is
+        // read first, so a path taken after the checks makes the commit a conflict instead of being overwritten.
+        const head = await headOf(ctx, t);
         if ((await entryAt(ctx, t, path)).kind !== 'missing') throw new PluginError('conflict');
         // A folder that is a link to the store already reaches the skill; one that leads elsewhere is taken. Nothing
         // is written through either.
@@ -599,7 +614,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
           })),
         ];
         return submit(ctx, t, 'create', name, path, message, (branch) =>
-          commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes),
+          commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes, head),
         );
       }
       return submit(ctx, t, sha ? 'update' : 'create', name, path, message, (branch) =>
@@ -623,6 +638,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
       if (current.folder === SKILL_STORE_FOLDER) {
         // The shared skill and the links to it go in one commit. Only a link that resolves to this skill is removed:
         // a file, a folder or a link elsewhere at those paths is not ours.
+        const head = await headOf(ctx, t);
         const changes: TreeChange[] = [{ path: current.path, remove: true }];
         for (const folder of LINK_FOLDERS) {
           // A folder that is itself a link is left alone: removing through it would change the store's own folder.
@@ -631,7 +647,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
           }
         }
         return submit(ctx, t, 'delete', name, current.path, message, (branch) =>
-          commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes),
+          commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes, head),
         );
       }
       return submit(ctx, t, 'delete', name, current.path, message, (branch) =>
@@ -653,6 +669,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
 
     async createSkillLinks(ctx, t, { links, message }) {
       const allowed = new Set(t.linkFolders ?? []);
+      const head = await headOf(ctx, t);
       const names = new Set(await sharedSkillNames(ctx, t));
       const created: { folder: string; name: string }[] = [];
       const conflicts: { folder: string; name: string }[] = [];
@@ -673,7 +690,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
       }));
       const label = created.length === 1 ? (created[0]?.name ?? MANY_LINKS) : MANY_LINKS;
       const change = await submit(ctx, t, 'link', label, `${SKILL_STORE_FOLDER}/${label}`, message, (branch) =>
-        commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes),
+        commitTree(ctx, t, branch ?? safeRef(t.defaultBranch ?? 'main'), message, changes, head),
       );
       return { change, created, conflicts };
     },

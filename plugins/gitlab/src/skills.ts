@@ -463,7 +463,7 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: Gi
           if ((await linkStateIn(ctx, t, folder, name, entries)) !== 'missing') throw new PluginError('conflict');
           todo.push(folder);
         }
-        const changes: GitChange[] = [{ path, content: body }, ...todo.map((f) => linkChange(f, name))];
+        const changes: GitChange[] = [{ path, content: body, create: true }, ...todo.map((f) => linkChange(f, name))];
         return submit(ctx, t, 'create', name, message, path, gitWrite(ctx, t, message, changes));
       }
       const file: FileAction = { action: 'create', file_path: path, content, encoding: 'base64' };
