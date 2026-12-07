@@ -509,7 +509,8 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
       GitCommitResponse,
       (await client.request(auth, 'GET', `${base}/commits/${head}`)).data,
     ).tree.sha;
-    // A link is `<folder>/<name>` and points at exactly `.agent/skills/<name>`: nothing else is ever linked.
+    // A link is `<folder>/<name>` and points at exactly `.agent/skills/<name>`: nothing else is ever linked. Defence in
+    // depth: the folder table builds every change, so writeSkill cannot reach this throw; the predicate is tested in plugin-sdk.
     for (const change of changes) {
       if (!('remove' in change) && change.mode === '120000' && !isSkillLinkTarget(change.path, change.content)) {
         throw new PluginError('not_found');

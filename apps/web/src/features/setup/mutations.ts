@@ -249,6 +249,7 @@ async function refreshAgents(qc: QueryClient, org: string, projectId: string): P
   await Promise.all([
     qc.invalidateQueries({ queryKey: agentsKey(org, projectId) }),
     qc.invalidateQueries({ queryKey: deskQueries.agent(org, projectId).queryKey }),
+    qc.invalidateQueries({ queryKey: deskQueries.skillLinks(org, projectId).queryKey }),
     qc.invalidateQueries({ queryKey: checklistKey(org) }),
   ]);
 }

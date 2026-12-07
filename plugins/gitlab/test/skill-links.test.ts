@@ -445,6 +445,18 @@ describe('GitLab skill links: git writes', () => {
     expect(err).not.toHaveProperty('upstreamStatus', 403);
     const real = storeOf(empty, failWith('fatal: unable to access: The requested URL returned error: 403'));
     await expect(real.store.writeSkill(ctx, target, create)).rejects.toMatchObject({ upstreamStatus: 403 });
+    // git quotes the URL: a repo called access-denied-tool or protected-branch-tool is not a refused credential.
+    for (const word of ['access-denied-tool', 'protected-branch-tool', 'not-allowed-here']) {
+      const quoted = storeOf(
+        empty,
+        failWith(`fatal: unable to access 'https://gitlab.example/acme/${word}.git/': timed out`),
+      );
+      const e = await quoted.store.writeSkill(ctx, target, create).catch((x: unknown) => x);
+      expect(e).toMatchObject({ code: 'unavailable' });
+      expect(e).not.toHaveProperty('upstreamStatus', 403);
+    }
+    const remote = storeOf(empty, failWith('remote: HTTP Basic: Access denied'));
+    await expect(remote.store.writeSkill(ctx, target, create)).rejects.toMatchObject({ upstreamStatus: 403 });
   });
 
   it('git is told not to follow redirects', async () => {

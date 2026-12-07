@@ -65,7 +65,7 @@ async function assertNoLinkedAncestor(repo: string, path: string, file: boolean)
 const MOVED = /non-fast-forward|fetch first|stale info|already exists|failed to update ref/i;
 /** A credential the host refused. */
 const REFUSED =
-  /authentication failed|invalid credentials|http basic: access denied|returned error: 40[13]\b|not allowed|denied|protected branch/i;
+  /^fatal: authentication failed|^remote: .*(?:invalid credentials|http basic: access denied|not allowed|denied|protected branch)|returned error: 40[13]\b/im;
 
 function failure(e: unknown, stage: 'clone' | 'push'): PluginError {
   const stderr = e instanceof Error && 'stderr' in e ? String(e.stderr) : '';

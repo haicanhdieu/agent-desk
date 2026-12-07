@@ -19,6 +19,10 @@ describe('isSkillLinkTarget', () => {
     expect(isSkillLinkTarget('.claude/skills/ship', target)).toBe(false);
   });
 
+  it('refuses a link inside the store itself, which would loop', () => {
+    expect(isSkillLinkTarget('.agent/skills/ship', skillLinkTarget('.agent/skills', 'ship'))).toBe(false);
+  });
+
   it('refuses a path with no folder', () => {
     expect(isSkillLinkTarget('ship', skillLinkTarget('', 'ship'))).toBe(false);
   });

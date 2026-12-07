@@ -16,5 +16,8 @@ export function skillLinkTarget(folder: string, name: string): string {
 export function isSkillLinkTarget(path: string, target: string): boolean {
   const parts = path.split('/');
   const name = parts.at(-1);
-  return parts.length > 1 && name !== undefined && target === skillLinkTarget(parts.slice(0, -1).join('/'), name);
+  if (parts.length < 2 || name === undefined) return false;
+  const folder = parts.slice(0, -1).join('/');
+  // A link inside the store itself would point at its own folder: a loop.
+  return folder !== SKILL_STORE_FOLDER && target === skillLinkTarget(folder, name);
 }
