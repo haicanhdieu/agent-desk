@@ -161,6 +161,33 @@ function DeskSkillsPage() {
     );
   };
 
+  // A new skill is a local draft: nothing is written until it is submitted.
+  const [creating, setCreating] = useState(false);
+  const onCreate = (name: string, body: string, message: string) => {
+    if (committing.current) return;
+    committing.current = true;
+    setSubmission(undefined);
+    commit.mutate(
+      { name, body, message },
+      {
+        onSettled: () => {
+          committing.current = false;
+        },
+        onSuccess: (res) => {
+          if (res.kind === 'commit') {
+            toast.show({ tone: 'ok', title: `Skill saved to ${res.targetBranch}` });
+            setCreating(false);
+            void navigate({ search: (prev) => ({ ...prev, skill: name }) });
+            return;
+          }
+          // Pending review: the skill is not live yet, so the draft stays.
+          setSubmission({ action: 'save', ...res });
+        },
+        onError: (e) => toast.show(toastFromError(e)),
+      },
+    );
+  };
+
   const onConfirmDelete = (message: string) => {
     if (deleting === undefined) return;
     const name = deleting;
@@ -200,8 +227,16 @@ function DeskSkillsPage() {
       submission={submission}
       onDismissSubmission={() => setSubmission(undefined)}
       skillHref={skillHref}
+      creating={creating}
+      onNew={() => {
+        setSubmission(undefined);
+        setCreating(true);
+      }}
+      onCancelNew={() => setCreating(false)}
+      onCreate={onCreate}
       onSelect={(name) => {
         setSubmission(undefined);
+        setCreating(false);
         void navigate({ search: (prev) => ({ ...prev, skill: name }) });
       }}
       onCommit={onCommit}

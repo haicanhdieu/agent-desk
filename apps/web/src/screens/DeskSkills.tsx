@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Banner, Button, CommandChip, IconButton, LabelChip, SegmentedControl } from '@/ds';
+import { SkillName } from '@agentdesk/contracts';
+import { Banner, Button, CommandChip, Field, IconButton, LabelChip, SegmentedControl, TextInput } from '@/ds';
 import {
   CodeEditor,
   CommitBar,
@@ -81,6 +82,14 @@ export interface DeskSkillsProps {
   onCommit?(body: string, message: string): void;
   /** The draft was discarded: the host may start a new draft from the skill's latest body. */
   onDiscard?(): void;
+  /** A new skill is being drafted: the editor shows the new-skill form instead of a skill. */
+  creating?: boolean;
+  /** The header's New skill (and the list's) was pressed. */
+  onNew?(): void;
+  /** The new draft was discarded. */
+  onCancelNew?(): void;
+  /** Submit the new skill: its name, SKILL.md text and the commit message. */
+  onCreate?(name: string, body: string, message: string): void;
 }
 
 const views: { value: View; label: string }[] = [
@@ -88,6 +97,75 @@ const views: { value: View; label: string }[] = [
   { value: 'preview', label: 'Preview' },
   { value: 'diff', label: 'Diff' },
 ];
+
+const NAME_HELP = 'Use lowercase letters, digits and hyphens only.';
+
+const starterBody = (name: string) =>
+  `---\nname: ${name || 'my-skill'}\ndescription: Describe when to use this skill.\n---\n\n# ${name || 'my-skill'}\n\n`;
+
+/** A new skill: a local draft until Submit; nothing is written before that. */
+function NewSkillEditor({
+  folder,
+  existing,
+  commitMessage,
+  committing,
+  branch,
+  onCreate,
+  onCancel,
+}: {
+  folder?: string;
+  existing: string[];
+  commitMessage: string;
+  committing: boolean;
+  branch: string | null;
+  onCreate?(name: string, body: string, message: string): void;
+  onCancel?(): void;
+}) {
+  const [name, setName] = useState('');
+  // The starter text follows the typed name until the person edits the text themselves.
+  const [edited, setEdited] = useState<string>();
+  const value = edited ?? starterBody(name);
+  const [message, setMessage] = useState(commitMessage);
+  const [tried, setTried] = useState(false);
+  const problem = !SkillName.safeParse(name).success
+    ? NAME_HELP
+    : existing.includes(name)
+      ? 'A skill with this name already exists.'
+      : undefined;
+  return (
+    <>
+      <div className={styles.skillHead}>
+        <div className={styles.skillHeadText}>
+          <Field label="Skill name" error={tried ? problem : undefined}>
+            {({ id }) => <TextInput mono id={id} value={name} onChange={(e) => setName(e.target.value)} />}
+          </Field>
+          <span className={`faint ${styles.skillMeta}`}>
+            {folder ? (
+              <span className="mono">{`${folder}/${name || '<name>'}/SKILL.md`}</span>
+            ) : (
+              'The skill folder is loading'
+            )}
+          </span>
+        </div>
+      </div>
+      <CodeEditor aria-label="SKILL.md source" value={value} onChange={setEdited} changedLines={[]} />
+      <CommitBar
+        message={message}
+        onMessageChange={setMessage}
+        branch={branch}
+        dirty
+        pending={committing}
+        onDiscard={() => onCancel?.()}
+        onCommit={() => {
+          setTried(true);
+          if (problem !== undefined) return;
+          onCreate?.(name, value, message.trim() || `Add ${name} skill`);
+        }}
+        note="Submitted as agent-desk[bot]. If the target branch requires review, the changes are submitted for review instead of saved."
+      />
+    </>
+  );
+}
 
 /** The editor column for one skill. Keyed by `editorKey` (default: the skill name), so the draft and view reset when it changes. */
 function SkillEditor({
@@ -255,6 +333,10 @@ export function DeskSkills({
   onConfirmDelete,
   onCommit,
   onDiscard,
+  creating = false,
+  onNew,
+  onCancelNew,
+  onCreate,
 }: DeskSkillsProps) {
   const active = activeSkill ?? skills.find((s) => s.name === activeName) ?? skills[0];
   const branchLabel = defaultBranch ?? 'the default branch';
@@ -271,7 +353,7 @@ export function DeskSkills({
         title="Skills"
         meta={`${folders ? folders.map((f) => `${f}/`).join(' or ') : 'Skill folders'} on ${branchLabel}`}
         actions={
-          <Button variant="primary" icon="plus">
+          <Button variant="primary" icon="plus" onClick={onNew}>
             New skill
           </Button>
         }
@@ -290,11 +372,22 @@ export function DeskSkills({
               ...(skillHref && { href: skillHref(s.name) }),
             }))}
             onSelect={onSelect}
+            onNew={onNew}
             footer={skills.length > 0 && pagination ? <Pagination {...pagination} /> : undefined}
           />
           <div className={styles.skillsMain}>
             {submission && <SubmissionNotice submission={submission} onDismiss={onDismissSubmission} />}
-            {active ? (
+            {creating ? (
+              <NewSkillEditor
+                folder={folders?.[0]}
+                existing={skills.map((s) => s.name)}
+                commitMessage={commitMessage}
+                committing={committing}
+                branch={defaultBranch}
+                onCreate={onCreate}
+                onCancel={onCancelNew}
+              />
+            ) : active ? (
               <SkillEditor
                 key={editorKey ?? active.name}
                 skill={active}

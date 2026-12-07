@@ -224,3 +224,40 @@ test('TC-299.5: a project whose .claude/skills folder is a symlink lists, reads,
     for (const n of [name, made]) await rm(skillFile('.agents/skills', n, REPO_NEW), { force: true });
   }
 });
+
+test('TC-430.1: New skill opens a draft, Discard writes nothing, and Submit creates the skill through the API and opens it', async ({
+  page,
+}) => {
+  const prefix = `f${hex()}-`;
+  const discarded = `${prefix}discarded`;
+  const made = `${prefix}made`;
+  try {
+    const { handle, projectId } = await signInAndStartProject(page);
+    await page.goto(`/o/${handle}/p/${projectId}/desk/skills`);
+
+    // A draft is local: typing a name shows the target path and writes nothing.
+    await page.getByRole('button', { name: 'New skill' }).click();
+    await page.getByLabel('Skill name').fill(discarded);
+    await expect(page.getByText(`.claude/skills/${discarded}/SKILL.md`)).toBeVisible();
+    await page.getByRole('button', { name: 'Discard' }).click();
+    await expect(page.getByLabel('Skill name')).toHaveCount(0);
+    expect(names(await listed(page, projectId), prefix)).toEqual([]);
+    await expect(lstat(skillFile('.claude/skills', discarded))).rejects.toThrow(/ENOENT/);
+
+    // Submit writes the skill through the real API and opens it in the editor.
+    await page.getByRole('button', { name: 'New skill' }).click();
+    await page.getByLabel('Skill name').fill(made);
+    await expect(page.getByText(`.claude/skills/${made}/SKILL.md`)).toBeVisible();
+    await page.getByRole('button', { name: 'Submit changes' }).click();
+    await expect(page.getByRole('heading', { level: 2, name: made })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Skills' }).getByRole('link', { name: new RegExp(made) }),
+    ).toBeVisible();
+    expect(names(await listed(page, projectId), prefix).map((s) => s.path)).toEqual([
+      `.claude/skills/${made}/SKILL.md`,
+    ]);
+    expect((await readFile(skillFile('.claude/skills', made), 'utf8')).length).toBeGreaterThan(0);
+  } finally {
+    for (const n of [discarded, made]) await rm(skillFile('.claude/skills', n), { force: true });
+  }
+});

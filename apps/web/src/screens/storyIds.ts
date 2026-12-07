@@ -714,6 +714,7 @@ export const stateStories = {
   DeskSkillsDiffEmpty: { title: desk, exportName: 'DeskSkillsDiffEmpty', board: 'DeskSkills' },
   DeskSkillsSubmitting: { title: desk, exportName: 'DeskSkillsSubmitting', board: 'DeskSkills' },
   DeskSkillsSubmittedForReview: { title: desk, exportName: 'DeskSkillsSubmittedForReview', board: 'DeskSkills' },
+  DeskSkillsNew: { title: desk, exportName: 'DeskSkillsNew', board: 'DeskSkills' },
   DeskSkillDeleteSubmitting: { title: desk, exportName: 'DeskSkillDeleteSubmitting', board: 'DeskSkillDelete' },
   DeskSkillDeleteSubmittedForReview: {
     title: desk,
