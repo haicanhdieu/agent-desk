@@ -15,5 +15,8 @@ describe('skill commit message length', () => {
   it('refuses a write whose message is only whitespace, and trims the rest', () => {
     expect(PutSkillRequest.safeParse({ body: 'b', message: '   ' }).success).toBe(false);
     expect(PutSkillRequest.parse({ body: 'b', message: ' Add x ' }).message).toBe('Add x');
+    expect(DeleteSkillQuery.safeParse({ message: '' }).success).toBe(false);
+    expect(DeleteSkillQuery.safeParse({ message: '   ' }).success).toBe(false);
+    expect(DeleteSkillQuery.parse({ message: ' Drop x ' }).message).toBe('Drop x');
   });
 });

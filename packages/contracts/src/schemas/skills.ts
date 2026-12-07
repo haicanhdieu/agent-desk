@@ -49,7 +49,7 @@ export type PutSkillResponse = SkillChangeResponse;
 export const DeleteSkillResponse = SkillChangeResponse;
 export type DeleteSkillResponse = SkillChangeResponse;
 
-export const DeleteSkillQuery = z.object({ message: z.string().max(SKILL_MESSAGE_MAX).optional() });
+export const DeleteSkillQuery = z.object({ message: z.string().trim().min(1).max(SKILL_MESSAGE_MAX).optional() });
 export type DeleteSkillQuery = z.infer<typeof DeleteSkillQuery>;
 
 /** `linked`: the agent's folder links every shared skill. `missing`: some links are absent. `conflict`: a path is taken. */
