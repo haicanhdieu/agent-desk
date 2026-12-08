@@ -14,9 +14,10 @@ import {
   StatusIcon,
   TextInput,
 } from '@/ds';
-import { EmptyState, KeyValue, SetupLayout } from '@/components';
+import { EmptyState, KeyValue, SetupLayout, TriggerModeSetting } from '@/components';
 import { needsReconnectMessage, unavailableMessage } from '@/components/ProjectNotices';
-import { connectionCopy as c, DEFAULT_POLL_INTERVAL, pollIntervals } from '@/mocks/connection';
+import type { TriggerProblem } from '@/components/TriggerModeSetting';
+import { connectionCopy as c, DEFAULT_POLL_INTERVAL, pollIntervals, triggerSideCopy as t } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import { setupSteps, type SetupNav } from './setupSteps';
 import styles from './Screens.module.css';
@@ -395,6 +396,38 @@ export interface Setup1ConnectionsDraft {
   boardPath: string;
   mode: TriggerMode;
   interval: PollInterval;
+  /** With `modeGroups`: the mode and interval picked per group. */
+  modeGroups?: { side: ModeSide; mode: TriggerMode; interval: PollInterval }[];
+}
+
+/** `both`: one connection serves the repository and the board, so one group covers both. */
+export type ModeSide = 'both' | 'code' | 'board';
+
+/** A problem with a mode, as the group shows it: why, what to do, the provider tip and the guide. */
+export type ModeProblem = TriggerProblem & { fix: string };
+
+/** One "How Agent Desk hears about new comments" group, per side (or one for both). */
+export interface SetupModeGroup {
+  side: ModeSide;
+  label: string;
+  /** The modes the group's connection can use. */
+  modes: TriggerMode[];
+  value: { mode: TriggerMode; interval: PollInterval };
+  /** `setting_up`: the hook is being added. `checking`: it is being re-checked. */
+  state?: 'idle' | 'setting_up' | 'checking';
+  /** An earlier setup of Webhook failed; Webhook is still offered. */
+  lastFailure?: ModeProblem;
+  /** Webhook cannot be offered for this connection. */
+  unavailable?: TriggerProblem;
+  /** The save of Webhook just failed. */
+  error?: ModeProblem;
+}
+
+/** After the project is created with a Webhook side: what the hook did so far. */
+export interface SetupWebhookStatus {
+  state: 'waiting' | 'checking' | 'received' | 'failed';
+  /** `received`: the time of the first comment. */
+  at?: string;
 }
 
 /** Step 1 with a repository from a code connection and a board from a board connection; tools are connected on the Connections page. */
@@ -414,6 +447,14 @@ export interface Setup1ConnectionsProps extends SetupNav {
   selectedBoard?: string;
   /** The intake modes the board's plugin declares; only these are offered. */
   triggerModes: TriggerMode[];
+  /**
+   * A mode group per side (one for both when a single connection serves the repository and the board). With it, the
+   * groups replace the single mode choice, `triggerModes`, `mode` and the ping and polling help are not used.
+   */
+  modeGroups?: SetupModeGroup[];
+  /** The project exists and has a Webhook side: what the hook did so far. */
+  webhookStatus?: SetupWebhookStatus;
+  onGroupModeChange?(side: ModeSide, next: { mode: TriggerMode; interval: PollInterval }): void;
   /** Initial trigger mode. Defaults to the first of `triggerModes`. */
   mode?: TriggerMode;
   pollInterval?: PollInterval;
@@ -494,6 +535,8 @@ interface PickGroupProps {
   onRetry?(): void;
   canConnect: boolean;
   connectionsHref?: string;
+  /** Under the picker, inside the section (the side's mode group). */
+  footer?: ReactNode;
 }
 
 /** One side of step 1: a Connection picker, then what that connection lists. */
@@ -513,6 +556,7 @@ function PickGroup({
   onRetry,
   canConnect,
   connectionsHref,
+  footer,
 }: PickGroupProps) {
   const headingId = useId();
   const errorId = useId();
@@ -614,6 +658,7 @@ function PickGroup({
           {error}
         </span>
       )}
+      {footer}
     </section>
   );
 }
@@ -633,6 +678,63 @@ const boardChoice = (b: BoardDto): Choice => ({
 const mapList = <T,>(list: ListState<T>, to: (item: T) => Choice): ListState<Choice> =>
   list.state === 'ready' ? { state: 'ready', items: list.items.map(to) } : list;
 
+function ModeGroupView({
+  group,
+  value,
+  onChange,
+}: {
+  group: SetupModeGroup;
+  value: SetupModeGroup['value'];
+  onChange(next: SetupModeGroup['value']): void;
+}) {
+  return (
+    <div className={styles.stack10}>
+      <span className={styles.groupLabel} aria-hidden="true">
+        {group.label}
+      </span>
+      <TriggerModeSetting
+        label={group.label}
+        mode={value.mode}
+        interval={value.interval}
+        modes={group.modes}
+        onChange={onChange}
+        help={t.setupModeHelp}
+        {...(group.state && { state: group.state })}
+        {...(group.unavailable && { unavailable: group.unavailable })}
+        {...(group.lastFailure && { lastFailure: group.lastFailure })}
+        {...(group.error && { setupFailed: group.error })}
+      />
+    </div>
+  );
+}
+
+function WebhookStatusBanner({ status }: { status: SetupWebhookStatus }) {
+  if (status.state === 'failed') return null;
+  if (status.state === 'received') {
+    return (
+      <Banner
+        tone="ok"
+        icon={<StatusIcon status="succeeded" size={16} />}
+        title={t.firstCommentReceived(status.at ?? '')}
+        live="polite"
+      >
+        {t.firstCommentReceivedBody}
+      </Banner>
+    );
+  }
+  return (
+    <Banner
+      tone="off"
+      icon={<StatusIcon status="starting" size={16} />}
+      iconColor="var(--run)"
+      title={t.waitingForFirstComment}
+      live="polite"
+    >
+      {status.state === 'checking' ? t.checking : t.webhookSetUp}
+    </Banner>
+  );
+}
+
 function Setup1Connections({
   projectName,
   orgName,
@@ -647,6 +749,9 @@ function Setup1Connections({
   selectedRepo = '',
   selectedBoard = '',
   triggerModes,
+  modeGroups,
+  webhookStatus,
+  onGroupModeChange,
   mode: initialMode,
   pollInterval = DEFAULT_POLL_INTERVAL,
   pingAt,
@@ -680,11 +785,40 @@ function Setup1Connections({
   const modeErrorId = useId();
   const noToolsId = useId();
   const mode = pickedMode !== undefined && triggerModes.includes(pickedMode) ? pickedMode : triggerModes[0];
+  const grouped = modeGroups !== undefined && modeGroups.length > 0;
+  const [picked, setPicked] = useState<Partial<Record<ModeSide, SetupModeGroup['value']>>>({});
+  const valueOf = (g: SetupModeGroup) => picked[g.side] ?? g.value;
+  const pickGroup = (g: SetupModeGroup, next: SetupModeGroup['value']) => {
+    setPicked((p) => ({ ...p, [g.side]: next }));
+    onGroupModeChange?.(g.side, next);
+  };
+  const groupView = (side: ModeSide) => {
+    const g = modeGroups?.find((m) => m.side === side);
+    return g ? <ModeGroupView group={g} value={valueOf(g)} onChange={(next) => pickGroup(g, next)} /> : null;
+  };
+  const draftGroups = grouped ? modeGroups.map((g) => ({ side: g.side, ...valueOf(g) })) : undefined;
+  const headline = draftGroups?.find((g) => g.side !== 'code') ?? draftGroups?.[0];
   const noTools = codeConnections.length === 0 && boardConnections.length === 0;
   const codeConnection = codeConnections.find((c) => c.id === codeConnectionId);
   const boardConnection = boardConnections.find((c) => c.id === boardConnectionId);
   const codeName = codeConnection ? providerName(codeConnection.provider, providers) : '';
   const boardName = boardConnection ? providerName(boardConnection.provider, providers) : '';
+  // Once the project exists, each provider with a Webhook side says how to set webhooks up (when it has a tip).
+  const tips: { provider: string; name: string; tip: string; href?: string }[] = [];
+  if (grouped && webhookStatus && webhookStatus.state !== 'received') {
+    for (const g of modeGroups) {
+      if (valueOf(g).mode !== 'webhook') continue;
+      const connection = g.side === 'board' ? boardConnection : codeConnection;
+      const provider = providers.find((p) => p.id === connection?.provider);
+      if (!provider?.webhookTip || tips.some((x) => x.provider === provider.id)) continue;
+      tips.push({
+        provider: provider.id,
+        name: provider.displayName,
+        tip: provider.webhookTip,
+        ...(provider.docsUrl && { href: provider.docsUrl }),
+      });
+    }
+  }
   // Continue saves from a good pick on both sides; polling waits for its first good check once the project exists.
   const ready =
     sideReady(codeConnections, codeConnectionId, repos) && sideReady(boardConnections, boardConnectionId, boards);
@@ -753,8 +887,9 @@ function Setup1Connections({
                   repoPath: repo,
                   boardConnectionId,
                   boardPath: board,
-                  mode: mode ?? 'webhook',
-                  interval,
+                  mode: headline?.mode ?? mode ?? 'webhook',
+                  interval: headline?.interval ?? interval,
+                  ...(draftGroups && { modeGroups: draftGroups }),
                 }),
               disabled: blocked,
               pending: saving,
@@ -774,7 +909,19 @@ function Setup1Connections({
           <p className={`muted ${styles.helpLine}`}>
             A project picks one repository and one board. The board can be on a different tool than the repository.
           </p>
-          {mode === 'webhook' && (
+          {tips.map((tip) => (
+            <Banner key={tip.provider} tone="off" title={t.settingUpOn(tip.name)}>
+              <span className={styles.stack8}>
+                <span>{tip.tip}</span>
+                {tip.href && (
+                  <AppLink href={tip.href} target="_blank" rel="noopener noreferrer">
+                    {t.setupGuide}
+                  </AppLink>
+                )}
+              </span>
+            </Banner>
+          ))}
+          {!grouped && mode === 'webhook' && (
             <Banner tone="warn" icon={<Icon name="warning" size={16} />} title={c.pingHelpTitle}>
               {c.pingHelpBody}{' '}
               <AppLink href="#" onClick={action(onCheckAgain)}>
@@ -783,7 +930,7 @@ function Setup1Connections({
               {c.pingHelpTail}
             </Banner>
           )}
-          {mode === 'polling' && (
+          {!grouped && mode === 'polling' && (
             <Banner tone="off" icon={<Icon name="info" size={16} />} title={c.pollingCostTitle}>
               {c.pollingCostBody}
             </Banner>
@@ -842,6 +989,7 @@ function Setup1Connections({
             onRetry={onRetryRepos}
             canConnect={canConnect}
             connectionsHref={connectionsHref}
+            footer={groupView('code')}
           />
           <PickGroup
             title="Board"
@@ -859,10 +1007,13 @@ function Setup1Connections({
             onRetry={onRetryBoards}
             canConnect={canConnect}
             connectionsHref={connectionsHref}
+            footer={groupView('board')}
           />
+          {groupView('both')}
         </>
       )}
-      {triggerModes.length > 0 && mode !== undefined && (
+      {webhookStatus && grouped && <WebhookStatusBanner status={webhookStatus} />}
+      {!grouped && triggerModes.length > 0 && mode !== undefined && (
         <div className={styles.stack10}>
           <span id={modeLabelId} className={styles.groupLabel}>
             How Agent Desk hears about new comments on the board

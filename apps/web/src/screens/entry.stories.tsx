@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useState, type ReactNode } from 'react';
-import { userEvent, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { EmptyState, NO_PAGE_CRUMBS, RouteLoadError, RouteSkeleton, type OrgSwitchProps } from '@/components';
 import { Button } from '@/ds';
 import { checklistSteps, pagedProjects, projects, user } from '@/mocks';
@@ -243,6 +243,51 @@ export const ProjectsMember: Story = {
       invitationsBanner={invitations(1)}
     />
   ),
+};
+
+// Trigger mode per side (#434): a Webhook side with no hook shows the side in the status, not "No webhooks for 2 days".
+const webhookMissing = projects.map((p) =>
+  p.connection.mode === 'webhook' && p.connection.tone === 'warn'
+    ? { ...p, connection: { ...p.connection, text: 'Board: no webhook on Jira' } }
+    : p,
+);
+
+export const ProjectsWebhookMissing: Story = {
+  name: 'Projects, webhook warning on the board side',
+  render: () => (
+    <ProjectsScreen
+      user={user}
+      projects={webhookMissing}
+      newHref="#"
+      org={loneHarbor}
+      canCreate
+      settingsHref={() => '#settings'}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByText('Board: no webhook on Jira')).toBeInTheDocument();
+    await expect(view.queryByText(/No webhooks for 2 days/)).toBeNull();
+  },
+};
+
+export const ProjectsMemberWebhookMissing: Story = {
+  name: 'Projects, member, webhook warning without the action',
+  render: () => (
+    <ProjectsScreen
+      user={sam}
+      projects={webhookMissing}
+      newHref="#"
+      org={loneHarbor}
+      canCreate={false}
+      invitationsBanner={invitations(1)}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByText('Board: no webhook on Jira')).toBeInTheDocument();
+    await expect(view.queryByRole('button', { name: 'Switch to polling' })).toBeNull();
+  },
 };
 
 /** A member with no role in the org: the access message, with the switcher still usable. */

@@ -170,6 +170,26 @@ export const triggerSideCopy = {
   loadError: 'Could not load the connection. Try again.',
   pollingReadOnly: (interval: PollInterval) => `Polling · check every ${interval}`,
   webhookReadOnly: 'Webhook',
+
+  // Setup step 1: a mode group per side.
+  setupModeLabel: {
+    both: connectionCopy.modeLabel,
+    code: `${connectionCopy.modeLabel} on the repository`,
+    board: `${connectionCopy.modeLabel} on the board`,
+  },
+  setupModeHelp: 'Only the modes this connection can use are listed.',
+  settingUpOn: (provider: string) => `Setting up webhooks on ${provider}`,
+  waitingForFirstComment: 'Waiting for the first comment',
+  webhookSetUp: 'Webhook set up. Waiting for the first comment.',
+  firstCommentReceived: (at: string) => `First comment received at ${at}`,
+  firstCommentReceivedBody: 'The run starts now.',
+
+  // Setup ready: a trigger row and a listening line per side.
+  repositoryTriggerTerm: 'Repository trigger',
+  boardTriggerTerm: 'Board trigger',
+  sideWebhookNoComment: 'Webhook set up, no comment yet',
+  sideLastChecked: (at: string) => `last checked ${at} (polling)`,
+  sideListening: (side: string, text: string) => `${side}: ${text}.`,
 } as const;
 
 /** Ready-made statuses for the mocks and stories. */

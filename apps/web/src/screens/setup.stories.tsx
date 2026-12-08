@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
-import type { BoardDto, RepoDto } from '@agentdesk/contracts';
+import type { BoardDto, ProviderDto, RepoDto } from '@agentdesk/contracts';
+import { DEFAULT_POLL_INTERVAL, triggerSideCopy, webhookReasonCopy } from '@/mocks/connection';
 import { ShellFrame } from './shellFrame';
 import { CommandChip } from '@/ds';
 import {
@@ -20,7 +21,7 @@ import {
 import type { TriggerMode } from '@/mocks/types';
 import { setupBoards, setupConnections, setupRepos } from '@/mocks/dto/boards';
 import { providerFixtures } from '@/mocks/dto/providers';
-import { Setup1 as Setup1Screen, type ListState } from './Setup1';
+import { Setup1 as Setup1Screen, type ListState, type SetupModeGroup } from './Setup1';
 import { Setup2 as Setup2Screen, type Setup2Props } from './Setup2';
 import { Setup3 as Setup3Screen } from './Setup3';
 import { toModelList } from '@/components';
@@ -220,6 +221,187 @@ export const Setup1SameConnection: Story = {
     />
   ),
   play: continueIs(true),
+};
+
+// Trigger mode per side (#434): a mode group per side, Polling preselected, and the after-create webhook display.
+const tallModes = { parameters: { artboardHeight: 1240 }, globals: viewport(1440, 1240) };
+const webhookGuide = 'https://docs.example.com/webhooks';
+const jiraTip = 'Webhooks need a Jira account that is allowed to create webhooks (Jira admin).';
+const githubTip =
+  'Webhooks need admin rights on the repository. With the GitHub App, the deployment’s GITHUB_WEBHOOK_SECRET must be set.';
+// Jira offers Webhook here, with the tips the providers carry.
+const webhookProviders: ProviderDto[] = providerFixtures.map((p) => {
+  if (p.id === 'jira') return { ...p, intake: ['webhook', 'polling'], webhookTip: jiraTip, docsUrl: webhookGuide };
+  if (p.id === 'github') return { ...p, webhookTip: githubTip, docsUrl: webhookGuide };
+  return p;
+});
+const polling10 = { mode: 'polling', interval: DEFAULT_POLL_INTERVAL } as const;
+const webhookOn = { mode: 'webhook', interval: DEFAULT_POLL_INTERVAL } as const;
+const modeGroup = (side: 'both' | 'code' | 'board', over: Partial<SetupModeGroup> = {}): SetupModeGroup => ({
+  side,
+  label: triggerSideCopy.setupModeLabel[side],
+  modes: bothModes,
+  value: polling10,
+  ...over,
+});
+const boardProblem = (provider: string, tip: string) => ({
+  ...webhookReasonCopy('no_permission', 'board', provider),
+  tip,
+  href: webhookGuide,
+});
+const mixedModes = {
+  ...split,
+  providers: webhookProviders,
+  triggerModes: [],
+  modeGroups: [modeGroup('code'), modeGroup('board')],
+};
+const createdWithWebhook = {
+  ...mixedModes,
+  modeGroups: [modeGroup('code'), modeGroup('board', { value: webhookOn })],
+};
+
+export const Setup1MixedModes: Story = {
+  name: 'Setup 1, a mode group per side, Polling preselected',
+  ...tallModes,
+  render: () => <Setup1Screen {...mixedModes} />,
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    await expect(view.getAllByText(triggerSideCopy.setupModeHelp)).toHaveLength(2);
+    await expect(view.queryByText('Setting up webhooks on Jira')).toBeNull();
+  },
+};
+
+export const Setup1SameConnectionModes: Story = {
+  name: 'Setup 1, one mode group for the same connection, Polling preselected',
+  ...tallModes,
+  render: () => (
+    <Setup1Screen
+      {...mixedModes}
+      boardConnectionId={githubWorking.id}
+      boards={{ state: 'ready', items: setupBoards.github }}
+      selectedBoard="harbor-labs/invoicer-api"
+      modeGroups={[modeGroup('both')]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getAllByText(triggerSideCopy.setupModeHelp)).toHaveLength(1);
+    await expect(view.getByText(triggerSideCopy.setupModeLabel.both)).toBeInTheDocument();
+  },
+};
+
+export const Setup1WebhookUnavailable: Story = {
+  name: 'Setup 1, Webhook not offered on the board',
+  ...tallModes,
+  render: () => (
+    <Setup1Screen
+      {...mixedModes}
+      modeGroups={[
+        modeGroup('code'),
+        modeGroup('board', {
+          modes: ['polling'],
+          unavailable: {
+            ...webhookReasonCopy('deployment_not_ready', 'board', 'Jira'),
+            tip: jiraTip,
+            href: webhookGuide,
+          },
+        }),
+      ]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByText(/Webhook is not available for this connection/)).toBeInTheDocument();
+    await expect(view.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  },
+};
+
+export const Setup1WebhookLastFailure: Story = {
+  name: 'Setup 1, last webhook setup failed, Webhook still offered',
+  ...tallModes,
+  render: () => (
+    <Setup1Screen
+      {...mixedModes}
+      modeGroups={[
+        modeGroup('code', {
+          lastFailure: {
+            ...webhookReasonCopy('no_permission', 'repository', 'GitHub'),
+            tip: githubTip,
+            href: webhookGuide,
+          },
+        }),
+        modeGroup('board'),
+      ]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/Last webhook setup failed/)).toBeInTheDocument();
+  },
+};
+
+export const Setup1WebhookFailed: Story = {
+  name: 'Setup 1, Continue with Webhook failed, picks kept',
+  ...tallModes,
+  render: () => (
+    <Setup1Screen
+      {...mixedModes}
+      modeGroups={[modeGroup('code'), modeGroup('board', { value: webhookOn, error: boardProblem('Jira', jiraTip) })]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByRole('alert')).toHaveTextContent('Could not set up the webhook');
+    await expect(view.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  },
+};
+
+export const Setup1WebhookWaiting: Story = {
+  name: 'Setup 1, created, waiting for the first comment',
+  ...tallModes,
+  render: () => <Setup1Screen {...createdWithWebhook} webhookStatus={{ state: 'waiting' }} />,
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByText(triggerSideCopy.webhookSetUp)).toBeInTheDocument();
+    await expect(view.getByText('Setting up webhooks on Jira')).toBeInTheDocument();
+  },
+};
+
+export const Setup1WebhookChecking: Story = {
+  name: 'Setup 1, created, checking the webhook',
+  ...tallModes,
+  render: () => <Setup1Screen {...createdWithWebhook} webhookStatus={{ state: 'checking' }} />,
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(triggerSideCopy.checking)).toBeInTheDocument();
+  },
+};
+
+export const Setup1WebhookFailedAfterCreate: Story = {
+  name: 'Setup 1, created, webhook failed, Webhook still offered',
+  ...tallModes,
+  render: () => (
+    <Setup1Screen
+      {...mixedModes}
+      modeGroups={[modeGroup('code'), modeGroup('board', { value: webhookOn, error: boardProblem('Jira', jiraTip) })]}
+      webhookStatus={{ state: 'failed' }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByRole('alert')).toHaveTextContent('Could not set up the webhook');
+    await expect(view.getByText('Setting up webhooks on Jira')).toBeInTheDocument();
+  },
+};
+
+export const Setup1WebhookReceived: Story = {
+  name: 'Setup 1, created, first comment received',
+  ...tallModes,
+  render: () => <Setup1Screen {...createdWithWebhook} webhookStatus={{ state: 'received', at: '14:01:37' }} />,
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByText('First comment received at 14:01:37')).toBeInTheDocument();
+    await expect(view.queryByText('Setting up webhooks on Jira')).toBeNull();
+  },
 };
 
 export const Setup1NoConnection: Story = {
@@ -725,6 +907,37 @@ export const SetupReadyPolling: Story = {
       summary={readySummary(connectionCopy.triggerSummary('polling'))}
     />
   ),
+};
+
+export const SetupReadyMixed: Story = {
+  name: 'Setup, ready, a trigger per side',
+  render: () => (
+    <SetupReadyScreen
+      {...ready}
+      lastEvent={{
+        sides: [
+          { label: 'Board', text: triggerSideCopy.sideWebhookNoComment },
+          { label: 'Repository', text: triggerSideCopy.sideLastChecked('20s ago') },
+        ],
+      }}
+      summary={readySummary(connectionCopy.triggerSummary('webhook')).flatMap((row) =>
+        row.term === 'Repository' ? [row, { term: 'Board', value: <span className="mono">ACME (Jira)</span> }] : [row],
+      )}
+      triggers={[
+        { label: 'Repository trigger', value: 'Polling, every 10 min' },
+        { label: 'Board trigger', value: 'Webhook' },
+      ]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByText('Repository trigger')).toBeInTheDocument();
+    await expect(view.getByText('Board trigger')).toBeInTheDocument();
+    await expect(view.queryByText('Trigger')).toBeNull();
+    await expect(
+      view.getByText(/Board: Webhook set up, no comment yet\. Repository: last checked 20s ago \(polling\)\./),
+    ).toBeInTheDocument();
+  },
 };
 
 export const SetupReadyNoRule: Story = {

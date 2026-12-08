@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
-import { userEvent, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { connectionWarningsFor } from '@/mocks/connection';
 import {
   DataTable,
   EmptyState,
@@ -194,6 +195,31 @@ export const RunsProblems: Story = {
       warnings={[connectionWarnings.webhookSilent, credentialWarning]}
     />
   ),
+};
+
+// Trigger mode per side (#434): the board side has no webhook; the body says what to do and "this board".
+const boardWebhookSilent: RunsProblemsWarning = {
+  ...connectionWarningsFor('Jira').webhookSilent,
+  body: 'Comments posted since then have not started runs. Webhooks need a Jira account that is allowed to create webhooks (Jira admin). Or switch this board to polling, which needs no public URL.',
+};
+
+export const RunsProblemsWebhookSilent: Story = {
+  name: 'Runs, problems, no webhook on the board',
+  decorators: artboard(960),
+  globals: viewport(1440, 960),
+  render: () => (
+    <RunsProblemsScreen
+      {...common}
+      counts={{ ...counts, ignored: ignored.length }}
+      ignored={ignored}
+      warnings={[boardWebhookSilent, credentialWarning]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(view.getByText('No webhooks from Jira since 11:42')).toBeInTheDocument();
+    await expect(view.getByText(/switch this board to polling/)).toBeInTheDocument();
+  },
 };
 
 export const RunsProblemsPolling: Story = {

@@ -620,11 +620,11 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 - Produces (`SetupReady`): `triggers: { label: 'Trigger' | 'Repository trigger' | 'Board trigger'; value: string }[]` and the per-side listening line.
 - Stories: Screens/setup the 10 setup boards (the 9 `Setup1*` plus `SetupReadyMixed`). The three compact boards (`ProjectsWebhookMissing`, `ProjectsMemberWebhookMissing`, `RunsProblemsWebhookSilent`) are registered here; their story files are outside the spec tree (see OPEN).
 
-- [ ] **Step 1: Write failing tests:** story smoke + axe for the new setup stories (existing story test runner), and `contract.test.ts` unchanged-green.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- stories`; expect FAIL (missing exports).
-- [ ] **Step 3: Implement** the screens, copy, scenarios, stories and registrations.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/web test -- stories contract`, `pnpm --filter @agentdesk/web parity`, `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): stories for per-side setup mode groups and SetupReady`.
+- [x] **Step 1: Write failing tests:** story smoke + axe for the new setup stories (existing story test runner), and `contract.test.ts` unchanged-green.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- stories`; expect FAIL (missing exports).
+- [x] **Step 3: Implement** the screens, copy, scenarios, stories and registrations.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/web test -- stories contract`, `pnpm --filter @agentdesk/web parity`, `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): stories for per-side setup mode groups and SetupReady`.
 
 ### Task 15: Web: desk Repository and board tab per side
 

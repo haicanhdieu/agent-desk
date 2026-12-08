@@ -5169,6 +5169,110 @@
   "h": 900,
   "title": "Connections: webhook lines",
   "expand": "fill"
+ },
+ "Setup1MixedModes.dc.html": {
+  "x": 0,
+  "y": 165660,
+  "w": 1440,
+  "h": 1240,
+  "title": "Setup step 1: two connections, a mode group per side, Polling preselected",
+  "expand": "fill"
+ },
+ "Setup1SameConnectionModes.dc.html": {
+  "x": 1520,
+  "y": 165660,
+  "w": 1440,
+  "h": 1240,
+  "title": "Setup step 1: same connection, one mode group, Polling preselected",
+  "expand": "fill"
+ },
+ "Setup1WebhookUnavailable.dc.html": {
+  "x": 3040,
+  "y": 165660,
+  "w": 1440,
+  "h": 1240,
+  "title": "Setup step 1: Webhook not offered on the board",
+  "expand": "fill"
+ },
+ "Setup1WebhookLastFailure.dc.html": {
+  "x": 0,
+  "y": 166980,
+  "w": 1440,
+  "h": 1240,
+  "title": "Setup step 1: last failure for the picked repository, Webhook still offered",
+  "expand": "fill"
+ },
+ "Setup1WebhookFailed.dc.html": {
+  "x": 1520,
+  "y": 166980,
+  "w": 1440,
+  "h": 1240,
+  "title": "Setup step 1: Continue with Webhook failed, picks kept",
+  "expand": "fill"
+ },
+ "Setup1WebhookWaiting.dc.html": {
+  "x": 3040,
+  "y": 166980,
+  "w": 1440,
+  "h": 1240,
+  "title": "Setup step 1: created, webhook set up, waiting for the first comment",
+  "expand": "fill"
+ },
+ "Setup1WebhookChecking.dc.html": {
+  "x": 0,
+  "y": 168300,
+  "w": 1440,
+  "h": 1240,
+  "title": "Setup step 1: created, checking the webhook",
+  "expand": "fill"
+ },
+ "Setup1WebhookFailedAfterCreate.dc.html": {
+  "x": 1520,
+  "y": 168300,
+  "w": 1440,
+  "h": 1240,
+  "title": "Setup step 1: created, webhook failed, Webhook still offered",
+  "expand": "fill"
+ },
+ "Setup1WebhookReceived.dc.html": {
+  "x": 3040,
+  "y": 168300,
+  "w": 1440,
+  "h": 1240,
+  "title": "Setup step 1: created, first comment received",
+  "expand": "fill"
+ },
+ "SetupReadyMixed.dc.html": {
+  "x": 0,
+  "y": 169620,
+  "w": 1440,
+  "h": 900,
+  "title": "Setup ready: repository and board triggers",
+  "expand": "fill"
+ },
+ "ProjectsWebhookMissing.dc.html": {
+  "x": 1520,
+  "y": 169620,
+  "w": 1440,
+  "h": 900,
+  "title": "Projects: webhook warning, board side",
+  "expand": "fill"
+ },
+ "ProjectsMemberWebhookMissing.dc.html": {
+  "x": 3040,
+  "y": 169620,
+  "w": 1440,
+  "h": 900,
+  "title": "Projects (member): webhook warning without the action",
+  "expand": "fill"
+ },
+ "RunsProblemsWebhookSilent.dc.html": {
+  "x": 0,
+  "y": 170600,
+  "w": 1440,
+  "h": 960,
+  "title": "Runs: no webhook on the board",
+  "expand": "fill"
  }
  },
  "order": [
@@ -5816,7 +5920,20 @@
   "DeskAgentConnectionSaveError.dc.html",
   "DeskAgentConnectionLoading.dc.html",
   "DeskAgentConnectionError.dc.html",
-  "OrgConnectionsWebhook.dc.html"
+  "OrgConnectionsWebhook.dc.html",
+  "Setup1MixedModes.dc.html",
+  "Setup1SameConnectionModes.dc.html",
+  "Setup1WebhookUnavailable.dc.html",
+  "Setup1WebhookLastFailure.dc.html",
+  "Setup1WebhookFailed.dc.html",
+  "Setup1WebhookWaiting.dc.html",
+  "Setup1WebhookChecking.dc.html",
+  "Setup1WebhookFailedAfterCreate.dc.html",
+  "Setup1WebhookReceived.dc.html",
+  "SetupReadyMixed.dc.html",
+  "ProjectsWebhookMissing.dc.html",
+  "ProjectsMemberWebhookMissing.dc.html",
+  "RunsProblemsWebhookSilent.dc.html"
  ],
  "notes": {
   "t-intro": {

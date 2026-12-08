@@ -671,6 +671,20 @@ export const boardStories = {
   DeskAgentConnectionLoading: { title: desk, exportName: 'DeskAgentConnectionLoading' },
   DeskAgentConnectionError: { title: desk, exportName: 'DeskAgentConnectionError' },
   OrgConnectionsWebhook: { title: 'Components/ConnectionRow', exportName: 'OrgConnectionsWebhook' },
+  // Trigger mode per side (#434): setup step 1 mode groups, SetupReady and the compact status boards.
+  Setup1MixedModes: { title: setup, exportName: 'Setup1MixedModes' },
+  Setup1SameConnectionModes: { title: setup, exportName: 'Setup1SameConnectionModes' },
+  Setup1WebhookUnavailable: { title: setup, exportName: 'Setup1WebhookUnavailable' },
+  Setup1WebhookLastFailure: { title: setup, exportName: 'Setup1WebhookLastFailure' },
+  Setup1WebhookFailed: { title: setup, exportName: 'Setup1WebhookFailed' },
+  Setup1WebhookWaiting: { title: setup, exportName: 'Setup1WebhookWaiting' },
+  Setup1WebhookChecking: { title: setup, exportName: 'Setup1WebhookChecking' },
+  Setup1WebhookFailedAfterCreate: { title: setup, exportName: 'Setup1WebhookFailedAfterCreate' },
+  Setup1WebhookReceived: { title: setup, exportName: 'Setup1WebhookReceived' },
+  SetupReadyMixed: { title: setup, exportName: 'SetupReadyMixed' },
+  ProjectsWebhookMissing: { title: entry, exportName: 'ProjectsWebhookMissing' },
+  ProjectsMemberWebhookMissing: { title: entry, exportName: 'ProjectsMemberWebhookMissing' },
+  RunsProblemsWebhookSilent: { title: runs, exportName: 'RunsProblemsWebhookSilent' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;
