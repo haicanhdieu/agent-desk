@@ -7,6 +7,7 @@ import {
   type TicketEvent,
 } from '@agentdesk/plugin-sdk';
 import { projectSegment, type GitlabClient } from './client';
+import { authorIdField } from './directory';
 import { formatIssueRef, parseIssueRef } from './refs';
 import { authorTrusted } from './webhook';
 
@@ -27,7 +28,7 @@ const NoteList = z.array(
   z.object({
     id: z.number().int(),
     body: z.string().nullable().optional(),
-    author: z.object({ id: z.number().int(), username: z.string().min(1) }).nullable(),
+    author: z.object({ id: z.number().int(), username: z.string().min(1), bot: z.boolean().optional() }).nullable(),
     created_at: z.string(),
     updated_at: z.string(),
     system: z.boolean().optional(),
@@ -99,7 +100,7 @@ export function createBoardPart(client: GitlabClient): BoardPart {
       ticketRef: formatIssueRef(iid),
       body: note.body ?? '',
       author: note.author?.username ?? 'ghost',
-      ...(note.author ? { authorId: String(note.author.id) } : {}),
+      ...authorIdField(note.author),
       authorTrusted: note.author ? authorTrusted(levels.get(note.author.id)) : false,
       createdAt: note.created_at,
     }));

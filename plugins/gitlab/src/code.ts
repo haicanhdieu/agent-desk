@@ -11,6 +11,7 @@ import {
 } from '@agentdesk/plugin-sdk';
 import { projectSegment, type GitlabClient } from './client';
 import { formatIssueRef, formatMergeRequestRef } from './refs';
+import { authorIdField } from './directory';
 import { glabRunnerTool } from './runner-tools';
 import { REPO_FILE_SEGMENT, FileResponse, createSkillStore, decodeFile, isSafeRef, safeRef } from './skills';
 import { authorTrusted } from './webhook';
@@ -49,7 +50,7 @@ const NoteList = z.array(
   z.object({
     id: z.number().int(),
     body: z.string().nullable().optional(),
-    author: z.object({ id: z.number().int(), username: z.string().min(1) }).nullable(),
+    author: z.object({ id: z.number().int(), username: z.string().min(1), bot: z.boolean().optional() }).nullable(),
     created_at: z.string(),
     updated_at: z.string(),
     system: z.boolean().optional(),
@@ -172,7 +173,7 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       ticketKind: 'pr',
       body: note.body ?? '',
       author: note.author?.username ?? 'ghost',
-      ...(note.author ? { authorId: String(note.author.id) } : {}),
+      ...authorIdField(note.author),
       authorTrusted: note.author ? authorTrusted(levels.get(note.author.id)) : false,
       createdAt: note.created_at,
     }));

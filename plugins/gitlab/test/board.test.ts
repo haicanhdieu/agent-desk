@@ -97,6 +97,29 @@ describe('pollEvents', () => {
     ...over,
   });
 
+  it('leaves authorId out for a deleted account, the ghost user and bots', async () => {
+    const { part } = boardOf([
+      get(/\/issues\?/, [fixture('issue.json')]),
+      get(/\/issues\/5\/notes\?/, [
+        note(401, { author: null }),
+        note(402, { author: { id: 3, username: 'ghost' } }),
+        note(403, { author: { id: 4, username: 'project_3_bot_x' } }),
+        note(404, { author: { id: 5, username: 'helper', bot: true } }),
+        note(405),
+      ]),
+      get(/\/members\/all\?/, fixture('project.members.json')),
+    ]);
+    const result = await part.pollEvents(ctx, { boardPath: 'acme/widgets', cursor });
+    if (result.kind !== 'events') throw new Error('expected events');
+    const byId = new Map(result.events.map((e) => [e.commentId, e]));
+    for (const id of ['401', '402', '403', '404']) {
+      expect(byId.get(id)).toBeDefined();
+      expect(byId.get(id)).not.toHaveProperty('authorId');
+      expect(byId.get(id)?.authorTrusted).toBe(false);
+    }
+    expect(byId.get('405')).toMatchObject({ authorId: '2' });
+  });
+
   it('pollEvents pages notes since the cursor', async () => {
     const { part, sent } = boardOf([
       get(/\/issues\?/, [fixture('issue.json')]),

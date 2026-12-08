@@ -16,22 +16,11 @@ export interface RequestOptions {
   body?: unknown;
 }
 
-const OAuthTokens = z.object({
-  access_token: z.string().min(1),
-  refresh_token: z.string().min(1).optional(),
-  expires_in: z.number().positive().optional(),
-});
 export const GitlabUser = z.object({
   id: z.number().int(),
   username: z.string().min(1),
   bot: z.boolean().optional(),
 });
-
-export interface OAuthResult {
-  accessToken: string;
-  refreshToken: string | null;
-  expiresAt: string | null;
-}
 
 function lowerHeaders(h: Headers): Record<string, string> {
   const out: Record<string, string> = {};
@@ -158,64 +147,5 @@ export class GitlabClient {
   async currentUser(token: string): Promise<z.infer<typeof GitlabUser>> {
     const res = await this.request(token, 'GET', '/user');
     return this.parse(GitlabUser, res.data);
-  }
-
-  /** GitLab's authorization page for the deployment's OAuth application. */
-  authorizeUrl(i: { state: string; redirectUri: string; scope: string }): string {
-    const { clientId } = this.oauthClient();
-    const url = new URL(`${this.config.baseUrl}/oauth/authorize`);
-    url.searchParams.set('client_id', clientId);
-    url.searchParams.set('redirect_uri', i.redirectUri);
-    url.searchParams.set('response_type', 'code');
-    url.searchParams.set('state', i.state);
-    url.searchParams.set('scope', i.scope);
-    return url.toString();
-  }
-
-  /** The OAuth application of the deployment, or `unavailable` when it is not configured. */
-  oauthClient(): { clientId: string; clientSecret: string } {
-    const { clientId, clientSecret } = this.config;
-    if (!clientId || !clientSecret) throw new PluginError('unavailable');
-    return { clientId, clientSecret };
-  }
-
-  /** Exchanges an authorization code or a refresh token (GitLab rotates the refresh token on every use). */
-  async oauthExchange(grant: { code: string; redirectUri: string } | { refreshToken: string }): Promise<OAuthResult> {
-    const { clientId, clientSecret } = this.oauthClient();
-    const body =
-      'code' in grant
-        ? {
-            client_id: clientId,
-            client_secret: clientSecret,
-            code: grant.code,
-            grant_type: 'authorization_code',
-            redirect_uri: grant.redirectUri,
-          }
-        : {
-            client_id: clientId,
-            client_secret: clientSecret,
-            grant_type: 'refresh_token',
-            refresh_token: grant.refreshToken,
-          };
-    let res: Response;
-    try {
-      res = await this.deps.fetch(`${this.config.baseUrl}/oauth/token`, {
-        method: 'POST',
-        headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'agent-desk' },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      throw new PluginError('unavailable');
-    }
-    const data = await readBody(res);
-    if (res.status >= 500 || res.status === 429) throw new PluginError('unavailable', { upstreamStatus: res.status });
-    const parsed = OAuthTokens.safeParse(data);
-    if (!res.ok || !parsed.success) throw new PluginError('reauth', { upstreamStatus: res.status });
-    const { access_token, refresh_token, expires_in } = parsed.data;
-    return {
-      accessToken: access_token,
-      refreshToken: refresh_token ?? null,
-      expiresAt: expires_in ? new Date(this.deps.now().getTime() + expires_in * 1000).toISOString() : null,
-    };
   }
 }

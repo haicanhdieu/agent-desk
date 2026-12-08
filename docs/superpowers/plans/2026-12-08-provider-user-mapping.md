@@ -417,11 +417,11 @@ graph LR
 - Consumes: `DirectoryPart`, `ProviderUser` (Task 3).
 - Produces: `directory: DirectoryPart`: `listUsers` returns members of the groups and projects the token reaches (reuse fixture `plugins/gitlab/test/fixtures/project.members.json`), `lookupUser` by username or id, `null` for ghost, bot or blocked users. Manifest offers `directory`, not `identity`; `person` method and OAuth settings removed.
 
-- [ ] **Step 1: Write failing tests** as in Task 8 (directory bounded, bot and ghost excluded, encoded search, webhook, board and code omit `authorId` for ghost and bot, connect without OAuth, contract check).
-- [ ] **Step 2: Run** `pnpm --filter ./plugins/gitlab exec vitest run`; expected FAIL.
-- [ ] **Step 3: Implement** as in Task 8 for GitLab.
-- [ ] **Step 4: Run** tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugins): GitLab directory, no OAuth`.
+- [x] **Step 1: Write failing tests** as in Task 8 (directory bounded, bot and ghost excluded, encoded search, webhook, board and code omit `authorId` for ghost and bot, connect without OAuth, contract check).
+- [x] **Step 2: Run** `pnpm --filter ./plugins/gitlab exec vitest run`; expected FAIL.
+- [x] **Step 3: Implement** as in Task 8 for GitLab.
+- [x] **Step 4: Run** tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(plugins): GitLab directory, no OAuth`.
 
 ---
 

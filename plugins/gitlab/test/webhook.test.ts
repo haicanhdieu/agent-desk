@@ -123,6 +123,19 @@ describe('parseWebhook', () => {
     expect(parsed?.event.authorTrusted).toBe(false);
   });
 
+  it.each([
+    ['the ghost user', { id: 9, username: 'ghost' }],
+    ['a project access-token bot', { id: 10, username: 'project_5_bot_abc123' }],
+    ['a group access-token bot', { id: 11, username: 'group_2_bot_abc123' }],
+    ['a user GitLab flags as a bot', { id: 12, username: 'helper', bot: true }],
+  ])('leaves authorId out for %s', async (_name, user) => {
+    const json: { user: object } = JSON.parse(raw('note.issue.json'));
+    json.user = user;
+    const parsed = await webhookPart().parseWebhook({ headers: headers(), rawBody: JSON.stringify(json) });
+    expect(parsed?.event.author).toBe(user.username);
+    expect(parsed?.event).not.toHaveProperty('authorId');
+  });
+
   it('falls back to the note id for the delivery id when GitLab sends none', async () => {
     const parsed = await webhookPart().parseWebhook({
       headers: headers({ 'x-gitlab-event-uuid': '' }),

@@ -42,6 +42,8 @@ describe('GitLab provider contract', () => {
       { method: 'GET', url: /\/projects\/acme%2Fwidgets\/issues\?/, status: 200, body: [json('issue.json')] },
       { method: 'GET', url: /\/issues\/5\/notes\?/, status: 200, body: json('issue.notes.json') },
       { method: 'GET', url: /\/members\/all\?/, status: 200, body: json('project.members.json') },
+      { method: 'GET', url: /\/groups\?/, status: 200, body: [{ id: 10 }] },
+      { method: 'GET', url: /\/users\?/, status: 200, body: [] },
       {
         method: 'GET',
         url: `${API}/projects/acme%2Fwidgets/issues/5?with_labels_details=true`,
@@ -71,7 +73,7 @@ describe('GitLab provider contract', () => {
       return t.fetch(input, init);
     };
     const deps: PluginDeps = {
-      config: { GITLAB_CLIENT_ID: 'cid', GITLAB_CLIENT_SECRET: 'csecret' },
+      config: {},
       fetch: hooksFetch,
       now: () => new Date('2026-11-12T10:00:00Z'),
       publicOrigin: 'https://desk.test',
@@ -111,6 +113,7 @@ describe('GitLab provider contract', () => {
         repoPath: 'acme/widgets',
         branch: 'agent-desk/run-5',
         ticketRef: '#5',
+        directory: { scope: 'acme/widgets' },
         form: { methodId: 'token', fields: { token: `glpat-${'a'.repeat(20)}` } },
       },
     });
@@ -118,6 +121,9 @@ describe('GitLab provider contract', () => {
     expect(report.failures).toEqual([]);
     expect(report.checks.length).toBeGreaterThan(10);
     expect(report.checks.map((c) => c.name)).toContain('registering twice creates one hook');
+    expect(report.checks.map((c) => c.name)).toEqual(
+      expect.arrayContaining(['directory.listUsers within limit', 'directory.lookupUser unknown ref is null']),
+    );
   });
 
   it('manifest carries a short webhookTip and an https docsUrl', () => {

@@ -15,17 +15,9 @@ export const gitlabManifest: ProviderManifest = {
       fields: [{ key: 'token', label: 'Access token', type: 'secret' }],
       actsAsPerson: false,
     },
-    {
-      id: 'person',
-      label: 'Sign in with GitLab',
-      description:
-        'Agent Desk acts as you after you authorize it on GitLab. Comments and merge requests show your username.',
-      kind: 'redirect',
-      actsAsPerson: true,
-    },
   ],
   intake: ['webhook', 'polling'],
-  offers: { code: true, board: true, identity: true },
+  offers: { code: true, board: true, identity: false, directory: true },
   secretShapes: ['glpat-[A-Za-z0-9_-]{20,}', 'gloas-[A-Za-z0-9_-]{20,}', 'glrt-[A-Za-z0-9_-]{20,}'],
   webhookTip:
     'Webhooks need the Maintainer or Owner role on the GitLab project, and GitLab must be able to reach this Agent Desk address.',
