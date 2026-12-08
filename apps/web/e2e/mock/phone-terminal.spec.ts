@@ -3,7 +3,7 @@ import {
   IDLE_RUN,
   INVOICER_API,
   ORG,
-  PAUSED_RUN,
+  PAUSED_TRANSCRIPT_RUN,
   SCROLLBACK_ENDED_RUN,
   SESSION_MOCK_NOW,
   STOPPED_RUN,
@@ -215,7 +215,8 @@ test.describe('BR-69: no keys, no typing when not allowed or not live', () => {
   });
 
   test('TC-69.3: a paused run shows its read-only notice, no key row, and typing does nothing', async ({ page }) => {
-    await page.goto(runUrl(PAUSED_RUN));
+    // The paused run that has a saved conversation: run 64 is paused with none saved, so it shows no transcript.
+    await page.goto(runUrl(PAUSED_TRANSCRIPT_RUN));
     await expect(runHeader(page).getByText('Paused', { exact: true })).toBeVisible();
     await expect(page.getByRole('log', { name: 'Transcript of the agent conversation' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();

@@ -618,6 +618,8 @@ export async function openSideMenu(page: Page): Promise<Locator> {
 /** The four Agent & settings destinations, named as they appear in the project sidebar. */
 export const AGENT_DESTINATIONS = ['Agents', 'Repository and board', 'Limits', 'Delete project'] as const;
 export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
+/** The destinations only a project admin gets: Limits also opens read-only for a member or viewer (hierarchical resource allocation BR-5). */
+export const ADMIN_AGENT_DESTINATIONS = AGENT_DESTINATIONS.filter((name) => name !== 'Limits');
 
 /** The sidebar's Delete project item opens the page titled Danger zone; the other three keep their names. */
 export const agentTitle = (name: AgentDestination | string): string =>

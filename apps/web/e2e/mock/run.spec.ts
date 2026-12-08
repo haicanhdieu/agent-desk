@@ -467,10 +467,10 @@ test('OpenCode paints its own background: its cells show the terminal background
 
   // Only that colour changes: OpenCode's panel colour (palette 235, #262626) keeps xterm's own value.
   await printInTerminal(page, '\x1b[2;1H\x1b[48;5;235m      ');
-  expect(await pixelAt(page, box.x + 6, box.y + 26)).toBe('rgb(38, 38, 38)');
+  await expect.poll(() => pixelAt(page, box.x + 6, box.y + 26)).toBe('rgb(38, 38, 38)');
   // The entries before it stay empty too, so they keep xterm's own colours rather than drawing black (231 is white).
   await printInTerminal(page, '\x1b[3;1H\x1b[48;5;231m      ');
-  expect(await pixelAt(page, box.x + 6, box.y + 46)).toBe('rgb(255, 255, 255)');
+  await expect.poll(() => pixelAt(page, box.x + 6, box.y + 46)).toBe('rgb(255, 255, 255)');
 });
 
 /** The run detail Usage section (spec 2026-11-24-run-token-usage-cost, BR-2 to BR-6, BR-11, BR-15, BR-17). */
@@ -478,6 +478,10 @@ const panel = (page: Page) => page.getByRole('complementary', { name: 'Run conte
 
 const openDetail = async (page: Page, run: number): Promise<void> => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs/${run}`);
+  // At phone width the run context sits behind the Details view of the Terminal / Details switch.
+  const details = page.getByRole('radiogroup', { name: 'Run view switch' }).getByRole('radio', { name: 'Details' });
+  await expect(panel(page).or(details)).toBeVisible();
+  if (await details.isVisible()) await details.click();
   await expect(panel(page)).toBeVisible();
 };
 
@@ -794,7 +798,9 @@ test.describe('run detail Usage section', () => {
     await expect(panel(page)).toBeVisible();
     for (const l of SPLIT) expect(await rowValue(page, l)).toBe('0');
     expect(await rowValue(page, 'Est. cost')).toBe('~$0.00');
-    await expect(usageSection(page).getByText(/Prices as of 21 Nov 2026\./)).toBeVisible();
+    // The price date is part of the estimated-cost tooltip, which opens on hover.
+    await costInfo(page).hover();
+    await expect(costTip(page)).toContainText(/Prices as of 21 Nov 2026\./);
   });
 
   test('TC-6.1: an unpriced model shows a dash and a hover title, the total reads at least, and the partial note shows', async ({

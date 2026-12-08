@@ -32,7 +32,7 @@ const orgLinks = (page: Page): Locator => switchGroup(page).getByRole('link');
 const orgItem = (page: Page, name: string): Locator => switchGroup(page).getByRole('link', { name, exact: true });
 /** The side menu of the org pages: Projects and the Settings group the role may open. */
 const orgMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Organization menu' });
-const FULL_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General'];
+const FULL_MENU = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
 
 /** The Alice Projects page has loaded: its projects are listed. */
 async function aliceLoaded(page: Page): Promise<void> {

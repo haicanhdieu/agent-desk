@@ -147,7 +147,7 @@ test.describe('BR-61: drawer content and picking', () => {
       'Limits',
       'Members',
       'Audit log',
-      'Danger zone',
+      'Delete project',
       'Open repository',
     ]);
 
@@ -173,10 +173,10 @@ test.describe('BR-61: drawer content and picking', () => {
     await page.goto(runsUrl);
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
-    await expect.poll(() => labelsOf(nav)).toEqual(['All projects', 'Runs', 'Open repository']);
+    // Limits opens read-only for a member (hierarchical resource allocation BR-5), so it is the one Configure item.
+    await expect.poll(() => labelsOf(nav)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
     await expect(nav.getByRole('link', { name: /^Runs/ })).toHaveAccessibleName(/1 needs you/);
     await expect(nav.getByRole('region', { name: 'Repository' })).toBeVisible();
-    await expect(nav.getByText('Configure', { exact: true })).toHaveCount(0);
     await expect(nav.getByText('Access', { exact: true })).toHaveCount(0);
   });
 
@@ -231,8 +231,10 @@ test.describe('BR-61: drawer content and picking', () => {
       'Projects',
       'Members',
       'Invitations',
+      'Connections',
       'Audit log',
       'General',
+      'Resources',
       'Manage in Platform',
     ]);
     await nav.getByRole('link', { name: 'Members', exact: true }).tap();

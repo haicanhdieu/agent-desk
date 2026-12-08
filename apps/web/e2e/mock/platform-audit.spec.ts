@@ -53,7 +53,7 @@ test.describe('BR-4: loading, empty and failing audit log', () => {
 
     await loaded(page);
     await expect(loading(page)).toHaveCount(0);
-    await expect(bodyRows(page)).toHaveCount(12);
+    await expect(bodyRows(page)).toHaveCount(14);
   });
 
   test('TC-4.8: an empty audit list shows "No audit entries"', async ({ page }) => {
@@ -73,7 +73,7 @@ test.describe('BR-4: loading, empty and failing audit log', () => {
     await page.getByRole('button', { name: 'Retry' }).click();
 
     await loaded(page);
-    await expect(bodyRows(page)).toHaveCount(12);
+    await expect(bodyRows(page)).toHaveCount(14);
   });
 });
 
@@ -85,8 +85,10 @@ test.describe('BR-45: the audit list and its Action filter', () => {
     await loaded(page);
 
     await expect(page.getByRole('columnheader')).toHaveText(['When', 'Who', 'What']);
-    await expect(bodyRows(page)).toHaveCount(12);
+    await expect(bodyRows(page)).toHaveCount(14);
     await expect(bodyRows(page)).toContainText([
+      'Dev Admin restored the default system prompt',
+      'Dev Admin updated the system prompt',
       'Dev Admin updated the resource limits of Acme',
       'Dev Admin revoked the invitation for new@example.com to a deleted organization',
       'Dev Admin resent the invitation for new@example.com to Acme',
@@ -151,7 +153,7 @@ test.describe('BR-45: the audit list and its Action filter', () => {
     await actionSelect(page).selectOption({ label: 'All actions' });
 
     await expect(page).not.toHaveURL(/action=/);
-    await expect(bodyRows(page)).toHaveCount(12);
+    await expect(bodyRows(page)).toHaveCount(14);
   });
 
   test('TC-22.5: the Action select lists "Resource limits updated" and narrows to the resource limits entry', async ({
@@ -231,7 +233,7 @@ test.describe('BR-50: the audit log of one organization', () => {
 
     await expect(page.getByText('Organization: Acme')).toHaveCount(0);
     await expect(page).not.toHaveURL(/org=/);
-    await expect(bodyRows(page)).toHaveCount(12);
+    await expect(bodyRows(page)).toHaveCount(14);
   });
 
   test('TC-50.3: an unknown org id shows "Unknown organization" and an empty list', async ({ page }) => {
@@ -247,9 +249,8 @@ test.describe('issue 397: a platform entry with recorded changes', () => {
   test('a status change shows its old and new value in a Field / Old value / New value table', async ({ page }) => {
     await open(page);
     await loaded(page);
-    const row = bodyRows(page)
-      .filter({ has: page.getByRole('button', { name: /^Show changes/ }) })
-      .first();
+    // The status change is the reactivated entry; a filter on the button would move to the next row once it reads "Hide changes".
+    const row = bodyRows(page).filter({ hasText: 'reactivated Orbit Systems' });
     await expect(row).toBeVisible();
     await row.getByRole('button', { name: /^Show changes/ }).click();
     const table = row.getByRole('table', { name: 'Changes' });

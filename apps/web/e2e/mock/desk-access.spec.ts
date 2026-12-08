@@ -4,6 +4,7 @@ import { ids } from '../../src/mocks/dto/ids';
 import { triggerSideFixtures } from '../../src/mocks/dto/projects';
 import type { OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios';
 import {
+  ADMIN_AGENT_DESTINATIONS,
   AGENT_DESTINATIONS,
   INVOICER_API,
   ORG,
@@ -151,7 +152,7 @@ for (const role of ['member', 'viewer'] as const) {
       const menu = page.getByRole('navigation', { name: 'Project menu' });
       await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
       await expect(menu.getByRole('link', { name: 'Routing rules' })).toHaveCount(0);
-      for (const name of AGENT_DESTINATIONS) {
+      for (const name of ADMIN_AGENT_DESTINATIONS) {
         await expect(menu.getByRole('link', { name, exact: true })).toHaveCount(0);
       }
       expect(seen.filter((p) => DESK_DATA.test(p))).toEqual([]);
@@ -248,7 +249,7 @@ test.describe('BR-46: Agent & settings access', () => {
       // MA TC-46.x: wait for the side menu's "Runs" item, then assert there is no Agent destination.
       const menu = page.getByRole('navigation', { name: 'Project menu' });
       await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-      for (const name of AGENT_DESTINATIONS) {
+      for (const name of ADMIN_AGENT_DESTINATIONS) {
         await expect(menu.getByRole('link', { name, exact: true })).toHaveCount(0);
       }
 

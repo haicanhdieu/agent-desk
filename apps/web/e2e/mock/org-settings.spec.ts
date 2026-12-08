@@ -33,7 +33,7 @@ const h1 = (page: Page, name: string): Locator => page.getByRole('heading', { na
 /** A heading of any level: the no-access state of a route error is not an h1 (the spec gives the text only). */
 const anyHeading = (page: Page, name: string): Locator => page.getByRole('heading', { name });
 
-const FULL_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
+const FULL_MENU = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
 
 /** The no-access state: heading and hint, with no form. */
 async function expectNoAccess(page: Page): Promise<void> {

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { AGENT_DESTINATIONS, INVOICER_API, ORG, OTHER_PROJECT, seedProjectSpace } from './mock';
+import { ADMIN_AGENT_DESTINATIONS, INVOICER_API, ORG, OTHER_PROJECT, seedProjectSpace } from './mock';
 
 /*
  * Project admin space: the project Settings → Members page (access, list and states). Cases come from the spec
@@ -59,7 +59,7 @@ test.describe('BR-1: Members and Audit log in the side menu', () => {
       const main = sideMenu(page);
       await expect(main.getByRole('link', { name: /^Runs/ })).toBeVisible();
       await expect(main.getByRole('link', { name: 'Routing rules' })).toHaveCount(0);
-      for (const name of AGENT_DESTINATIONS) {
+      for (const name of ADMIN_AGENT_DESTINATIONS) {
         await expect(main.getByRole('link', { name, exact: true })).toHaveCount(0);
       }
       await expect(page.getByRole('link', { name: 'Members' })).toHaveCount(0);

@@ -47,8 +47,10 @@ async function layout(page: Page): Promise<string[]> {
     .evaluateAll((rows) =>
       rows.flatMap((row) => {
         const text = row.textContent ?? '';
-        const header = /#(\d+).*?(\d+) of \d+ runs$/.exec(text);
-        if (header) return [`H${header[1]}:${header[2]}`];
+        // A ticket header holds a ticket link (its name ends in the ticket number) and "<used> of <max> runs"; a run row has neither.
+        const header = /(\d+) of \d+ runs/.exec(text);
+        const lead = /(\d+)\s*$/.exec(row.querySelector('a')?.textContent ?? '');
+        if (header && lead) return [`H${lead[1]}:${header[1]}`];
         const run = /Run (\d+)/.exec(text);
         return run ? [`R${run[1]}`] : [];
       }),
@@ -64,13 +66,14 @@ async function headers(page: Page): Promise<[number, number][]> {
   });
 }
 
-const groupHeaderRows = (page: Page): Locator => page.getByRole('row').filter({ hasText: / of \d+ runs$/ });
+const groupHeaderRows = (page: Page): Locator => page.getByRole('row').filter({ hasText: / of \d+ runs/ });
 
 /** A merged group's header row: a link "Issue #N" and the chain arrow "→". */
 const mergedHeader = (page: Page, issue: number): Locator =>
   page
     .getByRole('row')
-    .filter({ has: page.getByRole('link', { name: `Issue #${issue}`, exact: true }) })
+    // The lead link reads "Ticket N" where a run of the ticket is on the page, and "Issue #N" where only linked runs are.
+    .filter({ has: page.getByRole('link', { name: new RegExp(`^(?:Issue #|Ticket )${issue}$`) }) })
     .filter({ hasText: '→' });
 
 /** Seed entries of `ticketRuns`: an issue run, and a PR run linked to the given issues. */
@@ -328,14 +331,14 @@ test.describe('BR-22: ticket header counts every run of the ticket', () => {
     await seedLists(page, { runs: { total: 25 } });
     await openRuns(page);
     expect((await headers(page))[0]).toEqual([100, 1]);
-    await expect(groupHeaderRows(page).first()).toContainText(/\D1 of \d+ runs$/);
+    await expect(groupHeaderRows(page).first()).toContainText(/\D1 of \d+ runs/);
   });
 
   test('TC-22.3: a ticket at the per-ticket maximum of 50 runs reads 50 of max runs', async ({ page }) => {
     await seedLists(page, { runs: { total: 60, ticketSize: 50 } });
     await openRuns(page);
     expect((await headers(page))[0]).toEqual([100, 50]);
-    await expect(groupHeaderRows(page).first()).toContainText(/\D50 of \d+ runs$/);
+    await expect(groupHeaderRows(page).first()).toContainText(/\D50 of \d+ runs/);
   });
 });
 
@@ -508,12 +511,12 @@ test.describe('BR-3 (group issue and PR runs): a page with only the PR runs show
     await expect(header).toContainText(ISSUE_12_TITLE);
     await expect(header).toContainText('user-story');
     await expect(header).toContainText(NOTE_PR_ONLY);
-    await expect(header).toHaveText(/runs\)$/);
+    await expect(header).toHaveText(/runs\)(\s*Open in GitHub)?$/);
     await expect(runLinks(page)).toHaveCount(2);
     const rows = page.getByRole('row').filter({ has: page.getByRole('link', { name: /^Run \d+$/ }) });
     await expect(rows).toHaveCount(2);
     for (const row of await rows.all()) {
-      await expect(row.getByRole('link', { name: 'PR #13', exact: true })).toBeVisible();
+      await expect(row.getByText('pr-13', { exact: true })).toBeVisible();
     }
   });
 
@@ -554,7 +557,9 @@ test.describe('BR-4 (group issue and PR runs): several PRs of one issue', () => 
     await expect(header).toContainText('Issue #142 (1 of 10 runs) → PR #148 (1 of 10 runs), PR #150 (2 of 10 runs)');
     await expect(runLinks(page)).toHaveCount(1);
     // Once `tickets.prStates` answers, the PR link also names its live state ("Merged PR #148", see TicketRef).
-    await expect(page.getByRole('link', { name: /^(?:(?:Open|Draft|Merged|Closed) )?PR #148$/ })).toHaveCount(1);
+    await expect(
+      page.getByRole('cell', { name: /^(?:(?:Open|Draft|Merged|Closed) )?Pull request pr-148 Open in GitHub$/ }),
+    ).toHaveCount(1);
   });
 });
 
@@ -570,9 +575,9 @@ test.describe('BR-21 (group issue and PR runs): a page with only the issue runs 
     await expect(header).toContainText(ISSUE_12_TITLE);
     await expect(header).toContainText('user-story');
     await expect(header).toContainText('Issue #12 (2 of 10 runs) → PR #13 (1 of 10 runs)');
-    await expect(header).toHaveText(/runs\)$/);
+    await expect(header).toHaveText(/runs\)(\s*Open in GitHub)?$/);
     await expect(runLinks(page)).toHaveCount(2);
-    await expect(page.getByRole('link', { name: '#12', exact: true })).toHaveCount(2);
-    await expect(page.getByRole('link', { name: /^PR #13$/ })).toHaveCount(0);
+    await expect(page.getByRole('cell', { name: 'Ticket 12 Open in GitHub', exact: true })).toHaveCount(2);
+    await expect(page.getByText('pr-13', { exact: true })).toHaveCount(0);
   });
 });
