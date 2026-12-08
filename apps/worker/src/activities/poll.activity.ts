@@ -1,5 +1,5 @@
 import { and, eq } from 'drizzle-orm';
-import { Provider } from '@agentdesk/contracts';
+import { Provider, type TicketSide } from '@agentdesk/contracts';
 import {
   ProviderReauthRequiredError,
   ProviderUnavailableError,
@@ -20,6 +20,12 @@ import type { ReconcileLogger } from './reconcile.activity';
 export interface PollInput {
   orgId: string;
   projectId: string;
+  /**
+   * The final poll after a side switches from Polling to Webhook: exactly these sides are polled once, whatever their
+   * mode and interval, and the outcome never asks for a pause. Absent: the schedule's tick, which polls the due
+   * sides that use polling.
+   */
+  finalSides?: TicketSide[];
 }
 
 /** What one tick did. Pauses are carried out by the workflow (activities `pausePollSchedule`). */
@@ -87,9 +93,11 @@ interface Loaded {
     repoPath: string;
     provider: Provider;
     pollIntervalSeconds: number;
+    codePollIntervalSeconds: number;
   };
-  cursor: PollCursorRow;
-  /** Only a mixed project (board and code on different connections) polls the code connection too. */
+  /** The board side's cursor; absent when this call does not poll the board. */
+  board?: { cursor: PollCursorRow };
+  /** Only a mixed project (board and code on different connections) polls the code connection, when this call polls it. */
   code?: { provider: Provider; cursor: PollCursorRow };
 }
 
@@ -106,7 +114,9 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
         boardPath: projects.boardPath,
         repoPath: projects.repoPath,
         triggerMode: projects.triggerMode,
+        codeTriggerMode: projects.codeTriggerMode,
         pollIntervalSeconds: projects.pollIntervalSeconds,
+        codePollIntervalSeconds: projects.codePollIntervalSeconds,
         provider: connections.provider,
       })
       .from(projects)
@@ -114,7 +124,7 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
       .where(eq(projects.id, input.projectId))
       .limit(1);
     const row = rows[0];
-    if (!row || row.triggerMode !== 'polling') return NO_RUNNABLE_PROJECT;
+    if (!row) return NO_RUNNABLE_PROJECT;
     const mixed = row.codeConnectionId !== row.boardConnectionId;
     const codeProvider = mixed
       ? (
@@ -125,16 +135,23 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
         )[0]?.provider
       : undefined;
     // A mixed project whose code connection is gone has nothing to poll on that side.
-    const sides: PollSide[] = mixed && codeProvider === undefined ? ['board'] : mixed ? ['board', 'code'] : ['board'];
+    const available: PollSide[] = mixed && codeProvider !== undefined ? ['board', 'code'] : ['board'];
+    // The schedule polls the sides in Polling mode; a final poll polls the named sides. A project with one connection
+    // has one mode and its board poll covers both sides, so there either side names the board.
+    const sides = available.filter((side) =>
+      input.finalSides
+        ? input.finalSides.includes(side) || (!mixed && input.finalSides.length > 0)
+        : (side === 'board' ? row.triggerMode : row.codeTriggerMode) === 'polling',
+    );
+    if (sides.length === 0) return NO_RUNNABLE_PROJECT;
     // A polling project without a cursor row starts now (same rule as switching to polling); a mixed one has one per side.
     await tx
       .insert(pollCursors)
       .values(sides.map((side) => ({ projectId: input.projectId, orgId: input.orgId, side, since: now })))
       .onConflictDoNothing();
     const cursorRows = await tx.select().from(pollCursors).where(eq(pollCursors.projectId, input.projectId));
-    const cursor = cursorRows.find((c) => c.side === 'board');
-    if (!cursor) return NO_RUNNABLE_PROJECT;
-    const codeCursor = cursorRows.find((c) => c.side === 'code');
+    const boardCursor = sides.includes('board') ? cursorRows.find((c) => c.side === 'board') : undefined;
+    const codeCursor = sides.includes('code') ? cursorRows.find((c) => c.side === 'code') : undefined;
     return {
       project: {
         boardConnectionId: row.boardConnectionId,
@@ -143,8 +160,9 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
         repoPath: row.repoPath,
         provider: Provider.parse(row.provider),
         pollIntervalSeconds: row.pollIntervalSeconds,
+        codePollIntervalSeconds: row.codePollIntervalSeconds,
       },
-      cursor,
+      ...(boardCursor ? { board: { cursor: boardCursor } } : {}),
       ...(codeProvider !== undefined && codeCursor
         ? { code: { provider: Provider.parse(codeProvider), cursor: codeCursor } }
         : {}),
@@ -174,11 +192,14 @@ async function pollSide(
   cursor: PollCursorRow,
   provider: Provider,
   now: Date,
+  /** A final poll: the schedule's back-off and rate-limit window do not hold it back. */
+  force = false,
 ): Promise<PollOutcome> {
   if (cursor.pausedReason === 'token_revoked') return { pause: 'token_revoked' };
-  if (cursor.nextPollAt && now < cursor.nextPollAt) return 'skipped';
+  if (!force && cursor.nextPollAt && now < cursor.nextPollAt) return 'skipped';
 
-  const failBackoff = () => backoff(deps, input, project.pollIntervalSeconds, cursor.failures, now, side);
+  const intervalSeconds = side === 'board' ? project.pollIntervalSeconds : project.codePollIntervalSeconds;
+  const failBackoff = () => backoff(deps, input, intervalSeconds, cursor.failures, now, side);
   const healthy = { lastError: null, failures: 0, nextPollAt: null, pausedReason: null, lastPolledAt: now };
   const since = { since: (cursor.since ?? now).toISOString(), etag: cursor.etag };
   let result: PollResult;
@@ -248,30 +269,61 @@ async function pollSide(
   }
 }
 
+/** Due when the side's interval, less a 10% tolerance for Schedule jitter, has passed since its last poll. */
+function isDue(cursor: PollCursorRow, intervalSeconds: number, now: Date): boolean {
+  if (!cursor.lastPolledAt) return true;
+  return now.getTime() >= cursor.lastPolledAt.getTime() + intervalSeconds * 1000 * 0.9;
+}
+
+const isPause = (outcome: PollOutcome) => typeof outcome === 'object' && 'pause' in outcome;
+
 /**
- * One poll tick (spec 6.4). A project that is gone or no longer polling is a no-op that deletes its own orphaned
- * Schedule. A tick before `next_poll_at` returns at once. The cursor is persisted only after every event was
- * processed (dedupe makes a re-delivery harmless), so a failed tick re-reads the same comments next time.
+ * One poll tick (spec 6.4). A project that is gone or has no side in Polling mode is a no-op that deletes its own
+ * orphaned Schedule. A side is polled only when its mode is Polling and its own interval has passed; a tick before
+ * `next_poll_at` skips it. The cursor is persisted only after every event was processed (dedupe makes a re-delivery
+ * harmless), so a failed tick re-reads the same comments next time.
+ *
+ * With `finalSides` (a side switched from Polling to Webhook) exactly those sides are polled once, whatever their
+ * mode and interval, and no pause is ever returned: a revoke or rate limit is logged and the schedule left alone.
  */
 export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOutcome> {
   const now = deps.clock.now();
+  const final = input.finalSides !== undefined;
   const loaded = await load(deps.db, input, now);
   if (loaded === NO_RUNNABLE_PROJECT) {
-    try {
-      await deps.schedules.remove(input.projectId);
-    } catch (err) {
-      deps.log?.warn('orphan poll schedule delete failed', { err: err instanceof Error ? err.name : 'unknown' });
+    if (!final) {
+      try {
+        await deps.schedules.remove(input.projectId);
+      } catch (err) {
+        deps.log?.warn('orphan poll schedule delete failed', { err: err instanceof Error ? err.name : 'unknown' });
+      }
     }
     return 'ok';
   }
   const { project } = loaded;
-  const boardOutcome = await pollSide(deps, input, project, 'board', loaded.cursor, project.provider, now);
-  // The schedule is the board's: it is paused, or the project has one connection, and then there is nothing more to poll.
-  if (loaded.code === undefined || (typeof boardOutcome === 'object' && 'pause' in boardOutcome)) return boardOutcome;
-  // The code side keeps its own cursor, back-off and rate-limit window. Its outcome never pauses the schedule: the
-  // board keeps ticking while the code host is limited or failing.
-  await pollSide(deps, input, project, 'code', loaded.code.cursor, loaded.code.provider, now);
-  return boardOutcome;
+  const run = async (side: PollSide, cursor: PollCursorRow, provider: Provider, intervalSeconds: number) => {
+    // A revoked side is not held back by its interval: its tick keeps answering with the pause.
+    if (!final && cursor.pausedReason !== 'token_revoked' && !isDue(cursor, intervalSeconds, now)) {
+      return 'skipped' as const;
+    }
+    const outcome = await pollSide(deps, input, project, side, cursor, provider, now, final);
+    if (final && isPause(outcome)) {
+      deps.log?.warn('final poll was paused by the provider', { side });
+      return 'ok' as const;
+    }
+    return outcome;
+  };
+  const boardOutcome = loaded.board
+    ? await run('board', loaded.board.cursor, project.provider, project.pollIntervalSeconds)
+    : undefined;
+  // The code side keeps its own cursor, back-off and rate-limit window. When the board is polled too, the code outcome
+  // never pauses the schedule: the board keeps ticking while the code host is limited or failing. When it is the only
+  // polled side, its pause is the schedule's pause.
+  if (loaded.code && !(boardOutcome !== undefined && isPause(boardOutcome))) {
+    const codeOutcome = await run('code', loaded.code.cursor, loaded.code.provider, project.codePollIntervalSeconds);
+    if (boardOutcome === undefined) return codeOutcome;
+  }
+  return boardOutcome ?? 'ok';
 }
 
 /**

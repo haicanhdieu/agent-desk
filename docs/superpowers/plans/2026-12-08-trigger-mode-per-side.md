@@ -519,11 +519,11 @@ graph LR
 - Produces: `PollInput = { orgId: string; projectId: string; finalSides?: TicketSide[] }`. Without `finalSides`, `pollOnce` polls a side only when its mode is `'polling'` and it is due (`last_polled_at + interval` with 10% tolerance, injected Clock). With `finalSides`, it polls exactly those sides once whatever their mode and never returns a pause outcome (rate limit or revoke is logged and `'ok'` returned). A code side that is the only polled side may pause the schedule; the board pause stays as today. Old inputs without `finalSides` keep working.
 - Covers BR-15, BR-17, BR-20 (worker), BR-25 (worker).
 
-- [ ] **Step 1: Write failing tests** in `poll.int.test.ts`: `a mixed project with board Webhook and code Polling polls only the code side` (spec failing-first); `interval per side: code 300 is due, board 1800 is not`; `a Webhook side is never polled by the schedule`; `finalSides ['board'] polls the board once even in Webhook mode and never pauses`; `an input without finalSides behaves as before`; `a revoked code side that is the only polled side pauses the schedule`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test:integration -- poll`; expect FAIL.
-- [ ] **Step 3: Implement** the per-side due check and `finalSides`.
-- [ ] **Step 4: Run** the same command and `pnpm --filter @agentdesk/worker typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(worker): poll only the sides that use polling`.
+- [x] **Step 1: Write failing tests** in `poll.int.test.ts`: `a mixed project with board Webhook and code Polling polls only the code side` (spec failing-first); `interval per side: code 300 is due, board 1800 is not`; `a Webhook side is never polled by the schedule`; `finalSides ['board'] polls the board once even in Webhook mode and never pauses`; `an input without finalSides behaves as before`; `a revoked code side that is the only polled side pauses the schedule`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test:integration -- poll`; expect FAIL.
+- [x] **Step 3: Implement** the per-side due check and `finalSides`.
+- [x] **Step 4: Run** the same command and `pnpm --filter @agentdesk/worker typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(worker): poll only the sides that use polling`.
 
 ### Task 13: Storybook: trigger mode component, desk panel and connection row
 

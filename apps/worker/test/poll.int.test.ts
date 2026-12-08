@@ -245,7 +245,7 @@ describe('pollOnce: mixed projects (board and code on different connections)', (
       ['code', '8', 'pr'],
     ]);
     // The next tick asks the code connection from its own cursor, so the comment is not read twice.
-    advance(10);
+    advance(300);
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(codePollInputs[1]!.cursor.since).toBe(codeEvents[0]!.createdAt);
     expect(await runsOf(s)).toHaveLength(2);
@@ -264,7 +264,7 @@ describe('pollOnce: mixed projects (board and code on different connections)', (
     reset();
     const s = await seed({ mixed: true });
     await comment(s);
-    const resetAt = new Date(nowMs + 120_000);
+    const resetAt = new Date(nowMs + 600_000);
     codePollImpl = rateLimited(resetAt.toISOString());
     // The tick is not a pause: the schedule keeps ticking for the board.
     expect(await pollOnce(deps(), s)).toBe('ok');
@@ -280,7 +280,7 @@ describe('pollOnce: mixed projects (board and code on different connections)', (
     expect(scheduleCalls).toEqual([]);
 
     // Inside the window the board is still polled and the code connection is left alone.
-    advance(60);
+    advance(290);
     await comment(s, '/code-review', s.author, '9');
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(await runsOf(s)).toHaveLength(2);
@@ -308,7 +308,7 @@ describe('pollOnce: mixed projects (board and code on different connections)', (
     expect(codePollInputs).toHaveLength(1);
 
     // While it is paused the board is still polled and the revoked code connection is not asked again.
-    advance(60);
+    advance(300);
     await comment(s, '/code-review', s.author, '9');
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(await runsOf(s)).toHaveLength(2);
@@ -346,7 +346,14 @@ async function makeLinkedUser(login: string): Promise<string> {
 
 let seq = 0;
 async function seed(
-  over: { interval?: number; mode?: string; role?: 'member' | 'viewer' | 'none'; mixed?: boolean } = {},
+  over: {
+    interval?: number;
+    mode?: string;
+    codeMode?: string;
+    codeInterval?: number;
+    role?: 'member' | 'viewer' | 'none';
+    mixed?: boolean;
+  } = {},
 ): Promise<Seed> {
   seq += 1;
   const author = `alice-${seq}-${randomUUID().slice(0, 8)}`;
@@ -387,6 +394,8 @@ async function seed(
         boardConnectionId: conn!.id,
         triggerMode: over.mode ?? 'polling',
         pollIntervalSeconds: over.interval ?? 300,
+        codeTriggerMode: over.codeMode ?? over.mode ?? 'polling',
+        codePollIntervalSeconds: over.codeInterval ?? over.interval ?? 300,
       })
       .returning({ id: projects.id });
     const [a] = await tx
@@ -602,7 +611,7 @@ describe('pollOnce', () => {
     await admin.query(`update runs set status = 'running', started_at = now() - interval '1 hour' where id = $1`, [
       origin!.id,
     ]);
-    advance(1);
+    advance(300);
     const bot = await comment(s, '/second', config.BOT_NAME);
     expect(await pollOnce(deps(), s)).toBe('ok');
     const followUp = (await runsOf(s)).find((r) => r.id !== origin!.id);
@@ -622,6 +631,7 @@ describe('pollOnce', () => {
         .set({ since: new Date(nowMs - 1000) })
         .where(eq(pollCursors.projectId, s.projectId)),
     );
+    advance(300);
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(await runsOf(s)).toHaveLength(0);
     const inbound = await withOrg(db, s.orgId, (tx) => tx.select().from(inboundEvents));
@@ -640,6 +650,7 @@ describe('pollOnce', () => {
         .set({ since: new Date(nowMs - 1000) })
         .where(eq(pollCursors.projectId, s.projectId)),
     );
+    advance(300);
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(await runsOf(s)).toHaveLength(1);
     expect(started).toHaveLength(1);
@@ -817,6 +828,124 @@ describe('pollOnce', () => {
   });
 });
 
+describe('pollOnce: trigger mode per side', () => {
+  it('a mixed project with board Webhook and code Polling polls only the code side', async () => {
+    reset();
+    const s = await seed({ mixed: true, mode: 'webhook', codeMode: 'polling' });
+    await comment(s);
+    codePollImpl = codeFeed([codeComment(s, nowMs + 5000)]);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollCalls).toBe(0);
+    expect(codePollInputs).toHaveLength(1);
+    expect((await runsOf(s)).map((r) => r.ticketSide)).toEqual(['code']);
+    expect(scheduleCalls).toEqual([]);
+  });
+
+  it('interval per side: code 300 is due, board 1800 is not', async () => {
+    reset();
+    const s = await seed({ mixed: true, interval: 1800, codeInterval: 300 });
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect([pollCalls, codePollInputs.length]).toEqual([1, 1]);
+    // 290 s is inside the 10% tolerance of the 300 s code interval and far from the 1800 s board interval.
+    advance(290);
+    expect(await pollOnce(deps(), s)).toBe('skipped');
+    expect([pollCalls, codePollInputs.length]).toEqual([1, 2]);
+    advance(1500);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect([pollCalls, codePollInputs.length]).toEqual([2, 3]);
+  });
+
+  it('a side is not polled before its interval minus the 10% tolerance has passed', async () => {
+    reset();
+    const s = await seed({ mixed: true, interval: 300, codeInterval: 300 });
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    advance(200);
+    expect(await pollOnce(deps(), s)).toBe('skipped');
+    expect([pollCalls, codePollInputs.length]).toEqual([1, 1]);
+  });
+
+  it('a Webhook side is never polled by the schedule, and a project with no Polling side removes its schedule', async () => {
+    reset();
+    const s = await seed({ mixed: true, mode: 'webhook', codeMode: 'webhook' });
+    await comment(s);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect([pollCalls, codePollInputs.length]).toEqual([0, 0]);
+    expect(scheduleCalls).toEqual([`remove:${s.projectId}`]);
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
+  it('finalSides [board] polls the board once even in Webhook mode and keeps the schedule', async () => {
+    reset();
+    const s = await seed({ mode: 'webhook' });
+    await comment(s);
+    expect(await pollOnce(deps(), { ...s, finalSides: ['board'] })).toBe('ok');
+    expect(pollCalls).toBe(1);
+    expect(await runsOf(s)).toHaveLength(1);
+    expect(scheduleCalls).toEqual([]);
+  });
+
+  it('finalSides [code] polls only the code side of a mixed project, whatever the modes', async () => {
+    reset();
+    const s = await seed({ mixed: true, mode: 'polling', codeMode: 'webhook' });
+    codePollImpl = codeFeed([codeComment(s, nowMs + 5000)]);
+    expect(await pollOnce(deps(), { ...s, finalSides: ['code'] })).toBe('ok');
+    expect([pollCalls, codePollInputs.length]).toEqual([0, 1]);
+    expect((await runsOf(s)).map((r) => r.ticketSide)).toEqual(['code']);
+  });
+
+  it('a final poll never pauses: a revoked or rate-limited side is logged and answers ok', async () => {
+    reset();
+    const s = await seed({ mode: 'webhook' });
+    pollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
+    expect(await pollOnce(deps(), { ...s, finalSides: ['board'] })).toBe('ok');
+    expect(scheduleCalls).toEqual([]);
+
+    const r = await seed({ mode: 'webhook' });
+    pollImpl = rateLimited(new Date(nowMs + 120_000).toISOString());
+    expect(await pollOnce(deps(), { ...r, finalSides: ['board'] })).toBe('ok');
+    expect(scheduleCalls).toEqual([]);
+  });
+
+  it('a final poll polls a side that is inside its interval or back-off window', async () => {
+    reset();
+    const s = await seed({ mode: 'webhook', interval: 1800 });
+    expect(await pollOnce(deps(), { ...s, finalSides: ['board'] })).toBe('ok');
+    advance(5);
+    await comment(s);
+    expect(await pollOnce(deps(), { ...s, finalSides: ['board'] })).toBe('ok');
+    expect(pollCalls).toBe(2);
+    expect(await runsOf(s)).toHaveLength(1);
+  });
+
+  it('an input without finalSides polls a Polling board as before', async () => {
+    reset();
+    const s = await seed();
+    await comment(s);
+    expect(await pollOnce(deps(), { orgId: s.orgId, projectId: s.projectId })).toBe('ok');
+    expect(pollCalls).toBe(1);
+    expect(await runsOf(s)).toHaveLength(1);
+  });
+
+  it('a revoked code side that is the only polled side pauses the schedule', async () => {
+    reset();
+    const s = await seed({ mixed: true, mode: 'webhook', codeMode: 'polling' });
+    codePollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
+    expect(await pollOnce(deps(), s)).toEqual({ pause: 'token_revoked' });
+    expect((await cursorsOf(s, 'code'))[0]!.pausedReason).toBe('token_revoked');
+  });
+
+  it('a rate-limited board still pauses the schedule when both sides poll', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    pollImpl = rateLimited(new Date(nowMs + 120_000).toISOString());
+    expect(await pollOnce(deps(), s)).toMatchObject({ pause: 'rate_limited' });
+  });
+});
+
 describe('pollOnce: suspended organization', () => {
   const setStatus = (orgId: string, status: 'active' | 'suspended') =>
     admin.query(
@@ -840,11 +969,12 @@ describe('pollOnce: suspended organization', () => {
     expect(inbound.map((e) => e.outcome)).toEqual(['ignored_org_suspended']);
 
     await setStatus(s.orgId, 'active');
+    advance(300);
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(await runsOf(s)).toHaveLength(0);
     expect(started).toHaveLength(0);
 
-    advance(1);
+    advance(300);
     await comment(s);
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(await runsOf(s)).toHaveLength(1);
