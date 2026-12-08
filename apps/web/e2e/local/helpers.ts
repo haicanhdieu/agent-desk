@@ -265,13 +265,27 @@ export const AMPLE_LIMITS: AllocationLimits = {
 
 /** Sets an org's platform limits through the platform route (as a platform admin), reading its current version first. */
 export async function seedOrgLimits(pa: APIRequestContext, orgId: string, limits: AllocationLimits): Promise<void> {
-  const list = PlatformResourceAllocationsResponse.parse(
-    await ok(await pa.get('/api/platform/resource-allocations?pageSize=100'), 200, 'platform resource allocations'),
-  );
-  const row = list.items.find((r) => r.orgId === orgId);
+  // The platform list is paged and has no read by org id: walk its pages until this org's row (and its current version).
+  const pageSize = 100;
+  let version = 0;
+  for (let page = 1; ; page++) {
+    const list = PlatformResourceAllocationsResponse.parse(
+      await ok(
+        await pa.get(`/api/platform/resource-allocations?page=${page}&pageSize=${pageSize}`),
+        200,
+        'platform resource allocations',
+      ),
+    );
+    const row = list.items.find((r) => r.orgId === orgId);
+    if (row) {
+      version = row.version;
+      break;
+    }
+    if (list.items.length < pageSize) break;
+  }
   await ok(
     await pa.put('/api/platform/resource-allocations', {
-      data: { rows: [{ orgId, version: row?.version ?? 0, limits }] },
+      data: { rows: [{ orgId, version, limits }] },
     }),
     200,
     `set org limits ${orgId}`,

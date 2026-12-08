@@ -228,7 +228,19 @@ test.describe('platform admin and the cast', () => {
 
       const rawEntry = raw.find((o) => o['id'] === orgId);
       expect(keysOf(rawEntry ?? {}), 'exact keys of an org entry').toEqual(
-        ['createdAt', 'id', 'memberCount', 'name', 'slug'].sort(),
+        // The platform admin dashboard spec (2026-11-23) added these keys to the list row; none names a project or run.
+        [
+          'createdAt',
+          'id',
+          'lastActivityAt',
+          'memberCount',
+          'name',
+          'owner',
+          'projectCount',
+          'slug',
+          'status',
+          'suspendedAt',
+        ].sort(),
       );
       const text = JSON.stringify(rawEntry);
       for (const leak of [cast.p1, cast.p2, cast.rb, cast.rc, cast.rp2, REPO_P1, REPO_P2]) {

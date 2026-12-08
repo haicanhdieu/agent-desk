@@ -110,6 +110,7 @@ async function runsOnTicket(w: World, ticketNumber: number) {
 // ---- signed webhooks and the recorded intake outcome ----
 
 const WEBHOOK_SECRET = process.env['FAKE_WEBHOOK_SECRET'] ?? 'dev';
+const FAKE_EXTERNAL_ID = 'fake-1';
 
 interface Staged {
   ticketNumber: number;
@@ -161,7 +162,8 @@ async function deliver(
       authorKind: 'user',
       authorAssociation: 'OWNER',
       createdAt: new Date().toISOString(),
-      externalId: `fake-${w.orgId}`,
+      // The external id of the connection the wizard made: `connectFake` connects "Fake account 1", i.e. `fake-1`.
+      externalId: FAKE_EXTERNAL_ID,
     }),
   );
   return request.post(`${API}/webhooks/fake`, {
