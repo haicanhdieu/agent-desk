@@ -32,6 +32,7 @@ import {
   type TriggerSide,
 } from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
+import { triggerSideCopy } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import { DeskAgent, type DeskAgentTab } from '@/screens';
 
@@ -156,7 +157,7 @@ function DeskAgentPage() {
   const sameConnection = project.codeConnectionId === project.boardConnectionId;
   const triggerSeq = useRef<Record<TriggerSide, number>>({ board: 0, code: 0 });
   const [sideUi, setSideUi] = useState<Partial<Record<TriggerSide, SideUiState>>>({});
-  const focusSide = useRef<TriggerSide>();
+  const focusSide = useRef<TriggerSide | undefined>(undefined);
   const saveSide = (side: TriggerSide, next: Trigger, focusAfter = false) => {
     const n = ++triggerSeq.current[side];
     // Webhook may need a call to the provider: its pick shows "Setting up the webhook…" until the save answers.
@@ -177,8 +178,11 @@ function DeskAgentPage() {
   useEffect(() => {
     const side = focusSide.current;
     if (side === undefined) return;
-    const groups = document.querySelectorAll<HTMLElement>('[role="radiogroup"]');
-    const group = side === 'code' ? groups[0] : groups[groups.length - 1];
+    // The side's own mode control, by its accessible name ("Board trigger mode"), never by its place on the page.
+    const name = side === 'code' ? triggerSideCopy.repositoryLabel : triggerSideCopy.boardLabel;
+    const group = Array.from(document.querySelectorAll<HTMLElement>('[role="radiogroup"]')).find(
+      (g) => g.getAttribute('aria-label') === name,
+    );
     const radio =
       group?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
       group?.querySelector<HTMLElement>('[role="radio"]');

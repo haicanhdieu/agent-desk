@@ -35,6 +35,9 @@ export interface ConnectionProject {
   /** The code side's own interval, when the repository sits on another connection than the board. */
   codePollIntervalSeconds?: ProjectDto['codePollIntervalSeconds'];
   createdAt: string;
+  /** The providers of each side, to name them in a "no webhook" status. */
+  boardProvider?: ProjectDto['boardProvider'];
+  codeProvider?: ProjectDto['codeProvider'];
 }
 
 export type TriggerSide = 'board' | 'code';
@@ -44,6 +47,7 @@ export function toConnectionStatus(
   project: ConnectionProject,
   now: Date,
   side: TriggerSide = 'board',
+  providerName?: string,
 ): ConnectionStatus {
   // The code side reads its own mode, polling state and interval; without a code side the board's cover both.
   const codeSide = side === 'code' && full.code !== null;
@@ -79,6 +83,10 @@ export function toConnectionStatus(
       text: `Polling every ${pollIntervalLabel(seconds)}`,
     };
   }
+  // A Webhook side whose registration failed or was skipped has no hook: that is known at once, not after two silent days.
+  if (dto.registration.status === 'failed' || dto.registration.status === 'skipped') {
+    return { mode: 'webhook', tone: 'warn', text: `No webhook on ${providerName ?? 'the provider'}` };
+  }
   // With no event yet, the project's age stands in for "time since the last event".
   const since = dto.webhook?.lastEventAt ?? project.createdAt;
   if (now.getTime() - new Date(since).getTime() >= WEBHOOK_SILENT_MS) {
@@ -98,10 +106,13 @@ export function worseSideStatus(
   dto: ProjectConnectionDto,
   project: ConnectionProject,
   now: Date,
+  providers: readonly ProviderDto[] = [],
 ): ConnectionStatus & { side: TriggerSide | null } {
-  const board = toConnectionStatus(dto, project, now, 'board');
+  const nameOf = (id: string | null | undefined) =>
+    id === null || id === undefined ? undefined : providerDisplayName(id, providers);
+  const board = toConnectionStatus(dto, project, now, 'board', nameOf(project.boardProvider));
   if (dto.code === null) return { ...board, side: null };
-  const code = toConnectionStatus(dto, project, now, 'code');
+  const code = toConnectionStatus(dto, project, now, 'code', nameOf(project.codeProvider));
   const worst =
     TONE_RANK[code.tone] > TONE_RANK[board.tone]
       ? { status: code, side: 'code' as const }

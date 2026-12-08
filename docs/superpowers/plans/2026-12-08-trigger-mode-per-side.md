@@ -772,10 +772,10 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 - Consumes: Task 18 helpers.
 - Covers BR-2, BR-10, BR-11, BR-12, BR-14, BR-17, BR-19, BR-20, BR-21, BR-29: `mixed-project.spec.ts` TC-2.1, TC-2.2, TC-10.3, TC-17.2, TC-19.1, TC-19.2, TC-19.3, TC-20.1, TC-21.1; `connection-health.spec.ts` TC-10.1, TC-10.2, TC-11.1, TC-11.2, TC-29.1, TC-29.2, TC-29.3; `rbac-project-admin-desk.spec.ts` (the lower-role e2e) TC-12.1, TC-12.2, TC-12.3, TC-12.4, TC-14.1, TC-14.2, TC-14.3. Existing `deliver: 'webhook'` calls in these files target a side saved Webhook explicitly.
 
-- [ ] **Step 1: Write** the cases, one `test()` per TC id; role cases use `freshUser` + `grant`.
-- [ ] **Step 2: Run** with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/mixed-project.spec.ts e2e/local/connection-health.spec.ts e2e/local/rbac-project-admin-desk.spec.ts`; fix only real bugs.
-- [ ] **Step 3: Run** again; expect PASS.
-- [ ] **Step 4: Commit** `test(web): e2e for per-side health, Switch to polling and lower roles`.
+- [x] **Step 1: Write** the cases, one `test()` per TC id; role cases use `freshUser` + `grant`.
+- [x] **Step 2: Run** with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/mixed-project.spec.ts e2e/local/connection-health.spec.ts e2e/local/rbac-project-admin-desk.spec.ts`; fix only real bugs.
+- [x] **Step 3: Run** again; expect PASS.
+- [x] **Step 4: Commit** `test(web): e2e for per-side health, Switch to polling and lower roles`.
 
 ### Task 21: E2E mock: desk, setup and access states
 

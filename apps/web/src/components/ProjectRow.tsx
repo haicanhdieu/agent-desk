@@ -15,6 +15,8 @@ export interface ProjectRowProps {
   resumeHref?: string;
   /** Where "Switch to polling" goes on a silent-webhook warning (project settings); the button is left out without it. */
   switchToPollingHref?: string;
+  /** Switches the failing side to Polling in place; wins over `switchToPollingHref`. Left out for a role that may not edit the project. */
+  onSwitchToPolling?: () => void;
   /** The More menu's Delete project item; the item is left out without it (the caller may not delete projects). */
   onDelete?: () => void;
   /** The project's board, "{Provider} · {board}", drawn under the repository when its tool differs from the code host. */
@@ -27,6 +29,7 @@ export function ProjectRow({
   settingsHref,
   resumeHref,
   switchToPollingHref,
+  onSwitchToPolling,
   onDelete,
   board,
 }: ProjectRowProps) {
@@ -62,7 +65,18 @@ export function ProjectRow({
             <InlineStatus tone="idle" icon={<Icon name="warning" size={14} />}>
               {text}
             </InlineStatus>
-            {mode === 'webhook' && switchToPollingHref !== undefined && (
+            {mode === 'webhook' && onSwitchToPolling !== undefined && (
+              <span className={styles.connAction}>
+                <Button
+                  size="sm"
+                  onClick={onSwitchToPolling}
+                  aria-label={`${connectionCopy.switchToPolling} for ${p.name}`}
+                >
+                  {connectionCopy.switchToPolling}
+                </Button>
+              </span>
+            )}
+            {mode === 'webhook' && onSwitchToPolling === undefined && switchToPollingHref !== undefined && (
               <span className={styles.connAction}>
                 <Button
                   size="sm"

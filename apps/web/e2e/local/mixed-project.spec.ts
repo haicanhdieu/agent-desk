@@ -1,11 +1,29 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import pg from 'pg';
 import { z } from 'zod';
-import { AgentDto, LinkedAccountsDto, RuleDto, type RunDto } from '@agentdesk/contracts';
+import {
+  AgentDto,
+  AuditEntryDto,
+  ConnectionDto,
+  LinkedAccountsDto,
+  ProjectDto,
+  RuleDto,
+  pageOf,
+  type RunDto,
+} from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
+  FAKE_BOARD_SITE,
   addFakeBoardTicket,
   asPlatformAdmin,
   commentOnFakeBoard,
@@ -13,16 +31,21 @@ import {
   connectFakeBoard,
   createOrg,
   createProjectWith,
+  fakeBoardExternalId,
   inviteAndSignIn,
   linkFakeAccount,
   ok,
+  openAgent,
   providerNameOf,
+  revokeConnection,
   runHeader,
   runOf,
+  scriptWebhookOutcome,
   seedOrgLimits,
   seedProjectLimits,
   setRunnerSize,
   unlinkFakeAccount,
+  waitForSideRegistration,
 } from './helpers';
 import { REPO_P1 } from './rbac-cast';
 
@@ -109,39 +132,18 @@ test.beforeAll(async ({ browser, request }) => {
     // Given: a project whose code is on `fake` and whose board is on `fake-board`.
     const code = await connectFake(owner.page, 'app', accountNo());
     const board = await connectFakeBoard(owner.page, { email: `mx-${TAG}@board.test` });
+    // Webhook deliveries need both sides saved Webhook explicitly: a side left out is Polling.
     const { projectId } = await createProjectWith(owner.page, {
       code,
       repo: REPO_P1,
       board,
       boardPath: BOARD_PATH,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'webhook',
     });
-    const api = owner.page.request;
-    await setRunnerSize(api, projectId, RUNNER);
-    await seedProjectLimits(api, org.id, projectId, AMPLE_LIMITS);
-    const agent = AgentDto.parse(await ok(await api.get(`/api/projects/${projectId}/agent`), 200, 'agent'));
-    await ok(
-      await api.put(`/api/agents/${agent.id}/credential`, {
-        data: { type: 'api_key', value: `sk-ant-e2e-${randomBytes(8).toString('hex')}` },
-      }),
-      200,
-      'set credential',
-    );
-    RuleDto.parse(
-      await ok(
-        await api.post(`/api/projects/${projectId}/rules`, {
-          data: {
-            command: TRIGGER.slice(1),
-            labelFilter: [],
-            target: 'any',
-            enabled: true,
-            kind: 'prompt',
-            prompt: 'Reply with one short sentence.',
-          },
-        }),
-        201,
-        'create rule',
-      ),
-    );
+    // The code side is an app install: its webhook is the app's own, so it records no hook of its own to wait for.
+    await waitForSideRegistration(owner.page, projectId, 'board', 'registered');
+    await makeRunnable(owner.page, org.id, projectId);
     const mem = await join(browser, pa, org.id, 'member', 'mem');
     const n = accountNo();
     await linkFakeAccount(mem.page, 'fake-board', n);
@@ -338,6 +340,292 @@ async function listRunIds(): Promise<string[]> {
     );
   return body.items.map((r) => r.id);
 }
+
+/** Gives a project an agent with a credential, a runner size, ample limits and the `/mx-run` rule, so a comment can start a run. */
+async function makeRunnable(page: Page, orgId: string, projectId: string): Promise<void> {
+  const api = page.request;
+  await setRunnerSize(api, projectId, RUNNER);
+  await seedProjectLimits(api, orgId, projectId, AMPLE_LIMITS);
+  const agent = AgentDto.parse(await ok(await api.get(`/api/projects/${projectId}/agent`), 200, 'agent'));
+  await ok(
+    await api.put(`/api/agents/${agent.id}/credential`, {
+      data: { type: 'api_key', value: `sk-ant-e2e-${randomBytes(8).toString('hex')}` },
+    }),
+    200,
+    'set credential',
+  );
+  RuleDto.parse(
+    await ok(
+      await api.post(`/api/projects/${projectId}/rules`, {
+        data: {
+          command: TRIGGER.slice(1),
+          labelFilter: [],
+          target: 'any',
+          enabled: true,
+          kind: 'prompt',
+          prompt: 'Reply with one short sentence.',
+        },
+      }),
+      201,
+      'create rule',
+    ),
+  );
+}
+
+// ---- Trigger mode per side: a project whose repository and board are on different connections ----
+
+type Mode = 'webhook' | 'polling';
+type Side = 'Repository' | 'Board';
+
+interface Mixed {
+  id: string;
+  name: string;
+  code: ConnectionDto;
+  codeExternalId: string;
+  board: ConnectionDto;
+  boardExternalId: string;
+  email: string;
+  apiKey: string;
+}
+
+/** A project on its own two fresh connections (so its hooks are counted on their own) with each side saved as asked. */
+async function mixedProject(opts: { board: Mode; code: Mode; runnable?: boolean }): Promise<Mixed> {
+  const { owner } = world;
+  const account = accountNo();
+  const code = await connectFake(owner.page, 'person', account);
+  const email = `mx-${TAG}-${randomBytes(3).toString('hex')}@board.test`;
+  const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
+  const board = await connectFakeBoard(owner.page, { email, apiKey });
+  const { projectId } = await createProjectWith(owner.page, {
+    code,
+    repo: REPO_P1,
+    board,
+    boardPath: BOARD_PATH,
+    triggerMode: opts.board,
+    codeTriggerMode: opts.code,
+  });
+  if (opts.board === 'webhook') await waitForSideRegistration(owner.page, projectId, 'board', 'registered');
+  if (opts.code === 'webhook') await waitForSideRegistration(owner.page, projectId, 'code', 'registered');
+  if (opts.runnable) await makeRunnable(owner.page, world.orgId, projectId);
+  const project = ProjectDto.parse(
+    await ok(await owner.page.request.get(`/api/projects/${projectId}`), 200, 'project'),
+  );
+  return {
+    id: projectId,
+    name: project.name,
+    code,
+    codeExternalId: `fake-${account}`,
+    board,
+    boardExternalId: fakeBoardExternalId(FAKE_BOARD_SITE, email),
+    email,
+    apiKey,
+  };
+}
+
+/** The board's webhook was found failed by a reconnect re-check: the fake answers `skipped`, then the board is reconnected. */
+async function failBoardHook(p: Mixed): Promise<void> {
+  const { page } = world.owner;
+  await scriptWebhookOutcome(page, p.boardExternalId, 'skipped:no_permission');
+  const res = await page.request.post(`/api/connections/${p.board.id}/reconnect`, {
+    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey } },
+  });
+  expect([200, 201], await res.text()).toContain(res.status());
+  await waitForSideRegistration(page, p.id, 'board', 'skipped');
+}
+
+async function waitForNeedsReconnect(connectionId: string): Promise<void> {
+  const { page } = world.owner;
+  await expect
+    .poll(
+      async () => {
+        const all = z
+          .array(ConnectionDto)
+          .parse(await ok(await page.request.get('/api/connections'), 200, 'connections'));
+        return all.find((c) => c.id === connectionId)?.health;
+      },
+      { timeout: 30_000, intervals: [500, 1000, 2000] },
+    )
+    .toBe('needs_reconnect');
+}
+
+async function openDesk(p: Mixed): Promise<Page> {
+  await openAgent(world.owner.page, world.slug, p.id, 'github');
+  return world.owner.page;
+}
+
+/** The Repository or Board section of Repository and board (the last match is the inner one, not the tab's own box). */
+const sectionOf = (page: Page, side: Side): Locator =>
+  page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: side, level: 2, exact: true }) })
+    .last();
+const modeGroup = (section: Locator, side: Side): Locator =>
+  section.getByRole('radiogroup', { name: `${side} trigger mode`, exact: true });
+const intervalGroup = (section: Locator): Locator =>
+  section.getByRole('radiogroup', { name: 'Check every', exact: true });
+const checkNow = (page: Page): Locator => page.getByRole('button', { name: 'Check now', exact: true });
+const isProjectPatch = (r: { url(): string; request(): { method(): string } }): boolean =>
+  r.request().method() === 'PATCH' && /^\/api\/projects\/[^/]+$/.test(new URL(r.url()).pathname);
+
+async function runsOf(projectId: string): Promise<string[]> {
+  const body = z
+    .object({ items: z.array(z.object({ id: z.string() })) })
+    .parse(
+      await ok(
+        await world.owner.page.request.get(`/api/projects/${projectId}/runs?filter=all&pageSize=100`),
+        200,
+        'run list',
+      ),
+    );
+  started.push(...body.items.map((r) => r.id));
+  return body.items.map((r) => r.id);
+}
+
+async function auditIds(projectId: string): Promise<AuditEntryDto[]> {
+  return pageOf(AuditEntryDto).parse(
+    await ok(await world.owner.page.request.get(`/api/projects/${projectId}/audit?pageSize=100`), 200, 'project audit'),
+  ).items;
+}
+
+test.describe('BR-2: a row per side for a mixed project', () => {
+  test('TC-2.1: a project on two connections shows a Trigger mode row and a Check every in Repository and in Board', async () => {
+    const p = await mixedProject({ board: 'polling', code: 'polling' });
+    const page = await openDesk(p);
+
+    for (const side of ['Repository', 'Board'] as const) {
+      const section = sectionOf(page, side);
+      await expect(modeGroup(section, side)).toBeVisible();
+      await expect(intervalGroup(section)).toHaveCount(1);
+    }
+  });
+
+  test('TC-2.2: changing the Repository Check every to 30 min keeps the Board interval, also after a reload', async () => {
+    const p = await mixedProject({ board: 'polling', code: 'polling' });
+    const page = await openDesk(p);
+
+    const answered = page.waitForResponse(isProjectPatch);
+    await intervalGroup(sectionOf(page, 'Repository')).getByRole('radio', { name: '30 min', exact: true }).click();
+    expect((await answered).status(), 'the interval save is accepted').toBe(200);
+
+    await page.reload();
+    const radio = (side: Side, name: string): Locator =>
+      intervalGroup(sectionOf(page, side)).getByRole('radio', { name, exact: true });
+    await expect(radio('Repository', '30 min')).toHaveAttribute('aria-checked', 'true');
+    await expect(radio('Board', '10 min')).toHaveAttribute('aria-checked', 'true');
+  });
+});
+
+test.describe('BR-10: the warning of a saved Webhook side without a hook, per side', () => {
+  test('TC-10.3: the warning shows only in the Board section when the repository is on Polling', async () => {
+    const p = await mixedProject({ board: 'webhook', code: 'polling' });
+    await failBoardHook(p);
+    const page = await openDesk(p);
+    const boardName = await providerNameOf(page, 'fake-board');
+
+    await expect(sectionOf(page, 'Board').getByText(`No webhook on ${boardName}`)).toBeVisible();
+    await expect(sectionOf(page, 'Repository').getByText(/No webhook on/)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-17: a Webhook side is never polled', () => {
+  test('TC-17.2 (per side): a board comment without a webhook starts no run on Check now, and only the Repository shows Last checked', async () => {
+    const p = await mixedProject({ board: 'webhook', code: 'polling', runnable: true });
+    const { owner } = world;
+    const ticketRef = await addFakeBoardTicket(owner.page, BOARD_PATH);
+    const posted = await commentOnFakeBoard(owner.page, {
+      projectId: p.id,
+      ticketRef,
+      body: TRIGGER,
+      author: world.memBoardAuthor,
+      deliver: 'poll',
+    });
+    expect(posted.outcome, 'the comment is stored for a poll').toBe('queued_for_poll');
+    const page = await openDesk(p);
+
+    await checkNow(page).click();
+    await expect(sectionOf(page, 'Repository').getByText('Last checked', { exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toHaveCount(0);
+    expect(await runsOf(p.id), 'the poll did not read the Webhook side').toEqual([]);
+  });
+});
+
+test.describe('BR-19: the health of a mixed project, per side', () => {
+  test('TC-19.1: a failed board hook shows in the Board section and the Repository section stays healthy', async () => {
+    const p = await mixedProject({ board: 'webhook', code: 'polling' });
+    await failBoardHook(p);
+    const page = await openDesk(p);
+    const boardName = await providerNameOf(page, 'fake-board');
+
+    await checkNow(page).click();
+    const repository = sectionOf(page, 'Repository');
+    await expect(repository.getByText('Last checked', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(repository.getByText(/No webhook on|Needs reconnect|Polling failed/)).toHaveCount(0);
+    await expect(sectionOf(page, 'Board').getByText(`No webhook on ${boardName}`)).toBeVisible();
+  });
+
+  test('TC-19.2: a revoked repository connection shows in the Repository section and the Board shows Last event', async () => {
+    const p = await mixedProject({ board: 'webhook', code: 'polling' });
+    await revokeConnection(world.owner.page, p.codeExternalId);
+    // The Polling side learns of the revoke when it next polls: Check now is that poll (its answer is not the case here).
+    await world.owner.page.request.post(`/api/projects/${p.id}/connection/poll`);
+    await waitForNeedsReconnect(p.code.id);
+    const page = await openDesk(p);
+
+    await expect(sectionOf(page, 'Repository')).toContainText('Needs reconnect');
+    const board = sectionOf(page, 'Board');
+    await expect(board.getByText('Last event', { exact: true })).toBeVisible();
+    await expect(board).not.toContainText('Needs reconnect');
+    await expect(board.getByText(/No webhook on/)).toHaveCount(0);
+  });
+
+  test('TC-19.3: the Projects list names the failing side and the provider', async () => {
+    const p = await mixedProject({ board: 'webhook', code: 'polling' });
+    await failBoardHook(p);
+    const page = world.owner.page;
+    const boardName = await providerNameOf(page, 'fake-board');
+
+    await page.goto(`/o/${world.slug}/projects`);
+    // The projects of this org share one name: the row is found by its link.
+    const row = page.getByRole('row').filter({ has: page.locator(`a[href$="/p/${p.id}/runs"]`) });
+    await expect(row).toContainText(new RegExp(`Board: no webhook on ${boardName}`, 'i'));
+  });
+});
+
+test.describe('BR-20: Check now polls only the Polling sides', () => {
+  test('TC-20.1: one Check now with its caption updates only the Repository Last checked', async () => {
+    const p = await mixedProject({ board: 'webhook', code: 'polling' });
+    const page = await openDesk(p);
+
+    await expect(checkNow(page)).toHaveCount(1);
+    await expect(page.getByText('Checks only the sides on Polling.')).toBeVisible();
+    await checkNow(page).click();
+    await expect(sectionOf(page, 'Repository').getByText('Last checked', { exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toHaveCount(0);
+  });
+});
+
+test.describe('BR-21: the audit log names the side, the old and the new value', () => {
+  test('TC-21.1: changing the Repository interval from 10 to 30 min is one entry for the repository side only', async () => {
+    const p = await mixedProject({ board: 'polling', code: 'polling' });
+    const before = new Set((await auditIds(p.id)).map((e) => e.id));
+    const page = await openDesk(p);
+
+    const answered = page.waitForResponse(isProjectPatch);
+    await intervalGroup(sectionOf(page, 'Repository')).getByRole('radio', { name: '30 min', exact: true }).click();
+    expect((await answered).status(), 'the interval save is accepted').toBe(200);
+
+    const changes = (await auditIds(p.id)).filter((e) => !before.has(e.id)).flatMap((e) => e.changes);
+    expect(changes).toContainEqual({ field: 'codePollIntervalSeconds', from: '600', to: '1800' });
+    expect(
+      changes.filter((c) => c.field === 'pollIntervalSeconds' || c.field === 'triggerMode'),
+      'no entry for the board side',
+    ).toEqual([]);
+  });
+});
 
 test.describe('BR-36: the notice names every unlinked provider', () => {
   // The second case continues the first with the same person: serial.
