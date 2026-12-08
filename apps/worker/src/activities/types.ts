@@ -3,9 +3,10 @@ import type { PollActivities } from './poll.activity';
 import type { RunActivities } from './run.activities';
 import type { SetupTestActivities } from './setup-test.activities';
 import type { SyncModelPricesResult } from './price-sync.activity';
+import type { WebhookCheckActivities } from './webhook-check.activity';
 
 /** Activity signatures as seen from workflow code (type-only import; no runtime dependency). */
-export interface Activities extends RunActivities, PollActivities, SetupTestActivities {
+export interface Activities extends RunActivities, PollActivities, SetupTestActivities, WebhookCheckActivities {
   sweepOutbox(): Promise<number>;
   reconcile(): Promise<void>;
   /** Worker-internal: the platform total from this worker's environment, or null while unset (the resource gate polls it). */

@@ -22,6 +22,7 @@ import { pollScheduleOps } from './activities/poll-ops';
 import { temporalOps } from './activities/temporal-ops';
 import { ensureResourceGate } from './resource-gate-boot';
 import { ensureSchedules } from './schedules';
+import { ensureWebhookChecks } from './webhook-check-boot';
 import { CONFIG, DB, KUBE, PLUGIN_HOST, PRICE_SOURCES, SECRET_STORE, WorkerModule } from './worker.module';
 
 async function main(): Promise<void> {
@@ -35,6 +36,7 @@ async function main(): Promise<void> {
     const client = new Client({ connection, namespace: config.TEMPORAL_NAMESPACE, plugins: tracing.plugins });
     await ensureSchedules(client);
     await ensureResourceGate(client, poolFromConfig(config));
+    await ensureWebhookChecks(client, db);
     const ops = temporalOps(client);
     const worker = await Worker.create({
       connection: nativeConnection,

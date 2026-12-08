@@ -15,11 +15,12 @@ import {
   runPodConfigFrom,
   setupTestJobName,
   setupTestLabels,
+  WORKFLOW,
   type Config,
 } from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
-import { reconcile, type ReconcileTemporal } from '../src/activities/reconcile.activity';
+import { reconcile, startLostWebhookChecks, type ReconcileTemporal } from '../src/activities/reconcile.activity';
 
 const ORG = '44444444-4444-4444-8444-444444444444';
 const OTHER_ORG = '77777777-7777-4777-8777-777777777777';
@@ -412,5 +413,41 @@ describe('reconcile: run volumes', () => {
     expect(JSON.stringify(warnings)).not.toContain('secret-ish');
     expect(warnings.some((w) => w.meta?.error === 'Error')).toBe(true);
     await kube.deleteVolumeClaim(runVolumeName(a));
+  });
+});
+
+describe('reconcile: lost webhook checks', () => {
+  const starter = () => {
+    const starts: { type: string; workflowId: string; args: unknown[] }[] = [];
+    return {
+      starts,
+      start: async (type: string, o: { workflowId: string; args: unknown[] }) => {
+        starts.push({ type, workflowId: o.workflowId, args: o.args });
+        return {};
+      },
+    };
+  };
+
+  it('reconcile starts lost checks', async () => {
+    await asOwner((c) =>
+      c.query(`update projects set trigger_mode = 'webhook', code_trigger_mode = 'webhook' where id = $1`, [projectId]),
+    );
+    const s = starter();
+    expect(await startLostWebhookChecks({ db, starter: s })).toBe(1);
+    expect(s.starts).toHaveLength(1);
+    expect(s.starts[0]).toMatchObject({ type: WORKFLOW.webhookCheck, args: [{ orgId: ORG }] });
+  });
+
+  it('starts nothing once every Webhook path has its row', async () => {
+    await asOwner((c) =>
+      c.query(
+        `insert into webhook_targets (org_id, connection_id, path, status)
+         select org_id, code_connection_id, repo_path, 'registered' from projects where id = $1`,
+        [projectId],
+      ),
+    );
+    const s = starter();
+    expect(await startLostWebhookChecks({ db, starter: s })).toBe(0);
+    expect(s.starts).toEqual([]);
   });
 });

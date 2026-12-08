@@ -4,6 +4,7 @@ import { runWorkflowId, type Clock, type KubeGateway } from '@agentdesk/core';
 import { runs, setupTests, withOrg, type Db } from '@agentdesk/db';
 import { and, eq } from 'drizzle-orm';
 import { setRunStatusTx } from './run-status.activity';
+import { startWebhookChecks, type WebhookCheckSources, type WebhookCheckStarter } from './webhook-check.activity';
 
 /** The Temporal operations reconcile needs (implemented over the client in temporal-ops.ts). */
 export interface ReconcileTemporal {
@@ -20,6 +21,7 @@ export interface ReconcileTemporal {
 }
 
 export interface ReconcileLogger {
+  info?(msg: string, meta?: Record<string, unknown>): void;
   warn(msg: string, meta?: Record<string, unknown>): void;
   error?(msg: string, meta?: Record<string, unknown>): void;
 }
@@ -315,4 +317,16 @@ async function reconcileSetupTests(
       warn('reconcile: setup test secret cleanup failed', { secret: secret.secretName }, err);
     }
   }
+}
+
+/**
+ * Starts a webhook check for every connection that has a Webhook path without a recorded target, for checks lost to a
+ * reset or a deploy that missed them. Returns how many were started.
+ */
+export async function startLostWebhookChecks(deps: {
+  db: Db;
+  starter: WebhookCheckStarter;
+  sources?: WebhookCheckSources;
+}): Promise<number> {
+  return startWebhookChecks(deps.starter, deps.db, deps.sources);
 }

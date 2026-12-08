@@ -12,7 +12,8 @@ export async function OutboxSweepWorkflow(): Promise<number> {
   return act.sweepOutbox();
 }
 
-/** Scheduled daily. */
+/** Scheduled daily: cleans up orphaned cluster objects, then restarts webhook checks that were lost. */
 export async function ReconcileWorkflow(): Promise<void> {
   await act.reconcile();
+  await act.startLostWebhookChecks();
 }
