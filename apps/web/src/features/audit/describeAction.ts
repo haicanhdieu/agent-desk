@@ -49,6 +49,7 @@ const QUALIFIER_NOUN: Record<string, string> = {
   session: 'session',
   role: 'role',
   link: 'account link',
+  usermappings: 'provider user mapping',
   links: 'skill links',
   default: 'default agent',
   platformresourceallocations: 'resource limits',
@@ -160,6 +161,10 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
       return [plain(' updated the system prompt')];
     case 'system_prompt.restored':
       return [plain(' restored the default system prompt')];
+    case 'connection.user_mapping_created':
+      return [plain(' mapped a provider user')];
+    case 'connection.user_mapping_deleted':
+      return [plain(' removed a provider user mapping')];
     default: {
       const request = /^(?:POST|PUT|PATCH|DELETE) (\S+)$/.exec(dto.action);
       const phrase = request?.[1] === undefined ? null : requestPhrase(request[1], label);

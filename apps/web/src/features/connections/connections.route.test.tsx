@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { roleFixtures } from '@/mocks/dto/access';
 import { connectionShowcase } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
 import { providerFixtures } from '@/mocks/dto/providers';
@@ -93,6 +94,44 @@ describe('org Connections page', () => {
     expect(at).toBeGreaterThan(-1);
     expect(names[at + 1]).toMatch(/^Connections/);
     expect(within(menu).getByRole('link', { name: /^Connections/ })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('the row menu opens the Provider users page of a working connection', async () => {
+    const { user, router } = await open('owner');
+    await heading();
+    await user.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Provider users' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Provider users' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`${PATH}/${ids.connection.acme}/people`);
+    expect(screen.queryByRole('heading', { level: 1, name: 'Connections' })).not.toBeInTheDocument();
+  });
+
+  it('a connection manager without connection-user-mapping:read gets Reconnect but no Provider users action', async () => {
+    const role = {
+      id: 'b1000000-0000-4000-8000-0000000000f1',
+      key: 'connection-manager',
+      name: 'Connection manager',
+      builtIn: true,
+      assignableScopes: ['org' as const],
+      permissions: [
+        { permission: 'connection:read' as const, condition: 'any' as const },
+        { permission: 'connection:create' as const, condition: 'any' as const },
+      ],
+    };
+    roleFixtures.push(role);
+    try {
+      const { user } = await open('owner', PATH, () => {
+        const seat = mockDb.state.memberships.find((m) => m.userId === ids.user.alice && m.orgId === ids.org.acme);
+        if (!seat) throw new Error('no acme seat');
+        seat.roleKey = role.key;
+      });
+      await heading();
+      await user.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+      expect(await screen.findByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Provider users' })).not.toBeInTheDocument();
+    } finally {
+      roleFixtures.splice(roleFixtures.indexOf(role), 1);
+    }
   });
 
   it('shows the error state with a retry that loads the list', async () => {

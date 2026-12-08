@@ -690,11 +690,11 @@ graph LR
 - Consumes: screens and components (Task 15); `ConnectionRow.onProviderUsers` (Task 16); routes (Task 1).
 - Produces: page route with chrome `{ mode: 'standard', scope: 'org', item: 'connections' }`, guard `requirePermission(queryClient, org, 'connection-user-mapping:read')`; queries `['org', org, 'connections', id, 'user-mappings']` (paged `?page=N`, `usePageSize`) and `['org', org, 'connections', id, 'provider-users', search]` (debounced, short `gcTime`); create and delete mutations (not optimistic) invalidate the mappings and audit lists; 409 `already_mapped` reads the name from the cached list; DELETE 404 closes the dialog and refetches; audit phrases for mapping created and deleted, legacy `me.link`/`me.unlink` phrases stay.
 
-- [ ] **Step 1: Write failing route tests**: a holder of read only sees the list with no Add or Remove (BR-8); no permission shows "You don't have access" (BR-8); empty state "No provider users mapped yet" with Add mapping for managers only (BR-32); create success toast "Mapped @dana-gh to Dana Lee."; error mapping per code (422 `user_not_member`, `provider_user_unmappable`, `provider_user_not_found`, 409 reauthorization, 503); delete 404 closes and refetches; connection 404 shows the page error state. `describeAction.test.ts`: phrases for created and deleted.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec vitest run src/app/routes src/features/audit`; expected FAIL.
-- [ ] **Step 3: Implement** the route, queries, mutations, audit phrases and the `OrgConnections` menu wiring; form validation comes from the contracts Zod create schema.
-- [ ] **Step 4: Run** the tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(web): provider users page`.
+- [x] **Step 1: Write failing route tests**: a holder of read only sees the list with no Add or Remove (BR-8); no permission shows "You don't have access" (BR-8); empty state "No provider users mapped yet" with Add mapping for managers only (BR-32); create success toast "Mapped @dana-gh to Dana Lee."; error mapping per code (422 `user_not_member`, `provider_user_unmappable`, `provider_user_not_found`, 409 reauthorization, 503); delete 404 closes and refetches; connection 404 shows the page error state. `describeAction.test.ts`: phrases for created and deleted.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec vitest run src/app/routes src/features/audit`; expected FAIL.
+- [x] **Step 3: Implement** the route, queries, mutations, audit phrases and the `OrgConnections` menu wiring; form validation comes from the contracts Zod create schema.
+- [x] **Step 4: Run** the tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(web): provider users page`.
 
 ---
 

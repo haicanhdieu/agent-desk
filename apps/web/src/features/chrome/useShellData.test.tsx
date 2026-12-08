@@ -162,6 +162,59 @@ describe('useShellData: org pages', () => {
   });
 });
 
+describe('useShellData: the Provider users page crumbs', () => {
+  const peopleInput = (connection: string): ShellInput => ({
+    chrome: standard({ scope: 'org', item: 'connections', crumb: 'Provider users' }),
+    pathname: `/o/alice/settings/connections/${connection}/people`,
+    params: { org: 'alice', connection },
+  });
+
+  it('shows Connections (a link), the provider of the connection and Provider users', async () => {
+    const m = await mount(peopleInput(ids.connection.harbor));
+    await waitFor(() =>
+      expect(m.result.current.crumbs).toEqual([
+        { label: 'Connections', href: '/o/alice/settings/connections' },
+        { label: 'GitHub' },
+        { label: 'Provider users' },
+      ]),
+    );
+    expect(currentOf(m.result.current)).toEqual(['Connections']);
+  });
+
+  it('reads the connection from the address when the host passes no connection param', async () => {
+    const input = peopleInput(ids.connection.harbor);
+    const m = await mount({ ...input, params: { org: 'alice' } });
+    await waitFor(() =>
+      expect(m.result.current.crumbs.map((c) => c.label)).toEqual(['Connections', 'GitHub', 'Provider users']),
+    );
+  });
+
+  it('keeps Connections and Provider users while the connection is unknown, and names no provider', async () => {
+    const m = await mount(peopleInput('c0000000-0000-4000-8000-0000000000ff'));
+    await ready(m);
+    await waitFor(() => expect(m.requests('/api/connections').length).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(m.result.current.crumbs).toEqual([
+        { label: 'Connections', href: '/o/alice/settings/connections' },
+        { label: 'Provider users' },
+      ]),
+    );
+  });
+
+  it('changes no other page: the Connections page keeps its single crumb and sends no connection request', async () => {
+    const m = await mount(
+      orgInput({
+        chrome: standard({ scope: 'org', item: 'connections', crumb: 'Connections' }),
+        pathname: '/o/alice/settings/connections',
+      }),
+    );
+    await ready(m);
+    expect(m.result.current.crumbs).toEqual([{ label: 'Connections' }]);
+    expect(m.requests('/api/connections')).toEqual([]);
+    expect(m.requests('/api/providers')).toEqual([]);
+  });
+});
+
 describe('useShellData: the org list states (BR-80)', () => {
   it.each([
     ['orgs-pending', 'ready', 'loading'],

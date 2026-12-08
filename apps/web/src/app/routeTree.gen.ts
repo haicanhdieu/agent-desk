@@ -54,6 +54,7 @@ import { Route as OOrgPProjectDeskSetupRouteImport } from './routes/o.$org.p.$pr
 import { Route as OOrgPProjectDeskSkillsRouteImport } from './routes/o.$org.p.$project.desk.skills';
 import { Route as OOrgPProjectRunsIndexRouteImport } from './routes/o.$org.p.$project.runs.index';
 import { Route as OOrgPProjectRunsRunRouteImport } from './routes/o.$org.p.$project.runs.$run';
+import { Route as OOrgSettingsConnectionsConnectionPeopleRouteImport } from './routes/o.$org.settings.connections.$connection.people';
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -284,6 +285,12 @@ const OOrgPProjectRunsRunRoute = OOrgPProjectRunsRunRouteImport.update({
   path: '/runs/$run',
   getParentRoute: () => OOrgPProjectRoute,
 } as any);
+const OOrgSettingsConnectionsConnectionPeopleRoute =
+  OOrgSettingsConnectionsConnectionPeopleRouteImport.update({
+    id: '/$connection/people',
+    path: '/$connection/people',
+    getParentRoute: () => OOrgSettingsConnectionsRoute,
+  } as any);
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
@@ -309,7 +316,7 @@ export interface FileRoutesByFullPath {
   '/platform/orgs/': typeof PlatformOrgsIndexRoute;
   '/o/$org/p/$project': typeof OOrgPProjectRouteWithChildren;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
-  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRoute;
+  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRouteWithChildren;
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
@@ -329,6 +336,7 @@ export interface FileRoutesByFullPath {
   '/o/$org/p/$project/desk/setup': typeof OOrgPProjectDeskSetupRoute;
   '/o/$org/p/$project/desk/skills': typeof OOrgPProjectDeskSkillsRoute;
   '/o/$org/p/$project/runs/$run': typeof OOrgPProjectRunsRunRoute;
+  '/o/$org/settings/connections/$connection/people': typeof OOrgSettingsConnectionsConnectionPeopleRoute;
   '/o/$org/p/$project/desk/': typeof OOrgPProjectDeskIndexRoute;
   '/o/$org/p/$project/runs/': typeof OOrgPProjectRunsIndexRoute;
 }
@@ -351,7 +359,7 @@ export interface FileRoutesByTo {
   '/o/$org': typeof OOrgIndexRoute;
   '/platform/orgs': typeof PlatformOrgsIndexRoute;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
-  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRoute;
+  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRouteWithChildren;
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
@@ -371,6 +379,7 @@ export interface FileRoutesByTo {
   '/o/$org/p/$project/desk/setup': typeof OOrgPProjectDeskSetupRoute;
   '/o/$org/p/$project/desk/skills': typeof OOrgPProjectDeskSkillsRoute;
   '/o/$org/p/$project/runs/$run': typeof OOrgPProjectRunsRunRoute;
+  '/o/$org/settings/connections/$connection/people': typeof OOrgSettingsConnectionsConnectionPeopleRoute;
   '/o/$org/p/$project/desk': typeof OOrgPProjectDeskIndexRoute;
   '/o/$org/p/$project/runs': typeof OOrgPProjectRunsIndexRoute;
 }
@@ -399,7 +408,7 @@ export interface FileRoutesById {
   '/platform/orgs/': typeof PlatformOrgsIndexRoute;
   '/o/$org/p/$project': typeof OOrgPProjectRouteWithChildren;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
-  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRoute;
+  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRouteWithChildren;
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
@@ -419,6 +428,7 @@ export interface FileRoutesById {
   '/o/$org/p/$project/desk/setup': typeof OOrgPProjectDeskSetupRoute;
   '/o/$org/p/$project/desk/skills': typeof OOrgPProjectDeskSkillsRoute;
   '/o/$org/p/$project/runs/$run': typeof OOrgPProjectRunsRunRoute;
+  '/o/$org/settings/connections/$connection/people': typeof OOrgSettingsConnectionsConnectionPeopleRoute;
   '/o/$org/p/$project/desk/': typeof OOrgPProjectDeskIndexRoute;
   '/o/$org/p/$project/runs/': typeof OOrgPProjectRunsIndexRoute;
 }
@@ -468,6 +478,7 @@ export interface FileRouteTypes {
     | '/o/$org/p/$project/desk/setup'
     | '/o/$org/p/$project/desk/skills'
     | '/o/$org/p/$project/runs/$run'
+    | '/o/$org/settings/connections/$connection/people'
     | '/o/$org/p/$project/desk/'
     | '/o/$org/p/$project/runs/';
   fileRoutesByTo: FileRoutesByTo;
@@ -510,6 +521,7 @@ export interface FileRouteTypes {
     | '/o/$org/p/$project/desk/setup'
     | '/o/$org/p/$project/desk/skills'
     | '/o/$org/p/$project/runs/$run'
+    | '/o/$org/settings/connections/$connection/people'
     | '/o/$org/p/$project/desk'
     | '/o/$org/p/$project/runs';
   id:
@@ -557,6 +569,7 @@ export interface FileRouteTypes {
     | '/o/$org/p/$project/desk/setup'
     | '/o/$org/p/$project/desk/skills'
     | '/o/$org/p/$project/runs/$run'
+    | '/o/$org/settings/connections/$connection/people'
     | '/o/$org/p/$project/desk/'
     | '/o/$org/p/$project/runs/';
   fileRoutesById: FileRoutesById;
@@ -891,6 +904,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OOrgPProjectRunsRunRouteImport;
       parentRoute: typeof OOrgPProjectRoute;
     };
+    '/o/$org/settings/connections/$connection/people': {
+      id: '/o/$org/settings/connections/$connection/people';
+      path: '/$connection/people';
+      fullPath: '/o/$org/settings/connections/$connection/people';
+      preLoaderRoute: typeof OOrgSettingsConnectionsConnectionPeopleRouteImport;
+      parentRoute: typeof OOrgSettingsConnectionsRoute;
+    };
   }
 }
 
@@ -937,9 +957,24 @@ const PlatformRouteWithChildren = PlatformRoute._addFileChildren(
   PlatformRouteChildren,
 );
 
+interface OOrgSettingsConnectionsRouteChildren {
+  OOrgSettingsConnectionsConnectionPeopleRoute: typeof OOrgSettingsConnectionsConnectionPeopleRoute;
+}
+
+const OOrgSettingsConnectionsRouteChildren: OOrgSettingsConnectionsRouteChildren =
+  {
+    OOrgSettingsConnectionsConnectionPeopleRoute:
+      OOrgSettingsConnectionsConnectionPeopleRoute,
+  };
+
+const OOrgSettingsConnectionsRouteWithChildren =
+  OOrgSettingsConnectionsRoute._addFileChildren(
+    OOrgSettingsConnectionsRouteChildren,
+  );
+
 interface OOrgSettingsRouteChildren {
   OOrgSettingsAuditRoute: typeof OOrgSettingsAuditRoute;
-  OOrgSettingsConnectionsRoute: typeof OOrgSettingsConnectionsRoute;
+  OOrgSettingsConnectionsRoute: typeof OOrgSettingsConnectionsRouteWithChildren;
   OOrgSettingsGeneralRoute: typeof OOrgSettingsGeneralRoute;
   OOrgSettingsInvitationsRoute: typeof OOrgSettingsInvitationsRoute;
   OOrgSettingsMembersRoute: typeof OOrgSettingsMembersRoute;
@@ -949,7 +984,7 @@ interface OOrgSettingsRouteChildren {
 
 const OOrgSettingsRouteChildren: OOrgSettingsRouteChildren = {
   OOrgSettingsAuditRoute: OOrgSettingsAuditRoute,
-  OOrgSettingsConnectionsRoute: OOrgSettingsConnectionsRoute,
+  OOrgSettingsConnectionsRoute: OOrgSettingsConnectionsRouteWithChildren,
   OOrgSettingsGeneralRoute: OOrgSettingsGeneralRoute,
   OOrgSettingsInvitationsRoute: OOrgSettingsInvitationsRoute,
   OOrgSettingsMembersRoute: OOrgSettingsMembersRoute,
