@@ -457,11 +457,11 @@ graph LR
 - Produces: `connection()` returns the board side at top level with `modes` and `registration`, and `code: TriggerSideDto` for a mixed project (null for one connection). Last webhook event per side from `inbound_events` filtered by `side` (old NULL rows count for the board side); polling block from that side's cursor and interval, only for a Polling side. `pollNow()` triggers only when some side polls and is not paused or backing off, else `ConflictException` (409). Replaces the Task 2 `connection()` placeholder.
 - Covers BR-19, BR-20 (api), BR-23 (api half).
 
-- [ ] **Step 1: Write failing tests.** `projects.int.test.ts`: `mixed project health reports each side` (spec failing-first: events by side, registration per side incl. pending); `one connection: code is null`; `a Webhook side with no row reads pending`; `a skipped row reads skipped with its reason`; `Check now with no Polling side is 409`; `Check now with one Polling side triggers the schedule`; `connection read for P2 by a P1-only admin is 404`. `upgrade.int.test.ts`: `after 0060 a project shows its old mode and interval on both sides`; `Webhook sides read pending before the check`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- projects upgrade`; expect FAIL.
-- [ ] **Step 3: Implement** `connection()` and `pollNow()`.
-- [ ] **Step 4: Run** the same command; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): report connection health and Check now per side`.
+- [x] **Step 1: Write failing tests.** `projects.int.test.ts`: `mixed project health reports each side` (spec failing-first: events by side, registration per side incl. pending); `one connection: code is null`; `a Webhook side with no row reads pending`; `a skipped row reads skipped with its reason`; `Check now with no Polling side is 409`; `Check now with one Polling side triggers the schedule`; `connection read for P2 by a P1-only admin is 404`. `upgrade.int.test.ts`: `after 0060 a project shows its old mode and interval on both sides`; `Webhook sides read pending before the check`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- projects upgrade`; expect FAIL.
+- [x] **Step 3: Implement** `connection()` and `pollNow()`.
+- [x] **Step 4: Run** the same command; expect PASS.
+- [x] **Step 5: Commit** `feat(api): report connection health and Check now per side`.
 
 ### Task 11: Worker WebhookCheckWorkflow, deploy re-check and reconcile
 

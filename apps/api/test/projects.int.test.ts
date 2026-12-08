@@ -664,7 +664,7 @@ describe('projects', () => {
     });
     expect(expectContract('projects.connection', empty)).toEqual({
       mode: 'webhook',
-      modes: ['webhook'],
+      modes: ['webhook', 'polling'],
       registration: { status: 'not_applicable', reason: null, checkedAt: null },
       webhook: { lastEventAt: null, lastEventAction: null },
       polling: null,
@@ -1774,5 +1774,168 @@ describe('trigger mode per side on save', () => {
       expect(foreignBoard.statusCode).toBe(404);
       expect(registrations).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('connection health and Check now per side', () => {
+  // Every connection here is new, so the repo names may repeat other tests' (they must be in WIDE_REPOS).
+  let repoSeq = 0;
+  let tokenSeq = 0;
+  const fresh = () => installFakeToken(t, alice, `p10tok${(tokenSeq += 1)}`);
+  const read = (id: string, cookie = alice) =>
+    t.app.inject({ method: 'GET', url: `/api/projects/${id}/connection`, headers: { cookie } });
+  const readDto = async (id: string): Promise<ProjectConnectionDto> => {
+    const res = await read(id);
+    expect(res.statusCode, res.body).toBe(200);
+    return expectContract('projects.connection', res) as ProjectConnectionDto;
+  };
+  const checkNow = (id: string, cookie = alice) =>
+    t.app.inject({ method: 'POST', url: `/api/projects/${id}/connection/poll`, headers: { cookie } });
+  /** A project on one connection: one side covers both the repository and the board. */
+  async function single(mode: 'webhook' | 'polling') {
+    const conn = await fresh();
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: alice },
+      payload: { connectionId: conn.id, repoPath: `dev/demo-${(repoSeq += 1)}`, triggerMode: mode },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    return { id: (res.json() as ProjectDto).id, conn };
+  }
+  /** A project whose repository and board are on two connections, each side with its own mode. */
+  async function mixed(board: 'webhook' | 'polling', code: 'webhook' | 'polling') {
+    const codeConn = await fresh();
+    const boardConn = await fresh();
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: alice },
+      payload: {
+        codeConnectionId: codeConn.id,
+        boardConnectionId: boardConn.id,
+        boardPath: 'dev/demo',
+        repoPath: `dev/demo-${(repoSeq += 1)}`,
+        triggerMode: board,
+        codeTriggerMode: code,
+      },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    return { id: (res.json() as ProjectDto).id, codeConn, boardConn };
+  }
+  const event = (project: string, delivery: string, side: string | null, at: string, action: string) =>
+    asOrg(
+      aliceOrg,
+      `insert into inbound_events (provider, channel, delivery_id, org_id, project_id, outcome, action, received_at, side)
+       values ('fake','webhook',$1,$2,$3,'run_started',$4,$5,$6)`,
+      [delivery, aliceOrg, project, action, at, side],
+    );
+  const dropTargets = (connection: string) =>
+    asOrg(aliceOrg, 'delete from webhook_targets where connection_id = $1', [connection]);
+
+  it('mixed project health reports each side', async () => {
+    const { id, codeConn } = await mixed('webhook', 'webhook');
+    await event(id, `old-${id}`, null, '2026-01-01T00:00:00Z', 'created');
+    await event(id, `board-${id}`, 'board', '2026-01-02T00:00:00Z', 'edited');
+    await event(id, `code-${id}`, 'code', '2026-01-05T00:00:00Z', 'pushed');
+    await dropTargets(codeConn.id);
+    const dto = await readDto(id);
+    expect(dto).toMatchObject({
+      mode: 'webhook',
+      modes: ['webhook', 'polling'],
+      registration: { status: 'registered', reason: null },
+      webhook: { lastEventAt: '2026-01-02T00:00:00.000Z', lastEventAction: 'edited' },
+      polling: null,
+      code: {
+        mode: 'webhook',
+        registration: { status: 'pending', reason: null, checkedAt: null },
+        webhook: { lastEventAt: '2026-01-05T00:00:00.000Z', lastEventAction: 'pushed' },
+        polling: null,
+      },
+    });
+  });
+
+  it('an old event with no side counts for the board side only', async () => {
+    const { id } = await mixed('webhook', 'webhook');
+    await event(id, `old-${id}`, null, '2026-01-01T00:00:00Z', 'created');
+    const dto = await readDto(id);
+    expect(dto.webhook).toEqual({ lastEventAt: '2026-01-01T00:00:00.000Z', lastEventAction: 'created' });
+    expect(dto.code?.webhook).toEqual({ lastEventAt: null, lastEventAction: null });
+  });
+
+  it('a Polling side shows its own interval and cursor, and no webhook block', async () => {
+    const { id } = await mixed('webhook', 'polling');
+    const dto = await readDto(id);
+    expect(dto.polling).toBeNull();
+    expect(dto.code).toMatchObject({
+      mode: 'polling',
+      webhook: null,
+      polling: { intervalSeconds: 600, lastCheckedAt: null, pausedReason: null },
+    });
+  });
+
+  it('one connection: code is null', async () => {
+    const { id } = await single('webhook');
+    const dto = await readDto(id);
+    expect(dto.code).toBeNull();
+    expect(dto.mode).toBe('webhook');
+    expect(dto.registration.status).toBe('registered');
+  });
+
+  it('a Webhook side with no row reads pending', async () => {
+    const { id, conn } = await single('webhook');
+    await dropTargets(conn.id);
+    expect((await readDto(id)).registration).toEqual({ status: 'pending', reason: null, checkedAt: null });
+  });
+
+  it('a skipped row reads skipped with its reason', async () => {
+    const { id, conn } = await single('webhook');
+    await asOrg(
+      aliceOrg,
+      "update webhook_targets set status = 'skipped', reason = 'no_permission' where connection_id = $1",
+      [conn.id],
+    );
+    expect((await readDto(id)).registration).toMatchObject({ status: 'skipped', reason: 'no_permission' });
+  });
+
+  it('Check now with no Polling side is 409', async () => {
+    const { id } = await mixed('webhook', 'webhook');
+    t.temporal.reset();
+    const res = await checkNow(id);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(t.temporal.callsOfKind('scheduleTrigger')).toEqual([]);
+  });
+
+  it('Check now with one Polling side triggers the schedule', async () => {
+    const { id } = await mixed('webhook', 'polling');
+    t.temporal.reset();
+    const res = await checkNow(id);
+    expect(res.statusCode, res.body).toBe(202);
+    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+  });
+
+  it('Check now is 409 when the only Polling side is paused, even if the other side is fine', async () => {
+    const { id } = await mixed('webhook', 'polling');
+    await asOrg(
+      aliceOrg,
+      `insert into poll_cursors (project_id, org_id, side, since, paused_reason, next_poll_at)
+       values ($1, $2, 'code', now(), 'token_revoked', null)
+       on conflict (project_id, side) do update set paused_reason = 'token_revoked'`,
+      [id, aliceOrg],
+    );
+    t.temporal.reset();
+    const res = await checkNow(id);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(t.temporal.callsOfKind('scheduleTrigger')).toEqual([]);
+  });
+
+  it('connection read for P2 by a P1-only admin is 404', async () => {
+    const p1 = (await single('webhook')).id;
+    const p2 = (await single('webhook')).id;
+    const p1admin = await inviteAndLogin(t, aliceOrg, 'p10-p1admin', 'admin', { type: 'project', projectIds: [p1] });
+    expect((await read(p1, p1admin)).statusCode).toBe(200);
+    expect((await read(p2, p1admin)).statusCode).toBe(404);
+    expect((await read(p2, bob)).statusCode).toBe(404);
+    expect((await checkNow(p2, p1admin)).statusCode).toBe(404);
   });
 });

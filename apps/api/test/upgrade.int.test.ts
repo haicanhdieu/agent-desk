@@ -227,6 +227,31 @@ describe('upgrade from 0021', () => {
     const bob = await inviteAndLogin(t, orgId, 'bob', 'admin', { type: 'project', projectIds: [projectId] });
     expect((await cancel(ownerlessRunId, bob)).statusCode).toBe(202);
   });
+
+  it('BR-22: after 0060 a project shows its old mode and interval on both sides', async () => {
+    const old = before['projects']?.[0];
+    expect(old).toBeDefined();
+    const res = await get(`/api/projects/${projectId}`, alice);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({
+      triggerMode: old?.['trigger_mode'],
+      codeTriggerMode: old?.['trigger_mode'],
+      pollIntervalSeconds: old?.['poll_interval_seconds'],
+      codePollIntervalSeconds: old?.['poll_interval_seconds'],
+    });
+  });
+
+  it('BR-23: a Webhook side reads pending before the check has run', async () => {
+    const res = await get(`/api/projects/${projectId}/connection`, alice);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({
+      mode: 'webhook',
+      registration: { status: 'pending', reason: null, checkedAt: null },
+      webhook: { lastEventAt: null, lastEventAction: null },
+      polling: null,
+      code: null,
+    });
+  });
 });
 
 async function ownerOf(runId: string): Promise<string | null> {

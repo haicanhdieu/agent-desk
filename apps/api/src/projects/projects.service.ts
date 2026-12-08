@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ScheduleNotFoundError, WorkflowNotFoundError, type Client } from '@temporalio/client';
-import { and, asc, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   agents,
   connections,
@@ -36,6 +36,7 @@ import {
   type ProjectDto,
   type RunnerSize,
   type TicketSide,
+  type TriggerSideDto,
   type UpdateProjectRequest,
 } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
@@ -56,10 +57,12 @@ import {
   connectionHealth,
   ConnectionUnavailableError,
   registerWebhookPath,
+  sideRegistrationOf,
   systemClock,
   triggerModesOf,
   webhookDeliveryOf,
   type BoundConnection,
+  type InstalledProvider,
   type WebhookRegistrationOutcome,
   type PluginHost,
   type SecretStore,
@@ -234,15 +237,30 @@ function pollRefusal(
 }
 
 /** The board cursor of a project: a mixed project has a second one for its code side, which the status never shows. */
-function boardCursor(projectId: string): SQL {
-  return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, 'board')) ?? sql`false`;
+function sideCursor(projectId: string, side: TicketSide): SQL {
+  return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, side)) ?? sql`false`;
+}
+
+/** What decides whether Webhook can be offered on a connection: its plugin, its method and its stored reason. */
+function webhookFactsOf(row: ConnectionRow | undefined, provider: InstalledProvider | null | undefined) {
+  const method = provider?.manifest.connect.find((m) => m.id === row?.config['method']);
+  const delivery =
+    row && provider
+      ? webhookDeliveryOf(provider, method ? { kind: method.kind, actsAsPerson: method.actsAsPerson } : null)
+      : 'none';
+  return {
+    delivery,
+    deploymentReady: provider?.runtime().webhook?.deploymentReady?.() ?? false,
+    connectionReason: reasonOf(row?.webhookReason ?? null),
+  } as const;
+}
+
+function reasonOf(raw: string | null): WebhookReason | null {
+  const parsed = WebhookReason.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Placeholder (Task 10 replaces it): the per-side fields of a project connection before registration and the code side are read. */
-function sidePlaceholder(mode: TriggerMode): Pick<ProjectConnectionDto, 'modes' | 'registration' | 'code'> {
-  return { modes: [mode], registration: { status: 'not_applicable', reason: null, checkedAt: null }, code: null };
-}
-
 /** The project's runner size; null means the platform default (the RUN_POD_* limits). */
 function runnerSizeOf(p: Pick<ProjectRow, 'runnerCpuMillicores' | 'runnerMemoryMib'>): RunnerSize | null {
   return p.runnerCpuMillicores === null || p.runnerMemoryMib === null
@@ -615,10 +633,6 @@ export class ProjectsService {
         .where(and(eq(webhookTargets.connectionId, bound.row.id), inArray(webhookTargets.path, [path, ''])));
       return { connectionReason: conn?.reason ?? null, stored: rows.find((r) => r.path === path) ?? rows[0] ?? null };
     });
-    const reasonOf = (raw: string | null): WebhookReason | null => {
-      const parsed = WebhookReason.safeParse(raw);
-      return parsed.success ? parsed.data : null;
-    };
     const { modes, webhookReason } = triggerModesOf({
       intake: provider.manifest.intake,
       delivery,
@@ -994,35 +1008,67 @@ export class ProjectsService {
   async connection(org: OrgContext, projectId: string): Promise<ProjectConnectionDto> {
     return withOrg(this.db, org.orgId, async (tx) => {
       const row = await this.load(tx, projectId);
-      const mode = TriggerMode.parse(row.triggerMode);
-      if (mode === 'webhook') {
-        const last = await tx
-          .select({ at: inboundEvents.receivedAt, action: inboundEvents.action })
-          .from(inboundEvents)
-          .where(and(eq(inboundEvents.projectId, projectId), eq(inboundEvents.channel, 'webhook')))
-          .orderBy(sql`${inboundEvents.receivedAt} desc`)
-          .limit(1);
-        return {
-          mode,
-          ...sidePlaceholder(mode),
-          webhook: { lastEventAt: last[0]?.at.toISOString() ?? null, lastEventAction: last[0]?.action ?? null },
-          polling: null,
-        };
-      }
-      const cur = (await tx.select().from(pollCursors).where(boardCursor(projectId)).limit(1))[0];
-      return {
-        mode,
-        ...sidePlaceholder(mode),
-        webhook: null,
-        polling: {
-          intervalSeconds: PollInterval.parse(row.pollIntervalSeconds),
-          lastCheckedAt: cur?.lastPolledAt?.toISOString() ?? null,
-          lastError: cur?.lastError ?? null,
-          pausedReason: cur?.pausedReason ?? null,
-          nextPollAt: cur?.nextPollAt?.toISOString() ?? null,
-        },
-      };
+      const oneConnection = row.codeConnectionId === row.boardConnectionId;
+      const board = await this.sideHealth(tx, row, 'board', oneConnection);
+      // One connection has one mode and one set of counters for both sides, so there is no separate code block.
+      return { ...board, code: oneConnection ? null : await this.sideHealth(tx, row, 'code', false) };
     });
+  }
+
+  /** One side's mode, availability, registration and health, from its own connection, target and cursor. */
+  private async sideHealth(tx: Tx, row: ProjectRow, side: TicketSide, oneConnection: boolean): Promise<TriggerSideDto> {
+    const setting = sidesOf(row)[side];
+    const connectionId = side === 'board' ? row.boardConnectionId : row.codeConnectionId;
+    const path = side === 'board' ? (row.boardPath ?? row.repoPath) : row.repoPath;
+    const [conn] = await tx.select().from(connections).where(eq(connections.id, connectionId)).limit(1);
+    const provider = conn ? this.host.registry.get(conn.provider) : undefined;
+    const facts = webhookFactsOf(conn, provider);
+    const targets = await tx
+      .select()
+      .from(webhookTargets)
+      .where(and(eq(webhookTargets.connectionId, connectionId), inArray(webhookTargets.path, [path, ''])));
+    const target = targets.find((r) => r.path === path) ?? targets[0] ?? null;
+    const { modes } = triggerModesOf({
+      intake: provider?.manifest.intake ?? [],
+      ...facts,
+      target: target ? { status: toTargetStatus(target.status), reason: reasonOf(target.reason) } : null,
+    });
+    const registration = sideRegistrationOf({ mode: setting.mode, ...facts, target });
+    if (setting.mode === 'webhook') {
+      // Events from before the side was recorded have no side: they count for the board.
+      const sideFilter = oneConnection
+        ? undefined
+        : side === 'code'
+          ? eq(inboundEvents.side, 'code')
+          : or(isNull(inboundEvents.side), eq(inboundEvents.side, 'board'));
+      const [last] = await tx
+        .select({ at: inboundEvents.receivedAt, action: inboundEvents.action })
+        .from(inboundEvents)
+        .where(and(eq(inboundEvents.projectId, row.id), eq(inboundEvents.channel, 'webhook'), sideFilter))
+        .orderBy(sql`${inboundEvents.receivedAt} desc`)
+        .limit(1);
+      return {
+        mode: setting.mode,
+        modes,
+        registration,
+        webhook: { lastEventAt: last?.at.toISOString() ?? null, lastEventAction: last?.action ?? null },
+        polling: null,
+      };
+    }
+    const [cur] = await tx.select().from(pollCursors).where(sideCursor(row.id, side)).limit(1);
+    return {
+      mode: setting.mode,
+      modes,
+      registration,
+      webhook: null,
+      polling: {
+        intervalSeconds: PollInterval.parse(setting.interval),
+        lastCheckedAt: cur?.lastPolledAt?.toISOString() ?? null,
+        lastError: cur?.lastError ?? null,
+        pausedReason: cur?.pausedReason ?? null,
+        nextPollAt: cur?.nextPollAt?.toISOString() ?? null,
+      },
+    };
   }
 
   /**
@@ -1034,8 +1080,20 @@ export class ProjectsService {
     const refusal = await withOrg(this.db, org.orgId, async (tx) => {
       await assertProjectVisible(tx, projectId);
       const row = await this.load(tx, projectId);
-      const cursor = (await tx.select().from(pollCursors).where(boardCursor(projectId)).limit(1))[0];
-      return pollRefusal(row.triggerMode, cursor, new Date());
+      const settings = sidesOf(row);
+      const sides: TicketSide[] = row.codeConnectionId === row.boardConnectionId ? ['board'] : ['board', 'code'];
+      const polling = sides.filter((s) => settings[s].mode === 'polling');
+      // No Polling side: nothing to check on demand.
+      if (polling.length === 0) return pollRefusal('webhook', undefined, new Date());
+      const refusals: string[] = [];
+      for (const side of polling) {
+        const [cursor] = await tx.select().from(pollCursors).where(sideCursor(projectId, side)).limit(1);
+        const refused = pollRefusal('polling', cursor, new Date());
+        // One side that a poll would not skip is enough: the poll runs both sides that are due.
+        if (!refused) return undefined;
+        refusals.push(refused);
+      }
+      return refusals[0];
     });
     if (refusal) throw new ConflictException(refusal);
     try {
