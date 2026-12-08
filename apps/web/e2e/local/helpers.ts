@@ -36,6 +36,7 @@ import {
   PlatformOrgDto,
   PlatformRoleDto,
   type PrState,
+  ProjectConnectionDto,
   ProjectDto,
   ProviderDto,
   RoleDto,
@@ -45,6 +46,7 @@ import {
   RunTranscriptResponse,
   pageOf,
   type RunTranscriptEntryDto,
+  type WebhookRegistrationStatus,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
 
@@ -532,7 +534,13 @@ async function startWizard(page: Page): Promise<string> {
   const handle = await newOwner(page);
   // The fake connection goes through the consent page, then the wizard's repository step opens on it.
   const connection = await connectFake(page, 'app');
-  await openAgentStepOfNewProject(page, handle, connection.id);
+  const projectId = await openAgentStepOfNewProject(page, handle, connection.id);
+  // A new project polls by default; the specs built on this wizard deliver webhooks, so its one connection is saved Webhook.
+  await ok(
+    await page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: 'webhook' } }),
+    200,
+    'save the wizard project as Webhook',
+  );
   return handle;
 }
 
@@ -1100,18 +1108,25 @@ export async function createProjectWith(
     board?: ConnectionDto;
     boardPath?: string;
     triggerMode?: CreateProjectRequest['triggerMode'];
+    pollIntervalSeconds?: CreateProjectRequest['pollIntervalSeconds'];
+    codeTriggerMode?: CreateProjectRequest['codeTriggerMode'];
+    codePollIntervalSeconds?: CreateProjectRequest['codePollIntervalSeconds'];
   },
 ): Promise<{ projectId: string }> {
   if ((opts.board === undefined) !== (opts.boardPath === undefined)) {
     throw new Error('give board and boardPath together or not at all');
   }
+  // No default mode: a side left out is Polling (the API default). A webhook delivery needs its side saved Webhook here.
   const project = ProjectDto.parse(
     await ok(
       await page.request.post('/api/projects', {
         data: {
           codeConnectionId: opts.code.id,
           repoPath: opts.repo,
-          triggerMode: opts.triggerMode ?? 'webhook',
+          ...(opts.triggerMode ? { triggerMode: opts.triggerMode } : {}),
+          ...(opts.pollIntervalSeconds ? { pollIntervalSeconds: opts.pollIntervalSeconds } : {}),
+          ...(opts.codeTriggerMode ? { codeTriggerMode: opts.codeTriggerMode } : {}),
+          ...(opts.codePollIntervalSeconds ? { codePollIntervalSeconds: opts.codePollIntervalSeconds } : {}),
           ...(opts.board ? { boardConnectionId: opts.board.id, boardPath: opts.boardPath } : {}),
         },
       }),
@@ -1120,6 +1135,50 @@ export async function createProjectWith(
     ),
   );
   return { projectId: project.id };
+}
+
+/** Scripts what the fake provider answers to the next webhook registration of the connection (the stack's dev route, exactly 204). */
+export async function scriptWebhookOutcome(
+  page: Page,
+  externalId: string,
+  outcome: string,
+  path?: string,
+): Promise<void> {
+  await ok(
+    await page.request.post(`/dev/fake/connections/${encodeURIComponent(externalId)}/webhook-outcome`, {
+      data: { outcome, ...(path === undefined ? {} : { path }) },
+    }),
+    204,
+    'script webhook outcome',
+  );
+}
+
+const FakeHooks = z.array(z.object({ path: z.string(), url: z.string() }));
+
+/** The hooks the fake provider holds for the connection, one entry per registered target (the stack's dev route). */
+export async function fakeHooks(page: Page, externalId: string): Promise<{ path: string; url: string }[]> {
+  const res = await page.request.get(`/dev/fake/hooks?externalId=${encodeURIComponent(externalId)}`);
+  return FakeHooks.parse(await ok(res, 200, 'fake hooks'));
+}
+
+/** Waits until the project's side shows the registration status (`GET /api/projects/:id/connection`). */
+export async function waitForSideRegistration(
+  page: Page,
+  projectId: string,
+  side: 'board' | 'code',
+  status: WebhookRegistrationStatus,
+): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`/api/projects/${projectId}/connection`);
+        const dto = ProjectConnectionDto.parse(await ok(res, 200, 'project connection'));
+        // `code` is null when one side covers both: the board side is then the answer for either.
+        return side === 'code' && dto.code ? dto.code.registration.status : dto.registration.status;
+      },
+      { message: `${side} side registration of ${projectId} is ${status}`, timeout: 30_000 },
+    )
+    .toBe(status);
 }
 
 /** An issue on the fake-board board at `boardPath`, shown as `FB-<n>`; returns that ref. */

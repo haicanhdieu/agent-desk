@@ -143,6 +143,7 @@ test.describe('BR-6: a removed provider plugin', () => {
         board,
         boardPath: BOARD_PATH,
         triggerMode: 'webhook',
+        codeTriggerMode: 'webhook',
       });
       const agent = await readAgent(admin, projectId);
       await saveCredential(admin.request, agent.id, agent.provider);

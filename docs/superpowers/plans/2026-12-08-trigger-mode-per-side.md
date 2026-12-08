@@ -734,9 +734,9 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 - Produces (`helpers.ts`): `createProjectWith(page, { code; repo; board?; boardPath?; triggerMode?; pollIntervalSeconds?; codeTriggerMode?; codePollIntervalSeconds? })` with no default mode (API default Polling); `scriptWebhookOutcome(page, externalId: string, outcome: string, path?: string): Promise<void>`; `fakeHooks(page, externalId: string): Promise<{ path: string; url: string }[]>`; `waitForSideRegistration(page, projectId: string, side: 'board' | 'code', status: WebhookRegistrationStatus): Promise<void>` (`expect.poll` on `GET /api/projects/:id/connection`).
 - Every existing `deliver: 'webhook'` call in the listed specs and `scripts/e2e-local.ts` targets a side saved Webhook explicitly (pass `triggerMode: 'webhook'` / `codeTriggerMode: 'webhook'` at create). `mixed-project.spec.ts` and `connection-health.spec.ts` are changed in Task 20.
 
-- [ ] **Step 1: Update** the helpers and the listed specs and script.
-- [ ] **Step 2: Run** with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/run.spec.ts e2e/local/intake-linked.spec.ts e2e/local/ticket-refs.spec.ts e2e/local/rbac-triggers.spec.ts` and `pnpm exec tsx scripts/e2e-local.ts` (webhook scenario); expect PASS. Typecheck the rest: `pnpm --filter @agentdesk/web typecheck`.
-- [ ] **Step 3: Commit** `test(web): e2e helpers per side and explicit Webhook sides for webhook deliveries`.
+- [x] **Step 1: Update** the helpers and the listed specs and script.
+- [x] **Step 2: Run** with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/run.spec.ts e2e/local/intake-linked.spec.ts e2e/local/ticket-refs.spec.ts e2e/local/rbac-triggers.spec.ts` and `pnpm exec tsx scripts/e2e-local.ts` (webhook scenario); expect PASS. Typecheck the rest: `pnpm --filter @agentdesk/web typecheck`.
+- [x] **Step 3: Commit** `test(web): e2e helpers per side and explicit Webhook sides for webhook deliveries`.
 
 ### Task 19: E2E local: trigger-mode spec
 

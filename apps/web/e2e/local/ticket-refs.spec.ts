@@ -86,6 +86,8 @@ test.beforeAll(async ({ browser, request }) => {
       repo: REPO_P1,
       board,
       boardPath: BOARD_PATH,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'webhook',
     });
     const api = owner.page.request;
     await setRunnerSize(api, projectId, RUNNER);
