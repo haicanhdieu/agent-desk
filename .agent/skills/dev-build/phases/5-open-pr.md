@@ -23,5 +23,6 @@ Then:
 1. `board.sh status <n> "In review"`, `ledger.sh set <ledger> pr <url>` and `ledger.sh check <ledger> "PR opened" x`.
 2. Post **PR opened** ([templates/comments.md](../templates/comments.md)).
 3. Report: issue, kind, branch, PR URL, verification results (failures included), judgment calls, each Advisor decision.
+4. Stop the watchdog ([reference/watchdog.md](../reference/watchdog.md#stop)).
 
 You never approve, merge, or move the card past `In review`; that is `dev-review`'s job.

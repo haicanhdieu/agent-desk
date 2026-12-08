@@ -1,0 +1,56 @@
+# Watchdog
+
+Every run has one, from its first minute to its last. Every 15 minutes it kills hung shells, finds idle subagents and makes you tell the user where the run is. `watchdog.mjs` does the looking and the killing; you act on what it prints.
+
+## Start
+
+In phase 1, right after the ledger is created and before Triage is spawned (on a resume too):
+
+1. `node <main checkout>/.agent/skills/dev-build/scripts/watchdog.mjs start <ledger>`: no pipe, no redirect. Exit 3: run it again with `--tasks <dir>`, the folder of the `.output` files your background tasks print.
+2. Load `CronCreate`, `CronDelete` and `CronList` (`ToolSearch`, `select:CronCreate,CronDelete,CronList`) and create a recurring job, cron `*/15 * * * *`, with this prompt, paths filled in:
+
+   ```text
+   dev-build watchdog tick for #<n>. Run `node <main checkout>/.agent/skills/dev-build/scripts/watchdog.mjs tick <ledger>` (no pipe, no redirect), then do what <main checkout>/.agent/skills/dev-build/reference/watchdog.md section "On each tick" says. If this run has ended, delete this job with CronDelete instead.
+   ```
+
+3. Keep the job id. After a resume, `CronList` first: one job per run.
+
+**No `CronCreate` in this harness:** start `sleep 900; node <main checkout>/…/watchdog.mjs tick <ledger>` as a background shell. It wakes you when it exits; your first call on every wake is to start it again.
+
+A tick fires only when your turn has ended. With subagents running, end your turn; do not block in a tool call to wait for them.
+
+## On each tick
+
+1. **`KILLED: <shell>`**: done already, its log did not grow since the last tick. The agent that owns it is told by the harness and reports "killed, no result". A killed shell of your own: run its step again, as its phase says.
+2. **`IDLE: <agent>`**: its transcript did not grow and it waits for nothing. Ask the Advisor now, per agent ([below](#idle-subagent)). Never decide it yourself and never leave it for the next tick.
+3. **Check the `finished` count:** an agent you still wait for that is neither working, waiting nor idle has ended with no reply you accepted. Handle it as idle.
+4. **Progress summary:** send it on every tick, also when nothing changed, as plain text in the terminal (never an issue comment, never a question). At most 10 lines, this form:
+
+   ```text
+   #<n> · <phase, wave> · <HH:MM>
+   Done: <tasks and checks, short>
+   In progress: <agent → task, one per running agent>
+   Remaining: <tasks, then phases left>
+   Watchdog: <killed shells, idle agents and the ruling (or "Advisor asked"); or "all healthy">
+   ```
+
+   Take it from the report's `NOW`, `DONE`, `NOT DONE`, `BLOCKED` and `CHECKS` lines and the agents you have running.
+
+## Idle subagent
+
+**Waiting is working.** An agent that is quiet because its background shell still runs (or its detached job's log still grows, or an agent it waits for is alive) is healthy, however many ticks it takes. The script counts it as `waiting`. Leave it alone: no question, no message, no kill.
+
+**CRITICAL: check right before every kill.** `node <main checkout>/.agent/skills/dev-build/scripts/watchdog.mjs check <ledger> <agent id>` (no pipe, no redirect). `TaskStop` the agent only when it prints `IDLE` or `FINISHED`. On `WORKING`, `WAITING`, `UNKNOWN` or an error, do not kill it, whatever the Advisor ruled: it goes on, and the next tick looks again.
+
+Spawn the **Advisor** ([decisions.md](decisions.md)) at once, even mid-wave with builders running: for this question it reads only the transcript, the ledger and git history. Give `ASKED_BY: orchestrator, about an idle subagent`, `QUESTION: continue or kill <role, task, agent id>?`, `FOUND: transcript <path>; its reply was accepted: yes | no; its Task commit: <sha> | none`. Several idle agents: one Advisor, one `QUESTION` line each.
+
+- **continue** (its job is not done): `SendMessage` to it: `You went idle before your job was done. <the Advisor's one-line next step>. Finish it and reply in full.`
+- **kill** (its job is done, or nobody needs it any more): check, then `TaskStop`. If its job is done and checked (the `Task:` commit, the gate result), carry on as if it had replied.
+- **Idle again on the next tick after `continue`, or it cannot be reached:** check, then `TaskStop`, then treat it as a technical failure of its role (re-spawn once, [waves.md W2](../phases/waves.md#w2-run-a-wave)).
+- **The idle agent is the Advisor:** no question; check, then `TaskStop` and spawn it again with the same values.
+
+This ruling is housekeeping: no issue comment, no ledger `D` rule, no PR line, and it never blocks the run.
+
+## Stop
+
+`CronDelete` the job as the last step of every end: the PR report, a block, a Triage `STOP`. A job left behind keeps the session showing as working. (Without cron: `TaskStop` the sleeping shell.)
