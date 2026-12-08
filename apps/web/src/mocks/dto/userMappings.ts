@@ -49,6 +49,12 @@ export const providerUserFixtures: ProviderUserDto[] = ProviderUserDto.array().p
   { providerUserId: '49699333', login: 'dependabot', displayName: 'Dependabot' },
   { providerUserId: '80211456', login: 'agentdesk-bot', displayName: 'Agent Desk app' },
   { providerUserId: '10137', login: 'ghost', displayName: 'Deleted user' },
+  // More members than the directory's 50-user cap, so the picker's cap is observable (TC-2.1).
+  ...Array.from({ length: 55 }, (_, i) => ({
+    providerUserId: String(3000100 + i),
+    login: `member-${String(i + 1).padStart(2, '0')}`,
+    displayName: `Member ${i + 1}`,
+  })),
 ]);
 
 /** The ids of `providerUserFixtures` that cannot be mapped, and the reason the server gives for each. */

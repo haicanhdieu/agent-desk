@@ -216,6 +216,16 @@ test.describe('BR-25: sign-in is unchanged and Profile still lists sign-in metho
     const page = await ctx.newPage();
     await page.goto('/sign-in');
     await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    // Step 1: "Sign in with GitHub" starts the GitHub flow: the sign-in call answers with the
+    // provider's authorize page and the browser is sent there (the provider itself is not reached).
+    await page.route(/^https:\/\/github\.com\//, (route) => route.abort());
+    const githubStart = page.waitForResponse((r) => r.url().includes('/api/auth/sign-in/social'));
+    await page.getByRole('link', { name: 'Sign in with GitHub' }).click();
+    expect(await (await githubStart).json()).toMatchObject({
+      url: expect.stringMatching(/^https:\/\/github\.com\/login\/oauth\/authorize/),
+    });
+    await page.unroute(/^https:\/\/github\.com\//);
+    await page.goto('/sign-in');
     const offered = await methodsOf(page);
     const [first] = offered.oidc;
     expect(

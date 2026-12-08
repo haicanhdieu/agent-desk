@@ -224,12 +224,17 @@ test.describe('BR-34: the same identity across a follow-up', () => {
     const w = world;
     const { run1, run2, identity1, identity2 } = await runBoth(w);
     expect(run2, 'the follow-up is a new run').not.toBe(run1);
-    expect(identity1.name, "run 1 shows A's code-connection identity").toBe(w.codeAccount?.providerLogin);
+    // The fake code plugin's identity of a provider user: the login and `<login>@users.noreply.fake.invalid`.
+    const codeLogin = w.codeAccount?.providerLogin ?? '';
+    expect(codeLogin, 'A has a code mapping').not.toBe('');
+    const code = { name: codeLogin, email: `${codeLogin}@users.noreply.fake.invalid` };
+    expect(identity1, "run 1 shows A's code-connection name and email").toEqual(code);
     expect(identity1, "run 1 does not show A's Agent Desk identity").not.toEqual({
       name: w.a.handle,
       email: `${w.a.handle}@dev.local`,
     });
     expect((await runOf(w.a.page, run2)).ownerUserId, 'run 2 is owned by A').toBe(w.a.userId);
+    expect(identity2, "run 2 shows A's code-connection name and email, the same as run 1").toEqual(code);
     expect(identity2, 'run 2 shows the same identity as run 1').toEqual(identity1);
   });
 

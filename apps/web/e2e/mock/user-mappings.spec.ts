@@ -1,11 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ORG, answerJson, seedShell } from './mock';
+import { ORG, answerJson, answerRequest, seedShell } from './mock';
 
 /*
  * The Provider users page of a connection (BR-1, BR-2, BR-3, BR-5, BR-6, BR-8, BR-31, BR-32), mocked. Fixtures
  * (src/mocks/dto/userMappings.ts, connections.ts, access.ts): the GitHub connection of harbor-labs has four mappings
- * (@kim-hale, @jordan-wu, @mira-chen, @lee-park-dev); the GitHub connection of kim-hale has none. GitHub lists nine users
- * (@dana-lee, @priya-n and three accounts that cannot be mapped among them). The org's people are Alice and Bob.
+ * (@kim-hale, @jordan-wu, @mira-chen, @lee-park-dev); the GitHub connection of kim-hale has none. GitHub lists 64 users
+ * (@dana-lee, @priya-n, three accounts that cannot be mapped and 55 `member-NN` accounts, so the picker's cap of 50 shows). The org's people are Alice and Bob.
  */
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
@@ -138,7 +138,9 @@ test.describe('add a mapping (BR-1, BR-2)', () => {
     await picker.click();
     const options = page.getByRole('option');
     await expect(options.first()).toBeVisible();
-    expect(await options.count()).toBeGreaterThan(8);
+    // The directory holds more than 50 users (9 named ones and 55 members); the picker lists at most 50.
+    await expect.poll(() => options.count()).toBeGreaterThan(8);
+    expect(await options.count()).toBeLessThanOrEqual(50);
     await expect(page.getByRole('option', { name: /dana-lee/ })).toBeVisible();
 
     await picker.fill('priya');
@@ -270,12 +272,23 @@ test.describe('refused saves (BR-3, BR-5)', () => {
 
 test.describe('remove a mapping (BR-6)', () => {
   test('TC-6.1: confirming removes the row and says so', async ({ page }) => {
+    await answerRequest(page, {
+      method: 'DELETE',
+      path: /\/api\/connections\/[^/]+\/user-mappings\/[^/]+$/.source,
+      times: 1,
+      hold: true,
+    });
     await page.goto(peopleOf(HARBOR));
     await expect(loginText(page, 'kim-hale')).toBeVisible();
     await page.getByRole('button', { name: 'Remove the mapping for @kim-hale' }).click();
     const confirm = page.getByRole('dialog', { name: 'Remove the mapping for @kim-hale?' });
     await expect(confirm.getByText('Comments from this GitHub account stop starting runs.')).toBeVisible();
     await confirm.getByRole('button', { name: 'Remove' }).click();
+
+    // While the request is in flight the button is busy and the row is still there.
+    await expect(confirm.getByRole('button', { name: 'Removing…' })).toBeVisible();
+    await expect(loginText(page, 'kim-hale')).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
 
     await expect(page.getByText('Removed the mapping for @kim-hale.')).toBeVisible();
     await expect(loginText(page, 'kim-hale')).toHaveCount(0);
