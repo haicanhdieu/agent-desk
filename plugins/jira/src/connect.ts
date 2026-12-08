@@ -1,19 +1,8 @@
 import { z } from 'zod';
-import { PluginError, type CompletedConnection, type ConnectPart, type Credential } from '@agentdesk/plugin-sdk';
-import { API_ORIGIN, cloudApiBase, parseSite, type JiraClient, type Target } from './client';
+import { PluginError, type CompletedConnection, type ConnectPart } from '@agentdesk/plugin-sdk';
+import { parseSite, type JiraClient, type Target } from './client';
 
-export const OAUTH_SCOPE = 'read:jira-work write:jira-work read:me offline_access';
 const TOKENS_URL = 'https://id.atlassian.com/manage-profile/security/api-tokens';
-const APPS_URL = 'https://id.atlassian.com/manage-profile/apps';
-
-const Resources = z.array(
-  z.object({
-    id: z.string().min(1),
-    url: z.string().min(1),
-    name: z.string().min(1),
-    scopes: z.array(z.string()).optional(),
-  }),
-);
 const ExistingHooks = z.array(z.object({ url: z.string() }));
 
 /**
@@ -22,18 +11,6 @@ const ExistingHooks = z.array(z.object({ url: z.string() }));
  */
 function siteExternalId(siteUrl: string, accountId: string): string {
   return `${new URL(siteUrl).hostname}:${accountId}`;
-}
-
-function personCredential(i: {
-  accessToken: string;
-  refreshToken: string | null;
-  expiresAt: string | null;
-}): Credential {
-  return {
-    token: i.accessToken,
-    ...(i.refreshToken ? { refreshToken: i.refreshToken } : {}),
-    ...(i.expiresAt ? { expiresAt: i.expiresAt } : {}),
-  };
 }
 
 export function createConnectPart(client: JiraClient): ConnectPart {
@@ -62,52 +39,14 @@ export function createConnectPart(client: JiraClient): ConnectPart {
     };
   }
 
-  async function completePerson(
-    params: Record<string, string> | undefined,
-    redirectUri: string,
-  ): Promise<CompletedConnection> {
-    const code = params?.code;
-    if (!code) throw new PluginError('reauth');
-    const tokens = await client.oauthExchange({ code, redirectUri });
-    const authorization = `Bearer ${tokens.accessToken}`;
-    const resources = client.parse(
-      Resources,
-      (await client.request({ apiBase: API_ORIGIN, authorization }, 'GET', '/oauth/token/accessible-resources')).data,
-    );
-    let site: { apiBase: string; siteUrl: string; name: string } | null = null;
-    for (const r of resources) {
-      const apiBase = cloudApiBase(r.id);
-      const siteUrl = parseSite(r.url);
-      const jira = !r.scopes || r.scopes.some((s) => s.includes('jira'));
-      if (apiBase && siteUrl && jira) {
-        site = { apiBase, siteUrl, name: r.name };
-        break;
-      }
-    }
-    if (!site) throw new PluginError('not_found');
-    const me = await client.myself({ apiBase: site.apiBase, authorization });
-    return {
-      externalId: siteExternalId(site.siteUrl, me.accountId),
-      accountName: site.name,
-      capabilities: boardOnly,
-      config: { apiBase: site.apiBase, siteUrl: site.siteUrl },
-      credential: personCredential(tokens),
-      actingAs: { login: me.displayName },
-      manageUrl: APPS_URL,
-    };
-  }
-
   return {
-    startConnect({ methodId, state, redirectUri }) {
-      if (methodId === 'person') {
-        return Promise.resolve().then(() => ({ url: client.authorizeUrl({ state, redirectUri, scope: OAUTH_SCOPE }) }));
-      }
+    // Every method is a form: there is no redirect to start.
+    startConnect() {
       return Promise.reject(new PluginError('not_found'));
     },
 
-    completeConnect({ methodId, params, fields, redirectUri }) {
+    completeConnect({ methodId, fields }) {
       if (methodId === 'token') return completeToken(fields);
-      if (methodId === 'person') return completePerson(params, redirectUri);
       return Promise.reject(new PluginError('not_found'));
     },
 
@@ -118,20 +57,6 @@ export function createConnectPart(client: JiraClient): ConnectPart {
       } catch (e) {
         return e instanceof PluginError && e.code === 'reauth' ? 'reauth' : 'unavailable';
       }
-    },
-
-    async refreshCredential(ctx) {
-      const refreshToken = ctx.credential.refreshToken;
-      if (!refreshToken) throw new PluginError('reauth');
-      const tokens = await client.oauthExchange({ refreshToken });
-      return {
-        credential: personCredential({ ...tokens, refreshToken: tokens.refreshToken ?? refreshToken }),
-        expiresAt: tokens.expiresAt,
-      };
-    },
-
-    credentialExpiresAt(credential) {
-      return credential.expiresAt ?? null;
     },
 
     /**

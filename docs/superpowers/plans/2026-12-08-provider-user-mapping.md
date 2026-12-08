@@ -453,11 +453,11 @@ graph LR
 - Consumes: `DirectoryPart`, `ProviderUser` (Task 3).
 - Produces: `directory: DirectoryPart` using Jira user search (`accountType = 'atlassian'` only; apps and customers excluded); `lookupUser` by account id; a missing "Browse users and groups" permission surfaces as the reauthorization error. Jira config schema becomes empty. Manifest offers `directory`, `person` removed.
 
-- [ ] **Step 1: Write failing tests** as in Task 8, plus: `accountType != 'atlassian'` author has no `authorId`; a 403 from the user search maps to the reauthorization error.
-- [ ] **Step 2: Run** `pnpm --filter ./plugins/jira exec vitest run`; expected FAIL.
-- [ ] **Step 3: Implement** as in Task 8 for Jira.
-- [ ] **Step 4: Run** tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugins): Jira directory, no OAuth`.
+- [x] **Step 1: Write failing tests** as in Task 8, plus: `accountType != 'atlassian'` author has no `authorId`; a 403 from the user search maps to the reauthorization error.
+- [x] **Step 2: Run** `pnpm --filter ./plugins/jira exec vitest run`; expected FAIL.
+- [x] **Step 3: Implement** as in Task 8 for Jira.
+- [x] **Step 4: Run** tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(plugins): Jira directory, no OAuth`.
 
 ---
 

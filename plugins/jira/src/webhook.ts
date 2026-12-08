@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ParsedWebhook, WebhookPart } from '@agentdesk/plugin-sdk';
 import { adfToText } from './adf';
 import { projectOfIssue } from './client';
+import { atlassianAuthorId } from './directory';
 
 export function headerValue(headers: Record<string, string>, name: string): string | undefined {
   const wanted = name.toLowerCase();
@@ -31,7 +32,13 @@ const CommentPayload = z.object({
   webhookEvent: z.literal('comment_created'),
   comment: z.object({
     id: z.union([z.string(), z.number()]),
-    author: z.object({ accountId: z.string().optional(), displayName: z.string().optional() }).nullish(),
+    author: z
+      .object({
+        accountId: z.string().optional(),
+        displayName: z.string().optional(),
+        accountType: z.string().optional(),
+      })
+      .nullish(),
     body: z.unknown(),
     created: z.string(),
   }),
@@ -64,6 +71,7 @@ export function parseComment(
   if (!path || !createdAt) return null;
   const projectId = issue.fields?.project?.id;
   const commentId = String(comment.id);
+  const authorId = atlassianAuthorId(comment.author);
   return {
     side: 'board',
     event: {
@@ -75,7 +83,7 @@ export function parseComment(
       ticketKind: 'issue',
       body: adfToText(comment.body),
       author: comment.author?.displayName ?? 'unknown',
-      ...(comment.author?.accountId ? { authorId: comment.author.accountId } : {}),
+      ...(authorId ? { authorId } : {}),
       authorTrusted: true,
       createdAt,
     },
