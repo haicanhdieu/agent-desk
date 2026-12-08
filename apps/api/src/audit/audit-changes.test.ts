@@ -12,6 +12,15 @@ describe('changedFields', () => {
     });
   });
 
+  it('code-side fields are diffed', () => {
+    const from = { triggerMode: 'polling', codeTriggerMode: 'polling', codePollIntervalSeconds: 600 };
+    const to = { triggerMode: 'polling', codeTriggerMode: 'webhook', codePollIntervalSeconds: 1800 };
+    expect(changedFields('PATCH projects.update', from, to)).toEqual({
+      from: { codeTriggerMode: 'polling', codePollIntervalSeconds: 600 },
+      to: { codeTriggerMode: 'webhook', codePollIntervalSeconds: 1800 },
+    });
+  });
+
   it('never carries a field outside the allowlist, even when it changed', () => {
     const out = changedFields('PATCH rules.update', { prompt: 'a', agentId: 'x' }, { prompt: 'b', agentId: 'y' });
     expect(out).toBeNull();

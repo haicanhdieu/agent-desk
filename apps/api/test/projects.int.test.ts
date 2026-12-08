@@ -1,5 +1,5 @@
 import type { QueryResultRow } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { ScheduleNotFoundError, WorkflowNotFoundError } from '@temporalio/client';
 import type { Page, ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
@@ -8,7 +8,14 @@ import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { installFake } from './helpers/fixtures';
+import {
+  fakeHooks,
+  installFake,
+  installFakeToken,
+  projectBody,
+  seedFakeHooks,
+  setFakeOutcome,
+} from './helpers/fixtures';
 
 let t: TestApp;
 let alice: string;
@@ -122,7 +129,7 @@ describe('project link flags (BR-19, BR-20)', () => {
         repoPath: 'dev/demo-250',
         boardConnectionId: (board.json() as { id: string }).id,
         boardPath: 'dev/demo',
-        triggerMode: 'webhook',
+        triggerMode: 'polling',
       },
     });
     expect(created.statusCode, created.body).toBe(201);
@@ -360,13 +367,13 @@ describe('projects', () => {
 
   it('polling create records schedule poll-{id} at 300s and a cursor; PATCH to webhook deletes it', async () => {
     const p = expectContract('projects.create', await createProject({ triggerMode: 'polling' })) as ProjectDto;
-    expect(p.pollIntervalSeconds).toBe(300);
+    expect(p.pollIntervalSeconds).toBe(600);
     const creates = t.temporal.callsOfKind('scheduleCreate');
     expect(creates).toHaveLength(1);
     expect(creates[0]?.scheduleId).toBe(`poll-${p.id}`);
     expect(creates[0]?.args[0]).toMatchObject({
       scheduleId: `poll-${p.id}`,
-      spec: { intervals: [{ every: 300_000 }] },
+      spec: { intervals: [{ every: 600_000 }] },
       action: {
         type: 'startWorkflow',
         workflowType: 'PollOnceWorkflow',
@@ -388,7 +395,7 @@ describe('projects', () => {
       polling: { intervalSeconds: number } | null;
     };
     expect(dto.mode).toBe('polling');
-    expect(dto.polling?.intervalSeconds).toBe(300);
+    expect(dto.polling?.intervalSeconds).toBe(600);
 
     // interval change updates the schedule
     const upd = await patch(p.id, { pollIntervalSeconds: 600 });
@@ -657,8 +664,11 @@ describe('projects', () => {
     });
     expect(expectContract('projects.connection', empty)).toEqual({
       mode: 'webhook',
+      modes: ['webhook'],
+      registration: { status: 'not_applicable', reason: null, checkedAt: null },
       webhook: { lastEventAt: null, lastEventAction: null },
       polling: null,
+      code: null,
     });
     const orgId = await aliceOrgId();
     const ins = (id: string, channel: string, action: string, at: string) =>
@@ -1024,7 +1034,9 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
     await asOrg(
       aliceOrg,
       `insert into poll_cursors (project_id, org_id, side, since, paused_reason, next_poll_at, last_error)
-       values ($1, $2, 'code', now(), 'rate_limited', now() + interval '1 hour', 'code side limited')`,
+       values ($1, $2, 'code', now(), 'rate_limited', now() + interval '1 hour', 'code side limited')
+       on conflict (project_id, side) do update set paused_reason = excluded.paused_reason,
+         next_poll_at = excluded.next_poll_at, last_error = excluded.last_error`,
       [id, aliceOrg],
     );
     // Rewriting the board row moves it after the code row in the table, so an unfiltered `limit 1` reads the code row.
@@ -1047,26 +1059,27 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
     expect(polling?.nextPollAt).toBeNull();
   });
 
-  it('switching back to polling resets the code cursor too: no stale since, failures or pause', async () => {
+  it('switching the code side back to polling resets only the code cursor: no stale since, failures or pause', async () => {
     const id = await mixedPollingProject();
     await asOrg(
       aliceOrg,
-      "update poll_cursors set failures = 3, since = now() - interval '2 days' where project_id = $1 and side = 'code'",
+      "update poll_cursors set failures = 3, since = now() - interval '2 days' where project_id = $1",
       [id],
     );
-    expect((await patch(id, { triggerMode: 'webhook' })).statusCode).toBe(200);
+    expect((await patch(id, { codeTriggerMode: 'webhook' })).statusCode).toBe(200);
     const before = Date.now();
-    expect((await patch(id, { triggerMode: 'polling' })).statusCode).toBe(200);
+    expect((await patch(id, { codeTriggerMode: 'polling' })).statusCode).toBe(200);
     const rows = await asOrg(
       aliceOrg,
       'select side, since, failures, paused_reason, next_poll_at, last_error from poll_cursors where project_id = $1 order by side',
       [id],
     );
     expect(rows.rows.map((r) => r.side)).toEqual(['board', 'code']);
-    for (const r of rows.rows) {
-      expect(r.since.getTime()).toBeGreaterThanOrEqual(before - 1000);
-      expect([r.failures, r.paused_reason, r.next_poll_at, r.last_error]).toEqual([0, null, null, null]);
-    }
+    const [board, code] = rows.rows;
+    expect(board.failures).toBe(3);
+    expect(board.since.getTime()).toBeLessThan(before - 86_400_000);
+    expect(code.since.getTime()).toBeGreaterThanOrEqual(before - 1000);
+    expect([code.failures, code.paused_reason, code.next_poll_at, code.last_error]).toEqual([0, null, null, null]);
   });
 
   it('Check now is not refused because the code side is rate limited', async () => {
@@ -1253,7 +1266,7 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
       repoPath: 'dev/mixed-1',
       boardConnectionId,
       boardPath: 'dev/demo',
-      triggerMode: 'webhook',
+      triggerMode: 'polling',
     });
     expect(res.statusCode, res.body).toBe(201);
     const created = expectContract('projects.create', res) as ProjectDto;
@@ -1334,7 +1347,10 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
       const polling = await post({ ...body, triggerMode: 'polling' });
       expect(polling.statusCode).toBe(400);
       expect(pointers(polling)).toEqual(['/triggerMode']);
-      expect((await post({ ...body, repoPath: 'dev/poll-3', triggerMode: 'webhook' })).statusCode).toBe(201);
+      // This board plugin registers no hooks, so Webhook is not offered on it either.
+      const webhook = await post({ ...body, repoPath: 'dev/poll-3', triggerMode: 'webhook' });
+      expect(webhook.statusCode).toBe(400);
+      expect(pointers(webhook)).toEqual(['/triggerMode']);
     } finally {
       host.load = load;
     }
@@ -1357,12 +1373,12 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
 
   it('the same repo twice on one code connection answers 409', async () => {
     const body = { codeConnectionId: connectionId, repoPath: 'dev/twice-1', boardConnectionId, boardPath: 'dev/demo' };
-    expect((await post({ ...body, triggerMode: 'webhook' })).statusCode).toBe(201);
-    expect((await post({ ...body, triggerMode: 'webhook' })).statusCode).toBe(409);
+    expect((await post({ ...body, triggerMode: 'polling' })).statusCode).toBe(201);
+    expect((await post({ ...body, triggerMode: 'polling' })).statusCode).toBe(409);
   });
 
   it('two projects may share a board', async () => {
-    const body = { codeConnectionId: connectionId, boardConnectionId, boardPath: 'dev/demo-2', triggerMode: 'webhook' };
+    const body = { codeConnectionId: connectionId, boardConnectionId, boardPath: 'dev/demo-2', triggerMode: 'polling' };
     expect((await post({ ...body, repoPath: 'dev/shared-1' })).statusCode).toBe(201);
     expect((await post({ ...body, repoPath: 'dev/shared-2' })).statusCode).toBe(201);
   });
@@ -1375,7 +1391,7 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
         repoPath: 'dev/health-1',
         boardConnectionId: own,
         boardPath: 'dev/demo',
-        triggerMode: 'webhook',
+        triggerMode: 'polling',
       })
     ).json() as ProjectDto;
     expect(created.boardHealth).toBe('working');
@@ -1395,10 +1411,368 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
       codeConnectionId: connectionId,
       boardConnectionId,
       boardPath: 'dev/demo',
-      triggerMode: 'webhook',
+      triggerMode: 'polling',
     };
     expect((await post({ ...body, repoPath: 'dev/access-1' }, admin)).statusCode).toBe(201);
     expect((await post({ ...body, repoPath: 'dev/access-2' }, member)).statusCode).toBe(403);
     expect((await post({ ...body, repoPath: 'dev/access-3' }, bob)).statusCode).toBe(404);
+  });
+});
+
+describe('trigger mode per side on save', () => {
+  type Problems = { errors?: { pointer: string; reason?: string }[] };
+  let host: PluginHost;
+  let registrations: ReturnType<typeof registrationSpy>;
+  let repoSeq = 260;
+  let tokenSeq = 0;
+  const repo = () => `dev/demo-${(repoSeq += 1)}`;
+
+  /** Counts the plugin calls that register a webhook target, and lets them through. */
+  function registrationSpy() {
+    const connect = host.registry.get('fake')?.runtime().connect;
+    const original = connect?.registerWebhookTarget;
+    if (!connect || !original) throw new Error('the fake plugin cannot register webhook targets');
+    const spy = vi.fn(original.bind(connect));
+    connect.registerWebhookTarget = spy;
+    return spy;
+  }
+  /** A fake connection made with a pasted token: per-target delivery, its own scripted outcomes. */
+  const freshToken = () => installFakeToken(t, alice, `p9tok${(tokenSeq += 1)}`);
+  const create = (payload: Record<string, unknown>, cookie = alice) =>
+    t.app.inject({ method: 'POST', url: '/api/projects', headers: { cookie }, payload });
+  const problems = (res: { json: () => unknown }) => (res.json() as Problems).errors ?? [];
+  const projectRow = async (id: string) =>
+    (
+      await asOrg(
+        aliceOrg,
+        'select trigger_mode, code_trigger_mode, poll_interval_seconds, code_poll_interval_seconds from projects where id = $1',
+        [id],
+      )
+    ).rows[0];
+  const targetRows = async (connection: string) =>
+    (
+      await asOrg(aliceOrg, 'select path, status, reason from webhook_targets where connection_id = $1 order by path', [
+        connection,
+      ])
+    ).rows;
+  const hooksOn = async (externalId: string, path: string) =>
+    (await fakeHooks(t, externalId)).filter((h) => h.path === path);
+
+  beforeAll(() => {
+    host = t.app.get<PluginHost>(PLUGIN_HOST);
+    registrations = registrationSpy();
+  });
+  beforeEach(() => {
+    registrations.mockClear();
+  });
+
+  it('saving Webhook on a side registers a hook for that path and stores the result', async () => {
+    const conn = await freshToken();
+    const repoPath = repo();
+    const res = await create(projectBody({ connectionId: conn.id, repoPath }));
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json()).toMatchObject({ triggerMode: 'webhook', codeTriggerMode: 'webhook' });
+    expect(await hooksOn(conn.externalId, repoPath)).toHaveLength(1);
+    expect(await targetRows(conn.id)).toEqual([{ path: repoPath, status: 'registered', reason: null }]);
+  });
+
+  it('a create without a mode saves Polling and makes no hook call', async () => {
+    const conn = await freshToken();
+    const res = await create({ connectionId: conn.id, repoPath: repo() });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json()).toMatchObject({
+      triggerMode: 'polling',
+      codeTriggerMode: 'polling',
+      pollIntervalSeconds: 600,
+      codePollIntervalSeconds: 600,
+    });
+    expect(registrations).not.toHaveBeenCalled();
+    expect(await fakeHooks(t, conn.externalId)).toEqual([]);
+  });
+
+  it('a failed Webhook save answers 400 naming the side and keeps the previous mode', async () => {
+    const conn = await freshToken();
+    const id = ((await create({ connectionId: conn.id, repoPath: repo() })).json() as ProjectDto).id;
+    await setFakeOutcome(t, conn.externalId, 'failed:unavailable');
+    const res = await patch(id, { triggerMode: 'webhook' });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(problems(res)).toEqual([expect.objectContaining({ pointer: '/triggerMode', reason: 'unavailable' })]);
+    expect(await projectRow(id)).toMatchObject({ trigger_mode: 'polling', code_trigger_mode: 'polling' });
+  });
+
+  it('creating a mixed project checks the code side against the code connection', async () => {
+    const codeConn = await freshToken();
+    const boardConn = await freshToken();
+    await setFakeOutcome(t, codeConn.externalId, 'failed:unavailable');
+    const body = projectBody({
+      codeConnectionId: codeConn.id,
+      boardConnectionId: boardConn.id,
+      boardPath: 'dev/demo',
+      repoPath: repo(),
+      codeTriggerMode: 'webhook',
+    });
+    const refused = await create(body);
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(problems(refused)).toEqual([
+      expect.objectContaining({ pointer: '/codeTriggerMode', reason: 'unavailable' }),
+    ]);
+    const polling = await create({ ...body, codeTriggerMode: 'polling' });
+    expect(polling.statusCode, polling.body).toBe(201);
+    expect(polling.json()).toMatchObject({ triggerMode: 'webhook', codeTriggerMode: 'polling' });
+    expect(await hooksOn(boardConn.externalId, 'dev/demo')).toHaveLength(1);
+    expect(await fakeHooks(t, codeConn.externalId)).toEqual([]);
+  });
+
+  it('same connection: different code mode or interval is 400; an equal code value is accepted', async () => {
+    const conn = await freshToken();
+    const base = { connectionId: conn.id, triggerMode: 'polling', pollIntervalSeconds: 600 };
+    const mode = await create({ ...base, repoPath: repo(), codeTriggerMode: 'webhook' });
+    expect(mode.statusCode, mode.body).toBe(400);
+    expect(problems(mode)).toEqual([expect.objectContaining({ pointer: '/codeTriggerMode' })]);
+    const interval = await create({ ...base, repoPath: repo(), codePollIntervalSeconds: 1800 });
+    expect(interval.statusCode, interval.body).toBe(400);
+    expect(problems(interval)).toEqual([expect.objectContaining({ pointer: '/codePollIntervalSeconds' })]);
+    const equal = await create({ ...base, repoPath: repo(), codeTriggerMode: 'polling', codePollIntervalSeconds: 600 });
+    expect(equal.statusCode, equal.body).toBe(201);
+    const id = (equal.json() as ProjectDto).id;
+    const update = await patch(id, { codePollIntervalSeconds: 1800 });
+    expect(update.statusCode, update.body).toBe(400);
+    expect((await patch(id, { pollIntervalSeconds: 1800 })).statusCode).toBe(200);
+    expect(await projectRow(id)).toMatchObject({ poll_interval_seconds: 1800, code_poll_interval_seconds: 1800 });
+  });
+
+  it.each([
+    { outcome: 'failed:unavailable', status: 'failed', reason: 'unavailable' },
+    { outcome: 'skipped:no_permission', status: 'skipped', reason: 'no_permission' },
+    { outcome: 'rate_limited:60', status: 'failed', reason: 'rate_limited' },
+  ])(
+    '$outcome: 400 with pointer and reason, previous mode kept, row recorded; on create no project row, cursor or schedule',
+    async ({ outcome, status, reason }) => {
+      const conn = await freshToken();
+      await setFakeOutcome(t, conn.externalId, outcome);
+      const repoPath = repo();
+      const refused = await create(projectBody({ connectionId: conn.id, repoPath }));
+      expect(refused.statusCode, refused.body).toBe(400);
+      expect(problems(refused)).toEqual([expect.objectContaining({ pointer: '/triggerMode', reason })]);
+      const rows = await asOrg(aliceOrg, 'select id from projects where repo_path = $1', [repoPath]);
+      expect(rows.rows).toHaveLength(0);
+      expect(t.temporal.callsOfKind('scheduleCreate')).toHaveLength(0);
+
+      await setFakeOutcome(t, conn.externalId, 'registered');
+      const id = ((await create({ connectionId: conn.id, repoPath })).json() as ProjectDto).id;
+      await setFakeOutcome(t, conn.externalId, outcome);
+      const res = await patch(id, { triggerMode: 'webhook' });
+      expect(res.statusCode, res.body).toBe(400);
+      expect(problems(res)).toEqual([expect.objectContaining({ pointer: '/triggerMode', reason })]);
+      expect(await projectRow(id)).toMatchObject({ trigger_mode: 'polling' });
+      expect(await targetRows(conn.id)).toEqual([{ path: repoPath, status, reason }]);
+    },
+  );
+
+  it('after a connection-scope skip secret_missing, a Webhook save on another path is 400 with no provider call', async () => {
+    const conn = await freshToken();
+    await setFakeOutcome(t, conn.externalId, 'skipped:secret_missing:connection');
+    const first = await create(projectBody({ connectionId: conn.id, repoPath: repo() }));
+    expect(first.statusCode, first.body).toBe(400);
+    expect(problems(first)).toEqual([expect.objectContaining({ pointer: '/triggerMode', reason: 'secret_missing' })]);
+    await setFakeOutcome(t, conn.externalId, 'registered');
+    registrations.mockClear();
+    const second = await create(projectBody({ connectionId: conn.id, repoPath: repo() }));
+    expect(second.statusCode, second.body).toBe(400);
+    expect(problems(second)).toEqual([expect.objectContaining({ reason: 'secret_missing' })]);
+    expect(registrations).not.toHaveBeenCalled();
+    expect(await fakeHooks(t, conn.externalId)).toEqual([]);
+  });
+
+  it('after a failed Webhook save, a retry save calls the plugin again and, once fixed, saves Webhook', async () => {
+    const conn = await freshToken();
+    const id = ((await create({ connectionId: conn.id, repoPath: repo() })).json() as ProjectDto).id;
+    await setFakeOutcome(t, conn.externalId, 'failed:unavailable');
+    expect((await patch(id, { triggerMode: 'webhook' })).statusCode).toBe(400);
+    registrations.mockClear();
+    expect((await patch(id, { triggerMode: 'webhook' })).statusCode).toBe(400);
+    expect(registrations).toHaveBeenCalledTimes(1);
+    await setFakeOutcome(t, conn.externalId, 'registered');
+    const ok = await patch(id, { triggerMode: 'webhook' });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json()).toMatchObject({ triggerMode: 'webhook', codeTriggerMode: 'webhook' });
+  });
+
+  it('two projects on one path, and one project saved twice: one hook; each save calls the plugin', async () => {
+    const board = await freshToken();
+    const body = (repoPath: string) =>
+      projectBody({
+        codeConnectionId: connectionId,
+        boardConnectionId: board.id,
+        boardPath: 'dev/demo',
+        repoPath,
+        codeTriggerMode: 'polling',
+      });
+    const a = await create(body(repo()));
+    const b = await create(body(repo()));
+    expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
+    expect(registrations).toHaveBeenCalledTimes(2);
+    expect(await hooksOn(board.externalId, 'dev/demo')).toHaveLength(1);
+    expect((await patch((a.json() as ProjectDto).id, { triggerMode: 'webhook' })).statusCode).toBe(200);
+    expect(registrations).toHaveBeenCalledTimes(3);
+    expect(await hooksOn(board.externalId, 'dev/demo')).toHaveLength(1);
+    expect(await targetRows(board.id)).toHaveLength(1);
+  });
+
+  it('two concurrent Webhook saves on one path leave one hook and one row', async () => {
+    const board = await freshToken();
+    const body = (repoPath: string) =>
+      projectBody({
+        codeConnectionId: connectionId,
+        boardConnectionId: board.id,
+        boardPath: 'dev/demo',
+        repoPath,
+        codeTriggerMode: 'polling',
+      });
+    const [a, b] = await Promise.all([create(body(repo())), create(body(repo()))]);
+    expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
+    expect(await hooksOn(board.externalId, 'dev/demo')).toHaveLength(1);
+    expect(await targetRows(board.id)).toHaveLength(1);
+  });
+
+  it('a connection with 20 hooked paths still gets a hook for a 21st on save', async () => {
+    const conn = await freshToken();
+    await seedFakeHooks(t, conn.externalId, 20);
+    const repoPath = repo();
+    const res = await create(projectBody({ connectionId: conn.id, repoPath }));
+    expect(res.statusCode, res.body).toBe(201);
+    expect(await fakeHooks(t, conn.externalId)).toHaveLength(21);
+    expect(await hooksOn(conn.externalId, repoPath)).toHaveLength(1);
+  });
+
+  it('saving Webhook on an app-level side makes no hook call and saves', async () => {
+    const res = await create(projectBody({ connectionId, repoPath: repo() }));
+    expect(res.statusCode, res.body).toBe(201);
+    expect(res.json()).toMatchObject({ triggerMode: 'webhook', codeTriggerMode: 'webhook' });
+    expect(registrations).not.toHaveBeenCalled();
+  });
+
+  it('an app-level side whose deployment is not ready answers 400 deployment_not_ready', async () => {
+    const webhook = host.registry.get('fake')?.runtime().webhook;
+    const ready = webhook?.deploymentReady;
+    if (!webhook || !ready) throw new Error('the fake plugin has no deploymentReady');
+    webhook.deploymentReady = () => false;
+    try {
+      const res = await create(projectBody({ connectionId, repoPath: repo() }));
+      expect(res.statusCode, res.body).toBe(400);
+      expect(problems(res)).toEqual([
+        expect.objectContaining({ pointer: '/triggerMode', reason: 'deployment_not_ready' }),
+      ]);
+      expect(registrations).not.toHaveBeenCalled();
+    } finally {
+      webhook.deploymentReady = ready;
+    }
+  });
+
+  it('Polling → Webhook starts poll-final-{projectId}-{side} after commit; a failed start still saves', async () => {
+    const id = ((await create({ connectionId, repoPath: repo() })).json() as ProjectDto).id;
+    t.temporal.reset();
+    const res = await patch(id, { triggerMode: 'webhook' });
+    expect(res.statusCode, res.body).toBe(200);
+    const starts = t.temporal.callsOfKind('start');
+    expect(starts.map((c) => c.workflowId)).toEqual([`poll-final-${id}-board`]);
+    expect(starts[0]?.args[1]).toMatchObject({ args: [{ orgId: aliceOrg, projectId: id, finalSides: ['board'] }] });
+
+    const other = ((await create({ connectionId, repoPath: repo() })).json() as ProjectDto).id;
+    t.temporal.startError = new Error('temporal is down');
+    try {
+      const failed = await patch(other, { triggerMode: 'webhook' });
+      expect(failed.statusCode, failed.body).toBe(200);
+      expect(failed.json()).toMatchObject({ triggerMode: 'webhook' });
+    } finally {
+      t.temporal.startError = undefined;
+    }
+  });
+
+  it('a mixed project: a schedule exists while any side polls, at the smallest interval, and is removed when none polls', async () => {
+    const board = await freshToken();
+    const res = await create({
+      codeConnectionId: connectionId,
+      boardConnectionId: board.id,
+      boardPath: 'dev/demo',
+      repoPath: repo(),
+      triggerMode: 'polling',
+      pollIntervalSeconds: 1800,
+      codeTriggerMode: 'polling',
+      codePollIntervalSeconds: 300,
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const id = (res.json() as ProjectDto).id;
+    const created = t.temporal.callsOfKind('scheduleCreate');
+    expect(created).toHaveLength(1);
+    expect(created[0]?.args[0]).toMatchObject({ spec: { intervals: [{ every: 300_000 }] } });
+    const cursors = await asOrg(aliceOrg, 'select side from poll_cursors where project_id = $1 order by side', [id]);
+    expect(cursors.rows).toEqual([{ side: 'board' }, { side: 'code' }]);
+
+    t.temporal.reset();
+    expect((await patch(id, { codeTriggerMode: 'webhook' })).statusCode).toBe(200);
+    expect(t.temporal.calls.filter((c) => c.scheduleId === `poll-${id}`).map((c) => c.kind)).toEqual([
+      'scheduleUpdate',
+    ]);
+    t.temporal.reset();
+    expect((await patch(id, { triggerMode: 'webhook' })).statusCode).toBe(200);
+    expect(t.temporal.callsOfKind('scheduleDelete').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+  });
+
+  it('switching the last Webhook side of a path to Polling removes no hook', async () => {
+    const conn = await freshToken();
+    const repoPath = repo();
+    const id = ((await create(projectBody({ connectionId: conn.id, repoPath }))).json() as ProjectDto).id;
+    const res = await patch(id, { triggerMode: 'polling' });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ triggerMode: 'polling', codeTriggerMode: 'polling' });
+    expect(await hooksOn(conn.externalId, repoPath)).toHaveLength(1);
+    expect(await targetRows(conn.id)).toEqual([{ path: repoPath, status: 'registered', reason: null }]);
+    const cursors = await asOrg(aliceOrg, 'select side from poll_cursors where project_id = $1', [id]);
+    expect(cursors.rows).toEqual([{ side: 'board' }]);
+  });
+
+  describe('access', () => {
+    it('a member and a viewer PATCH 403 with zero hook calls', async () => {
+      const conn = await freshToken();
+      const id = ((await create({ connectionId: conn.id, repoPath: repo() })).json() as ProjectDto).id;
+      const member = await inviteAndLogin(t, aliceOrg, 'p9-member', 'member', { type: 'org' });
+      const viewer = await inviteAndLogin(t, aliceOrg, 'p9-viewer', 'viewer', { type: 'org' });
+      registrations.mockClear();
+      expect((await patch(id, { triggerMode: 'webhook' }, member)).statusCode).toBe(403);
+      expect((await patch(id, { triggerMode: 'webhook' }, viewer)).statusCode).toBe(403);
+      expect(registrations).not.toHaveBeenCalled();
+      expect(await projectRow(id)).toMatchObject({ trigger_mode: 'polling' });
+    });
+
+    it('an admin of P1 only gets 404 on P2 with zero hook calls, and org B gets 404', async () => {
+      const conn = await freshToken();
+      const p1 = ((await create({ connectionId: conn.id, repoPath: repo() })).json() as ProjectDto).id;
+      const p2 = ((await create({ connectionId: conn.id, repoPath: repo() })).json() as ProjectDto).id;
+      const p1admin = await inviteAndLogin(t, aliceOrg, 'p9-p1admin', 'admin', { type: 'project', projectIds: [p1] });
+      registrations.mockClear();
+      expect((await patch(p2, { triggerMode: 'webhook' }, p1admin)).statusCode).toBe(404);
+      expect((await patch(p2, { triggerMode: 'webhook' }, bob)).statusCode).toBe(404);
+      expect(registrations).not.toHaveBeenCalled();
+      expect((await patch(p1, { triggerMode: 'webhook' }, p1admin)).statusCode).toBe(200);
+      expect(registrations).toHaveBeenCalledTimes(1);
+    });
+
+    it('a foreign code or board connection on create answers 404 with zero hook calls', async () => {
+      const bobConn = await installFake(t, bob);
+      registrations.mockClear();
+      const foreignCode = await create(projectBody({ connectionId: bobConn, repoPath: repo() }));
+      expect(foreignCode.statusCode).toBe(404);
+      const foreignBoard = await create(
+        projectBody({
+          codeConnectionId: connectionId,
+          boardConnectionId: bobConn,
+          boardPath: 'dev/demo',
+          repoPath: repo(),
+        }),
+      );
+      expect(foreignBoard.statusCode).toBe(404);
+      expect(registrations).not.toHaveBeenCalled();
+    });
   });
 });

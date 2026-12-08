@@ -423,7 +423,7 @@ graph LR
 - Replaces the Task 2 create placeholder.
 - Covers BR-6, BR-7, BR-8, BR-12, BR-14, BR-18, BR-21, BR-24, BR-25 (api), BR-26, BR-27, BR-28, BR-31, app-level side states.
 
-- [ ] **Step 1: Write failing tests** in `projects.int.test.ts` (fake plugin, FakeTemporalClient):
+- [x] **Step 1: Write failing tests** in `projects.int.test.ts` (fake plugin, FakeTemporalClient):
   - spec failing-first: `saving Webhook on a side registers a hook for that path and stores the result`; `a create without a mode saves Polling and makes no hook call`; `a failed Webhook save answers 400 naming the side and keeps the previous mode`; `creating a mixed project checks the code side against the code connection`.
   - `same connection: different code mode or interval is 400; an equal code value is accepted`.
   - per outcome (`failed:unavailable`, `skipped:no_permission`, `rate_limited:60`, provider timeout scripted as `failed:unavailable`): `400 with pointer and reason, previous mode kept, row recorded`; on create `no project row, cursor or schedule`.
@@ -436,10 +436,10 @@ graph LR
   - `switching the last Webhook side of a path to Polling removes no hook and another project's hook on that path still delivers`.
   - roles: `member and viewer PATCH 403 with zero hook calls`; `P1-only admin PATCH P2 404 with zero hook calls`; `org B 404`; `a foreign code or board connection on create 404`.
   - `audit-changes.int.test.ts`: `per-side audit shows codePollIntervalSeconds 600 → 1800 and no board entry`; `a refused Webhook save writes no audit row`. `audit-changes.test.ts`: `code-side fields are diffed`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- projects audit-changes` and `pnpm --filter @agentdesk/api test:unit -- audit-changes`; expect FAIL.
-- [ ] **Step 3: Implement** the schedules methods, the save path and the audit fields.
-- [ ] **Step 4: Run** the same commands and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): save trigger mode per side and register webhooks on demand`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- projects audit-changes` and `pnpm --filter @agentdesk/api test:unit -- audit-changes`; expect FAIL.
+- [x] **Step 3: Implement** the schedules methods, the save path and the audit fields.
+- [x] **Step 4: Run** the same commands and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(api): save trigger mode per side and register webhooks on demand`.
 
 ### Task 10: API project connection per side, Check now and upgrade read path
 

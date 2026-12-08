@@ -14,6 +14,8 @@ export const AUDIT_CHANGE_ALLOWLIST: Readonly<Record<string, readonly AuditChang
     'name',
     'triggerMode',
     'pollIntervalSeconds',
+    'codeTriggerMode',
+    'codePollIntervalSeconds',
     'maxRunsPerTicket',
     'timeoutSeconds',
     'pausedKeepSeconds',
