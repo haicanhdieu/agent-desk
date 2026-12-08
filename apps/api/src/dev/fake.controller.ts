@@ -92,6 +92,9 @@ export const DevCommentBody = z
       .string()
       .regex(/^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,60}$/)
       .default('dev-user'),
+    /** The author's provider user id; only a `user` author carries it into the event. */
+    authorId: z.string().min(1).max(200).optional(),
+    authorKind: z.enum(['user', 'bot', 'app', 'ghost']).default('user'),
     authorAssociation: z
       .enum(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'NONE'])
       .optional(),
@@ -191,11 +194,15 @@ export class FakeController {
         ? await this.connectionExternalId(body.provider, body.repoPath, body.projectId)
         : undefined;
     const externalId = connection?.externalId;
+    // A bot, app or ghost author has no provider user id to map.
+    const authorId = body.authorKind === 'user' ? body.authorId : undefined;
     const comment = await this.controls.addComment({
       repoPath: body.repoPath,
       ticketRef,
       body: body.body,
       author: body.author,
+      authorKind: body.authorKind,
+      ...(authorId === undefined ? {} : { authorId }),
       trusted,
     });
     // Polled comments are picked up by the project's poller, as on a real board.
@@ -211,6 +218,8 @@ export class FakeController {
       ...(ticket ? { ticketKind: ticket.kind } : {}),
       body: body.body,
       author: body.author,
+      authorKind: body.authorKind,
+      ...(authorId === undefined ? {} : { authorId }),
       authorTrusted: trusted,
       createdAt: comment.createdAt,
       externalId,

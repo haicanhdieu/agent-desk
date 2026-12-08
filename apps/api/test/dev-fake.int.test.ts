@@ -7,11 +7,14 @@ import { runs, withOrg } from '@agentdesk/db';
 import type { PluginHost } from '@agentdesk/core';
 import { FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
+import { IntakeService } from '../src/intake/intake.service';
 import { FakeStore } from '@agentdesk/plugin-fake/dev';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { freshStateDir, installFake } from './helpers/fixtures';
 
+/** A member of the fake provider's default directory. */
+const ALICE_PROVIDER_USER = 'fake-user-1';
 const PLUGINS = 'github-code,github-board,fake-code,fake-board,fake-board-board';
 
 let t: TestApp;
@@ -46,17 +49,18 @@ beforeAll(async () => {
   admin = new pg.Pool({ connectionString: u.toString() });
   orgId = (await createOrg(t, 'Alice', 'alice')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
-  // Alice's login on the fake board, so a comment by her has an Agent Desk owner (the account link routes arrive with Task 41).
-  await admin.query(
-    `insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake-board', 'alice', 'alice')`,
-    [await userIdOf(t, 'alice')],
-  );
   codeConnectionId = await installFake(t, alice);
   const board = await post('/api/connections/fake-board', {
     method: 'key',
     fields: { site: 'https://fake-board.example.test', email: 'kim@example.test', apiKey: 'fake-secret-board1' },
   });
   boardConnectionId = (board.json() as { id: string }).id;
+  // Alice's provider user on the fake board is mapped to her, so a comment by that provider user has an Agent Desk owner.
+  const mapped = await post(`/api/connections/${boardConnectionId}/user-mappings`, {
+    providerUserId: ALICE_PROVIDER_USER,
+    userId: await userIdOf(t, 'alice'),
+  });
+  if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
   const project = await post('/api/projects', {
     codeConnectionId,
     repoPath: 'dev/demo',
@@ -105,6 +109,7 @@ describe('dev fake routes on the fake plugin package', () => {
       ticketRef: 'FB-12',
       body: '/fix please',
       author: 'alice',
+      authorId: ALICE_PROVIDER_USER,
       deliver: 'webhook',
       projectId,
     });
@@ -219,6 +224,53 @@ describe('dev fake routes on the fake plugin package', () => {
     expect(untrusted.statusCode, untrusted.body).toBe(201);
     expect((untrusted.json() as { runId?: string }).runId).toBeUndefined();
     expect((untrusted.json() as { outcome: string }).outcome).toBe('ignored_unauthorized');
+  });
+
+  describe('a comment author id and kind', () => {
+    const send = (deliver: 'webhook' | 'poll', extra: object) =>
+      post('/dev/fake/comments', {
+        repoPath: 'dev/demo',
+        ticketRef: 'FB-12',
+        provider: 'fake-board',
+        body: 'hello',
+        deliver,
+        projectId,
+        ...extra,
+      });
+    const storedFor = async (commentId: string) =>
+      (await new FakeStore(stateDir).listComments()).find((c) => c.id === commentId);
+    /** The `authorId` of the event the webhook route handed to intake. */
+    async function webhookAuthorId(extra: object): Promise<string | undefined> {
+      const spy = vi.spyOn(t.app.get(IntakeService), 'process');
+      try {
+        const res = await send('webhook', extra);
+        expect(res.statusCode, res.body).toBe(201);
+        return (spy.mock.calls[0]?.[0] as { authorId?: string } | undefined)?.authorId;
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    it('a user author id reaches the emitted event, by webhook and by poll', async () => {
+      await post('/dev/fake/tickets', { repoPath: 'dev/demo', ticketRef: 'FB-12', kind: 'issue', title: 'T' });
+      expect(await webhookAuthorId({ author: 'kim', authorId: 'fake-user-7', authorKind: 'user' })).toBe('fake-user-7');
+      const polled = await send('poll', { author: 'kim', authorId: 'fake-user-7', authorKind: 'user' });
+      expect(polled.statusCode, polled.body).toBe(201);
+      const stored = await storedFor((polled.json() as { commentId: string }).commentId);
+      expect(stored).toMatchObject({ author: 'kim', authorId: 'fake-user-7', authorKind: 'user' });
+    });
+
+    it.each(['bot', 'app', 'ghost'] as const)(
+      'a %s author carries no author id, by webhook and by poll',
+      async (kind) => {
+        expect(await webhookAuthorId({ author: 'robo', authorId: 'fake-bot-1', authorKind: kind })).toBeUndefined();
+        const polled = await send('poll', { author: 'robo', authorId: 'fake-bot-1', authorKind: kind });
+        expect(polled.statusCode, polled.body).toBe(201);
+        const stored = await storedFor((polled.json() as { commentId: string }).commentId);
+        expect(stored?.authorKind).toBe(kind);
+        expect(stored?.authorId).toBeUndefined();
+      },
+    );
   });
 
   it('lists the bot comments of a repo, filtered by ticketRef', async () => {
