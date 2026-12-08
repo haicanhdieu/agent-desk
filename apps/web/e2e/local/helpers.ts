@@ -858,6 +858,132 @@ export async function podLogLines(runId: string): Promise<string[]> {
   return log === '' ? [] : log.split('\n');
 }
 
+/**
+ * A fresh provider user for one spec or actor: a random id and login, so specs on the shared fake board never collide
+ * (a provider user id maps to one person per connection).
+ */
+export function newProviderUser(): { providerUserId: string; providerLogin: string } {
+  const tag = randomBytes(5).toString('hex');
+  return { providerUserId: `fake-user-${tag}`, providerLogin: `pu-${tag}` };
+}
+
+/** The roster the fake provider starts with (`plugins/fake` DEFAULT_MEMBERS); written first when no roster file exists. */
+const FAKE_DEFAULT_ROSTER = [
+  { providerUserId: 'fake-user-1', login: 'e2e-1', displayName: 'E2E One', kind: 'user' },
+  { providerUserId: 'fake-user-2', login: 'e2e-2', displayName: 'E2E Two', kind: 'user' },
+  { providerUserId: 'fake-bot-1', login: 'agentdesk[bot]', displayName: 'Agent Desk', kind: 'bot' },
+];
+const FakeRoster = z.object({
+  members: z.array(
+    z.object({ providerUserId: z.string(), login: z.string(), displayName: z.string(), kind: z.string() }),
+  ),
+});
+
+/** Adds a `user` to the fake provider's roster (`<FAKE_STATE_DIR>/members.json`), so the directory can look it up. */
+async function addFakeRosterUser(providerUserId: string, login: string): Promise<void> {
+  const file = `${FAKE_STATE_DIR}/members.json`;
+  const raw = await readFile(file, 'utf8').catch(() => null);
+  const members = raw === null ? FAKE_DEFAULT_ROSTER : FakeRoster.parse(JSON.parse(raw)).members;
+  if (members.some((m) => m.providerUserId === providerUserId)) return;
+  await mkdir(FAKE_STATE_DIR, { recursive: true });
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  await writeFile(
+    tmp,
+    JSON.stringify({ members: [...members, { providerUserId, login, displayName: login, kind: 'user' }] }),
+  );
+  await rename(tmp, file);
+}
+
+/**
+ * Maps a provider user on a connection to an Agent Desk user, as the caller (an admin who holds
+ * `connection-user-mapping:create`). The provider user is first put on the fake provider's roster, which the API looks
+ * it up in; a parallel spec may overwrite the roster file in between, so a "not found" answer is retried.
+ */
+export async function mapProviderUser(
+  api: APIRequestContext,
+  opts: { connectionId: string; providerUserId: string; login: string; userId: string },
+): Promise<void> {
+  const url = `/api/connections/${opts.connectionId}/user-mappings`;
+  let last = '';
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await addFakeRosterUser(opts.providerUserId, opts.login);
+    const res = await api.post(url, { data: { providerUserId: opts.providerUserId, userId: opts.userId } });
+    if (res.status() === 201) return;
+    last = `${res.status()} ${await res.text()}`;
+    if (!last.includes('provider_user_not_found')) break;
+  }
+  throw new Error(`map provider user ${opts.providerUserId} on ${opts.connectionId}: ${last}`);
+}
+
+/**
+ * Posts a comment on the fake provider's `code` or `board` side as a provider user (`authorId`, shown as
+ * `authorHandle`), as the caller. `repoPath` defaults to the shared fake repo; `deliver` to the webhook.
+ */
+export async function postFakeComment(
+  api: APIRequestContext,
+  opts: {
+    side: 'code' | 'board';
+    ticketRef: string;
+    body: string;
+    authorHandle: string;
+    authorId?: string;
+    authorKind?: 'user' | 'bot' | 'app' | 'ghost';
+    repoPath?: string;
+    projectId?: string;
+    deliver?: 'webhook' | 'poll';
+  },
+): Promise<z.infer<typeof CommentResult>> {
+  return CommentResult.parse(
+    await ok(
+      await api.post('/dev/fake/comments', {
+        data: {
+          provider: opts.side === 'board' ? 'fake-board' : 'fake',
+          repoPath: opts.repoPath ?? REPO,
+          ticketRef: opts.ticketRef,
+          body: opts.body,
+          author: opts.authorHandle,
+          ...(opts.authorId === undefined ? {} : { authorId: opts.authorId }),
+          authorKind: opts.authorKind ?? 'user',
+          deliver: opts.deliver ?? 'webhook',
+          ...(opts.projectId === undefined ? {} : { projectId: opts.projectId }),
+        },
+      }),
+      201,
+      'fake comment',
+    ),
+  );
+}
+
+/** Posts a comment by a bot, app or ghost author: it carries no provider user id, so it can never map to a person. */
+export async function postBotComment(
+  api: APIRequestContext,
+  opts: {
+    side: 'code' | 'board';
+    ticketRef: string;
+    body: string;
+    authorHandle: string;
+    authorKind: 'bot' | 'app' | 'ghost';
+    repoPath?: string;
+    projectId?: string;
+    deliver?: 'webhook' | 'poll';
+  },
+): Promise<z.infer<typeof CommentResult>> {
+  return postFakeComment(api, opts);
+}
+
+/**
+ * The git identity a run's pod was given (the fake pod logs `agentdesk: git identity <name> <email>`); the last
+ * such line, since a resume logs it again. The email is the last word, the name is the rest.
+ */
+export async function readIdentityLine(runId: string): Promise<{ name: string; email: string }> {
+  const prefix = 'agentdesk: git identity ';
+  const line = (await podLogLines(runId)).filter((l) => l.startsWith(prefix)).at(-1);
+  expect(line, `run ${runId} logged a git identity line`).toBeTruthy();
+  const text = (line ?? '').slice(prefix.length).trim();
+  const at = text.lastIndexOf(' ');
+  return { name: text.slice(0, at), email: text.slice(at + 1) };
+}
+
 // ---- Desk → Agent & settings: shared by the specs that drive the agent screen and its API ----
 
 export type AgentTab = 'agents' | 'github' | 'limits' | 'danger';

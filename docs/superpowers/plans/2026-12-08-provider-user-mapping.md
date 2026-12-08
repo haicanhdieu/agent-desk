@@ -789,11 +789,11 @@ graph LR
 - Consumes: the mapping API (Task 13) and fake dev endpoint with `authorId` (Task 12).
 - Produces: helpers `mapProviderUser(request, {connectionId, providerUserId, login, userId})`, `postFakeComment(request, {side, ticketRef, authorId, authorHandle, body})`, `postBotComment(...)`, `readIdentityLine(runId): Promise<{name: string; email: string}>` (reads `agentdesk: git identity` from the fake pod log); `rbac-cast.ts` seeds one mapped account per cast role (`admin`, `member`, `viewer`, a project-only admin) instead of link rows; `e2e-local.ts` seeds mappings instead of links. Unique random provider ids per spec.
 
-- [ ] **Step 1: Write a failing smoke check** in `scripts/e2e-local.ts` seed: after seeding, the list route returns the cast mappings (assertion via the helper), and `scripts/` typecheck fails until the helpers exist.
-- [ ] **Step 2: Run** `pnpm typecheck`; expected FAIL.
-- [ ] **Step 3: Implement** helpers, cast seeding and the seed script; remove link seeding.
-- [ ] **Step 4: Run** `pnpm typecheck` and `devbox run e2e-local` harness boot only (stack up; one existing spec, `apps/web/e2e/local/org-members.spec.ts`); expected PASS.
-- [ ] **Step 5: Commit** `test(web): local e2e harness for provider user mappings`.
+- [x] **Step 1: Write a failing smoke check** in `scripts/e2e-local.ts` seed: after seeding, the list route returns the cast mappings (assertion via the helper), and `scripts/` typecheck fails until the helpers exist.
+- [x] **Step 2: Run** `pnpm typecheck`; expected FAIL.
+- [x] **Step 3: Implement** helpers, cast seeding and the seed script; remove link seeding.
+- [x] **Step 4: Run** `pnpm typecheck` and `devbox run e2e-local` harness boot only (stack up; one existing spec, `apps/web/e2e/local/org-members.spec.ts`); expected PASS.
+- [x] **Step 5: Commit** `test(web): local e2e harness for provider user mappings`.
 
 ---
 
