@@ -489,11 +489,11 @@ graph LR
 - Consumes: `DirectoryPart`, `ProviderUser` (Task 3).
 - Produces: `directory: DirectoryPart` listing members of the boards the token reaches; `lookupUser` by id or username. Manifest offers `directory`; the `person` method, the fragment authorize flow and `returnsInFragment` are removed. `TRELLO_API_KEY` and `TRELLO_API_SECRET` stay; their doc text says webhook signing and API key fallback.
 
-- [ ] **Step 1: Write failing tests** as in Task 8, plus a webhook with a missing member has no `authorId`, and connect no longer exposes a fragment flow.
-- [ ] **Step 2: Run** `pnpm --filter ./plugins/trello exec vitest run`; expected FAIL.
-- [ ] **Step 3: Implement** as in Task 8 for Trello.
-- [ ] **Step 4: Run** tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugins): Trello directory, no OAuth`.
+- [x] **Step 1: Write failing tests** as in Task 8, plus a webhook with a missing member has no `authorId`, and connect no longer exposes a fragment flow.
+- [x] **Step 2: Run** `pnpm --filter ./plugins/trello exec vitest run`; expected FAIL.
+- [x] **Step 3: Implement** as in Task 8 for Trello.
+- [x] **Step 4: Run** tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(plugins): Trello directory, no OAuth`.
 
 ---
 

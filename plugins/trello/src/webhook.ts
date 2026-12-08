@@ -74,7 +74,8 @@ export function parseCommentCard(rawBody: string, connectionExternalId?: string)
       ticketKind: 'issue',
       body: action.data.text,
       author: action.memberCreator?.username ?? 'unknown',
-      ...(action.idMemberCreator ? { authorId: action.idMemberCreator } : {}),
+      // A member Trello no longer knows has no author id: the comment cannot be tied to a person.
+      ...(action.idMemberCreator && action.memberCreator ? { authorId: action.idMemberCreator } : {}),
       authorTrusted: true,
       createdAt: new Date(at).toISOString(),
     },

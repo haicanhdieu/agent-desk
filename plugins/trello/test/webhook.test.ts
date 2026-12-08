@@ -92,6 +92,14 @@ describe('parseWebhook', () => {
     });
   });
 
+  it('a comment by a member Trello no longer knows has no authorId', async () => {
+    const body = JSON.parse(rawBody) as { action: { memberCreator?: unknown } };
+    delete body.action.memberCreator;
+    const parsed = await webhookOf().parseWebhook({ headers: {}, rawBody: JSON.stringify(body) });
+    expect(parsed?.event.author).toBe('unknown');
+    expect(parsed?.event).not.toHaveProperty('authorId');
+  });
+
   it('falls back to the board id as external id when the route names no connection', async () => {
     const parsed = await webhookOf().parseWebhook({ headers: {}, rawBody });
     expect(parsed?.event.externalId).toBe('5f1a2b3c4d5e6f7a8b9c0d1e');

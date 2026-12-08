@@ -19,18 +19,9 @@ export const trelloManifest: ProviderManifest = {
       ],
       actsAsPerson: false,
     },
-    {
-      id: 'person',
-      label: 'Sign in with Trello',
-      description: 'Agent Desk acts as you after you authorize it on Trello. Comments show your username.',
-      kind: 'redirect',
-      actsAsPerson: true,
-    },
   ],
   intake: ['webhook', 'polling'],
-  offers: { code: false, board: true, identity: true },
-  // Trello puts the token in the fragment of the return address, so the host returns to its web landing page.
-  returnsInFragment: true,
+  offers: { code: false, board: true, identity: false, directory: true },
   // Trello tokens are 64 hex characters, newer ones with an `ATTA` prefix.
   secretShapes: ['(?:ATTA)?[0-9a-f]{64}'],
   webhookTip:

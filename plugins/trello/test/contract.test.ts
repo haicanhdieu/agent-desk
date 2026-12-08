@@ -21,6 +21,12 @@ describe('Trello provider contract', () => {
         body: json('board.actions.json'),
       },
       { method: 'GET', url: /\/boards\/5f1a2b3c4d5e6f7a8b9c0d1e\/cards\/12\?/, status: 200, body: json('card.json') },
+      {
+        method: 'GET',
+        url: /\/boards\/5f1a2b3c4d5e6f7a8b9c0d1e\/members\?/,
+        status: 200,
+        body: [{ id: '5e1a2b3c4d5e6f7a8b9c0001', username: 'jdoe', fullName: 'Jane Doe' }],
+      },
     ]);
     // Trello keeps the hooks: a POST adds one, a GET lists them, so "registering twice" can be counted.
     const hooks: unknown[] = [];
@@ -77,6 +83,7 @@ describe('Trello provider contract', () => {
         boardPath: '5f1a2b3c4d5e6f7a8b9c0d1e',
         ticketRef: '12',
         form: { methodId: 'key', fields: { apiKey: 'k'.repeat(32), token } },
+        directory: { scope: '5f1a2b3c4d5e6f7a8b9c0d1e' },
       },
     });
 

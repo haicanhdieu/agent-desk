@@ -87,51 +87,26 @@ describe('completeConnect', () => {
     ).rejects.toMatchObject({ code: 'reauth' });
   });
 
-  it('completeConnect(person) uses the deployment key and acts as the person', async () => {
-    const { part, sent } = connectOf([meExchange()]);
-    const done = await part.completeConnect({ methodId: 'person', params: { token: TOKEN }, redirectUri: 'https://x' });
-    expect(done.credential).toEqual({ apiKey: 'deploy-key', token: TOKEN });
-    expect(done.actingAs).toEqual({ login: 'jdoe' });
-    expect(sent[0]?.headers.authorization).toContain('oauth_consumer_key="deploy-key"');
-  });
-
-  it('completeConnect(person) without a token is reauth, and an unknown method is not_found', async () => {
-    const { part } = connectOf([]);
+  it('completeConnect no longer has a sign-in method: person is not_found and sends nothing', async () => {
+    const { part, sent } = connectOf([]);
     await expect(
-      part.completeConnect({ methodId: 'person', params: {}, redirectUri: 'https://x' }),
-    ).rejects.toMatchObject({ code: 'reauth' });
+      part.completeConnect({ methodId: 'person', params: { token: TOKEN }, redirectUri: 'https://x' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
     await expect(part.completeConnect({ methodId: 'zzz', redirectUri: 'https://x' })).rejects.toMatchObject({
       code: 'not_found',
     });
-  });
-
-  it('completeConnect(person) without a deployment key is unavailable', async () => {
-    const { part } = connectOf([], {});
-    await expect(
-      part.completeConnect({ methodId: 'person', params: { token: TOKEN }, redirectUri: 'https://x' }),
-    ).rejects.toMatchObject({ code: 'unavailable' });
+    expect(sent).toEqual([]);
   });
 });
 
 describe('startConnect', () => {
-  it('sends the person to Trello with the state and the return URL', async () => {
+  it('has no redirect flow: every method is not_found', async () => {
     const { part } = connectOf([]);
-    const { url } = await part.startConnect({ methodId: 'person', state: 'st-1', redirectUri: 'https://desk.test/cb' });
-    const u = new URL(url);
-    expect(u.origin + u.pathname).toBe('https://trello.com/1/authorize');
-    expect(u.searchParams.get('key')).toBe('deploy-key');
-    expect(u.searchParams.get('scope')).toBe('read,write');
-    expect(u.searchParams.get('expiration')).toBe('never');
-    const back = new URL(u.searchParams.get('return_url') ?? '');
-    expect(back.origin + back.pathname).toBe('https://desk.test/cb');
-    expect(back.searchParams.get('state')).toBe('st-1');
-  });
-
-  it('refuses an unknown method', async () => {
-    const { part } = connectOf([]);
-    await expect(part.startConnect({ methodId: 'key', state: 's', redirectUri: 'https://x' })).rejects.toMatchObject({
-      code: 'not_found',
-    });
+    for (const methodId of ['person', 'key']) {
+      await expect(part.startConnect({ methodId, state: 's', redirectUri: 'https://x' })).rejects.toMatchObject({
+        code: 'not_found',
+      });
+    }
   });
 });
 
@@ -246,9 +221,11 @@ describe('registerWebhookTarget', () => {
 });
 
 describe('manifest', () => {
-  it('says the token comes back in the address fragment, so the host returns to its web landing page', async () => {
+  it('offers the directory, not identity, and only the key and token method without a fragment flow', async () => {
     const { trelloManifest } = await import('../src/manifest');
-    expect(trelloManifest.returnsInFragment).toBe(true);
+    expect(trelloManifest.offers).toEqual({ code: false, board: true, identity: false, directory: true });
+    expect(trelloManifest.connect.map((m) => m.id)).toEqual(['key']);
+    expect(trelloManifest.returnsInFragment).toBeUndefined();
   });
 
   it('trello: tip and setup guide link', async () => {

@@ -3,7 +3,7 @@ import { createBoardPart } from './board';
 import { TrelloClient } from './client';
 import { TrelloConfigSchema, readTrelloConfig } from './config';
 import { createConnectPart } from './connect';
-import { createIdentityPart } from './identity';
+import { createDirectoryPart } from './directory';
 import { trelloManifest } from './manifest';
 import { createWebhookPart } from './webhook';
 
@@ -18,7 +18,7 @@ export const trelloProvider: ProviderPackage = {
       connect: createConnectPart(client),
       webhook: createWebhookPart(client),
       board: createBoardPart(client),
-      identity: createIdentityPart(client),
+      directory: createDirectoryPart(client),
     };
   },
 };
