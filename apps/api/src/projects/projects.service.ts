@@ -140,6 +140,11 @@ function boardCursor(projectId: string): SQL {
   return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, 'board')) ?? sql`false`;
 }
 
+/** Placeholder (Task 10 replaces it): the per-side fields of a project connection before registration and the code side are read. */
+function sidePlaceholder(mode: TriggerMode): Pick<ProjectConnectionDto, 'modes' | 'registration' | 'code'> {
+  return { modes: [mode], registration: { status: 'not_applicable', reason: null, checkedAt: null }, code: null };
+}
+
 /** The project's runner size; null means the platform default (the RUN_POD_* limits). */
 function runnerSizeOf(p: Pick<ProjectRow, 'runnerCpuMillicores' | 'runnerMemoryMib'>): RunnerSize | null {
   return p.runnerCpuMillicores === null || p.runnerMemoryMib === null
@@ -376,6 +381,8 @@ export class ProjectsService {
       codeAccountName: code?.accountName ?? null,
       triggerMode: TriggerMode.parse(row.triggerMode),
       pollIntervalSeconds: PollInterval.parse(row.pollIntervalSeconds),
+      codeTriggerMode: TriggerMode.parse(row.codeTriggerMode),
+      codePollIntervalSeconds: PollInterval.parse(row.codePollIntervalSeconds),
       runnerSize: runnerSizeOf(row),
       maxConcurrentRuns: ctx.derived.get(row.id) ?? null,
       maxRunsPerTicket: row.maxRunsPerTicket,
@@ -498,7 +505,9 @@ export class ProjectsService {
     if (!offers(code, 'code'))
       throw connectionProblem('codeConnectionId', 'this connection does not offer repositories');
     if (!offers(board, 'board')) throw connectionProblem('boardConnectionId', 'this connection does not offer a board');
-    if (!board.provider?.manifest.intake.some((mode) => mode === body.triggerMode)) {
+    // Placeholder (Task 9 replaces it): an omitted trigger mode is polling, and the code side copies the board side.
+    const triggerMode = body.triggerMode ?? 'polling';
+    if (!board.provider?.manifest.intake.some((mode) => mode === triggerMode)) {
       throw connectionProblem('triggerMode', 'the board does not support this trigger mode');
     }
     // Provider calls happen outside any transaction.
@@ -524,8 +533,10 @@ export class ProjectsService {
             codeConnectionId,
             boardConnectionId,
             boardPath,
-            triggerMode: body.triggerMode,
+            triggerMode,
+            codeTriggerMode: triggerMode,
             ...(body.pollIntervalSeconds === undefined ? {} : { pollIntervalSeconds: body.pollIntervalSeconds }),
+            codePollIntervalSeconds: body.pollIntervalSeconds ?? 600,
             setupStep: 'agent',
             createdBy: org.userId,
           })
@@ -732,6 +743,7 @@ export class ProjectsService {
           .limit(1);
         return {
           mode,
+          ...sidePlaceholder(mode),
           webhook: { lastEventAt: last[0]?.at.toISOString() ?? null, lastEventAction: last[0]?.action ?? null },
           polling: null,
         };
@@ -739,6 +751,7 @@ export class ProjectsService {
       const cur = (await tx.select().from(pollCursors).where(boardCursor(projectId)).limit(1))[0];
       return {
         mode,
+        ...sidePlaceholder(mode),
         webhook: null,
         polling: {
           intervalSeconds: PollInterval.parse(row.pollIntervalSeconds),

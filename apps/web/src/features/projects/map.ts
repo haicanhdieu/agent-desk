@@ -117,6 +117,8 @@ export function projectNoticesOf(
         capabilities: { code: false, board: false, identity: false },
         connect: [],
         intake: [],
+        webhookTip: null,
+        docsUrl: null,
       },
     );
   };

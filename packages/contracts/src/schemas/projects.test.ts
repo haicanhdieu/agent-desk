@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CreateProjectRequest, ProjectDto, UpdateProjectRequest } from './projects';
+import {
+  CreateProjectRequest,
+  ProjectConnectionDto,
+  ProjectDto,
+  RegistrationDto,
+  UpdateProjectRequest,
+} from './projects';
 
 const project = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -18,6 +24,8 @@ const project = {
   codeAccountName: null,
   triggerMode: 'webhook',
   pollIntervalSeconds: 300,
+  codeTriggerMode: 'webhook',
+  codePollIntervalSeconds: 300,
   maxConcurrentRuns: 2,
   runnerSize: null,
   maxRunsPerTicket: 10,
@@ -124,6 +132,32 @@ describe('CreateProjectRequest', () => {
     expect(CreateProjectRequest.safeParse({ ...common, codeConnectionId: ID }).success).toBe(true);
   });
 
+  it('CreateProjectRequest without triggerMode parses', () => {
+    expect(CreateProjectRequest.safeParse({ repoPath: 'acme/app', codeConnectionId: ID }).success).toBe(true);
+  });
+
+  it('accepts codeTriggerMode and codePollIntervalSeconds', () => {
+    const r = CreateProjectRequest.safeParse({
+      repoPath: 'acme/app',
+      codeConnectionId: ID,
+      codeTriggerMode: 'polling',
+      codePollIntervalSeconds: 900,
+    });
+    expect(r.success && r.data.codeTriggerMode).toBe('polling');
+    expect(r.success && r.data.codePollIntervalSeconds).toBe(900);
+  });
+
+  it('refuses codePollIntervalSeconds 120', () => {
+    expect(
+      CreateProjectRequest.safeParse({ repoPath: 'acme/app', codeConnectionId: ID, codePollIntervalSeconds: 120 })
+        .success,
+    ).toBe(false);
+    expect(UpdateProjectRequest.safeParse({ codePollIntervalSeconds: 120 }).success).toBe(false);
+    expect(UpdateProjectRequest.safeParse({ codeTriggerMode: 'polling', codePollIntervalSeconds: 600 }).success).toBe(
+      true,
+    );
+  });
+
   it('rejects both ids at once and neither id', () => {
     expect(CreateProjectRequest.safeParse({ ...common, connectionId: ID, codeConnectionId: ID }).success).toBe(false);
     expect(CreateProjectRequest.safeParse({ ...common }).success).toBe(false);
@@ -143,6 +177,37 @@ const message = (body: Record<string, number>) => {
   const r = UpdateProjectRequest.safeParse(body);
   return r.success ? undefined : r.error.issues[0]?.message;
 };
+
+describe('ProjectConnectionDto per side', () => {
+  const side = {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: { status: 'registered', reason: null, checkedAt: '2026-12-08T00:00:00.000Z' },
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+  } as const;
+  const conn = {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    webhook: null,
+    polling: null,
+  } as const;
+
+  it('ProjectConnectionDto parses with code null and with a TriggerSideDto', () => {
+    expect(ProjectConnectionDto.safeParse({ ...conn, code: null }).success).toBe(true);
+    expect(ProjectConnectionDto.safeParse({ ...conn, code: side }).success).toBe(true);
+    expect(ProjectConnectionDto.safeParse({ ...conn, code: { ...side, modes: [] } }).success).toBe(false);
+    expect(ProjectConnectionDto.safeParse(conn).success).toBe(false);
+  });
+
+  it('RegistrationDto refuses reason "provider says no"', () => {
+    expect(RegistrationDto.safeParse({ status: 'failed', reason: 'rate_limited', checkedAt: null }).success).toBe(true);
+    expect(RegistrationDto.safeParse({ status: 'failed', reason: 'provider says no', checkedAt: null }).success).toBe(
+      false,
+    );
+  });
+});
 
 describe('UpdateProjectRequest limits carry the readable messages', () => {
   it('names the bound of each refused limit', () => {

@@ -74,6 +74,7 @@ export function connectWithForm(orgId: string, providerId: string, body: Connect
     connectedBy: mockDb.currentUser()?.name ?? null,
     manageUrl: null,
     createdAt: new Date().toISOString(),
+    webhook: { delivery: 'none', available: false, reason: null },
   };
   mockDb.state.connections.push(row);
   return row;

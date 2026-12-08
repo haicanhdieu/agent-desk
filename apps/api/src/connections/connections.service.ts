@@ -94,6 +94,8 @@ export function toConnectionDto(
     actingAs: configString(row.config, 'actingAs'),
     connectedBy,
     manageUrl: manageUrlOf(row.config),
+    // Placeholder (Task 8 replaces it): availability is not computed yet.
+    webhook: { delivery: 'none', available: false, reason: null },
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -559,7 +561,14 @@ export class ConnectionsService {
     const bound = await this.bound(orgId, connectionId);
     try {
       const repos = await bound.code().listRepos();
-      return repos.map((r) => ({ repoPath: r.repoPath, private: r.private, defaultBranch: r.defaultBranch }));
+      // Placeholder (Task 8 replaces the modes and the reason).
+      return repos.map((r) => ({
+        repoPath: r.repoPath,
+        private: r.private,
+        defaultBranch: r.defaultBranch,
+        triggerModes: ['polling'],
+        webhookReason: null,
+      }));
     } catch (e) {
       throw this.unavailable(e);
     }
@@ -569,7 +578,14 @@ export class ConnectionsService {
     const bound = await this.bound(orgId, connectionId);
     try {
       const boards = await bound.board().listBoards();
-      return boards.map((b) => ({ path: b.path, name: b.name, openTickets: b.openTickets }));
+      // Placeholder (Task 8 replaces the modes and the reason).
+      return boards.map((b) => ({
+        path: b.path,
+        name: b.name,
+        openTickets: b.openTickets,
+        triggerModes: ['polling'],
+        webhookReason: null,
+      }));
     } catch (e) {
       throw this.unavailable(e);
     }

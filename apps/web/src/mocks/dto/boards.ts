@@ -8,6 +8,7 @@ const base = {
   status: 'active',
   connectedBy: 'Kim Hale',
   createdAt: '2026-10-20T10:00:00.000Z',
+  webhook: { delivery: 'none', available: false, reason: null },
 } as const;
 
 /**
@@ -59,14 +60,26 @@ export const setupConnections = {
   jiraNeedsReconnect: connectionShowcase.jiraNeedsReconnect,
 } satisfies Record<string, ConnectionDto>;
 
-const repo = (repoPath: string, isPrivate = true): RepoDto => ({ repoPath, private: isPrivate, defaultBranch: 'main' });
+const repo = (repoPath: string, isPrivate = true): RepoDto => ({
+  repoPath,
+  private: isPrivate,
+  defaultBranch: 'main',
+  triggerModes: ['polling'],
+  webhookReason: null,
+});
 
 /** The repositories each setup connection lists. */
 export const setupRepos = {
   harbor: [repo('harbor-labs/invoicer-api'), repo('harbor-labs/invoicer-web'), repo('harbor-labs/infra-k8s')],
 } satisfies Record<string, RepoDto[]>;
 
-const board = (path: string, name: string, openTickets: number | null): BoardDto => ({ path, name, openTickets });
+const board = (path: string, name: string, openTickets: number | null): BoardDto => ({
+  path,
+  name,
+  openTickets,
+  triggerModes: ['polling'],
+  webhookReason: null,
+});
 
 /** The boards each connection lists. A provider that does not say how many tickets are open gives null. */
 export const setupBoards = {

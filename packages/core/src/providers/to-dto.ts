@@ -12,6 +12,9 @@ export function toProviderDto(p: InstalledProvider): ProviderDto {
     capabilities: { ...p.capabilities },
     connect: m.connect.map((c) => (c.kind === 'form' ? { ...c, fields: c.fields.map((f) => ({ ...f })) } : { ...c })),
     intake: [...m.intake],
+    // Placeholder until the plugin manifest carries these (replaced by Task 6).
+    webhookTip: null,
+    docsUrl: null,
   };
 }
 

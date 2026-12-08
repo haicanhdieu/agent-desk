@@ -718,6 +718,8 @@ describe('setup flow fixes', () => {
         repoPath: 'harbor-labs/new-repo',
         private: true,
         defaultBranch: 'main',
+        triggerModes: ['webhook', 'polling'],
+        webhookReason: null,
       });
       // The cached list is past its 30 s stale time when the tab comes back.
       vi.setSystemTime(Date.now() + 60_000);

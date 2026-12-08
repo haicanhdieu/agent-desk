@@ -448,8 +448,11 @@ function connectionDto(row: ProjectRow): ProjectConnectionDto {
   const trig = db().triggers[row.id] ?? defaultTriggerState();
   return {
     mode: row.triggerMode,
+    modes: [row.triggerMode],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
     webhook: row.triggerMode === 'webhook' ? trig.webhook : null,
     polling: row.triggerMode === 'polling' ? { intervalSeconds: row.pollIntervalSeconds, ...trig.polling } : null,
+    code: null,
   };
 }
 
@@ -862,8 +865,10 @@ const impl: Impl = {
       codeAccountName: null,
       codeLinkRequired: false,
       boardLinkRequired: false,
-      triggerMode: body.triggerMode,
+      triggerMode: body.triggerMode ?? 'polling',
       pollIntervalSeconds: body.pollIntervalSeconds ?? 300,
+      codeTriggerMode: body.codeTriggerMode ?? body.triggerMode ?? 'polling',
+      codePollIntervalSeconds: body.codePollIntervalSeconds ?? body.pollIntervalSeconds ?? 300,
       maxConcurrentRuns: 2,
       runnerSize: null,
       maxRunsPerTicket: 10,

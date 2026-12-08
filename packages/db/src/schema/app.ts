@@ -44,6 +44,8 @@ export const connections = pgTable(
     config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
     status: text('status').notNull().default('active'),
     linkedByUserId: text('linked_by_user_id'),
+    /** Why webhook delivery cannot work for this connection now (a WebhookReason); null when it can or is unknown. */
+    webhookReason: text('webhook_reason'),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
   (t) => [
@@ -56,6 +58,29 @@ export const connections = pgTable(
     orgPolicy(),
   ],
 );
+
+/** One provider-side webhook per (connection, path) the app registered or tried to register. */
+export const webhookTargets = pgTable(
+  'webhook_targets',
+  {
+    orgId: uuid('org_id').notNull(),
+    connectionId: uuid('connection_id')
+      .notNull()
+      .references(() => connections.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    status: text('status').notNull(),
+    /** Why the registration failed or was skipped (a WebhookReason); null when registered. */
+    reason: text('reason'),
+    checkedAt: ts('checked_at'),
+  },
+  (t) => [
+    primaryKey({ name: 'webhook_targets_pkey', columns: [t.connectionId, t.path] }),
+    index('webhook_targets_org_idx').on(t.orgId),
+    check('webhook_targets_status_check', sql`${t.status} in ('registered','failed','skipped')`),
+    orgPolicy(),
+  ],
+);
+export type WebhookTargetRow = typeof webhookTargets.$inferSelect;
 
 export const projects = pgTable(
   'projects',
@@ -74,8 +99,12 @@ export const projects = pgTable(
     boardConnectionId: uuid('board_connection_id')
       .notNull()
       .references(() => connections.id),
-    triggerMode: text('trigger_mode').notNull().default('webhook'),
+    /** Trigger mode of the board side. */
+    triggerMode: text('trigger_mode').notNull().default('polling'),
     pollIntervalSeconds: integer('poll_interval_seconds').notNull().default(300),
+    /** Trigger mode of the code side (change request comments). */
+    codeTriggerMode: text('code_trigger_mode').notNull().default('polling'),
+    codePollIntervalSeconds: integer('code_poll_interval_seconds').notNull().default(600),
     maxConcurrentRuns: integer('max_concurrent_runs').notNull().default(2),
     maxRunsPerTicket: integer('max_runs_per_ticket').notNull().default(5),
     setupStep: text('setup_step').notNull().default('agent'),
@@ -102,6 +131,13 @@ export const projects = pgTable(
     index('projects_board_connection_path_idx').on(t.boardConnectionId, t.boardPath),
     check('projects_trigger_mode_check', sql`${t.triggerMode} in ('webhook','polling')`),
     check('projects_poll_interval_check', sql`${t.pollIntervalSeconds} in (300,600,900,1800)`),
+    check('projects_code_trigger_mode_check', sql`${t.codeTriggerMode} in ('webhook','polling')`),
+    check('projects_code_poll_interval_check', sql`${t.codePollIntervalSeconds} in (300,600,900,1800)`),
+    // One connection serves both sides of a project, so both sides take the same mode.
+    check(
+      'projects_one_trigger_per_connection_check',
+      sql`${t.codeConnectionId} <> ${t.boardConnectionId} or ${t.triggerMode} = ${t.codeTriggerMode}`,
+    ),
     check('projects_setup_step_check', sql`${t.setupStep} in ('agent','setup','skills','rules','ready')`),
     check('projects_timeout_check', sql`${t.timeoutSeconds} between 60 and 604800`),
     check('projects_paused_keep_check', sql`${t.pausedKeepSeconds} between 3600 and 2592000`),
@@ -241,6 +277,8 @@ export const inboundEvents = pgTable(
     author: text('author'),
     command: text('command'),
     detail: text('detail'),
+    /** Which side of the project the delivery matched: 'board' or 'code'; null when not resolved. */
+    side: text('side'),
   },
   (t) => [
     // Per org, so every org that shares an installation records the same delivery (ADR-0039). Deliveries with no
@@ -259,6 +297,7 @@ export const inboundEvents = pgTable(
       .on(t.projectId, t.ticketRef)
       .where(sql`starts_with(${t.outcome}, 'ignored_')`),
     check('inbound_events_channel_check', sql`${t.channel} in ('webhook','poll')`),
+    check('inbound_events_side_check', sql`${t.side} in ('board','code')`),
     orgPolicy(),
     // The intake records deliveries before the project is resolved, so it may insert rows with a null org.
     pgPolicy('intake_null_org_insert', { as: 'permissive', for: 'insert', withCheck: sql`org_id is null` }),

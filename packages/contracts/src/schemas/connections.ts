@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ConnectionHealth, Provider } from '../enums';
+import { ConnectionHealth, Provider, TriggerMode, WebhookDelivery, WebhookReason } from '../enums';
 import { Id, Timestamp } from './common';
 
 export const ConnectionDto = z.object({
@@ -18,6 +18,8 @@ export const ConnectionDto = z.object({
   connectedBy: z.string().nullable(),
   /** The provider's page for changing which repositories this installation can access; null when it is not known. */
   manageUrl: z.string().nullable(),
+  /** How the connection's provider delivers webhooks, whether they can work now, and why not. */
+  webhook: z.object({ delivery: WebhookDelivery, available: z.boolean(), reason: WebhookReason.nullable() }),
   createdAt: Timestamp,
 });
 export type ConnectionDto = z.infer<typeof ConnectionDto>;
@@ -65,6 +67,10 @@ export const RepoDto = z.object({
   repoPath: z.string(),
   private: z.boolean(),
   defaultBranch: z.string(),
+  /** The trigger modes this repository can use now; never empty. */
+  triggerModes: z.array(TriggerMode).min(1),
+  /** Why webhook is not offered; null when it is or when no reason applies. */
+  webhookReason: WebhookReason.nullable(),
 });
 export type RepoDto = z.infer<typeof RepoDto>;
 
@@ -73,5 +79,9 @@ export const BoardDto = z.object({
   name: z.string(),
   /** Open tickets on the board; null when the provider does not say. */
   openTickets: z.number().int().nullable(),
+  /** The trigger modes this board can use now; never empty. */
+  triggerModes: z.array(TriggerMode).min(1),
+  /** Why webhook is not offered; null when it is or when no reason applies. */
+  webhookReason: WebhookReason.nullable(),
 });
 export type BoardDto = z.infer<typeof BoardDto>;

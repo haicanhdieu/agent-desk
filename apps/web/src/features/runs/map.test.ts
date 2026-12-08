@@ -809,12 +809,18 @@ describe('toConnectionWarning links (BR-60)', () => {
   const silent: ConnectionStatus = { mode: 'webhook', tone: 'err', text: 'No webhooks' };
   const silentDto: ProjectConnectionDto = {
     mode: 'webhook',
+    modes: ['webhook'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    code: null,
     webhook: { lastEventAt: null, lastEventAction: null },
     polling: null,
   };
   const failing: ConnectionStatus = { mode: 'polling', tone: 'err', text: 'Polling failed' };
   const failingDto: ProjectConnectionDto = {
     mode: 'polling',
+    modes: ['polling'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    code: null,
     webhook: null,
     polling: { intervalSeconds: 300, lastCheckedAt: null, lastError: 'x', pausedReason: null, nextPollAt: null },
   };

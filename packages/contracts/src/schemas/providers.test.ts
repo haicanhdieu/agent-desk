@@ -9,6 +9,8 @@ const base = {
   capabilities: { code: true, board: true, identity: true },
   connect: [],
   intake: ['webhook', 'polling'],
+  webhookTip: null,
+  docsUrl: null,
 };
 
 describe('ProviderDto', () => {
@@ -63,6 +65,27 @@ describe('ProviderDto', () => {
     expect(ProviderDto.safeParse(badField).success).toBe(false);
     expect(ProviderDto.safeParse({ ...base, id: 'x1', capabilities: undefined }).success).toBe(false);
     expect(ProviderDto.safeParse({ ...base, id: 'GitHub' }).success).toBe(false);
+  });
+});
+
+describe('ProviderDto webhook tip and docs link', () => {
+  it('webhookTip non-empty when present, at most 200 chars, no markup', () => {
+    const ok = (webhookTip: string | null) => ProviderDto.safeParse({ ...base, id: 'x1', webhookTip }).success;
+    expect(ok(null)).toBe(true);
+    expect(ok('Needs the deployment secret.')).toBe(true);
+    expect(ok('')).toBe(false);
+    expect(ok('x'.repeat(200))).toBe(true);
+    expect(ok('x'.repeat(201))).toBe(false);
+    expect(ok('<b>bold</b>')).toBe(false);
+    expect(ProviderDto.safeParse({ ...base, id: 'x1', webhookTip: undefined }).success).toBe(false);
+  });
+
+  it('docsUrl refuses http and relative', () => {
+    const ok = (docsUrl: string | null) => ProviderDto.safeParse({ ...base, id: 'x1', docsUrl }).success;
+    expect(ok(null)).toBe(true);
+    expect(ok('https://docs.example.com/connect-trello.md')).toBe(true);
+    expect(ok('http://docs.example.com/x')).toBe(false);
+    expect(ok('/docs/x')).toBe(false);
   });
 });
 

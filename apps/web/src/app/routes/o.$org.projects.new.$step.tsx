@@ -236,12 +236,24 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
   const repos = pickList(
     repoQuery,
     project && ((r) => r.repoPath === project.repoPath),
-    project && { repoPath: project.repoPath, private: true, defaultBranch: project.defaultBranch ?? 'main' },
+    project && {
+      repoPath: project.repoPath,
+      private: true,
+      defaultBranch: project.defaultBranch ?? 'main',
+      triggerModes: ['polling'],
+      webhookReason: null,
+    },
   );
   const boards = pickList(
     boardQuery,
     project && ((b) => b.path === project.boardPath),
-    project && { path: project.boardPath, name: project.boardPath, openTickets: null },
+    project && {
+      path: project.boardPath,
+      name: project.boardPath,
+      openTickets: null,
+      triggerModes: ['polling'],
+      webhookReason: null,
+    },
   );
 
   const boardConnection = boardConnections.find((c) => c.id === boardConnectionId);

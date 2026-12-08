@@ -22,6 +22,9 @@ const project = {
 } as const;
 const polling = (over: Partial<NonNullable<ProjectConnectionDto['polling']>> = {}): ProjectConnectionDto => ({
   mode: 'polling',
+  modes: ['polling'],
+  registration: { status: 'not_applicable', reason: null, checkedAt: null },
+  code: null,
   webhook: null,
   polling: {
     intervalSeconds: 300,
@@ -34,6 +37,9 @@ const polling = (over: Partial<NonNullable<ProjectConnectionDto['polling']>> = {
 });
 const webhook = (lastEventAt: string | null): ProjectConnectionDto => ({
   mode: 'webhook',
+  modes: ['webhook'],
+  registration: { status: 'not_applicable', reason: null, checkedAt: null },
+  code: null,
   webhook: {
     lastEventAt,
     lastEventAction: lastEventAt ? 'issue_comment' : null,
@@ -114,6 +120,8 @@ describe('toProject', () => {
     boardLinkRequired: false,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
+    codeTriggerMode: 'webhook',
+    codePollIntervalSeconds: 300,
     maxConcurrentRuns: 2,
     runnerSize: null,
     maxRunsPerTicket: 10,
@@ -163,6 +171,8 @@ describe('toProjectMenuItems', () => {
     boardLinkRequired: false,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
+    codeTriggerMode: 'webhook',
+    codePollIntervalSeconds: 300,
     maxConcurrentRuns: 2,
     runnerSize: null,
     maxRunsPerTicket: 10,
