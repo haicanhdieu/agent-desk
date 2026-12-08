@@ -31,7 +31,7 @@ Rules the config enforces when `NODE_ENV=production`:
 
 - `AUTH_DEV_LOGIN` must not be `true`, `PROVIDER_PLUGINS` must not name a fake plugin, and `KUBE_MODE` must not be `fake`.
 - `RUN_VOLUME_STORAGE_CLASS` must name a storage class with `reclaimPolicy: Delete`.
-- The `GITHUB_*` keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) are all set or all empty. Signing in needs at least `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+- The `GITHUB_*` keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) are all set or all empty. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are used only for "Sign in with GitHub"; they are not needed to start runs from comments.
 
 ### OIDC sign-in (optional)
 
@@ -46,12 +46,7 @@ To let people sign in with your identity provider (Okta, Keycloak, Entra), set `
 
 Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `PROVIDER_PLUGINS` and restart the api and worker ([ADR-0045](../adr/0045-provider-plugin-sdk-and-independent-plugin-packages.md)).
 
-**Jira.** The pasted token way (site URL, email, API token) needs no deployment config. To offer "Sign in with Atlassian":
-
-1. In the Atlassian developer console, create an OAuth 2.0 (3LO) app with the scopes `read:jira-work`, `write:jira-work`, `read:me` and offline access.
-2. Register the callback URL `<PUBLIC_ORIGIN>/api/connections/jira/callback`.
-3. Set `JIRA_CLIENT_ID` and `JIRA_CLIENT_SECRET` and restart. One grant can cover several sites; the connection uses the first site Atlassian lists and shows its name, so use the token way for another site.
-4. Connecting also tries to register a `comment_created` webhook. That needs Jira admin permission on the site; if it is refused the api logs it and the project keeps polling.
+**Jira.** Connect with the pasted token way (site URL, email, API token). It needs no deployment config, and there is no Atlassian OAuth app or `JIRA_CLIENT_*` setting. The token's account needs "Browse users and groups" for the provider-users list. Connecting also tries to register a `comment_created` webhook. That needs Jira admin permission on the site; if it is refused the api logs it and the project keeps polling.
 
 **Trello.**
 
@@ -61,6 +56,10 @@ Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `
 4. Trello calls the callback with `HEAD` before it accepts a webhook, so the callback `<PUBLIC_ORIGIN>/webhooks/trello/<org>/<connection>` must be reachable from the internet.
 
 [`.env.example`](../../.env.example) is the reference list of every key with a development value. Keep secrets in your secret store, not in the repository.
+
+### Map provider users (after a connection exists)
+
+A comment starts a run only when its author is mapped to an Agent Desk user. After connecting GitHub, GitLab, Jira or Trello, an org admin opens Settings > Connections, chooses **Provider users** in the connection's menu, and adds a mapping for each person (provider user, then Agent Desk org member). No OAuth application or per-person linking is needed ([ADR-0050](../adr/0050-provider-user-mapping-replaces-account-linking.md)). The env vars `GITLAB_CLIENT_ID/SECRET` and `JIRA_CLIENT_ID/SECRET` no longer exist; `TRELLO_API_KEY` and `TRELLO_API_SECRET` stay for webhook signing.
 
 ## 3. Create the database roles and migrate
 

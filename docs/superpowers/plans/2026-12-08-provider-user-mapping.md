@@ -934,7 +934,7 @@ graph LR
 - Consumes: none (text only).
 - Produces: ADR 0050 amending 0034 (the header note text given in the spec "Other decisions"), 0047 (linked-account bullets and the `linked_accounts` exception) and 0045 (IdentityPart to DirectoryPart, contract 2.0.0), with the privacy note that the owner's email appears in a commit and the residual ADR-0034 limits; the superseded lines in the 2026-12-04 spec (BR-13, BR-14, BR-18 to BR-22, BR-24, BR-36, BR-43, BR-44) marked superseded by 0050; `database.md` §2 sentence about `linked_accounts` removed; runbooks and `.env.example` drop the GitHub, GitLab and Jira client id and secret and keep `TRELLO_API_KEY` and `TRELLO_API_SECRET`, with the "map provider users" admin step added.
 
-- [ ] **Step 1: Write ADR 0050** and edit the three ADR headers and the README index.
-- [ ] **Step 2: Edit** the stale spec lines, `database.md` §2, the five runbooks and `.env.example`.
-- [ ] **Step 3: Run** `devbox run fix` and the docs link check if the repo has one (`pnpm lint`); expected clean.
-- [ ] **Step 4: Commit** `docs: ADR 0050 provider user mapping replaces account linking`.
+- [x] **Step 1: Write ADR 0050** and edit the three ADR headers and the README index.
+- [x] **Step 2: Edit** the stale spec lines, `database.md` §2, the five runbooks and `.env.example`.
+- [x] **Step 3: Run** `devbox run fix` and the docs link check if the repo has one (`pnpm lint`); expected clean.
+- [x] **Step 4: Commit** `docs: ADR 0050 provider user mapping replaces account linking`.

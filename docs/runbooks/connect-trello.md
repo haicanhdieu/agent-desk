@@ -6,17 +6,14 @@ Set up Trello as a **board** for an Agent Desk that people reach over the intern
 
 The **deployment key** is the pair `TRELLO_API_KEY` and `TRELLO_API_SECRET` that the operator sets on the server. Both are optional for the server to start: Agent Desk starts and `trello-board` loads without them (`plugins/trello/src/config.ts:5-8,16-22`, `plugins/trello/src/index.ts:15-16`). The dialog still lists both Trello ways; the ones that need the key fail (below).
 
-| What a person wants to do                                         | Needs the deployment key?                                                                                                                                                                                                     | Source                                                                                                        |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Connect Trello with **Use an API key and token**, and list boards | **No.** The person pastes their own key and token.                                                                                                                                                                            | `connect.ts:13-27`, `board.ts:43-49`                                                                          |
-| Get new card comments by **Polling**                              | **No.**                                                                                                                                                                                                                       | `board.ts:51-100`                                                                                             |
-| Get new card comments by **Webhook**                              | **Yes**, both parts. Hooks are made only when `TRELLO_API_SECRET` is set and the pasted key equals `TRELLO_API_KEY`.                                                                                                          | `connect.ts:76-80`, `webhook.ts:86-91`                                                                        |
-| Connect with **Sign in with Trello**                              | **Yes.** Without the key the api answers 503 "The provider is not available right now. Try again later."                                                                                                                      | `client.ts:93-97,156`, `connect.ts:46-50`, `problem.filter.ts:100-104`                                        |
-| **Link a Trello account** in Profile (Link)                       | **Yes.** Without the key the api answers 503 "The provider is not available".                                                                                                                                                 | `identity.ts:7-17`, `linked-accounts.service.ts:155-165`                                                      |
-| **Start a run** from a card comment                               | **Yes**, because the commenter must have a linked Trello account and linking needs the key. An unlinked commenter's comment is ignored (`ignored_owner_unlinked`). The only other way to create a link is the dev-only login. | `run-owner.ts:134-140`, `linked-accounts.service.ts:213-217`, `apps/api/src/auth/dev-login.controller.ts:104` |
-| Comments from Agent Desk show **as a person**                     | **Yes**, through **Sign in with Trello** (it stores the person's username). A pasted token posts as the Trello account that owns the token and has no person label in Agent Desk.                                             | `connect.ts:29-43`, `connect.ts:18-26`, `board.ts:114-119`                                                    |
+| What a person wants to do                                         | Needs the deployment key?                                                                                                                                    | Source                                 |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| Connect Trello with **Use an API key and token**, and list boards | **No.** The person pastes their own key and token.                                                                                                           | `connect.ts:13-27`, `board.ts:43-49`   |
+| Get new card comments by **Polling**                              | **No.**                                                                                                                                                      | `board.ts:51-100`                      |
+| Get new card comments by **Webhook**                              | **Yes**, both parts. Hooks are made only when `TRELLO_API_SECRET` is set and the pasted key equals `TRELLO_API_KEY`.                                         | `connect.ts:76-80`, `webhook.ts:86-91` |
+| **Start a run** from a card comment                               | **No.** The commenter must be mapped to an Agent Desk user by an admin (section 6.3). An unmapped commenter's comment is ignored (`ignored_owner_unlinked`). | ADR-0050                               |
 
-**Recommendation: set the deployment key.** Without it people can connect a board and Agent Desk can read it, but no one can start a run from a Trello comment. With the key, everything works and Webhook is available. Skip the key only if you want Trello as a read-only intake that nobody uses to start runs.
+**Recommendation: set the deployment key** if you want Webhook; without it Agent Desk polls. A pasted token posts as the Trello account that owns the token.
 
 A Trello API key always comes from a Trello app, even a personal one. Trello's own steps say "Create a Power-Up first", then open <https://trello.com/apps/admin>, open it, and use the **Trello Auth** tab [docs: API introduction]. So a person who pastes their own key must register an app there too. Sections 2.1 and 2.2 show how.
 
@@ -60,28 +57,9 @@ If not: if you see no **New** button or the page asks for an agreement, accept t
 
 You should see: an API key (a long string of letters and digits) on the **Trello Auth** tab. The key is not a secret; Trello says it "is intended to be publicly accessible" [docs: API introduction].
 
-### 2.3 Add the allowed origin
+### 2.3 Allowed origin (not needed)
 
-Agent Desk's "Sign in with Trello" and "Link your account" flows send the person to Trello and ask Trello to send them back to `https://<your-agent-desk-host>/provider-return/connect/trello` or `.../provider-return/link/trello` [code: `connections.service.ts:153-158`, `linked-accounts.service.ts:39-44`]. Trello only redirects to origins you list. With none listed, **no redirect works** [docs: authorization].
-
-1. On the same **Trello Auth** tab, find the allowed origins list. Trello says you manage your key's allowed origins there [docs: authorization, security].
-2. Add exactly the origin, no path, no trailing slash:
-
-```text
-https://<your-agent-desk-host>
-```
-
-QA example:
-
-```text
-https://agent-desk-qa.myairi.app
-```
-
-3. Save.
-
-You should see: the origin in the list.
-
-If not: a typo here is the most common cause of the "Sign in with Trello" button ending on a Trello error page or going nowhere (section 7). Trello's authorization page says a `*` wildcard such as `https://*.myapplication.com` is allowed [docs: authorization], but list the one exact origin anyway: it works whether or not wildcards are honoured. Check at once: after you finish section 6.1, the Trello page that asks you to **Allow** must open and send you back to Agent Desk. If Trello blocks the redirect, the origin is wrong.
+Agent Desk no longer sends people to Trello to sign in or link an account, so no allowed origin is needed. Pasting a key and token works without one ([ADR-0050](../adr/0050-provider-user-mapping-replaces-account-linking.md)).
 
 ### 2.4 Copy the API key and the secret
 
@@ -100,7 +78,7 @@ Do this in Trello, with its normal board menus (the developer docs do not cover 
 2. **Board.** Create a board called `Agent Desk test`. Agent Desk lists only **open** boards of the connected account (`filter: open`) [code: `plugins/trello/src/board.ts:44-46`], so do not archive it.
 3. **Lists.** Create two lists, for example `To do` and `Done`. Agent Desk does not read lists. It reads **comments on cards** only [code: `webhook.ts:62`, `board.ts:56-59`], so lists are only for your own order.
 4. **Card.** Add one card, for example `Try Agent Desk`. Note its short number. Agent Desk refers to a card by this number (`idShort`) [code: `board.ts:86`].
-5. **Test user.** Use a second Trello account and add it to the board as a member. This is the person who comments. Agent Desk treats every Trello commenter as trusted, but a run only starts for a commenter who has **linked their Trello account** in Agent Desk and whose Agent Desk role holds `run:create` on the project. The roles **Owner**, **Admin** and **Member** hold it; **Viewer** does not [code: `packages/db/migrations/0026_seed_role_templates.sql:36,69,87`; `packages/core/src/access/run-owner.ts:141`; spec BR-15, `...multi-provider-projects-design.md:54`]. Make the test user an Agent Desk Member or higher.
+5. **Test user.** Use a second Trello account and add it to the board as a member. This is the person who comments. Agent Desk treats every Trello commenter as trusted, but a run only starts for a commenter an admin has **mapped** to an Agent Desk user (section 6.3) and whose Agent Desk role holds `run:create` on the project. The roles **Owner**, **Admin** and **Member** hold it; **Viewer** does not [code: `packages/db/migrations/0026_seed_role_templates.sql:36,69,87`; `packages/core/src/access/run-owner.ts:141`; spec BR-15, `...multi-provider-projects-design.md:54`]. Make the test user an Agent Desk Member or higher.
 6. **Agent Desk side.** Have an org Owner or Admin ready (only those roles hold `connection:create`, `0026_seed_role_templates.sql:20,53`), and a rule called `code-review` as in [local-dev.md](local-dev.md) section 4.
 
 You should see: a board with two lists, one card, and two members.
@@ -113,9 +91,9 @@ Give these to the operator through the **secrets channel** your team uses for cr
 | ------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `TRELLO_API_KEY`    | Trello app admin, your app, **Trello Auth** tab, after **Generate a new API Key** | No (public by design, but still hand it over the same way) |
 | `TRELLO_API_SECRET` | Same **Trello Auth** tab                                                          | **Yes**                                                    |
-| Public address      | The `https://<your-agent-desk-host>` you used in 2.3                              | No                                                         |
+| Public address      | The `https://<your-agent-desk-host>`                                              | No                                                         |
 
-Both settings are optional in the code (`plugins/trello/src/config.ts:5-8`, `.env.example:49-52`), but see the table at the top: without `TRELLO_API_KEY` nobody can use **Sign in with Trello** or link a Trello account, so no run starts from a card comment. Without `TRELLO_API_SECRET` no webhook is verified (`webhook.ts:86-91`) or registered (`connect.ts:80`). A project side saves Webhook only when the hook can be registered; otherwise it stays on Polling.
+Both settings are optional in the code (`plugins/trello/src/config.ts:5-8`, `.env.example:49-52`), but see the table at the top. Without `TRELLO_API_SECRET` no webhook is verified (`webhook.ts:86-91`) or registered (`connect.ts:80`), and projects poll. A project side saves Webhook only when the hook can be registered; otherwise it stays on Polling.
 
 You never hand over an individual Trello **token**. People create those themselves in section 5.
 
@@ -135,7 +113,6 @@ You should see: **Trello** under **Available tools** on the Connections screen (
 1. Sign in to Agent Desk as an org admin and open **Settings > Connections**.
 2. Under **Available tools**, find the **Trello** card and click **Connect** [code: `OrgConnections.tsx:143-156`, `ProviderCard.tsx`].
 3. The dialog is titled **Connect Trello** and asks **How should Agent Desk connect?** [code: `ConnectDialog.tsx:95,129`]. Pick one:
-   - **Sign in with Trello**: "Agent Desk acts as you after you authorize it on Trello. Comments show your username." (`manifest.ts:25`). Click **Continue**. Trello opens an authorization page for the app named **Agent Desk** that asks for `read,write` access and a token that **never expires** (`client.ts:157-161`, `connect.ts:49`). Click **Allow**. You are sent back to `https://<your-agent-desk-host>/provider-return/connect/trello`. The token arrives in the address after `#`, so only the browser sees it. The page passes it to the api and then clears the address bar [code: `landing.ts:11-37`, `routes.ts:168-176`].
    - **Use an API key and token**: "Agent Desk acts with the key and token you paste, on the boards that token can reach." (`manifest.ts:14`). The form has **API key** and **API token** (secret) fields [code: `manifest.ts:16-19`]. Use the key from 2.4. For the token, open the **Token** link next to the key on the **Trello Auth** tab and click **Allow** [docs: API introduction]. Do not use that link: Trello's docs do not state its scope. Make the token yourself with the scopes Agent Desk needs (it reads boards and posts card comments, `board.ts:44-59,117`). Open this address in your browser, with your own API key in place of `<API key>`:
 
      ```text
@@ -150,17 +127,17 @@ If not: see section 7.
 
 ### 6.2 Check the webhook was made
 
-Only the "Sign in with Trello" way, or the "API key and token" way with the **same API key as `TRELLO_API_KEY`**, gets webhooks. A pasted key from another app is polled instead (`connect.ts:76-80`). Connecting creates no webhook. A hook is added for a board when a project saves Webhook for its board side (no cap on boards), pointing to `https://<your-agent-desk-host>/webhooks/trello/<orgId>/<connectionId>` (`connect.ts:81-96`, `packages/core/src/providers/webhook-registration.ts`).
+Only the "API key and token" way with the **same API key as `TRELLO_API_KEY`**, gets webhooks. A pasted key from another app is polled instead (`connect.ts:76-80`). Connecting creates no webhook. A hook is added for a board when a project saves Webhook for its board side (no cap on boards), pointing to `https://<your-agent-desk-host>/webhooks/trello/<orgId>/<connectionId>` (`connect.ts:81-96`, `packages/core/src/providers/webhook-registration.ts`).
 
 Open the project's Agent tab > Repository and board: the board side shows "No webhook on Trello" with the reason when no hook was made, and the side can be switched to Polling there. The api log carries a `webhook registration` line with `status` and `reason` (never Trello's own text) (`packages/core/src/providers/webhook-registration.ts`). Quick end-to-end check: comment on the test card and see how fast the run appears (section 6.4); seconds means a webhook, one polling interval means polling.
 
-### 6.3 Link the test user
+### 6.3 Map the test user
 
-1. Sign in to Agent Desk as the test user and open **Profile**.
-2. Under **Linked accounts**, click **Link** on the Trello row [code: `Profile.tsx:115`, `LinkedAccountGroup.tsx:98`].
-3. On Trello, click **Allow**. This asks only for `read` access for **1 hour** (`identity.ts:9`). Agent Desk keeps only the Trello id and username (`identity.ts:4`).
+1. Sign in to Agent Desk as an org admin and open **Settings > Connections**.
+2. In the menu of the Trello connection choose **Provider users** (needs `connection-user-mapping:read`).
+3. Select **Add mapping**, choose the Trello member (the list shows members of the boards the token reaches; or **Enter a login or id**), choose the Agent Desk user, and select **Save**.
 
-You should see: your Trello username under Linked accounts.
+You should see: the Trello member and the Agent Desk user as a row in the list. A comment from an unmapped member starts no run.
 
 ### 6.4 Pick the board and trigger a run
 
@@ -176,19 +153,15 @@ If not: section 7.
 
 ## 7. Troubleshooting
 
-| Symptom                                                                                              | Cause                                                                                                                                                                                                                                                  | Fix                                                                                                                                                                               |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No **Trello** card under Available tools                                                             | `trello-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted                                                                                                                                                                              | Operator fixes it (section 5)                                                                                                                                                     |
-| Connect fails right away                                                                             | `TRELLO_API_KEY` is not set on the api: the plugin raises `unavailable` (`client.ts:93-97`)                                                                                                                                                            | Operator sets the key, restarts                                                                                                                                                   |
-| Trello shows an error or blocks the redirect after **Allow**                                         | The origin is not in the allowed origins, or has a typo or trailing slash [docs: authorization: "If no allowed origins are set, no redirect URL will work"]                                                                                            | Fix 2.3. Origin must equal `PUBLIC_ORIGIN`                                                                                                                                        |
-| Back in Agent Desk but not connected, or the landing page shows an error                             | The return has no `state` or no `token` (a refusal comes back with an empty `token=` and an `error=`) (`landing.ts:20-26`; [docs: authorization])                                                                                                      | Start again from **Connect** and click **Allow**                                                                                                                                  |
-| Status **Needs reconnect**                                                                           | Trello answered 401 or 403: the token was revoked or is wrong (`client.ts:58`). Tokens can be revoked by the user in Trello [docs: authorization]                                                                                                      | Click **Reconnect** and authorize again (`ConnectionRow.tsx:77`)                                                                                                                  |
-| Comments only arrive after a delay                                                                   | No webhook for that board: the board side of the project is on Polling, the key is not the deployment key, or no secret is set (`connect.ts:74-99`), or Trello could not reach the callback (it needs a `200` answer to `HEAD`) [docs: webhooks]       | Fix the cause and save the board side as Webhook again. Read the reason on the side's "No webhook" warning, or the api log line `webhook registration` with `status` and `reason` |
-| Webhook arrives but the api answers 401                                                              | The signature does not match. Trello signs body plus callback URL with the app secret [docs: webhooks]; Agent Desk rebuilds the URL from `PUBLIC_ORIGIN` (`webhook.ts:86-91`, `webhooks.controller.ts:122-125`)                                        | Check `TRELLO_API_SECRET` is the secret of the same app as `TRELLO_API_KEY`, and `PUBLIC_ORIGIN` matches the address used when the webhook was created                            |
-| Comment posted but no run, and the Link button in Profile fails with "The provider is not available" | `TRELLO_API_KEY` is not set on the api, so linking cannot start (`identity.ts:7-17`)                                                                                                                                                                   | Operator sets the deployment key (section 5)                                                                                                                                      |
-| Comment posted but no run                                                                            | The commenter has not linked Trello, or no rule matches the comment text                                                                                                                                                                               | Link in **Profile** (6.3). Check the rule name matches the command                                                                                                                |
-| "Rate limit exceeded" / connection shows a retry time                                                | Trello limits: 300 requests per 10 seconds per key, 100 per 10 seconds per token, and 100 per 900 seconds on `/1/members/` [docs: rate limits]. Agent Desk maps 429 to `rate_limited` and waits for `Retry-After`, else 60 seconds (`client.ts:59-63`) | Wait. Fewer boards or a longer polling interval helps                                                                                                                             |
-| A board is missing in the board list                                                                 | Only open boards the token can see are listed (`board.ts:44-46`)                                                                                                                                                                                       | Reopen the board, or add the account as a member                                                                                                                                  |
+| Symptom                                               | Cause                                                                                                                                                                                                                                                  | Fix                                                                                                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| No **Trello** card under Available tools              | `trello-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted                                                                                                                                                                              | Operator fixes it (section 5)                                                                                                                          |
+| Status **Needs reconnect**                            | Trello answered 401 or 403: the token was revoked or is wrong (`client.ts:58`). Tokens can be revoked by the user in Trello [docs: authorization]                                                                                                      | Click **Reconnect** and authorize again (`ConnectionRow.tsx:77`)                                                                                       |
+| Comments only arrive after a delay                    | No webhook for that board: the board side of the project is on Polling, the key is not the deployment key, or no secret is set (`connect.ts:74-99`), or Trello could not reach the callback (it needs a `200` answer to `HEAD`) [docs: webhooks]                          | Fix the cause and save the board side as Webhook again. Read the reason on the side's "No webhook" warning, or the api log line `webhook registration` with `status` and `reason`                                     |
+| Webhook arrives but the api answers 401               | The signature does not match. Trello signs body plus callback URL with the app secret [docs: webhooks]; Agent Desk rebuilds the URL from `PUBLIC_ORIGIN` (`webhook.ts:86-91`, `webhooks.controller.ts:122-125`)                                        | Check `TRELLO_API_SECRET` is the secret of the same app as `TRELLO_API_KEY`, and `PUBLIC_ORIGIN` matches the address used when the webhook was created |
+| Comment posted but no run                             | The commenter is not mapped (section 6.3), or no rule matches the comment text                                                                                                                                                                         | Link in **Profile** (6.3). Check the rule name matches the command                                                                                     |
+| "Rate limit exceeded" / connection shows a retry time | Trello limits: 300 requests per 10 seconds per key, 100 per 10 seconds per token, and 100 per 900 seconds on `/1/members/` [docs: rate limits]. Agent Desk maps 429 to `rate_limited` and waits for `Retry-After`, else 60 seconds (`client.ts:59-63`) | Wait. Fewer boards or a longer polling interval helps                                                                                                  |
+| A board is missing in the board list                  | Only open boards the token can see are listed (`board.ts:44-46`)                                                                                                                                                                                       | Reopen the board, or add the account as a member                                                                                                       |
 
 ## Sources
 
@@ -204,17 +177,13 @@ Official docs (fetched 2026-12-07):
 Code and specs in this repo:
 
 - `plugins/trello/src/config.ts:5-23`: `TRELLO_API_KEY`, `TRELLO_API_SECRET`, both optional.
-- `plugins/trello/src/manifest.ts:10-35`: connect ways, `intake: ['webhook','polling']`, `offers` board and identity only, `returnsInFragment`.
+- `plugins/trello/src/manifest.ts:10-35`: connect ways, `intake: ['webhook','polling']`, `offers` board and directory only.
 - `plugins/trello/src/client.ts:5-6,58-63,93-97,147-164`: API base, authorize URL and parameters, error mapping.
 - `plugins/trello/src/connect.ts:45-100`: scopes `read,write` with `never`, webhook registration rules.
-- `plugins/trello/src/identity.ts:7-17`: link flow, `read` and `1hour`.
 - `plugins/trello/src/webhook.ts:21-26,84-96`: HMAC-SHA1 signature check on `X-Trello-Webhook`.
 - `plugins/trello/src/board.ts:43-119`: board list, polling, comments.
 - `packages/core/src/providers/webhook-registration.ts`: webhook URL from `PUBLIC_ORIGIN`; `apps/api/src/connections/connections.service.ts:153-158`: return address.
-- `apps/api/src/linked-accounts/linked-accounts.service.ts:39-44`: link return address.
 - `apps/api/src/intake/webhooks.controller.ts:62-76,110-135`: `HEAD` answers and signature check.
-- `apps/web/src/features/providerReturn/landing.ts:11-37`: token read from the address fragment.
-- `packages/contracts/src/routes.ts:168-176`: `POST /api/connections/:provider/callback`.
 - `packages/core/src/config.ts:82,140-151`: `PUBLIC_ORIGIN`, `PROVIDER_PLUGINS`.
 - `.env.example:49-56`, `docs/runbooks/platform-setup.md:44-59`.
 - `docs/superpowers/specs/2026-12-04-multi-provider-projects-design.md:54,355`, `docs/adr/0045-provider-plugin-sdk-and-independent-plugin-packages.md:19,41,58`.
