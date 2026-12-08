@@ -263,11 +263,11 @@ graph LR
   - `loadRunAuthorSources(tx: OrgTx, input: {ownerUserId: string | null; codeConnectionId: string | null}): Promise<{mapping: {providerUserId: string; label: string} | null; user: {name: string; email: string} | null}>`
   All three run under the caller's `withOrg` and filter by connection id, never by org alone.
 
-- [ ] **Step 1: Write failing tests** as `agentdesk_app` with real RLS: lookup finds the mapping on its connection; the same id on another connection or in org B returns `null` (BR-11, BR-17); `ownerCodeMapping` with three mappings returns the oldest and the same on repeat calls; `loadRunAuthorSources` ignores a mapping on a different connection, returns `user` null when `ownerUserId` is null, and returns the owner's name and email.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core exec vitest run test/access/provider-user-mapping.int.test.ts`; expected FAIL.
-- [ ] **Step 3: Implement** the three functions and export them from `access/index.ts`.
-- [ ] **Step 4: Run** the test and `pnpm --filter @agentdesk/core typecheck`; expected PASS.
-- [ ] **Step 5: Commit** `feat(core): add provider user mapping lookups`.
+- [x] **Step 1: Write failing tests** as `agentdesk_app` with real RLS: lookup finds the mapping on its connection; the same id on another connection or in org B returns `null` (BR-11, BR-17); `ownerCodeMapping` with three mappings returns the oldest and the same on repeat calls; `loadRunAuthorSources` ignores a mapping on a different connection, returns `user` null when `ownerUserId` is null, and returns the owner's name and email.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core exec vitest run test/access/provider-user-mapping.int.test.ts`; expected FAIL.
+- [x] **Step 3: Implement** the three functions and export them from `access/index.ts`.
+- [x] **Step 4: Run** the test and `pnpm --filter @agentdesk/core typecheck`; expected PASS.
+- [x] **Step 5: Commit** `feat(core): add provider user mapping lookups`.
 
 ---
 
