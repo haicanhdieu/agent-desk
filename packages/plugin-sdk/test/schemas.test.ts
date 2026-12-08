@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONTRACT_VERSION,
   ConnectMethodSchema,
   ProviderIdSchema,
   ProviderManifestSchema,
@@ -14,7 +15,7 @@ import {
 
 const githubManifest: ProviderManifest = {
   id: 'github',
-  contractVersion: '1.0.0',
+  contractVersion: '2.0.0',
   displayName: 'GitHub',
   logo: { viewBox: '0 0 16 16', paths: ['M8 0C3.58 0 0 3.58 0 8z'] },
   changeRequestLabel: 'Pull request',
@@ -36,7 +37,7 @@ const githubManifest: ProviderManifest = {
     },
   ],
   intake: ['webhook', 'polling'],
-  offers: { code: true, board: true, identity: true },
+  offers: { code: true, board: true },
   secretShapes: ['ghp_[A-Za-z0-9]{36}'],
 };
 
@@ -60,6 +61,16 @@ describe('ProviderManifestSchema', () => {
     const parsed = ProviderManifestSchema.safeParse({ ...githubManifest, offers });
     expect(parsed.success && parsed.data.offers.directory).toBe(true);
     expect(ProviderManifestSchema.safeParse(githubManifest).success).toBe(true);
+  });
+
+  it('rejects a manifest that offers identity', () => {
+    const offers = { ...githubManifest.offers, identity: true };
+    expect(ProviderManifestSchema.safeParse({ ...githubManifest, offers }).success).toBe(false);
+  });
+
+  it('accepts contractVersion 2.0.0', () => {
+    expect(ProviderManifestSchema.safeParse({ ...githubManifest, contractVersion: '2.0.0' }).success).toBe(true);
+    expect(CONTRACT_VERSION).toBe('2.0.0');
   });
 });
 
@@ -152,8 +163,8 @@ describe('TicketEventSchema', () => {
 
 describe('capabilityPluginIds', () => {
   it('returns fake-code,fake-board for fake and fake-board-board for fake-board', () => {
-    const fake = { ...githubManifest, id: 'fake', offers: { code: true, board: true, identity: true } };
-    const fakeBoard = { ...githubManifest, id: 'fake-board', offers: { code: false, board: true, identity: true } };
+    const fake = { ...githubManifest, id: 'fake', offers: { code: true, board: true } };
+    const fakeBoard = { ...githubManifest, id: 'fake-board', offers: { code: false, board: true } };
     expect(capabilityPluginIds(fake)).toEqual(['fake-code', 'fake-board']);
     expect(capabilityPluginIds(fakeBoard)).toEqual(['fake-board-board']);
   });

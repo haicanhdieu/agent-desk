@@ -54,7 +54,7 @@ const fields = { site: 'acme.atlassian.net', email: 'mia@example.com', apiToken:
 describe('manifest', () => {
   it('offers a token form only, with board and directory', () => {
     expect(jiraManifest.connect.map((m) => [m.id, m.kind, m.actsAsPerson])).toEqual([['token', 'form', false]]);
-    expect(jiraManifest.offers).toEqual({ code: false, board: true, identity: false, directory: true });
+    expect(jiraManifest.offers).toEqual({ code: false, board: true, directory: true });
     expect(jiraManifest.intake).toEqual(['webhook', 'polling']);
     expect(jiraManifest.changeRequestLabel).toBe('Pull request');
     expect(new RegExp(jiraManifest.secretShapes[0] ?? '').test(API_TOKEN)).toBe(true);

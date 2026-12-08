@@ -14,7 +14,8 @@ import {
   createOrg,
   createProjectWith,
   inviteAndSignIn,
-  linkFakeAccount,
+  mapProviderUser,
+  newProviderUser,
   ok,
   providerNameOf,
   runHeader,
@@ -117,8 +118,13 @@ test.beforeAll(async ({ browser, request }) => {
       ),
     );
     const mem = await person('member', 'mem');
-    const n = accountNo();
-    await linkFakeAccount(mem.page, 'fake-board', n);
+    const boardUser = newProviderUser();
+    await mapProviderUser(owner.page.request, {
+      connectionId: board.id,
+      providerUserId: boardUser.providerUserId,
+      login: boardUser.providerLogin,
+      userId: mem.userId,
+    });
     world = {
       pa,
       slug,
@@ -126,7 +132,7 @@ test.beforeAll(async ({ browser, request }) => {
       owner: owner.page,
       mem: mem.page,
       memUserId: mem.userId,
-      memBoardAuthor: `fake-board-acct-${n}`,
+      memBoardAuthor: boardUser.providerLogin,
     };
   } catch (error) {
     await Promise.all(contexts.map((c) => c.close().catch(() => null)));

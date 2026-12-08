@@ -223,7 +223,7 @@ describe('registerWebhookTarget', () => {
 describe('manifest', () => {
   it('offers the directory, not identity, and only the key and token method without a fragment flow', async () => {
     const { trelloManifest } = await import('../src/manifest');
-    expect(trelloManifest.offers).toEqual({ code: false, board: true, identity: false, directory: true });
+    expect(trelloManifest.offers).toEqual({ code: false, board: true, directory: true });
     expect(trelloManifest.connect.map((m) => m.id)).toEqual(['key']);
     expect(trelloManifest.returnsInFragment).toBeUndefined();
   });

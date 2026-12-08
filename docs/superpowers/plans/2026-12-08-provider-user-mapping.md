@@ -901,11 +901,11 @@ graph LR
 - Consumes: no remaining user of the removed names.
 - Produces: removed `routes.me.linkedAccounts/startLink/completeLink/unlink`, `routes.connections.complete`, the linked-accounts schemas, `ProjectDto.boardLinkRequired/codeLinkRequired`, the fragment-return request, `capabilities.identity`, `IdentityPart`, `offers.identity`; `CONTRACT_VERSION` 2.0.0 and every plugin manifest `contractVersion` 2.0.0.
 
-- [ ] **Step 1: Write failing tests**: `routes.test.ts` and `route-access.test.ts` no longer contain the removed routes and every remaining route still has an entry; `schemas.test.ts` rejects a manifest that offers `identity` and accepts `contractVersion` 2.0.0.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts exec vitest run` and `pnpm --filter @agentdesk/plugin-sdk exec vitest run`; expected FAIL.
-- [ ] **Step 3: Implement** the removals and the version bump, then run `pnpm typecheck` repo-wide to confirm nothing references a removed name.
-- [ ] **Step 4: Run** `pnpm typecheck` and `pnpm test` for the touched packages and the five plugins; expected PASS.
-- [ ] **Step 5: Commit** `refactor(contracts): remove account linking contracts and IdentityPart`.
+- [x] **Step 1: Write failing tests**: `routes.test.ts` and `route-access.test.ts` no longer contain the removed routes and every remaining route still has an entry; `schemas.test.ts` rejects a manifest that offers `identity` and accepts `contractVersion` 2.0.0.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts exec vitest run` and `pnpm --filter @agentdesk/plugin-sdk exec vitest run`; expected FAIL.
+- [x] **Step 3: Implement** the removals and the version bump, then run `pnpm typecheck` repo-wide to confirm nothing references a removed name.
+- [x] **Step 4: Run** `pnpm typecheck` and `pnpm test` for the touched packages and the five plugins; expected PASS.
+- [x] **Step 5: Commit** `refactor(contracts): remove account linking contracts and IdentityPart`.
 
 ---
 

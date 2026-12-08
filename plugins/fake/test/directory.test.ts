@@ -93,7 +93,7 @@ describe('fake providers offer the directory and not identity', () => {
     ['fake-board', fakeBoardProvider],
   ])('%s', async (_id, pkg) => {
     expect(pkg.manifest.offers.directory).toBe(true);
-    expect(pkg.manifest.offers.identity).toBe(false);
+    expect(pkg.manifest.offers).not.toHaveProperty('identity');
     const rt = pkg.create({
       config: { FAKE_STATE_DIR: dir },
       fetch: () => Promise.reject(new Error('no network in tests')),
@@ -102,7 +102,7 @@ describe('fake providers offer the directory and not identity', () => {
       log: { warn: () => undefined },
     });
     expect(rt.directory).toBeDefined();
-    expect(rt.identity).toBeUndefined();
+    expect(rt).not.toHaveProperty('identity');
   });
 });
 

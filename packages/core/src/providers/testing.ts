@@ -32,7 +32,7 @@ export function stubProviderPackage(o: {
       },
     ],
     intake: o.intake ?? ['webhook'],
-    offers: { code: true, board: true, identity: false, ...o.offers },
+    offers: { code: true, board: true, ...o.offers },
     secretShapes: [],
   };
   const runtime: ProviderRuntime = {

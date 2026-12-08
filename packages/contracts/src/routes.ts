@@ -61,11 +61,8 @@ import {
   ReconnectRequest,
   ReconnectResponse,
   RepoDto,
-  ReturnRequest,
-  ReturnResponse,
 } from './schemas/connections';
 import { ProviderDto } from './schemas/providers';
-import { LinkedAccountsDto, LinkStartResponse } from './schemas/linked-accounts';
 import {
   CreateProjectRequest,
   IgnoredEventDto,
@@ -177,18 +174,6 @@ export const routes = {
       params: z.object({ provider: Provider }),
       body: InstallRequest,
       response: InstallResponse,
-    },
-    /**
-     * 200: finishes a redirect connect whose provider returned its result in the address fragment (Trello's token). The
-     * web landing page sends the signed state with those values in the body; the answer is where to go next. Same
-     * guards and state checks as the provider's own `GET .../callback`.
-     */
-    complete: {
-      method: 'POST',
-      path: '/api/connections/:provider/callback',
-      params: z.object({ provider: Provider }),
-      body: ReturnRequest,
-      response: ReturnResponse,
     },
     /** 201: connects with a form method (the person's fields, e.g. a token); the secret goes to the SecretStore. */
     connectForm: {
@@ -643,27 +628,6 @@ export const routes = {
       method: 'POST',
       path: '/api/me/invitations/:invitationId/decline',
       params: invitationParams,
-      response: empty,
-    },
-    linkedAccounts: { method: 'GET', path: '/api/me/linked-accounts', response: LinkedAccountsDto },
-    startLink: {
-      method: 'POST',
-      path: '/api/me/linked-accounts/:provider/start',
-      params: z.object({ provider: Provider }),
-      response: LinkStartResponse,
-    },
-    /** 200: the same as `connections.complete`, for an account link; answers where the Profile return goes next. */
-    completeLink: {
-      method: 'POST',
-      path: '/api/me/linked-accounts/:provider/callback',
-      params: z.object({ provider: Provider }),
-      body: ReturnRequest,
-      response: ReturnResponse,
-    },
-    unlink: {
-      method: 'DELETE',
-      path: '/api/me/linked-accounts/:linkedAccountId',
-      params: z.object({ linkedAccountId: z.uuid() }),
       response: empty,
     },
   },

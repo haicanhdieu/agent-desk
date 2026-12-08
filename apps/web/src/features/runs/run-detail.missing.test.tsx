@@ -51,11 +51,7 @@ describe('run detail, removed connection', () => {
 
   it('shows no not-connected notice and no link banner for a project whose connections work', async () => {
     await renderRoute(`${base}/runs/62`, {
-      scenario: () => {
-        setProviders();
-        const row = mockDb.state.projects.find((p) => p.id === projectId);
-        if (row) Object.assign(row, { boardLinkRequired: true, codeLinkRequired: true });
-      },
+      scenario: setProviders,
     });
     expect(await screen.findByText('The agent is waiting for your answer')).toBeInTheDocument();
     expect(screen.queryByText(/is not connected$/)).toBeNull();

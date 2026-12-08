@@ -224,7 +224,6 @@ export async function runContractChecks(i: {
   if (!rt.connect) missing.push('connect');
   if (manifest.offers.code && !rt.code) missing.push('code');
   if (manifest.offers.board && !rt.board) missing.push('board');
-  if (manifest.offers.identity && !rt.identity) missing.push('identity');
   if (manifest.offers.directory && !rt.directory) missing.push('directory');
   if (manifest.intake.includes('webhook') && !rt.webhook) missing.push('webhook');
   add('declared parts exist', missing.length === 0, missing.length ? `missing: ${missing.join(', ')}` : 'ok');

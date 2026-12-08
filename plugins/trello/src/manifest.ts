@@ -2,7 +2,7 @@ import type { ProviderManifest } from '@agentdesk/plugin-sdk';
 
 export const trelloManifest: ProviderManifest = {
   id: 'trello',
-  contractVersion: '1.0.0',
+  contractVersion: '2.0.0',
   displayName: 'Trello',
   logo: null,
   // Trello is a board only; the label is required by the manifest but never shown for a Trello side.
@@ -21,7 +21,7 @@ export const trelloManifest: ProviderManifest = {
     },
   ],
   intake: ['webhook', 'polling'],
-  offers: { code: false, board: true, identity: false, directory: true },
+  offers: { code: false, board: true, directory: true },
   // Trello tokens are 64 hex characters, newer ones with an `ATTA` prefix.
   secretShapes: ['(?:ATTA)?[0-9a-f]{64}'],
   webhookTip:

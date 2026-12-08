@@ -148,7 +148,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(136);
+    expect(Object.keys(flat)).toHaveLength(131);
     expect(flat['providers.list']).toMatchObject({ method: 'GET', path: '/api/providers' });
     expect(flat['connections.connectForm']).toMatchObject({ method: 'POST', path: '/api/connections/:provider' });
     expect(flat['connections.reconnect']).toMatchObject({
@@ -226,6 +226,16 @@ describe('user mapping routes', () => {
       path: '/api/connections/:connectionId/user-mappings/:mappingId',
     });
     expect(c.providerUsers).toMatchObject({ method: 'GET', path: '/api/connections/:connectionId/provider-users' });
+  });
+});
+
+describe('removed account linking routes', () => {
+  it('has no linked account routes and no connection complete route', () => {
+    const me: Record<string, unknown> = routes.me;
+    const connections: Record<string, unknown> = routes.connections;
+    for (const key of ['linkedAccounts', 'startLink', 'completeLink', 'unlink']) expect(me).not.toHaveProperty(key);
+    expect(connections).not.toHaveProperty('complete');
+    expect(JSON.stringify(Object.values(flattenRoutes(routes)).map((r) => r.path))).not.toContain('linked-accounts');
   });
 });
 

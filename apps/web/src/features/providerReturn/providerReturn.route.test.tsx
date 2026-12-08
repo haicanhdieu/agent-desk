@@ -42,48 +42,40 @@ describe('nextPath', () => {
 });
 
 describe('provider return landing page', () => {
-  it('sends the token in the body, scrubs it from the address and moves on to the answered page', async () => {
-    const seen: { url: string; provider: string; body: unknown }[] = [];
+  it('shows nothing to finish, sends no request and scrubs the token from the address', async () => {
+    const calls = vi.fn();
     server.use(
-      http.post('*/api/connections/:provider/callback', async ({ request, params }) => {
-        seen.push({ url: request.url, provider: String(params['provider']), body: await request.json() });
-        return HttpResponse.json({ location: 'https://app.example.com/o/acme/settings/connections?connected=trello' });
+      http.post('*/api/connections/:provider/callback', () => {
+        calls();
+        return HttpResponse.json({ location: '/' });
       }),
     );
     const go = vi.spyOn(landing, 'go').mockImplementation(() => undefined);
     arrive(`/provider-return/connect/trello?state=S1#token=${TOKEN}`);
     await renderRoute('/provider-return/connect/trello');
 
-    await waitFor(() => expect(go).toHaveBeenCalledWith('/o/acme/settings/connections?connected=trello'));
-    expect(go).toHaveBeenCalledTimes(1);
-    expect(seen).toHaveLength(1);
-    expect(seen[0]?.provider).toBe('trello');
-    expect(seen[0]?.body).toEqual({ state: 'S1', params: { token: TOKEN } });
-    // the token is in no address: not the request URL, not the address bar
-    expect(seen[0]?.url).not.toContain(TOKEN);
+    expect(await screen.findByRole('heading', { name: 'Nothing to finish' })).toBeInTheDocument();
+    expect(calls).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
     expect(window.location.href).not.toContain(TOKEN);
     expect(window.location.search).toBe('');
     expect(window.location.hash).toBe('');
   });
 
-  it('shows the working state while the call is out', async () => {
-    server.use(http.post('*/api/connections/:provider/callback', () => new Promise<never>(() => undefined)));
+  it('never shows the working state for a connect return', async () => {
     arrive(`/provider-return/connect/trello?state=S3#token=${TOKEN}`);
     await renderRoute('/provider-return/connect/trello');
-    expect(await screen.findByRole('status')).toHaveTextContent('Finishing your connection');
+    expect(await screen.findByRole('heading', { name: 'Nothing to finish' })).toBeInTheDocument();
+    expect(screen.queryByText(/Finishing your connection/)).toBeNull();
   });
 
-  it('shows the failed state when the API refuses, with a way back, and does not move on', async () => {
-    server.use(
-      http.post('*/api/connections/:provider/callback', () =>
-        HttpResponse.json({ title: 'Bad Request', status: 400 }, { status: 400 }),
-      ),
-    );
+  it('offers the way back and does not show the failed state for a connect return', async () => {
     const go = vi.spyOn(landing, 'go').mockImplementation(() => undefined);
     arrive(`/provider-return/connect/trello?state=S4#token=${TOKEN}`);
     await renderRoute('/provider-return/connect/trello');
-    expect(await screen.findByRole('heading', { name: 'The connection was not finished' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Nothing to finish' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to Agent Desk' })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('heading', { name: 'The connection was not finished' })).toBeNull();
     expect(go).not.toHaveBeenCalled();
   });
 

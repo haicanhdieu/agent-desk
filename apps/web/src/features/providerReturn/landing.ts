@@ -1,4 +1,8 @@
-import type { ReturnRequest } from '@agentdesk/contracts';
+/** What a provider's redirect handed back: the signed state from the query and the values from the fragment. */
+export interface ReturnRequest {
+  state: string;
+  params: Record<string, string>;
+}
 
 /** Which flow a provider's return belongs to: a connection for an org. */
 export type ProviderReturnKind = 'connect';

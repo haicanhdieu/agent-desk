@@ -1090,14 +1090,9 @@ describe('runs route, removed connections and no link banner', () => {
   const removed = (provider: string, kind: 'board' | 'repository') =>
     `This project's ${kind} connection was removed. Runs cannot start from it until an admin connects ${provider} again.`;
 
-  it('shows no "Link your {Provider} account" banner even when the project still says a link is required (BR-23, TC-23.2)', async () => {
+  it('shows no "Link your {Provider} account" banner for a project on another board provider (BR-23, TC-23.2)', async () => {
     await renderRoute(`${base}/runs`, {
-      scenario: flag({
-        boardProvider: 'jira',
-        codeProvider: 'github',
-        boardLinkRequired: true,
-        codeLinkRequired: true,
-      }),
+      scenario: flag({ boardProvider: 'jira', codeProvider: 'github' }),
     });
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
     expect(screen.queryByText(/^Link your /)).toBeNull();

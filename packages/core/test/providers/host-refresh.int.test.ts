@@ -67,7 +67,7 @@ function hostFor(
   refresh: (c: Credential) => Promise<{ credential: Credential; expiresAt: string | null }>,
   secrets: MemorySecretStore,
 ) {
-  const base = stubProviderPackage({ id: 'alpha', offers: { code: true, board: false, identity: false } });
+  const base = stubProviderPackage({ id: 'alpha', offers: { code: true, board: false } });
   const pkg = {
     ...base,
     create: (deps: Parameters<typeof base.create>[0]) => {

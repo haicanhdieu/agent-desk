@@ -133,14 +133,6 @@ export interface CodePart {
   runnerTools: RunnerTool[];
 }
 
-export interface IdentityPart {
-  startLink(i: { state: string; redirectUri: string; selectAccount?: boolean }): Promise<{ url: string }>;
-  completeLink(i: {
-    params: Record<string, string>;
-    redirectUri: string;
-  }): Promise<{ externalId: string; login: string }>;
-}
-
 /** Lists and looks up the provider's users, so an admin can map them to Agent Desk members. */
 export interface DirectoryPart {
   listUsers(ctx: ConnectionContext, input: { scope: string; search?: string; limit: number }): Promise<ProviderUser[]>;
@@ -152,7 +144,6 @@ export interface ProviderRuntime {
   webhook?: WebhookPart;
   code?: CodePart;
   board?: BoardPart;
-  identity?: IdentityPart;
   directory?: DirectoryPart;
 }
 

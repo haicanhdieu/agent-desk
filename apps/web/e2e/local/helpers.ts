@@ -29,7 +29,6 @@ import {
   CreateOrgResponse,
   InstallResponse,
   InvitationDto,
-  LinkedAccountsDto,
   PlatformAdminDto,
   PlatformAuditEntryDto,
   PlatformMemberDto,
@@ -1352,61 +1351,10 @@ export async function commentOnFakeBoard(
   );
 }
 
-// ---- Linked accounts on the Profile page: the dev authorize page hands out one fake account per number ----
-
-/** The name the Profile gives a provider's group (the plugin's display name). */
+/** A provider's display name, as the screens show it. */
 export async function providerNameOf(page: Page, provider: string): Promise<string> {
   const all = z.array(ProviderDto).parse(await ok(await page.request.get('/api/providers'), 200, 'providers'));
   const found = all.find((p) => p.id === provider);
   expect(found, `provider ${provider} is installed`).toBeTruthy();
   return found?.displayName ?? provider;
-}
-
-/** The provider's group on the Profile page: a region named after the provider. */
-export function linkedGroup(page: Page, providerName: string): Locator {
-  return page.getByRole('region', { name: providerName, exact: true });
-}
-
-/**
- * Opens Profile, presses the provider's Link (or "Link another") button and finishes the dev authorize page as fake
- * account `accountNo`. Ends on Profile with the link result shown; it asserts nothing about that result.
- */
-export async function startFakeLink(page: Page, provider: 'fake' | 'fake-board', accountNo: number): Promise<void> {
-  const group = linkedGroup(page, await providerNameOf(page, provider));
-  await page.goto('/profile');
-  // First paint of Profile waits for the access, providers and linked-accounts reads, and the Vite dev server may still
-  // be re-optimising its dependencies (the page reloads) on a loaded pod: the region is there, only late.
-  await expect(group).toBeVisible({ timeout: 30_000 });
-  await group.getByRole('button', { name: /^Link( another .* account)?$/ }).click();
-  await page.waitForURL(/\/dev\/fake\/authorize\?/);
-  const url = new URL(page.url());
-  url.searchParams.set('account', String(accountNo));
-  await page.goto(url.toString());
-  await page.getByRole('button', { name: `Continue as account ${accountNo}`, exact: true }).click();
-  await page.waitForURL(/\/profile(\?|$)/);
-}
-
-/** Links fake account `accountNo` (login `e2e-<n>`) to the signed-in person and returns its row. */
-export async function linkFakeAccount(
-  page: Page,
-  provider: 'fake' | 'fake-board',
-  accountNo: number,
-): Promise<{ id: string; login: string }> {
-  await startFakeLink(page, provider, accountNo);
-  const login = `e2e-${accountNo}`;
-  // The banner renders only once Profile is 'ready' (access, providers and linked-accounts reads done), after a full page
-  // load: on a loaded pod that is as late as the first paint startFakeLink waits 30 s for.
-  await expect(page.getByText(`Linked @${login}`, { exact: true })).toBeVisible({ timeout: 30_000 });
-  const groups = LinkedAccountsDto.parse(
-    await ok(await page.request.get('/api/me/linked-accounts'), 200, 'linked accounts'),
-  );
-  const row = groups.find((g) => g.provider === provider)?.accounts.find((a) => a.login === login);
-  expect(row, `${login} is linked at ${provider}`).toBeTruthy();
-  return { id: row?.id ?? '', login };
-}
-
-/** Unlinks one of the signed-in person's linked accounts through the API (setup, not the UI). */
-export async function unlinkFakeAccount(page: Page, linkedAccountId: string): Promise<void> {
-  const res = await page.request.delete(`/api/me/linked-accounts/${linkedAccountId}`);
-  expect([200, 204], `unlink ${linkedAccountId}: ${res.status()} ${await res.text()}`).toContain(res.status());
 }

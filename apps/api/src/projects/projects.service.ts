@@ -482,9 +482,6 @@ export class ProjectsService {
       createdAt: row.createdAt.toISOString(),
       counts: { needsYou: counts?.needsYou ?? 0, running: counts?.running ?? 0, queued: counts?.queued ?? 0 },
       lastRunAt: counts?.lastRunAt?.toISOString() ?? null,
-      // Account linking is gone: the legacy flags stay in the contract until the web drops them, and are never true.
-      boardLinkRequired: false,
-      codeLinkRequired: false,
       // A connection that migration 0061 deleted leaves no row to load.
       boardConnectionMissing: board === undefined,
       codeConnectionMissing: code === undefined,

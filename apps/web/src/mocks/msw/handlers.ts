@@ -879,10 +879,6 @@ const impl: Impl = {
           : 'https://fake-provider.invalid/install',
     };
   },
-  'connections.complete': () => {
-    session();
-    return { location: '/' };
-  },
   'providers.list': () => {
     session();
     return listProviders();
@@ -1016,8 +1012,6 @@ const impl: Impl = {
       boardHealth: 'working',
       boardAccountName: null,
       codeAccountName: null,
-      codeLinkRequired: false,
-      boardLinkRequired: false,
       boardConnectionMissing: false,
       codeConnectionMissing: false,
       triggerMode: body.triggerMode ?? 'polling',
@@ -1691,19 +1685,6 @@ const impl: Impl = {
     pendingOfMine(params.invitationId).status = 'declined';
     return null;
   },
-  // Account linking is gone from the API (BR-24): the routes the contracts still list answer not found.
-  'me.linkedAccounts': () => {
-    throw notFound('Route');
-  },
-  'me.startLink': () => {
-    throw notFound('Route');
-  },
-  'me.completeLink': () => {
-    throw notFound('Route');
-  },
-  'me.unlink': () => {
-    throw notFound('Route');
-  },
 
   'platform.createOrg': ({ body }) => {
     if (db().orgs.some((o) => o.slug === body.slug)) {
@@ -1794,7 +1775,6 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'assignments.remove': 204,
   'invitations.remove': 204,
   'me.declineInvitation': 204,
-  'me.unlink': 204,
   'platform.removeAssignment': 204,
   'platform.removeInvitation': 204,
   'platform.revokeAdmin': 204,

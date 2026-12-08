@@ -181,9 +181,11 @@ describe('project connection flags (BR-27)', () => {
     expect(await s.read(s.owner)).toMatchObject({ boardConnectionMissing: false, codeConnectionMissing: true });
   });
 
-  it('the legacy link flags are never true', async () => {
+  it('the project carries no account link flags', async () => {
     const s = await setup('flags-legacy');
-    expect(await s.read(s.member)).toMatchObject({ boardLinkRequired: false, codeLinkRequired: false });
+    const dto = await s.read(s.member);
+    expect(dto).not.toHaveProperty('boardLinkRequired');
+    expect(dto).not.toHaveProperty('codeLinkRequired');
   });
 });
 

@@ -18,8 +18,6 @@ export const Route = createFileRoute('/provider-return/$kind/$provider')({
 });
 
 function ProviderReturnPage() {
-  const { provider } = Route.useParams();
-  // beforeLoad refused any other kind
-  const state = useProviderReturn('connect', provider);
+  const state = useProviderReturn();
   return <ProviderReturn state={state} what="connection" restartHref="/" restartLabel="Back to Agent Desk" />;
 }

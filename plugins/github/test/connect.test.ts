@@ -71,7 +71,7 @@ describe('manifest', () => {
     expect(githubManifest.id).toBe('github');
     expect(githubManifest.changeRequestLabel).toBe('Pull request');
     expect(githubManifest.intake).toEqual(['webhook', 'polling']);
-    expect(githubManifest.offers).toEqual({ code: true, board: true, identity: false, directory: true });
+    expect(githubManifest.offers).toEqual({ code: true, board: true, directory: true });
     expect(githubManifest.connect.map((m) => [m.id, m.kind, m.actsAsPerson])).toEqual([
       ['app', 'redirect', false],
       ['token', 'form', false],

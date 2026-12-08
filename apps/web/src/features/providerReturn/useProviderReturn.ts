@@ -1,8 +1,5 @@
-import type { ReturnRequest, ReturnResponse } from '@agentdesk/contracts';
-import { ApiError } from '@agentdesk/contracts/client';
-import { useEffect, useState } from 'react';
-import { api } from '../api';
-import { forgetReturn, nextPath, takeReturn, type ProviderReturnKind } from './landing';
+import { useState } from 'react';
+import { forgetReturn, takeReturn } from './landing';
 
 export type ProviderReturnState =
   | { kind: 'working' }
@@ -15,40 +12,15 @@ export const landing = {
   go: (path: string): void => window.location.replace(path),
 };
 
-// One call per state, however many times the page mounts: a state works once, so a second call would be refused.
-const calls = new Map<string, Promise<ReturnResponse>>();
-
-function completeOnce(kind: ProviderReturnKind, provider: string, body: ReturnRequest): Promise<ReturnResponse> {
-  const key = `${kind}:${provider}:${body.state}`;
-  const found = calls.get(key);
-  if (found) return found;
-  const started = api.connections.complete({ params: { provider }, body });
-  calls.set(key, started);
-  return started;
-}
-
-/** Passes the provider's return to the API and then moves on to the page the API names. The token is only ever in the body. */
-export function useProviderReturn(kind: ProviderReturnKind, provider: string): ProviderReturnState {
-  // Read once, on the first render: the address is scrubbed by the read, and `takeReturn` keeps the values for a repeat.
-  const [values] = useState(takeReturn);
-  const [failed, setFailed] = useState<{ requestId?: string } | null>(null);
-  useEffect(() => {
-    if (!values) return;
-    let live = true;
-    completeOnce(kind, provider, values).then(
-      ({ location }) => {
-        forgetReturn();
-        if (live) landing.go(nextPath(location));
-      },
-      (e: unknown) => {
-        forgetReturn();
-        if (live) setFailed(e instanceof ApiError && e.requestId !== undefined ? { requestId: e.requestId } : {});
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [kind, provider, values]);
-  if (!values) return { kind: 'missing' };
-  return failed ? { kind: 'failed', ...failed } : { kind: 'working' };
+/**
+ * The API no longer finishes a connect from the address fragment (the route is gone: connections are made with a form or
+ * an installation), so nothing is sent. The signed state and any token are still taken out of the address bar and
+ * dropped, so they do not stay in the address, history or a reload, and the page says there is nothing to finish.
+ */
+export function useProviderReturn(): ProviderReturnState {
+  useState(() => {
+    takeReturn();
+    forgetReturn();
+  });
+  return { kind: 'missing' };
 }

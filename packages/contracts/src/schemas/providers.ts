@@ -32,7 +32,6 @@ export const ProviderDto = z.object({
   capabilities: z.object({
     code: z.boolean(),
     board: z.boolean(),
-    identity: z.boolean(),
     directory: z.boolean().default(false),
   }),
   connect: z.array(ConnectMethodDto),

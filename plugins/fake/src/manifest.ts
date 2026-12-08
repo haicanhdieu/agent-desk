@@ -2,7 +2,7 @@ import type { ProviderManifest } from '@agentdesk/plugin-sdk';
 
 export const fakeManifest: ProviderManifest = {
   id: 'fake',
-  contractVersion: '1.0.0',
+  contractVersion: '2.0.0',
   displayName: 'Fake',
   logo: null,
   changeRequestLabel: 'Pull request',
@@ -24,7 +24,7 @@ export const fakeManifest: ProviderManifest = {
     },
   ],
   intake: ['webhook', 'polling'],
-  offers: { code: true, board: true, identity: false, directory: true },
+  offers: { code: true, board: true, directory: true },
   secretShapes: ['fake-secret-[A-Za-z0-9]+'],
   webhookTip: 'Test provider: webhooks work when the deployment sets FAKE_WEBHOOK_SECRET.',
   docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/local-dev.md',
@@ -32,7 +32,7 @@ export const fakeManifest: ProviderManifest = {
 
 export const fakeBoardManifest: ProviderManifest = {
   id: 'fake-board',
-  contractVersion: '1.0.0',
+  contractVersion: '2.0.0',
   displayName: 'Fake board',
   logo: null,
   changeRequestLabel: 'Change request',
@@ -50,6 +50,6 @@ export const fakeBoardManifest: ProviderManifest = {
     },
   ],
   intake: ['webhook', 'polling'],
-  offers: { code: false, board: true, identity: false, directory: true },
+  offers: { code: false, board: true, directory: true },
   secretShapes: ['fake-secret-[A-Za-z0-9]+'],
 };

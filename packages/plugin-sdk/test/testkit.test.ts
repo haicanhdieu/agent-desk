@@ -18,7 +18,7 @@ const SECRET = 'tok_0123456789abcdef';
 
 const manifest: ProviderManifest = {
   id: 'stub',
-  contractVersion: '1.4.0',
+  contractVersion: '2.4.0',
   displayName: 'Stub',
   logo: null,
   changeRequestLabel: 'Pull request',
@@ -33,7 +33,7 @@ const manifest: ProviderManifest = {
     },
   ],
   intake: ['webhook'],
-  offers: { code: true, board: true, identity: false },
+  offers: { code: true, board: true },
   secretShapes: ['tok_[0-9a-f]{16}'],
 };
 
@@ -307,7 +307,7 @@ describe('runContractChecks', () => {
   });
 
   it('a manifest with another contract major fails', async () => {
-    const pkg = stubPackage({ manifest: { ...manifest, contractVersion: '2.0.0' } });
+    const pkg = stubPackage({ manifest: { ...manifest, contractVersion: '1.0.0' } });
     const report = await runContractChecks({ pkg, deps, fixtures });
     expect(failed(report)).toContain('contractVersion major matches');
   });
@@ -366,7 +366,7 @@ describe('runContractChecks', () => {
   });
 
   it('an offered part that is missing fails', async () => {
-    const pkg = stubPackage({ manifest: { ...manifest, offers: { ...manifest.offers, identity: true } } });
+    const pkg = stubPackage({ manifest: { ...manifest, offers: { ...manifest.offers, directory: true } } });
     const report = await runContractChecks({ pkg, deps, fixtures });
     expect(failed(report)).toContain('declared parts exist');
   });
