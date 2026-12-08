@@ -63,6 +63,15 @@ describe('manifest', () => {
     expect(jiraManifest.changeRequestLabel).toBe('Pull request');
     expect(new RegExp(jiraManifest.secretShapes[0] ?? '').test(API_TOKEN)).toBe(true);
   });
+
+  it('jira: tip and setup guide link', () => {
+    expect(jiraManifest.webhookTip).toBe(
+      'Webhooks need a Jira account that is allowed to create webhooks (Jira admin).',
+    );
+    expect(jiraManifest.docsUrl).toBe(
+      'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-jira.md',
+    );
+  });
 });
 
 describe('completeConnect', () => {
@@ -254,36 +263,58 @@ describe('refreshCredential', () => {
   });
 });
 
-describe('registerWebhook', () => {
+describe('registerWebhookTarget', () => {
   const ctx: ConnectionContext = {
     connectionId: 'c1',
     externalId: '5b10a2844c20165700ede21g',
     config: { apiBase: SITE, siteUrl: SITE },
     credential: { email: 'mia@example.com', apiToken: API_TOKEN },
   };
-  const url = 'https://desk.test/api/webhooks/jira/c1';
+  const url = 'https://desk.test/webhooks/jira/o1/c1';
 
-  it('registers one comment_created webhook carrying the secret', async () => {
+  it('jira: registers once with scope account', async () => {
     const { connect, calls } = connectOf([
       { method: 'GET', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 200, body: [] },
       { method: 'POST', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 201, body: {} },
     ]);
-    await connect.registerWebhook?.(ctx, { url, secret: 'hook-secret-1' });
+    await expect(connect.registerWebhookTarget?.(ctx, { url, secret: 'hook-secret-1', path: 'ABC' })).resolves.toEqual({
+      status: 'registered',
+      scope: 'account',
+    });
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
       { name: 'Agent Desk', url, events: ['comment_created'], excludeBody: false, secret: 'hook-secret-1' },
     ]);
   });
 
-  it('leaves an existing webhook for the same url alone', async () => {
+  it('jira: the same site hook answers any path and a second path adds no hook', async () => {
     const { connect, calls } = connectOf([
       { method: 'GET', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 200, body: [{ url, name: 'Agent Desk' }] },
     ]);
-    await connect.registerWebhook?.(ctx, { url, secret: 'hook-secret-1' });
+    for (const path of ['ABC', 'XYZ', '']) {
+      await expect(connect.registerWebhookTarget?.(ctx, { url, secret: 'hook-secret-1', path })).resolves.toEqual({
+        status: 'registered',
+        scope: 'account',
+      });
+    }
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+
+  it('jira: existing site hook reused', async () => {
+    const { connect, calls } = connectOf([
+      { method: 'GET', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 200, body: [{ url, name: 'Agent Desk' }] },
+    ]);
+    await connect.registerWebhookTarget?.(ctx, { url, secret: 'hook-secret-1', path: 'ABC' });
     expect(calls.map((c) => c.method)).toEqual(['GET']);
   });
 
-  it('a credential that may not administer webhooks has to reconnect', async () => {
+  it('jira: 403 → throws PluginError', async () => {
     const { connect } = connectOf([{ method: 'GET', url: `${SITE}/rest/webhooks/1.0/webhook`, status: 403 }]);
-    await expect(connect.registerWebhook?.(ctx, { url, secret: 's' })).rejects.toMatchObject({ code: 'reauth' });
+    await expect(connect.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'ABC' })).rejects.toMatchObject({
+      code: 'reauth',
+    });
+  });
+
+  it('jira: registerWebhook is gone, the host uses registerWebhookTarget', () => {
+    expect(connectOf([]).connect.registerWebhook).toBeUndefined();
   });
 });

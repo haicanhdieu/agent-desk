@@ -21,9 +21,23 @@ describe('Jira provider contract', () => {
       { method: 'POST', url: `${SITE}/rest/api/3/search/jql`, status: 200, body: json('search.comments.json') },
       { method: 'GET', url: /\/rest\/api\/3\/issue\/ABC-12\?/, status: 200, body: json('issue.json') },
     ]);
+    // Jira keeps the site hooks: a POST adds one, a GET lists them, so "registering twice" can be counted.
+    const hooks: { url: string }[] = [];
+    const fetchWithHooks: typeof fetch = (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url === `${SITE}/rest/webhooks/1.0/webhook`) {
+        if (method === 'GET') return Promise.resolve(new Response(JSON.stringify(hooks), { status: 200 }));
+        if (method === 'POST') {
+          hooks.push(JSON.parse(String(init?.body)) as { url: string });
+          return Promise.resolve(new Response('{}', { status: 201 }));
+        }
+      }
+      return t.fetch(input, init);
+    };
     const deps: PluginDeps = {
       config: { JIRA_CLIENT_ID: 'cid', JIRA_CLIENT_SECRET: 'csecret' },
-      fetch: t.fetch,
+      fetch: fetchWithHooks,
       now: () => new Date('2026-11-12T10:00:00Z'),
       publicOrigin: 'https://desk.test',
       log: { warn: () => undefined },
@@ -47,6 +61,12 @@ describe('Jira provider contract', () => {
           expectSide: 'board',
           badHeaders: { 'x-hub-signature': sign(rawBody, 'wrong') },
         },
+        webhookTarget: {
+          path: 'ABC',
+          url: 'https://desk.test/webhooks/jira/o1/c1',
+          secret: SECRET,
+          countHooks: () => Promise.resolve(hooks.length),
+        },
         boardPath: 'ABC',
         ticketRef: 'ABC-12',
         form: { methodId: 'token', fields: { site: 'acme.atlassian.net', email: 'mia@example.com', apiToken } },
@@ -54,6 +74,8 @@ describe('Jira provider contract', () => {
     });
 
     expect(report.failures).toEqual([]);
+    expect(report.checks.map((c) => c.name)).toContain('registering twice creates one hook');
+    expect(hooks).toHaveLength(1);
     expect(report.checks.length).toBeGreaterThan(10);
   });
 });

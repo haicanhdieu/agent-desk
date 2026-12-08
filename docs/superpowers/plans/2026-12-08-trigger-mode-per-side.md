@@ -277,11 +277,11 @@ graph LR
 - Produces: Trello `registerWebhookTarget(ctx, { url, path: boardId })`: no `TRELLO_API_SECRET` → `{ status: 'skipped', reason: 'secret_missing', scope: 'connection' }`; pasted key ≠ `TRELLO_API_KEY` → `{ status: 'skipped', reason: 'key_not_deployment', scope: 'connection' }`; existing webhook for `callbackURL === url` and `idModel === boardId` → registered/target with no POST; else POST one. Jira: one site hook, returns `{ status: 'registered', scope: 'account' }` whatever `path` is; an existing hook for `url` is reused. `registerWebhook` removed from both.
 - Manifests: tips verbatim from the spec table (trello, jira); `docsUrl` absolute https to `connect-trello.md` / `connect-jira.md`.
 
-- [ ] **Step 1: Write failing tests:** `trello: without the deployment secret returns skipped secret_missing` (spec failing-first test), `trello: a pasted key that is not the deployment key returns skipped key_not_deployment with scope connection`, `trello: existing webhook for url and board → registered, no POST`, `trello: new board → one POST`, `trello: no cap (no listing of other boards)`, `jira: registers once with scope account`, `jira: existing site hook reused`, `jira: 403 → throws PluginError` (code per existing error mapping), contract tests with `webhookTarget` fixtures and manifest field asserts.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-trello test` and `pnpm --filter @agentdesk/plugin-jira test`; expect FAIL.
-- [ ] **Step 3: Implement** both plugins.
-- [ ] **Step 4: Run** the same commands plus `typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugins): register Trello board and Jira site webhooks on demand`.
+- [x] **Step 1: Write failing tests:** `trello: without the deployment secret returns skipped secret_missing` (spec failing-first test), `trello: a pasted key that is not the deployment key returns skipped key_not_deployment with scope connection`, `trello: existing webhook for url and board → registered, no POST`, `trello: new board → one POST`, `trello: no cap (no listing of other boards)`, `jira: registers once with scope account`, `jira: existing site hook reused`, `jira: 403 → throws PluginError` (code per existing error mapping), contract tests with `webhookTarget` fixtures and manifest field asserts.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-trello test` and `pnpm --filter @agentdesk/plugin-jira test`; expect FAIL.
+- [x] **Step 3: Implement** both plugins.
+- [x] **Step 4: Run** the same commands plus `typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(plugins): register Trello board and Jira site webhooks on demand`.
 
 ### Task 5: Fake plugin: scripted registration outcomes and a hooks list
 

@@ -22,9 +22,23 @@ describe('Trello provider contract', () => {
       },
       { method: 'GET', url: /\/boards\/5f1a2b3c4d5e6f7a8b9c0d1e\/cards\/12\?/, status: 200, body: json('card.json') },
     ]);
+    // Trello keeps the hooks: a POST adds one, a GET lists them, so "registering twice" can be counted.
+    const hooks: unknown[] = [];
+    const fetchWithHooks: typeof fetch = (input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && /\/tokens\/[^/]+\/webhooks/.test(url)) {
+        return Promise.resolve(new Response(JSON.stringify(hooks), { status: 200 }));
+      }
+      if (method === 'POST' && url === `${API}/webhooks`) {
+        hooks.push(JSON.parse(String(init?.body)));
+        return Promise.resolve(new Response('{"id":"w1"}', { status: 200 }));
+      }
+      return t.fetch(input, init);
+    };
     const deps: PluginDeps = {
-      config: { TRELLO_API_KEY: 'deploy-key', TRELLO_API_SECRET: 'app-secret' },
-      fetch: t.fetch,
+      config: { TRELLO_API_KEY: 'k'.repeat(32), TRELLO_API_SECRET: 'app-secret' },
+      fetch: fetchWithHooks,
       now: () => new Date('2026-11-12T10:00:00Z'),
       publicOrigin: 'https://desk.test',
       log: { warn: () => undefined },
@@ -54,6 +68,12 @@ describe('Trello provider contract', () => {
           expectSide: 'board',
           badHeaders: { 'x-trello-webhook': 'wrong' },
         },
+        webhookTarget: {
+          path: '5f1a2b3c4d5e6f7a8b9c0d1e',
+          url: 'https://desk.test/webhooks/trello/o1/c1',
+          secret: 'unused',
+          countHooks: () => Promise.resolve(hooks.length),
+        },
         boardPath: '5f1a2b3c4d5e6f7a8b9c0d1e',
         ticketRef: '12',
         form: { methodId: 'key', fields: { apiKey: 'k'.repeat(32), token } },
@@ -61,6 +81,8 @@ describe('Trello provider contract', () => {
     });
 
     expect(report.failures).toEqual([]);
+    expect(report.checks.map((c) => c.name)).toContain('registering twice creates one hook');
+    expect(hooks).toHaveLength(1);
     expect(report.checks.length).toBeGreaterThan(10);
   });
 });
