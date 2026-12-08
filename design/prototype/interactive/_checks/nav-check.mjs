@@ -245,7 +245,7 @@ const menuLinks = (p) => p.$$eval('nav.s-menu a', (a) => a.map((x) => x.textCont
     eq(await p.$$eval('[role="tablist"][aria-label="Agent and project settings"]', (t) => t.length), 0, 'no tab strip on the agent page');
     await shot(p, '93-limits-from-menu');
     await p.click('nav.s-menu a:has-text("Repository connection")'); await p.waitForTimeout(250);
-    eq(await p.$$eval('main h1', (h) => h.map((x) => x.textContent)), ['Repository connection'], 'Repository connection title');
+    eq(await p.$$eval('main h1', (h) => h.map((x) => x.textContent)), ['Repository and board'], 'Repository and board title');
     await p.click('nav.s-menu a:has-text("Agents")'); await p.waitForTimeout(250);
     eq(await p.$$eval('main h1', (h) => h.map((x) => x.textContent)), ['Agents'], 'Agents title');
     await p.context().close();

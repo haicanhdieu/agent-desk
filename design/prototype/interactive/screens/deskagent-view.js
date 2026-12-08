@@ -212,7 +212,7 @@
   const retryBtn = (o) => `<button class="btn"${L(o, 'data-act="ag-retry"')}>${IC.refresh}Retry</button>`;
 
   /* ---------- the four destinations of the Agent page: the project side menu opens each one, no tab strip ---------- */
-  const DEST = { agents: ['Agents', ''], github: ['Repository connection', 'Where commands come from and where agents write.'], limits: ['Limits', 'Applies to every agent in this project.'], danger: ['Danger zone', ''] };
+  const DEST = { agents: ['Agents', ''], github: ['Repository and board', 'Where commands come from, and where agents write.'], limits: ['Limits', 'Applies to every agent in this project.'], danger: ['Danger zone', ''] };
   V.DEST = DEST;
   V.main = function (o) {
     const d = DEST[o.tab] || DEST.agents;
@@ -566,6 +566,106 @@ ${status}${view || f.mode === 'gone' ? '' : '<p class="faint" style="font-size:1
       : `<button class="btn ghost sm"${L(o, 'data-act="gh-ping"')}>${IC.refresh13}Send test ping</button>`;
     const body = `${kv(rows)}<div class="row" style="gap:8px"><a href="https://github.com/" class="btn sm"${o.live ? ' target="_blank" rel="noopener"' : ''}>${IC.ext}Manage installation on GitHub</a>${act}</div>${g.refused ? banner('err', IC.warn, 'Polling is paused: the connection’s token was revoked. Reconnect it, then check again.') : ''}`;
     return panelPad(section('Repository connection', 'Where commands come from and where agents write.', body));
+  };
+
+  /* ---------- Repository and board tab: one trigger mode per side (spec 2026-12-07 trigger-mode-per-side) ---------- */
+  // Reason and fix by WebhookReason code (spec "Copy"). N = noun ("repository" | "board"), P = provider display name.
+  const WH_REASON = {
+    no_permission: (N) => ['the account cannot add webhooks to this ' + N + '.', 'Reconnect with an account that can, or use Polling.'],
+    key_not_deployment: () => ['the key is not this deployment’s key.', 'Reconnect with the deployment’s key, or use Polling.'],
+    secret_missing: () => ['webhooks are not set up on this deployment.', 'Ask your operator to set them up, or use Polling.'],
+    deployment_not_ready: () => ['webhooks are not set up on this deployment.', 'Ask your operator to set them up, or use Polling.'],
+    reauth: () => ['the sign-in expired.', 'Reconnect, then try again.'],
+    not_found: (N, P) => [P + ' could not find this ' + N + '.', 'Check it still exists and the account can see it, or use Polling.'],
+    rate_limited: (N, P) => [P + ' is limiting requests.', 'Try again in a few minutes, or use Polling.'],
+    unavailable: (N, P) => [P + ' refused to add a webhook.', 'Try again later, or use Polling.'],
+    conflict: (N, P) => [P + ' refused to add a webhook.', 'Try again later, or use Polling.'],
+  };
+  V.WH_REASON = WH_REASON;
+  const whWhy = (code, N, P) => (WH_REASON[code] || WH_REASON.unavailable)(N, P);
+  const TIPS = {
+    GitHub: 'Webhooks need admin rights on the repository. With the GitHub App, the deployment’s GITHUB_WEBHOOK_SECRET must be set.',
+    GitLab: 'Webhooks need the Maintainer or Owner role on the GitLab project, and GitLab must be able to reach this Agent Desk address.',
+    Trello: 'Webhooks need the deployment’s own Trello API key and secret (TRELLO_API_KEY, TRELLO_API_SECRET). A pasted key from another app can only poll.',
+    Jira: 'Webhooks need a Jira account that is allowed to create webhooks (Jira admin).',
+  };
+  V.TIPS = TIPS;
+  const guideLink = (P, o) => `<a href="#"${o && o.live ? ' data-act="conn-guide"' : ''} class="row" style="gap:4px;display:inline-flex" target="_blank" rel="noopener noreferrer" aria-label="Setup guide for ${esc(P)} (opens in a new tab)">Setup guide${IC.ext}</a>`;
+  // reason block: why, fix, tip, guide. kind: 'help' (muted, under the row), 'alert' (role=alert, save failed)
+  function whBlock(id, head, code, side, o, kind) {
+    const [why, fix] = whWhy(code, side.noun, side.provider);
+    const tip = TIPS[side.provider];
+    const inner = `<span style="font-size:13px;${kind === 'alert' ? 'color:var(--fail)' : ''}"><b style="font-weight:${kind === 'alert' ? 600 : 500}">${esc(head)} ${esc(why)}</b> ${esc(fix)}</span>${tip ? `<span class="faint" style="font-size:12.5px">${esc(tip)}</span>` : ''}${guideLink(side.provider, o)}`;
+    return `<div id="${id}"${kind === 'alert' ? ' role="alert"' : ''} style="display:flex;flex-direction:column;gap:4px;${kind === 'alert' ? 'padding:8px 10px;border:1px solid #5A3431;border-radius:6px;background:#261A1A' : 'color:var(--muted)'}">${inner}</div>`;
+  }
+  V.whBlock = whBlock; V.guideLink = guideLink;
+  function trigRow(s, o, help) {
+    // s: {key, noun, provider, mode, modes[], interval, ro, phase, reasonCode, lastFailure, unavailable, saveError}
+    const dis = s.phase === 'settingUp' || s.phase === 'saving';
+    const lab = (s.key === 'repo' ? 'Repository' : 'Board') + ' trigger mode';
+    const poll = s.mode === 'polling';
+    const modeName = (m) => (m === 'webhook' ? 'Webhook' : 'Polling');
+    let ctl;
+    const ivSeg = (dis2) => `<div class="row" style="gap:10px"><span class="help" style="color:var(--text)">Check every</span><div class="seg" role="group" aria-label="${s.key === 'repo' ? 'Repository' : 'Board'} check interval">${['5 min', '10 min', '15 min', '30 min'].map((i) => `<button type="button" class="${s.interval === i ? 'on' : ''}" aria-pressed="${s.interval === i}"${dis2 ? ' disabled' : ''}${L(o, `data-act="conn-interval" data-side="${s.key}" data-id="${i}"`)}>${i}</button>`).join('')}</div></div>`;
+    if (s.ro) {
+      ctl = `<span style="font-weight:500">${modeName(s.mode)}</span>${poll ? `<span class="muted"> · check every ${esc(s.interval)}</span>` : ''}`;
+    } else if (s.modes.length < 2) { // Polling only: the mode is text, the interval stays editable
+      ctl = `<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start"><span style="font-weight:500">${modeName(s.mode)}</span>${poll ? ivSeg(dis) : ''}</div>`;
+    } else {
+      ctl = `<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start"><div class="seg" role="group" aria-label="${lab}"${dis ? ' aria-disabled="true"' : ''}${s.phase === 'failed' || s.saveError ? ` aria-invalid="true" aria-describedby="trig-${s.key}-e"` : ''}>${['webhook', 'polling'].map((m) => `<button type="button" class="${s.mode === m ? 'on' : ''}" aria-pressed="${s.mode === m}"${dis ? ' disabled' : ''}${L(o, `data-act="conn-mode" data-side="${s.key}" data-id="${m}"`)}>${modeName(m)}</button>`).join('')}</div>${poll ? `<div class="row" style="gap:10px"><span class="help" style="color:var(--text)">Check every</span><div class="seg" role="group" aria-label="${s.key === 'repo' ? 'Repository' : 'Board'} check interval">${['5 min', '10 min', '15 min', '30 min'].map((i) => `<button type="button" class="${s.interval === i ? 'on' : ''}" aria-pressed="${s.interval === i}"${dis ? ' disabled' : ''}${L(o, `data-act="conn-interval" data-side="${s.key}" data-id="${i}"`)}>${i}</button>`).join('')}</div></div>` : ''}</div>`;
+      if (s.modes.length < 2) ctl = '';
+    }
+    let extra = '';
+    if (s.phase === 'settingUp') extra = `<span class="row st st-starting" role="status" style="font-size:13px;gap:6px;font-weight:400"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="20 14"/></svg>Setting up the webhook…</span>`;
+    else if (s.phase === 'failed') extra = whBlock(`trig-${s.key}-e`, 'Could not set up the webhook:', s.reasonCode, s, o, 'alert');
+    else if (s.saveError) extra = `<span id="trig-${s.key}-e" role="alert" class="ferr">Something went wrong. Try again.</span>`;
+    else if (s.phase === 'checking') extra = `<span class="row st st-starting" role="status" style="font-size:13px;gap:6px;font-weight:400"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="20 14"/></svg>Checking the webhook…</span>`;
+    else if (s.unavailable) extra = whBlock(`trig-${s.key}-h`, 'Webhook is not available for this connection:', s.unavailable, s, o, 'help');
+    else if (s.lastFailure && poll) extra = whBlock(`trig-${s.key}-h`, 'Last webhook setup failed:', s.lastFailure, s, o, 'help');
+    else if (s.appLevel) extra = `<span class="muted" style="font-size:12.5px">Delivered by the app; this ${s.noun} needs no webhook of its own.</span>`;
+    return `<div style="display:flex;flex-direction:column;gap:6px">${ctl}${extra}${help ? `<span class="faint" style="font-size:12.5px">${esc(help)}</span>` : ''}</div>`;
+  }
+  const MODE_HELP = 'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later. Only the chosen mode starts runs.';
+  const SAME_HELP = 'Covers the repository and the board. Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.';
+  function sideSection(s, o, opts) {
+    const rows = [['Connection', { html: esc(s.connLabel) }], ['Status', { html: okLine('Working'), cls: 'row', style: 'gap:6px' }], [s.key === 'repo' ? 'Repository' : 'Board', { html: esc(s.path), cls: 'mono' }]];
+    if (opts.showTrigger) {
+      rows.push(['Trigger mode', { html: trigRow(s, o, opts.same ? SAME_HELP : MODE_HELP) }]);
+      if (s.mode === 'webhook') rows.push(['Last event', { html: s.phase === 'checking' ? '<span class="muted">Checking the webhook…</span>' : s.lastEvent === 'none yet' ? '<span class="muted">none yet</span>' : okLine(esc(s.lastEvent)), cls: 'row', style: 'gap:6px' }]);
+      else rows.push(['Last checked', { html: okLine(esc(s.lastChecked || '20s ago, no new comments (polling)')), cls: 'row', style: 'gap:6px' }]);
+    }
+    if (s.key === 'repo') rows.push(['Default branch', { html: 'main <span class="faint" style="font-family:var(--sans)">protected, bot can commit skills</span>', cls: 'mono' }]);
+    let warn = '';
+    if (s.phase === 'missing' && s.mode === 'webhook') {
+      const [why] = whWhy(s.missingReason || 'no_permission', s.noun, s.provider);
+      const tip = TIPS[s.provider];
+      warn = `<div class="banner warn" role="status" aria-live="polite" style="align-items:center"><span class="b-ico">${IC.warn}</span><div class="grow" style="display:flex;flex-direction:column;gap:2px"><b style="font-weight:600">No webhook on ${esc(s.provider)}</b><span style="font-size:13px" class="muted">Comments on this ${s.noun} do not start runs. ${esc(why.charAt(0).toUpperCase() + why.slice(1))}${tip ? ' ' + esc(tip) : ''}</span></div>${s.ro ? '' : `<button class="btn sm"${L(o, `data-act="conn-switch" data-side="${s.key}"`)}>Switch to polling</button>`}</div>`;
+    }
+    const desc = s.key === 'repo' ? 'Where agents write code.' : 'Where commands come from.';
+    return section(s.key === 'repo' ? 'Repository' : 'Board', desc, warn + kv(rows));
+  }
+  V.conn = function (c, o) {
+    // c: {state, same, repo:side, board:side}
+    if (c.state === 'loading') {
+      const bar = (w) => `<span aria-hidden="true" style="display:block;height:30px;width:${w};background:var(--raised);border-radius:6px"></span>`;
+      return panelPad(['Repository', 'Board'].map((t) => section(t, '', `<div role="status" aria-busy="true" style="display:flex;flex-direction:column;gap:8px">${SR('Loading the ' + t.toLowerCase() + ' connection')}<span aria-hidden="true" style="display:flex;flex-direction:column;gap:8px">${bar('100%')}${bar('100%')}${bar('60%')}</span></div>`)).join(''));
+    }
+    if (c.state === 'error') {
+      return panelPad(section('Repository and board', '', banner('err', IC.warn, 'Could not load the connection. Try again.', '', 'req_01JDE7Q3M9KT', retryBtn(o))));
+    }
+    const r = c.repo; const b = c.board;
+    const html = sideSection(r, o, { showTrigger: !c.same }) + sideSection(b, o, { showTrigger: true, same: c.same });
+    const anyPoll = (c.same ? [b] : [r, b]).some((s) => s.mode === 'polling');
+    const foot = anyPoll && !b.ro ? `<span class="muted" style="font-size:13px;margin-right:auto;align-self:center">Checks only the sides on Polling.</span><button class="btn"${c.checking ? ' disabled aria-busy="true"' : ''}${L(o, 'data-act="conn-check"')}>${IC.refresh13}${c.checking ? 'Checking…' : 'Check now'}</button>` : '';
+    const refused = c.refused ? `<div style="padding:12px 40px 0">${banner('err', IC.warn, 'Polling is paused: the connection’s token was revoked. Reconnect it, then check again.')}</div>` : '';
+    return refused + panelPad(html, foot);
+  };
+  // Seed data for one project (mixed: GitHub App repository, Jira board). Used by the live screen and the board generator.
+  V.connSide = function (key, over) {
+    const base = key === 'repo'
+      ? { key, noun: 'repository', provider: 'GitHub', connLabel: 'GitHub, harbor-labs', path: 'harbor-labs/invoicer-api', mode: 'polling', modes: ['webhook', 'polling'], interval: '5 min', appLevel: true, lastEvent: 'none yet', lastChecked: '20s ago, no new comments (polling)' }
+      : { key, noun: 'board', provider: 'Jira', connLabel: 'Jira, harbor-labs.atlassian.net', path: 'ACME', mode: 'polling', modes: ['webhook', 'polling'], interval: '5 min', lastEvent: 'none yet', lastChecked: '20s ago, no new comments (polling)' };
+    return Object.assign(base, over || {});
   };
 
   /* ---------- Limits tab ---------- */
