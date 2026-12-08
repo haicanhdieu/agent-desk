@@ -300,32 +300,56 @@ describe('migration 0059: poll_cursors keyed by (project_id, side)', () => {
   });
 });
 
-describe('migration 0057: linked_accounts backfilled from sign-in accounts', () => {
+describe('migration 0064: linked_accounts dropped (BR-26)', () => {
+  const orgId = randomUUID();
   let old: Awaited<ReturnType<typeof startPgAt>>;
+  let runId = '';
   const run = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> =>
     query<T>(old.ownerUrl, sql, params);
-
-  const addUser = (id: string) =>
-    run(`insert into "user" (id, name, email, handle) values ($1, $1, $1 || '@x.io', $1)`, [id]);
-  const addAccount = (id: string, userId: string, providerId: string, accountId: string) =>
-    run(
-      `insert into account (id, account_id, provider_id, user_id, created_at, updated_at)
-       values ($1, $2, $3, $4, now(), now())`,
-      [id, accountId, providerId, userId],
-    );
+  const inOrg = async <T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  };
 
   beforeAll(async () => {
-    old = await startPgAt('0056_change_request_ref');
-    for (const u of ['u-gh', 'u-fake', 'u-pw', 'u-a', 'u-b', 'u-two']) await addUser(u);
-    await addAccount('a1', 'u-gh', 'github', '1001');
-    await addAccount('a2', 'u-fake', 'fake', 'dev-user');
-    await addAccount('a3', 'u-pw', 'credential', 'u-pw');
-    // The same GitHub account held by two users: ambiguous, so skipped (fail closed).
-    await addAccount('a4', 'u-a', 'github', '2002');
-    await addAccount('a5', 'u-b', 'github', '2002');
-    // One user with two accounts at one provider.
-    await addAccount('a6', 'u-two', 'github', '3003');
-    await addAccount('a7', 'u-two', 'github', '3004');
+    old = await startPgAt('0063_delete_oauth_connections');
+    await run(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [orgId]);
+    await run(`insert into "user" (id, name, email, handle) values ('u-own', 'u-own', 'u-own@x.io', 'u-own')`);
+    await run(
+      `insert into linked_accounts (user_id, provider, external_id, login)
+       values ('u-own', 'github', '1001', 'owner-login'), ('u-own', 'fake', 'dev-user', 'dev')`,
+    );
+    const conn = (
+      await inOrg<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, config)
+         values ($1, 'fake', '{"code":true,"board":true}', 'fake', 'acct', '{"method":"token"}') returning id`,
+        [orgId],
+      )
+    )[0]?.id;
+    const proj = (
+      await inOrg<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'p', 'fake/repo', $2, $2) returning id`,
+        [orgId, conn],
+      )
+    )[0]?.id;
+    runId =
+      (
+        await inOrg<{ id: string }>(
+          `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source, owner_user_id)
+           values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual', 'u-own') returning id`,
+          [orgId, proj],
+        )
+      )[0]?.id ?? '';
     await old.migrateRest();
   }, 180_000);
 
@@ -333,36 +357,22 @@ describe('migration 0057: linked_accounts backfilled from sign-in accounts', () 
     await old?.stop();
   });
 
-  it('0057 backfills each GitHub and fake sign-in account as one linked account', async () => {
-    const rows = await run<{ user_id: string; provider: string; external_id: string; login: string }>(
-      `select user_id, provider, external_id, login from linked_accounts
-       where user_id in ('u-gh', 'u-fake', 'u-pw', 'u-two') order by user_id, external_id`,
-    );
-    expect(rows).toEqual([
-      { user_id: 'u-fake', provider: 'fake', external_id: 'dev-user', login: 'u-fake' },
-      { user_id: 'u-gh', provider: 'github', external_id: '1001', login: 'u-gh' },
-      { user_id: 'u-two', provider: 'github', external_id: '3003', login: 'u-two' },
-      { user_id: 'u-two', provider: 'github', external_id: '3004', login: 'u-two' },
-    ]);
-  });
-
-  it('an account held by two users is skipped', async () => {
-    const rows = await run(`select 1 from linked_accounts where external_id = '2002'`);
+  it('0064 drops the linked_accounts table', async () => {
+    const rows = await run(`select 1 from pg_tables where schemaname = 'public' and tablename = 'linked_accounts'`);
     expect(rows).toEqual([]);
   });
 
-  it('no unique index on (user_id, provider)', async () => {
-    const rows = await run<{ indexdef: string }>(
-      `select indexdef from pg_indexes
-       where tablename = 'linked_accounts' and indexdef ilike 'create unique%' and indexname <> 'linked_accounts_pkey'`,
+  it('0064 copies nothing into provider_user_mappings', async () => {
+    const rows = await inOrg(`select 1 from provider_user_mappings`);
+    expect(rows).toEqual([]);
+  });
+
+  it('0064 keeps earlier runs and their owners', async () => {
+    const rows = await inOrg<{ id: string; owner_user_id: string }>(
+      `select id, owner_user_id from runs where org_id = $1`,
+      [orgId],
     );
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.indexdef).toMatch(/\(provider, external_id\)/);
-    const plain = await run<{ indexdef: string }>(
-      `select indexdef from pg_indexes where indexname = 'linked_accounts_user_provider_idx'`,
-    );
-    expect(plain[0]?.indexdef).toMatch(/\(user_id, provider\)/);
-    expect(plain[0]?.indexdef).not.toMatch(/unique/i);
+    expect(rows).toEqual([{ id: runId, owner_user_id: 'u-own' }]);
   });
 });
 
@@ -3329,7 +3339,7 @@ describe('migrations 0062 and 0063: provider user mappings, and OAuth connection
     );
 
   beforeAll(async () => {
-    old = await startPgAt('0059_poll_cursor_side');
+    old = await startPgAt('0061_inbound_events_project_key');
     await copyTemplates(orgA);
     await copyTemplates(orgB);
     const person = await connection(orgA, 'person', { method: 'person' });

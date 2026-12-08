@@ -478,6 +478,16 @@ describe('resource_allocations', () => {
   });
 });
 
+describe('linked_accounts is gone (BR-26)', () => {
+  it('the app role cannot select it: the table no longer exists', async () => {
+    const err = await db.pool.query('select 1 from linked_accounts').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(pgCode(err)).toBe('42P01');
+  });
+});
+
 describe('project_env_vars constraints', () => {
   type Row = { name?: string; kind?: string; value?: string | null; size?: number; project?: string };
   const insertRow = (r: Row = {}) =>

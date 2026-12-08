@@ -861,11 +861,11 @@ graph LR
 - Consumes: no remaining reader of `linkedAccounts` (Tasks 5, 6, 14, 21).
 - Produces: `linked_accounts` no longer exists; `agentdesk_app` has no grant on it; the `linkedAccounts` Drizzle export is gone.
 
-- [ ] **Step 1: Write failing tests** in `migrate.int.test.ts` (BR-26): with seeded `linked_accounts` rows, 0062 drops the table, copies nothing into `provider_user_mappings`, and keeps earlier runs and their owners; `rls.int.test.ts` and `functions.int.test.ts` no longer reference the table and assert the app role cannot select it.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test`; expected FAIL.
-- [ ] **Step 3: Implement** 0062, schema removal, journal and sha256; confirm `pnpm typecheck` repo-wide has no `linkedAccounts` reference left.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/db test` and `pnpm typecheck`; expected PASS.
-- [ ] **Step 5: Commit** `feat(db): drop linked_accounts`.
+- [x] **Step 1: Write failing tests** in `migrate.int.test.ts` (BR-26): with seeded `linked_accounts` rows, 0062 drops the table, copies nothing into `provider_user_mappings`, and keeps earlier runs and their owners; `rls.int.test.ts` and `functions.int.test.ts` no longer reference the table and assert the app role cannot select it.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test`; expected FAIL.
+- [x] **Step 3: Implement** 0062, schema removal, journal and sha256; confirm `pnpm typecheck` repo-wide has no `linkedAccounts` reference left.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/db test` and `pnpm typecheck`; expected PASS.
+- [x] **Step 5: Commit** `feat(db): drop linked_accounts`.
 
 ---
 
