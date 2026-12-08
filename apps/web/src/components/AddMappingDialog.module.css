@@ -1,0 +1,29 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.lookup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lookup > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.switch {
+  align-self: flex-start;
+  color: var(--accent);
+}
+.request {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-12);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.request code {
+  color: var(--text);
+  font-size: var(--fs-12);
+}

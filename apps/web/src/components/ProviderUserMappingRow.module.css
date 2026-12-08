@@ -1,0 +1,44 @@
+.who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.login {
+  font-family: var(--mono);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.id {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+.name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.email {
+  font-size: var(--fs-12_5);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.actions {
+  text-align: right;
+}
+
+/* Phone: a row is a card (DataTable cards); the Remove button sits at the end. */
+@media (max-width: 639px) {
+  tr > td.actions {
+    justify-content: flex-end;
+  }
+}

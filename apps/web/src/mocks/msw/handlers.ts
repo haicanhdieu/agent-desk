@@ -40,6 +40,7 @@ import {
   type SetupTestDto,
   type SkillChangeResponse,
   type SkillDto,
+  type UserMappingDto,
 } from '@agentdesk/contracts';
 import { delay, http, type HttpHandler } from 'msw';
 import { authHandlers } from './auth-handlers';
@@ -61,6 +62,8 @@ import { listLinkedAccounts, signInMethods, startLink, unlinkAccount } from './p
 import type { MockRun } from '../dto/runs';
 import { assignmentFixtures, roleFixtures } from '../dto/access';
 import { boardFixtures } from '../dto/boards';
+import { ids, MOCK_NOW } from '../dto/ids';
+import { providerUserFixtures, unmappableProviderUsers, userMappingFixtures } from '../dto/userMappings';
 import { checklistFixtures } from '../dto/invitations';
 import { promptPreviewFixture } from '../dto/rules';
 import { slowActionRuns, transcriptBehaviours } from '../dto/sessionRuns';
@@ -399,6 +402,60 @@ const slow = () => new Promise<void>((resolve) => setTimeout(resolve, SLOW_MS));
 /** Transcript requests that already failed once in this page load (failOnce); a reset starts over. */
 const failedOnce = new Set<number>();
 mockDb.onReset(() => failedOnce.clear());
+
+/**
+ * How the connection's directory answers the Provider users page: normally, "could not be reached" (503), or "no longer
+ * accepts this connection" (409). A reset puts it back to normal.
+ */
+export type ProviderUsersScenario = 'ok' | 'unavailable' | 'reauthorization-required';
+let providerUsersScenario: ProviderUsersScenario = 'ok';
+export function setProviderUsersScenario(scenario: ProviderUsersScenario): void {
+  providerUsersScenario = scenario;
+}
+
+/** The user mappings of the mock org (the seeded GitHub connection starts with four). A reset starts over. */
+let userMappings: UserMappingDto[] = structuredClone(userMappingFixtures);
+let createdMappings = 0;
+mockDb.onReset(() => {
+  userMappings = structuredClone(userMappingFixtures);
+  createdMappings = 0;
+  providerUsersScenario = 'ok';
+});
+
+/** The connection of the signed-in org, or 404 (another org's connection is never revealed). */
+function connectionOfOrg(connectionId: string): void {
+  const { orgId } = session();
+  if (!db().connections.some((c) => c.id === connectionId && c.orgId === orgId)) throw notFound('Connection');
+}
+
+/** A refusal with the machine code in `errors[].detail`, as the API sends it. */
+const mappingRefusal = (status: 409 | 422, pointer: string, code: string) =>
+  new Problem({
+    status,
+    title: status === 409 ? 'Conflict' : 'Unprocessable Entity',
+    type: status === 409 ? 'conflict' : 'validation',
+    errors: [{ pointer, detail: code }],
+  });
+
+/** What the provider answers when the directory cannot be used (the scenario), or nothing. */
+function refuseDirectory(): void {
+  if (providerUsersScenario === 'unavailable') {
+    throw new Problem({
+      status: 503,
+      title: 'Service Unavailable',
+      type: PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
+      detail: 'The provider is not available right now. Try again later.',
+    });
+  }
+  if (providerUsersScenario === 'reauthorization-required') {
+    throw new Problem({
+      status: 409,
+      title: 'Conflict',
+      type: PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
+      detail: 'The connection must be connected again.',
+    });
+  }
+}
 
 function projectRow(projectId: string): ProjectRow {
   const { orgId } = session();
@@ -828,6 +885,59 @@ const impl: Impl = {
     const { orgId } = session();
     if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
     return db().repos[params.connectionId] ?? [];
+  },
+  'connections.userMappingsList': ({ params, query }) => {
+    connectionOfOrg(params.connectionId);
+    return slicePage(
+      userMappings.filter((m) => m.connectionId === params.connectionId),
+      query,
+    );
+  },
+  'connections.userMappingsCreate': ({ params, body }) => {
+    const { orgId } = session();
+    connectionOfOrg(params.connectionId);
+    const member = db().members[orgId]?.find((m) => m.userId === body.userId);
+    if (!member) throw mappingRefusal(422, '/userId', 'user_not_member');
+    refuseDirectory();
+    // The id or login typed, resolved the way the plugin's lookup does: by the stable id, or by the login.
+    const ref = body.providerUserId.trim().toLowerCase();
+    const found = providerUserFixtures.find((u) => u.providerUserId === ref || u.login.toLowerCase() === ref);
+    if (!found) throw mappingRefusal(422, '/providerUserId', 'provider_user_not_found');
+    if (found.providerUserId in unmappableProviderUsers) {
+      throw mappingRefusal(422, '/providerUserId', 'provider_user_unmappable');
+    }
+    if (userMappings.some((m) => m.connectionId === params.connectionId && m.providerUserId === found.providerUserId)) {
+      throw mappingRefusal(409, '/providerUserId', 'already_mapped');
+    }
+    createdMappings += 1;
+    const row: UserMappingDto = {
+      id: ids.created(createdMappings),
+      connectionId: params.connectionId,
+      providerUserId: found.providerUserId,
+      label: found.login,
+      userId: member.userId,
+      user: { name: member.name, handle: member.handle },
+      createdAt: MOCK_NOW,
+    };
+    userMappings = [...userMappings, row];
+    return row;
+  },
+  'connections.userMappingsRemove': ({ params }) => {
+    connectionOfOrg(params.connectionId);
+    if (!userMappings.some((m) => m.id === params.mappingId && m.connectionId === params.connectionId)) {
+      throw notFound('Mapping');
+    }
+    userMappings = userMappings.filter((m) => m.id !== params.mappingId);
+    return null;
+  },
+  'connections.providerUsers': ({ params, query }) => {
+    connectionOfOrg(params.connectionId);
+    refuseDirectory();
+    const q = (query.search ?? '').trim().toLowerCase();
+    const items = providerUserFixtures.filter(
+      (u) => q === '' || u.login.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q),
+    );
+    return { items: items.slice(0, 50) };
   },
 
   'projects.list': ({ query }) => {
@@ -1641,6 +1751,8 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'connections.install': 201,
   'connections.sync': 201,
   'connections.connectForm': 201,
+  'connections.userMappingsCreate': 201,
+  'connections.userMappingsRemove': 204,
   'projects.create': 201,
   'projectEnv.createVar': 201,
   'projectEnv.createSecret': 201,

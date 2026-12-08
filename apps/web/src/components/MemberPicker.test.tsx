@@ -46,6 +46,74 @@ function setup(over: Partial<MemberPickerProps> = {}) {
   return { ...handlers, ...view, props };
 }
 
+describe('MemberPicker with another kind of option', () => {
+  const options = [
+    { userId: 'p1', name: 'Kim Hale', handle: '@kim-hale', detail: 'id 4120938' },
+    { userId: 'p2', name: 'Dependabot', handle: '@dependabot', detail: 'id 49699333', disabledReason: 'Bot account' },
+  ];
+
+  it('shows the detail and, for a disabled option, the reason as text with aria-disabled', async () => {
+    const user = userEvent.setup();
+    setup({ options, total: 2 });
+    await user.click(screen.getByRole('combobox'));
+    const [kim, bot] = screen.getAllByRole('option');
+    expect(kim).toHaveTextContent('id 4120938');
+    expect(kim).not.toHaveAttribute('aria-disabled');
+    expect(bot).toHaveAttribute('aria-disabled', 'true');
+    expect(bot).toHaveTextContent('Bot account');
+  });
+
+  it('does not pick a disabled option, by click or by Enter', async () => {
+    const user = userEvent.setup();
+    const { onPick } = setup({ options, total: 2 });
+    const box = screen.getByRole('combobox');
+    await user.click(box);
+    await user.click(screen.getAllByRole('option')[1] as HTMLElement);
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(onPick).not.toHaveBeenCalled();
+    await user.click(screen.getAllByRole('option')[0] as HTMLElement);
+    expect(onPick).toHaveBeenCalledWith(options[0]);
+  });
+
+  it('takes its words from copy', async () => {
+    const user = userEvent.setup();
+    setup({
+      options: [],
+      total: 0,
+      query: 'zzq',
+      copy: {
+        placeholder: 'Search GitHub users',
+        noMatch: (q) => `No GitHub users match “${q}”.`,
+      },
+    });
+    const box = screen.getByRole('combobox');
+    expect(box).toHaveAttribute('placeholder', 'Search GitHub users');
+    await user.click(box);
+    expect(screen.getByText('No GitHub users match “zzq”.')).toBeInTheDocument();
+  });
+
+  it('is read only without ever opening the list', async () => {
+    const user = userEvent.setup();
+    setup({ readOnly: true });
+    const box = screen.getByRole('combobox');
+    expect(box).toHaveAttribute('readonly');
+    await user.click(box);
+    await user.keyboard('{ArrowDown}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('stays closed when told to, and still takes typing', async () => {
+    const user = userEvent.setup();
+    const { onQueryChange } = setup({ closed: true });
+    const box = screen.getByRole('combobox');
+    await user.click(box);
+    await user.keyboard('a');
+    expect(onQueryChange).toHaveBeenCalledWith('a');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(box).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
 describe('shouldLoadMore', () => {
   const base = { lastRenderedIndex: 14, loadedCount: 20, hasMore: true, loading: false };
   it('loads when the last rendered row is within 5 rows of the end', () => {

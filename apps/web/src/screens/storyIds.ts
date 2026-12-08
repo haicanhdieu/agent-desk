@@ -19,6 +19,7 @@ const connections = 'Screens/Connections';
 const systemPrompt = 'Screens/System prompt';
 const profile = 'Screens/Profile';
 const providerReturn = 'Screens/Provider return';
+const providerUsers = 'Screens/Provider users';
 
 /** The boards of design/prototype/project/canvas.json, in canvas order. */
 export const boardStories = {
@@ -685,6 +686,33 @@ export const boardStories = {
   ProjectsWebhookMissing: { title: entry, exportName: 'ProjectsWebhookMissing' },
   ProjectsMemberWebhookMissing: { title: entry, exportName: 'ProjectsMemberWebhookMissing' },
   RunsProblemsWebhookSilent: { title: runs, exportName: 'RunsProblemsWebhookSilent' },
+  ProviderUsers: { title: providerUsers, exportName: 'ProviderUsers' },
+  ProviderUsersLoading: { title: providerUsers, exportName: 'ProviderUsersLoading' },
+  ProviderUsersEmpty: { title: providerUsers, exportName: 'ProviderUsersEmpty' },
+  ProviderUsersError: { title: providerUsers, exportName: 'ProviderUsersError' },
+  ProviderUsersForbidden: { title: providerUsers, exportName: 'ProviderUsersForbidden' },
+  ProviderUsersPaged: { title: providerUsers, exportName: 'ProviderUsersPaged' },
+  ProviderUsersReadOnly: { title: providerUsers, exportName: 'ProviderUsersReadOnly' },
+  ProviderUsersNotWorking: { title: providerUsers, exportName: 'ProviderUsersNotWorking' },
+  ProviderUsersMapped: { title: providerUsers, exportName: 'ProviderUsersMapped' },
+  ProviderUsersPhone: { title: providerUsers, exportName: 'ProviderUsersPhone' },
+  ProviderUsersRemoveConfirm: { title: providerUsers, exportName: 'ProviderUsersRemoveConfirm' },
+  ProviderUsersRemoving: { title: providerUsers, exportName: 'ProviderUsersRemoving' },
+  ProviderUsersRemoveError: { title: providerUsers, exportName: 'ProviderUsersRemoveError' },
+  ProviderUsersAdd: { title: providerUsers, exportName: 'ProviderUsersAdd' },
+  ProviderUsersAddLoading: { title: providerUsers, exportName: 'ProviderUsersAddLoading' },
+  ProviderUsersAddSearch: { title: providerUsers, exportName: 'ProviderUsersAddSearch' },
+  ProviderUsersAddMember: { title: providerUsers, exportName: 'ProviderUsersAddMember' },
+  ProviderUsersAddNoMatch: { title: providerUsers, exportName: 'ProviderUsersAddNoMatch' },
+  ProviderUsersAddUnmappable: { title: providerUsers, exportName: 'ProviderUsersAddUnmappable' },
+  ProviderUsersAddListError: { title: providerUsers, exportName: 'ProviderUsersAddListError' },
+  ProviderUsersAddReauth: { title: providerUsers, exportName: 'ProviderUsersAddReauth' },
+  ProviderUsersAddTyped: { title: providerUsers, exportName: 'ProviderUsersAddTyped' },
+  ProviderUsersAddNotFound: { title: providerUsers, exportName: 'ProviderUsersAddNotFound' },
+  ProviderUsersAddFieldErrors: { title: providerUsers, exportName: 'ProviderUsersAddFieldErrors' },
+  ProviderUsersAddAlreadyMapped: { title: providerUsers, exportName: 'ProviderUsersAddAlreadyMapped' },
+  ProviderUsersAddSaving: { title: providerUsers, exportName: 'ProviderUsersAddSaving' },
+  ProviderUsersAddFormError: { title: providerUsers, exportName: 'ProviderUsersAddFormError' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;

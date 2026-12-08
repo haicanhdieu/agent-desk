@@ -4,7 +4,7 @@
   "v": 1,
   "at": "2026-11-11T16:10:42Z"
  },
- "title": "Agent Desk \u2014 PoC UI",
+ "title": "Agent Desk — PoC UI",
  "launch": {
   "view": "canvas"
  },
@@ -15,7 +15,7 @@
    "y": 0,
    "w": 1440,
    "h": 900,
-   "title": "Agent Desk PoC UI \u2014 index",
+   "title": "Agent Desk PoC UI — index",
    "expand": "fill"
   },
   "SignIn.dc.html": {
@@ -31,7 +31,7 @@
    "y": 1280,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 empty",
+   "title": "Projects — empty",
    "expand": "fill"
   },
   "Projects.dc.html": {
@@ -47,7 +47,7 @@
    "y": 2560,
    "w": 1440,
    "h": 1000,
-   "title": "Setup 1 \u2014 connect repository, webhook",
+   "title": "Setup 1 — connect repository, webhook",
    "expand": "fill"
   },
   "Setup2DefaultAgent.dc.html": {
@@ -55,7 +55,7 @@
    "y": 2560,
    "w": 1440,
    "h": 900,
-   "title": "Setup 2 \u2014 Add agent, pick the agent you work with",
+   "title": "Setup 2 — Add agent, pick the agent you work with",
    "expand": "fill"
   },
   "Setup2AgentCodex.dc.html": {
@@ -63,7 +63,7 @@
    "y": 2560,
    "w": 1440,
    "h": 900,
-   "title": "Setup 2 \u2014 Add agent, OpenAI Codex picked (sign-in file or API key, no address)",
+   "title": "Setup 2 — Add agent, OpenAI Codex picked (sign-in file or API key, no address)",
    "expand": "fill"
   },
   "Setup2AgentRejected.dc.html": {
@@ -71,7 +71,7 @@
    "y": 2560,
    "w": 1440,
    "h": 900,
-   "title": "Setup 2 \u2014 Add agent, the test failed (Continue anyway)",
+   "title": "Setup 2 — Add agent, the test failed (Continue anyway)",
    "expand": "fill"
   },
   "Setup3.dc.html": {
@@ -79,7 +79,7 @@
    "y": 2560,
    "w": 1440,
    "h": 900,
-   "title": "Setup 3 \u2014 skills",
+   "title": "Setup 3 — skills",
    "expand": "fill"
   },
   "Setup4.dc.html": {
@@ -87,7 +87,7 @@
    "y": 2560,
    "w": 1440,
    "h": 900,
-   "title": "Setup 4 \u2014 first rule",
+   "title": "Setup 4 — first rule",
    "expand": "fill"
   },
   "SetupReady.dc.html": {
@@ -95,7 +95,7 @@
    "y": 2560,
    "w": 1440,
    "h": 900,
-   "title": "Setup \u2014 ready to trigger",
+   "title": "Setup — ready to trigger",
    "expand": "fill"
   },
   "Setup1Polling.dc.html": {
@@ -103,7 +103,7 @@
    "y": 2560,
    "w": 1440,
    "h": 1000,
-   "title": "Setup 1 \u2014 polling chosen, first check",
+   "title": "Setup 1 — polling chosen, first check",
    "expand": "fill"
   },
   "Setup1PollingOk.dc.html": {
@@ -111,7 +111,7 @@
    "y": 2560,
    "w": 1440,
    "h": 1000,
-   "title": "Setup 1 \u2014 polling connected",
+   "title": "Setup 1 — polling connected",
    "expand": "fill"
   },
   "Runs.dc.html": {
@@ -119,7 +119,7 @@
    "y": 3840,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 project home",
+   "title": "Runs — project home",
    "expand": "fill"
   },
   "RunsProblems.dc.html": {
@@ -127,7 +127,7 @@
    "y": 3840,
    "w": 1440,
    "h": 960,
-   "title": "Runs \u2014 health warnings and ignored commands",
+   "title": "Runs — health warnings and ignored commands",
    "expand": "fill"
   },
   "RunStarting.dc.html": {
@@ -135,7 +135,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 63 \u2014 starting",
+   "title": "Run 63 — starting",
    "expand": "fill"
   },
   "RunRunning.dc.html": {
@@ -143,7 +143,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 61 \u2014 running, cancel confirmation open",
+   "title": "Run 61 — running, cancel confirmation open",
    "expand": "fill"
   },
   "RunIdle.dc.html": {
@@ -151,7 +151,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 needs you (idle)",
+   "title": "Run 62 — needs you (idle)",
    "expand": "fill"
   },
   "RunReconnect.dc.html": {
@@ -159,7 +159,7 @@
    "y": 5220,
    "w": 1280,
    "h": 800,
-   "title": "Run 61 \u2014 reconnecting, laptop 1280, panel collapsed",
+   "title": "Run 61 — reconnecting, laptop 1280, panel collapsed",
    "expand": "fill"
   },
   "RunSucceeded.dc.html": {
@@ -167,7 +167,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded",
+   "title": "Run 60 — succeeded",
    "expand": "fill"
   },
   "RunFailed.dc.html": {
@@ -175,7 +175,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 56 \u2014 failed",
+   "title": "Run 56 — failed",
    "expand": "fill"
   },
   "RunTimedOut.dc.html": {
@@ -183,7 +183,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 54 \u2014 timed out",
+   "title": "Run 54 — timed out",
    "expand": "fill"
   },
   "RunCancelled.dc.html": {
@@ -191,7 +191,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 52 \u2014 cancelled",
+   "title": "Run 52 — cancelled",
    "expand": "fill"
   },
   "RunStopped.dc.html": {
@@ -199,7 +199,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 stopped by you, transcript",
+   "title": "Run 62 — stopped by you, transcript",
    "expand": "fill"
   },
   "RunSucceededFinished.dc.html": {
@@ -207,7 +207,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 succeeded after Finish of a stopped run, transcript",
+   "title": "Run 62 — succeeded after Finish of a stopped run, transcript",
    "expand": "fill"
   },
   "RunTranscriptStates.dc.html": {
@@ -215,7 +215,7 @@
    "y": 6500,
    "w": 1440,
    "h": 740,
-   "title": "Run page \u2014 transcript in the other stopped and ended states",
+   "title": "Run page — transcript in the other stopped and ended states",
    "expand": "fill"
   },
   "RunRunningStop.dc.html": {
@@ -223,7 +223,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 61 \u2014 running, stop session confirmation open",
+   "title": "Run 61 — running, stop session confirmation open",
    "expand": "fill"
   },
   "RunIdleShell.dc.html": {
@@ -231,7 +231,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 the run bar: org / project / Runs / Run 62 with the bell, no tabs",
+   "title": "Run 62 — the run bar: org / project / Runs / Run 62 with the bell, no tabs",
    "expand": "fill"
   },
   "RunIdleEnding.dc.html": {
@@ -239,7 +239,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 session ending after Stop session, transcript loading",
+   "title": "Run 62 — session ending after Stop session, transcript loading",
    "expand": "fill"
   },
   "DeskSkills.dc.html": {
@@ -271,7 +271,7 @@
    "y": 2560,
    "w": 1440,
    "h": 1000,
-   "title": "Setup 3 \u2014 prepare workspace, test passed",
+   "title": "Setup 3 — prepare workspace, test passed",
    "expand": "fill"
   },
   "RunSetupFailed.dc.html": {
@@ -279,7 +279,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 58 \u2014 setup failed",
+   "title": "Run 58 — setup failed",
    "expand": "fill"
   },
   "DeskSetup.dc.html": {
@@ -303,7 +303,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, prompt section open",
+   "title": "Run 60 — succeeded, prompt section open",
    "expand": "fill"
   },
   "DeskRulesAgentGone.dc.html": {
@@ -311,7 +311,7 @@
    "y": 7780,
    "w": 1440,
    "h": 900,
-   "title": "Routing rules, the rule\u2019s agent was deleted",
+   "title": "Routing rules, the rule’s agent was deleted",
    "expand": "fill"
   },
   "DeskRulesAgentLoading.dc.html": {
@@ -335,7 +335,7 @@
    "y": 9160,
    "w": 1440,
    "h": 1000,
-   "title": "Pagination \u2014 states",
+   "title": "Pagination — states",
    "expand": "fill"
   },
   "RunsPaged.dc.html": {
@@ -343,7 +343,7 @@
    "y": 9160,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, page 4 of 4",
+   "title": "Runs — grouped, page 4 of 4",
    "expand": "fill"
   },
   "RunsFlatPaged.dc.html": {
@@ -351,7 +351,7 @@
    "y": 9160,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 flat, page 51 of 51, 1,004 runs",
+   "title": "Runs — flat, page 51 of 51, 1,004 runs",
    "expand": "fill"
   },
   "RunsPageLoading.dc.html": {
@@ -359,7 +359,7 @@
    "y": 9160,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, loading page 3 from page 4",
+   "title": "Runs — grouped, loading page 3 from page 4",
    "expand": "fill"
   },
   "RunsEmpty.dc.html": {
@@ -367,7 +367,7 @@
    "y": 9160,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 empty, no runs match the filter",
+   "title": "Runs — empty, no runs match the filter",
    "expand": "fill"
   },
   "RunsProblemsPaged.dc.html": {
@@ -375,7 +375,7 @@
    "y": 9160,
    "w": 1440,
    "h": 960,
-   "title": "Runs \u2014 ignored commands, page 2 of 2",
+   "title": "Runs — ignored commands, page 2 of 2",
    "expand": "fill"
   },
   "RunsProblemsEmpty.dc.html": {
@@ -383,7 +383,7 @@
    "y": 9160,
    "w": 1440,
    "h": 960,
-   "title": "Runs \u2014 ignored commands, empty",
+   "title": "Runs — ignored commands, empty",
    "expand": "fill"
   },
   "RouteLoading.dc.html": {
@@ -391,7 +391,7 @@
    "y": 9160,
    "w": 1440,
    "h": 1000,
-   "title": "Any paged list \u2014 first load",
+   "title": "Any paged list — first load",
    "expand": "fill"
   },
   "RouteError.dc.html": {
@@ -399,7 +399,7 @@
    "y": 9160,
    "w": 1440,
    "h": 1000,
-   "title": "Any paged list \u2014 failed to load",
+   "title": "Any paged list — failed to load",
    "expand": "fill"
   },
   "ProjectsPaged.dc.html": {
@@ -407,7 +407,7 @@
    "y": 10400,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 page 2 of 2, 26 projects",
+   "title": "Projects — page 2 of 2, 26 projects",
    "expand": "fill"
   },
   "DeskRulesAgentWarning.dc.html": {
@@ -471,7 +471,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 paused, pod killed, automatic resume off or not yet tried",
+   "title": "Run 62 — paused, pod killed, automatic resume off or not yet tried",
    "expand": "fill"
   },
   "RunStoppedPodLostGaveUp.dc.html": {
@@ -479,7 +479,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 paused, pod killed, automatic resume gave up after 5 tries",
+   "title": "Run 62 — paused, pod killed, automatic resume gave up after 5 tries",
    "expand": "fill"
   },
   "RunStoppedPodLostGaveUpOnce.dc.html": {
@@ -487,7 +487,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 paused, pod killed, automatic resume gave up after 1 try",
+   "title": "Run 62 — paused, pod killed, automatic resume gave up after 1 try",
    "expand": "fill"
   },
   "RunStoppedCrashedGaveUp.dc.html": {
@@ -495,7 +495,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 paused, agent crashed, automatic resume gave up after 5 tries",
+   "title": "Run 62 — paused, agent crashed, automatic resume gave up after 5 tries",
    "expand": "fill"
   },
   "RunStoppedAutoResumeWaiting.dc.html": {
@@ -503,7 +503,7 @@
    "y": 5220,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 paused, automatic try could not start, waiting for the next try",
+   "title": "Run 62 — paused, automatic try could not start, waiting for the next try",
    "expand": "fill"
   },
   "RunStoppedAutoResumeFailedGaveUp.dc.html": {
@@ -511,7 +511,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 62 \u2014 paused, last automatic try could not start, gave up after 5 tries",
+   "title": "Run 62 — paused, last automatic try could not start, gave up after 5 tries",
    "expand": "fill"
   },
   "RunRunningAutoResume.dc.html": {
@@ -519,7 +519,7 @@
    "y": 6500,
    "w": 1440,
    "h": 900,
-   "title": "Run 61 \u2014 running again after an automatic resume",
+   "title": "Run 61 — running again after an automatic resume",
    "expand": "fill"
   },
   "RunsLinked.dc.html": {
@@ -527,7 +527,7 @@
    "y": 12120,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, issue and PR runs in one group",
+   "title": "Runs — grouped, issue and PR runs in one group",
    "expand": "fill"
   },
   "RunsLinkedSeveralPrs.dc.html": {
@@ -535,7 +535,7 @@
    "y": 12120,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, issue with several PRs",
+   "title": "Runs — grouped, issue with several PRs",
    "expand": "fill"
   },
   "RunsLinkedSplitPr.dc.html": {
@@ -543,7 +543,7 @@
    "y": 12120,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, one PR in two groups (older runs unlinked)",
+   "title": "Runs — grouped, one PR in two groups (older runs unlinked)",
    "expand": "fill"
   },
   "RunsLinkedFiltered.dc.html": {
@@ -551,7 +551,7 @@
    "y": 12120,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, Needs you filter on a merged group",
+   "title": "Runs — grouped, Needs you filter on a merged group",
    "expand": "fill"
   },
   "RunsLinkedLongChain.dc.html": {
@@ -559,7 +559,7 @@
    "y": 13360,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, long chain note cut off",
+   "title": "Runs — grouped, long chain note cut off",
    "expand": "fill"
   },
   "RunsPagedLinkedPrOnly.dc.html": {
@@ -567,7 +567,7 @@
    "y": 13360,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, page 4 of 4, only the PR runs of a merged group",
+   "title": "Runs — grouped, page 4 of 4, only the PR runs of a merged group",
    "expand": "fill"
   },
   "RunsPagedLinkedIssueOnly.dc.html": {
@@ -575,7 +575,7 @@
    "y": 13360,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, page 4 of 4, only the issue runs of a merged group",
+   "title": "Runs — grouped, page 4 of 4, only the issue runs of a merged group",
    "expand": "fill"
   },
   "RunsPageLoadingLinked.dc.html": {
@@ -583,7 +583,7 @@
    "y": 13360,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, loading page 3 from page 4, merged group",
+   "title": "Runs — grouped, loading page 3 from page 4, merged group",
    "expand": "fill"
   },
   "ProjectsChecklist.dc.html": {
@@ -591,7 +591,7 @@
    "y": 14640,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 first-run checklist, partial",
+   "title": "Projects — first-run checklist, partial",
    "expand": "fill"
   },
   "ProjectsChecklistDone.dc.html": {
@@ -599,7 +599,7 @@
    "y": 14640,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 one project set up, checklist gone; pending invitations banner",
+   "title": "Projects — one project set up, checklist gone; pending invitations banner",
    "expand": "fill"
   },
   "ProjectsChecklistError.dc.html": {
@@ -607,7 +607,7 @@
    "y": 14640,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 checklist failed to load",
+   "title": "Projects — checklist failed to load",
    "expand": "fill"
   },
   "ProjectsChecklistLoading.dc.html": {
@@ -615,7 +615,7 @@
    "y": 14640,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 checklist loading",
+   "title": "Projects — checklist loading",
    "expand": "fill"
   },
   "ProjectsEmptyChecklist.dc.html": {
@@ -623,7 +623,7 @@
    "y": 15920,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 empty, owner: live checklist, nothing done",
+   "title": "Projects — empty, owner: live checklist, nothing done",
    "expand": "fill"
   },
   "ProjectsEmptyNoCreate.dc.html": {
@@ -631,7 +631,7 @@
    "y": 15920,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 empty, no create rights",
+   "title": "Projects — empty, no create rights",
    "expand": "fill"
   },
   "ProjectsMember.dc.html": {
@@ -639,7 +639,7 @@
    "y": 15920,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 member, one org: no switcher, no Invitations, no New project",
+   "title": "Projects — member, one org: no switcher, no Invitations, no New project",
    "expand": "fill"
   },
   "ProjectsNoAccess.dc.html": {
@@ -647,7 +647,7 @@
    "y": 15920,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 member with no role in this org, switcher still usable",
+   "title": "Projects — member with no role in this org, switcher still usable",
    "expand": "fill"
   },
   "ProjectsOrgSwitchAdmin.dc.html": {
@@ -655,7 +655,7 @@
    "y": 17200,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 platform admin with one org, switcher open with Create organization",
+   "title": "Projects — platform admin with one org, switcher open with Create organization",
    "expand": "fill"
   },
   "ProjectsOrgSwitchOpen.dc.html": {
@@ -663,7 +663,7 @@
    "y": 17200,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 org switcher open, several orgs, long name",
+   "title": "Projects — org switcher open, several orgs, long name",
    "expand": "fill"
   },
   "ProjectsSwitching.dc.html": {
@@ -671,7 +671,7 @@
    "y": 17200,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 switching org, loading",
+   "title": "Projects — switching org, loading",
    "expand": "fill"
   },
   "SignInNoInvitation.dc.html": {
@@ -679,7 +679,7 @@
    "y": 17200,
    "w": 1440,
    "h": 900,
-   "title": "Sign in \u2014 refused, no invitation",
+   "title": "Sign in — refused, no invitation",
    "expand": "fill"
   },
   "SignInProofOfConcept.dc.html": {
@@ -695,7 +695,7 @@
    "y": 18480,
    "w": 1440,
    "h": 900,
-   "title": "Welcome \u2014 pending invitations",
+   "title": "Welcome — pending invitations",
    "expand": "fill"
   },
   "MyInvitationsAccepting.dc.html": {
@@ -703,7 +703,7 @@
    "y": 18480,
    "w": 1440,
    "h": 900,
-   "title": "Welcome \u2014 accepting one invitation",
+   "title": "Welcome — accepting one invitation",
    "expand": "fill"
   },
   "MyInvitationsEmpty.dc.html": {
@@ -711,7 +711,7 @@
    "y": 18480,
    "w": 1440,
    "h": 900,
-   "title": "Welcome \u2014 no org, no invitations",
+   "title": "Welcome — no org, no invitations",
    "expand": "fill"
   },
   "MyInvitationsEmptyPlatformAdmin.dc.html": {
@@ -719,7 +719,7 @@
    "y": 18480,
    "w": 1440,
    "h": 900,
-   "title": "Welcome \u2014 platform admin, no org",
+   "title": "Welcome — platform admin, no org",
    "expand": "fill"
   },
   "MyInvitationsError.dc.html": {
@@ -727,7 +727,7 @@
    "y": 19760,
    "w": 1440,
    "h": 900,
-   "title": "Welcome \u2014 failed to load",
+   "title": "Welcome — failed to load",
    "expand": "fill"
   },
   "MyInvitationsLoading.dc.html": {
@@ -735,7 +735,7 @@
    "y": 19760,
    "w": 1440,
    "h": 900,
-   "title": "Welcome \u2014 loading",
+   "title": "Welcome — loading",
    "expand": "fill"
   },
   "InvitationAccept.dc.html": {
@@ -743,7 +743,7 @@
    "y": 21040,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 pending, Accept or Decline",
+   "title": "Invitation — pending, Accept or Decline",
    "expand": "fill"
   },
   "InvitationAcceptAccepted.dc.html": {
@@ -751,7 +751,7 @@
    "y": 21040,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 already joined",
+   "title": "Invitation — already joined",
    "expand": "fill"
   },
   "InvitationAcceptAccepting.dc.html": {
@@ -759,7 +759,7 @@
    "y": 21040,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 accepting",
+   "title": "Invitation — accepting",
    "expand": "fill"
   },
   "InvitationAcceptDeclineConfirm.dc.html": {
@@ -767,7 +767,7 @@
    "y": 21040,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 decline confirm",
+   "title": "Invitation — decline confirm",
    "expand": "fill"
   },
   "InvitationAcceptDeclined.dc.html": {
@@ -775,7 +775,7 @@
    "y": 22320,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 declined",
+   "title": "Invitation — declined",
    "expand": "fill"
   },
   "InvitationAcceptDeclining.dc.html": {
@@ -783,7 +783,7 @@
    "y": 22320,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 declining",
+   "title": "Invitation — declining",
    "expand": "fill"
   },
   "InvitationAcceptError.dc.html": {
@@ -791,7 +791,7 @@
    "y": 22320,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 failed to load",
+   "title": "Invitation — failed to load",
    "expand": "fill"
   },
   "InvitationAcceptExpired.dc.html": {
@@ -799,7 +799,7 @@
    "y": 22320,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 expired",
+   "title": "Invitation — expired",
    "expand": "fill"
   },
   "InvitationAcceptExpiredInviterDeleted.dc.html": {
@@ -807,7 +807,7 @@
    "y": 23600,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 expired, inviter deleted",
+   "title": "Invitation — expired, inviter deleted",
    "expand": "fill"
   },
   "InvitationAcceptLoading.dc.html": {
@@ -815,7 +815,7 @@
    "y": 23600,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 loading",
+   "title": "Invitation — loading",
    "expand": "fill"
   },
   "InvitationAcceptNotAvailable.dc.html": {
@@ -823,7 +823,7 @@
    "y": 23600,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 not available",
+   "title": "Invitation — not available",
    "expand": "fill"
   },
   "InvitationAcceptRevoked.dc.html": {
@@ -831,7 +831,7 @@
    "y": 23600,
    "w": 1440,
    "h": 900,
-   "title": "Invitation \u2014 revoked",
+   "title": "Invitation — revoked",
    "expand": "fill"
   },
   "OrgInvitations.dc.html": {
@@ -839,7 +839,7 @@
    "y": 24880,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 pending (default filter)",
+   "title": "Invitations — pending (default filter)",
    "expand": "fill"
   },
   "OrgInvitationsAll.dc.html": {
@@ -847,7 +847,7 @@
    "y": 24880,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 All, every status and expiry form",
+   "title": "Invitations — All, every status and expiry form",
    "expand": "fill"
   },
   "OrgInvitationsEmpty.dc.html": {
@@ -855,7 +855,7 @@
    "y": 24880,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 no pending invitations",
+   "title": "Invitations — no pending invitations",
    "expand": "fill"
   },
   "OrgInvitationsEmptyAll.dc.html": {
@@ -863,7 +863,7 @@
    "y": 24880,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 none yet",
+   "title": "Invitations — none yet",
    "expand": "fill"
   },
   "OrgInvitationsEmptyFiltered.dc.html": {
@@ -871,7 +871,7 @@
    "y": 26160,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 no declined invitations",
+   "title": "Invitations — no declined invitations",
    "expand": "fill"
   },
   "OrgInvitationsError.dc.html": {
@@ -879,7 +879,7 @@
    "y": 26160,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 failed to load",
+   "title": "Invitations — failed to load",
    "expand": "fill"
   },
   "OrgInvitationsFiltered.dc.html": {
@@ -887,7 +887,7 @@
    "y": 26160,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 Expired filter",
+   "title": "Invitations — Expired filter",
    "expand": "fill"
   },
   "OrgInvitationsForbidden.dc.html": {
@@ -895,7 +895,7 @@
    "y": 26160,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 no access (member or viewer)",
+   "title": "Invitations — no access (member or viewer)",
    "expand": "fill"
   },
   "OrgInvitationsLoading.dc.html": {
@@ -903,7 +903,7 @@
    "y": 27440,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 loading",
+   "title": "Invitations — loading",
    "expand": "fill"
   },
   "OrgInvitationsPaged.dc.html": {
@@ -911,7 +911,7 @@
    "y": 27440,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 page 2 of 2",
+   "title": "Invitations — page 2 of 2",
    "expand": "fill"
   },
   "OrgInvitationsRowMenu.dc.html": {
@@ -919,7 +919,7 @@
    "y": 27440,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 row menu on a pending invitation",
+   "title": "Invitations — row menu on a pending invitation",
    "expand": "fill"
   },
   "OrgInvitationsRowMenuExpired.dc.html": {
@@ -927,7 +927,7 @@
    "y": 27440,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 row menu on an expired invitation: Resend only",
+   "title": "Invitations — row menu on an expired invitation: Resend only",
    "expand": "fill"
   },
   "OrgInvitationsCopyFailed.dc.html": {
@@ -935,7 +935,7 @@
    "y": 28720,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 copy failed, link shown to copy by hand",
+   "title": "Invitations — copy failed, link shown to copy by hand",
    "expand": "fill"
   },
   "OrgInvitationsCreated.dc.html": {
@@ -943,7 +943,7 @@
    "y": 28720,
    "w": 1440,
    "h": 900,
-   "title": "Invite dialog \u2014 invitation created, copy link",
+   "title": "Invite dialog — invitation created, copy link",
    "expand": "fill"
   },
   "OrgInvitationsInvite.dc.html": {
@@ -951,7 +951,7 @@
    "y": 28720,
    "w": 1440,
    "h": 900,
-   "title": "Invite dialog \u2014 default",
+   "title": "Invite dialog — default",
    "expand": "fill"
   },
   "OrgInvitationsInviteFieldError.dc.html": {
@@ -959,7 +959,7 @@
    "y": 28720,
    "w": 1440,
    "h": 900,
-   "title": "Invite dialog \u2014 email already invited",
+   "title": "Invite dialog — email already invited",
    "expand": "fill"
   },
   "OrgInvitationsInviteFormError.dc.html": {
@@ -967,7 +967,7 @@
    "y": 30000,
    "w": 1440,
    "h": 900,
-   "title": "Invite dialog \u2014 form error",
+   "title": "Invite dialog — form error",
    "expand": "fill"
   },
   "OrgInvitationsInviteProjectAdmin.dc.html": {
@@ -975,7 +975,7 @@
    "y": 30000,
    "w": 1440,
    "h": 900,
-   "title": "Invite dialog \u2014 project admin: projects they administer only, no Owner",
+   "title": "Invite dialog — project admin: projects they administer only, no Owner",
    "expand": "fill"
   },
   "OrgInvitationsInviteProjects.dc.html": {
@@ -983,7 +983,7 @@
    "y": 30000,
    "w": 1440,
    "h": 900,
-   "title": "Invite dialog \u2014 some projects",
+   "title": "Invite dialog — some projects",
    "expand": "fill"
   },
   "OrgInvitationsInviteSaving.dc.html": {
@@ -991,7 +991,7 @@
    "y": 30000,
    "w": 1440,
    "h": 900,
-   "title": "Invite dialog \u2014 saving",
+   "title": "Invite dialog — saving",
    "expand": "fill"
   },
   "OrgInvitationsInviteTabSwitched.dc.html": {
@@ -999,7 +999,7 @@
    "y": 31280,
    "w": 1440,
    "h": 900,
-   "title": "Invite dialog \u2014 refused, org switched in another tab; input kept",
+   "title": "Invite dialog — refused, org switched in another tab; input kept",
    "expand": "fill"
   },
   "OrgInvitationsLinkCopied.dc.html": {
@@ -1007,7 +1007,7 @@
    "y": 31280,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 link copied",
+   "title": "Invitations — link copied",
    "expand": "fill"
   },
   "OrgInvitationsRenewed.dc.html": {
@@ -1015,7 +1015,7 @@
    "y": 31280,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 resend done, new expiry",
+   "title": "Invitations — resend done, new expiry",
    "expand": "fill"
   },
   "OrgInvitationsResendConflict.dc.html": {
@@ -1023,7 +1023,7 @@
    "y": 31280,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 resend refused, invitation changed meanwhile, list refreshed",
+   "title": "Invitations — resend refused, invitation changed meanwhile, list refreshed",
    "expand": "fill"
   },
   "OrgInvitationsResending.dc.html": {
@@ -1031,7 +1031,7 @@
    "y": 32560,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 resend in flight, row menu disabled",
+   "title": "Invitations — resend in flight, row menu disabled",
    "expand": "fill"
   },
   "OrgInvitationsRevokeConfirm.dc.html": {
@@ -1039,7 +1039,7 @@
    "y": 32560,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 revoke confirmation",
+   "title": "Invitations — revoke confirmation",
    "expand": "fill"
   },
   "OrgInvitationsRevoked.dc.html": {
@@ -1047,7 +1047,7 @@
    "y": 32560,
    "w": 1440,
    "h": 900,
-   "title": "Invitations \u2014 revoked (All filter), toast",
+   "title": "Invitations — revoked (All filter), toast",
    "expand": "fill"
   },
   "CreateOrg.dc.html": {
@@ -1055,7 +1055,7 @@
    "y": 32560,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 empty form",
+   "title": "Create organization — empty form",
    "expand": "fill"
   },
   "CreateOrgCreated.dc.html": {
@@ -1063,7 +1063,7 @@
    "y": 33840,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 created, owner link",
+   "title": "Create organization — created, owner link",
    "expand": "fill"
   },
   "CreateOrgError.dc.html": {
@@ -1071,7 +1071,7 @@
    "y": 33840,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 network or server error on create",
+   "title": "Create organization — network or server error on create",
    "expand": "fill"
   },
   "CreateOrgFieldErrors.dc.html": {
@@ -1079,7 +1079,7 @@
    "y": 33840,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 field errors",
+   "title": "Create organization — field errors",
    "expand": "fill"
   },
   "CreateOrgForbidden.dc.html": {
@@ -1087,7 +1087,7 @@
    "y": 33840,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 not a platform admin",
+   "title": "Create organization — not a platform admin",
    "expand": "fill"
   },
   "CreateOrgInvitationFailed.dc.html": {
@@ -1095,7 +1095,7 @@
    "y": 35120,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 org created, owner invitation failed",
+   "title": "Create organization — org created, owner invitation failed",
    "expand": "fill"
   },
   "CreateOrgRetrying.dc.html": {
@@ -1103,7 +1103,7 @@
    "y": 35120,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 retrying the owner invitation",
+   "title": "Create organization — retrying the owner invitation",
    "expand": "fill"
   },
   "CreateOrgSaving.dc.html": {
@@ -1111,7 +1111,7 @@
    "y": 35120,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 saving",
+   "title": "Create organization — saving",
    "expand": "fill"
   },
   "CreateOrgSlugAuto.dc.html": {
@@ -1119,7 +1119,7 @@
    "y": 35120,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 URL filled from the name",
+   "title": "Create organization — URL filled from the name",
    "expand": "fill"
   },
   "CreateOrgSlugEdited.dc.html": {
@@ -1127,7 +1127,7 @@
    "y": 36400,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 URL edited by hand",
+   "title": "Create organization — URL edited by hand",
    "expand": "fill"
   },
   "CreateOrgSlugTaken.dc.html": {
@@ -1135,7 +1135,7 @@
    "y": 36400,
    "w": 1440,
    "h": 900,
-   "title": "Create organization \u2014 URL taken",
+   "title": "Create organization — URL taken",
    "expand": "fill"
   },
   "ProjectsChecklistDoneSettings.dc.html": {
@@ -1143,7 +1143,7 @@
    "y": 36400,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 owner or admin: Projects active in the org menu, no Settings button in the head",
+   "title": "Projects — owner or admin: Projects active in the org menu, no Settings button in the head",
    "expand": "fill"
   },
   "ProjectsEmptyChecklistSettings.dc.html": {
@@ -1151,7 +1151,7 @@
    "y": 36400,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 empty, owner: checklist, Projects active in the org menu",
+   "title": "Projects — empty, owner: checklist, Projects active in the org menu",
    "expand": "fill"
   },
   "OrgInvitationsSettings.dc.html": {
@@ -1159,7 +1159,7 @@
    "y": 36400,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Invitations inside the settings layout, owner or admin",
+   "title": "Settings — Invitations inside the settings layout, owner or admin",
    "expand": "fill"
   },
   "OrgInvitationsSettingsProjectAdmin.dc.html": {
@@ -1167,7 +1167,7 @@
    "y": 36400,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Invitations, project admin: only the Invitations tab",
+   "title": "Settings — Invitations, project admin: only the Invitations tab",
    "expand": "fill"
   },
   "OrgMembers.dc.html": {
@@ -1175,7 +1175,7 @@
    "y": 37680,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, owner: several owners, No role, grants by scope",
+   "title": "Settings — Members, owner: several owners, No role, grants by scope",
    "expand": "fill"
   },
   "OrgMembersAdmin.dc.html": {
@@ -1183,7 +1183,7 @@
    "y": 37680,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, org admin: owner rows have no actions",
+   "title": "Settings — Members, org admin: owner rows have no actions",
    "expand": "fill"
   },
   "OrgMembersPaged.dc.html": {
@@ -1191,7 +1191,7 @@
    "y": 37680,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, page 2 of 2",
+   "title": "Settings — Members, page 2 of 2",
    "expand": "fill"
   },
   "OrgMembersEmpty.dc.html": {
@@ -1199,7 +1199,7 @@
    "y": 37680,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, empty (only via a clamped page)",
+   "title": "Settings — Members, empty (only via a clamped page)",
    "expand": "fill"
   },
   "OrgMembersLoading.dc.html": {
@@ -1207,7 +1207,7 @@
    "y": 37680,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, loading",
+   "title": "Settings — Members, loading",
    "expand": "fill"
   },
   "OrgMembersError.dc.html": {
@@ -1215,7 +1215,7 @@
    "y": 37680,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, failed to load",
+   "title": "Settings — Members, failed to load",
    "expand": "fill"
   },
   "OrgMembersForbidden.dc.html": {
@@ -1223,7 +1223,7 @@
    "y": 38960,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members URL opened by a member or viewer: no access, no side menu",
+   "title": "Settings — Members URL opened by a member or viewer: no access, no side menu",
    "expand": "fill"
   },
   "OrgMembersRowMenu.dc.html": {
@@ -1231,7 +1231,7 @@
    "y": 38960,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, row menu on another member",
+   "title": "Settings — Members, row menu on another member",
    "expand": "fill"
   },
   "OrgMembersRowMenuSelf.dc.html": {
@@ -1239,7 +1239,7 @@
    "y": 38960,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, row menu on the caller's own row: no Remove",
+   "title": "Settings — Members, row menu on the caller's own row: no Remove",
    "expand": "fill"
   },
   "OrgMembersBusy.dc.html": {
@@ -1247,7 +1247,7 @@
    "y": 38960,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, request in flight: row menu disabled",
+   "title": "Settings — Members, request in flight: row menu disabled",
    "expand": "fill"
   },
   "OrgMembersChangeRole.dc.html": {
@@ -1255,7 +1255,7 @@
    "y": 38960,
    "w": 1440,
    "h": 900,
-   "title": "Change access dialog \u2014 owner caller: Owner card offered, current role preselected",
+   "title": "Change access dialog — owner caller: Owner card offered, current role preselected",
    "expand": "fill"
   },
   "OrgMembersChangeRoleAdmin.dc.html": {
@@ -1263,7 +1263,7 @@
    "y": 38960,
    "w": 1440,
    "h": 900,
-   "title": "Change access dialog \u2014 org admin caller: no Owner card",
+   "title": "Change access dialog — org admin caller: no Owner card",
    "expand": "fill"
   },
   "OrgMembersMakeOwner.dc.html": {
@@ -1271,7 +1271,7 @@
    "y": 40240,
    "w": 1440,
    "h": 900,
-   "title": "Change access dialog \u2014 owner caller picks Owner: inline note",
+   "title": "Change access dialog — owner caller picks Owner: inline note",
    "expand": "fill"
   },
   "OrgMembersStepDown.dc.html": {
@@ -1279,7 +1279,7 @@
    "y": 40240,
    "w": 1440,
    "h": 900,
-   "title": "Change access dialog \u2014 owner on own row picks Admin: step-down warning",
+   "title": "Change access dialog — owner on own row picks Admin: step-down warning",
    "expand": "fill"
   },
   "OrgMembersChangeRoleSaving.dc.html": {
@@ -1287,7 +1287,7 @@
    "y": 40240,
    "w": 1440,
    "h": 900,
-   "title": "Change access dialog \u2014 saving",
+   "title": "Change access dialog — saving",
    "expand": "fill"
   },
   "OrgMembersChangeRoleError.dc.html": {
@@ -1295,7 +1295,7 @@
    "y": 40240,
    "w": 1440,
    "h": 900,
-   "title": "Change access dialog \u2014 refused (403): Banner in the dialog",
+   "title": "Change access dialog — refused (403): Banner in the dialog",
    "expand": "fill"
   },
   "OrgMembersLastOwner.dc.html": {
@@ -1303,7 +1303,7 @@
    "y": 40240,
    "w": 1440,
    "h": 900,
-   "title": "Change access dialog \u2014 sole owner steps down: 409, dialog stays open",
+   "title": "Change access dialog — sole owner steps down: 409, dialog stays open",
    "expand": "fill"
   },
   "OrgMembersRoleChanged.dc.html": {
@@ -1311,7 +1311,7 @@
    "y": 40240,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, role changed: list refetched, toast",
+   "title": "Settings — Members, role changed: list refetched, toast",
    "expand": "fill"
   },
   "OrgMembersGone.dc.html": {
@@ -1319,7 +1319,7 @@
    "y": 41520,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, member removed meanwhile: dialog closed, list refetched, error toast",
+   "title": "Settings — Members, member removed meanwhile: dialog closed, list refetched, error toast",
    "expand": "fill"
   },
   "OrgMembersRemoveConfirm.dc.html": {
@@ -1327,7 +1327,7 @@
    "y": 41520,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, remove confirmation",
+   "title": "Settings — Members, remove confirmation",
    "expand": "fill"
   },
   "OrgMembersRemoving.dc.html": {
@@ -1335,7 +1335,7 @@
    "y": 41520,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, removing",
+   "title": "Settings — Members, removing",
    "expand": "fill"
   },
   "OrgMembersRemoved.dc.html": {
@@ -1343,7 +1343,7 @@
    "y": 41520,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, removed: list refetched, toast",
+   "title": "Settings — Members, removed: list refetched, toast",
    "expand": "fill"
   },
   "OrgMembersRemoveLastOwner.dc.html": {
@@ -1351,7 +1351,7 @@
    "y": 41520,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, remove refused (409 last owner): toast, list refetched",
+   "title": "Settings — Members, remove refused (409 last owner): toast, list refetched",
    "expand": "fill"
   },
   "OrgMembersManyGrants.dc.html": {
@@ -1359,7 +1359,7 @@
    "y": 37680,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Members, many grants: the chips wrap, none is cut off",
+   "title": "Settings — Members, many grants: the chips wrap, none is cut off",
    "expand": "fill"
   },
   "OrgMembersChangeAccessMany.dc.html": {
@@ -1367,7 +1367,7 @@
    "y": 38960,
    "w": 1440,
    "h": 900,
-   "title": "Change access dialog \u2014 long list: many project grants",
+   "title": "Change access dialog — long list: many project grants",
    "expand": "fill"
   },
   "OrgMembersChangeAccessEmpty.dc.html": {
@@ -1375,7 +1375,7 @@
    "y": 40240,
    "w": 1440,
    "h": 900,
-   "title": "Change access dialog \u2014 empty project section: no project access yet",
+   "title": "Change access dialog — empty project section: no project access yet",
    "expand": "fill"
   },
   "OrgGeneral.dc.html": {
@@ -1383,7 +1383,7 @@
    "y": 42800,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 General, ready: nothing changed, Save disabled",
+   "title": "Settings — General, ready: nothing changed, Save disabled",
    "expand": "fill"
   },
   "OrgGeneralSaving.dc.html": {
@@ -1391,7 +1391,7 @@
    "y": 42800,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 General, saving a new name",
+   "title": "Settings — General, saving a new name",
    "expand": "fill"
   },
   "OrgGeneralSaved.dc.html": {
@@ -1399,7 +1399,7 @@
    "y": 42800,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 General, saved: switcher shows the new name, toast",
+   "title": "Settings — General, saved: switcher shows the new name, toast",
    "expand": "fill"
   },
   "OrgGeneralFieldErrors.dc.html": {
@@ -1407,7 +1407,7 @@
    "y": 42800,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 General, field errors: empty name, bad URL format",
+   "title": "Settings — General, field errors: empty name, bad URL format",
    "expand": "fill"
   },
   "OrgGeneralNameTooLong.dc.html": {
@@ -1415,7 +1415,7 @@
    "y": 42800,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 General, field error: name over 100 characters",
+   "title": "Settings — General, field error: name over 100 characters",
    "expand": "fill"
   },
   "OrgGeneralSlugTaken.dc.html": {
@@ -1423,7 +1423,7 @@
    "y": 44080,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 General, field error: URL taken by another org, input kept",
+   "title": "Settings — General, field error: URL taken by another org, input kept",
    "expand": "fill"
   },
   "OrgGeneralSlugConfirm.dc.html": {
@@ -1431,7 +1431,7 @@
    "y": 44080,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 General, URL change confirmation",
+   "title": "Settings — General, URL change confirmation",
    "expand": "fill"
   },
   "OrgGeneralFormError.dc.html": {
@@ -1439,7 +1439,7 @@
    "y": 44080,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 General, form error with request ID, input kept",
+   "title": "Settings — General, form error with request ID, input kept",
    "expand": "fill"
   },
   "OrgGeneralForbidden.dc.html": {
@@ -1447,7 +1447,7 @@
    "y": 44080,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 General URL opened by a project admin: no access inside the layout",
+   "title": "Settings — General URL opened by a project admin: no access inside the layout",
    "expand": "fill"
   },
   "OrgAudit.dc.html": {
@@ -1455,7 +1455,7 @@
    "y": 44080,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log, newest first: role, owner, URL, name, removal, invitation, generic, platform admin, deleted user",
+   "title": "Settings — Audit log, newest first: role, owner, URL, name, removal, invitation, generic, platform admin, deleted user",
    "expand": "fill"
   },
   "OrgAuditPaged.dc.html": {
@@ -1463,7 +1463,7 @@
    "y": 45360,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log, page 2 of 2",
+   "title": "Settings — Audit log, page 2 of 2",
    "expand": "fill"
   },
   "OrgAuditEmpty.dc.html": {
@@ -1471,7 +1471,7 @@
    "y": 45360,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log, empty",
+   "title": "Settings — Audit log, empty",
    "expand": "fill"
   },
   "OrgAuditLoading.dc.html": {
@@ -1479,7 +1479,7 @@
    "y": 45360,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log, loading",
+   "title": "Settings — Audit log, loading",
    "expand": "fill"
   },
   "OrgAuditError.dc.html": {
@@ -1487,7 +1487,7 @@
    "y": 45360,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log, failed to load",
+   "title": "Settings — Audit log, failed to load",
    "expand": "fill"
   },
   "OrgAuditForbidden.dc.html": {
@@ -1495,7 +1495,7 @@
    "y": 45360,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log URL opened by a project admin: no access inside the layout",
+   "title": "Settings — Audit log URL opened by a project admin: no access inside the layout",
    "expand": "fill"
   },
   "DeskAudit.dc.html": {
@@ -1559,7 +1559,7 @@
    "y": 45360,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log, invitation entries naming their projects",
+   "title": "Settings — Audit log, invitation entries naming their projects",
    "expand": "fill"
   },
   "OrgAuditInvitationNoEmail.dc.html": {
@@ -1567,7 +1567,7 @@
    "y": 45360,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log, invitation entries without the email",
+   "title": "Settings — Audit log, invitation entries without the email",
    "expand": "fill"
   },
   "DeskMembers.dc.html": {
@@ -1791,7 +1791,7 @@
    "y": 56880,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 two working admins and one seeded email not signed in yet",
+   "title": "Platform admins — two working admins and one seeded email not signed in yet",
    "expand": "fill"
   },
   "PlatformAdminsLoading.dc.html": {
@@ -1799,7 +1799,7 @@
    "y": 56880,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 loading",
+   "title": "Platform admins — loading",
    "expand": "fill"
   },
   "PlatformAdminsEmpty.dc.html": {
@@ -1807,7 +1807,7 @@
    "y": 56880,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 empty",
+   "title": "Platform admins — empty",
    "expand": "fill"
   },
   "PlatformAdminsError.dc.html": {
@@ -1815,7 +1815,7 @@
    "y": 56880,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 failed to load",
+   "title": "Platform admins — failed to load",
    "expand": "fill"
   },
   "PlatformAdminsForbidden.dc.html": {
@@ -1823,7 +1823,7 @@
    "y": 56880,
    "w": 1440,
    "h": 900,
-   "title": "Platform admin area \u2014 not a platform admin (org owner types /platform/admins)",
+   "title": "Platform admin area — not a platform admin (org owner types /platform/admins)",
    "expand": "fill"
   },
   "PlatformAdminsPaged.dc.html": {
@@ -1831,7 +1831,7 @@
    "y": 58160,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 page 2 of 2",
+   "title": "Platform admins — page 2 of 2",
    "expand": "fill"
   },
   "PlatformAdminsAdd.dc.html": {
@@ -1839,7 +1839,7 @@
    "y": 58160,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 Add platform admin dialog",
+   "title": "Platform admins — Add platform admin dialog",
    "expand": "fill"
   },
   "PlatformAdminsAddError.dc.html": {
@@ -1847,7 +1847,7 @@
    "y": 58160,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 Add: server error banner in the dialog (403 or 5xx)",
+   "title": "Platform admins — Add: server error banner in the dialog (403 or 5xx)",
    "expand": "fill"
   },
   "PlatformAdminsAddFieldErrors.dc.html": {
@@ -1855,7 +1855,7 @@
    "y": 58160,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 Add: no account has this email (404)",
+   "title": "Platform admins — Add: no account has this email (404)",
    "expand": "fill"
   },
   "PlatformAdminsAddSaving.dc.html": {
@@ -1863,7 +1863,7 @@
    "y": 58160,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 Add: adding",
+   "title": "Platform admins — Add: adding",
    "expand": "fill"
   },
   "PlatformAdminsRevokeConfirm.dc.html": {
@@ -1871,7 +1871,7 @@
    "y": 59440,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 revoke confirm for another admin",
+   "title": "Platform admins — revoke confirm for another admin",
    "expand": "fill"
   },
   "PlatformAdminsRevokeSelf.dc.html": {
@@ -1879,7 +1879,7 @@
    "y": 59440,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 revoke your own access (warns)",
+   "title": "Platform admins — revoke your own access (warns)",
    "expand": "fill"
   },
   "PlatformAdminsRevoking.dc.html": {
@@ -1887,7 +1887,7 @@
    "y": 59440,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 revoking (busy, not closable)",
+   "title": "Platform admins — revoking (busy, not closable)",
    "expand": "fill"
   },
   "PlatformAdminsLastAdmin.dc.html": {
@@ -1895,7 +1895,7 @@
    "y": 59440,
    "w": 1440,
    "h": 900,
-   "title": "Platform admins \u2014 last working admin: Revoke disabled with the reason",
+   "title": "Platform admins — last working admin: Revoke disabled with the reason",
    "expand": "fill"
   },
   "ProjectsOrgSwitchAdminPlatform.dc.html": {
@@ -1903,7 +1903,7 @@
    "y": 59440,
    "w": 1440,
    "h": 900,
-   "title": "Projects \u2014 platform admin, switcher open with Platform above Create organization",
+   "title": "Projects — platform admin, switcher open with Platform above Create organization",
    "expand": "fill"
   },
   "MyInvitationsEmptyPlatformAdminMenu.dc.html": {
@@ -1911,7 +1911,7 @@
    "y": 60720,
    "w": 1440,
    "h": 900,
-   "title": "Welcome \u2014 platform admin, no org, menu open with Platform admin",
+   "title": "Welcome — platform admin, no org, menu open with Platform admin",
    "expand": "fill"
   },
   "PlatformOrgs.dc.html": {
@@ -1919,7 +1919,7 @@
    "y": 60720,
    "w": 1440,
    "h": 900,
-   "title": "Organizations \u2014 directory: suspended org, no owner yet, no activity yet",
+   "title": "Organizations — directory: suspended org, no owner yet, no activity yet",
    "expand": "fill"
   },
   "PlatformOrgsLoading.dc.html": {
@@ -1927,7 +1927,7 @@
    "y": 60720,
    "w": 1440,
    "h": 900,
-   "title": "Organizations \u2014 loading",
+   "title": "Organizations — loading",
    "expand": "fill"
   },
   "PlatformOrgsEmpty.dc.html": {
@@ -1935,7 +1935,7 @@
    "y": 60720,
    "w": 1440,
    "h": 900,
-   "title": "Organizations \u2014 no organizations yet",
+   "title": "Organizations — no organizations yet",
    "expand": "fill"
   },
   "PlatformOrgsEmptyFiltered.dc.html": {
@@ -1943,7 +1943,7 @@
    "y": 60720,
    "w": 1440,
    "h": 900,
-   "title": "Organizations \u2014 search and status match nothing",
+   "title": "Organizations — search and status match nothing",
    "expand": "fill"
   },
   "PlatformOrgsError.dc.html": {
@@ -1951,7 +1951,7 @@
    "y": 62000,
    "w": 1440,
    "h": 900,
-   "title": "Organizations \u2014 failed to load",
+   "title": "Organizations — failed to load",
    "expand": "fill"
   },
   "PlatformOrgsPaged.dc.html": {
@@ -1959,7 +1959,7 @@
    "y": 62000,
    "w": 1440,
    "h": 900,
-   "title": "Organizations \u2014 page 2 of 2",
+   "title": "Organizations — page 2 of 2",
    "expand": "fill"
   },
   "PlatformOrgOverview.dc.html": {
@@ -1967,7 +1967,7 @@
    "y": 62000,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Overview, active org",
+   "title": "Organization detail — Overview, active org",
    "expand": "fill"
   },
   "PlatformOrgOverviewLoading.dc.html": {
@@ -1975,7 +1975,7 @@
    "y": 62000,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 loading",
+   "title": "Organization detail — loading",
    "expand": "fill"
   },
   "PlatformOrgOverviewError.dc.html": {
@@ -1983,7 +1983,7 @@
    "y": 62000,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 failed to load",
+   "title": "Organization detail — failed to load",
    "expand": "fill"
   },
   "PlatformOrgOverviewNotFound.dc.html": {
@@ -1991,7 +1991,7 @@
    "y": 63280,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 unknown organization id",
+   "title": "Organization detail — unknown organization id",
    "expand": "fill"
   },
   "PlatformOrgOverviewSuspended.dc.html": {
@@ -1999,7 +1999,7 @@
    "y": 63280,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Overview, suspended org (banner with the reason)",
+   "title": "Organization detail — Overview, suspended org (banner with the reason)",
    "expand": "fill"
   },
   "PlatformOrgOverviewSuspendDialog.dc.html": {
@@ -2007,7 +2007,7 @@
    "y": 63280,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Suspend dialog",
+   "title": "Organization detail — Suspend dialog",
    "expand": "fill"
   },
   "PlatformOrgOverviewSuspendError.dc.html": {
@@ -2015,7 +2015,7 @@
    "y": 63280,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Suspend: reason missing (error at the field)",
+   "title": "Organization detail — Suspend: reason missing (error at the field)",
    "expand": "fill"
   },
   "PlatformOrgOverviewSuspendFormError.dc.html": {
@@ -2023,7 +2023,7 @@
    "y": 63280,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Suspend: server error banner in the dialog",
+   "title": "Organization detail — Suspend: server error banner in the dialog",
    "expand": "fill"
   },
   "PlatformOrgOverviewSuspendSaving.dc.html": {
@@ -2031,7 +2031,7 @@
    "y": 64560,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Suspend: suspending",
+   "title": "Organization detail — Suspend: suspending",
    "expand": "fill"
   },
   "PlatformOrgOverviewReactivateDialog.dc.html": {
@@ -2039,7 +2039,7 @@
    "y": 64560,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Reactivate dialog on a suspended org",
+   "title": "Organization detail — Reactivate dialog on a suspended org",
    "expand": "fill"
   },
   "OrgSuspended.dc.html": {
@@ -2047,7 +2047,7 @@
    "y": 65840,
    "w": 1440,
    "h": 900,
-   "title": "Organization suspended \u2014 fixed message for every member, no reason",
+   "title": "Organization suspended — fixed message for every member, no reason",
    "expand": "fill"
   },
   "OrgSuspendedSwitcher.dc.html": {
@@ -2055,7 +2055,7 @@
    "y": 65840,
    "w": 1440,
    "h": 900,
-   "title": "Organization suspended \u2014 switcher open: the suspended org is marked, other orgs open",
+   "title": "Organization suspended — switcher open: the suspended org is marked, other orgs open",
    "expand": "fill"
   },
   "OrgSuspendedPlatformAdmin.dc.html": {
@@ -2063,7 +2063,7 @@
    "y": 65840,
    "w": 1440,
    "h": 900,
-   "title": "Organization suspended \u2014 a platform admin whose active org is suspended still has Platform admin",
+   "title": "Organization suspended — a platform admin whose active org is suspended still has Platform admin",
    "expand": "fill"
   },
   "OrgAuditPlatformSuspend.dc.html": {
@@ -2071,7 +2071,7 @@
    "y": 65840,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log after reactivation: platform admin suspended and reactivated the organization (no reason)",
+   "title": "Settings — Audit log after reactivation: platform admin suspended and reactivated the organization (no reason)",
    "expand": "fill"
   },
   "DeskSetupEnvironment.dc.html": {
@@ -2239,7 +2239,7 @@
    "y": 72240,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Edit organization: Name and URL prefilled, Save disabled until something changes",
+   "title": "Organization detail — Edit organization: Name and URL prefilled, Save disabled until something changes",
    "expand": "fill"
   },
   "PlatformOrgEditFieldErrors.dc.html": {
@@ -2247,7 +2247,7 @@
    "y": 72240,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Edit organization: name empty and URL outside the format",
+   "title": "Organization detail — Edit organization: name empty and URL outside the format",
    "expand": "fill"
   },
   "PlatformOrgEditSlugTaken.dc.html": {
@@ -2255,7 +2255,7 @@
    "y": 72240,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Edit organization: URL taken by another org (409)",
+   "title": "Organization detail — Edit organization: URL taken by another org (409)",
    "expand": "fill"
   },
   "PlatformOrgEditSaving.dc.html": {
@@ -2263,7 +2263,7 @@
    "y": 72240,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Edit organization: saving",
+   "title": "Organization detail — Edit organization: saving",
    "expand": "fill"
   },
   "PlatformOrgEditSlugConfirm.dc.html": {
@@ -2271,7 +2271,7 @@
    "y": 72240,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Edit organization: confirm the URL change (old links stop working)",
+   "title": "Organization detail — Edit organization: confirm the URL change (old links stop working)",
    "expand": "fill"
   },
   "PlatformOrgEditError.dc.html": {
@@ -2279,7 +2279,7 @@
    "y": 73520,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Edit organization: server error banner in the dialog (403 or 5xx)",
+   "title": "Organization detail — Edit organization: server error banner in the dialog (403 or 5xx)",
    "expand": "fill"
   },
   "OrgAuditPlatformEdit.dc.html": {
@@ -2287,7 +2287,7 @@
    "y": 73520,
    "w": 1440,
    "h": 900,
-   "title": "Settings \u2014 Audit log: a platform admin renamed the organization (marked Platform admin)",
+   "title": "Settings — Audit log: a platform admin renamed the organization (marked Platform admin)",
    "expand": "fill"
   },
   "PlatformAudit.dc.html": {
@@ -2295,7 +2295,7 @@
    "y": 73520,
    "w": 1440,
    "h": 900,
-   "title": "Platform audit log \u2014 newest first, reason on suspend and reactivate",
+   "title": "Platform audit log — newest first, reason on suspend and reactivate",
    "expand": "fill"
   },
   "PlatformAuditLoading.dc.html": {
@@ -2303,7 +2303,7 @@
    "y": 73520,
    "w": 1440,
    "h": 900,
-   "title": "Platform audit log \u2014 loading",
+   "title": "Platform audit log — loading",
    "expand": "fill"
   },
   "PlatformAuditEmpty.dc.html": {
@@ -2311,7 +2311,7 @@
    "y": 73520,
    "w": 1440,
    "h": 900,
-   "title": "Platform audit log \u2014 no entries",
+   "title": "Platform audit log — no entries",
    "expand": "fill"
   },
   "PlatformAuditEmptyFiltered.dc.html": {
@@ -2319,7 +2319,7 @@
    "y": 74800,
    "w": 1440,
    "h": 900,
-   "title": "Platform audit log \u2014 action filter matches nothing",
+   "title": "Platform audit log — action filter matches nothing",
    "expand": "fill"
   },
   "PlatformAuditError.dc.html": {
@@ -2327,7 +2327,7 @@
    "y": 74800,
    "w": 1440,
    "h": 900,
-   "title": "Platform audit log \u2014 failed to load",
+   "title": "Platform audit log — failed to load",
    "expand": "fill"
   },
   "PlatformAuditPaged.dc.html": {
@@ -2335,7 +2335,7 @@
    "y": 74800,
    "w": 1440,
    "h": 900,
-   "title": "Platform audit log \u2014 page 2 of 2",
+   "title": "Platform audit log — page 2 of 2",
    "expand": "fill"
   },
   "PlatformAuditOrgChip.dc.html": {
@@ -2343,7 +2343,7 @@
    "y": 74800,
    "w": 1440,
    "h": 900,
-   "title": "Platform audit log \u2014 from \"View audit log\": filtered to one org, removable chip",
+   "title": "Platform audit log — from \"View audit log\": filtered to one org, removable chip",
    "expand": "fill"
   },
   "PlatformAuditOrgChipUnknown.dc.html": {
@@ -2351,7 +2351,7 @@
    "y": 74800,
    "w": 1440,
    "h": 900,
-   "title": "Platform audit log \u2014 org filter with an unknown id",
+   "title": "Platform audit log — org filter with an unknown id",
    "expand": "fill"
   },
   "PlatformOrgProjects.dc.html": {
@@ -2359,7 +2359,7 @@
    "y": 70960,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Projects: id and name only",
+   "title": "Organization detail — Projects: id and name only",
    "expand": "fill"
   },
   "PlatformOrgProjectsLoading.dc.html": {
@@ -2367,7 +2367,7 @@
    "y": 72240,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Projects: loading",
+   "title": "Organization detail — Projects: loading",
    "expand": "fill"
   },
   "PlatformOrgProjectsEmpty.dc.html": {
@@ -2375,7 +2375,7 @@
    "y": 72240,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Projects: none",
+   "title": "Organization detail — Projects: none",
    "expand": "fill"
   },
   "PlatformOrgProjectsError.dc.html": {
@@ -2383,7 +2383,7 @@
    "y": 72240,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Projects: failed to load",
+   "title": "Organization detail — Projects: failed to load",
    "expand": "fill"
   },
   "PlatformOrgProjectsPaged.dc.html": {
@@ -2391,7 +2391,7 @@
    "y": 72240,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Projects: page 2 of 2",
+   "title": "Organization detail — Projects: page 2 of 2",
    "expand": "fill"
   },
   "PlatformOrgMembers.dc.html": {
@@ -2399,7 +2399,7 @@
    "y": 73520,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Members: names, emails, roles with scopes",
+   "title": "Organization detail — Members: names, emails, roles with scopes",
    "expand": "fill"
   },
   "PlatformOrgMembersLoading.dc.html": {
@@ -2407,7 +2407,7 @@
    "y": 73520,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Members: loading",
+   "title": "Organization detail — Members: loading",
    "expand": "fill"
   },
   "PlatformOrgMembersEmpty.dc.html": {
@@ -2415,7 +2415,7 @@
    "y": 73520,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Members: none",
+   "title": "Organization detail — Members: none",
    "expand": "fill"
   },
   "PlatformOrgMembersError.dc.html": {
@@ -2423,7 +2423,7 @@
    "y": 73520,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Members: failed to load",
+   "title": "Organization detail — Members: failed to load",
    "expand": "fill"
   },
   "PlatformOrgMembersPaged.dc.html": {
@@ -2431,7 +2431,7 @@
    "y": 74800,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Members: page 2 of 2",
+   "title": "Organization detail — Members: page 2 of 2",
    "expand": "fill"
   },
   "PlatformOrgMembersRowMenu.dc.html": {
@@ -2439,7 +2439,7 @@
    "y": 74800,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Members: row menu (Add assignment, remove one assignment)",
+   "title": "Organization detail — Members: row menu (Add assignment, remove one assignment)",
    "expand": "fill"
   },
   "PlatformOrgMembersAddAssignment.dc.html": {
@@ -2447,7 +2447,7 @@
    "y": 74800,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Members: Add assignment dialog (whole organization: Owner, Admin, Member, Viewer)",
+   "title": "Organization detail — Members: Add assignment dialog (whole organization: Owner, Admin, Member, Viewer)",
    "expand": "fill"
   },
   "PlatformOrgMembersRemoveConfirm.dc.html": {
@@ -2455,7 +2455,7 @@
    "y": 74800,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Members: remove an assignment (confirm)",
+   "title": "Organization detail — Members: remove an assignment (confirm)",
    "expand": "fill"
   },
   "PlatformOrgMembersRemoving.dc.html": {
@@ -2463,7 +2463,7 @@
    "y": 76080,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Members: removing an assignment (busy)",
+   "title": "Organization detail — Members: removing an assignment (busy)",
    "expand": "fill"
   },
   "PlatformOrgInvitations.dc.html": {
@@ -2471,7 +2471,7 @@
    "y": 76080,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Invitations: pending by default",
+   "title": "Organization detail — Invitations: pending by default",
    "expand": "fill"
   },
   "PlatformOrgInvitationsLoading.dc.html": {
@@ -2479,7 +2479,7 @@
    "y": 76080,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Invitations: loading",
+   "title": "Organization detail — Invitations: loading",
    "expand": "fill"
   },
   "PlatformOrgInvitationsEmpty.dc.html": {
@@ -2487,7 +2487,7 @@
    "y": 76080,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Invitations: none",
+   "title": "Organization detail — Invitations: none",
    "expand": "fill"
   },
   "PlatformOrgInvitationsError.dc.html": {
@@ -2495,7 +2495,7 @@
    "y": 77360,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Invitations: failed to load",
+   "title": "Organization detail — Invitations: failed to load",
    "expand": "fill"
   },
   "PlatformOrgInvitationsPaged.dc.html": {
@@ -2503,7 +2503,7 @@
    "y": 77360,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Invitations: page 2 of 2",
+   "title": "Organization detail — Invitations: page 2 of 2",
    "expand": "fill"
   },
   "PlatformOrgInvitationsInvite.dc.html": {
@@ -2511,7 +2511,7 @@
    "y": 77360,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Invitations: invite dialog (a platform admin may invite an owner)",
+   "title": "Organization detail — Invitations: invite dialog (a platform admin may invite an owner)",
    "expand": "fill"
   },
   "PlatformOrgInvitationsResending.dc.html": {
@@ -2519,7 +2519,7 @@
    "y": 77360,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Invitations: resending (row busy)",
+   "title": "Organization detail — Invitations: resending (row busy)",
    "expand": "fill"
   },
   "PlatformOrgInvitationsCopyFailed.dc.html": {
@@ -2527,7 +2527,7 @@
    "y": 78640,
    "w": 1440,
    "h": 900,
-   "title": "Organization detail \u2014 Invitations: copy link blocked by the browser",
+   "title": "Organization detail — Invitations: copy link blocked by the browser",
    "expand": "fill"
   },
   "PlatformOrgsShell.dc.html": {
@@ -2535,7 +2535,7 @@
    "y": 79920,
    "w": 1440,
    "h": 900,
-   "title": "Platform \u2014 Organizations in the one shell: scope crumb \"Platform\", platform tabs, no side menu",
+   "title": "Platform — Organizations in the one shell: scope crumb \"Platform\", platform tabs, no side menu",
    "expand": "fill"
   },
   "PlatformAdminsShell.dc.html": {
@@ -2543,7 +2543,7 @@
    "y": 79920,
    "w": 1440,
    "h": 900,
-   "title": "Platform \u2014 Platform admins tab in the one shell (no side menu)",
+   "title": "Platform — Platform admins tab in the one shell (no side menu)",
    "expand": "fill"
   },
   "PlatformAuditShell.dc.html": {
@@ -2551,7 +2551,7 @@
    "y": 79920,
    "w": 1440,
    "h": 900,
-   "title": "Platform \u2014 Audit log tab in the one shell (no side menu)",
+   "title": "Platform — Audit log tab in the one shell (no side menu)",
    "expand": "fill"
   },
   "PlatformOrgsShellScopeMenu.dc.html": {
@@ -2559,7 +2559,7 @@
    "y": 79920,
    "w": 1440,
    "h": 900,
-   "title": "Platform \u2014 scope switch open for a platform admin with no membership: Platform group, Create organization, no org list (empty)",
+   "title": "Platform — scope switch open for a platform admin with no membership: Platform group, Create organization, no org list (empty)",
    "expand": "fill"
   },
   "PlatformOrgMembersShellLoading.dc.html": {
@@ -2567,7 +2567,7 @@
    "y": 79920,
    "w": 1440,
    "h": 900,
-   "title": "Platform \u2014 org loading: fixed-width crumb skeleton and fixed-height side menu placeholder (no jump)",
+   "title": "Platform — org loading: fixed-width crumb skeleton and fixed-height side menu placeholder (no jump)",
    "expand": "fill"
   },
   "PlatformOrgMembersShellError.dc.html": {
@@ -2575,7 +2575,7 @@
    "y": 79920,
    "w": 1440,
    "h": 900,
-   "title": "Platform \u2014 org read failed: the crumb and the side menu group read \"Organization\"; error banner with Retry",
+   "title": "Platform — org read failed: the crumb and the side menu group read \"Organization\"; error banner with Retry",
    "expand": "fill"
   },
   "PlatformOrgMembersShellNonMember.dc.html": {
@@ -2583,7 +2583,7 @@
    "y": 79920,
    "w": 1440,
    "h": 900,
-   "title": "Platform \u2014 the same page for a platform admin who is not a member: no \"Open organization\" link",
+   "title": "Platform — the same page for a platform admin who is not a member: no \"Open organization\" link",
    "expand": "fill"
   },
   "PlatformOrgOverviewShellNotFound.dc.html": {
@@ -2591,7 +2591,7 @@
    "y": 79920,
    "w": 1440,
    "h": 900,
-   "title": "Platform \u2014 Organizations / Not found: \"Back to organizations\" kept; title \"Not found \u00b7 Agent Desk\"",
+   "title": "Platform — Organizations / Not found: \"Back to organizations\" kept; title \"Not found · Agent Desk\"",
    "expand": "fill"
   },
   "CreateOrgPlatformShell.dc.html": {
@@ -2599,7 +2599,7 @@
    "y": 79920,
    "w": 1440,
    "h": 900,
-   "title": "Platform \u2014 Create organization at /platform/orgs/new inside the platform shell: Organizations / Create organization",
+   "title": "Platform — Create organization at /platform/orgs/new inside the platform shell: Organizations / Create organization",
    "expand": "fill"
   },
   "RunsUsage.dc.html": {
@@ -2607,7 +2607,7 @@
    "y": 81200,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 project home, usage column",
+   "title": "Runs — project home, usage column",
    "expand": "fill"
   },
   "RunsPageLoadingUsage.dc.html": {
@@ -2615,7 +2615,7 @@
    "y": 81200,
    "w": 1440,
    "h": 1000,
-   "title": "Runs \u2014 grouped, loading page 3 from page 4, usage column",
+   "title": "Runs — grouped, loading page 3 from page 4, usage column",
    "expand": "fill"
   },
   "RunRunningUsage.dc.html": {
@@ -2623,7 +2623,7 @@
    "y": 81200,
    "w": 1440,
    "h": 900,
-   "title": "Run 61 \u2014 running, usage so far",
+   "title": "Run 61 — running, usage so far",
    "expand": "fill"
   },
   "RunRunningUsageReconnecting.dc.html": {
@@ -2631,7 +2631,7 @@
    "y": 81200,
    "w": 1440,
    "h": 900,
-   "title": "Run 61 \u2014 running, reconnecting, cached usage stays",
+   "title": "Run 61 — running, reconnecting, cached usage stays",
    "expand": "fill"
   },
   "RunSucceededUsage.dc.html": {
@@ -2639,7 +2639,7 @@
    "y": 81200,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, usage with one model",
+   "title": "Run 60 — succeeded, usage with one model",
    "expand": "fill"
   },
   "RunSucceededUsageCollapsed.dc.html": {
@@ -2647,7 +2647,7 @@
    "y": 81200,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, Usage section collapsed",
+   "title": "Run 60 — succeeded, Usage section collapsed",
    "expand": "fill"
   },
   "RunSucceededUsageModelsCollapsed.dc.html": {
@@ -2655,7 +2655,7 @@
    "y": 81200,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, Usage open, Models collapsed",
+   "title": "Run 60 — succeeded, Usage open, Models collapsed",
    "expand": "fill"
   },
   "RunSucceededUsageMultiModel.dc.html": {
@@ -2663,7 +2663,7 @@
    "y": 81200,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, usage with two models",
+   "title": "Run 60 — succeeded, usage with two models",
    "expand": "fill"
   },
   "RunSucceededUsageUnpriced.dc.html": {
@@ -2671,7 +2671,7 @@
    "y": 82480,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, usage with an unpriced model and a long model name",
+   "title": "Run 60 — succeeded, usage with an unpriced model and a long model name",
    "expand": "fill"
   },
   "RunSucceededUsagePartial.dc.html": {
@@ -2679,7 +2679,7 @@
    "y": 82480,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, usage partial (call cap reached)",
+   "title": "Run 60 — succeeded, usage partial (call cap reached)",
    "expand": "fill"
   },
   "RunSucceededUsageNonePriced.dc.html": {
@@ -2687,7 +2687,7 @@
    "y": 82480,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, usage with no priced model",
+   "title": "Run 60 — succeeded, usage with no priced model",
    "expand": "fill"
   },
   "RunSucceededUsageReasoning.dc.html": {
@@ -2695,7 +2695,7 @@
    "y": 82480,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, usage with reasoning reported",
+   "title": "Run 60 — succeeded, usage with reasoning reported",
    "expand": "fill"
   },
   "RunSucceededUsageZero.dc.html": {
@@ -2703,7 +2703,7 @@
    "y": 82480,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, zero usage",
+   "title": "Run 60 — succeeded, zero usage",
    "expand": "fill"
   },
   "RunSucceededUsageNone.dc.html": {
@@ -2711,7 +2711,7 @@
    "y": 82480,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, no usage data",
+   "title": "Run 60 — succeeded, no usage data",
    "expand": "fill"
   },
   "RunSucceededUsagePriceRange.dc.html": {
@@ -2719,7 +2719,7 @@
    "y": 82480,
    "w": 1440,
    "h": 900,
-   "title": "Run 60 \u2014 succeeded, usage across a price change (date range)",
+   "title": "Run 60 — succeeded, usage across a price change (date range)",
    "expand": "fill"
   },
   "DeskAgentList.dc.html": {
@@ -5058,222 +5058,438 @@
    "title": "System prompt, default restored",
    "expand": "fill"
   },
- "DeskAgentConnectionSame.dc.html": {
-  "x": 0,
-  "y": 160260,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: one connection, one trigger mode",
-  "expand": "fill"
- },
- "DeskAgentConnectionMixed.dc.html": {
-  "x": 1520,
-  "y": 160260,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: a trigger mode per side",
-  "expand": "fill"
- },
- "DeskAgentConnectionSettingUp.dc.html": {
-  "x": 3040,
-  "y": 160260,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: setting up the webhook",
-  "expand": "fill"
- },
- "DeskAgentConnectionWebhookFailed.dc.html": {
-  "x": 0,
-  "y": 161340,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: webhook setup failed",
-  "expand": "fill"
- },
- "DeskAgentConnectionLastFailure.dc.html": {
-  "x": 1520,
-  "y": 161340,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: last webhook setup failed",
-  "expand": "fill"
- },
- "DeskAgentConnectionWebhookUnavailable.dc.html": {
-  "x": 3040,
-  "y": 161340,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: webhook not available",
-  "expand": "fill"
- },
- "DeskAgentConnectionWebhookMissing.dc.html": {
-  "x": 0,
-  "y": 162420,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: saved webhook has no hook",
-  "expand": "fill"
- },
- "DeskAgentConnectionChecking.dc.html": {
-  "x": 1520,
-  "y": 162420,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: checking the webhook",
-  "expand": "fill"
- },
- "DeskAgentConnectionAppLevel.dc.html": {
-  "x": 3040,
-  "y": 162420,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: webhooks delivered by the app",
-  "expand": "fill"
- },
- "DeskAgentConnectionReadOnly.dc.html": {
-  "x": 0,
-  "y": 163500,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: trigger mode read-only",
-  "expand": "fill"
- },
- "DeskAgentConnectionSaveError.dc.html": {
-  "x": 1520,
-  "y": 163500,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: saving the trigger mode failed",
-  "expand": "fill"
- },
- "DeskAgentConnectionLoading.dc.html": {
-  "x": 3040,
-  "y": 163500,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: loading the connection",
-  "expand": "fill"
- },
- "DeskAgentConnectionError.dc.html": {
-  "x": 0,
-  "y": 164580,
-  "w": 1440,
-  "h": 900,
-  "title": "Agent & settings: could not load the connection",
-  "expand": "fill"
- },
- "OrgConnectionsWebhook.dc.html": {
-  "x": 1520,
-  "y": 164580,
-  "w": 1440,
-  "h": 900,
-  "title": "Connections: webhook lines",
-  "expand": "fill"
- },
- "Setup1MixedModes.dc.html": {
-  "x": 0,
-  "y": 165660,
-  "w": 1440,
-  "h": 1240,
-  "title": "Setup step 1: two connections, a mode group per side, Polling preselected",
-  "expand": "fill"
- },
- "Setup1SameConnectionModes.dc.html": {
-  "x": 1520,
-  "y": 165660,
-  "w": 1440,
-  "h": 1240,
-  "title": "Setup step 1: same connection, one mode group, Polling preselected",
-  "expand": "fill"
- },
- "Setup1WebhookUnavailable.dc.html": {
-  "x": 3040,
-  "y": 165660,
-  "w": 1440,
-  "h": 1240,
-  "title": "Setup step 1: Webhook not offered on the board",
-  "expand": "fill"
- },
- "Setup1WebhookLastFailure.dc.html": {
-  "x": 0,
-  "y": 166980,
-  "w": 1440,
-  "h": 1240,
-  "title": "Setup step 1: last failure for the picked repository, Webhook still offered",
-  "expand": "fill"
- },
- "Setup1WebhookFailed.dc.html": {
-  "x": 1520,
-  "y": 166980,
-  "w": 1440,
-  "h": 1240,
-  "title": "Setup step 1: Continue with Webhook failed, picks kept",
-  "expand": "fill"
- },
- "Setup1WebhookWaiting.dc.html": {
-  "x": 3040,
-  "y": 166980,
-  "w": 1440,
-  "h": 1240,
-  "title": "Setup step 1: created, webhook set up, waiting for the first comment",
-  "expand": "fill"
- },
- "Setup1WebhookChecking.dc.html": {
-  "x": 0,
-  "y": 168300,
-  "w": 1440,
-  "h": 1240,
-  "title": "Setup step 1: created, checking the webhook",
-  "expand": "fill"
- },
- "Setup1WebhookFailedAfterCreate.dc.html": {
-  "x": 1520,
-  "y": 168300,
-  "w": 1440,
-  "h": 1240,
-  "title": "Setup step 1: created, webhook failed, Webhook still offered",
-  "expand": "fill"
- },
- "Setup1WebhookReceived.dc.html": {
-  "x": 3040,
-  "y": 168300,
-  "w": 1440,
-  "h": 1240,
-  "title": "Setup step 1: created, first comment received",
-  "expand": "fill"
- },
- "SetupReadyMixed.dc.html": {
-  "x": 0,
-  "y": 169620,
-  "w": 1440,
-  "h": 900,
-  "title": "Setup ready: repository and board triggers",
-  "expand": "fill"
- },
- "ProjectsWebhookMissing.dc.html": {
-  "x": 1520,
-  "y": 169620,
-  "w": 1440,
-  "h": 900,
-  "title": "Projects: webhook warning, board side",
-  "expand": "fill"
- },
- "ProjectsMemberWebhookMissing.dc.html": {
-  "x": 3040,
-  "y": 169620,
-  "w": 1440,
-  "h": 900,
-  "title": "Projects (member): webhook warning without the action",
-  "expand": "fill"
- },
- "RunsProblemsWebhookSilent.dc.html": {
-  "x": 0,
-  "y": 170600,
-  "w": 1440,
-  "h": 960,
-  "title": "Runs: no webhook on the board",
-  "expand": "fill"
- }
+  "DeskAgentConnectionSame.dc.html": {
+   "x": 0,
+   "y": 160260,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: one connection, one trigger mode",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionMixed.dc.html": {
+   "x": 1520,
+   "y": 160260,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: a trigger mode per side",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionSettingUp.dc.html": {
+   "x": 3040,
+   "y": 160260,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: setting up the webhook",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionWebhookFailed.dc.html": {
+   "x": 0,
+   "y": 161340,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: webhook setup failed",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionLastFailure.dc.html": {
+   "x": 1520,
+   "y": 161340,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: last webhook setup failed",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionWebhookUnavailable.dc.html": {
+   "x": 3040,
+   "y": 161340,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: webhook not available",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionWebhookMissing.dc.html": {
+   "x": 0,
+   "y": 162420,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: saved webhook has no hook",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionChecking.dc.html": {
+   "x": 1520,
+   "y": 162420,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: checking the webhook",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionAppLevel.dc.html": {
+   "x": 3040,
+   "y": 162420,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: webhooks delivered by the app",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionReadOnly.dc.html": {
+   "x": 0,
+   "y": 163500,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: trigger mode read-only",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionSaveError.dc.html": {
+   "x": 1520,
+   "y": 163500,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: saving the trigger mode failed",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionLoading.dc.html": {
+   "x": 3040,
+   "y": 163500,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: loading the connection",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionError.dc.html": {
+   "x": 0,
+   "y": 164580,
+   "w": 1440,
+   "h": 900,
+   "title": "Agent & settings: could not load the connection",
+   "expand": "fill"
+  },
+  "OrgConnectionsWebhook.dc.html": {
+   "x": 1520,
+   "y": 164580,
+   "w": 1440,
+   "h": 900,
+   "title": "Connections: webhook lines",
+   "expand": "fill"
+  },
+  "Setup1MixedModes.dc.html": {
+   "x": 0,
+   "y": 165660,
+   "w": 1440,
+   "h": 1240,
+   "title": "Setup step 1: two connections, a mode group per side, Polling preselected",
+   "expand": "fill"
+  },
+  "Setup1SameConnectionModes.dc.html": {
+   "x": 1520,
+   "y": 165660,
+   "w": 1440,
+   "h": 1240,
+   "title": "Setup step 1: same connection, one mode group, Polling preselected",
+   "expand": "fill"
+  },
+  "Setup1WebhookUnavailable.dc.html": {
+   "x": 3040,
+   "y": 165660,
+   "w": 1440,
+   "h": 1240,
+   "title": "Setup step 1: Webhook not offered on the board",
+   "expand": "fill"
+  },
+  "Setup1WebhookLastFailure.dc.html": {
+   "x": 0,
+   "y": 166980,
+   "w": 1440,
+   "h": 1240,
+   "title": "Setup step 1: last failure for the picked repository, Webhook still offered",
+   "expand": "fill"
+  },
+  "Setup1WebhookFailed.dc.html": {
+   "x": 1520,
+   "y": 166980,
+   "w": 1440,
+   "h": 1240,
+   "title": "Setup step 1: Continue with Webhook failed, picks kept",
+   "expand": "fill"
+  },
+  "Setup1WebhookWaiting.dc.html": {
+   "x": 3040,
+   "y": 166980,
+   "w": 1440,
+   "h": 1240,
+   "title": "Setup step 1: created, webhook set up, waiting for the first comment",
+   "expand": "fill"
+  },
+  "Setup1WebhookChecking.dc.html": {
+   "x": 0,
+   "y": 168300,
+   "w": 1440,
+   "h": 1240,
+   "title": "Setup step 1: created, checking the webhook",
+   "expand": "fill"
+  },
+  "Setup1WebhookFailedAfterCreate.dc.html": {
+   "x": 1520,
+   "y": 168300,
+   "w": 1440,
+   "h": 1240,
+   "title": "Setup step 1: created, webhook failed, Webhook still offered",
+   "expand": "fill"
+  },
+  "Setup1WebhookReceived.dc.html": {
+   "x": 3040,
+   "y": 168300,
+   "w": 1440,
+   "h": 1240,
+   "title": "Setup step 1: created, first comment received",
+   "expand": "fill"
+  },
+  "SetupReadyMixed.dc.html": {
+   "x": 0,
+   "y": 169620,
+   "w": 1440,
+   "h": 900,
+   "title": "Setup ready: repository and board triggers",
+   "expand": "fill"
+  },
+  "ProjectsWebhookMissing.dc.html": {
+   "x": 1520,
+   "y": 169620,
+   "w": 1440,
+   "h": 900,
+   "title": "Projects: webhook warning, board side",
+   "expand": "fill"
+  },
+  "ProjectsMemberWebhookMissing.dc.html": {
+   "x": 3040,
+   "y": 169620,
+   "w": 1440,
+   "h": 900,
+   "title": "Projects (member): webhook warning without the action",
+   "expand": "fill"
+  },
+  "RunsProblemsWebhookSilent.dc.html": {
+   "x": 0,
+   "y": 170600,
+   "w": 1440,
+   "h": 960,
+   "title": "Runs: no webhook on the board",
+   "expand": "fill"
+  },
+  "ProviderUsers.dc.html": {
+   "x": 0,
+   "y": 171940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users",
+   "expand": "fill"
+  },
+  "ProviderUsersLoading.dc.html": {
+   "x": 1520,
+   "y": 171940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (loading)",
+   "expand": "fill"
+  },
+  "ProviderUsersEmpty.dc.html": {
+   "x": 3040,
+   "y": 171940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (empty)",
+   "expand": "fill"
+  },
+  "ProviderUsersError.dc.html": {
+   "x": 0,
+   "y": 172940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (error)",
+   "expand": "fill"
+  },
+  "ProviderUsersForbidden.dc.html": {
+   "x": 1520,
+   "y": 172940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (no access)",
+   "expand": "fill"
+  },
+  "ProviderUsersPaged.dc.html": {
+   "x": 3040,
+   "y": 172940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (page 2 of 2)",
+   "expand": "fill"
+  },
+  "ProviderUsersReadOnly.dc.html": {
+   "x": 0,
+   "y": 173940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (read only)",
+   "expand": "fill"
+  },
+  "ProviderUsersNotWorking.dc.html": {
+   "x": 1520,
+   "y": 173940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (connection not working)",
+   "expand": "fill"
+  },
+  "ProviderUsersMapped.dc.html": {
+   "x": 3040,
+   "y": 173940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (mapping added)",
+   "expand": "fill"
+  },
+  "ProviderUsersPhone.dc.html": {
+   "x": 1520,
+   "y": 174940,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: provider users as cards",
+   "expand": "fill"
+  },
+  "ProviderUsersRemoveConfirm.dc.html": {
+   "x": 1520,
+   "y": 174940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (remove confirm)",
+   "expand": "fill"
+  },
+  "ProviderUsersRemoving.dc.html": {
+   "x": 3040,
+   "y": 174940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (removing)",
+   "expand": "fill"
+  },
+  "ProviderUsersRemoveError.dc.html": {
+   "x": 0,
+   "y": 175940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (remove failed)",
+   "expand": "fill"
+  },
+  "ProviderUsersAdd.dc.html": {
+   "x": 1520,
+   "y": 175940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add mapping)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddLoading.dc.html": {
+   "x": 3040,
+   "y": 175940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, list loading)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddSearch.dc.html": {
+   "x": 0,
+   "y": 176940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, searching)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddMember.dc.html": {
+   "x": 1520,
+   "y": 176940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, choose the person)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddNoMatch.dc.html": {
+   "x": 3040,
+   "y": 176940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, no matches)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddUnmappable.dc.html": {
+   "x": 0,
+   "y": 177940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, accounts that cannot be mapped)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddListError.dc.html": {
+   "x": 1520,
+   "y": 177940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, list failed)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddReauth.dc.html": {
+   "x": 3040,
+   "y": 177940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, connection refused)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddTyped.dc.html": {
+   "x": 0,
+   "y": 178940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, typed lookup)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddNotFound.dc.html": {
+   "x": 1520,
+   "y": 178940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, typed login not found)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddFieldErrors.dc.html": {
+   "x": 3040,
+   "y": 178940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, field errors)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddAlreadyMapped.dc.html": {
+   "x": 0,
+   "y": 179940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, already mapped)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddSaving.dc.html": {
+   "x": 1520,
+   "y": 179940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, saving)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddFormError.dc.html": {
+   "x": 3040,
+   "y": 179940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, save failed)",
+   "expand": "fill"
+  }
  },
  "order": [
   "Main.dc.html",
@@ -5933,7 +6149,34 @@
   "SetupReadyMixed.dc.html",
   "ProjectsWebhookMissing.dc.html",
   "ProjectsMemberWebhookMissing.dc.html",
-  "RunsProblemsWebhookSilent.dc.html"
+  "RunsProblemsWebhookSilent.dc.html",
+  "ProviderUsers.dc.html",
+  "ProviderUsersLoading.dc.html",
+  "ProviderUsersEmpty.dc.html",
+  "ProviderUsersError.dc.html",
+  "ProviderUsersForbidden.dc.html",
+  "ProviderUsersPaged.dc.html",
+  "ProviderUsersReadOnly.dc.html",
+  "ProviderUsersNotWorking.dc.html",
+  "ProviderUsersMapped.dc.html",
+  "ProviderUsersPhone.dc.html",
+  "ProviderUsersRemoveConfirm.dc.html",
+  "ProviderUsersRemoving.dc.html",
+  "ProviderUsersRemoveError.dc.html",
+  "ProviderUsersAdd.dc.html",
+  "ProviderUsersAddLoading.dc.html",
+  "ProviderUsersAddSearch.dc.html",
+  "ProviderUsersAddMember.dc.html",
+  "ProviderUsersAddNoMatch.dc.html",
+  "ProviderUsersAddUnmappable.dc.html",
+  "ProviderUsersAddListError.dc.html",
+  "ProviderUsersAddReauth.dc.html",
+  "ProviderUsersAddTyped.dc.html",
+  "ProviderUsersAddNotFound.dc.html",
+  "ProviderUsersAddFieldErrors.dc.html",
+  "ProviderUsersAddAlreadyMapped.dc.html",
+  "ProviderUsersAddSaving.dc.html",
+  "ProviderUsersAddFormError.dc.html"
  ],
  "notes": {
   "t-intro": {

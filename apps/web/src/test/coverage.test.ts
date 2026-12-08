@@ -150,6 +150,52 @@ describe('Connections boards (multi-provider projects)', () => {
   });
 });
 
+describe('Provider users boards (provider user mapping)', () => {
+  const boards = [
+    'ProviderUsers',
+    ...[
+      'Loading',
+      'Empty',
+      'Error',
+      'Forbidden',
+      'Paged',
+      'ReadOnly',
+      'NotWorking',
+      'Mapped',
+      'Phone',
+      'RemoveConfirm',
+      'Removing',
+      'RemoveError',
+      'Add',
+      'AddLoading',
+      'AddSearch',
+      'AddMember',
+      'AddNoMatch',
+      'AddUnmappable',
+      'AddListError',
+      'AddReauth',
+      'AddTyped',
+      'AddNotFound',
+      'AddFieldErrors',
+      'AddAlreadyMapped',
+      'AddSaving',
+      'AddFormError',
+    ].map((s) => `ProviderUsers${s}`),
+  ];
+
+  it('registers the 27 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(27);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
+  });
+});
+
 describe('repository and board setup, project health and desk panel boards (multi-provider projects)', () => {
   const boards = [
     ...[
@@ -281,7 +327,7 @@ describe('System prompt boards (platform ticket prompt template)', () => {
 
 describe('screens layout', () => {
   it('every Screens stories file sets parameters.layout to fullscreen', () => {
-    expect(modules).toHaveLength(16);
+    expect(modules).toHaveLength(17);
     for (const m of modules) {
       const meta = m.default as { title: string; parameters?: { layout?: string } };
       expect(meta.parameters?.layout, meta.title).toBe('fullscreen');
