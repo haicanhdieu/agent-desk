@@ -57,6 +57,7 @@ const ticket = (n: number): Ticket => ({
   title: `Ticket ${n}`,
   url: `https://example.test/${n}`,
   labels: [],
+  linkedRefs: [],
 });
 
 function makeHost() {
