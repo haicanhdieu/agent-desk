@@ -49,12 +49,12 @@ export class SkillNotFoundError extends Error {
 }
 
 /**
- * Thrown when the provider rejects the user's own token (revoked, expired, or no longer refreshable). Retrying cannot
- * help: the user must connect that account again. Carries no provider detail.
+ * Thrown when the provider rejects the connection's credential (revoked, expired, or no longer refreshable). Retrying
+ * cannot help: an admin must connect it again. Carries no provider detail.
  */
 export class ProviderReauthRequiredError extends Error {
   constructor() {
-    super('the provider rejected the linked account token');
+    super('the provider rejected the connection credential');
     this.name = 'ProviderReauthRequiredError';
   }
 }

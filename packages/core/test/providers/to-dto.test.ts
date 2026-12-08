@@ -71,7 +71,24 @@ describe('toProviderDto', () => {
     const dto = toProviderDto(p);
     expect(dto.logo).toEqual({ viewBox: '0 0 8 8', paths: ['M0 0h8v8z'] });
     expect(ProviderDto.safeParse(dto).success).toBe(true);
-    expect(dto.capabilities).toEqual({ code: true, board: false, identity: false });
+    expect(dto.capabilities).toEqual({ code: true, board: false, identity: false, directory: false });
+  });
+
+  it('capabilities.directory is true only when the manifest offers a directory', () => {
+    const dtoFor = (offers: { directory?: boolean }) => {
+      const reg = createProviderRegistry({
+        enabled: ['alpha-code'],
+        packages: [stubProviderPackage({ id: 'alpha', offers })],
+        deps,
+        log: { warn: () => undefined },
+      });
+      const p = reg.get('alpha');
+      if (!p) throw new Error('alpha not installed');
+      return toProviderDto(p);
+    };
+    expect(dtoFor({ directory: true }).capabilities.directory).toBe(true);
+    expect(dtoFor({ directory: false }).capabilities.directory).toBe(false);
+    expect(dtoFor({}).capabilities.directory).toBe(false);
   });
 
   it('carries the manifest webhookTip and docsUrl', () => {

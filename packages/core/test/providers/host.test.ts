@@ -5,6 +5,7 @@ import {
   type CodePart,
   type ConnectionContext,
   type ConnectPart,
+  type DirectoryPart,
   type ProviderRuntime,
 } from '@agentdesk/plugin-sdk';
 import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
@@ -56,10 +57,14 @@ function fakeDb() {
   return { db, updates };
 }
 
-function setup(runtime: Partial<ProviderRuntime> = {}, secrets = new MemorySecretStore()) {
+function setup(
+  runtime: Partial<ProviderRuntime> = {},
+  secrets = new MemorySecretStore(),
+  offers: { directory?: boolean } = {},
+) {
   const registry = createProviderRegistry({
     enabled: ['alpha-code', 'alpha-board'],
-    packages: [stubProviderPackage({ id: 'alpha', runtime })],
+    packages: [stubProviderPackage({ id: 'alpha', runtime, offers })],
     deps: () => ({
       config: {},
       fetch: globalThis.fetch,
@@ -235,6 +240,82 @@ describe('plugin host bind', () => {
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ProviderUnavailableError);
     expect(err).toMatchObject({ rateLimited: true });
+  });
+});
+
+describe('plugin host directory', () => {
+  const user = { providerUserId: 'u1', login: 'u1', displayName: 'User One' };
+  const directoryPart = (over: Partial<DirectoryPart>): DirectoryPart => ({
+    listUsers: async () => [],
+    lookupUser: async () => null,
+    ...over,
+  });
+
+  it("directory() hands the plugin the bound connection's credential and returns its users", async () => {
+    const secrets = new MemorySecretStore();
+    await secrets.put(connectionSecretName(ORG, CONN), { token: 'mine' });
+    const seen: ConnectionContext[] = [];
+    const { host } = setup(
+      {
+        directory: directoryPart({
+          listUsers: async (ctx, input) => (seen.push(ctx), input.scope === 'a/b' ? [user] : []),
+          lookupUser: async (ctx, input) => (seen.push(ctx), input.ref === 'u1' ? user : null),
+        }),
+      },
+      secrets,
+      { directory: true },
+    );
+    const directory = (await host.bind(row())).directory();
+    expect(await directory?.listUsers({ scope: 'a/b', search: 'u', limit: 5 })).toEqual([user]);
+    expect(await directory?.lookupUser({ ref: 'u1' })).toEqual(user);
+    expect(await directory?.lookupUser({ ref: 'nobody' })).toBeNull();
+    expect(seen[0]?.credential).toEqual({ token: 'mine' });
+    expect(seen[0]?.connectionId).toBe(CONN);
+  });
+
+  it('directory() is null when the plugin offers none', async () => {
+    const { host } = setup({ directory: directoryPart({}) });
+    expect((await host.bind(row())).directory()).toBeNull();
+    const { host: bare } = setup({}, new MemorySecretStore(), { directory: true });
+    expect((await bare.bind(row())).directory()).toBeNull();
+  });
+
+  it('directory() is null for a provider that is not installed', async () => {
+    const { host } = setup({ directory: directoryPart({}) }, new MemorySecretStore(), { directory: true });
+    expect((await host.bind(row({ provider: 'gone' }))).directory()).toBeNull();
+  });
+
+  it('a refused credential marks the row revoked and throws ProviderReauthRequiredError', async () => {
+    const { host, updates } = setup(
+      {
+        directory: directoryPart({
+          listUsers: async () => {
+            throw new PluginError('reauth');
+          },
+        }),
+      },
+      new MemorySecretStore(),
+      { directory: true },
+    );
+    const directory = (await host.bind(row())).directory();
+    await expect(directory?.listUsers({ scope: 'a/b', limit: 5 })).rejects.toBeInstanceOf(ProviderReauthRequiredError);
+    expect(updates).toEqual([{ status: 'revoked' }]);
+  });
+
+  it('an unavailable provider throws ProviderUnavailableError', async () => {
+    const { host } = setup(
+      {
+        directory: directoryPart({
+          lookupUser: async () => {
+            throw new PluginError('unavailable');
+          },
+        }),
+      },
+      new MemorySecretStore(),
+      { directory: true },
+    );
+    const directory = (await host.bind(row())).directory();
+    await expect(directory?.lookupUser({ ref: 'u1' })).rejects.toBeInstanceOf(ProviderUnavailableError);
   });
 });
 

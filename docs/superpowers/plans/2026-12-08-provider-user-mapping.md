@@ -344,11 +344,11 @@ graph LR
 - Consumes: `DirectoryPart`, `ProviderUser` (Task 3); `ProviderDto.capabilities.directory` (Task 1).
 - Produces: `BoundConnection.directory(): BoundDirectory | null` where `BoundDirectory { listUsers(input: {scope: string; search?: string; limit: number}): Promise<ProviderUser[]>; lookupUser(input: {ref: string}): Promise<ProviderUser | null> }` (credential read through the host, never logged; provider failures map to the existing reauthorization and unavailable errors). `to-dto` sets `capabilities.directory` from the manifest. OAuth config keys and the linked-token error text are removed. Agent call: `directory()` on `BoundConnection` mirrors `board()`/`code()`, the least new surface.
 
-- [ ] **Step 1: Write failing tests.** `host.test.ts`: a bound connection whose plugin offers a directory returns it and passes the credential; a plugin without one returns `null`; a refused credential surfaces the reauthorization error and marks the connection revoked as `board()` does. `to-dto.test.ts`: `capabilities.directory` is true only when offered; no OAuth config key in the config schema.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core exec vitest run test/providers`; expected FAIL.
-- [ ] **Step 3: Implement** with Serena `find_symbol`/`replace_symbol_body` on `createPluginHost`; remove the person-specific `refreshCredential` branch and OAuth config.
-- [ ] **Step 4: Run** the command and `pnpm --filter @agentdesk/core typecheck`; expected PASS.
-- [ ] **Step 5: Commit** `feat(core): expose the provider directory on bound connections`.
+- [x] **Step 1: Write failing tests.** `host.test.ts`: a bound connection whose plugin offers a directory returns it and passes the credential; a plugin without one returns `null`; a refused credential surfaces the reauthorization error and marks the connection revoked as `board()` does. `to-dto.test.ts`: `capabilities.directory` is true only when offered; no OAuth config key in the config schema.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core exec vitest run test/providers`; expected FAIL.
+- [x] **Step 3: Implement** with Serena `find_symbol`/`replace_symbol_body` on `createPluginHost`; remove the person-specific `refreshCredential` branch and OAuth config.
+- [x] **Step 4: Run** the command and `pnpm --filter @agentdesk/core typecheck`; expected PASS.
+- [x] **Step 5: Commit** `feat(core): expose the provider directory on bound connections`.
 
 ---
 

@@ -13,8 +13,11 @@ import { BUILTIN_PROVIDER_PACKAGES } from './builtin';
 
 export interface InstalledProvider {
   manifest: ProviderManifest;
-  /** `code` and `board` are on when that capability's plugin id is enabled; `identity` follows any of them. */
-  capabilities: { code: boolean; board: boolean; identity: boolean };
+  /**
+   * `code` and `board` are on when that capability's plugin id is enabled; `identity` and `directory` follow the
+   * manifest of an installed provider.
+   */
+  capabilities: { code: boolean; board: boolean; identity: boolean; directory: boolean };
   /** The plugin's runtime, created on the first call and kept. */
   runtime(): ProviderRuntime;
 }
@@ -53,7 +56,7 @@ export function createProviderRegistry(i: {
     let runtime: ProviderRuntime | null = null;
     installed.set(manifest.id, {
       manifest,
-      capabilities: { code, board, identity: manifest.offers.identity },
+      capabilities: { code, board, identity: manifest.offers.identity, directory: manifest.offers.directory === true },
       runtime: () => (runtime ??= pkg.create(i.deps(manifest))),
     });
   }
