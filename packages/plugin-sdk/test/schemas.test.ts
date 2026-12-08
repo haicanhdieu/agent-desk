@@ -3,6 +3,7 @@ import {
   ConnectMethodSchema,
   ProviderIdSchema,
   ProviderManifestSchema,
+  ProviderUserSchema,
   TicketEventSchema,
   CONTRACT_VERSION,
   WebhookTargetResultSchema,
@@ -52,6 +53,25 @@ describe('ProviderManifestSchema', () => {
 
   it('rejects a secret shape that is not a valid regular expression', () => {
     expect(ProviderManifestSchema.safeParse({ ...githubManifest, secretShapes: ['('] }).success).toBe(false);
+  });
+
+  it('accepts offers.directory and keeps it optional', () => {
+    const offers = { ...githubManifest.offers, directory: true };
+    const parsed = ProviderManifestSchema.safeParse({ ...githubManifest, offers });
+    expect(parsed.success && parsed.data.offers.directory).toBe(true);
+    expect(ProviderManifestSchema.safeParse(githubManifest).success).toBe(true);
+  });
+});
+
+describe('ProviderUserSchema', () => {
+  const user = { providerUserId: '42', login: 'octo', displayName: 'Octo Cat' };
+
+  it('accepts a provider user', () => {
+    expect(ProviderUserSchema.safeParse(user).success).toBe(true);
+  });
+
+  it('rejects an empty providerUserId', () => {
+    expect(ProviderUserSchema.safeParse({ ...user, providerUserId: '' }).success).toBe(false);
   });
 });
 

@@ -236,11 +236,11 @@ graph LR
 - Consumes: none.
 - Produces: `ProviderUser = {providerUserId: string; login: string; displayName: string}` (Zod `ProviderUserSchema`); `DirectoryPart { listUsers(ctx, input: {scope: string; search?: string; limit: number}): Promise<ProviderUser[]>; lookupUser(ctx, input: {ref: string}): Promise<ProviderUser | null> }`; optional `offers.directory` on the manifest and optional `directory` on the plugin definition (IdentityPart and `offers.identity` stay until Task 25; `CONTRACT_VERSION` stays 1.0.0 until Task 25). Testkit check: when a plugin offers `directory`, `listUsers` returns at most `limit` items, every item parses as `ProviderUser`, `lookupUser` of an unknown ref returns `null`.
 
-- [ ] **Step 1: Write failing tests** in `schemas.test.ts` (manifest accepts `offers.directory`; `ProviderUser` rejects empty `providerUserId`) and `testkit.test.ts` (a stub plugin with a directory passes; one returning more than `limit` or an item with an empty id fails the check).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk exec vitest run`; expected FAIL.
-- [ ] **Step 3: Implement** the types, schema, manifest field, exports and testkit check.
-- [ ] **Step 4: Run** tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugin-sdk): add DirectoryPart`.
+- [x] **Step 1: Write failing tests** in `schemas.test.ts` (manifest accepts `offers.directory`; `ProviderUser` rejects empty `providerUserId`) and `testkit.test.ts` (a stub plugin with a directory passes; one returning more than `limit` or an item with an empty id fails the check).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk exec vitest run`; expected FAIL.
+- [x] **Step 3: Implement** the types, schema, manifest field, exports and testkit check.
+- [x] **Step 4: Run** tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(plugin-sdk): add DirectoryPart`.
 
 ---
 

@@ -94,6 +94,14 @@ export const RepoInfoSchema = z.object({
   defaultBranch: z.string(),
   updatedAt: z.string().nullable(),
 });
+
+/** A user as the provider knows them, for mapping a provider account to an Agent Desk member. */
+export const ProviderUserSchema = z.object({
+  providerUserId: z.string().min(1),
+  login: z.string(),
+  displayName: z.string(),
+});
+export type ProviderUser = z.infer<typeof ProviderUserSchema>;
 export type RepoInfo = z.infer<typeof RepoInfoSchema>;
 
 export const RepoTargetSchema = z.object({

@@ -46,7 +46,7 @@ export const ProviderManifestSchema = z.object({
   changeRequestLabel: z.string().min(1),
   connect: z.array(ConnectMethodSchema),
   intake: z.array(IntakeModeSchema).min(1),
-  offers: z.object({ code: z.boolean(), board: z.boolean(), identity: z.boolean() }),
+  offers: z.object({ code: z.boolean(), board: z.boolean(), identity: z.boolean(), directory: z.boolean().optional() }),
   /**
    * True when the provider hands the result of a redirect connect or link back in the address fragment (Trello's
    * token), which a server never sees. The host then sets the return address to its web landing page, which passes the

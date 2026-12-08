@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   PluginError,
+  type DirectoryPart,
   type PluginDeps,
   type ProviderManifest,
   type ProviderPackage,
   type ProviderRuntime,
+  type ProviderUser,
   type RunnerTool,
   type Ticket,
 } from '../src/index';
@@ -42,6 +44,7 @@ interface Overrides {
   getTicket?: () => Promise<unknown>;
   verifyWebhook?: (i: { rawBody: string; headers: Record<string, string> }) => Promise<'ok' | 'bad_signature'>;
   runnerTools?: RunnerTool[];
+  directory?: DirectoryPart;
 }
 
 function stubPackage(o: Overrides = {}): ProviderPackage {
@@ -129,10 +132,22 @@ function stubPackage(o: Overrides = {}): ProviderPackage {
             },
           ],
         },
+        ...(o.directory ? { directory: o.directory } : {}),
       };
     },
   };
 }
+
+const goodUser = { providerUserId: '1', login: 'octo', displayName: 'Octo Cat' };
+
+function directoryOf(o: { users?: unknown[]; unknown?: unknown }): DirectoryPart {
+  return {
+    listUsers: (_ctx, i) => Promise.resolve((o.users ?? [goodUser]).slice(0, i.limit) as ProviderUser[]),
+    lookupUser: () => Promise.resolve((o.unknown ?? null) as ProviderUser | null),
+  };
+}
+
+const directoryManifest: ProviderManifest = { ...manifest, offers: { ...manifest.offers, directory: true } };
 
 const deps: PluginDeps = {
   config: {},
@@ -301,6 +316,53 @@ describe('runContractChecks', () => {
     const pkg = stubPackage({ manifest: { ...manifest, id: 'NOPE' } });
     const report = await runContractChecks({ pkg, deps, fixtures });
     expect(failed(report)).toContain('manifest parses');
+  });
+
+  describe('directory', () => {
+    const withDir = { ...fixtures, directory: { scope: 'o/r' } };
+
+    it('a stub plugin with a well-formed directory passes', async () => {
+      const pkg = stubPackage({ manifest: directoryManifest, directory: directoryOf({}) });
+      const report = await runContractChecks({ pkg, deps, fixtures: withDir });
+      expect(failed(report)).toEqual([]);
+      expect(report.checks.map((c) => c.name)).toEqual(
+        expect.arrayContaining(['directory.listUsers within limit', 'directory.lookupUser unknown ref is null']),
+      );
+    });
+
+    it('listUsers returning more than the limit fails', async () => {
+      const users = [goodUser, goodUser, goodUser, goodUser];
+      const pkg = stubPackage({
+        manifest: directoryManifest,
+        directory: {
+          listUsers: () => Promise.resolve(users),
+          lookupUser: () => Promise.resolve(null),
+        },
+      });
+      const report = await runContractChecks({ pkg, deps, fixtures: withDir });
+      expect(failed(report)).toContain('directory.listUsers within limit');
+    });
+
+    it('a listed user with an empty id fails', async () => {
+      const pkg = stubPackage({
+        manifest: directoryManifest,
+        directory: directoryOf({ users: [{ ...goodUser, providerUserId: '' }] }),
+      });
+      const report = await runContractChecks({ pkg, deps, fixtures: withDir });
+      expect(failed(report)).toContain('output parses: directory.listUsers');
+    });
+
+    it('lookupUser of an unknown ref that is not null fails', async () => {
+      const pkg = stubPackage({ manifest: directoryManifest, directory: directoryOf({ unknown: goodUser }) });
+      const report = await runContractChecks({ pkg, deps, fixtures: withDir });
+      expect(failed(report)).toContain('directory.lookupUser unknown ref is null');
+    });
+
+    it('an offered directory that is missing fails', async () => {
+      const pkg = stubPackage({ manifest: directoryManifest });
+      const report = await runContractChecks({ pkg, deps, fixtures: withDir });
+      expect(failed(report)).toContain('declared parts exist');
+    });
   });
 
   it('an offered part that is missing fails', async () => {

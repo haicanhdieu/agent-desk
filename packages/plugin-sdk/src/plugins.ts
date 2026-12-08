@@ -9,6 +9,7 @@ import type {
   PollCursor,
   PollResult,
   PrState,
+  ProviderUser,
   RepoInfo,
   RepoTarget,
   RunnerTool,
@@ -140,12 +141,19 @@ export interface IdentityPart {
   }): Promise<{ externalId: string; login: string }>;
 }
 
+/** Lists and looks up the provider's users, so an admin can map them to Agent Desk members. */
+export interface DirectoryPart {
+  listUsers(ctx: ConnectionContext, input: { scope: string; search?: string; limit: number }): Promise<ProviderUser[]>;
+  lookupUser(ctx: ConnectionContext, input: { ref: string }): Promise<ProviderUser | null>;
+}
+
 export interface ProviderRuntime {
   connect: ConnectPart;
   webhook?: WebhookPart;
   code?: CodePart;
   board?: BoardPart;
   identity?: IdentityPart;
+  directory?: DirectoryPart;
 }
 
 export interface ProviderPackage {
