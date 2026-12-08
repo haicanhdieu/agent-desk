@@ -205,6 +205,10 @@ const MATRIX: Record<RouteKey, Row> = {
   'resources.orgResourceAllocationsList': ADMINS,
   'resources.orgResourceAllocationsUpdate': ADMINS,
   'resources.projectResources': ADMINS,
+  'connections.userMappingsList': ADMINS,
+  'connections.userMappingsCreate': ADMINS,
+  'connections.userMappingsRemove': ADMINS,
+  'connections.providerUsers': ADMINS,
 };
 
 describe('role matrix over routeAccess', () => {
@@ -223,6 +227,27 @@ describe('role matrix over routeAccess', () => {
 
   it('resource-allocation:read and :update belong to owner and admin only and a project grant never yields them', () => {
     const permissions = ['resource-allocation:read', 'resource-allocation:update'] as const;
+    for (const permission of permissions) {
+      expect(PERMISSION_LEVEL[permission]).toBe('org');
+      for (const key of ['owner', 'admin'] as const) expect(can(accessOf(key), permission), key).toBe(true);
+      for (const key of ['member', 'viewer'] as const) expect(can(accessOf(key), permission), key).toBe(false);
+      const projectAdmin: Access = {
+        userId: 'u1',
+        grants: [
+          { roleId: 'admin', roleKey: 'admin', scope: { type: 'project', projectId: 'p1' }, lines: ROLES.admin },
+        ],
+      };
+      expect(can(projectAdmin, permission, { projectId: 'p1' })).toBe(false);
+      expect(holdsAnywhere(projectAdmin, permission)).toBe(false);
+    }
+  });
+
+  it('connection-user-mapping:read, :create and :delete belong to owner and admin only and a project grant never yields them', () => {
+    const permissions = [
+      'connection-user-mapping:read',
+      'connection-user-mapping:create',
+      'connection-user-mapping:delete',
+    ] as const;
     for (const permission of permissions) {
       expect(PERMISSION_LEVEL[permission]).toBe('org');
       for (const key of ['owner', 'admin'] as const) expect(can(accessOf(key), permission), key).toBe(true);

@@ -86,6 +86,13 @@ import {
 import { PrStatesQuery, PrStatesResponse } from './schemas/tickets';
 import { PageQuery, pageOf } from './schemas/page';
 import {
+  CreateUserMappingRequest,
+  ProviderUsersQuery,
+  ProviderUsersResponse,
+  UserMappingDto,
+  UserMappingsPage,
+} from './schemas/user-mappings';
+import {
   CreatePromptTemplateRequest,
   PromptPreviewRequest,
   PromptPreviewResponse,
@@ -137,6 +144,7 @@ export interface RouteDef {
   response: z.ZodType;
 }
 
+const connectionParams = z.object({ connectionId: z.uuid() });
 const projectParams = z.object({ projectId: z.uuid() });
 const projectMemberParams = z.object({ projectId: z.uuid(), userId: MemberUserId });
 const runParams = z.object({ runId: z.uuid() });
@@ -218,6 +226,35 @@ export const routes = {
       path: '/api/connections/:connectionId/repos',
       params: z.object({ connectionId: z.uuid() }),
       response: z.array(RepoDto),
+    },
+    userMappingsList: {
+      method: 'GET',
+      path: '/api/connections/:connectionId/user-mappings',
+      params: connectionParams,
+      query: PageQuery,
+      response: UserMappingsPage,
+    },
+    /** 201. Errors carry a machine code in `errors[].detail`: user_not_member, already_mapped, provider_user_unmappable, provider_user_not_found. */
+    userMappingsCreate: {
+      method: 'POST',
+      path: '/api/connections/:connectionId/user-mappings',
+      params: connectionParams,
+      body: CreateUserMappingRequest,
+      response: UserMappingDto,
+    },
+    userMappingsRemove: {
+      method: 'DELETE',
+      path: '/api/connections/:connectionId/user-mappings/:mappingId',
+      params: z.object({ connectionId: z.uuid(), mappingId: z.uuid() }),
+      response: empty,
+    },
+    /** At most 50 provider users matching `search`; not paged. */
+    providerUsers: {
+      method: 'GET',
+      path: '/api/connections/:connectionId/provider-users',
+      params: connectionParams,
+      query: ProviderUsersQuery,
+      response: ProviderUsersResponse,
     },
   },
   projects: {

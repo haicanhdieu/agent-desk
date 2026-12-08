@@ -152,13 +152,17 @@ const expected: Record<RouteKey, RouteAccess> = {
   'resources.orgResourceAllocationsList': org('resource-allocation:read'),
   'resources.orgResourceAllocationsUpdate': org('resource-allocation:update'),
   'resources.projectResources': project('project:update'),
+  'connections.userMappingsList': org('connection-user-mapping:read'),
+  'connections.userMappingsCreate': org('connection-user-mapping:create'),
+  'connections.userMappingsRemove': org('connection-user-mapping:delete'),
+  'connections.providerUsers': org('connection-user-mapping:create'),
 };
 
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 132 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(132);
+  it('matches the approved permission map for all 136 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(136);
     expect(routeAccess).toEqual(expected);
   });
 

@@ -180,11 +180,11 @@ graph LR
   - Permissions `connection-user-mapping:read|create|delete` in `TENANT_PERMISSIONS` and `ORG_LEVEL`; held by owner and admin only.
   - Additive: `ProjectDto.boardConnectionMissing`, `codeConnectionMissing` (alongside the old link flags until Task 25); `ProviderDto.capabilities.directory` (alongside `identity` until Task 25).
 
-- [ ] **Step 1: Write failing tests.** `user-mappings.test.ts`: `CreateUserMappingRequest` rejects empty `providerUserId`, rejects 256 chars, accepts 255, rejects a `label` key (strict) and accepts `{providerUserId:'1001', userId:'u1'}`. `role-matrix.test.ts`: owner and admin hold the three permissions; member, viewer and a project-only admin (project grant) do not (org level never from a project grant). `route-access.test.ts` and `routes.test.ts`: each of the four routes has a `routeAccess` entry with the permission above.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts exec vitest run` and confirm FAIL (missing schema, permission, routes).
-- [ ] **Step 3: Implement** the schemas, permissions, routes and `routeAccess` entries named in Interfaces, and the two additive DTO fields. Use `pageOf` for the mapping list.
-- [ ] **Step 4: Run** the same command and `pnpm --filter @agentdesk/contracts typecheck`; expected PASS.
-- [ ] **Step 5: Commit** `feat(contracts): add provider user mapping routes, permissions and DTOs`.
+- [x] **Step 1: Write failing tests.** `user-mappings.test.ts`: `CreateUserMappingRequest` rejects empty `providerUserId`, rejects 256 chars, accepts 255, rejects a `label` key (strict) and accepts `{providerUserId:'1001', userId:'u1'}`. `role-matrix.test.ts`: owner and admin hold the three permissions; member, viewer and a project-only admin (project grant) do not (org level never from a project grant). `route-access.test.ts` and `routes.test.ts`: each of the four routes has a `routeAccess` entry with the permission above.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts exec vitest run` and confirm FAIL (missing schema, permission, routes).
+- [x] **Step 3: Implement** the schemas, permissions, routes and `routeAccess` entries named in Interfaces, and the two additive DTO fields. Use `pageOf` for the mapping list.
+- [x] **Step 4: Run** the same command and `pnpm --filter @agentdesk/contracts typecheck`; expected PASS.
+- [x] **Step 5: Commit** `feat(contracts): add provider user mapping routes, permissions and DTOs`.
 
 ---
 

@@ -72,6 +72,10 @@ export const ProjectDto = z.object({
   boardLinkRequired: z.boolean(),
   /** The viewer has no linked account for the code provider that the project needs. */
   codeLinkRequired: z.boolean(),
+  /** The board connection was deleted (a person-method connection removed with the OAuth apps). */
+  boardConnectionMissing: z.boolean().default(false),
+  /** The code connection was deleted (a person-method connection removed with the OAuth apps). */
+  codeConnectionMissing: z.boolean().default(false),
 });
 export type ProjectDto = z.infer<typeof ProjectDto>;
 
