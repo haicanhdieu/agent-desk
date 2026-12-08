@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import type { PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
-import { gitlabProvider } from '../src/index';
+import { z } from 'zod';
+import { gitlabManifest, gitlabProvider } from '../src/index';
 
 const API = 'https://gitlab.com/api/v4';
 const SECRET = 'hook-secret-contract';
@@ -48,9 +49,30 @@ describe('GitLab provider contract', () => {
         body: json('issue.json'),
       },
     ]);
+    // A stateful stand-in for the project's hooks: a POST adds one, a GET lists what was added.
+    const posted: { url: string }[] = [];
+    const hooksFetch: typeof fetch = (input, init) => {
+      const target = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (target === `${API}/projects/acme%2Fwidgets`) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ id: 3, permissions: { project_access: { access_level: 40 } } }), {
+            status: 200,
+          }),
+        );
+      }
+      if (target === `${API}/projects/acme%2Fwidgets/hooks`) {
+        if (method === 'POST') {
+          posted.push(z.object({ url: z.string() }).parse(JSON.parse(String(init?.body))));
+          return Promise.resolve(new Response(JSON.stringify({ id: posted.length }), { status: 201 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify(posted), { status: 200 }));
+      }
+      return t.fetch(input, init);
+    };
     const deps: PluginDeps = {
       config: { GITLAB_CLIENT_ID: 'cid', GITLAB_CLIENT_SECRET: 'csecret' },
-      fetch: t.fetch,
+      fetch: hooksFetch,
       now: () => new Date('2026-11-12T10:00:00Z'),
       publicOrigin: 'https://desk.test',
       log: { warn: () => undefined },
@@ -79,6 +101,12 @@ describe('GitLab provider contract', () => {
           expectSide: 'board',
           badHeaders: { ...headers, 'x-gitlab-token': 'wrong' },
         },
+        webhookTarget: {
+          path: 'acme/widgets',
+          url: 'https://desk.test/webhooks/gitlab/o/c1',
+          secret: 's3cret',
+          countHooks: () => Promise.resolve(posted.length),
+        },
         boardPath: 'acme/widgets',
         repoPath: 'acme/widgets',
         branch: 'agent-desk/run-5',
@@ -89,5 +117,15 @@ describe('GitLab provider contract', () => {
 
     expect(report.failures).toEqual([]);
     expect(report.checks.length).toBeGreaterThan(10);
+    expect(report.checks.map((c) => c.name)).toContain('registering twice creates one hook');
+  });
+
+  it('manifest carries a short webhookTip and an https docsUrl', () => {
+    expect(gitlabManifest.webhookTip?.length).toBeLessThanOrEqual(200);
+    expect(gitlabManifest.webhookTip).toBe(
+      'Webhooks need the Maintainer or Owner role on the GitLab project, and GitLab must be able to reach this Agent Desk address.',
+    );
+    expect(gitlabManifest.docsUrl?.startsWith('https://')).toBe(true);
+    expect(gitlabManifest.docsUrl).toMatch(/docs\/runbooks\/connect-gitlab\.md$/);
   });
 });

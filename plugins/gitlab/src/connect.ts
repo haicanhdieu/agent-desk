@@ -1,14 +1,15 @@
 import { PluginError, type CompletedConnection, type ConnectPart, type Credential } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 import { ProjectList } from './board';
-import type { GitlabClient } from './client';
+import { projectSegment, type GitlabClient } from './client';
 
 const ExistingHooks = z.array(z.object({ url: z.string() }));
-const HookTargets = z.array(z.object({ id: z.number().int(), path_with_namespace: z.string() }));
+const Access = z.object({ access_level: z.number().int() }).nullish();
+const ProjectAccess = z.object({
+  permissions: z.object({ project_access: Access, group_access: Access }).nullish(),
+});
 /** Hooks need the Maintainer role; the plugin registers on a few projects at most. */
 const MAINTAINER = 40;
-const MAX_HOOKS = 20;
-
 function personCredential(i: {
   accessToken: string;
   refreshToken: string | null;
@@ -106,26 +107,34 @@ export function createConnectPart(client: GitlabClient): ConnectPart {
     },
 
     /**
-     * One note-events hook, carrying the secret as its token, on each project the credential maintains. A project that
-     * already has a hook for this URL is left alone: the URL names the connection and a reconnect keeps its secret, so
-     * the old hook still verifies and a second one would only deliver every event twice.
+     * One note-events hook, carrying the secret as its token, on the one project named by `path`. A credential below
+     * Maintainer on that project is a skip, not a failure. A project that already has a hook for this URL is left alone:
+     * the URL names the connection and a reconnect keeps its secret, so a second hook would deliver every event twice.
      */
-    async registerWebhook(ctx, { url, secret }) {
+    async registerWebhookTarget(ctx, { url, secret, path }) {
+      const project = projectSegment(path);
       const token = client.tokenFor(ctx);
-      const res = await client.request(token, 'GET', '/projects', {
-        query: { membership: true, min_access_level: MAINTAINER, per_page: MAX_HOOKS },
-      });
-      const targets = client.parse(HookTargets, res.data);
-      if (targets.length === 0) throw new PluginError('not_found');
-      for (const target of targets) {
+      const skipped = { status: 'skipped', reason: 'no_permission', scope: 'target' } as const;
+      try {
+        const found = client.parse(ProjectAccess, (await client.request(token, 'GET', `/projects/${project}`)).data);
+        const level = Math.max(
+          found.permissions?.project_access?.access_level ?? 0,
+          found.permissions?.group_access?.access_level ?? 0,
+        );
+        if (level < MAINTAINER) return skipped;
         const existing = client.parse(
           ExistingHooks,
-          (await client.request(token, 'GET', `/projects/${target.id}/hooks`)).data,
+          (await client.request(token, 'GET', `/projects/${project}/hooks`)).data,
         );
-        if (existing.some((h) => h.url === url)) continue;
-        await client.request(token, 'POST', `/projects/${target.id}/hooks`, {
-          body: { url, token: secret, note_events: true, enable_ssl_verification: true },
-        });
+        if (!existing.some((h) => h.url === url)) {
+          await client.request(token, 'POST', `/projects/${project}/hooks`, {
+            body: { url, token: secret, note_events: true, enable_ssl_verification: true },
+          });
+        }
+        return { status: 'registered', scope: 'target' };
+      } catch (e) {
+        if (e instanceof PluginError && (e.upstreamStatus === 403 || e.upstreamStatus === 404)) return skipped;
+        throw e;
       }
     },
   };

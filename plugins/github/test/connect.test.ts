@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import type { ConnectionContext, ConnectPart, PluginDeps } from '@agentdesk/plugin-sdk';
+import type { ConnectionContext, ConnectPart, PluginDeps, WebhookPart } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
 import { githubManifest, githubProvider } from '../src/index';
@@ -354,7 +354,7 @@ describe('checkConnection', () => {
   });
 });
 
-describe('registerWebhook', () => {
+describe('registerWebhookTarget', () => {
   const token: ConnectionContext = {
     connectionId: 'c2',
     externalId: '583231',
@@ -362,31 +362,31 @@ describe('registerWebhook', () => {
     credential: { token: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz' },
   };
   const url = 'https://desk.test/webhooks/github/o/c2';
-  const repos = (list: unknown[]): RecordedExchange => ({
+  const hooksUrl = `${API}/repos/acme/api/hooks`;
+  const hooks = (status: number, body: unknown, headers?: Record<string, string>): RecordedExchange => ({
     method: 'GET',
-    url: `${API}/user/repos?per_page=100&sort=pushed&affiliation=owner%2Corganization_member`,
-    status: 200,
-    body: list,
+    url: `${hooksUrl}?per_page=100`,
+    status,
+    body,
+    ...(headers ? { headers } : {}),
   });
 
-  it('is offered, so a token or person connection in webhook mode receives events (R1-6)', () => {
-    expect(connectOf(spied([]).fetch).registerWebhook).toBeTypeOf('function');
+  it('github: existing hook for the url -> registered, no POST', async () => {
+    const t = spied([hooks(200, [{ config: { url } }])]);
+    const out = await connectOf(t.fetch).registerWebhookTarget?.(token, { url, secret: 's', path: 'acme/api' });
+    expect(out).toEqual({ status: 'registered', scope: 'target' });
+    expect(t.seen.filter((s) => s.method === 'POST')).toEqual([]);
   });
 
-  it('posts a signed issue_comment hook on each administered repository and skips one that has it', async () => {
+  it('github: no hook -> one POST with the url and secret, registered/target', async () => {
     const t = spied([
-      repos([
-        { full_name: 'acme/api', permissions: { admin: true } },
-        { full_name: 'acme/docs', permissions: { admin: true } },
-        { full_name: 'acme/readonly', permissions: { admin: false } },
-      ]),
-      { method: 'GET', url: `${API}/repos/acme/api/hooks?per_page=100`, status: 200, body: [] },
-      { method: 'POST', url: `${API}/repos/acme/api/hooks`, status: 201, body: { id: 1 } },
-      { method: 'GET', url: `${API}/repos/acme/docs/hooks?per_page=100`, status: 200, body: [{ config: { url } }] },
+      hooks(200, [{ config: { url: 'https://other.test/h' } }]),
+      { method: 'POST', url: hooksUrl, status: 201, body: { id: 1 } },
     ]);
-    await connectOf(t.fetch).registerWebhook?.(token, { url, secret: 's3cret' });
+    const out = await connectOf(t.fetch).registerWebhookTarget?.(token, { url, secret: 's3cret', path: 'acme/api' });
+    expect(out).toEqual({ status: 'registered', scope: 'target' });
     const posts = t.seen.filter((s) => s.method === 'POST');
-    expect(posts.map((p) => p.url)).toEqual([`${API}/repos/acme/api/hooks`]);
+    expect(posts.map((p) => p.url)).toEqual([hooksUrl]);
     expect(sentJson(posts[0])).toEqual({
       name: 'web',
       active: true,
@@ -395,10 +395,73 @@ describe('registerWebhook', () => {
     });
   });
 
-  it('has nothing to register on when the credential administers no repository', async () => {
-    const t = spied([repos([{ full_name: 'acme/readonly', permissions: { admin: false } }])]);
-    await expect(connectOf(t.fetch).registerWebhook?.(token, { url, secret: 's' })).rejects.toMatchObject({
-      code: 'not_found',
-    });
+  it('github: not admin (403) on the hooks list -> skipped no_permission', async () => {
+    const t = spied([hooks(403, { message: 'Must have admin rights to Repository.' })]);
+    const out = await connectOf(t.fetch).registerWebhookTarget?.(token, { url, secret: 's', path: 'acme/api' });
+    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
+  });
+
+  it('github: not admin (404) on the hooks list -> skipped no_permission', async () => {
+    const t = spied([hooks(404, { message: 'Not Found' })]);
+    const out = await connectOf(t.fetch).registerWebhookTarget?.(token, { url, secret: 's', path: 'acme/api' });
+    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
+  });
+
+  it('github: 403 on create -> skipped no_permission', async () => {
+    const t = spied([hooks(200, []), { method: 'POST', url: hooksUrl, status: 403, body: { message: 'no' } }]);
+    const out = await connectOf(t.fetch).registerWebhookTarget?.(token, { url, secret: 's', path: 'acme/api' });
+    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
+  });
+
+  it('github: 429 -> throws PluginError rate_limited', async () => {
+    const t = spied([hooks(429, { message: 'slow down' }, { 'retry-after': '30' })]);
+    await expect(
+      connectOf(t.fetch).registerWebhookTarget?.(token, { url, secret: 's', path: 'acme/api' }),
+    ).rejects.toMatchObject({ code: 'rate_limited' });
+  });
+
+  it('github: 401 -> throws PluginError reauth', async () => {
+    const t = spied([hooks(401, { message: 'Bad credentials' })]);
+    await expect(
+      connectOf(t.fetch).registerWebhookTarget?.(token, { url, secret: 's', path: 'acme/api' }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it('github: one call never lists other repos (no cap)', async () => {
+    const t = spied([hooks(200, [{ config: { url } }])]);
+    await connectOf(t.fetch).registerWebhookTarget?.(token, { url, secret: 's', path: 'acme/api' });
+    expect(t.seen.map((s) => s.url)).toEqual([`${hooksUrl}?per_page=100`]);
+  });
+
+  it('github: a malformed repository path is not_found and sends nothing', async () => {
+    const t = spied([]);
+    await expect(
+      connectOf(t.fetch).registerWebhookTarget?.(token, { url, secret: 's', path: 'acme/api/extra' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(t.seen).toEqual([]);
+  });
+
+  it('github: the bulk registerWebhook is gone', () => {
+    expect(connectOf(spied([]).fetch).registerWebhook).toBeUndefined();
+  });
+});
+
+describe('deploymentReady', () => {
+  const webhookOf = (config: Record<string, unknown>): WebhookPart => {
+    const deps: PluginDeps = {
+      config,
+      fetch: spied([]).fetch,
+      now: () => NOW,
+      publicOrigin: 'https://desk.test',
+      log: { warn: () => undefined },
+    };
+    const part = githubProvider.create(deps).webhook;
+    if (!part) throw new Error('no webhook part');
+    return part;
+  };
+
+  it('github: deploymentReady follows GITHUB_WEBHOOK_SECRET', () => {
+    expect(webhookOf({ GITHUB_WEBHOOK_SECRET: 'whsec' }).deploymentReady?.()).toBe(true);
+    expect(webhookOf({}).deploymentReady?.()).toBe(false);
   });
 });
