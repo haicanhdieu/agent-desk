@@ -21,8 +21,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 658 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(658);
+  it('lists exactly the 663 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(663);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -322,6 +322,28 @@ describe('System prompt boards (platform ticket prompt template)', () => {
     const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
     for (const board of boards)
       expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/System prompt', `);
+  });
+});
+
+describe('connection missing, provider users menu and sign-in only boards (provider user mapping)', () => {
+  const boards = [
+    'RunsConnectionMissing',
+    'RunsConnectionMissingMember',
+    'DeskAgentConnectionMissing',
+    'OrgConnectionsRowMenuProviderUsers',
+    'ProfileSignInOnly',
+  ];
+
+  it('registers the 5 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(5);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
   });
 });
 
