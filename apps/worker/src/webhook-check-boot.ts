@@ -8,6 +8,6 @@ import { startWebhookChecks, type WebhookCheckSources } from './activities/webho
  * and safe from several replicas: a check that already runs (workflow id per connection) is left alone. Lists the orgs
  * as the gate restore does, and each org's connections under `withOrg`.
  */
-export async function ensureWebhookChecks(client: Client, db: Db, sources?: WebhookCheckSources): Promise<void> {
+export async function ensureWebhookChecks(client: Client, db: Db, sources: WebhookCheckSources): Promise<void> {
   await startWebhookChecks(client.workflow, db, sources);
 }

@@ -21,7 +21,6 @@ import {
 } from '@agentdesk/db';
 import {
   can,
-  WebhookReason,
   type BoardDto,
   type ConnectFormRequest,
   type ConnectionDto,
@@ -40,8 +39,9 @@ import {
   loadAccess,
   toProviderDto,
   translatePluginError,
+  targetOutcomeOf,
   triggerModesOf,
-  webhookDeliveryOf,
+  webhookFactsOf,
   type InstalledProvider,
   type PluginHost,
   type ProviderRegistry,
@@ -71,25 +71,6 @@ function configString(config: ConnectionRow['config'], key: string): string | nu
 /** The provider's installation settings page, kept in `config.manageUrl`; null when the provider gave none. */
 function manageUrlOf(config: ConnectionRow['config']): string | null {
   return configString(config, 'manageUrl');
-}
-
-function reasonOf(raw: string | null): WebhookReason | null {
-  const parsed = WebhookReason.safeParse(raw);
-  return parsed.success ? parsed.data : null;
-}
-
-/** What decides whether Webhook can be offered on a connection: its plugin, its method and its stored reason. */
-function webhookFactsOf(row: ConnectionRow, provider: InstalledProvider | null | undefined) {
-  const methodId = configString(row.config, 'method');
-  const method = provider?.manifest.connect.find((m) => m.id === methodId);
-  const delivery = provider
-    ? webhookDeliveryOf(provider, method ? { kind: method.kind, actsAsPerson: method.actsAsPerson } : null)
-    : 'none';
-  return {
-    delivery,
-    deploymentReady: provider?.runtime().webhook?.deploymentReady?.() ?? false,
-    connectionReason: reasonOf(row.webhookReason),
-  } as const;
 }
 
 /** Health from the stored status alone. Kept for the project reads that Task 17 moves onto the plugin host. */
@@ -607,12 +588,7 @@ export class ConnectionsService {
       const { modes, webhookReason } = triggerModesOf({
         intake,
         ...facts,
-        target: stored
-          ? {
-              status: stored.status === 'registered' || stored.status === 'skipped' ? stored.status : 'failed',
-              reason: reasonOf(stored.reason),
-            }
-          : null,
+        target: stored ? targetOutcomeOf(stored) : null,
       });
       return { triggerModes: modes, webhookReason };
     };

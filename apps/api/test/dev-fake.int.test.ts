@@ -1,3 +1,5 @@
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
@@ -271,6 +273,16 @@ describe('dev fake routes on the fake plugin package', () => {
     expect((await post(url, { outcome: 'registered', path: '' })).statusCode).toBe(400);
     const nobody = await post('/dev/fake/connections/fake-nobody/webhook-outcome', { outcome: 'registered' });
     expect(nobody.statusCode).toBe(404);
+  });
+
+  it('webhook-outcome lets a store write failure surface instead of calling it a bad outcome', async () => {
+    const externalId = await externalIdOf(codeConnectionId);
+    // A folder where the outcome file belongs makes the write fail, though the outcome itself is valid.
+    await rm(join(stateDir, 'webhook-outcome', externalId, 'all'), { force: true });
+    await mkdir(join(stateDir, 'webhook-outcome', externalId, 'all'), { recursive: true });
+    const res = await post(`/dev/fake/connections/${externalId}/webhook-outcome`, { outcome: 'registered' });
+    expect(res.statusCode).toBe(500);
+    await rm(join(stateDir, 'webhook-outcome', externalId), { recursive: true, force: true });
   });
 
   it('hooks lists the hooks registered for a connection, and refuses a connection of no org', async () => {

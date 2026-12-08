@@ -24,6 +24,7 @@ import {
   FakeStore,
   fakeDevControls,
   parseTicketNumber,
+  parseWebhookOutcome,
   type FakeDevControls,
   type PostedComment,
 } from '@agentdesk/plugin-fake/dev';
@@ -260,15 +261,16 @@ export class FakeController {
     @Body(WebhookOutcomePipe) body: z.output<typeof DevWebhookOutcomeBody>,
   ): Promise<void> {
     await this.requireConnection(externalId);
+    // An outcome the store cannot read back is the caller's mistake; any other store error is a server fault.
     try {
-      await this.controls.setWebhookOutcome(externalId, {
-        outcome: body.outcome,
-        ...(body.path === undefined ? {} : { path: body.path }),
-      });
+      parseWebhookOutcome(body.outcome);
     } catch {
-      // The store rejects a marker it cannot read back; that is the caller's mistake, not a server fault.
       throw new BadRequestException('Unknown webhook outcome');
     }
+    await this.controls.setWebhookOutcome(externalId, {
+      outcome: body.outcome,
+      ...(body.path === undefined ? {} : { path: body.path }),
+    });
   }
 
   /** The hooks the fake host holds for a connection, oldest first. */

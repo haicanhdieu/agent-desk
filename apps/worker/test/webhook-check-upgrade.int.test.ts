@@ -15,6 +15,7 @@ import { createDb, webhookTargets, withOrg, type Db } from '@agentdesk/db';
 import { startPgAt } from '@agentdesk/db/testing';
 import { and, eq } from 'drizzle-orm';
 import {
+  dbWebhookCheckSources,
   listUncheckedWebhookPaths,
   registerWebhookPathActivity,
   type WebhookCheckInput,
@@ -65,8 +66,8 @@ const conn = async (org: string, externalId: string): Promise<string> =>
   (
     await owner<{ id: string }>(
       org,
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'alpha', '{"code":true,"board":true}', $2, 'acct') returning id`,
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, config)
+       values ($1, 'alpha', '{"code":true,"board":true}', $2, 'acct', '{"method":"token"}') returning id`,
       [org, externalId],
     )
   )[0]?.id ?? '';
@@ -125,7 +126,7 @@ async function runChecks(starts: WebhookCheckInput[]): Promise<void> {
     log: { info: () => undefined },
   };
   for (const input of starts) {
-    for (const path of await listUncheckedWebhookPaths(db, input)) {
+    for (const path of await listUncheckedWebhookPaths({ db, registry: host.registry }, input)) {
       await registerWebhookPathActivity(deps, { ...input, path });
     }
   }
@@ -182,7 +183,7 @@ describe('webhook check after the upgrade', () => {
   it('hook calls only for Webhook sides paths', async () => {
     refused.add('dev/other-org');
     const { client, starts } = recorder();
-    await ensureWebhookChecks(client, db);
+    await ensureWebhookChecks(client, db, dbWebhookCheckSources(host.registry));
     // The Polling project and the mixed project's Polling code side have no hook call.
     expect(starts.map((s) => s.connectionId).sort()).toEqual([ids.a.both, ids.a.board, ids.b.both].sort());
     await runChecks(starts);
@@ -234,7 +235,7 @@ describe('webhook check after the upgrade', () => {
   it('a second run adds no hook', async () => {
     const before = hookCalls.length;
     const { client, starts } = recorder();
-    await ensureWebhookChecks(client, db);
+    await ensureWebhookChecks(client, db, dbWebhookCheckSources(host.registry));
     expect(starts).toEqual([]);
     await runChecks(starts);
     expect(hookCalls).toHaveLength(before);

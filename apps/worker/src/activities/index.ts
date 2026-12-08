@@ -20,10 +20,12 @@ import { createSetupTestActivities } from './setup-test.activities.impl';
 import { requestProjectSlot, requestSlot, type GateSignaller } from './slot.activity';
 import type { Activities } from './types';
 import {
+  dbWebhookCheckSources,
   listConnectionsNeedingCheck,
   listUncheckedWebhookPaths,
   registerWebhookPathActivity,
   type WebhookCheckDeps,
+  type WebhookCheckLists,
   type WebhookCheckStarter,
 } from './webhook-check.activity';
 
@@ -59,6 +61,7 @@ export function createActivities(deps: ActivityDeps): Activities {
     // Reason codes only; the registration never hands over text from the provider.
     log: { info: (fields, msg) => deps.log?.info?.(msg, { ...fields }) },
   };
+  const webhookCheckLists: WebhookCheckLists = { db: deps.db, registry: deps.host.registry };
   return {
     ...createRunActivities(deps),
     ...createSetupTestActivities({
@@ -78,10 +81,15 @@ export function createActivities(deps: ActivityDeps): Activities {
     pollOnce: (input) => pollOnce(pollDeps, input),
     pausePollSchedule: (input) => pausePollSchedule(pollDeps, input),
     resumePollSchedule: (input) => resumePollSchedule(pollDeps, input),
-    listUncheckedWebhookPaths: (input) => listUncheckedWebhookPaths(deps.db, input),
+    listUncheckedWebhookPaths: (input) => listUncheckedWebhookPaths(webhookCheckLists, input),
     registerWebhookPathActivity: (input) => registerWebhookPathActivity(webhookCheckDeps, input),
-    listConnectionsNeedingCheck: (input) => listConnectionsNeedingCheck(deps.db, input),
-    startLostWebhookChecks: () => startLostWebhookChecks({ db: deps.db, starter: deps.starter }),
+    listConnectionsNeedingCheck: (input) => listConnectionsNeedingCheck(webhookCheckLists, input),
+    startLostWebhookChecks: () =>
+      startLostWebhookChecks({
+        db: deps.db,
+        starter: deps.starter,
+        sources: dbWebhookCheckSources(deps.host.registry),
+      }),
     sweepOutbox: () => sweepOutbox({ db: deps.db, starter: deps.starter }),
     syncModelPrices: () =>
       syncModelPrices({

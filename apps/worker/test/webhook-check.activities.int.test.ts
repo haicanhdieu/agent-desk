@@ -30,6 +30,23 @@ let pgx: TestPg;
 let db: Db;
 let register: Register = async () => ({ status: 'registered', scope: 'target' });
 
+/** A provider whose connection is an app-installed redirect method: its hook is the app's, not per target. */
+function appLevelPackage(): ReturnType<typeof stubProviderPackage> {
+  const pkg = stubProviderPackage({
+    id: 'beta',
+    runtime: { webhook: { deploymentReady: () => true } } as Runtime,
+  });
+  return {
+    ...pkg,
+    manifest: {
+      ...pkg.manifest,
+      connect: [
+        { id: 'app', label: 'App', description: 'Install the app', kind: 'redirect', fields: [], actsAsPerson: false },
+      ],
+    },
+  };
+}
+
 function hostFor(): PluginHost {
   const connect: ConnectPart = {
     startConnect: async () => ({ url: 'x' }),
@@ -41,8 +58,8 @@ function hostFor(): PluginHost {
   };
   const runtime: Runtime = { connect };
   const registry = createProviderRegistry({
-    enabled: ['alpha-code'],
-    packages: [stubProviderPackage({ id: 'alpha', runtime })],
+    enabled: ['alpha-code', 'beta-code'],
+    packages: [stubProviderPackage({ id: 'alpha', runtime }), appLevelPackage()],
     deps: () => ({
       config: {},
       fetch: globalThis.fetch,
@@ -62,6 +79,7 @@ function hostFor(): PluginHost {
 }
 
 const host = (): PluginHost => (cached ??= hostFor());
+const lister = () => ({ db, registry: host().registry });
 let cached: PluginHost | undefined;
 const logs: { fields: object; msg: string }[] = [];
 const deps = () => ({
@@ -86,16 +104,21 @@ async function asOwner<T>(orgId: string, fn: (c: pg.Client) => Promise<T>): Prom
   }
 }
 
-async function seedConnection(orgId: string): Promise<string> {
+async function seedConnection(
+  orgId: string,
+  o: { provider?: string; method?: string; webhookReason?: string } = {},
+): Promise<string> {
   const [row] = await withOrg(db, orgId, (tx) =>
     tx
       .insert(connections)
       .values({
         orgId,
-        provider: 'alpha',
+        provider: o.provider ?? 'alpha',
         externalId: `ext-${randomUUID()}`,
         accountName: 'acme',
         capabilities: { code: true, board: true },
+        config: { method: o.method ?? 'token' },
+        ...(o.webhookReason ? { webhookReason: o.webhookReason } : {}),
       })
       .returning({ id: connections.id }),
   );
@@ -175,11 +198,11 @@ describe('webhook check activities', () => {
   });
 
   it('lists only Webhook-side paths without a row', async () => {
-    expect(await listUncheckedWebhookPaths(db, { orgId: orgA, connectionId: codeConn })).toEqual(['dev/a']);
-    expect(await listUncheckedWebhookPaths(db, { orgId: orgA, connectionId: boardConn })).toEqual(['board-b']);
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: orgA, connectionId: codeConn })).toEqual(['dev/a']);
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: orgA, connectionId: boardConn })).toEqual(['board-b']);
     // An empty board path falls back to the repository path, and one path is listed once.
-    expect(await listUncheckedWebhookPaths(db, { orgId: orgA, connectionId: bothConn })).toEqual(['dev/c']);
-    expect((await listConnectionsNeedingCheck(db, { orgId: orgA })).sort()).toEqual(
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: orgA, connectionId: bothConn })).toEqual(['dev/c']);
+    expect((await listConnectionsNeedingCheck(lister(), { orgId: orgA })).sort()).toEqual(
       [codeConn, boardConn, bothConn].sort(),
     );
 
@@ -189,8 +212,8 @@ describe('webhook check activities', () => {
         [orgA, codeConn],
       ),
     );
-    expect(await listUncheckedWebhookPaths(db, { orgId: orgA, connectionId: codeConn })).toEqual([]);
-    expect((await listConnectionsNeedingCheck(db, { orgId: orgA })).sort()).toEqual([boardConn, bothConn].sort());
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: orgA, connectionId: codeConn })).toEqual([]);
+    expect((await listConnectionsNeedingCheck(lister(), { orgId: orgA })).sort()).toEqual([boardConn, bothConn].sort());
   });
 
   it('an account-scope row counts for every path of the connection', async () => {
@@ -200,12 +223,12 @@ describe('webhook check activities', () => {
         boardConn,
       ]),
     );
-    expect(await listUncheckedWebhookPaths(db, { orgId: orgA, connectionId: boardConn })).toEqual([]);
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: orgA, connectionId: boardConn })).toEqual([]);
   });
 
   it("reads nothing of another org's connection", async () => {
-    expect(await listUncheckedWebhookPaths(db, { orgId: orgB, connectionId: bothConn })).toEqual([]);
-    expect(await listConnectionsNeedingCheck(db, { orgId: orgB })).toEqual([]);
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: orgB, connectionId: bothConn })).toEqual([]);
+    expect(await listConnectionsNeedingCheck(lister(), { orgId: orgB })).toEqual([]);
   });
 
   it('row is written in its own org', async () => {
@@ -244,6 +267,70 @@ describe('webhook check activities', () => {
     expect(text).not.toContain(SECRET);
     expect(text).not.toContain('ghp_leaky');
     expect(out).toEqual({ status: 'failed', reason: 'unavailable' });
+  });
+
+  it('an app-level Webhook side is not listed and gets no row or plugin call', async () => {
+    const org = randomUUID();
+    const app = await seedConnection(org, { provider: 'beta', method: 'app' });
+    await seedProject(org, {
+      repo: 'dev/app',
+      code: app,
+      board: app,
+      boardPath: '',
+      codeMode: 'webhook',
+      boardMode: 'webhook',
+    });
+    let calls = 0;
+    register = async () => {
+      calls += 1;
+      return { status: 'registered', scope: 'target' };
+    };
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: app })).toEqual([]);
+    expect(await listConnectionsNeedingCheck(lister(), { orgId: org })).toEqual([]);
+    const out = await registerWebhookPathActivity(deps(), { orgId: org, connectionId: app, path: 'dev/app' });
+    expect(out).toEqual({ status: 'skipped', reason: null });
+    expect(calls).toBe(0);
+    expect(await rowsOf(org, app)).toEqual([]);
+  });
+
+  it('a connection with a connection-scope reason is not re-checked', async () => {
+    const org = randomUUID();
+    const conn = await seedConnection(org, { webhookReason: 'no_permission' });
+    await seedProject(org, {
+      repo: 'dev/x',
+      code: conn,
+      board: await seedConnection(org),
+      boardPath: '',
+      codeMode: 'webhook',
+      boardMode: 'polling',
+    });
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: conn })).toEqual([]);
+    expect(await listConnectionsNeedingCheck(lister(), { orgId: org })).toEqual([]);
+  });
+
+  it('a path whose row failed with rate_limited is listed again', async () => {
+    const org = randomUUID();
+    const conn = await seedConnection(org);
+    await seedProject(org, {
+      repo: 'dev/r',
+      code: conn,
+      board: await seedConnection(org),
+      boardPath: '',
+      codeMode: 'webhook',
+      boardMode: 'polling',
+    });
+    await asOwner(org, (c) =>
+      c.query(
+        `insert into webhook_targets (org_id, connection_id, path, status, reason)
+         values ($1, $2, 'dev/r', 'failed', 'rate_limited')`,
+        [org, conn],
+      ),
+    );
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: conn })).toEqual(['dev/r']);
+    await asOwner(org, (c) =>
+      c.query(`update webhook_targets set reason = 'unavailable' where connection_id = $1`, [conn]),
+    );
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: conn })).toEqual([]);
   });
 
   it('a connection that is not in the org is a non-retryable failure', async () => {

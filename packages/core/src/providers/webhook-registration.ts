@@ -11,6 +11,7 @@ import {
 import type { Clock } from '../clock';
 import { ConnectionUnavailableError } from './errors';
 import type { BoundConnection, PluginHost } from './host';
+import { webhookFactsOf } from './trigger-modes';
 
 export type WebhookRegistrationOutcome = {
   status: 'registered' | 'failed' | 'skipped';
@@ -58,11 +59,27 @@ export async function registerWebhookPath(
   d: { db: Db; host: PluginHost; publicOrigin: string; clock: Clock; log: { info(f: object, m: string): void } },
   i: { orgId: string; connectionId: string; path: string },
 ): Promise<WebhookRegistrationOutcome> {
-  const bound = await d.host.load(i.orgId, i.connectionId);
-  if (!bound) throw new ConnectionUnavailableError('the connection is not in this organization');
-  const provider = bound.row.provider;
+  // Binding reads the credential and may refresh it, so a revoked or rate-limited provider fails here, not in the call.
+  let bound: Awaited<ReturnType<PluginHost['load']>>;
+  let loadError: unknown;
+  try {
+    bound = await d.host.load(i.orgId, i.connectionId);
+  } catch (e) {
+    if (!(e instanceof ProviderReauthRequiredError || e instanceof ProviderUnavailableError)) throw e;
+    bound = null;
+    loadError = e;
+  }
+  if (!bound && loadError === undefined) {
+    throw new ConnectionUnavailableError('the connection is not in this organization');
+  }
+  // An app-level connection (or one with no per-target delivery) has no hook of its own to register: no plugin call, no row.
+  if (bound?.provider) {
+    const { delivery } = webhookFactsOf({ config: bound.row.config, webhookReason: null }, bound.provider);
+    if (delivery !== 'per_target') return { status: 'skipped', reason: null, scope: 'connection' };
+  }
+  const provider = bound?.row.provider ?? 'unknown';
   const url = `${d.publicOrigin}/webhooks/${encodeURIComponent(provider)}/${i.orgId}/${i.connectionId}`;
-  const called = await callPlugin(d, bound, { ...i, url });
+  const called = bound ? await callPlugin(d, bound, { ...i, url }) : { error: loadError };
 
   let outcome: WebhookRegistrationOutcome;
   if ('noSecret' in called) {

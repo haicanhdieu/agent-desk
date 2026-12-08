@@ -3,7 +3,7 @@ import type { FakeStore, NewComment, PostedComment, StoredComment, StoredTicket 
 import { accountNumber } from './identity';
 
 /** The state store the controls act on: the api builds one over the same folder and clock as the plugins. */
-export { FakeStore, parseTicketNumber } from './store';
+export { FakeStore, parseTicketNumber, parseWebhookOutcome } from './store';
 export type { NewComment, PostedComment, RefStyle, StoredComment, StoredTicket } from './store';
 
 /**

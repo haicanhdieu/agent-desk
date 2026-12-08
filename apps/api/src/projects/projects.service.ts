@@ -59,10 +59,12 @@ import {
   registerWebhookPath,
   sideRegistrationOf,
   systemClock,
+  targetOutcomeOf,
   triggerModesOf,
   webhookDeliveryOf,
+  webhookFactsOf,
+  webhookReasonOf,
   type BoundConnection,
-  type InstalledProvider,
   type WebhookRegistrationOutcome,
   type PluginHost,
   type SecretStore,
@@ -108,11 +110,6 @@ interface SideBody {
 }
 
 const DEFAULT_POLL_SECONDS = 600;
-
-/** A stored registration status: the column is check-constrained to these three values. */
-function toTargetStatus(status: string): 'registered' | 'failed' | 'skipped' {
-  return status === 'registered' || status === 'skipped' ? status : 'failed';
-}
 
 /** The project's two sides as stored. */
 function sidesOf(row: ProjectRow): { board: SideSetting; code: SideSetting } {
@@ -241,26 +238,6 @@ function sideCursor(projectId: string, side: TicketSide): SQL {
   return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, side)) ?? sql`false`;
 }
 
-/** What decides whether Webhook can be offered on a connection: its plugin, its method and its stored reason. */
-function webhookFactsOf(row: ConnectionRow | undefined, provider: InstalledProvider | null | undefined) {
-  const method = provider?.manifest.connect.find((m) => m.id === row?.config['method']);
-  const delivery =
-    row && provider
-      ? webhookDeliveryOf(provider, method ? { kind: method.kind, actsAsPerson: method.actsAsPerson } : null)
-      : 'none';
-  return {
-    delivery,
-    deploymentReady: provider?.runtime().webhook?.deploymentReady?.() ?? false,
-    connectionReason: reasonOf(row?.webhookReason ?? null),
-  } as const;
-}
-
-function reasonOf(raw: string | null): WebhookReason | null {
-  const parsed = WebhookReason.safeParse(raw);
-  return parsed.success ? parsed.data : null;
-}
-
-/** Placeholder (Task 10 replaces it): the per-side fields of a project connection before registration and the code side are read. */
 /** The project's runner size; null means the platform default (the RUN_POD_* limits). */
 function runnerSizeOf(p: Pick<ProjectRow, 'runnerCpuMillicores' | 'runnerMemoryMib'>): RunnerSize | null {
   return p.runnerCpuMillicores === null || p.runnerMemoryMib === null
@@ -637,10 +614,8 @@ export class ProjectsService {
       intake: provider.manifest.intake,
       delivery,
       deploymentReady: provider.runtime().webhook?.deploymentReady?.() ?? false,
-      connectionReason: reasonOf(known.connectionReason),
-      target: known.stored
-        ? { status: toTargetStatus(known.stored.status), reason: reasonOf(known.stored.reason) }
-        : null,
+      connectionReason: webhookReasonOf(known.connectionReason),
+      target: known.stored ? targetOutcomeOf(known.stored) : null,
     });
     if (!modes.includes('webhook')) throw webhookProblem(side, 'Webhook is not available here', webhookReason);
     return delivery === 'per_target';
@@ -1031,7 +1006,7 @@ export class ProjectsService {
     const { modes } = triggerModesOf({
       intake: provider?.manifest.intake ?? [],
       ...facts,
-      target: target ? { status: toTargetStatus(target.status), reason: reasonOf(target.reason) } : null,
+      target: target ? targetOutcomeOf(target) : null,
     });
     const registration = sideRegistrationOf({ mode: setting.mode, ...facts, target });
     if (setting.mode === 'webhook') {

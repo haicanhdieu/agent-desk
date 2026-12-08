@@ -326,7 +326,7 @@ async function reconcileSetupTests(
 export async function startLostWebhookChecks(deps: {
   db: Db;
   starter: WebhookCheckStarter;
-  sources?: WebhookCheckSources;
+  sources: WebhookCheckSources;
 }): Promise<number> {
   return startWebhookChecks(deps.starter, deps.db, deps.sources);
 }

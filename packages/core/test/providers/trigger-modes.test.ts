@@ -8,8 +8,11 @@ import {
   connectionWebhookOf,
   sideNeedsWarning,
   sideRegistrationOf,
+  targetOutcomeOf,
   triggerModesOf,
   webhookDeliveryOf,
+  webhookFactsOf,
+  webhookReasonOf,
 } from '../../src/providers/trigger-modes';
 
 const deps = () => ({
@@ -233,5 +236,40 @@ describe('sideNeedsWarning', () => {
     ['skipped Polling side', r('skipped'), 'polling', false],
   ] as const)('%s → %s', (_name, reg, mode, expected) => {
     expect(sideNeedsWarning(reg, mode)).toBe(expected);
+  });
+});
+
+describe('webhookFactsOf', () => {
+  const registers = install({
+    runtime: { connect: connect({ registerWebhookTarget: async () => ({ status: 'registered', scope: 'target' }) }) },
+  });
+
+  it('a form method on a registering plugin is per_target, with the stored reason', () => {
+    expect(webhookFactsOf({ config: { method: 'token' }, webhookReason: 'no_permission' }, registers)).toEqual({
+      delivery: 'per_target',
+      deploymentReady: false,
+      connectionReason: 'no_permission',
+    });
+  });
+
+  it('no row or no provider is none, and an unknown reason is null', () => {
+    expect(webhookFactsOf(undefined, registers).delivery).toBe('none');
+    expect(webhookFactsOf({ config: { method: 'token' }, webhookReason: null }, null).delivery).toBe('none');
+    expect(webhookFactsOf({ config: {}, webhookReason: 'made_up' }, registers)).toMatchObject({
+      delivery: 'none',
+      connectionReason: null,
+    });
+  });
+});
+
+describe('targetOutcomeOf and webhookReasonOf', () => {
+  it('maps a stored row, treating an unknown status as failed and an unknown reason as null', () => {
+    expect(targetOutcomeOf({ status: 'skipped', reason: 'no_permission' })).toEqual({
+      status: 'skipped',
+      reason: 'no_permission',
+    });
+    expect(targetOutcomeOf({ status: 'weird', reason: 'nope' })).toEqual({ status: 'failed', reason: null });
+    expect(webhookReasonOf(null)).toBeNull();
+    expect(webhookReasonOf('rate_limited')).toBe('rate_limited');
   });
 });

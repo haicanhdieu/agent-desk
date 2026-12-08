@@ -105,7 +105,35 @@ function toStatus(s: string): 'registered' | 'failed' | 'skipped' {
   return s === 'registered' || s === 'skipped' ? s : 'failed';
 }
 
-function toReason(r: string | null): WebhookReason | null {
+function toReason(r: string | null | undefined): WebhookReason | null {
   const parsed = WebhookReason.safeParse(r);
   return parsed.success ? parsed.data : null;
+}
+
+/** A stored reason column as a known reason code; anything else is null. */
+export function webhookReasonOf(raw: string | null | undefined): WebhookReason | null {
+  return toReason(raw);
+}
+
+/** A stored `webhook_targets` row as the outcome the availability rule reads. */
+export function targetOutcomeOf(row: { status: string; reason: string | null }): TargetOutcome {
+  return { status: toStatus(row.status), reason: toReason(row.reason) };
+}
+
+/** What decides whether Webhook can be offered on a connection: its plugin, its method and its stored reason. */
+export function webhookFactsOf(
+  row: { config: Record<string, unknown>; webhookReason: string | null } | null | undefined,
+  provider: InstalledProvider | null | undefined,
+): { delivery: WebhookDelivery; deploymentReady: boolean; connectionReason: WebhookReason | null } {
+  const methodId: unknown = row?.config['method'];
+  const method = provider?.manifest.connect.find((m) => m.id === methodId);
+  const delivery =
+    row && provider
+      ? webhookDeliveryOf(provider, method ? { kind: method.kind, actsAsPerson: method.actsAsPerson } : null)
+      : 'none';
+  return {
+    delivery,
+    deploymentReady: provider?.runtime().webhook?.deploymentReady?.() ?? false,
+    connectionReason: toReason(row?.webhookReason),
+  };
 }

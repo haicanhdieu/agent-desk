@@ -8,6 +8,7 @@ import {
   FakeKubeGateway,
   buildRunJob,
   buildSetupTestJob,
+  createProviderRegistry,
   parseConfig,
   runJobName,
   runLabels,
@@ -15,12 +16,14 @@ import {
   runPodConfigFrom,
   setupTestJobName,
   setupTestLabels,
+  stubProviderPackage,
   WORKFLOW,
   type Config,
 } from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { reconcile, startLostWebhookChecks, type ReconcileTemporal } from '../src/activities/reconcile.activity';
+import { dbWebhookCheckSources } from '../src/activities/webhook-check.activity';
 
 const ORG = '44444444-4444-4444-8444-444444444444';
 const OTHER_ORG = '77777777-7777-4777-8777-777777777777';
@@ -146,8 +149,8 @@ beforeAll(async () => {
   await c.end();
   projectId = await asOwner(async (cl) => {
     const conn = await cl.query<{ id: string }>(
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, config)
+       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', '{"method":"token"}') returning id`,
       [ORG, `fake-${ORG}`],
     );
     const proj = await cl.query<{ id: string }>(
@@ -417,6 +420,34 @@ describe('reconcile: run volumes', () => {
 });
 
 describe('reconcile: lost webhook checks', () => {
+  // A provider that registers a hook per target, so a Webhook side on its connection needs a check.
+  const registry = () =>
+    createProviderRegistry({
+      enabled: ['fake-code'],
+      packages: [
+        stubProviderPackage({
+          id: 'fake',
+          runtime: {
+            connect: {
+              startConnect: async () => ({ url: 'x' }),
+              completeConnect: async () => {
+                throw new Error('unused');
+              },
+              checkConnection: async () => 'ok',
+              registerWebhookTarget: async () => ({ status: 'registered', scope: 'target' }),
+            },
+          },
+        }),
+      ],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: 'http://localhost',
+        log: { warn: () => undefined },
+      }),
+      log: { warn: () => undefined },
+    });
   const starter = () => {
     const starts: { type: string; workflowId: string; args: unknown[] }[] = [];
     return {
@@ -433,7 +464,7 @@ describe('reconcile: lost webhook checks', () => {
       c.query(`update projects set trigger_mode = 'webhook', code_trigger_mode = 'webhook' where id = $1`, [projectId]),
     );
     const s = starter();
-    expect(await startLostWebhookChecks({ db, starter: s })).toBe(1);
+    expect(await startLostWebhookChecks({ db, starter: s, sources: dbWebhookCheckSources(registry()) })).toBe(1);
     expect(s.starts).toHaveLength(1);
     expect(s.starts[0]).toMatchObject({ type: WORKFLOW.webhookCheck, args: [{ orgId: ORG }] });
   });
@@ -447,7 +478,7 @@ describe('reconcile: lost webhook checks', () => {
       ),
     );
     const s = starter();
-    expect(await startLostWebhookChecks({ db, starter: s })).toBe(0);
+    expect(await startLostWebhookChecks({ db, starter: s, sources: dbWebhookCheckSources(registry()) })).toBe(0);
     expect(s.starts).toEqual([]);
   });
 });

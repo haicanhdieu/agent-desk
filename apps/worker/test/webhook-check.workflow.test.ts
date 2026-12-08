@@ -90,6 +90,23 @@ describe('WebhookCheckWorkflow', () => {
     expect((await env.currentTimeMs()) - before).toBeGreaterThanOrEqual(3_600_000);
   });
 
+  it('caps the rate-limit sleep at one hour', async () => {
+    unchecked = ['acme/a'];
+    outcomes['acme/a'] = [{ status: 'failed', reason: 'rate_limited', retryAfterSeconds: 30 * 86_400 }];
+    const h = await start();
+    expect(await h.result()).toEqual({ checked: 1 });
+    expect(calls).toEqual(['acme/a', 'acme/a']);
+    // The time-skipping clock also jumps on its own, so the wait is read from the timer the workflow started.
+    const history = await h.fetchHistory();
+    const timers = (history.events ?? []).flatMap((e) =>
+      e.timerStartedEventAttributes?.startToFireTimeout?.seconds === undefined ||
+      e.timerStartedEventAttributes.startToFireTimeout.seconds === null
+        ? []
+        : [Number(String(e.timerStartedEventAttributes.startToFireTimeout.seconds))],
+    );
+    expect(timers).toEqual([3600]);
+  });
+
   it('retries a rate limited path once more, not for ever', async () => {
     unchecked = ['acme/a'];
     outcomes['acme/a'] = [

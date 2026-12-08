@@ -20,8 +20,11 @@ export {
   connectionWebhookOf,
   sideNeedsWarning,
   sideRegistrationOf,
+  targetOutcomeOf,
   triggerModesOf,
   webhookDeliveryOf,
+  webhookFactsOf,
+  webhookReasonOf,
 } from './trigger-modes';
 export { registerWebhookPath, type WebhookRegistrationOutcome } from './webhook-registration';
 export { stubProviderPackage } from './testing';

@@ -77,6 +77,7 @@ async function seed(host: ReturnType<typeof setup>['host']): Promise<{ orgId: st
         externalId: `ext-${orgId}`,
         accountName: 'acme',
         capabilities: { code: true, board: false },
+        config: { method: 'token' },
       })
       .returning(),
   );
@@ -180,6 +181,34 @@ describe('registerWebhookPath', () => {
     expect(out).toMatchObject({ status: 'failed', reason: 'reauth' });
     const [c] = await withOrg(db, orgId, (tx) => tx.select().from(connections).where(eq(connections.id, connectionId)));
     expect(c?.status).toBe('revoked');
+  });
+
+  it('a credential refresh that needs reauth writes failed reauth instead of throwing', async () => {
+    const { host, deps } = setup({
+      credentialExpiresAt: () => '2000-01-01T00:00:00Z',
+      refreshCredential: async () => {
+        throw new PluginError('reauth');
+      },
+      registerWebhookTarget: async () => ({ status: 'registered', scope: 'target' }),
+    });
+    const { orgId, connectionId } = await seed(host);
+    const out = await registerWebhookPath(deps, { orgId, connectionId, path: 'acme/api' });
+    expect(out).toEqual({ status: 'failed', reason: 'reauth', scope: 'target' });
+    expect(await rowsOf(orgId, connectionId)).toMatchObject([{ path: 'acme/api', status: 'failed', reason: 'reauth' }]);
+  });
+
+  it('a credential refresh that the provider rate limits writes failed rate_limited with its wait', async () => {
+    const { host, deps } = setup({
+      credentialExpiresAt: () => '2000-01-01T00:00:00Z',
+      refreshCredential: async () => {
+        throw new PluginError('rate_limited', { retryAfter: new Date(NOW.getTime() + 30_000).toISOString() });
+      },
+      registerWebhookTarget: async () => ({ status: 'registered', scope: 'target' }),
+    });
+    const { orgId, connectionId } = await seed(host);
+    const out = await registerWebhookPath(deps, { orgId, connectionId, path: 'acme/api' });
+    expect(out).toEqual({ status: 'failed', reason: 'rate_limited', scope: 'target', retryAfterSeconds: 30 });
+    expect(await rowsOf(orgId, connectionId)).toMatchObject([{ status: 'failed', reason: 'rate_limited' }]);
   });
 
   it('skipped connection scope sets connections.webhook_reason and writes no path row', async () => {

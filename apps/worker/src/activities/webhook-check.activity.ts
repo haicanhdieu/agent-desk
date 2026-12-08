@@ -7,9 +7,10 @@ import {
   WORKFLOW,
   registerWebhookPath,
   webhookCheckWorkflowId,
+  webhookFactsOf,
 } from '@agentdesk/core';
-import type { Clock, PluginHost } from '@agentdesk/core';
-import { organization, projects, webhookTargets, withOrg, type Db } from '@agentdesk/db';
+import type { Clock, PluginHost, ProviderRegistry } from '@agentdesk/core';
+import { connections, organization, projects, webhookTargets, withOrg, type Db } from '@agentdesk/db';
 
 export interface WebhookCheckInput {
   orgId: string;
@@ -34,6 +35,12 @@ export interface WebhookCheckActivities {
   startLostWebhookChecks(): Promise<number>;
 }
 
+/** What listing the unchecked paths reads: the database and the installed plugins (which deliver how). */
+export interface WebhookCheckLists {
+  db: Db;
+  registry: ProviderRegistry;
+}
+
 export interface WebhookCheckDeps {
   db: Db;
   host: PluginHost;
@@ -48,8 +55,12 @@ export interface WebhookCheckDeps {
  * the code side's `repo_path` on its code connection. A connection with an account-scope row (path '') is checked
  * for every path. One `withOrg` read, so another org's projects and rows are never seen.
  */
-async function uncheckedPaths(db: Db, orgId: string, onlyConnectionId?: string): Promise<Map<string, string[]>> {
-  const { projectRows, targetRows } = await withOrg(db, orgId, async (tx) => ({
+async function uncheckedPaths(
+  d: WebhookCheckLists,
+  orgId: string,
+  onlyConnectionId?: string,
+): Promise<Map<string, string[]>> {
+  const { projectRows, connectionRows, targetRows } = await withOrg(d.db, orgId, async (tx) => ({
     projectRows: await tx
       .select({
         repoPath: projects.repoPath,
@@ -61,8 +72,26 @@ async function uncheckedPaths(db: Db, orgId: string, onlyConnectionId?: string):
       })
       .from(projects)
       .where(eq(projects.orgId, orgId)),
+    connectionRows: await tx
+      .select({
+        id: connections.id,
+        provider: connections.provider,
+        config: connections.config,
+        webhookReason: connections.webhookReason,
+      })
+      .from(connections)
+      .where(
+        onlyConnectionId
+          ? and(eq(connections.orgId, orgId), eq(connections.id, onlyConnectionId))
+          : eq(connections.orgId, orgId),
+      ),
     targetRows: await tx
-      .select({ connectionId: webhookTargets.connectionId, path: webhookTargets.path })
+      .select({
+        connectionId: webhookTargets.connectionId,
+        path: webhookTargets.path,
+        status: webhookTargets.status,
+        reason: webhookTargets.reason,
+      })
       .from(webhookTargets)
       .where(
         onlyConnectionId
@@ -70,17 +99,31 @@ async function uncheckedPaths(db: Db, orgId: string, onlyConnectionId?: string):
           : eq(webhookTargets.orgId, orgId),
       ),
   }));
+  // Only a connection whose hooks are registered per target needs a check, and one the provider refused for the whole
+  // connection (webhook_reason) is not asked again until it is reconnected. An app-level hook is the app's own.
+  const checkable = new Set(
+    connectionRows
+      .filter(
+        (c) => c.webhookReason === null && webhookFactsOf(c, d.registry.get(c.provider)).delivery === 'per_target',
+      )
+      .map((c) => c.id),
+  );
   const wanted = new Map<string, Set<string>>();
   const want = (connectionId: string, path: string): void => {
     if (onlyConnectionId && connectionId !== onlyConnectionId) return;
+    if (!checkable.has(connectionId)) return;
     wanted.set(connectionId, (wanted.get(connectionId) ?? new Set()).add(path));
   };
   for (const p of projectRows) {
     if (p.triggerMode === 'webhook') want(p.boardConnectionId, p.boardPath || p.repoPath);
     if (p.codeTriggerMode === 'webhook') want(p.codeConnectionId, p.repoPath);
   }
+  // A row that failed on a rate limit has not been checked: it is listed again.
   const checked = new Map<string, Set<string>>();
-  for (const t of targetRows) checked.set(t.connectionId, (checked.get(t.connectionId) ?? new Set()).add(t.path));
+  for (const t of targetRows) {
+    if (t.status === 'failed' && t.reason === 'rate_limited') continue;
+    checked.set(t.connectionId, (checked.get(t.connectionId) ?? new Set()).add(t.path));
+  }
   const out = new Map<string, string[]>();
   for (const [connectionId, paths] of wanted) {
     const done = checked.get(connectionId);
@@ -91,12 +134,12 @@ async function uncheckedPaths(db: Db, orgId: string, onlyConnectionId?: string):
   return out;
 }
 
-export async function listUncheckedWebhookPaths(db: Db, i: WebhookCheckInput): Promise<string[]> {
-  return (await uncheckedPaths(db, i.orgId, i.connectionId)).get(i.connectionId) ?? [];
+export async function listUncheckedWebhookPaths(d: WebhookCheckLists, i: WebhookCheckInput): Promise<string[]> {
+  return (await uncheckedPaths(d, i.orgId, i.connectionId)).get(i.connectionId) ?? [];
 }
 
-export async function listConnectionsNeedingCheck(db: Db, i: { orgId: string }): Promise<string[]> {
-  return [...(await uncheckedPaths(db, i.orgId)).keys()].sort();
+export async function listConnectionsNeedingCheck(d: WebhookCheckLists, i: { orgId: string }): Promise<string[]> {
+  return [...(await uncheckedPaths(d, i.orgId)).keys()].sort();
 }
 
 export async function registerWebhookPathActivity(
@@ -125,10 +168,12 @@ export interface WebhookCheckSources {
   connectionsNeedingCheck(db: Db, orgId: string): Promise<string[]>;
 }
 
-export const dbWebhookCheckSources: WebhookCheckSources = {
-  orgIds: async (db) => (await db.orm.select({ id: organization.id }).from(organization)).map((r) => r.id),
-  connectionsNeedingCheck: (db, orgId) => listConnectionsNeedingCheck(db, { orgId }),
-};
+export function dbWebhookCheckSources(registry: ProviderRegistry): WebhookCheckSources {
+  return {
+    orgIds: async (db) => (await db.orm.select({ id: organization.id }).from(organization)).map((r) => r.id),
+    connectionsNeedingCheck: (db, orgId) => listConnectionsNeedingCheck({ db, registry }, { orgId }),
+  };
+}
 
 /** The one call of a Temporal client that starts a check. */
 export interface WebhookCheckStarter {
@@ -145,7 +190,7 @@ export interface WebhookCheckStarter {
 export async function startWebhookChecks(
   starter: WebhookCheckStarter,
   db: Db,
-  sources: WebhookCheckSources = dbWebhookCheckSources,
+  sources: WebhookCheckSources,
 ): Promise<number> {
   let started = 0;
   for (const orgId of await sources.orgIds(db)) {
