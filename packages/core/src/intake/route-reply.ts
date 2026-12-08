@@ -2,7 +2,7 @@ import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { runs, type Tx } from '@agentdesk/db';
 import { can, type RunReply } from '@agentdesk/contracts';
 import type { IntakeTicketEvent } from './process-ticket-event';
-import { findLinkedUser } from '../access/linked-user';
+import { findProviderUserMapping } from '../access/provider-user-mapping';
 import { loadAccess } from '../access/load-access';
 import { isAuthorizedAuthor } from '../router/route-event';
 import { parseReply } from '../router/parse-reply';
@@ -25,9 +25,9 @@ const ignore = (outcome: string, detail: string): ReplyRouting => ({ outcome, de
  */
 export async function routeReply(
   tx: Tx,
-  input: { event: IntakeTicketEvent; projectId: string; botLogin: string; now: Date },
+  input: { event: IntakeTicketEvent; projectId: string; connectionId: string; botLogin: string; now: Date },
 ): Promise<ReplyRouting> {
-  const { event, projectId, botLogin } = input;
+  const { event, projectId, connectionId, botLogin } = input;
   const parsed = parseReply(event.body);
   if (!parsed) return ignore('ignored_no_command', 'first line is not a reply');
 
@@ -37,8 +37,9 @@ export async function routeReply(
     return ignore('ignored_unauthorized', 'the comment author is not trusted on this ticket');
   }
   if (!event.authorId) return ignore('ignored_owner_unlinked', 'commenter has no provider user id');
-  const userId = await findLinkedUser(tx, event.provider, event.authorId);
-  if (!userId) return ignore('ignored_owner_unlinked', 'commenter is not linked to an Agent Desk user');
+  const mapping = await findProviderUserMapping(tx, connectionId, event.authorId);
+  if (!mapping) return ignore('ignored_owner_unlinked', 'commenter is not mapped to an Agent Desk user');
+  const { userId } = mapping;
 
   const commentAt = new Date(event.createdAt);
   const questionStart = sql`coalesce(${runs.idleSince}, ${runs.pausedAt})`;

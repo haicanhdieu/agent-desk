@@ -3,8 +3,8 @@ import pg from 'pg';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connections, createDb, projects, roleAssignments, roles, runs, withOrg, type Db } from '@agentdesk/db';
-import { startPg, type TestPg } from '@agentdesk/db/testing';
-import { copyRoleTemplates, findLinkedUser, resolveRunOwner, type RunOwnerInput } from '../../src';
+import { makeProviderUserMapping, startPg, type TestPg } from '@agentdesk/db/testing';
+import { copyRoleTemplates, resolveRunOwner, type RunOwnerInput } from '../../src';
 
 let pgServer: TestPg;
 let db: Db;
@@ -31,6 +31,7 @@ const T3 = '2026-01-01T13:00:00.000Z';
 
 interface World {
   orgId: string;
+  connId: string;
   p1: string;
   p2: string;
   b: string;
@@ -38,30 +39,26 @@ interface World {
   roleIds: Record<string, string>;
 }
 
-async function makeUser(handle: string, externalId: string): Promise<string> {
+async function makeUser(handle: string): Promise<string> {
   const id = randomUUID();
   await admin.query(`insert into "user" (id, name, email, handle) values ($1, $2, $3, $2)`, [
     id,
     handle,
     `${handle}-${id}@example.test`,
   ]);
-  await linkAccount(id, externalId);
   return id;
 }
 
-async function linkAccount(userId: string, externalId: string): Promise<void> {
-  await admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`, [
-    userId,
-    externalId,
-  ]);
-}
+/** An admin maps a provider user id on a connection to an Agent Desk user. */
+const mapUser = (w: { orgId: string; connId: string }, userId: string, providerUserId: string) =>
+  makeProviderUserMapping(db, w.orgId, { connectionId: w.connId, providerUserId, userId });
 
 async function makeWorld(): Promise<World> {
   const orgId = randomUUID();
   const suffix = randomUUID().slice(0, 8);
-  const b = await makeUser('bee', `ext-b-${suffix}`);
-  const v = await makeUser('vee', `ext-v-${suffix}`);
-  const { p1, p2, roleIds } = await withOrg(db, orgId, async (tx) => {
+  const b = await makeUser('bee');
+  const v = await makeUser('vee');
+  const { connId, p1, p2, roleIds } = await withOrg(db, orgId, async (tx) => {
     await copyRoleTemplates(tx, orgId);
     const [conn] = await tx
       .insert(connections)
@@ -97,9 +94,12 @@ async function makeWorld(): Promise<World> {
       { orgId, userId: b, roleId: roleIds.member!, scopeType: 'project', projectId: p1 },
       { orgId, userId: v, roleId: roleIds.viewer!, scopeType: 'org' },
     ]);
-    return { p1, p2, roleIds };
+    return { connId: conn!.id, p1, p2, roleIds };
   });
-  return { orgId, p1, p2, b, v, roleIds };
+  const w = { orgId, connId, p1, p2, b, v, roleIds };
+  await mapUser(w, b, `ext-b-${suffix}`);
+  await mapUser(w, v, `ext-v-${suffix}`);
+  return w;
 }
 
 async function addRun(
@@ -132,22 +132,27 @@ async function addRun(
   });
 }
 
-const resolve = (w: World, input: RunOwnerInput) => withOrg(db, w.orgId, (tx) => resolveRunOwner(tx, input));
-const human = (projectId: string, authorId: string | undefined): RunOwnerInput => ({
+type Input = Omit<RunOwnerInput, 'connectionId'>;
+/** Resolves on the world's connection unless another connection id is given. */
+const resolve = (w: World, input: Input, connectionId: string = w.connId) =>
+  withOrg(db, w.orgId, (tx) => resolveRunOwner(tx, { ...input, connectionId }));
+const human = (projectId: string, authorId: string | undefined): Input => ({
   projectId,
-  boardProvider: 'fake',
   botLogin: BOT,
   event: { author: 'someone', authorId, ticketRef: 'acme/app#1', createdAt: T1 },
 });
-const bot = (projectId: string, ticketRef: string, createdAt: string): RunOwnerInput => ({
+const bot = (projectId: string, ticketRef: string, createdAt: string): Input => ({
   projectId,
-  boardProvider: 'fake',
   botLogin: BOT,
   event: { author: BOT, authorId: 'bot-1', ticketRef, createdAt },
 });
 const extId = async (userId: string) =>
-  (await admin.query<{ external_id: string }>(`select external_id from linked_accounts where user_id = $1`, [userId]))
-    .rows[0]!.external_id;
+  (
+    await admin.query<{ provider_user_id: string }>(
+      `select provider_user_id from provider_user_mappings where user_id = $1 order by created_at, id`,
+      [userId],
+    )
+  ).rows[0]!.provider_user_id;
 
 describe('resolveRunOwner: human commenter', () => {
   it('returns the linked commenter as owner when they hold run:create on the project', async () => {
@@ -156,6 +161,7 @@ describe('resolveRunOwner: human commenter', () => {
       kind: 'owner',
       userId: w.b,
       originRunId: null,
+      mappedUserId: w.b,
     });
   });
 
@@ -171,24 +177,80 @@ describe('resolveRunOwner: human commenter', () => {
     expect(r).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_not_permitted' });
   });
 
-  it('a person with two accounts at one provider is found from either', async () => {
+  it('a person mapped from two provider users is found from either', async () => {
     const w = await makeWorld();
     const second = `ext-second-${randomUUID()}`;
-    await linkAccount(w.b, second);
+    await mapUser(w, w.b, second);
     for (const id of [await extId(w.b), second]) {
-      expect(await resolve(w, human(w.p1, id))).toEqual({ kind: 'owner', userId: w.b, originRunId: null });
+      expect(await resolve(w, human(w.p1, id))).toEqual({
+        kind: 'owner',
+        userId: w.b,
+        originRunId: null,
+        mappedUserId: w.b,
+      });
     }
   });
 
-  it('an unlinked author is null', async () => {
+  it('BR-18: a sign-in account row without a mapping does not identify the author', async () => {
     const w = await makeWorld();
     const author = `plain-${randomUUID()}`;
-    // A sign-in account row alone does not link the person (BR-13).
     await admin.query(
       `insert into account (id, account_id, provider_id, user_id, updated_at) values ($1, $2, 'fake', $3, now())`,
       [randomUUID(), author, w.b],
     );
-    expect(await withOrg(db, w.orgId, (tx) => findLinkedUser(tx, 'fake', author))).toBeNull();
+    const r = await resolve(w, human(w.p1, author));
+    expect(r).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_unlinked' });
+  });
+
+  it('BR-18: a person with run:create is not found from an account no admin mapped to them', async () => {
+    const w = await makeWorld();
+    const mapped = await extId(w.b);
+    expect(await resolve(w, human(w.p1, mapped))).toMatchObject({ kind: 'owner', userId: w.b });
+    const r = await resolve(w, human(w.p1, `${mapped}-other-account`));
+    expect(r).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_unlinked' });
+  });
+
+  it('BR-11, BR-17: the same provider user id on another connection is not used', async () => {
+    const w = await makeWorld();
+    const other = await withOrg(db, w.orgId, async (tx) => {
+      const [c] = await tx
+        .insert(connections)
+        .values({
+          orgId: w.orgId,
+          provider: 'fake',
+          externalId: `fake-other-${randomUUID()}`,
+          accountName: 'other',
+          capabilities: { code: true, board: true },
+        })
+        .returning({ id: connections.id });
+      return c!.id;
+    });
+    const r = await resolve(w, human(w.p1, await extId(w.b)), other);
+    expect(r).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_unlinked' });
+  });
+
+  it('BR-17: a mapping in another org is not used', async () => {
+    const w = await makeWorld();
+    const x = await makeWorld();
+    const r = await resolve(w, human(w.p1, await extId(x.b)));
+    expect(r).toMatchObject({ kind: 'ignored', outcome: 'ignored_owner_unlinked' });
+  });
+
+  it('BR-30: a mapped viewer reports the mapped user on the refusal', async () => {
+    const w = await makeWorld();
+    expect(await resolve(w, human(w.p1, await extId(w.v)))).toMatchObject({
+      kind: 'ignored',
+      outcome: 'ignored_owner_not_permitted',
+      mappedUserId: w.v,
+    });
+  });
+
+  it('BR-30: a bot comment has no mapped user', async () => {
+    const w = await makeWorld();
+    await addRun(w, { projectId: w.p1, ticketRef: 'acme/app#1', ownerUserId: w.b, startedAt: T0 });
+    const r = await resolve(w, bot(w.p1, 'acme/app#1', T1));
+    expect(r).toMatchObject({ kind: 'owner', userId: w.b });
+    expect(r).not.toHaveProperty('mappedUserId');
   });
 
   it('ignores an author id nobody is linked to', async () => {
@@ -373,7 +435,7 @@ describe('resolveRunOwner: bot-written trigger', () => {
 });
 
 describe('resolveRunOwner: bot comment on a PR with linked issues', () => {
-  const onPr = (projectId: string, linkedIssueRefs: string[], createdAt = T2): RunOwnerInput => ({
+  const onPr = (projectId: string, linkedIssueRefs: string[], createdAt = T2): Input => ({
     ...bot(projectId, '209', createdAt),
     linkedIssueRefs,
   });
