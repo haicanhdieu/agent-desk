@@ -31,6 +31,7 @@ import {
   inboundEvents,
   pollCursors,
   projects,
+  providerUserMappings,
   roleAssignments,
   roles,
   rules,
@@ -38,7 +39,7 @@ import {
   withOrg,
   type Db,
 } from '@agentdesk/db';
-import { startPg, type TestPg } from '@agentdesk/db/testing';
+import { makeProviderUserMapping, startPg, type TestPg } from '@agentdesk/db/testing';
 import { pollScheduleOps } from '../src/activities/poll-ops';
 import {
   pausePollSchedule,
@@ -191,7 +192,7 @@ const deps = (over: Partial<PollDeps> = {}): PollDeps => ({
 
 interface Seed extends PollInput {
   repoPath: string;
-  /** Login of the commenter, linked as linked_accounts ('fake', author) to `ownerId`; unique per seed. */
+  /** Provider id and login of the commenter, mapped to `ownerId` on the project's connections; unique per seed. */
   author: string;
   ownerId: string;
 }
@@ -330,16 +331,12 @@ describe('pollOnce: mixed projects (board and code on different connections)', (
   });
 });
 
-async function makeLinkedUser(login: string): Promise<string> {
+async function makeUser(login: string): Promise<string> {
   const id = randomUUID();
   await admin.query(`insert into "user" (id, name, email, handle) values ($1, $2, $3, $2)`, [
     id,
     login,
     `${login}-${id}@example.test`,
-  ]);
-  await admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`, [
-    id,
-    login,
   ]);
   return id;
 }
@@ -357,9 +354,10 @@ async function seed(
 ): Promise<Seed> {
   seq += 1;
   const author = `alice-${seq}-${randomUUID().slice(0, 8)}`;
-  const ownerId = await makeLinkedUser(author);
+  const ownerId = await makeUser(author);
   const orgId = randomUUID();
   const repoPath = `acme/poll-${seq}`;
+  const connectionIds: string[] = [];
   const projectId = await withOrg(db, orgId, async (tx) => {
     const [conn] = await tx
       .insert(connections)
@@ -384,6 +382,7 @@ async function seed(
           })
           .returning({ id: connections.id })
       : [conn];
+    connectionIds.push(...new Set([conn!.id, codeConn!.id]));
     const [p] = await tx
       .insert(projects)
       .values({
@@ -425,6 +424,10 @@ async function seed(
     }
     return p!.id;
   });
+  // An admin mapped the commenter's provider account (its id is the login here) to the owner on each connection.
+  for (const connectionId of connectionIds) {
+    await makeProviderUserMapping(db, orgId, { connectionId, providerUserId: author, userId: ownerId, label: author });
+  }
   return { orgId, projectId, repoPath, author, ownerId };
 }
 
@@ -577,7 +580,20 @@ describe('pollOnce', () => {
     expect(inbound.map((e) => e.outcome)).toEqual(['ignored_owner_unlinked']);
   });
 
-  it('a linked commenter without run:create is ignored and the cursor moves past the comment', async () => {
+  it('a mapping deleted after the comment was written is judged at processing time and starts no run (BR-21)', async () => {
+    reset();
+    const s = await seed();
+    const c = await comment(s);
+    await withOrg(db, s.orgId, (tx) => tx.delete(providerUserMappings));
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(started).toHaveLength(0);
+    expect((await cursorOf(s)).since?.toISOString()).toBe(c.createdAt);
+    const inbound = await withOrg(db, s.orgId, (tx) => tx.select().from(inboundEvents));
+    expect(inbound.map((e) => e.outcome)).toEqual(['ignored_owner_unlinked']);
+  });
+
+  it('a mapped commenter without run:create is ignored and the cursor moves past the comment', async () => {
     reset();
     const s = await seed({ role: 'viewer' });
     const c = await comment(s);
