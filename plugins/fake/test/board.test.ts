@@ -66,6 +66,17 @@ describe('fake board part: polling', () => {
     expect(res.events.map((e) => e.body)).toEqual(['a']);
   });
 
+  it('a board that also hosts change requests polls the PR comments too, as one GitHub connection does', async () => {
+    const both = createBoardPart(store, { includeChangeRequests: true });
+    await store.addTicket({ ...base, number: 1, kind: 'issue' });
+    await store.addTicket({ ...base, number: 2, kind: 'pr' });
+    const since = new Date(t).toISOString();
+    await store.addComment({ repoPath: boardPath, ticketRef: '#1', body: 'a', author: 'me' });
+    await store.addComment({ repoPath: boardPath, ticketRef: '#2', body: 'b', author: 'me' });
+    const res = events(await both.pollEvents(ctx, { boardPath, cursor: { since, etag: null } }));
+    expect(res.events.map((e) => e.body)).toEqual(['a', 'b']);
+  });
+
   it('a revoked connection throws reauth on poll', async () => {
     await store.setRevoked('fake-org-a', true);
     await expect(

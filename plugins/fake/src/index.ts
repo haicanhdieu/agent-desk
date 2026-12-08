@@ -21,7 +21,7 @@ export const fakeProvider: ProviderPackage = {
     return {
       connect: createConnectPart(store, deps),
       webhook: createWebhookPart(config.FAKE_WEBHOOK_SECRET, deps.now),
-      board: createBoardPart(store),
+      board: createBoardPart(store, { includeChangeRequests: true }),
       code: createCodePart(store, deps),
       directory: createDirectoryPart(store),
     };

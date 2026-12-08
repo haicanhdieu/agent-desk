@@ -58,23 +58,30 @@ export async function toEvents(
   });
 }
 
-/** Comments in a repo newer than `since`, split by whether their ticket is a PR (the code side polls those). */
+/**
+ * Comments in a repo newer than `since`, split by whether their ticket is a PR (the code side polls those);
+ * `'any'` returns both.
+ */
 export async function newComments(
   store: FakeStore,
   repoPath: string,
   since: string,
-  pr: boolean,
+  pr: boolean | 'any',
 ): Promise<StoredComment[]> {
   const tickets = await store.listTickets();
   return (await store.listComments()).filter((c) => {
     if (c.repoPath !== repoPath || !(Date.parse(c.createdAt) > Date.parse(since))) return false;
     const n = parseTicketNumber(c.ticketRef);
     const t = n === null ? undefined : tickets.find((x) => x.repoPath === c.repoPath && x.number === n);
-    return (t?.kind === 'pr') === pr;
+    return pr === 'any' || (t?.kind === 'pr') === pr;
   });
 }
 
-export function createBoardPart(store: FakeStore): BoardPart {
+/**
+ * `includeChangeRequests`: the board polls the PR comments too, like a GitHub connection whose one poll covers issues
+ * and pull requests. A project on one connection polls only its board side, so without it no PR comment is read.
+ */
+export function createBoardPart(store: FakeStore, opts: { includeChangeRequests?: boolean } = {}): BoardPart {
   return {
     async listBoards(ctx) {
       await store.assertActive(ctx.externalId);
@@ -88,7 +95,7 @@ export function createBoardPart(store: FakeStore): BoardPart {
 
     async pollEvents(ctx, { boardPath, cursor }) {
       await store.assertActive(ctx.externalId);
-      const all = await newComments(store, boardPath, cursor.since, false);
+      const all = await newComments(store, boardPath, cursor.since, opts.includeChangeRequests ? 'any' : false);
       const since = all.reduce((m, c) => (c.createdAt > m ? c.createdAt : m), cursor.since);
       return { kind: 'events', events: await toEvents(store, ctx, all), cursor: { since, etag: null } };
     },
