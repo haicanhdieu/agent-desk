@@ -31,7 +31,7 @@ describe('fake-board provider', () => {
   it('is a board and identity provider named Fake Board with one key method', () => {
     const m = fakeBoardProvider.manifest;
     expect([m.id, m.displayName, m.changeRequestLabel]).toEqual(['fake-board', 'Fake Board', 'Change request']);
-    expect(m.offers).toEqual({ code: false, board: true, identity: true });
+    expect(m.offers).toEqual({ code: false, board: true, identity: false, directory: true });
     expect(m.connect).toHaveLength(1);
     expect(m.connect[0]).toMatchObject({ id: 'key', kind: 'form', actsAsPerson: false });
     expect(m.connect[0]?.kind === 'form' && m.connect[0].fields.map((f) => [f.key, f.type])).toEqual([
