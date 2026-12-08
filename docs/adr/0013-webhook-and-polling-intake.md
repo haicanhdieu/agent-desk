@@ -3,6 +3,7 @@
 - Status: Accepted
 - Amended by [0031](0031-scoped-rbac-roles-assignments.md) (who may trigger: a linked run owner with `run:create`)
 - Amended by [0039](0039-per-org-connections-and-webhook-fan-out.md) (dedupe is per org; a webhook is handled for every matching project)
+- Amended by [0050](0050-trigger-mode-per-side-and-on-demand-webhooks.md) (a trigger mode per side, Polling by default, webhooks registered on demand)
 - Date: 2026-11-11
 - Source: PRD (PoC) G1, FR-22 to FR-25; Architecture (PoC) §4, §9 (Trigger mechanism); commit `d5561c4`; control plane design §6.1, §6.4
 

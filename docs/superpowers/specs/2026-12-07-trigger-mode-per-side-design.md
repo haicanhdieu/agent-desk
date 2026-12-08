@@ -589,7 +589,7 @@ design/prototype/project/
 
 docs/
 ├── adr/
-│   ├── 0049-trigger-mode-per-side-and-on-demand-webhooks.md # A  new ADR
+│   ├── 0050-trigger-mode-per-side-and-on-demand-webhooks.md # A  new ADR
 │   ├── 0013-webhook-and-polling-intake.md # M  amended-by line
 │   ├── 0045-provider-plugin-sdk-and-independent-plugin-packages.md # M  amended-by line
 │   └── README.md                         # M  index
@@ -632,7 +632,7 @@ No config change. Uses `PUBLIC_ORIGIN`, `GITHUB_WEBHOOK_SECRET`, `TRELLO_API_KEY
 - **Secrets**: no new secret; only codes are stored or logged.
 - **Unused hooks are never removed** (human).
 - **Sensitive paths**: migrations, webhooks (intake gate, registration), secrets/tokens, worker poll, RLS (new table). Label `review:sensitive`.
-- **ADR**: new ADR-0049 (`docs/adr/0049-trigger-mode-per-side-and-on-demand-webhooks.md`), "Trigger mode per side, exclusive, Polling by default; webhooks registered on demand per target". It amends ADR-0013 (one mode, Webhook default) and ADR-0045 (SDK 1.1).
+- **ADR**: new ADR-0050 (`docs/adr/0050-trigger-mode-per-side-and-on-demand-webhooks.md`), "Trigger mode per side, exclusive, Polling by default; webhooks registered on demand per target". It amends ADR-0013 (one mode, Webhook default) and ADR-0045 (SDK 1.1).
 
 ## UI and Storybook
 

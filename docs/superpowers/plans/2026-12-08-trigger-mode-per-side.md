@@ -52,7 +52,7 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 | ---- | ---- | ---------- |
 | 1 | Task 1: Plugin SDK 1.1.0: per-target webhook registration, deployment readiness, tips | none |
 | 1 | Task 2: Contracts and migration 0060 for per-side modes and webhook targets | none |
-| 1 | Task 22: ADR 0049 and runbook fixes | none |
+| 1 | Task 22: ADR 0050 and runbook fixes | none |
 | 2 | Task 3: GitHub and GitLab plugins: one target per call, no cap | Task 1 |
 | 2 | Task 4: Trello and Jira plugins: board target, connection-scope skips, account-scope site hook | Task 1 |
 | 2 | Task 5: Fake plugin: scripted registration outcomes and a hooks list | Task 1 |
@@ -96,7 +96,7 @@ graph LR
   T19["19: E2E local: trigger-mode spec"]
   T20["20: E2E local: mixed project, connection health and lower roles per side"]
   T21["21: E2E mock: desk, setup and access states"]
-  T22["22: ADR 0049 and runbook fixes"]
+  T22["22: ADR 0050 and runbook fixes"]
   T1 --> T3
   T1 --> T4
   T1 --> T5
@@ -798,13 +798,13 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 - [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/trigger.spec.ts e2e/mock/setup-repo-board.spec.ts e2e/mock/agent-tabs.spec.ts e2e/mock/desk-access.spec.ts e2e/mock/setup.spec.ts` (after `vite build --mode mock` per tests-and-e2e.md §3a); expect PASS.
 - [ ] **Step 3: Commit** `test(web): mock e2e for per-side trigger states, tips and read-only`.
 
-### Task 22: ADR 0049 and runbook fixes
+### Task 22: ADR 0050 and runbook fixes
 
 **Depends on:** none
 
 **Files:**
 
-- Create: `docs/adr/0049-trigger-mode-per-side-and-on-demand-webhooks.md`
+- Create: `docs/adr/0050-trigger-mode-per-side-and-on-demand-webhooks.md`
 - Modify: `docs/adr/0013-webhook-and-polling-intake.md`
 - Modify: `docs/adr/0045-provider-plugin-sdk-and-independent-plugin-packages.md`
 - Modify: `docs/adr/README.md`
@@ -815,11 +815,11 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 
 **Interfaces:**
 
-- Produces: ADR-0049 "Trigger mode per side, exclusive, Polling by default; webhooks registered on demand per target" (context, decision, consequences, the behaviour changes listed in the spec's Lifecycle section, supersedes ADR-0013's Webhook default and the multi-provider spec's BR-10); "Amended by ADR-0049" lines in 0013 and 0045 (SDK 1.1); index row. Runbooks: `connect-trello.md` line 118 and `connect-gitlab.md` line 229 drop "Use Polling"/"first 20" and the 20-cap row; GitHub and Jira runbooks say hooks are added per repository/board when a project side saves Webhook, with no cap.
+- Produces: ADR-0050 "Trigger mode per side, exclusive, Polling by default; webhooks registered on demand per target" (context, decision, consequences, the behaviour changes listed in the spec's Lifecycle section, supersedes ADR-0013's Webhook default and the multi-provider spec's BR-10); "Amended by ADR-0050" lines in 0013 and 0045 (SDK 1.1); index row. Runbooks: `connect-trello.md` line 118 and `connect-gitlab.md` line 229 drop "Use Polling"/"first 20" and the 20-cap row; GitHub and Jira runbooks say hooks are added per repository/board when a project side saves Webhook, with no cap.
 
-- [ ] **Step 1: Write** the ADR and the doc edits.
-- [ ] **Step 2: Run** `pnpm exec prettier --check docs/adr docs/runbooks` on the changed files; expect PASS.
-- [ ] **Step 3: Commit** `docs(adr): trigger mode per side and on-demand webhooks (ADR-0049)`.
+- [x] **Step 1: Write** the ADR and the doc edits.
+- [x] **Step 2: Run** `pnpm exec prettier --check docs/adr docs/runbooks` on the changed files; expect PASS.
+- [x] **Step 3: Commit** `docs(adr): trigger mode per side and on-demand webhooks (ADR-0050)`.
 
 ---
 
