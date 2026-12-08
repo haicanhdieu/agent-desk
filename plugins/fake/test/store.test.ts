@@ -49,6 +49,13 @@ describe('tickets and comments', () => {
     expect(Date.parse(b.createdAt)).toBeGreaterThan(Date.parse(a.createdAt));
   });
 
+  it('addComment stores a user author kind when none is given', async () => {
+    const store = new FakeStore(dir, now);
+    const c = await store.addComment({ repoPath: repo, ticketRef: '#1', body: 'a', author: 'me' });
+    expect(c.authorKind).toBe('user');
+    expect((await store.listComments())[0]?.authorKind).toBe('user');
+  });
+
   it('postBotComment appends to posted.jsonl and returns the comment id', async () => {
     const store = new FakeStore(dir, now);
     const id = await store.postBotComment(repo, '#1', 'started');

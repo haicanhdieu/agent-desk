@@ -1585,7 +1585,7 @@ describe('processTicketEvent: /reply to a waiting run', () => {
       `update role_permissions set condition = 'own' where org_id = $1 and role_id = $2 and permission = 'run:update'`,
       [s.orgId, s.roleIds.member],
     );
-    const otherOwner = await makeUser(`bob-${randomUUID().slice(0, 8)}`, `bob-${randomUUID()}`);
+    const otherOwner = await makeUser(`bob-${randomUUID().slice(0, 8)}`);
     const theirs = await waitingRun(s, { ownerUserId: otherOwner, ticketRef: '8' });
     const mine = await waitingRun(s, { ticketRef: '9' });
     const h = harness();
@@ -1606,7 +1606,7 @@ describe('processTicketEvent: /reply to a waiting run', () => {
       `update role_permissions set condition = 'any' where org_id = $1 and role_id = $2 and permission = 'run:update'`,
       [s.orgId, s.roleIds.member],
     );
-    const otherOwner = await makeUser(`bob-${randomUUID().slice(0, 8)}`, `bob-${randomUUID()}`);
+    const otherOwner = await makeUser(`bob-${randomUUID().slice(0, 8)}`);
     const runId = await waitingRun(s, { ownerUserId: otherOwner });
     const h = harness();
     expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('reply_delivered');

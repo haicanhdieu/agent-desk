@@ -263,7 +263,13 @@ export class FakeStore {
     const existing = await this.listComments();
     const last = existing.reduce((m, x) => Math.max(m, Date.parse(x.createdAt)), 0);
     const at = Math.max(this.now().getTime(), last + 1);
-    const comment: StoredComment = { trusted: true, ...c, id: randomUUID(), createdAt: new Date(at).toISOString() };
+    const comment: StoredComment = {
+      trusted: true,
+      ...c,
+      authorKind: c.authorKind ?? 'user',
+      id: randomUUID(),
+      createdAt: new Date(at).toISOString(),
+    };
     await this.appendLine(this.path('comments.jsonl'), comment);
     return comment;
   }

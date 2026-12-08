@@ -710,10 +710,10 @@ describe('createRunSecretAndJob', () => {
     await acts.deleteJob(await ctxFor(runId));
     return env;
   };
-  const authorKeys = (env: Record<string, string | undefined>) => ({
-    RUN_AUTHOR_NAME: env.RUN_AUTHOR_NAME,
-    RUN_AUTHOR_EMAIL: env.RUN_AUTHOR_EMAIL,
-    RUN_AUTHORIZED_BY: env.RUN_AUTHORIZED_BY,
+  const authorKeys = (env: Record<string, string | undefined> | undefined) => ({
+    RUN_AUTHOR_NAME: env?.RUN_AUTHOR_NAME,
+    RUN_AUTHOR_EMAIL: env?.RUN_AUTHOR_EMAIL,
+    RUN_AUTHORIZED_BY: env?.RUN_AUTHORIZED_BY,
   });
 
   it("credits the owner's mapped provider identity on the code connection, whoever wrote the comment (BR-33)", async () => {

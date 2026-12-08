@@ -158,6 +158,12 @@ export const authHandlers: HttpHandler[] = [
     return HttpResponse.json(SignInMethodsDto.parse(signInMethods()));
   }),
 
+  // The removed linked-accounts route: the real API no longer has it, so it answers not found (BR-24).
+  http.get('/api/me/linked-accounts', ({ request }) => {
+    log(request);
+    return HttpResponse.json({ type: 'not-found', title: 'Not found', status: 404 }, { status: 404 });
+  }),
+
   // The sign-in methods on Profile: the person's better-auth accounts, adding one and removing one.
   http.get('/auth/list-accounts', ({ request }) => {
     log(request);

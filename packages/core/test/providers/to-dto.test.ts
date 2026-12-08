@@ -71,7 +71,7 @@ describe('toProviderDto', () => {
     const dto = toProviderDto(p);
     expect(dto.logo).toEqual({ viewBox: '0 0 8 8', paths: ['M0 0h8v8z'] });
     expect(ProviderDto.safeParse(dto).success).toBe(true);
-    expect(dto.capabilities).toEqual({ code: true, board: false, identity: false, directory: false });
+    expect(dto.capabilities).toEqual({ code: true, board: false, directory: false });
   });
 
   it('capabilities.directory is true only when the manifest offers a directory', () => {
