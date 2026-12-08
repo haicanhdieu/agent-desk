@@ -4,7 +4,7 @@ import { GithubClient } from './client';
 import { createCodePart } from './code';
 import { GithubConfigSchema, readGithubConfig } from './config';
 import { createConnectPart } from './connect';
-import { createIdentityPart } from './identity';
+import { createDirectoryPart } from './directory';
 import { githubManifest } from './manifest';
 import { createWebhookPart } from './webhook';
 
@@ -22,7 +22,7 @@ export const githubProvider: ProviderPackage = {
       webhook: createWebhookPart(config.GITHUB_WEBHOOK_SECRET),
       code: createCodePart(deps, client),
       board: createBoardPart(deps, client),
-      identity: createIdentityPart(client),
+      directory: createDirectoryPart(client),
     };
   },
 };

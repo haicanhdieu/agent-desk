@@ -104,6 +104,28 @@ describe('parseWebhook', () => {
     });
   });
 
+  it.each([
+    ['ghost user', { login: 'ghost', id: 10137, type: 'User' }, 'ghost'],
+    ['deleted user', null, 'ghost'],
+    ['bot', { login: 'dependabot[bot]', id: 49699333, type: 'Bot' }, 'dependabot[bot]'],
+    ['app account', { login: 'my-app', id: 77, type: 'Organization' }, 'my-app'],
+  ])('omits authorId for a %s', async (_name, user, author) => {
+    const json: { comment: { user: unknown } } = JSON.parse(raw('issue_comment.created.json'));
+    json.comment.user = user;
+    const body = JSON.stringify(json);
+    const parsed = await webhookPart().parseWebhook({ headers: delivery(body), rawBody: body });
+    expect(parsed?.event.author).toBe(author);
+    expect(parsed?.event).not.toHaveProperty('authorId');
+  });
+
+  it('keeps authorId for a human user', async () => {
+    const json: { comment: { user: unknown } } = JSON.parse(raw('issue_comment.created.json'));
+    json.comment.user = { login: 'octocat', id: 583231, type: 'User' };
+    const body = JSON.stringify(json);
+    const parsed = await webhookPart().parseWebhook({ headers: delivery(body), rawBody: body });
+    expect(parsed?.event.authorId).toBe('583231');
+  });
+
   it.each(['OWNER', 'MEMBER', 'COLLABORATOR'])('trusts a %s', async (association) => {
     const body = withAssociation(association);
     const parsed = await webhookPart().parseWebhook({ headers: delivery(body), rawBody: body });

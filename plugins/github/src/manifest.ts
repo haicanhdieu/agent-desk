@@ -22,17 +22,9 @@ export const githubManifest: ProviderManifest = {
       fields: [{ key: 'token', label: 'Personal access token', type: 'secret' }],
       actsAsPerson: false,
     },
-    {
-      id: 'person',
-      label: 'Sign in with GitHub',
-      description:
-        'Agent Desk acts as you after you authorize it on GitHub. Comments and pull requests show your login.',
-      kind: 'redirect',
-      actsAsPerson: true,
-    },
   ],
   intake: ['webhook', 'polling'],
-  offers: { code: true, board: true, identity: true },
+  offers: { code: true, board: true, identity: false, directory: true },
   secretShapes: ['gh[pousr]_[A-Za-z0-9]{36,}', 'github_pat_[A-Za-z0-9_]{22,}'],
   webhookTip:
     "Webhooks need admin rights on the repository. With the GitHub App, the deployment's GITHUB_WEBHOOK_SECRET must be set.",

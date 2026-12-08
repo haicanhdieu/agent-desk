@@ -76,6 +76,42 @@ const cursor = { since: '2026-11-12T10:00:00.000Z', etag: null };
 const commentsUrl = /^https:\/\/api\.github\.com\/repos\/acme\/widgets\/issues\/comments\?/;
 
 describe('board polling', () => {
+  it('omits authorId for ghost, bot and app authors and keeps it for humans', async () => {
+    const comment = (id: number, user: unknown): unknown => ({
+      id,
+      issue_url: `${API}/repos/acme/widgets/issues/5`,
+      user,
+      created_at: '2026-11-12T10:05:00Z',
+      updated_at: '2026-11-12T10:05:00Z',
+      author_association: 'MEMBER',
+      body: '/fix',
+    });
+    const t = spied([
+      mint,
+      {
+        method: 'GET',
+        url: commentsUrl,
+        status: 200,
+        body: [
+          comment(1, { login: 'bob', id: 12, type: 'User' }),
+          comment(2, { login: 'ghost', id: 10137, type: 'User' }),
+          comment(3, { login: 'dependabot[bot]', id: 49, type: 'Bot' }),
+          comment(4, { login: 'my-app', id: 77, type: 'Organization' }),
+          comment(5, null),
+        ],
+      },
+    ]);
+    const result = await boardOf(t.fetch).pollEvents(appConn, { boardPath: 'acme/widgets', cursor });
+    if (result.kind !== 'events') throw new Error('expected events');
+    expect(result.events.map((e) => [e.author, 'authorId' in e ? e.authorId : null])).toEqual([
+      ['bob', '12'],
+      ['ghost', null],
+      ['dependabot[bot]', null],
+      ['my-app', null],
+      ['ghost', null],
+    ]);
+  });
+
   it('turns new comments into events with #N refs and authorTrusted, and advances the cursor', async () => {
     const t = spied([mint, { method: 'GET', url: commentsUrl, status: 200, body: fixture('comments.list.json') }]);
     const result = await boardOf(t.fetch).pollEvents(appConn, { boardPath: 'acme/widgets', cursor });

@@ -219,17 +219,6 @@ export class GithubClient {
   }
 
   /** GitHub's authorization page for the deployment's OAuth client. */
-  authorizeUrl(i: { state: string; redirectUri: string; scope: string; selectAccount?: boolean }): string {
-    const { clientId } = this.oauthClient();
-    const url = new URL('https://github.com/login/oauth/authorize');
-    url.searchParams.set('client_id', clientId);
-    url.searchParams.set('redirect_uri', i.redirectUri);
-    url.searchParams.set('state', i.state);
-    url.searchParams.set('scope', i.scope);
-    if (i.selectAccount) url.searchParams.set('prompt', 'select_account');
-    return url.toString();
-  }
-
   /** The OAuth client of the deployment, or `unavailable` when it is not configured. */
   oauthClient(): { clientId: string; clientSecret: string } {
     const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = this.config;
@@ -237,18 +226,15 @@ export class GithubClient {
     return { clientId, clientSecret };
   }
 
-  /** Exchanges an authorization code or a refresh token. GitHub answers 200 with `error` for a refused grant. */
-  async oauthExchange(grant: { code: string; redirectUri: string } | { refreshToken: string }): Promise<OAuthResult> {
+  /** Exchanges the GitHub App's installation callback code. GitHub answers 200 with `error` for a refused grant. */
+  async oauthExchange(grant: { code: string; redirectUri: string }): Promise<OAuthResult> {
     const { clientId, clientSecret } = this.oauthClient();
-    const body =
-      'code' in grant
-        ? { client_id: clientId, client_secret: clientSecret, code: grant.code, redirect_uri: grant.redirectUri }
-        : {
-            client_id: clientId,
-            client_secret: clientSecret,
-            grant_type: 'refresh_token',
-            refresh_token: grant.refreshToken,
-          };
+    const body = {
+      client_id: clientId,
+      client_secret: clientSecret,
+      code: grant.code,
+      redirect_uri: grant.redirectUri,
+    };
     let res: Response;
     try {
       res = await this.deps.fetch(OAUTH_TOKEN_URL, {

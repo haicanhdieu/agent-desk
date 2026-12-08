@@ -381,11 +381,11 @@ graph LR
 - Consumes: `DirectoryPart`, `ProviderUser` (Task 3).
 - Produces: `directory: DirectoryPart` from `plugins/github/src/directory.ts`: `listUsers` returns org members and collaborators of the connection account (at most `limit`), `lookupUser` by login or numeric id returns `null` for ghost id, `type != 'User'` or not found. Manifest offers `directory` and not `identity`; the `person` connect method, OAuth settings and OAuth token refresh are removed (token and GitHub App methods stay).
 
-- [ ] **Step 1: Write failing tests** with recorded scrubbed fixtures: `directory.test.ts` (list bounded; bot and app accounts and ghost not returned; lookup by login and by id; search string with quotes and `%` is URL-encoded in the recorded request); `webhook.test.ts`, `board.test.ts`, `code.test.ts` (ghost, bot and app authors have no `authorId`); `connect.test.ts` (only token and app methods; no OAuth config); `contract.test.ts` (testkit directory check).
-- [ ] **Step 2: Run** `pnpm --filter ./plugins/github exec vitest run`; expected FAIL.
-- [ ] **Step 3: Implement** the directory with the connection's own reach, omit `authorId` as specified, remove the person and OAuth code. `contractVersion` is bumped in Task 25, not here.
-- [ ] **Step 4: Run** tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugins): GitHub directory, no OAuth`.
+- [x] **Step 1: Write failing tests** with recorded scrubbed fixtures: `directory.test.ts` (list bounded; bot and app accounts and ghost not returned; lookup by login and by id; search string with quotes and `%` is URL-encoded in the recorded request); `webhook.test.ts`, `board.test.ts`, `code.test.ts` (ghost, bot and app authors have no `authorId`); `connect.test.ts` (only token and app methods; no OAuth config); `contract.test.ts` (testkit directory check).
+- [x] **Step 2: Run** `pnpm --filter ./plugins/github exec vitest run`; expected FAIL.
+- [x] **Step 3: Implement** the directory with the connection's own reach, omit `authorId` as specified, remove the person and OAuth code. `contractVersion` is bumped in Task 25, not here.
+- [x] **Step 4: Run** tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(plugins): GitHub directory, no OAuth`.
 
 ---
 
