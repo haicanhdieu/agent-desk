@@ -835,9 +835,9 @@ graph LR
 - Consumes: Task 21 helpers; the Profile change (Task 18).
 - Produces: local e2e for BR-6 (TC-6.3), BR-8 and BR-9 (TC-9.1, TC-9.2), BR-25, BR-34.
 
-- [ ] **Step 1: Write the specs**: `user-mappings.spec.ts` TC-6.3 (delete the mapping, a new comment starts no run, run R keeps owner M), TC-9.1 (project-only admin sees the no-access page), TC-9.2 (GET, POST, DELETE answer 403), and a lower-role case proving the role cannot list or create (AGENTS.md role-based e2e); BR-25 TC-25.1 and TC-25.2 run the existing GitHub and OIDC sign-in specs as regression and assert Profile lists the sign-in methods (no new sign-in code). `run-author.spec.ts`: TC-34.1 (A mapped on a board and a code connection comments on the board, run 1 shows the code identity; the bot comments on the MR, run 2 is owned by A with `originRunId` = run 1 and the same identity) and TC-34.2 (A without a code mapping: both runs show A's Agent Desk name and email). Delete `profile-links.spec.ts`.
-- [ ] **Step 2: Run** only these specs and the two sign-in specs with the stack up; expected PASS. The fake pod runs no git; the real commit is proved in Task 6.
-- [ ] **Step 3: Commit** `test(web): local e2e for mapping management and run author`.
+- [x] **Step 1: Write the specs**: `user-mappings.spec.ts` TC-6.3 (delete the mapping, a new comment starts no run, run R keeps owner M), TC-9.1 (project-only admin sees the no-access page), TC-9.2 (GET, POST, DELETE answer 403), and a lower-role case proving the role cannot list or create (AGENTS.md role-based e2e); BR-25 TC-25.1 and TC-25.2 run the existing GitHub and OIDC sign-in specs as regression and assert Profile lists the sign-in methods (no new sign-in code). `run-author.spec.ts`: TC-34.1 (A mapped on a board and a code connection comments on the board, run 1 shows the code identity; the bot comments on the MR, run 2 is owned by A with `originRunId` = run 1 and the same identity) and TC-34.2 (A without a code mapping: both runs show A's Agent Desk name and email). Delete `profile-links.spec.ts`.
+- [x] **Step 2: Run** only these specs and the two sign-in specs with the stack up; expected PASS. The fake pod runs no git; the real commit is proved in Task 6.
+- [x] **Step 3: Commit** `test(web): local e2e for mapping management and run author`.
 
 ---
 
