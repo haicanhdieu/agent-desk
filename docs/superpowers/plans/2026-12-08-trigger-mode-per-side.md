@@ -646,11 +646,11 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 - Route: per-side save, "Setting up the webhook…" only for per-target delivery, read-only when the session lacks `project:update`, Switch to polling saves Polling with interval 600 at once and moves focus to that side's mode control, refetch every 5 s only while any side's registration is `pending` (commented override, frontend.md §3), loading/error copy per spec.
 - Covers BR-1, BR-2, BR-10, BR-11, BR-13, BR-19 (component layer).
 
-- [ ] **Step 1: Write failing tests.** `map.test.ts`: `same connection → one trigger row on the board side`; `mixed → a trigger view on each side`; `Webhook side pending → checking, no warning`; `Webhook side skipped no_permission → warning title "No webhook on {Provider}" with reason copy`; `worseSideStatus prefixes the failing side`; `tip and docsUrl come from the provider fixture`. `agent.tabs.route.test.tsx`: `a mixed project shows a Trigger mode row in Repository and in Board` (spec failing-first); `Switch to polling PATCHes only that side with 600`; `a 400 with /codeTriggerMode shows the error under the Repository row and restores the saved mode`; `read-only reader sees text and no Switch button`; `refetches while pending, stops after`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- projects/map agent.tabs`; expect FAIL.
-- [ ] **Step 3: Implement** the mapper, mutation and route.
-- [ ] **Step 4: Run** the same command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): per-side trigger mode on the desk Repository and board tab`.
+- [x] **Step 1: Write failing tests.** `map.test.ts`: `same connection → one trigger row on the board side`; `mixed → a trigger view on each side`; `Webhook side pending → checking, no warning`; `Webhook side skipped no_permission → warning title "No webhook on {Provider}" with reason copy`; `worseSideStatus prefixes the failing side`; `tip and docsUrl come from the provider fixture`. `agent.tabs.route.test.tsx`: `a mixed project shows a Trigger mode row in Repository and in Board` (spec failing-first); `Switch to polling PATCHes only that side with 600`; `a 400 with /codeTriggerMode shows the error under the Repository row and restores the saved mode`; `read-only reader sees text and no Switch button`; `refetches while pending, stops after`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- projects/map agent.tabs`; expect FAIL.
+- [x] **Step 3: Implement** the mapper, mutation and route.
+- [x] **Step 4: Run** the same command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): per-side trigger mode on the desk Repository and board tab`.
 
 ### Task 16: Web: setup step 1 per-side modes
 

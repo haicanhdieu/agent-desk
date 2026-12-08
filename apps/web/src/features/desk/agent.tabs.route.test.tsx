@@ -1,7 +1,10 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { tenantAccessFixtures } from '@/mocks/dto/access';
 import { ids } from '@/mocks/dto/ids';
+import { resetWebhookMock, webhookMock } from '@/mocks/msw/connections';
 import { mockDb } from '@/mocks/msw/db';
+import { routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
 import { applyProjectSpace, type ProjectSpaceRole } from '@/mocks/msw/projectSpaceScenarios';
 import { scenarios } from '@/mocks/msw/scenarios';
@@ -13,6 +16,7 @@ const agentPage = `/o/alice/p/${projectId}/desk/agent`;
 
 let stopLog: (() => void) | undefined;
 afterEach(() => {
+  resetWebhookMock();
   stopLog?.();
   stopLog = undefined;
 });
@@ -39,6 +43,23 @@ const currentItems = () =>
 const search = (router: { state: { location: { search: unknown } } }) =>
   router.state.location.search as Record<string, unknown>;
 /** The one scrolling panel of a destination (#365: the page header names the destination, not a section heading). */
+/**
+ * The connection read of a project whose connection offers both modes, so the panel shows the switch (the mock's
+ * default read lists only the saved mode, which renders as text).
+ */
+const serveBothModes = () =>
+  server.use(
+    routeHandler('projects.connection', async () =>
+      Response.json({
+        mode: 'webhook',
+        modes: ['webhook', 'polling'],
+        registration: { status: 'not_applicable', reason: null, checkedAt: null },
+        webhook: { lastEventAt: null, lastEventAction: null },
+        polling: null,
+        code: null,
+      }),
+    ),
+  );
 const panel = (name: string) => screen.getByRole('region', { name: name === 'Agents' ? 'Agents list' : name });
 
 async function open(path = agentPage, scenario?: () => void, title = 'Agents') {
@@ -66,6 +87,7 @@ describe('Agent & settings destinations (BR-55, BR-56)', () => {
   });
 
   it('TC-55.2, TC-56.1: each item shows its own panel and the URL carries tab, none for Agents', async () => {
+    serveBothModes();
     const { router, user } = await open();
     await pick(user, 'Repository and board');
     expect(screen.getByRole('radio', { name: 'Webhook' })).toBeInTheDocument();
@@ -111,6 +133,7 @@ describe('Agent & settings destinations (BR-55, BR-56)', () => {
 
 describe('Repository and board destination', () => {
   it('renders the connection panel with both blocks, each side with its connection and health', async () => {
+    serveBothModes();
     await open(
       `${agentPage}?tab=github`,
       () => {
@@ -135,6 +158,156 @@ describe('Repository and board destination', () => {
     expect(within(area).getByText('OPS')).toBeInTheDocument();
     expect(within(area).getByText('Needs reconnect')).toBeInTheDocument();
     expect(within(area).getByRole('radio', { name: 'Webhook' })).toBeInTheDocument();
+  });
+});
+
+describe('Repository and board destination, trigger mode per side', () => {
+  const both = ['webhook', 'polling'] as const;
+  const noHook = { status: 'not_applicable', reason: null, checkedAt: null } as const;
+  const sideDto = (over: Record<string, unknown> = {}) => ({
+    mode: 'webhook',
+    modes: both,
+    registration: noHook,
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+    ...over,
+  });
+  const pollingSide = (over: Record<string, unknown> = {}) =>
+    sideDto({
+      mode: 'polling',
+      webhook: null,
+      polling: { intervalSeconds: 900, lastCheckedAt: null, lastError: null, pausedReason: null, nextPollAt: null },
+      ...over,
+    });
+  /** The connection read the page gets; `calls` counts the reads. */
+  const serveConnection = (answer: (call: number) => Record<string, unknown>) => {
+    const calls = { n: 0 };
+    server.use(routeHandler('projects.connection', async () => Response.json(answer(calls.n++))));
+    return calls;
+  };
+  const mixed = () => {
+    const row = mockDb.state.projects.find((p) => p.id === projectId);
+    if (!row) throw new Error('project missing');
+    Object.assign(row, {
+      boardConnectionId: ids.connection.dev,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'polling',
+      codePollIntervalSeconds: 900,
+    });
+  };
+  const writes = () => {
+    const sent: { method: string; body: unknown }[] = [];
+    const listener = ({ request }: { request: Request }) => {
+      if (request.method !== 'PATCH') return;
+      const entry = { method: request.method, body: undefined as unknown };
+      sent.push(entry);
+      void request
+        .clone()
+        .json()
+        .then((b: unknown) => {
+          entry.body = b;
+        });
+    };
+    server.events.on('request:start', listener);
+    stopLog = () => server.events.removeListener('request:start', listener);
+    return sent;
+  };
+  const group = (name: string) => screen.getByRole('radiogroup', { name });
+
+  it('a mixed project shows a Trigger mode row in Repository and in Board', async () => {
+    serveConnection(() => ({ ...sideDto(), code: pollingSide() }));
+    await open(`${agentPage}?tab=github`, mixed, 'Repository and board');
+    expect(await screen.findByRole('radiogroup', { name: /Repository trigger mode/ })).toBeInTheDocument();
+    expect(group('Board trigger mode')).toBeInTheDocument();
+  });
+
+  it('Switch to polling PATCHes only that side with 600', async () => {
+    serveConnection(() => ({
+      ...sideDto({
+        registration: { status: 'failed', reason: 'no_permission', checkedAt: '2026-11-12T14:00:00.000Z' },
+      }),
+      code: pollingSide(),
+    }));
+    const { user } = await open(`${agentPage}?tab=github`, mixed, 'Repository and board');
+    const sent = writes();
+    await user.click(await screen.findByRole('button', { name: 'Switch to polling' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(sent[0]?.body).toEqual({ triggerMode: 'polling', pollIntervalSeconds: 600 }));
+  });
+
+  it('a 400 with /codeTriggerMode shows the error under the Repository row and restores the saved mode', async () => {
+    serveConnection(() => ({ ...sideDto(), code: pollingSide() }));
+    const { user } = await open(
+      `${agentPage}?tab=github`,
+      () => {
+        mixed();
+        webhookMock.saveFailsOnce = true;
+      },
+      'Repository and board',
+    );
+    const repo = await screen.findByRole('radiogroup', { name: /Repository trigger mode/ });
+    await user.click(within(repo).getByRole('radio', { name: 'Webhook' }));
+    expect(
+      await screen.findByText(/Could not set up the webhook: the account cannot add webhooks/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(within(repo).getByRole('radio', { name: 'Polling' })).toBeChecked());
+    expect(within(group('Board trigger mode')).getByRole('radio', { name: 'Webhook' })).toBeChecked();
+  });
+
+  it('a read-only reader sees text and no Switch button', async () => {
+    const access = tenantAccessFixtures.admin;
+    server.use(
+      routeHandler('me.access', async () =>
+        Response.json({
+          ...access,
+          assignments: access.assignments.map((a) => ({
+            ...a,
+            permissions: a.permissions.filter((l) => l.permission !== 'project:update'),
+          })),
+        }),
+      ),
+    );
+    serveConnection(() => ({
+      ...sideDto({
+        registration: { status: 'failed', reason: 'no_permission', checkedAt: '2026-11-12T14:00:00.000Z' },
+      }),
+      code: null,
+    }));
+    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    expect(await screen.findByText('No webhook on GitHub')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Polling' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Switch to polling' })).not.toBeInTheDocument();
+  });
+
+  it('refetches while a side is pending, and stops after', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const calls = serveConnection((n) => ({
+        ...sideDto({
+          registration:
+            n < 2
+              ? { status: 'pending', reason: null, checkedAt: null }
+              : { status: 'registered', reason: null, checkedAt: '2026-11-12T14:00:00.000Z' },
+        }),
+        code: null,
+      }));
+      await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+      await screen.findAllByText('Checking the webhook…');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => expect(screen.queryAllByText('Checking the webhook…')).toHaveLength(0));
+      const settled = calls.n;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(calls.n).toBe(settled);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -191,6 +364,7 @@ describe('Agent & settings destinations, state (BR-58)', () => {
 
 describe('Agent & settings destinations, own data (BR-59)', () => {
   it('TC-59.1, TC-59.2: a 500 on the agent list shows its own error; the other panels still load; Retry loads the list', async () => {
+    serveBothModes();
     const { user } = await open(agentPage, () => scenarios.agents('listError'));
     const agents = await screen.findByRole('region', { name: 'Agents list' });
     expect(await within(agents).findByRole('button', { name: 'Retry' })).toBeInTheDocument();
@@ -262,6 +436,7 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
   });
 
   it('BR-44: the webhook GitHub panel has no Send test ping, no Manage installation and no Check now', async () => {
+    serveBothModes();
     await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
     await screen.findByRole('radio', { name: 'Webhook' });
     expect(await screen.findByText('Trigger mode')).toBeInTheDocument();

@@ -1,7 +1,16 @@
-import type { ConnectionHealth, ProjectConnectionDto, ProjectDto, ProviderDto } from '@agentdesk/contracts';
+import {
+  WebhookReason,
+  type ConnectionHealth,
+  type ProjectConnectionDto,
+  type ProjectDto,
+  type ProviderDto,
+  type TriggerSideDto,
+} from '@agentdesk/contracts';
+import { ApiError } from '@agentdesk/contracts/client';
 import type { ProjectMenuProps, RepoBlockProps } from '@/components';
-import type { ConnectionStatus, PollInterval, Project } from '@/mocks/types';
-import type { ConnectionPanelProps } from '@/screens/DeskAgentPanels';
+import { triggerSideCopy, webhookReasonCopy, type SideNoun } from '@/mocks/connection';
+import type { ConnectionStatus, PollInterval, Project, TriggerMode } from '@/mocks/types';
+import type { ConnectionPanelProps, SideTriggerView } from '@/screens/DeskAgentPanels';
 import { relativeTime } from '../relativeTime';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -23,10 +32,25 @@ export function pollIntervalLabel(seconds: 300 | 600 | 900 | 1800): PollInterval
 export interface ConnectionProject {
   triggerMode: ProjectDto['triggerMode'];
   pollIntervalSeconds: ProjectDto['pollIntervalSeconds'];
+  /** The code side's own interval, when the repository sits on another connection than the board. */
+  codePollIntervalSeconds?: ProjectDto['codePollIntervalSeconds'];
   createdAt: string;
 }
 
-export function toConnectionStatus(dto: ProjectConnectionDto, project: ConnectionProject, now: Date): ConnectionStatus {
+export type TriggerSide = 'board' | 'code';
+
+export function toConnectionStatus(
+  full: ProjectConnectionDto,
+  project: ConnectionProject,
+  now: Date,
+  side: TriggerSide = 'board',
+): ConnectionStatus {
+  // The code side reads its own mode, polling state and interval; without a code side the board's cover both.
+  const codeSide = side === 'code' && full.code !== null;
+  const dto = codeSide && full.code ? full.code : full;
+  const interval = codeSide
+    ? (project.codePollIntervalSeconds ?? project.pollIntervalSeconds)
+    : project.pollIntervalSeconds;
   if (dto.mode === 'polling') {
     const polling = dto.polling;
     if (polling?.pausedReason === 'token_revoked') {
@@ -48,7 +72,7 @@ export function toConnectionStatus(dto: ProjectConnectionDto, project: Connectio
         tone: 'err',
         text: `Polling failed: ${polling.lastError}`,
       };
-    const seconds = polling?.intervalSeconds ?? project.pollIntervalSeconds;
+    const seconds = polling?.intervalSeconds ?? interval;
     return {
       mode: 'polling',
       tone: 'ok',
@@ -61,6 +85,29 @@ export function toConnectionStatus(dto: ProjectConnectionDto, project: Connectio
     return { mode: 'webhook', tone: 'warn', text: 'No webhooks for 2 days' };
   }
   return { mode: 'webhook', tone: 'ok', text: 'Connected' };
+}
+
+const TONE_RANK = { ok: 0, warn: 1, err: 2, off: 0 } as const;
+const SIDE_PREFIX = { board: 'Board: ', code: 'Repository: ' } as const;
+
+/**
+ * The worse of the two sides' statuses, for the compact surfaces. In a mixed project (the connection has a code side)
+ * a status that is not ok names its side ("Board: ", "Repository: "); with one side nothing is added and `side` is null.
+ */
+export function worseSideStatus(
+  dto: ProjectConnectionDto,
+  project: ConnectionProject,
+  now: Date,
+): ConnectionStatus & { side: TriggerSide | null } {
+  const board = toConnectionStatus(dto, project, now, 'board');
+  if (dto.code === null) return { ...board, side: null };
+  const code = toConnectionStatus(dto, project, now, 'code');
+  const worst =
+    TONE_RANK[code.tone] > TONE_RANK[board.tone]
+      ? { status: code, side: 'code' as const }
+      : { status: board, side: 'board' as const };
+  if (worst.status.tone === 'ok') return { ...board, side: null };
+  return { ...worst.status, text: `${SIDE_PREFIX[worst.side]}${worst.status.text}`, side: worst.side };
 }
 
 export function toProject(dto: ProjectDto, connection: ConnectionStatus, org: string, now: Date): Project {
@@ -155,21 +202,127 @@ export function connectionPanelOf(
   dto: ProjectSides,
   providers: readonly ProviderDto[],
   lastEvent?: string,
-): Pick<ConnectionPanelProps, 'repository' | 'board'> {
+  triggers?: PanelTriggerInput,
+): Pick<ConnectionPanelProps, 'repository' | 'board' | 'sameConnection'> {
+  const sameConnection = triggers
+    ? triggers.project.codeConnectionId === triggers.project.boardConnectionId
+    : undefined;
+  const view = (side: TriggerSide) => (triggers ? sideTriggerOf(side, dto, providers, triggers) : undefined);
+  const codeTrigger = sameConnection === false ? view('code') : undefined;
+  const boardTrigger = view('board');
   return {
+    ...(sameConnection !== undefined && { sameConnection }),
     repository: {
       connection: connectionName(dto.codeProvider, dto.codeAccountName, providers),
       health: dto.codeHealth,
       repo: dto.repoPath,
       defaultBranch: dto.defaultBranch ?? '—',
+      ...(codeTrigger && { trigger: codeTrigger }),
     },
     board: {
       connection: connectionName(dto.boardProvider, dto.boardAccountName, providers),
       health: dto.boardHealth,
       name: dto.boardPath,
       ...(lastEvent !== undefined && { lastEvent }),
+      ...(boardTrigger && { trigger: boardTrigger }),
     },
   };
+}
+
+/** What the route knows about one side while it saves: the pick shown, the save in flight, the problem to show. */
+export interface SideUiState {
+  pick?: { mode: TriggerMode; interval: PollInterval };
+  saving?: boolean;
+  error?: string;
+  setupFailed?: { reason: string; fix: string };
+}
+
+export interface PanelTriggerInput {
+  project: Pick<
+    ProjectDto,
+    | 'codeConnectionId'
+    | 'boardConnectionId'
+    | 'triggerMode'
+    | 'pollIntervalSeconds'
+    | 'codeTriggerMode'
+    | 'codePollIntervalSeconds'
+  >;
+  connection: ProjectConnectionDto;
+  /** The session holds `project:update`; without it the modes are text. */
+  canEdit: boolean;
+  now: Date;
+  sides?: Partial<Record<TriggerSide, SideUiState>>;
+}
+
+const SIDE_NOUN = { board: 'board', code: 'repository' } as const satisfies Record<TriggerSide, SideNoun>;
+
+/** The Trigger mode view of one side, worded for the panel (spec: Repository and board tab). */
+function sideTriggerOf(
+  side: TriggerSide,
+  dto: ProjectSides,
+  providers: readonly ProviderDto[],
+  input: PanelTriggerInput,
+): SideTriggerView {
+  const { project, connection, now } = input;
+  // A mixed project whose API answer lacks the code side reads it as the board's.
+  const sideDto: TriggerSideDto = side === 'code' && connection.code ? connection.code : connection;
+  const intervalSeconds = side === 'code' ? project.codePollIntervalSeconds : project.pollIntervalSeconds;
+  const providerId = side === 'code' ? dto.codeProvider : dto.boardProvider;
+  const provider = providers.find((p) => p.id === providerId);
+  const providerName = providerId === null ? 'the provider' : providerDisplayName(providerId, providers);
+  const noun = SIDE_NOUN[side];
+  const ui = input.sides?.[side];
+  const { status, reason } = sideDto.registration;
+  const copy = reason ? webhookReasonCopy(reason, noun, providerName) : undefined;
+  const mode = ui?.pick?.mode ?? sideDto.mode;
+  const tip = provider?.webhookTip ?? undefined;
+  const lastEventAt = sideDto.webhook?.lastEventAt;
+  const lastCheckedAt = sideDto.polling?.lastCheckedAt;
+  return {
+    mode,
+    interval: ui?.pick?.interval ?? pollIntervalLabel(intervalSeconds),
+    modes: sideDto.modes,
+    registration: { status, reason: copy?.reason ?? null, ...(copy && { fix: copy.fix }) },
+    ...(sideDto.mode === 'webhook' &&
+      (status === 'failed' || status === 'skipped') &&
+      copy && {
+        warning: {
+          title: triggerSideCopy.warningTitle(providerName),
+          body: triggerSideCopy.warningBody(noun, copy.reason, tip),
+        },
+      }),
+    ...(lastEventAt && {
+      lastEvent: `${sideDto.webhook?.lastEventAction ?? 'event'}, ${relativeTime(lastEventAt, now)} (webhook)`,
+    }),
+    ...(lastCheckedAt && { lastChecked: `${relativeTime(lastCheckedAt, now)} (polling)` }),
+    ...(tip && { tip }),
+    ...(provider?.docsUrl && { docsUrl: provider.docsUrl }),
+    readOnly: !input.canEdit,
+    ...(ui?.saving && { saving: true }),
+    ...(ui?.setupFailed && { setupFailed: ui.setupFailed }),
+    ...(ui?.error && { error: ui.error }),
+  };
+}
+
+const SAVE_FAILED = 'Something went wrong. Try again.';
+
+/**
+ * What a failed save of one side shows (spec §6): a 400 whose problem pointer names this side and whose detail is a
+ * webhook reason becomes the reason block ("Could not set up the webhook: …"); anything else shows the problem title.
+ */
+export function triggerSaveFailureOf(
+  e: unknown,
+  side: TriggerSide,
+  dto: ProjectSides,
+  providers: readonly ProviderDto[],
+): Pick<SideUiState, 'error' | 'setupFailed'> {
+  if (!(e instanceof ApiError)) return { error: SAVE_FAILED };
+  const pointer = side === 'board' ? '/triggerMode' : '/codeTriggerMode';
+  const reason = WebhookReason.safeParse(e.errors?.find((x) => x.pointer === pointer)?.detail);
+  if (!reason.success) return { error: e.title };
+  const providerId = side === 'code' ? dto.codeProvider : dto.boardProvider;
+  const name = providerId === null ? 'the provider' : providerDisplayName(providerId, providers);
+  return { setupFailed: webhookReasonCopy(reason.data, SIDE_NOUN[side], name) };
 }
 
 /** The top bar's project menu rows: the org's projects, the current one marked, each linking to `hrefFor(its id)`. */
