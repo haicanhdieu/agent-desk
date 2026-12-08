@@ -163,12 +163,9 @@ export class ConnectionsService {
     return provider;
   }
 
-  /** Where the provider sends the browser back: our callback route, or the web landing page for a fragment return. */
+  /** Where the provider sends the browser back after an install: our callback route. */
   private redirectUri(provider: InstalledProvider): string {
-    const id = encodeURIComponent(provider.manifest.id);
-    return provider.manifest.returnsInFragment
-      ? `${this.config.PUBLIC_ORIGIN}/provider-return/connect/${id}`
-      : `${this.config.PUBLIC_ORIGIN}/api/connections/${id}/callback`;
+    return `${this.config.PUBLIC_ORIGIN}/api/connections/${encodeURIComponent(provider.manifest.id)}/callback`;
   }
 
   /** A method of the provider by id, or its first one when none is named. */

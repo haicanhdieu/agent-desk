@@ -4,7 +4,7 @@ import type { FastifyReply } from 'fastify';
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { NO_INVITATION_CODE } from '@agentdesk/contracts';
-import { account, linkedAccounts, user, type Db } from '@agentdesk/db';
+import { account, user, type Db } from '@agentdesk/db';
 import { ZodPipe } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
@@ -99,10 +99,5 @@ export class DevLoginController {
         .insert(account)
         .values({ id: randomUUID(), userId: row.id, providerId: 'fake', accountId: handle, updatedAt: sql`now()` });
     }
-    // The linked account is what intake and commit authorship read (ADR 0047); the sign-in row above is separate.
-    await orm
-      .insert(linkedAccounts)
-      .values({ userId: row.id, provider: 'fake', externalId: handle, login: handle })
-      .onConflictDoNothing();
   }
 }

@@ -587,11 +587,11 @@ graph LR
 - Consumes: `ProjectDto.boardConnectionMissing`/`codeConnectionMissing` (Task 1); the `user-mappings` module (Task 13) for shared `app.module.ts` and `route-entry.ts` edits.
 - Produces: `ProjectDto` sets `boardConnectionMissing`/`codeConnectionMissing` true when that side's connection id is null because 0061 deleted it (and the legacy link flags are no longer computed); the link and `connections.complete` routes and the `person` connect branch no longer exist.
 
-- [ ] **Step 1: Write failing tests.** `user-mappings.int.test.ts` (BR-24): `GET /api/me/linked-accounts`, `POST .../:provider/start`, `GET` and `POST .../callback`, `DELETE .../:linkedAccountId` and `POST` of `connections.complete` all answer 404. `projects.int.test.ts` (BR-27): a project whose connection was deleted by 0061 returns `boardConnectionMissing: true` (or code side) and the other side false; a token-connection project returns both false.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api exec vitest run test/user-mappings.int.test.ts test/projects.int.test.ts`; expected FAIL.
-- [ ] **Step 3: Implement** the removals and the flags; confirm Better-auth `/link-social` and `/unlink-account` and the `auth/allowed-paths` file are untouched (edit it only if it lists link routes).
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/api test` and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `refactor(api): remove account linking and OAuth connect`.
+- [x] **Step 1: Write failing tests.** `user-mappings.int.test.ts` (BR-24): `GET /api/me/linked-accounts`, `POST .../:provider/start`, `GET` and `POST .../callback`, `DELETE .../:linkedAccountId` and `POST` of `connections.complete` all answer 404. `projects.int.test.ts` (BR-27): a project whose connection was deleted by 0061 returns `boardConnectionMissing: true` (or code side) and the other side false; a token-connection project returns both false.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api exec vitest run test/user-mappings.int.test.ts test/projects.int.test.ts`; expected FAIL.
+- [x] **Step 3: Implement** the removals and the flags; confirm Better-auth `/link-social` and `/unlink-account` and the `auth/allowed-paths` file are untouched (edit it only if it lists link routes).
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/api test` and typecheck; expected PASS.
+- [x] **Step 5: Commit** `refactor(api): remove account linking and OAuth connect`.
 
 ---
 

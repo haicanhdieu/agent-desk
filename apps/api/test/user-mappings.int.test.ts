@@ -321,3 +321,27 @@ describe('managing provider user mappings', () => {
     }
   });
 });
+
+describe('account linking and OAuth connect are gone (BR-24)', () => {
+  it('every linked-accounts route and the connect landing POST answer 404, even for an owner', async () => {
+    const f = await buildCast('um-gone');
+    const id = '00000000-0000-4000-8000-000000000000';
+    const calls: [string, string][] = [
+      ['GET', '/api/me/linked-accounts'],
+      ['POST', '/api/me/linked-accounts/fake/start'],
+      ['GET', '/api/me/linked-accounts/fake/callback?state=x&account=1'],
+      ['POST', '/api/me/linked-accounts/fake/callback'],
+      ['DELETE', `/api/me/linked-accounts/${id}`],
+      ['POST', '/api/connections/fake/callback'],
+    ];
+    for (const [method, url] of calls) {
+      const res = await t.app.inject({
+        method: method as 'GET' | 'POST' | 'DELETE',
+        url,
+        headers: { cookie: f.owner },
+        payload: method === 'POST' ? { state: 'x', params: {} } : undefined,
+      });
+      expect(res.statusCode, `${method} ${url}`).toBe(404);
+    }
+  });
+});

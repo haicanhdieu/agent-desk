@@ -10,7 +10,6 @@ import {
   projectEnvVars,
   projects,
   resourceAllocations,
-  linkedAccounts,
   runs,
   webhookTargets,
   withOrg,
@@ -24,9 +23,7 @@ import {
   toPage,
   TriggerMode,
   WebhookReason,
-  can,
   visibleProjects,
-  type Access,
   type AllocationLimits,
   type ConnectionHealth,
   type CreateProjectRequest,
@@ -53,7 +50,6 @@ import {
   runPodReservation,
   runWorkflowId,
   validateRunnerSize,
-  loadAccess,
   connectionHealth,
   ConnectionUnavailableError,
   registerWebhookPath,
@@ -274,8 +270,6 @@ interface DtoContext {
   counts: Map<string, Counts>;
   conns: Map<string, ConnectionRow>;
   derived: Map<string, number | null>;
-  /** The viewer's grants and the providers they have a linked account at, for the link flags. */
-  viewer: { access: Access; linked: Set<string> };
 }
 
 @Injectable()
@@ -488,26 +482,19 @@ export class ProjectsService {
       createdAt: row.createdAt.toISOString(),
       counts: { needsYou: counts?.needsYou ?? 0, running: counts?.running ?? 0, queued: counts?.queued ?? 0 },
       lastRunAt: counts?.lastRunAt?.toISOString() ?? null,
-      boardLinkRequired: this.linkRequired(row.id, board?.provider, ctx),
-      codeLinkRequired: this.linkRequired(row.id, code?.provider, ctx),
+      // Account linking is gone: the legacy flags stay in the contract until the web drops them, and are never true.
+      boardLinkRequired: false,
+      codeLinkRequired: false,
+      // A connection that migration 0061 deleted leaves no row to load.
+      boardConnectionMissing: board === undefined,
+      codeConnectionMissing: code === undefined,
     };
   }
 
   /** True only when the viewer may start runs here and has no linked account at an installed identity provider. */
-  private linkRequired(projectId: string, provider: string | undefined, ctx: DtoContext): boolean {
-    if (provider === undefined || !this.host.registry.get(provider)?.capabilities.identity) return false;
-    return can(ctx.viewer.access, 'run:create', { projectId }) && !ctx.viewer.linked.has(provider);
-  }
-
   /** Reads what the DTOs of these rows need from the database; call inside the transaction, then `dtosOf` after it. */
-  private async contextOf(tx: Tx, rows: ProjectRow[], userId: string): Promise<DtoContext> {
-    // Platform table, keyed by the session user: the providers where the viewer already has an account.
-    const mine = await tx
-      .select({ provider: linkedAccounts.provider })
-      .from(linkedAccounts)
-      .where(eq(linkedAccounts.userId, userId));
+  private async contextOf(tx: Tx, rows: ProjectRow[]): Promise<DtoContext> {
     return {
-      viewer: { access: await loadAccess(tx, userId), linked: new Set(mine.map((r) => r.provider)) },
       counts: await this.countsFor(
         tx,
         rows.map((r) => r.id),
@@ -570,7 +557,7 @@ export class ProjectsService {
         .orderBy(asc(projects.createdAt), asc(projects.id))
         .limit(limit)
         .offset(offset);
-      return { rows, total: counted?.total ?? 0, ctx: await this.contextOf(tx, rows, org.userId) };
+      return { rows, total: counted?.total ?? 0, ctx: await this.contextOf(tx, rows) };
     });
     return toPage(await this.dtosOf(rows, ctx), total, q);
   }
@@ -578,7 +565,7 @@ export class ProjectsService {
   async get(org: OrgContext, projectId: string): Promise<ProjectDto> {
     const { row, ctx } = await withOrg(this.db, org.orgId, async (tx) => {
       const row = await this.load(tx, projectId);
-      return { row, ctx: await this.contextOf(tx, [row], org.userId) };
+      return { row, ctx: await this.contextOf(tx, [row]) };
     });
     return this.dtoOf(row, ctx);
   }
@@ -762,7 +749,7 @@ export class ProjectsService {
         for (const side of polling) {
           await tx.insert(pollCursors).values({ projectId: row.id, side, orgId: org.orgId, since: new Date() });
         }
-        return { row, ctx: await this.contextOf(tx, [row], org.userId) };
+        return { row, ctx: await this.contextOf(tx, [row]) };
       });
     } catch (err) {
       if (isUniqueViolation(err)) throw new ConflictException('This repository is already a project');
@@ -870,7 +857,7 @@ export class ProjectsService {
           .values({ projectId, side, orgId: org.orgId, ...restart })
           .onConflictDoUpdate({ target: [pollCursors.projectId, pollCursors.side], set: restart });
       }
-      return { before, after, ctx: await this.contextOf(tx, [after], org.userId) };
+      return { before, after, ctx: await this.contextOf(tx, [after]) };
     });
     const dto = await this.dtoOf(after, ctx);
 

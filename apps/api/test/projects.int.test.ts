@@ -1,4 +1,4 @@
-import type { QueryResultRow } from 'pg';
+import pg, { type QueryResultRow } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { ScheduleNotFoundError, WorkflowNotFoundError } from '@temporalio/client';
@@ -88,73 +88,102 @@ function widenFakeRepos(host: PluginHost): void {
   };
 }
 
-describe('project link flags (BR-19, BR-20)', () => {
-  /** Links one account at a fake provider through the real start and callback routes. */
-  async function linkFakeAccount(cookie: string, provider: string, account: number): Promise<void> {
-    const started = await t.app.inject({
-      method: 'POST',
-      url: `/api/me/linked-accounts/${provider}/start`,
-      headers: { cookie },
-    });
-    const url = new URL((started.json() as { url: string }).url);
-    const redirect = new URL(url.searchParams.get('redirect_uri') ?? '');
-    // The browser keeps the nonce cookie the start set and sends it back with the provider's redirect.
-    const nonce = /ad_link_nonce=([^;]+)/.exec(String(started.headers['set-cookie']))?.[1] ?? '';
-    const done = await t.app.inject({
-      method: 'GET',
-      url: `${redirect.pathname}?state=${encodeURIComponent(url.searchParams.get('state') ?? '')}&account=${account}`,
-      headers: { cookie: `${cookie}; ad_link_nonce=${nonce}` },
-    });
-    expect(done.statusCode).toBe(302);
+describe('project connection flags (BR-27)', () => {
+  /** Replays what migration 0061 did to a person connection: the row is gone, with no foreign key check (owner role). */
+  async function dropConnection(id: string): Promise<void> {
+    const url = new URL(t.pg.adminUrl);
+    url.pathname = '/agentdesk';
+    const pool = new pg.Pool({ connectionString: url.toString(), max: 1 });
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query('begin');
+        await client.query("set local session_replication_role = 'replica'");
+        await client.query('delete from connections where id = $1', [id]);
+        await client.query('commit');
+      } finally {
+        client.release();
+      }
+    } finally {
+      await pool.end();
+    }
   }
 
-  it('boardLinkRequired true for a member without a fake-board account, false for a viewer', async () => {
-    // Dev sign-in links the person's fake account, so the code side (fake) is covered; the board is a fake-board one.
+  /** An org with a token code connection, a token board connection and one project over both. */
+  async function setup(slug: string) {
+    const org = await createOrg(t, slug, slug);
+    const owner = await inviteAndLogin(t, org.id, `${slug}-o`, 'owner', { type: 'org' });
+    const codeConnectionId = await installFake(t, owner);
     const board = await t.app.inject({
       method: 'POST',
       url: '/api/connections/fake-board',
-      headers: { cookie: alice },
+      headers: { cookie: owner },
       payload: {
         method: 'key',
-        fields: { site: 'https://fake-board.example.test', email: 'flags@example.test', apiKey: 'fake-secret-board1' },
+        fields: {
+          site: 'https://fake-board.example.test',
+          email: `${slug}@example.test`,
+          apiKey: 'fake-secret-board1',
+        },
       },
     });
     expect(board.statusCode, board.body).toBeLessThan(300);
+    const boardConnectionId = (board.json() as { id: string }).id;
     const created = await t.app.inject({
       method: 'POST',
       url: '/api/projects',
-      headers: { cookie: alice },
+      headers: { cookie: owner },
       payload: {
-        codeConnectionId: connectionId,
+        codeConnectionId,
         repoPath: 'dev/demo-250',
-        boardConnectionId: (board.json() as { id: string }).id,
+        boardConnectionId,
         boardPath: 'dev/demo',
         triggerMode: 'polling',
       },
     });
     expect(created.statusCode, created.body).toBe(201);
-    const p = created.json() as ProjectDto;
-    const member = await inviteAndLogin(t, aliceOrg, 'flag-member', 'member', { type: 'org' });
-    const viewer = await inviteAndLogin(t, aliceOrg, 'flag-viewer', 'viewer', { type: 'org' });
+    const project = created.json() as ProjectDto;
+    const member = await inviteAndLogin(t, org.id, `${slug}-m`, 'member', { type: 'org' });
     const read = async (cookie: string) =>
       expectContract(
         'projects.get',
-        await t.app.inject({ method: 'GET', url: `/api/projects/${p.id}`, headers: { cookie } }),
+        await t.app.inject({ method: 'GET', url: `/api/projects/${project.id}`, headers: { cookie } }),
       ) as ProjectDto;
+    return { owner, member, project, codeConnectionId, boardConnectionId, read };
+  }
 
-    expect(await read(member)).toMatchObject({ boardLinkRequired: true, codeLinkRequired: false });
-    expect(await read(viewer)).toMatchObject({ boardLinkRequired: false, codeLinkRequired: false });
-
-    await linkFakeAccount(member, 'fake-board', 9001);
-    expect(await read(member)).toMatchObject({ boardLinkRequired: false, codeLinkRequired: false });
+  it('a project on token connections has both flags false, for an owner and a member, in the get and the list', async () => {
+    const s = await setup('flags-token');
+    expect(await s.read(s.owner)).toMatchObject({ boardConnectionMissing: false, codeConnectionMissing: false });
+    expect(await s.read(s.member)).toMatchObject({ boardConnectionMissing: false, codeConnectionMissing: false });
     const listed = expectContract(
       'projects.list',
-      await t.app.inject({ method: 'GET', url: '/api/projects', headers: { cookie: viewer } }),
+      await t.app.inject({ method: 'GET', url: '/api/projects', headers: { cookie: s.member } }),
     ) as Page<ProjectDto>;
-    expect(listed.items.every((x) => !x.boardLinkRequired && !x.codeLinkRequired)).toBe(true);
-    // Later tests count projects per page: leave none behind.
-    const gone = await t.app.inject({ method: 'DELETE', url: `/api/projects/${p.id}`, headers: { cookie: alice } });
-    expect(gone.statusCode).toBe(204);
+    expect(listed.items.length).toBeGreaterThan(0);
+    expect(listed.items.every((x) => !x.boardConnectionMissing && !x.codeConnectionMissing)).toBe(true);
+  });
+
+  it('a deleted board connection sets boardConnectionMissing only', async () => {
+    const s = await setup('flags-board');
+    await dropConnection(s.boardConnectionId);
+    expect(await s.read(s.member)).toMatchObject({ boardConnectionMissing: true, codeConnectionMissing: false });
+    const listed = expectContract(
+      'projects.list',
+      await t.app.inject({ method: 'GET', url: '/api/projects', headers: { cookie: s.owner } }),
+    ) as Page<ProjectDto>;
+    expect(listed.items[0]).toMatchObject({ boardConnectionMissing: true, codeConnectionMissing: false });
+  });
+
+  it('a deleted code connection sets codeConnectionMissing only', async () => {
+    const s = await setup('flags-code');
+    await dropConnection(s.codeConnectionId);
+    expect(await s.read(s.owner)).toMatchObject({ boardConnectionMissing: false, codeConnectionMissing: true });
+  });
+
+  it('the legacy link flags are never true', async () => {
+    const s = await setup('flags-legacy');
+    expect(await s.read(s.member)).toMatchObject({ boardLinkRequired: false, codeLinkRequired: false });
   });
 });
 
