@@ -15,7 +15,8 @@ import {
   fakeBoardExternalId,
   finishFakeAuthorize,
   inviteAndSignIn,
-  linkFakeAccount,
+  mapProviderUser,
+  newProviderUser,
   ok,
   openAgent,
   providerNameOf,
@@ -63,8 +64,8 @@ interface World {
   /** A member of the org who holds `run:create`; their handle is the commenter. */
   member: Actor;
   memberHandle: string;
-  /** The member's account on the board provider (linked in setup): a comment on a board ticket is theirs. */
-  memberBoardAuthor: string;
+  /** The member's provider user on the connection a comment of that provider comes from. */
+  memberAccounts: Record<'fake' | 'fake-board', { providerUserId: string; providerLogin: string }>;
   viewer: Actor;
   /** P1: the board connection is `fake-board`, saved with `secret`. */
   p1: Board & { email: string; secret: string; codeSecret: string };
@@ -111,13 +112,13 @@ test.beforeAll(async ({ browser, request }) => {
     who: string,
     orgId: string,
     roleKey: 'admin' | 'member' | 'viewer',
-  ): Promise<Actor & { handle: string }> => {
+  ): Promise<Actor & { handle: string; userId: string }> => {
     const ctx = await browser.newContext();
     contexts.push(ctx);
     const page = await ctx.newPage();
     const handle = `health-${who}-${tag}`;
-    await inviteAndSignIn(page, pa, orgId, handle, roleKey, { type: 'org' });
-    return { ctx, page, handle };
+    const { userId } = await inviteAndSignIn(page, pa, orgId, handle, roleKey, { type: 'org' });
+    return { ctx, page, handle, userId };
   };
   try {
     const slug = `health-${tag}`;
@@ -126,9 +127,6 @@ test.beforeAll(async ({ browser, request }) => {
     const admin = await join('admin', org.id, 'admin');
     const member = await join('member', org.id, 'member');
     const viewer = await join('viewer', org.id, 'viewer');
-    // A comment on a board ticket starts a run for the member whose board account wrote it: link that account.
-    const memberBoardNo = randomInt(100_000, 999_999);
-    await linkFakeAccount(member.page, 'fake-board', memberBoardNo);
 
     // P1: code on `fake`, board on `fake-board` with a known secret.
     const email = `health-${tag}@board.test`;
@@ -155,13 +153,27 @@ test.beforeAll(async ({ browser, request }) => {
     const p2 = await createProjectWith(admin.page, { code: person, repo: 'dev/demo-3', triggerMode: 'webhook' });
     await giveAgent(admin.page, p2.projectId, 'code-review');
 
+    // A comment starts a run only as a provider user mapped to the member on the connection it comes from. Mapped now,
+    // while both connections work: the tests below revoke them.
+    const mapMember = async (connectionId: string): Promise<{ providerUserId: string; providerLogin: string }> => {
+      const account = newProviderUser();
+      await mapProviderUser(admin.page.request, {
+        connectionId,
+        providerUserId: account.providerUserId,
+        login: account.providerLogin,
+        userId: member.userId,
+      });
+      return account;
+    };
+    const memberAccounts = { 'fake-board': await mapMember(board.id), fake: await mapMember(person.id) };
+
     world = {
+      memberAccounts,
       pa,
       slug,
       admin,
       member,
       memberHandle: member.handle,
-      memberBoardAuthor: `fake-board-acct-${memberBoardNo}`,
       viewer,
       p1: {
         connection: board,
@@ -547,7 +559,8 @@ async function comment(
       repoPath: opts.boardPath,
       ticketRef: opts.ticketRef,
       body: opts.body,
-      author: opts.provider === 'fake-board' ? w().memberBoardAuthor : w().memberHandle,
+      author: w().memberAccounts[opts.provider].providerLogin,
+      authorId: w().memberAccounts[opts.provider].providerUserId,
       deliver: 'webhook',
       projectId: opts.projectId,
     },

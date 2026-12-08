@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ProjectDto } from '@agentdesk/contracts';
 import { API, CommentResult, ok, runOf, signInAs, waitForStatus } from './helpers';
-import { REPO_P1, buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
+import { REPO_P1, buildCast, disposeCast, providerUserOf, type Actor, type Cast } from './rbac-cast';
 import { freshOrgMember, membersUrl, projectMembersApi } from './project-admin';
 
 /*
@@ -102,7 +102,8 @@ async function startRunOnP1(who: Actor, onStarted: (runId: string) => void): Pro
           body: '/rbac-run',
           deliver: 'webhook',
           projectId: cast.p1,
-          author: who.handle,
+          author: providerUserOf(who).providerLogin,
+          authorId: providerUserOf(who).providerUserId,
         },
       }),
       201,

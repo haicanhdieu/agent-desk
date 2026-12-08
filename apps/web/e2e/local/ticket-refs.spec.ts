@@ -53,6 +53,7 @@ interface World {
   memUserId: string;
   /** The `fake-board` commenter name of the member. */
   memBoardAuthor: string;
+  memBoardAuthorId: string;
 }
 
 let world: World;
@@ -133,6 +134,7 @@ test.beforeAll(async ({ browser, request }) => {
       mem: mem.page,
       memUserId: mem.userId,
       memBoardAuthor: boardUser.providerLogin,
+      memBoardAuthorId: boardUser.providerUserId,
     };
   } catch (error) {
     await Promise.all(contexts.map((c) => c.close().catch(() => null)));
@@ -155,6 +157,7 @@ async function startBoardRun(): Promise<{ run: RunDto; ticketRef: string }> {
     ticketRef,
     body: TRIGGER,
     author: world.memBoardAuthor,
+    authorId: world.memBoardAuthorId,
     deliver: 'webhook',
   });
   expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();

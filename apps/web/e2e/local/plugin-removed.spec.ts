@@ -17,6 +17,8 @@ import {
   createOrg,
   createProjectWith,
   inviteAndSignIn,
+  mapProviderUser,
+  newProviderUser,
   ok,
   readAgent,
   saveCredential,
@@ -53,6 +55,8 @@ const SavedSchema = z.object({
   slug: z.string().min(1),
   adminHandle: z.string().min(1),
   memberHandle: z.string().min(1),
+  memberProviderUserId: z.string().min(1),
+  memberProviderLogin: z.string().min(1),
   connectionId: z.string().min(1),
   projectId: z.string().min(1),
   runId: z.string().min(1),
@@ -128,7 +132,9 @@ test.describe('BR-6: a removed provider plugin', () => {
       const memberCtx = await browser.newContext();
       contexts.push(memberCtx);
       const member = await memberCtx.newPage();
-      await inviteAndSignIn(member, pa, org.id, memberHandle, 'member', { type: 'org' });
+      const { userId: memberUserId } = await inviteAndSignIn(member, pa, org.id, memberHandle, 'member', {
+        type: 'org',
+      });
 
       const email = `removed-${id}@board.test`;
       const code = await connectFake(admin, 'app', 100_000 + Math.floor(Math.random() * 800_000));
@@ -148,6 +154,15 @@ test.describe('BR-6: a removed provider plugin', () => {
       const agent = await readAgent(admin, projectId);
       await saveCredential(admin.request, agent.id, agent.provider);
 
+      // A comment starts a run only as a provider user mapped to the member on the board connection.
+      const memberAccount = newProviderUser();
+      await mapProviderUser(admin.request, {
+        connectionId: board.id,
+        providerUserId: memberAccount.providerUserId,
+        login: memberAccount.providerLogin,
+        userId: memberUserId,
+      });
+
       const ticketRef = await addFakeBoardTicket(admin, BOARD_PATH);
       const res = await admin.request.post('/dev/fake/comments', {
         data: {
@@ -155,7 +170,8 @@ test.describe('BR-6: a removed provider plugin', () => {
           repoPath: BOARD_PATH,
           ticketRef,
           body: '/code-build --fake-done',
-          author: memberHandle,
+          author: memberAccount.providerLogin,
+          authorId: memberAccount.providerUserId,
           deliver: 'webhook',
           projectId,
         },
@@ -171,6 +187,8 @@ test.describe('BR-6: a removed provider plugin', () => {
         slug,
         adminHandle,
         memberHandle,
+        memberProviderUserId: memberAccount.providerUserId,
+        memberProviderLogin: memberAccount.providerLogin,
         connectionId: board.id,
         projectId,
         runId,
@@ -255,7 +273,8 @@ test.describe('BR-6: a removed provider plugin', () => {
           repoPath: BOARD_PATH,
           ticketRef: saved.ticketRef,
           body: '/code-build --fake-done',
-          author: saved.memberHandle,
+          author: saved.memberProviderLogin,
+          authorId: saved.memberProviderUserId,
           deliver: 'webhook',
           projectId: saved.projectId,
         },

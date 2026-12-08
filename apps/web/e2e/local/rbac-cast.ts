@@ -118,7 +118,7 @@ export async function installFake(who: Pick<Actor, 'api'>): Promise<string> {
 const providerUsers = new WeakMap<Actor, { providerUserId: string; providerLogin: string }>();
 
 /** The actor's provider user on the cast's fake connection: random, made on first use and the same afterwards. */
-function providerUserOf(who: Actor): { providerUserId: string; providerLogin: string } {
+export function providerUserOf(who: Actor): { providerUserId: string; providerLogin: string } {
   const known = providerUsers.get(who);
   if (known) return known;
   const made = newProviderUser();

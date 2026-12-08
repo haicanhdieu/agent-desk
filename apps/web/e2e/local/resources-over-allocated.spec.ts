@@ -23,6 +23,7 @@ import {
   createOrg,
   ensureGuaranteeRoom,
   inviteAndSignIn,
+  mappedAuthorOn,
   ok,
   platformAdminContext,
   runOf,
@@ -217,6 +218,7 @@ test.describe('BR-25: the total is below the guarantees', () => {
         201,
         'fake ticket',
       );
+      const as = await mappedAuthorOn(page.request, project.id);
       const comment = CommentResult.parse(
         await ok(
           await page.request.post('/dev/fake/comments', {
@@ -226,7 +228,8 @@ test.describe('BR-25: the total is below the guarantees', () => {
               body: '/e2e-run',
               deliver: 'webhook',
               projectId: project.id,
-              author: handle,
+              author: as.providerLogin,
+              authorId: as.providerUserId,
             },
           }),
           201,

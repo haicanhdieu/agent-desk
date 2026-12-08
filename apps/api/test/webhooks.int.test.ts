@@ -853,6 +853,27 @@ describe('run owner by webhook', () => {
     await inviteAndLogin(t, org.id, 'own-v', 'viewer', { type: 'project', projectIds: [p1.id] });
     await inviteAndLogin(t, org.id, 'own-a', 'admin', { type: 'project', projectIds: [p1.id] });
     const ids = { b: await userIdOf(t, 'own-b'), v: await userIdOf(t, 'own-v'), a: await userIdOf(t, 'own-a') };
+    // A comment has an owner only as a provider user mapped to a person: the org owner maps one provider user to each.
+    const roster = new FakeStore(stateDir);
+    const people = { 'own-b': ids.b, 'own-v': ids.v, 'own-a': ids.a };
+    await roster.setMembers([
+      ...(await roster.listMembers()),
+      ...Object.keys(people).map((login) => ({
+        providerUserId: `pu-${login}`,
+        login,
+        displayName: login,
+        kind: 'user' as const,
+      })),
+    ]);
+    for (const [login, userId] of Object.entries(people)) {
+      const mapped = await t.app.inject({
+        method: 'POST',
+        url: `/api/connections/${connection}/user-mappings`,
+        headers: { cookie: o },
+        payload: { providerUserId: `pu-${login}`, userId },
+      });
+      if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
+    }
     const list = await t.app.inject({
       method: 'GET',
       url: `/api/orgs/${org.id}/assignments?projectId=${p1.id}`,
@@ -878,8 +899,19 @@ describe('run owner by webhook', () => {
     return `#${ticketSeq}`;
   }
 
-  const comment = (p: { repoPath: string }, ticketRef: string, over: Record<string, unknown>) =>
-    webhook({ repoPath: p.repoPath, ticketRef, externalId: c.externalId, authorAssociation: 'MEMBER', ...over }).send();
+  /** The author is `login` (own-b, own-v, own-a are mapped to people; anyone else is not); the bot has no provider user id. */
+  const comment = (p: { repoPath: string }, ticketRef: string, over: Record<string, unknown>) => {
+    const author = String(over['author']);
+    const mapped = ['own-b', 'own-v', 'own-a'].includes(author);
+    return webhook({
+      repoPath: p.repoPath,
+      ticketRef,
+      externalId: c.externalId,
+      authorAssociation: 'MEMBER',
+      ...(mapped ? { authorId: `pu-${author}` } : {}),
+      ...over,
+    }).send();
+  };
 
   const ignoredFor = async (
     p: { id: string },

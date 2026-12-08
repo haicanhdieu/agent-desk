@@ -687,13 +687,13 @@ export async function signInAndStartProject(
   return { handle, projectId };
 }
 
-/** A pull request on the fake board with a webhook comment; returns the run it created. The comment's author is `author`, else the signed-in handle (its linked identity). */
+/** A pull request on the fake board with a webhook comment; returns the run it created. The comment is from a provider user mapped to `author`, else to the signed-in user (see `mappedAuthor`). */
 export async function commentOnNewTicket(
   page: Page,
   handle: string,
   projectId: string,
   body: string,
-  author?: string,
+  author?: AuthorRef,
 ): Promise<string> {
   const ticketNumber = randomInt(100_000, 1_000_000_000);
   await ok(
@@ -703,10 +703,19 @@ export async function commentOnNewTicket(
     201,
     'fake ticket',
   );
+  const as = await mappedAuthor(page, projectId, author);
   const comment = CommentResult.parse(
     await ok(
       await page.request.post('/dev/fake/comments', {
-        data: { repoPath: REPO, ticketNumber, body, deliver: 'webhook', projectId, author: author ?? handle },
+        data: {
+          repoPath: REPO,
+          ticketNumber,
+          body,
+          deliver: 'webhook',
+          projectId,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
+        },
       }),
       201,
       'fake comment',
@@ -742,18 +751,27 @@ export async function addFakeTicket(
   return number;
 }
 
-/** A webhook-delivered comment on an existing fake ticket of the project. `author` must be a linked user (the signed-in handle) to start a run. */
+/** A webhook-delivered comment on an existing fake ticket of the project. From a provider user mapped to `author`, else to the signed-in user (see `mappedAuthor`). */
 export async function commentOn(
   page: Page,
   projectId: string,
   ticketNumber: number,
   body: string,
-  author?: string,
+  author?: AuthorRef,
 ): Promise<{ outcome: string; runId?: string }> {
+  const as = await mappedAuthor(page, projectId, author);
   return CommentResult.parse(
     await ok(
       await page.request.post('/dev/fake/comments', {
-        data: { repoPath: REPO, ticketNumber, body, deliver: 'webhook', projectId, ...(author ? { author } : {}) },
+        data: {
+          repoPath: REPO,
+          ticketNumber,
+          body,
+          deliver: 'webhook',
+          projectId,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
+        },
       }),
       201,
       'fake comment',
@@ -912,6 +930,51 @@ export async function mapProviderUser(
     if (!last.includes('provider_user_not_found')) break;
   }
   throw new Error(`map provider user ${opts.providerUserId} on ${opts.connectionId}: ${last}`);
+}
+
+/** Who a helper comment is from: the signed-in user (omitted), or another person, named by their user id (`userId`). */
+export type AuthorRef = string | { userId: string };
+
+/** Provider users already mapped by `mappedAuthor`, keyed by connection and person: one provider user per person per connection. */
+const mappedAuthors = new Map<string, { providerUserId: string; providerLogin: string }>();
+
+/**
+ * The provider user a helper comment is posted as. A comment starts a run only as a provider user mapped to a person
+ * on the project's code connection, so the first comment of a person maps a new provider user to them (as the signed-in
+ * caller, who holds `connection-user-mapping:create`); later ones reuse it. The person is the signed-in user, or `{ userId }`
+ * for another member (the caller maps them); a plain string names the signed-in user (its handle).
+ */
+async function mappedAuthor(
+  page: Page,
+  projectId: string,
+  author?: AuthorRef,
+): Promise<{ providerUserId: string; providerLogin: string }> {
+  return mappedAuthorOn(page.request, projectId, typeof author === 'object' ? author.userId : undefined);
+}
+
+/**
+ * As `mappedAuthor`, for a caller that holds an API context instead of a page. The person is `userId`, else the user the
+ * context is signed in as; the context's user maps them, so it needs `connection-user-mapping:create` on the connection.
+ */
+export async function mappedAuthorOn(
+  api: APIRequestContext,
+  projectId: string,
+  userId?: string,
+): Promise<{ providerUserId: string; providerLogin: string }> {
+  const project = ProjectDto.parse(await ok(await api.get(`/api/projects/${projectId}`), 200, 'project'));
+  const person = userId ?? AccessDto.parse(await ok(await api.get('/api/me/access'), 200, 'me access')).userId;
+  const key = `${project.codeConnectionId}|${person}`;
+  const known = mappedAuthors.get(key);
+  if (known) return known;
+  const made = newProviderUser();
+  await mapProviderUser(api, {
+    connectionId: project.codeConnectionId,
+    providerUserId: made.providerUserId,
+    login: made.providerLogin,
+    userId: person,
+  });
+  mappedAuthors.set(key, made);
+  return made;
 }
 
 /**
@@ -1329,7 +1392,15 @@ export async function addFakeBoardTicket(page: Page, boardPath: string): Promise
 /** A comment on a fake-board ticket of the project's board, delivered by `deliver`; `author` is the comment's account. */
 export async function commentOnFakeBoard(
   page: Page,
-  opts: { projectId: string; ticketRef: string; body: string; author: string; deliver: 'webhook' | 'poll' },
+  opts: {
+    projectId: string;
+    ticketRef: string;
+    body: string;
+    author: string;
+    /** The author's provider user id: a command comment starts a run only from a provider user mapped to a person. */
+    authorId?: string;
+    deliver: 'webhook' | 'poll';
+  },
 ): Promise<z.infer<typeof CommentResult>> {
   const project = ProjectDto.parse(await ok(await page.request.get(`/api/projects/${opts.projectId}`), 200, 'project'));
   return CommentResult.parse(
@@ -1341,6 +1412,7 @@ export async function commentOnFakeBoard(
           ticketRef: opts.ticketRef,
           body: opts.body,
           author: opts.author,
+          ...(opts.authorId === undefined ? {} : { authorId: opts.authorId }),
           deliver: opts.deliver,
           projectId: opts.projectId,
         },

@@ -17,6 +17,7 @@ import {
   asPlatformAdmin,
   createOrg,
   lifecycleTexts,
+  mappedAuthorOn,
   ok,
   inviteAndSignIn,
   runOf,
@@ -163,6 +164,8 @@ async function startRun(org: Org, project: Project): Promise<string> {
     201,
     'fake ticket',
   );
+  // A comment starts a run only as a provider user mapped to the owner (mapped once, by the owner).
+  const as = await mappedAuthorOn(org.owner.api, project.id);
   const comment = CommentResult.parse(
     await ok(
       await org.owner.api.post('/dev/fake/comments', {
@@ -172,7 +175,8 @@ async function startRun(org: Org, project: Project): Promise<string> {
           body: '/e2e-run',
           deliver: 'webhook',
           projectId: project.id,
-          author: `${org.name}-own`,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
         },
       }),
       201,

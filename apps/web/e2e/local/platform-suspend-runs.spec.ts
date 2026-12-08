@@ -13,6 +13,7 @@ import {
   asPlatformAdmin,
   commentOn,
   lifecycleTexts,
+  mappedAuthorOn,
   ok,
   platformOrgIdBySlug,
   podLogLines,
@@ -88,13 +89,16 @@ interface World {
   /** The owner's page (signed in). */
   owner: Page;
   reason: string;
+  /** The provider user mapped to the owner: a comment starts a run only as a mapped provider user. */
+  account: { providerUserId: string; providerLogin: string };
 }
 
 /** A fresh org with its owner and one project over the API and the fake board (not yet suspended). */
 async function newWorld(page: Page): Promise<World> {
   const { handle, projectId } = await signInAndCreateProject(page);
   const orgId = await platformOrgIdBySlug(pa, handle);
-  return { handle, orgId, projectId, owner: page, reason: `Billing hold ${tagOf()}` };
+  const account = await mappedAuthorOn(page.request, projectId);
+  return { handle, orgId, projectId, owner: page, reason: `Billing hold ${tagOf()}`, account };
 }
 
 /** The runs of the project on one fake ticket (`GET /api/projects/:id/runs?ticket=`), read as the owner of an active org. */
@@ -115,7 +119,15 @@ interface Staged {
 /** Puts a comment on the fake board (poll mode: stored, not delivered) so a signed delivery can name it; the org must be active. */
 async function stageComment(w: World, ticketNumber: number, body = '/code-review'): Promise<string> {
   const res = await w.owner.request.post('/dev/fake/comments', {
-    data: { repoPath: REPO, ticketNumber, body, deliver: 'poll', projectId: w.projectId, author: w.handle },
+    data: {
+      repoPath: REPO,
+      ticketNumber,
+      body,
+      deliver: 'poll',
+      projectId: w.projectId,
+      author: w.account.providerLogin,
+      authorId: w.account.providerUserId,
+    },
   });
   const comment = CommentResult.parse(await ok(res, 201, 'stage fake comment'));
   expect(comment.outcome).toBe('queued_for_poll');
@@ -144,7 +156,9 @@ async function deliver(
       ticketRef: String(staged.ticketNumber),
       ticketKind: 'pr',
       body: '/code-review',
-      author: w.handle,
+      author: w.account.providerLogin,
+      authorId: w.account.providerUserId,
+      authorKind: 'user',
       authorAssociation: 'OWNER',
       createdAt: new Date().toISOString(),
       externalId: `fake-${w.orgId}`,

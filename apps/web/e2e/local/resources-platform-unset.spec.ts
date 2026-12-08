@@ -20,6 +20,7 @@ import {
   asPlatformAdmin,
   createOrg,
   inviteAndSignIn,
+  mappedAuthorOn,
   ok,
   platformAdminContext,
   runOf,
@@ -154,6 +155,7 @@ async function tenantWithRun(browser: Browser, repo: string): Promise<{ tenant: 
     201,
     'fake ticket',
   );
+  const as = await mappedAuthorOn(owner.api, project.id);
   const comment = CommentResult.parse(
     await ok(
       await owner.api.post('/dev/fake/comments', {
@@ -163,7 +165,8 @@ async function tenantWithRun(browser: Browser, repo: string): Promise<{ tenant: 
           body: '/unset-run',
           deliver: 'webhook',
           projectId: project.id,
-          author: handle,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
         },
       }),
       201,

@@ -19,6 +19,7 @@ import {
   createOrg,
   deskAgentUrl,
   inviteAndSignIn,
+  mappedAuthorOn,
   ok,
   runOf,
   seedOrgLimits,
@@ -81,6 +82,7 @@ async function startRun(): Promise<string> {
     201,
     'fake ticket',
   );
+  const as = await mappedAuthorOn(owner.request, projectId);
   const comment = CommentResult.parse(
     await ok(
       await owner.request.post('/dev/fake/comments', {
@@ -90,7 +92,8 @@ async function startRun(): Promise<string> {
           body: '/e2e-run',
           deliver: 'webhook',
           projectId,
-          author: `${orgName}-own`,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
         },
       }),
       201,

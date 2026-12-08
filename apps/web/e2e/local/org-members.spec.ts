@@ -8,6 +8,7 @@ import {
   grant,
   inviteAndSignIn,
   inviteViaApi,
+  mappedAuthorOn,
   ok,
   runOf,
   waitForStatus,
@@ -120,6 +121,8 @@ async function startRun(w: World, who: Actor): Promise<{ id: string; number: num
     201,
     'fake ticket',
   );
+  // A comment starts a run only as a provider user mapped to the person: the owner maps one for `who` (once).
+  const as = await mappedAuthorOn(w.o.api, w.projectId, who.userId);
   const comment = CommentResult.parse(
     await ok(
       await who.api.post('/dev/fake/comments', {
@@ -129,7 +132,8 @@ async function startRun(w: World, who: Actor): Promise<{ id: string; number: num
           body: '/rbac-run',
           deliver: 'webhook',
           projectId: w.projectId,
-          author: who.handle,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
         },
       }),
       201,

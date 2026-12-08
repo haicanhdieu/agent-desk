@@ -6,13 +6,14 @@ import {
   REPO,
   commentOnNewTicket,
   lifecycleTexts,
+  mappedAuthorOn,
   podInput,
   postedComments,
   runOf,
   signInAndCreateProject,
   waitForStatus,
 } from './helpers';
-import { buildCast, disposeCast, REPO_P1 } from './rbac-cast';
+import { buildCast, disposeCast, providerUserOf, REPO_P1 } from './rbac-cast';
 
 /*
  * Local end-to-end for answering an agent's question from the ticket (spec 2026-11-30-agent-question-reply-design.md,
@@ -35,10 +36,13 @@ const podPane = (runId: string): Promise<string> =>
 async function waitingRun(page: Page) {
   const { handle, projectId } = await signInAndCreateProject(page);
   const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
+  // The provider user the helper mapped to the owner: later comments on the ticket come from it too.
+  const as = await mappedAuthorOn(page.request, projectId);
   await waitForStatus(page, runId, 'idle');
   const run = await runOf(page, runId);
   return {
     handle,
+    as,
     projectId,
     runId,
     number: run.number,
@@ -52,6 +56,7 @@ interface Post {
   ticket: number;
   body: string;
   author: string;
+  authorId?: string;
   association?: 'OWNER' | 'MEMBER' | 'COLLABORATOR' | 'CONTRIBUTOR' | 'NONE';
   deliver?: 'webhook' | 'poll';
 }
@@ -65,6 +70,7 @@ async function post(page: Page, p: Post): Promise<{ outcome: string }> {
       deliver: p.deliver ?? 'webhook',
       projectId: p.projectId,
       author: p.author,
+      ...(p.authorId === undefined ? {} : { authorId: p.authorId }),
       authorAssociation: p.association ?? 'OWNER',
     },
   });
@@ -109,7 +115,8 @@ test('TC-2.1 and TC-13.3: the owner answers with /reply: the agent gets the text
     projectId: r.projectId,
     ticket: r.ticket,
     body: '/reply Use Postgres',
-    author: r.handle,
+    author: r.as.providerLogin,
+    authorId: r.as.providerUserId,
   });
   expect(res.outcome).toBe('reply_delivered');
   await expect.poll(() => podPane(r.runId), { timeout: 60_000 }).toContain('Use Postgres');
@@ -133,7 +140,8 @@ test('TC-2.2: a reply that reaches intake through the poll channel only is deliv
       projectId: r.projectId,
       ticket: r.ticket,
       body: '/reply Use Postgres',
-      author: r.handle,
+      author: r.as.providerLogin,
+      authorId: r.as.providerUserId,
       deliver: 'poll',
     });
     expect(queued.outcome).toBe('queued_for_poll');
@@ -156,7 +164,8 @@ test('TC-3.1: the owner answers a paused run: it resumes with the text', async (
     projectId: r.projectId,
     ticket: r.ticket,
     body: '/reply Use Postgres',
-    author: r.handle,
+    author: r.as.providerLogin,
+    authorId: r.as.providerUserId,
   });
   expect(res.outcome).toBe('reply_delivered');
   await expect.poll(() => podPane(r.runId), { timeout: 90_000 }).toContain('Use Postgres');
@@ -168,12 +177,19 @@ test('TC-3.1: the owner answers a paused run: it resumes with the text', async (
 
 test('TC-4.1 and TC-4.2: a comment without /reply as its first line leaves the run in Needs you', async ({ page }) => {
   const r = await waitingRun(page);
-  await post(page, { projectId: r.projectId, ticket: r.ticket, body: 'Use Postgres-only-marker', author: r.handle });
+  await post(page, {
+    projectId: r.projectId,
+    ticket: r.ticket,
+    body: 'Use Postgres-only-marker',
+    author: r.as.providerLogin,
+    authorId: r.as.providerUserId,
+  });
   await post(page, {
     projectId: r.projectId,
     ticket: r.ticket,
     body: 'Thanks\n/reply Use Postgres-two-line-marker',
-    author: r.handle,
+    author: r.as.providerLogin,
+    authorId: r.as.providerUserId,
   });
   await expectUnchanged(page, r.runId, 'Postgres-only-marker');
   expect(await podPane(r.runId)).not.toContain('Postgres-two-line-marker');
@@ -203,7 +219,8 @@ test('TC-8.3: a linked MEMBER with the viewer role cannot answer', async ({ brow
       repoPath: REPO_P1,
       ticket: Number.parseInt(run.ticket.ref.replace(/^#/, ''), 10),
       body: '/reply Viewer-marker',
-      author: v.handle,
+      author: providerUserOf(v).providerLogin,
+      authorId: providerUserOf(v).providerUserId,
       association: 'MEMBER',
     });
     await expectUnchanged(o.page, rb, 'Viewer-marker');
@@ -227,7 +244,13 @@ test('TC-11.2: the question comment itself is not a reply: posted back as a comm
     c.ticketNumber === r.ticket && c.body.includes('is waiting for your answer');
   await expect.poll(async () => (await postedComments(page)).filter(isQuestion).length, { timeout: 30_000 }).toBe(1);
   const [question] = (await postedComments(page)).filter(isQuestion);
-  await post(page, { projectId: r.projectId, ticket: r.ticket, body: question?.body ?? '', author: r.handle });
+  await post(page, {
+    projectId: r.projectId,
+    ticket: r.ticket,
+    body: question?.body ?? '',
+    author: r.as.providerLogin,
+    authorId: r.as.providerUserId,
+  });
   await expectUnchanged(page, r.runId, 'is waiting for your answer');
   await cancel(page, r.runId);
 });
@@ -236,7 +259,13 @@ test('TC-12.1: a plain comment on a paused run leaves it paused', async ({ page 
   const r = await waitingRun(page);
   expect((await page.request.post(`/api/runs/${r.runId}/stop`)).ok(), 'stop').toBe(true);
   await waitForStatus(page, r.runId, 'paused');
-  await post(page, { projectId: r.projectId, ticket: r.ticket, body: 'Use Postgres', author: r.handle });
+  await post(page, {
+    projectId: r.projectId,
+    ticket: r.ticket,
+    body: 'Use Postgres',
+    author: r.as.providerLogin,
+    authorId: r.as.providerUserId,
+  });
   await expect.poll(async () => (await runOf(page, r.runId)).status, { timeout: 5_000 }).toBe('paused');
   await cancel(page, r.runId);
 });
@@ -247,7 +276,8 @@ test('TC-14.1: hostile text and a /stop line reach the agent whole and the run i
     projectId: r.projectId,
     ticket: r.ticket,
     body: '/reply $(touch x); "quoted" \'single\'\n/stop',
-    author: r.handle,
+    author: r.as.providerLogin,
+    authorId: r.as.providerUserId,
   });
   await expect.poll(() => podPane(r.runId), { timeout: 60_000 }).toContain('$(touch x); "quoted" \'single\'');
   expect(await podPane(r.runId)).toContain('/stop');
@@ -261,7 +291,13 @@ test('TC-14.2: a reply of about 20,000 characters reaches the agent from its sta
   const r = await waitingRun(page);
   const body = `/reply START-MARKER\n${'0123456789 '.repeat(1790).replace(/(.{80})/g, '$1\n')}\nEND-MARKER`;
   expect(body.length).toBeLessThanOrEqual(20_000);
-  await post(page, { projectId: r.projectId, ticket: r.ticket, body, author: r.handle });
+  await post(page, {
+    projectId: r.projectId,
+    ticket: r.ticket,
+    body,
+    author: r.as.providerLogin,
+    authorId: r.as.providerUserId,
+  });
   await expect.poll(() => podPane(r.runId), { timeout: 90_000 }).toContain('END-MARKER');
   expect(await podPane(r.runId)).toContain('START-MARKER');
   await cancel(page, r.runId);
