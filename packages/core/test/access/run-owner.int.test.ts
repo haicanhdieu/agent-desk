@@ -82,6 +82,9 @@ async function makeWorld(): Promise<World> {
           repoPath: `acme/${randomUUID()}`,
           codeConnectionId: conn!.id,
           boardConnectionId: conn!.id,
+          // The tests deliver by webhook, so both sides take webhooks.
+          triggerMode: 'webhook',
+          codeTriggerMode: 'webhook',
         })
         .returning({ id: projects.id });
       return p!.id;

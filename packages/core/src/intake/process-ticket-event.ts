@@ -66,6 +66,9 @@ interface OwnerNotice {
 
 /** A project's paths and its two connections, read in the intake transaction. */
 interface ProjectContext {
+  /** Trigger mode of the board side and of the code side. */
+  triggerMode: string;
+  codeTriggerMode: string;
   repoPath: string;
   /** Where tickets live on the board connection; a project that has none of its own uses its repository path. */
   boardPath: string;
@@ -78,6 +81,8 @@ interface ProjectContext {
 async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectContext | undefined> {
   const [proj] = await tx
     .select({
+      triggerMode: projects.triggerMode,
+      codeTriggerMode: projects.codeTriggerMode,
       repoPath: projects.repoPath,
       boardPath: projects.boardPath,
       defaultBranch: projects.defaultBranch,
@@ -111,6 +116,8 @@ async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectCon
   const code = toRow(proj.codeConnectionId);
   if (!board || !code) return undefined;
   return {
+    triggerMode: proj.triggerMode,
+    codeTriggerMode: proj.codeTriggerMode,
     repoPath: proj.repoPath,
     boardPath: proj.boardPath === '' ? proj.repoPath : proj.boardPath,
     defaultBranch: proj.defaultBranch,
@@ -162,6 +169,9 @@ export interface IntakeResult {
 const FINAL_STATUSES = ['succeeded', 'failed', 'cancelled', 'timed_out'];
 /** Unique constraint on runs (project_id, trigger_comment_id). */
 const RUN_COMMENT_UNIQUE = 'runs_project_trigger_comment_key';
+/** Outcome of a webhook delivery to a side whose trigger mode is polling. */
+export const IGNORED_SIDE_POLLING = 'ignored_side_polling';
+
 const MAX_COMMAND_COLUMN = 100;
 const TICKET_TIMEOUT_MS = 5000;
 
@@ -455,6 +465,7 @@ async function routeInTx(
       orgId,
       projectId,
       outcome: 'received',
+      side: event.side,
       ticketRef: event.ticketRef,
       author: event.author,
       command: commandColumn(event.body),
@@ -497,6 +508,10 @@ async function decideInTx(
 
   const proj = await loadProjectContext(tx, projectId);
   if (!proj) return finish('ignored_unknown_project', 'project no longer exists');
+  // A side that polls takes no webhook deliveries: its tickets arrive through the poll, so a delivery starts nothing.
+  if (channel === 'webhook' && (event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode) === 'polling') {
+    return finish(IGNORED_SIDE_POLLING, 'side uses polling');
+  }
   // A connection that needs reconnecting, or whose plugin is not installed, takes no events: nothing is read or posted.
   const problem = connectionProblem(deps.host, proj);
   if (problem !== null) return finish('ignored_connection', problem);

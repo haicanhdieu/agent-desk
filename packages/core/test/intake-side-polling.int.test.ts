@@ -1,0 +1,294 @@
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import {
+  agents,
+  connections,
+  createDb,
+  inboundEvents,
+  projects,
+  roleAssignments,
+  roles,
+  rules,
+  runs,
+  withOrg,
+  type Db,
+} from '@agentdesk/db';
+import { startPg, type TestPg } from '@agentdesk/db/testing';
+import type { BoardPart, CodePart, ProviderRuntime, Ticket } from '@agentdesk/plugin-sdk';
+import {
+  copyRoleTemplates,
+  createPluginHost,
+  createProviderRegistry,
+  IGNORED_SIDE_POLLING,
+  MemorySecretStore,
+  processTicketEvent,
+  stubProviderPackage,
+  type DeliverReply,
+  type IntakeDeps,
+  type IntakeTicketEvent,
+} from '../src';
+
+type Mode = 'webhook' | 'polling';
+
+let pgServer: TestPg;
+let db: Db;
+let admin: pg.Pool;
+let seq = 0;
+
+beforeAll(async () => {
+  pgServer = await startPg();
+  db = createDb(pgServer.appUrl);
+  const u = new URL(pgServer.adminUrl);
+  u.pathname = '/agentdesk';
+  admin = new pg.Pool({ connectionString: u.toString() });
+});
+
+afterAll(async () => {
+  await admin.end();
+  await db.close();
+  await pgServer.stop();
+});
+
+const ticket = (n: number): Ticket => ({
+  ref: String(n),
+  kind: 'issue',
+  title: `Ticket ${n}`,
+  body: '',
+  url: `https://example.test/${n}`,
+  labels: [],
+});
+
+function makeHost() {
+  const runtime: Partial<ProviderRuntime> = {
+    board: {
+      getTicket: async (_c: unknown, i: { ref: string }) => ticket(Number(i.ref)),
+      comment: async () => ({ commentId: 'posted-1' }),
+    } as unknown as BoardPart,
+    code: {
+      getChangeRequest: async (_c: unknown, i: { ref: string }) => ({ ...ticket(Number(i.ref)), kind: 'pr' }),
+      commentOnChangeRequest: async () => ({ commentId: 'posted-cr' }),
+      checkoutRef: (t: { kind: string; ref: string }) => (t.kind === 'pr' ? `refs/pull/${t.ref}/head` : 'main'),
+    } as unknown as CodePart,
+  };
+  const registry = createProviderRegistry({
+    enabled: ['fake-code', 'fake-board'],
+    packages: [stubProviderPackage({ id: 'fake', runtime })],
+    deps: () => ({
+      config: {},
+      fetch: globalThis.fetch,
+      now: () => new Date(),
+      publicOrigin: 'http://localhost',
+      log: { warn: () => undefined },
+    }),
+    log: { warn: () => undefined },
+  });
+  return createPluginHost({
+    db,
+    secrets: new MemorySecretStore(),
+    registry,
+    clock: { now: () => new Date('2026-11-12T00:00:00Z') },
+    log: { warn: () => undefined },
+  });
+}
+
+function harness() {
+  const startRun = vi.fn(async (_orgId: string, _runId: string) => {});
+  const deps: IntakeDeps = {
+    db,
+    host: makeHost(),
+    startRun,
+    deliverReply: vi.fn<DeliverReply>(async () => 'delivered'),
+    clock: { now: () => new Date('2026-11-12T00:00:00Z') },
+    botLogin: 'agentdesk[bot]',
+  };
+  return { deps, startRun };
+}
+
+async function makeLinkedUser(handle: string): Promise<string> {
+  const id = randomUUID();
+  await admin.query(`insert into "user" (id, name, email, handle) values ($1, $2, $3, $2)`, [
+    id,
+    handle,
+    `${handle}-${id}@example.test`,
+  ]);
+  await admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`, [
+    id,
+    handle,
+  ]);
+  return id;
+}
+
+interface Seed {
+  orgId: string;
+  projectId: string;
+  boardExternalId: string;
+  codeExternalId: string;
+  boardPath: string;
+  repoPath: string;
+  author: string;
+  ownerId: string;
+}
+
+/** A project with a separate code connection, so the two sides may take different modes. */
+async function seed(modes: { board: Mode; code: Mode }, like?: Seed): Promise<Seed> {
+  seq += 1;
+  const author = like?.author ?? `alice-${seq}-${randomUUID().slice(0, 8)}`;
+  const ownerId = like?.ownerId ?? (await makeLinkedUser(author));
+  const orgId = randomUUID();
+  const boardExternalId = like?.boardExternalId ?? `fake-board-${orgId}`;
+  const codeExternalId = like?.codeExternalId ?? `fake-code-${orgId}`;
+  const boardPath = like?.boardPath ?? `acme/board-${seq}`;
+  const repoPath = `acme/app-${seq}`;
+  const projectId = await withOrg(db, orgId, async (tx) => {
+    await copyRoleTemplates(tx, orgId);
+    const roleIds: Record<string, string> = {};
+    for (const r of await tx.select({ id: roles.id, key: roles.key }).from(roles)) roleIds[r.key] = r.id;
+    const [board] = await tx
+      .insert(connections)
+      .values({
+        orgId,
+        provider: 'fake',
+        externalId: boardExternalId,
+        accountName: 'acme',
+        capabilities: { code: true, board: true },
+      })
+      .returning({ id: connections.id });
+    const [code] = await tx
+      .insert(connections)
+      .values({
+        orgId,
+        provider: 'fake',
+        externalId: codeExternalId,
+        accountName: 'acme-code',
+        capabilities: { code: true, board: true },
+      })
+      .returning({ id: connections.id });
+    const [p] = await tx
+      .insert(projects)
+      .values({
+        orgId,
+        name: repoPath,
+        repoPath,
+        boardPath,
+        codeConnectionId: code!.id,
+        boardConnectionId: board!.id,
+        triggerMode: modes.board,
+        codeTriggerMode: modes.code,
+      })
+      .returning({ id: projects.id });
+    const [a] = await tx
+      .insert(agents)
+      .values({ orgId, projectId: p!.id, name: 'default', model: 'sonnet', isDefault: true })
+      .returning({ id: agents.id });
+    await tx.insert(rules).values({
+      orgId,
+      projectId: p!.id,
+      command: 'code-review',
+      skillName: 'code-review',
+      agentId: a!.id,
+      target: 'any',
+      labelFilter: [],
+    });
+    await tx.insert(roleAssignments).values({
+      orgId,
+      userId: ownerId,
+      roleId: roleIds.member!,
+      scopeType: 'project',
+      projectId: p!.id,
+    });
+    return p!.id;
+  });
+  return { orgId, projectId, boardExternalId, codeExternalId, boardPath, repoPath, author, ownerId };
+}
+
+const boardEvent = (s: Seed): IntakeTicketEvent => {
+  const id = randomUUID();
+  return {
+    provider: 'fake',
+    side: 'board',
+    deliveryId: `d-${id}`,
+    commentId: `c-${id}`,
+    externalId: s.boardExternalId,
+    path: s.boardPath,
+    ticketRef: '7',
+    ticketKind: 'issue',
+    body: '/code-review fast',
+    author: s.author,
+    authorId: s.author,
+    authorTrusted: true,
+    createdAt: '2026-11-12T00:00:00Z',
+  };
+};
+
+const codeEvent = (s: Seed): IntakeTicketEvent => ({
+  ...boardEvent(s),
+  side: 'code',
+  externalId: s.codeExternalId,
+  path: s.repoPath,
+  ticketKind: 'pr',
+});
+
+const inboundOf = (s: Seed) =>
+  withOrg(db, s.orgId, (tx) => tx.select().from(inboundEvents).where(eq(inboundEvents.projectId, s.projectId)));
+const runsOf = (s: Seed) =>
+  withOrg(db, s.orgId, (tx) => tx.select({ id: runs.id }).from(runs).where(eq(runs.projectId, s.projectId)));
+
+describe('intake gate: webhook deliveries for a Polling side', () => {
+  it('exports the outcome name', () => {
+    expect(IGNORED_SIDE_POLLING).toBe('ignored_side_polling');
+  });
+
+  it('a webhook to a Polling board side is ignored with side board and no run', async () => {
+    const s = await seed({ board: 'polling', code: 'webhook' });
+    const { deps, startRun } = harness();
+    const result = await processTicketEvent(deps, boardEvent(s), 'webhook');
+    expect(result.outcome).toBe('ignored_side_polling');
+    expect(startRun).not.toHaveBeenCalled();
+    expect(await runsOf(s)).toHaveLength(0);
+    const rows = await inboundOf(s);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ outcome: 'ignored_side_polling', detail: 'side uses polling', side: 'board' });
+  });
+
+  it('a webhook to a Polling code side of a mixed project is ignored with side code', async () => {
+    const s = await seed({ board: 'webhook', code: 'polling' });
+    const { deps, startRun } = harness();
+    const result = await processTicketEvent(deps, codeEvent(s), 'webhook');
+    expect(result.outcome).toBe('ignored_side_polling');
+    expect(startRun).not.toHaveBeenCalled();
+    expect(await runsOf(s)).toHaveLength(0);
+    expect((await inboundOf(s))[0]).toMatchObject({ outcome: 'ignored_side_polling', side: 'code' });
+  });
+
+  it('a webhook to a Webhook side still creates a run, and the inbound row records the side', async () => {
+    const s = await seed({ board: 'webhook', code: 'polling' });
+    const { deps, startRun } = harness();
+    const result = await processTicketEvent(deps, boardEvent(s), 'webhook');
+    expect(result.outcome).toBe('run_created');
+    expect(startRun).toHaveBeenCalledTimes(1);
+    expect((await inboundOf(s))[0]).toMatchObject({ outcome: 'run_created', side: 'board' });
+  });
+
+  it('the poll channel for a Polling side still creates a run', async () => {
+    const s = await seed({ board: 'polling', code: 'polling' });
+    const { deps, startRun } = harness();
+    const result = await processTicketEvent(deps, boardEvent(s), 'poll');
+    expect(result.outcome).toBe('run_created');
+    expect(startRun).toHaveBeenCalledTimes(1);
+    expect((await inboundOf(s))[0]).toMatchObject({ side: 'board' });
+  });
+
+  it('fan-out: one Polling and one Webhook project on the same board gives one ignored row and one run', async () => {
+    const polling = await seed({ board: 'polling', code: 'polling' });
+    const hooked = await seed({ board: 'webhook', code: 'webhook' }, polling);
+    const { deps, startRun } = harness();
+    await processTicketEvent(deps, boardEvent(polling), 'webhook');
+    expect(startRun).toHaveBeenCalledTimes(1);
+    expect(await runsOf(polling)).toHaveLength(0);
+    expect(await runsOf(hooked)).toHaveLength(1);
+    expect((await inboundOf(polling))[0]).toMatchObject({ outcome: 'ignored_side_polling', side: 'board' });
+    expect((await inboundOf(hooked))[0]).toMatchObject({ outcome: 'run_created', side: 'board' });
+  });
+});

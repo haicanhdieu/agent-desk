@@ -112,6 +112,40 @@ describe('POST /webhooks/:provider', () => {
     expect(await inboundCount()).toBe(before);
   });
 
+  describe('a project whose sides use polling', () => {
+    async function pollingProject(): Promise<{ projectId: string; repoPath: string }> {
+      const p = await makeProject(t, alice, connectionId);
+      // The two sides share one connection, so both sides take the same mode.
+      await admin.query(`update projects set trigger_mode = 'polling', code_trigger_mode = 'polling' where id = $1`, [
+        p.projectId,
+      ]);
+      return p;
+    }
+
+    it('a delivery for a Polling side starts no run and is recorded ignored_side_polling', async () => {
+      const p = await pollingProject();
+      const res = await webhook({ repoPath: p.repoPath }).send();
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as { outcome: string }).outcome).toBe('ignored_side_polling');
+      const rows = await admin.query(`select outcome, detail, side from inbound_events where project_id = $1`, [
+        p.projectId,
+      ]);
+      expect(rows.rows).toEqual([{ outcome: 'ignored_side_polling', detail: 'side uses polling', side: 'board' }]);
+      const started = await admin.query(`select count(*)::int as n from runs where project_id = $1`, [p.projectId]);
+      expect(started.rows[0]).toEqual({ n: 0 });
+    });
+
+    it('a bad signature to a Polling side is 401 and writes no inbound row', async () => {
+      const p = await pollingProject();
+      const res = await webhook({ repoPath: p.repoPath }, 'wrong-secret').send();
+      expect(res.statusCode).toBe(401);
+      const rows = await admin.query(`select count(*)::int as n from inbound_events where project_id = $1`, [
+        p.projectId,
+      ]);
+      expect(rows.rows[0]).toEqual({ n: 0 });
+    });
+  });
+
   it('a signature over different bytes is rejected (raw body is what is verified)', async () => {
     const w = webhook();
     const res = await t.app.inject({

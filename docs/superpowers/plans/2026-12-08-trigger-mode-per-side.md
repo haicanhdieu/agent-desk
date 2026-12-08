@@ -363,11 +363,11 @@ graph LR
 - Produces: in `processForProject`, after resolution and before routing, when `channel === 'webhook'` and the event side's mode (`event.side === 'code' ? codeTriggerMode : triggerMode`) is `'polling'`, record the inbound row with outcome `'ignored_side_polling'` and detail `'side uses polling'`, start no run. Every inbound row written by intake sets `side` to the resolved side. Exported constant `IGNORED_SIDE_POLLING = 'ignored_side_polling'`.
 - Covers BR-16 (integration layer).
 
-- [ ] **Step 1: Write failing tests.** `intake-side-polling.int.test.ts`: `a webhook to a Polling board side is ignored with side board and no run`; `a webhook to a Polling code side of a mixed project is ignored with side code`; `the poll channel for a Polling side still creates a run`; `fan-out: one Polling and one Webhook project on the same board → one ignored row, one run`; `inbound rows record side`. `webhooks.int.test.ts`: `a delivery for a Polling side starts no run and is recorded ignored_side_polling` (spec failing-first test); `a bad signature to a Polling side is 401 and writes no inbound row`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test:integration -- intake-side-polling` and `pnpm --filter @agentdesk/api test:integration -- webhooks`; expect FAIL.
-- [ ] **Step 3: Implement** the gate and the `side` write. Existing core/api intake seeds that relied on the old `'webhook'` column default get `triggerMode: 'webhook'` (see OPEN for the seed files outside the tree).
-- [ ] **Step 4: Run** the same commands; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): ignore webhook deliveries for sides that use polling`.
+- [x] **Step 1: Write failing tests.** `intake-side-polling.int.test.ts`: `a webhook to a Polling board side is ignored with side board and no run`; `a webhook to a Polling code side of a mixed project is ignored with side code`; `the poll channel for a Polling side still creates a run`; `fan-out: one Polling and one Webhook project on the same board → one ignored row, one run`; `inbound rows record side`. `webhooks.int.test.ts`: `a delivery for a Polling side starts no run and is recorded ignored_side_polling` (spec failing-first test); `a bad signature to a Polling side is 401 and writes no inbound row`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test:integration -- intake-side-polling` and `pnpm --filter @agentdesk/api test:integration -- webhooks`; expect FAIL.
+- [x] **Step 3: Implement** the gate and the `side` write. Existing core/api intake seeds that relied on the old `'webhook'` column default get `triggerMode: 'webhook'` (see OPEN for the seed files outside the tree).
+- [x] **Step 4: Run** the same commands; expect PASS.
+- [x] **Step 5: Commit** `feat(core): ignore webhook deliveries for sides that use polling`.
 
 ### Task 8: API connections: no hook at connect, reconnect re-check, availability on DTOs
 

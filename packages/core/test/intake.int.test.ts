@@ -154,6 +154,9 @@ async function seed(
         repoPath,
         codeConnectionId: codeConn!.id,
         boardConnectionId: conn!.id,
+        // These tests exercise the webhook channel, so both sides take webhooks.
+        triggerMode: 'webhook',
+        codeTriggerMode: 'webhook',
         ...(over.maxRunsPerTicket ? { maxRunsPerTicket: over.maxRunsPerTicket } : {}),
       })
       .returning({ id: projects.id });
