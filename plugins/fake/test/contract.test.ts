@@ -37,9 +37,11 @@ const body = JSON.stringify({
 describe('fake plugins contract', () => {
   it('runContractChecks passes for fakeProvider and fakeBoardProvider', async () => {
     const credential = { token: 'fake-secret-abc123' };
+    const fakeDeps = await setup();
+    const fakeStore = new FakeStore(String(fakeDeps.config.FAKE_STATE_DIR), fakeDeps.now);
     const fake = await runContractChecks({
       pkg: fakeProvider,
-      deps: await setup(),
+      deps: fakeDeps,
       fixtures: {
         connection: { connectionId: 'c1', externalId: 'fake-1', config: {}, credential },
         webhook: {
@@ -48,6 +50,12 @@ describe('fake plugins contract', () => {
           secret: SECRET,
           expectSide: 'board',
           badHeaders: { 'x-fake-signature': '0'.repeat(64) },
+        },
+        webhookTarget: {
+          path: 'dev/demo',
+          url: 'https://desk.test/webhooks/fake/o/c1',
+          secret: SECRET,
+          countHooks: async () => (await fakeStore.hooks('fake-1')).length,
         },
         boardPath: 'dev/demo',
         ticketRef: '#5',

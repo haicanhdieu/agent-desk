@@ -2,7 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { PluginError, PrStateSchema } from '@agentdesk/plugin-sdk';
+import {
+  PluginError,
+  PrStateSchema,
+  WebhookSkipReasonSchema,
+  type PluginErrorCode,
+  type WebhookSkipReason,
+} from '@agentdesk/plugin-sdk';
 
 export const FAKE_REPOS = ['dev/demo', 'dev/demo-2', 'dev/demo-3'];
 export const FAKE_BOT = 'agentdesk[bot]';
@@ -102,6 +108,34 @@ export function formatTicketRef(t: { number: number; refStyle: RefStyle }): stri
  */
 /** The last queued tickets.json write per file in this process (see `addTicket`). */
 const ticketWrites = new Map<string, Promise<void>>();
+
+const StoredHook = z.object({ path: z.string(), url: z.string() });
+
+const FAILURE_CODES = ['reauth', 'unavailable', 'rate_limited', 'not_found', 'conflict', 'bad_signature'] as const;
+
+export type FakeWebhookOutcome =
+  | { kind: 'registered' }
+  | { kind: 'failed'; code: PluginErrorCode }
+  | { kind: 'skipped'; reason: WebhookSkipReason; scope: 'target' | 'connection' }
+  | { kind: 'rate_limited'; seconds: number };
+
+/** Parses `registered | failed:<code> | skipped:<reason>[:connection] | rate_limited:<seconds>`; anything else throws. */
+export function parseWebhookOutcome(marker: string): FakeWebhookOutcome {
+  const [kind, a, b, ...rest] = marker.split(':');
+  if (rest.length === 0) {
+    if (kind === 'registered' && a === undefined) return { kind: 'registered' };
+    const code = FAILURE_CODES.find((c) => c === a);
+    if (kind === 'failed' && b === undefined && code) return { kind: 'failed', code };
+    const reason = WebhookSkipReasonSchema.safeParse(a);
+    if (kind === 'skipped' && reason.success && (b === undefined || b === 'connection')) {
+      return { kind: 'skipped', reason: reason.data, scope: b === 'connection' ? 'connection' : 'target' };
+    }
+    if (kind === 'rate_limited' && b === undefined && a !== undefined && /^[0-9]+$/.test(a) && Number(a) > 0) {
+      return { kind: 'rate_limited', seconds: Number(a) };
+    }
+  }
+  throw new Error('unknown webhook outcome');
+}
 
 export class FakeStore {
   constructor(
@@ -240,6 +274,47 @@ export class FakeStore {
 
   async isRevoked(externalId: string): Promise<boolean> {
     return (await this.readOrNull(this.revokedFile(externalId))) !== null;
+  }
+
+  private hooksFile(externalId: string): string {
+    return this.path('hooks', `${encodeURIComponent(externalId).replace(/\./g, '%2E')}.jsonl`);
+  }
+
+  private outcomeFile(externalId: string, path: string | null): string {
+    const name = path === null ? 'all' : `path-${encodeURIComponent(path).replace(/\./g, '%2E')}`;
+    return this.path('webhook-outcome', encodeURIComponent(externalId).replace(/\./g, '%2E'), name);
+  }
+
+  /** The hooks the fake provider holds for a connection, oldest first. */
+  async hooks(externalId: string): Promise<{ path: string; url: string }[]> {
+    const raw = await this.readOrNull(this.hooksFile(externalId));
+    if (raw === null) return [];
+    return raw
+      .split('\n')
+      .filter((l) => l !== '')
+      .map((l) => StoredHook.parse(JSON.parse(l)));
+  }
+
+  /** Records a delivery hook; the same url on the same path is kept once. */
+  async recordHook(i: { externalId: string; path: string; url: string }): Promise<'created' | 'exists'> {
+    const existing = await this.hooks(i.externalId);
+    if (existing.some((h) => h.path === i.path && h.url === i.url)) return 'exists';
+    await this.appendLine(this.hooksFile(i.externalId), { path: i.path, url: i.url });
+    return 'created';
+  }
+
+  /** Scripts what the next registrations do: for one path, or (no `path`) for the whole connection. */
+  async setWebhookOutcome(externalId: string, o: { path?: string; outcome: string }): Promise<void> {
+    parseWebhookOutcome(o.outcome);
+    await this.atomicWrite(this.outcomeFile(externalId, o.path ?? null), o.outcome);
+  }
+
+  /** The scripted outcome for a path: its own marker, else the connection's, else registered. */
+  async webhookOutcome(externalId: string, path: string): Promise<FakeWebhookOutcome> {
+    const marker =
+      (await this.readOrNull(this.outcomeFile(externalId, path))) ??
+      (await this.readOrNull(this.outcomeFile(externalId, null)));
+    return marker === null ? { kind: 'registered' } : parseWebhookOutcome(marker);
   }
 
   /** Board and code calls on a revoked connection fail like a provider that rejected the credential. */

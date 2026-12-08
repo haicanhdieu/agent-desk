@@ -306,11 +306,11 @@ graph LR
 - Produces (dev routes): `POST /dev/fake/connections/:externalId/webhook-outcome` body `{ path?: string; outcome: string }` (Zod-validated, 400 on a bad outcome); `GET /dev/fake/hooks?externalId=` → `{ hooks: { path: string; url: string }[] }`.
 - Produces: `deploymentReady()` = `FAKE_WEBHOOK_SECRET` set (default `dev`, `plugins/fake/src/config.ts:7`); manifest `webhookTip` "Test provider: webhooks work when the deployment sets FAKE_WEBHOOK_SECRET." and an absolute https `docsUrl`.
 
-- [ ] **Step 1: Write failing tests:** `store: recordHook twice for one url and path keeps one hook`; `store: outcome parsing for each marker form, and a bad marker throws`; `store: path marker wins over connection marker`; `connect: default outcome registers and records one hook`; `connect: skipped:secret_missing:connection returns scope connection`; `connect: failed:unavailable throws PluginError unavailable`; `connect: rate_limited:60 throws rate_limited`; `connect: a pre-existing hook for the url is reused`; `deploymentReady false without FAKE_WEBHOOK_SECRET`; contract tests with the `webhookTarget` fixture.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
-- [ ] **Step 3: Implement** store, connect, dev routes, webhook and manifest changes.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/plugin-fake test` and `typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-fake): script webhook registration outcomes and list recorded hooks`.
+- [x] **Step 1: Write failing tests:** `store: recordHook twice for one url and path keeps one hook`; `store: outcome parsing for each marker form, and a bad marker throws`; `store: path marker wins over connection marker`; `connect: default outcome registers and records one hook`; `connect: skipped:secret_missing:connection returns scope connection`; `connect: failed:unavailable throws PluginError unavailable`; `connect: rate_limited:60 throws rate_limited`; `connect: a pre-existing hook for the url is reused`; `deploymentReady false without FAKE_WEBHOOK_SECRET`; contract tests with the `webhookTarget` fixture.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
+- [x] **Step 3: Implement** store, connect, dev routes, webhook and manifest changes.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/plugin-fake test` and `typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-fake): script webhook registration outcomes and list recorded hooks`.
 
 ### Task 6: Core availability rule and registerWebhookPath
 

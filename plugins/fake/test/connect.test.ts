@@ -93,6 +93,68 @@ describe('fake connect', () => {
   });
 });
 
+describe('fake registerWebhookTarget', () => {
+  const input = { url: 'https://desk.test/webhooks/fake/o/c1', secret: 's3cret', path: 'dev/demo' };
+  const ctx = { connectionId: 'c1', externalId: 'fake-1', config: {}, credential: { token: 'fake-secret-app1' } };
+  const register = () => {
+    if (!rt.connect.registerWebhookTarget) throw new Error('registerWebhookTarget missing');
+    return rt.connect.registerWebhookTarget(ctx, input);
+  };
+  const store = () => new FakeStore(dir, () => new Date('2026-11-12T10:00:00Z'));
+
+  it('the default outcome registers and records one hook', async () => {
+    expect(await register()).toEqual({ status: 'registered', scope: 'target' });
+    expect(await store().hooks('fake-1')).toEqual([{ path: 'dev/demo', url: input.url }]);
+  });
+
+  it('a pre-existing hook for the url is reused', async () => {
+    await store().recordHook({ externalId: 'fake-1', path: 'dev/demo', url: input.url });
+    await register();
+    await register();
+    expect(await store().hooks('fake-1')).toHaveLength(1);
+  });
+
+  it('skipped:secret_missing:connection returns scope connection and records nothing', async () => {
+    await store().setWebhookOutcome('fake-1', { outcome: 'skipped:secret_missing:connection' });
+    expect(await register()).toEqual({ status: 'skipped', reason: 'secret_missing', scope: 'connection' });
+    expect(await store().hooks('fake-1')).toEqual([]);
+  });
+
+  it('failed:unavailable throws PluginError unavailable', async () => {
+    await store().setWebhookOutcome('fake-1', { outcome: 'failed:unavailable' });
+    await expect(register()).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('rate_limited:60 throws rate_limited with its reset time', async () => {
+    await store().setWebhookOutcome('fake-1', { outcome: 'rate_limited:60' });
+    const err: unknown = await register().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PluginError);
+    expect(err).toMatchObject({ code: 'rate_limited', retryAfter: '2026-11-12T10:01:00.000Z' });
+  });
+
+  it('the dev controls script an outcome and list the hooks', async () => {
+    const dev = fakeDevControls(store());
+    await dev.setWebhookOutcome('fake-1', { path: 'dev/demo', outcome: 'skipped:no_permission' });
+    expect(await register()).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
+    await dev.setWebhookOutcome('fake-1', { path: 'dev/demo', outcome: 'registered' });
+    await register();
+    expect(await dev.hooks('fake-1')).toEqual([{ path: 'dev/demo', url: input.url }]);
+  });
+
+  it('deploymentReady is false without FAKE_WEBHOOK_SECRET and true with it', () => {
+    expect(rt.webhook?.deploymentReady?.()).toBe(true); // the default secret is dev
+    const off = fakeProvider.create({ ...depsFor(dir), config: { FAKE_STATE_DIR: dir, FAKE_WEBHOOK_SECRET: '' } });
+    expect(off.webhook?.deploymentReady?.()).toBe(false);
+  });
+
+  it('the manifest carries the webhook tip and an https docs link', () => {
+    expect(fakeProvider.manifest.webhookTip).toBe(
+      'Test provider: webhooks work when the deployment sets FAKE_WEBHOOK_SECRET.',
+    );
+    expect(fakeProvider.manifest.docsUrl?.startsWith('https://')).toBe(true);
+  });
+});
+
 describe('fake dev controls', () => {
   it('dev revoke then restore flips checkConnection between reauth and ok', async () => {
     const dev = fakeDevControls(new FakeStore(dir));
