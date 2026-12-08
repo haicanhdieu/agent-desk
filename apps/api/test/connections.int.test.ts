@@ -570,89 +570,23 @@ describe('connections: permission (BR-16, connection:create re-check on the call
   });
 });
 
-describe('a provider that returns its result in the address fragment', () => {
-  const host = (): PluginHost => t.app.get<PluginHost>(PLUGIN_HOST);
-  const fakeManifest = (): { returnsInFragment?: boolean } => {
-    const provider = host().registry.get('fake');
-    if (!provider) throw new Error('no fake provider');
-    return provider.manifest;
-  };
-  beforeAll(() => {
-    fakeManifest().returnsInFragment = true;
-  });
-  afterAll(() => {
-    delete fakeManifest().returnsInFragment;
-  });
-
-  /** What the landing page reads: the state from the query. The provider's values come from the fragment (not modelled). */
-  async function started(cookie: string): Promise<{ state: string; returnUrl: URL }> {
-    const u = (await install(cookie)).json() as { url: string };
-    const url = new URL(u.url);
-    return {
-      state: url.searchParams.get('state') ?? '',
-      returnUrl: new URL(url.searchParams.get('redirect_uri') ?? ''),
-    };
-  }
-
-  const complete = (cookie: string | undefined, body: unknown) =>
-    t.app.inject({
+describe('the landing page completion route is gone', () => {
+  it('POST /api/connections/:provider/callback is unknown (404), signed in or not', async () => {
+    const body = { state: 'x', params: {} };
+    const signedIn = await t.app.inject({
       method: 'POST',
       url: '/api/connections/fake/callback',
-      headers: cookie === undefined ? {} : { cookie },
-      payload: body as object,
+      headers: { cookie: alice },
+      payload: body,
     });
-
-  it('returns to the web landing page, not the API callback', async () => {
-    const { returnUrl } = await started(alice);
-    expect(returnUrl.origin + returnUrl.pathname).toBe(`${t.config.PUBLIC_ORIGIN}/provider-return/connect/fake`);
+    expect(signedIn.statusCode).toBe(404);
+    const anonymous = await t.app.inject({ method: 'POST', url: '/api/connections/fake/callback', payload: body });
+    expect(anonymous.statusCode).toBe(404);
   });
 
-  it('completes from a body and answers where to go; the values are not read from the query', async () => {
-    const orgId = (await createOrg(t, 'Landing', 'landing')).id;
-    const cookie = await inviteAndLogin(t, orgId, 'landing', 'owner', { type: 'org' });
-    const { state } = await started(cookie);
-    const res = await complete(cookie, { state, params: { account: '77' } });
-    expect(res.statusCode, res.body).toBe(200);
-    const { location } = expectContract('connections.complete', res) as { location: string };
-    const target = new URL(location);
-    expect(target.origin).toBe(t.config.PUBLIC_ORIGIN);
-    expect(target.pathname).toBe('/o/landing/settings/connections');
-    expect(target.searchParams.get('connected')).toBe('fake');
-    const conns = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } });
-    expect(conns.json()).toHaveLength(1);
-  });
-
-  it('a value named state in params cannot replace the signed state', async () => {
-    const orgId = (await createOrg(t, 'Landing State', 'landing-state')).id;
-    const cookie = await inviteAndLogin(t, orgId, 'landing-state', 'owner', { type: 'org' });
-    const { state } = await started(cookie);
-    const res = await complete(cookie, { state, params: { state: 'forged', account: '78' } });
-    expect(res.statusCode, res.body).toBe(200);
-  });
-
-  it('refuses a forged state (400) and adds no connection', async () => {
-    const orgId = (await createOrg(t, 'Landing Forged', 'landing-forged')).id;
-    const cookie = await inviteAndLogin(t, orgId, 'landing-forged', 'owner', { type: 'org' });
-    const res = await complete(cookie, { state: 'forged.state', params: {} });
-    expect(res.statusCode).toBe(400);
-    const conns = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } });
-    expect(conns.json()).toEqual([]);
-  });
-
-  it('refuses a body without a state (400)', async () => {
-    expect((await complete(alice, { params: {} })).statusCode).toBe(400);
-  });
-
-  it('refuses a state started by someone else, in another org (403)', async () => {
-    const { state } = await started(alice);
-    const res = await complete(bob, { state, params: { account: '79' } });
-    expect(res.statusCode).toBe(403);
-  });
-
-  it('refuses a person who cannot connect (403, before the state is read) and no session (401)', async () => {
-    const orgId = (await createOrg(t, 'Landing Viewer', 'landing-viewer')).id;
-    const viewer = await inviteAndLogin(t, orgId, 'landing-viewer', 'viewer', { type: 'org' });
-    expect((await complete(viewer, { state: 'x', params: {} })).statusCode).toBe(403);
-    expect((await complete(undefined, { state: 'x', params: {} })).statusCode).toBe(401);
+  it('an install returns to the API callback, never a web landing page', async () => {
+    const u = (await install(alice)).json() as { url: string };
+    const redirect = new URL(new URL(u.url).searchParams.get('redirect_uri') ?? '');
+    expect(redirect.origin + redirect.pathname).toBe(`${t.config.PUBLIC_ORIGIN}/api/connections/fake/callback`);
   });
 });
