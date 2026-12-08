@@ -724,11 +724,11 @@ graph LR
 - Consumes: Task 16 `ProjectNotices` `missing` notice and Profile story.
 - Produces: Profile shows "Sign-in methods" only (`addFailed`/`removeFailed` banners stay; `linked`, `already_yours`, `linked_to_other` and the unlink dialog go); project runs index and run detail render the `missing` notice from `boardConnectionMissing`/`codeConnectionMissing` and no "Link your account" banner; `provider-return.$kind.$provider` kind `link` falls to the not-found page; mock provider DTOs offer token methods only.
 
-- [ ] **Step 1: Write failing tests**: Profile has no linked-accounts section or Link and Unlink action (BR-23); project runs index, run list and run detail show no link banner, and show the `missing` notice when the flag is true (BR-27, TC-27.4 absent otherwise); `provider-return/link/<provider>` renders not found; the GitHub App install return still works; mock provider connect options contain no OAuth method (BR-28).
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec vitest run src/app src/features src/screens`; expected FAIL.
-- [ ] **Step 3: Implement** the removals and the `missing` wiring; delete components together with their stories and tests.
-- [ ] **Step 4: Run** the tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `refactor(web): remove linked accounts UI`.
+- [x] **Step 1: Write failing tests**: Profile has no linked-accounts section or Link and Unlink action (BR-23); project runs index, run list and run detail show no link banner, and show the `missing` notice when the flag is true (BR-27, TC-27.4 absent otherwise); `provider-return/link/<provider>` renders not found; the GitHub App install return still works; mock provider connect options contain no OAuth method (BR-28).
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec vitest run src/app src/features src/screens`; expected FAIL.
+- [x] **Step 3: Implement** the removals and the `missing` wiring; delete components together with their stories and tests.
+- [x] **Step 4: Run** the tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `refactor(web): remove linked accounts UI`.
 
 ---
 

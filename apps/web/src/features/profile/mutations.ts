@@ -1,10 +1,8 @@
 import type { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { z } from 'zod';
-import { api } from '../api';
 import { authCall, authClient } from '../auth/client';
-import { rememberLinkingProvider } from './linkReturn';
-import { authAccountsKey, linkedAccountsKey } from './queries';
+import { authAccountsKey } from './queries';
 
 // No optimistic updates: the server decides refusals, so a row changes only after it has answered.
 
@@ -16,34 +14,6 @@ export const browser = {
 const PROFILE_PATH = '/profile';
 
 const AuthAccountIds = z.array(z.object({ id: z.string(), providerId: z.string() }));
-
-/** Starts a link: the server answers with the provider's address, and the page goes there. */
-export function useStartLink(): UseMutationResult<{ url: string }, ApiError, string> {
-  return useMutation<{ url: string }, ApiError, string>({
-    mutationFn: (provider) => api.me.startLink({ params: { provider } }),
-    onSuccess: ({ url }, provider) => {
-      // The way back names the outcome only; remember which provider was asked for.
-      rememberLinkingProvider(provider);
-      browser.assign(url);
-    },
-  });
-}
-
-/** Unlinks one account. The rows and every project's unlinked-provider notice are read again. */
-export function useUnlinkAccount(): UseMutationResult<null, ApiError, string> {
-  const queryClient = useQueryClient();
-  return useMutation<null, ApiError, string>({
-    mutationFn: (linkedAccountId) => api.me.unlink({ params: { linkedAccountId } }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: linkedAccountsKey }),
-        queryClient.invalidateQueries({
-          predicate: ({ queryKey }) => queryKey[0] === 'org' && queryKey[2] === 'projects',
-        }),
-      ]);
-    },
-  });
-}
 
 export interface SignInMethodTarget {
   id: string;

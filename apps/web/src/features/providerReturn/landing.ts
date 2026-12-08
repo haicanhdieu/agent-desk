@@ -1,10 +1,9 @@
 import type { ReturnRequest } from '@agentdesk/contracts';
 
-/** Which flow a provider's return belongs to: a connection for an org, or a person's own account link. */
-export type ProviderReturnKind = 'connect' | 'link';
+/** Which flow a provider's return belongs to: a connection for an org. */
+export type ProviderReturnKind = 'connect';
 
-export const isProviderReturnKind = (value: string): value is ProviderReturnKind =>
-  value === 'connect' || value === 'link';
+export const isProviderReturnKind = (value: string): value is ProviderReturnKind => value === 'connect';
 
 /** The address bar, a seam so a test sees what is left in it. */
 export const addressBar = {

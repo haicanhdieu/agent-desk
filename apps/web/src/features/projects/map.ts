@@ -9,6 +9,7 @@ import {
 import { ApiError } from '@agentdesk/contracts/client';
 import type { ProjectMenuProps, RepoBlockProps } from '@/components';
 import { triggerSideCopy, webhookReasonCopy, type SideNoun } from '@/mocks/connection';
+import type { MissingConnection } from '@/components/ProjectNotices';
 import type { ConnectionStatus, PollInterval, Project, TriggerMode } from '@/mocks/types';
 import type { ConnectionPanelProps, SideTriggerView } from '@/screens/DeskAgentPanels';
 import { relativeTime, timeLeft } from '../relativeTime';
@@ -169,33 +170,45 @@ export const providerDisplayName = (id: string, providers: readonly ProviderDto[
 
 /** The two lists the project banners are drawn from: each provider once, by what its connection needs. */
 export function projectNoticesOf(
-  dto: ProjectSides,
+  dto: ProjectSides & Partial<Pick<ProjectDto, 'boardConnectionMissing' | 'codeConnectionMissing'>>,
   providers: readonly ProviderDto[],
-): { needsReconnect: ProviderDto[]; unavailable: ProviderDto[] } {
+): { needsReconnect: ProviderDto[]; unavailable: ProviderDto[]; missing: MissingConnection[] } {
   const needsReconnect: ProviderDto[] = [];
   const unavailable: ProviderDto[] = [];
-  const add = (provider: string | null, health: ConnectionHealth) => {
-    if (provider === null || health === 'working') return;
+  const missing: MissingConnection[] = [];
+  const providerOf = (provider: string): ProviderDto =>
+    // A plugin that is gone has no entry in the catalog: the notice still names it, from its id.
+    providers.find((p) => p.id === provider) ?? {
+      id: provider,
+      displayName: providerDisplayName(provider, providers),
+      logo: null,
+      changeRequestLabel: 'Change request',
+      capabilities: { code: false, board: false, directory: false },
+      connect: [],
+      intake: [],
+      webhookTip: null,
+      docsUrl: null,
+    };
+  const add = (
+    provider: string | null,
+    health: ConnectionHealth,
+    isMissing: boolean,
+    kind: MissingConnection['kind'],
+  ) => {
+    if (provider === null) return;
+    // A removed connection has no health to report: its own notice says so.
+    if (isMissing) {
+      missing.push({ provider: providerOf(provider), kind });
+      return;
+    }
+    if (health === 'working') return;
     const list = health === 'needs_reconnect' ? needsReconnect : unavailable;
     if (list.some((p) => p.id === provider)) return;
-    // A plugin that is gone has no entry in the catalog: the notice still names it, from its id.
-    list.push(
-      providers.find((p) => p.id === provider) ?? {
-        id: provider,
-        displayName: providerDisplayName(provider, providers),
-        logo: null,
-        changeRequestLabel: 'Change request',
-        capabilities: { code: false, board: false, identity: false },
-        connect: [],
-        intake: [],
-        webhookTip: null,
-        docsUrl: null,
-      },
-    );
+    list.push(providerOf(provider));
   };
-  add(dto.codeProvider, dto.codeHealth);
-  add(dto.boardProvider, dto.boardHealth);
-  return { needsReconnect, unavailable };
+  add(dto.codeProvider, dto.codeHealth, dto.codeConnectionMissing === true, 'repository');
+  add(dto.boardProvider, dto.boardHealth, dto.boardConnectionMissing === true, 'board');
+  return { needsReconnect, unavailable, missing };
 }
 
 /** The side menu's Board block: "{Provider} · {account} / {board}" with its health; none while the connection is missing. */

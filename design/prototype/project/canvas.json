@@ -4762,78 +4762,6 @@
    "title": "Profile (failed to load)",
    "expand": "fill"
   },
-  "ProfileEmpty.dc.html": {
-   "x": 0,
-   "y": 146380,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (nothing to link)",
-   "expand": "fill"
-  },
-  "ProfileLinking.dc.html": {
-   "x": 1520,
-   "y": 146380,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (linking)",
-   "expand": "fill"
-  },
-  "ProfileLinkAnother.dc.html": {
-   "x": 3040,
-   "y": 146380,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (linking another account)",
-   "expand": "fill"
-  },
-  "ProfileLinkRefused.dc.html": {
-   "x": 0,
-   "y": 147360,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (link refused, another user)",
-   "expand": "fill"
-  },
-  "ProfileLinkRefusedOwn.dc.html": {
-   "x": 1520,
-   "y": 147360,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (link refused, already yours)",
-   "expand": "fill"
-  },
-  "ProfileUnavailable.dc.html": {
-   "x": 3040,
-   "y": 147360,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (provider unavailable)",
-   "expand": "fill"
-  },
-  "ProfileUnlinkConfirm.dc.html": {
-   "x": 0,
-   "y": 148340,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (unlink, confirm)",
-   "expand": "fill"
-  },
-  "ProfileUnlinking.dc.html": {
-   "x": 1520,
-   "y": 148340,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (unlinking)",
-   "expand": "fill"
-  },
-  "ProfileUnlinkFailed.dc.html": {
-   "x": 3040,
-   "y": 148340,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (unlink failed)",
-   "expand": "fill"
-  },
   "ProfileLastMethod.dc.html": {
    "x": 0,
    "y": 149320,
@@ -6126,15 +6054,6 @@
   "Profile.dc.html",
   "ProfileLoading.dc.html",
   "ProfileError.dc.html",
-  "ProfileEmpty.dc.html",
-  "ProfileLinking.dc.html",
-  "ProfileLinkAnother.dc.html",
-  "ProfileLinkRefused.dc.html",
-  "ProfileLinkRefusedOwn.dc.html",
-  "ProfileUnavailable.dc.html",
-  "ProfileUnlinkConfirm.dc.html",
-  "ProfileUnlinking.dc.html",
-  "ProfileUnlinkFailed.dc.html",
   "ProfileLastMethod.dc.html",
   "ProfileMethodAdding.dc.html",
   "ProfileMethodRemoveFailed.dc.html",

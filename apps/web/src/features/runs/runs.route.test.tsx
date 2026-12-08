@@ -1081,22 +1081,16 @@ describe('runs route, repository and board health', () => {
   });
 });
 
-describe('runs route, unlinked providers', () => {
+describe('runs route, removed connections and no link banner', () => {
   const flag = (over: Partial<ProjectDto>) => () => {
     const row = mockDb.state.projects.find((p) => p.id === projectId);
     if (!row) throw new Error('project missing');
     Object.assign(row, over);
   };
+  const removed = (provider: string, kind: 'board' | 'repository') =>
+    `This project's ${kind} connection was removed. Runs cannot start from it until an admin connects ${provider} again.`;
 
-  it('a member without a link sees "Link your {Provider} account" with Link to the Profile', async () => {
-    await renderRoute(`${base}/runs`, {
-      scenario: flag({ boardProvider: 'jira', boardLinkRequired: true }),
-    });
-    expect(await screen.findByText('Link your Jira account')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Link' })).toHaveAttribute('href', '/profile');
-  });
-
-  it('a mixed project names both providers', async () => {
+  it('shows no "Link your {Provider} account" banner even when the project still says a link is required (BR-23, TC-23.2)', async () => {
     await renderRoute(`${base}/runs`, {
       scenario: flag({
         boardProvider: 'jira',
@@ -1105,27 +1099,54 @@ describe('runs route, unlinked providers', () => {
         codeLinkRequired: true,
       }),
     });
-    expect(await screen.findByText('Link your Jira account')).toBeInTheDocument();
-    expect(screen.getByText('Link your GitHub account')).toBeInTheDocument();
-  });
-
-  it('names a provider once when the board and the code host are the same', async () => {
-    await renderRoute(`${base}/runs`, {
-      scenario: flag({
-        boardProvider: 'github',
-        codeProvider: 'github',
-        boardLinkRequired: true,
-        codeLinkRequired: true,
-      }),
-    });
-    expect(await screen.findByText('Link your GitHub account')).toBeInTheDocument();
-    expect(screen.getAllByText('Link your GitHub account')).toHaveLength(1);
-  });
-
-  it('a viewer sees no notice (flags false)', async () => {
-    await renderRoute(`${base}/runs`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
     expect(screen.queryByText(/^Link your /)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Link' })).toBeNull();
+  });
+
+  it('an admin with connection:create sees the not-connected notice with Open Connections (TC-27.1)', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: () => {
+        flag({ boardProvider: 'jira', codeProvider: 'github' })();
+        scenarios.projectConnectionMissing('board');
+      },
+    });
+    expect(await screen.findByText('Jira is not connected')).toBeInTheDocument();
+    expect(screen.getByText(removed('Jira', 'board'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
+      'href',
+      '/o/alice/settings/connections',
+    );
+  });
+
+  it('a member without connection:create sees the same notice and no Open Connections (TC-27.2)', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: () => {
+        applyProjectSpace(mockDb, { role: 'projectAdmin' });
+        flag({ boardProvider: 'jira', codeProvider: 'github' })();
+        scenarios.projectConnectionMissing('code');
+      },
+    });
+    expect(await screen.findByText('GitHub is not connected')).toBeInTheDocument();
+    expect(screen.getByText(removed('GitHub', 'repository'))).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
+  });
+
+  it('names both removed sides', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: () => {
+        flag({ boardProvider: 'jira', codeProvider: 'github' })();
+        scenarios.projectConnectionMissing('both');
+      },
+    });
+    expect(await screen.findByText('Jira is not connected')).toBeInTheDocument();
+    expect(screen.getByText('GitHub is not connected')).toBeInTheDocument();
+  });
+
+  it('shows no not-connected notice for a project whose connections are token or app based (TC-27.4)', async () => {
+    await renderRoute(`${base}/runs`);
+    await screen.findByRole('heading', { level: 1, name: 'Runs' });
+    expect(screen.queryByText(/is not connected$/)).toBeNull();
   });
 });
 

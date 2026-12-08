@@ -21,8 +21,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 663 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(663);
+  it('lists exactly the 654 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(654);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -247,27 +247,11 @@ describe('ticket ref and run ref boards (multi-provider projects)', () => {
   });
 });
 
-describe('Profile, sign-in methods and unlinked banner boards (linked accounts)', () => {
+describe('Profile, sign-in methods and unlinked banner boards', () => {
   const boards = [
-    ...[
-      '',
-      'Loading',
-      'Error',
-      'Empty',
-      'Linking',
-      'LinkAnother',
-      'LinkRefused',
-      'LinkRefusedOwn',
-      'Unavailable',
-      'UnlinkConfirm',
-      'Unlinking',
-      'UnlinkFailed',
-      'LastMethod',
-      'MethodAdding',
-      'MethodRemoveFailed',
-      'AccountMenu',
-      'Phone',
-    ].map((s) => `Profile${s}`),
+    ...['', 'Loading', 'Error', 'LastMethod', 'MethodAdding', 'MethodRemoveFailed', 'AccountMenu', 'Phone'].map(
+      (s) => `Profile${s}`,
+    ),
     'SignInMethods',
     'SignInSigningIn',
     'SignInError',
@@ -275,8 +259,8 @@ describe('Profile, sign-in methods and unlinked banner boards (linked accounts)'
     'RunsUnlinkedBanner',
   ];
 
-  it('registers the 22 boards of the prototype in canvas.json and the story ids together', () => {
-    expect(boards).toHaveLength(22);
+  it('registers the 13 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(13);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });

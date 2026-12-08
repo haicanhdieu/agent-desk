@@ -620,15 +620,6 @@ export const boardStories = {
   Profile: { title: profile, exportName: 'Profile' },
   ProfileLoading: { title: profile, exportName: 'ProfileLoading' },
   ProfileError: { title: profile, exportName: 'ProfileError' },
-  ProfileEmpty: { title: profile, exportName: 'ProfileEmpty' },
-  ProfileLinking: { title: profile, exportName: 'ProfileLinking' },
-  ProfileLinkAnother: { title: profile, exportName: 'ProfileLinkAnother' },
-  ProfileLinkRefused: { title: profile, exportName: 'ProfileLinkRefused' },
-  ProfileLinkRefusedOwn: { title: profile, exportName: 'ProfileLinkRefusedOwn' },
-  ProfileUnavailable: { title: profile, exportName: 'ProfileUnavailable' },
-  ProfileUnlinkConfirm: { title: profile, exportName: 'ProfileUnlinkConfirm' },
-  ProfileUnlinking: { title: profile, exportName: 'ProfileUnlinking' },
-  ProfileUnlinkFailed: { title: profile, exportName: 'ProfileUnlinkFailed' },
   ProfileLastMethod: { title: profile, exportName: 'ProfileLastMethod' },
   ProfileMethodAdding: { title: profile, exportName: 'ProfileMethodAdding' },
   ProfileMethodRemoveFailed: { title: profile, exportName: 'ProfileMethodRemoveFailed' },
@@ -848,10 +839,10 @@ export const stateStories = {
   PlatformAuditResourceLimits: { title: platform, exportName: 'PlatformAuditResourceLimits', board: 'PlatformAudit' },
   OrgAuditResourceLimits: { title: orgSettings, exportName: 'OrgAuditResourceLimits', board: 'OrgAudit' },
   DeskAuditResourceLimits: { title: desk, exportName: 'DeskAuditResourceLimits', board: 'DeskAudit' },
-  ProviderReturnWorking: { title: providerReturn, exportName: 'Working', board: 'ProfileLinking' },
+  ProviderReturnWorking: { title: providerReturn, exportName: 'Working', board: 'OrgConnections' },
   ProviderReturnNothingToFinish: { title: providerReturn, exportName: 'NothingToFinish', board: 'OrgConnections' },
   ProviderReturnFailed: { title: providerReturn, exportName: 'Failed', board: 'OrgConnections' },
-  ProviderReturnLinkFailed: { title: providerReturn, exportName: 'LinkFailed', board: 'ProfileLinking' },
+  ProviderReturnLinkFailed: { title: providerReturn, exportName: 'LinkFailed', board: 'OrgConnections' },
 } as const satisfies Record<string, BoardStory & { board: BoardName }>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

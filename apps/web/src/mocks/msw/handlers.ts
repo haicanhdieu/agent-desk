@@ -58,7 +58,7 @@ import {
 } from './agentsApi';
 import { connectWithForm, listProviders, reconnectConnection, webhookMock } from './connections';
 import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
-import { listLinkedAccounts, signInMethods, startLink, unlinkAccount } from './profile';
+import { signInMethods } from './profile';
 import type { MockRun } from '../dto/runs';
 import { assignmentFixtures, roleFixtures } from '../dto/access';
 import { boardFixtures } from '../dto/boards';
@@ -1689,22 +1689,18 @@ const impl: Impl = {
     pendingOfMine(params.invitationId).status = 'declined';
     return null;
   },
+  // Account linking is gone from the API (BR-24): the routes the contracts still list answer not found.
   'me.linkedAccounts': () => {
-    sessionUser();
-    return listLinkedAccounts();
+    throw notFound('Route');
   },
-  'me.startLink': ({ params }) => {
-    sessionUser();
-    return startLink(params.provider);
+  'me.startLink': () => {
+    throw notFound('Route');
   },
-  'me.completeLink': ({ params }) => {
-    sessionUser();
-    return { location: startLink(params.provider).url };
+  'me.completeLink': () => {
+    throw notFound('Route');
   },
-  'me.unlink': ({ params }) => {
-    sessionUser();
-    unlinkAccount(params.linkedAccountId);
-    return null;
+  'me.unlink': () => {
+    throw notFound('Route');
   },
 
   'platform.createOrg': ({ body }) => {

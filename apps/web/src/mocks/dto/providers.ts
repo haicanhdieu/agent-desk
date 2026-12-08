@@ -8,7 +8,7 @@ const github: ProviderDto = {
   displayName: 'GitHub',
   logo: null,
   changeRequestLabel: 'Pull request',
-  capabilities: { code: true, board: true, identity: true },
+  capabilities: { code: true, board: true, identity: false, directory: true },
   connect: [
     {
       kind: 'redirect',
@@ -36,7 +36,7 @@ const gitlab: ProviderDto = {
   displayName: 'GitLab',
   logo: null,
   changeRequestLabel: 'Merge request',
-  capabilities: { code: true, board: true, identity: true },
+  capabilities: { code: true, board: true, identity: false, directory: true },
   connect: [
     {
       kind: 'form',
@@ -60,7 +60,7 @@ const jira: ProviderDto = {
   displayName: 'Jira',
   logo: null,
   changeRequestLabel: 'Change request',
-  capabilities: { code: false, board: true, identity: false },
+  capabilities: { code: false, board: true, identity: false, directory: true },
   connect: [
     {
       kind: 'form',
@@ -85,7 +85,7 @@ const trello: ProviderDto = {
   displayName: 'Trello',
   logo: null,
   changeRequestLabel: 'Change request',
-  capabilities: { code: false, board: true, identity: false },
+  capabilities: { code: false, board: true, identity: false, directory: true },
   connect: [
     {
       kind: 'form',
@@ -109,7 +109,7 @@ const fake: ProviderDto = {
   displayName: 'Fake',
   logo: null,
   changeRequestLabel: 'Pull request',
-  capabilities: { code: true, board: true, identity: true },
+  capabilities: { code: true, board: true, identity: false, directory: true },
   connect: [
     {
       kind: 'redirect',
@@ -129,7 +129,7 @@ const fakeBoard: ProviderDto = {
   displayName: 'Fake Board',
   logo: null,
   changeRequestLabel: 'Change request',
-  capabilities: { code: false, board: true, identity: false },
+  capabilities: { code: false, board: true, identity: false, directory: true },
   connect: [
     {
       kind: 'form',

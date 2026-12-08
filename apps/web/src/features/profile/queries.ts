@@ -3,27 +3,12 @@ import { apiErrorFromResponse } from '@agentdesk/contracts/client';
 import { queryOptions } from '@tanstack/react-query';
 import { z } from 'zod';
 import type { SignInMethodView } from '@/components/SignInMethodRow';
-import { api } from '../api';
 import { authCall, authClient } from '../auth/client';
 
 // Profile belongs to the person, not to an org: every key starts with `['session']` (frontend.md §3).
 
-export const linkedAccountsKey = ['session', 'linkedAccounts'] as const;
-export const profileProvidersKey = ['session', 'providers'] as const;
 export const signInMethodsKey = ['session', 'signInMethods'] as const;
 export const authAccountsKey = ['session', 'authAccounts'] as const;
-
-/** The person's linked accounts per identity provider, and the projects that need one. */
-export const linkedAccountsQuery = queryOptions({
-  queryKey: linkedAccountsKey,
-  queryFn: () => api.me.linkedAccounts(),
-});
-
-/** The providers installed on this deployment: their names and logos label the groups. */
-export const profileProvidersQuery = queryOptions({
-  queryKey: profileProvidersKey,
-  queryFn: () => api.providers.list(),
-});
 
 /**
  * The methods the deployment offers (GitHub and the configured OIDC providers). The route is public and sits outside the

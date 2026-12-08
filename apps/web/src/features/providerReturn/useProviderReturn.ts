@@ -15,17 +15,14 @@ export const landing = {
   go: (path: string): void => window.location.replace(path),
 };
 
-// One call per state, however many times the page mounts: a link state works once, so a second call would be refused.
+// One call per state, however many times the page mounts: a state works once, so a second call would be refused.
 const calls = new Map<string, Promise<ReturnResponse>>();
 
 function completeOnce(kind: ProviderReturnKind, provider: string, body: ReturnRequest): Promise<ReturnResponse> {
   const key = `${kind}:${provider}:${body.state}`;
   const found = calls.get(key);
   if (found) return found;
-  const started =
-    kind === 'connect'
-      ? api.connections.complete({ params: { provider }, body })
-      : api.me.completeLink({ params: { provider }, body });
+  const started = api.connections.complete({ params: { provider }, body });
   calls.set(key, started);
   return started;
 }

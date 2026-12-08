@@ -2,8 +2,6 @@ import type { ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { userEvent, within } from 'storybook/test';
 import { projects, user } from '@/mocks';
-import { linkedAccountFixtures, linkedAccountShowcase } from '@/mocks/dto/linkedAccounts';
-import { providerFixtures } from '@/mocks/dto/providers';
 import { profileSignInMethods } from '@/mocks/dto/signInMethods';
 import { Profile as ProfileScreen, type ProfileProps } from './Profile';
 import { Projects } from './Projects';
@@ -22,8 +20,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const { githubWork } = linkedAccountShowcase;
-
 /** The page in the shell without an organization: no switcher crumb and no side menu, breadcrumb "Profile". */
 function Frame({ height = 900, children }: { height?: number; children: ReactNode }) {
   return (
@@ -36,26 +32,17 @@ function Frame({ height = 900, children }: { height?: number; children: ReactNod
 const screen = (over: Partial<ProfileProps> = {}) => (
   <ProfileScreen
     state="ready"
-    providers={providerFixtures}
-    groups={linkedAccountFixtures}
     methods={profileSignInMethods}
     onRetry={noop}
-    onLink={noop}
-    onUnlink={noop}
     onAddMethod={noop}
     onRemoveMethod={noop}
-    onConfirmUnlink={noop}
-    onCancelUnlink={noop}
-    unlink={null}
     {...over}
   />
 );
 const page = (over: Partial<ProfileProps> = {}) => <Frame>{screen(over)}</Frame>;
 
-const confirming = { account: githubWork, providerId: 'github' } as const;
-
 export const Profile: Story = {
-  name: 'Profile: sign-in methods and linked accounts',
+  name: 'Profile: sign-in methods',
   render: () => page(),
 };
 export const ProfileLoading: Story = {
@@ -66,46 +53,10 @@ export const ProfileError: Story = {
   name: 'Profile, failed to load',
   render: () => page({ state: 'error', requestId: REQUEST_ID }),
 };
-export const ProfileEmpty: Story = {
-  name: 'Profile, nothing to link',
-  render: () => page({ groups: [] }),
-};
 /** Sign-in methods only: accounts are no longer linked here. */
 export const ProfileSignInOnly: Story = {
   name: 'Profile, sign-in methods only',
-  render: () => page({ groups: [] }),
-};
-export const ProfileLinking: Story = {
-  name: 'Profile, linking the first account',
-  render: () => page({ linkingProviderId: 'gitlab' }),
-};
-export const ProfileLinkAnother: Story = {
-  name: 'Profile, linking another account',
-  render: () => page({ linkingProviderId: 'github' }),
-};
-export const ProfileLinkRefused: Story = {
-  name: 'Profile, link refused: the account belongs to another user',
-  render: () => page({ banner: { kind: 'linked_to_other', providerId: 'gitlab' } }),
-};
-export const ProfileLinkRefusedOwn: Story = {
-  name: 'Profile, link refused: already linked to you',
-  render: () => page({ banner: { kind: 'already_yours', login: githubWork.login } }),
-};
-export const ProfileUnavailable: Story = {
-  name: 'Profile, a provider is unavailable',
-  render: () => page({ unavailableProviderIds: ['jira'] }),
-};
-export const ProfileUnlinkConfirm: Story = {
-  name: 'Profile, unlink asks first',
-  render: () => page({ unlink: { ...confirming, phase: 'confirm' } }),
-};
-export const ProfileUnlinking: Story = {
-  name: 'Profile, unlinking',
-  render: () => page({ unlink: { ...confirming, phase: 'unlinking' } }),
-};
-export const ProfileUnlinkFailed: Story = {
-  name: 'Profile, unlink failed',
-  render: () => page({ unlink: { ...confirming, phase: 'failed', requestId: REQUEST_ID } }),
+  render: () => page(),
 };
 export const ProfileLastMethod: Story = {
   name: 'Profile, the last sign-in method cannot be removed',
