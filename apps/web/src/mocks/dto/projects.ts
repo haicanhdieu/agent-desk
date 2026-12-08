@@ -195,6 +195,79 @@ export const projectConnectionFixtures: Record<string, ProjectConnectionDto> = {
   },
 };
 
+const hooked = { status: 'registered', reason: null, checkedAt: '2026-11-12T14:00:00.000Z' } as const;
+const noHook = { status: 'not_applicable', reason: null, checkedAt: null } as const;
+const polling = (intervalSeconds: 300 | 600 | 900 | 1800, lastError: string | null = null) => ({
+  intervalSeconds,
+  lastCheckedAt: '2026-11-12T14:11:40.000Z',
+  lastError,
+  pausedReason: null,
+  nextPollAt: '2026-11-12T14:21:40.000Z',
+});
+const heard = { lastEventAt: '2026-11-12T14:10:00.000Z', lastEventAction: 'issue_comment.created' };
+
+/**
+ * The sides of a project as `ProjectConnectionDto` reads them for trigger mode per side (#434): a mixed project, a
+ * Webhook side whose hook is gone, a hook still being checked, a Polling side whose last setup failed, a side that can
+ * only poll, and an app-level side.
+ */
+export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
+  mixed: {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: hooked,
+    webhook: heard,
+    polling: null,
+    code: {
+      mode: 'polling',
+      modes: ['webhook', 'polling'],
+      registration: noHook,
+      webhook: null,
+      polling: polling(600),
+    },
+  },
+  webhookMissing: {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: { status: 'failed', reason: 'no_permission', checkedAt: '2026-11-12T14:00:00.000Z' },
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+    code: null,
+  },
+  checking: {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: { status: 'pending', reason: null, checkedAt: null },
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+    code: null,
+  },
+  lastFailure: {
+    mode: 'polling',
+    modes: ['webhook', 'polling'],
+    registration: { status: 'failed', reason: 'rate_limited', checkedAt: '2026-11-12T14:00:00.000Z' },
+    webhook: null,
+    polling: polling(300),
+    code: null,
+  },
+  pollingOnly: {
+    mode: 'polling',
+    modes: ['polling'],
+    registration: { status: 'skipped', reason: 'secret_missing', checkedAt: '2026-11-12T14:00:00.000Z' },
+    webhook: null,
+    polling: polling(900),
+    code: null,
+  },
+  appLevel: {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: noHook,
+    webhook: heard,
+    polling: null,
+    code: null,
+  },
+};
+
 // Mirrors mocks/ignored.ts (RunsProblems "Ignored commands"). `outcome` is the router's `ignored_*` value the mapper words.
 const ignored = (
   n: number,

@@ -17,11 +17,12 @@ const modules = Object.values(import.meta.glob<StoryModule>('../screens/*.storie
 const boardModules = [
   ...modules,
   ...Object.values(import.meta.glob<StoryModule>('../components/Pagination.stories.tsx', { eager: true })),
+  ...Object.values(import.meta.glob<StoryModule>('../components/ConnectionRow.stories.tsx', { eager: true })),
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 631 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(631);
+  it('lists exactly the 645 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(645);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 

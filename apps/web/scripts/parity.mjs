@@ -622,6 +622,20 @@ const stories = {
   PlatformSystemPromptRestoreRestoring: ['Screens/System prompt', 'PlatformSystemPromptRestoreRestoring'],
   PlatformSystemPromptRestoreError: ['Screens/System prompt', 'PlatformSystemPromptRestoreError'],
   PlatformSystemPromptRestored: ['Screens/System prompt', 'PlatformSystemPromptRestored'],
+  DeskAgentConnectionSame: ['Screens/Desk', 'DeskAgentConnectionSame'],
+  DeskAgentConnectionMixed: ['Screens/Desk', 'DeskAgentConnectionMixed'],
+  DeskAgentConnectionSettingUp: ['Screens/Desk', 'DeskAgentConnectionSettingUp'],
+  DeskAgentConnectionWebhookFailed: ['Screens/Desk', 'DeskAgentConnectionWebhookFailed'],
+  DeskAgentConnectionLastFailure: ['Screens/Desk', 'DeskAgentConnectionLastFailure'],
+  DeskAgentConnectionWebhookUnavailable: ['Screens/Desk', 'DeskAgentConnectionWebhookUnavailable'],
+  DeskAgentConnectionWebhookMissing: ['Screens/Desk', 'DeskAgentConnectionWebhookMissing'],
+  DeskAgentConnectionChecking: ['Screens/Desk', 'DeskAgentConnectionChecking'],
+  DeskAgentConnectionAppLevel: ['Screens/Desk', 'DeskAgentConnectionAppLevel'],
+  DeskAgentConnectionReadOnly: ['Screens/Desk', 'DeskAgentConnectionReadOnly'],
+  DeskAgentConnectionSaveError: ['Screens/Desk', 'DeskAgentConnectionSaveError'],
+  DeskAgentConnectionLoading: ['Screens/Desk', 'DeskAgentConnectionLoading'],
+  DeskAgentConnectionError: ['Screens/Desk', 'DeskAgentConnectionError'],
+  OrgConnectionsWebhook: ['Components/ConnectionRow', 'OrgConnectionsWebhook'],
 };
 
 const types = {

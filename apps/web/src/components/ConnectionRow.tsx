@@ -1,5 +1,6 @@
 import type { ConnectionDto, ProviderDto } from '@agentdesk/contracts';
 import { Button, Icon, IconButton, InlineStatus, Popover } from '@/ds';
+import { webhookReasonCopy } from '@/mocks/connection';
 import { CapabilityChips } from './CapabilityChips';
 import { ProviderMark } from './ProviderMark';
 import { useRowMenu } from './useRowMenu';
@@ -12,6 +13,19 @@ export interface ConnectionRowProps {
   /** Whether the viewer may reconnect it (the permission to manage connections). */
   canManage: boolean;
   onReconnect: (connection: ConnectionDto) => void;
+  /** What the connection says about webhooks; defaults to `connection.webhook`. */
+  webhook?: ConnectionDto['webhook'];
+}
+
+/** The line about webhooks of a connection: off with the reason, sent by the app, or nothing (one hook per target). */
+function webhookLine(webhook: ConnectionDto['webhook'], provider: string): string | null {
+  if (!webhook.available) {
+    const why = webhook.reason
+      ? webhookReasonCopy(webhook.reason, 'repository', provider).reason
+      : 'this connection cannot receive them';
+    return `Webhooks off: ${why}`;
+  }
+  return webhook.delivery === 'app_level' ? 'Webhooks sent by the app' : null;
 }
 
 const HEALTH = {
@@ -27,13 +41,14 @@ const nameOf = (id: string) => `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
  * One connection of the organization: the tool, its account, what it is used for, how it was made and who it acts as,
  * its health, and (for a viewer who may manage connections) Reconnect. As a list item; text only, never HTML.
  */
-export function ConnectionRow({ connection, provider, canManage, onReconnect }: ConnectionRowProps) {
+export function ConnectionRow({ connection, provider, canManage, onReconnect, webhook }: ConnectionRowProps) {
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
   const name = provider?.displayName ?? nameOf(connection.provider);
   const health = HEALTH[connection.health];
   const canReconnect = canManage && provider !== null && connection.health !== 'unavailable';
   const label = `Actions for ${name} connection`;
   const madeWith = [connection.method?.label, connection.actingAs && `as ${connection.actingAs}`].filter(Boolean);
+  const hookLine = connection.health === 'working' ? webhookLine(webhook ?? connection.webhook, name) : null;
 
   return (
     <li className={styles.row} aria-label={`${name} connection`}>
@@ -67,6 +82,7 @@ export function ConnectionRow({ connection, provider, canManage, onReconnect }: 
         {connection.health === 'working' && connection.connectedBy !== null && (
           <span className={styles.detail}>Connected by {connection.connectedBy}</span>
         )}
+        {hookLine && <span className={styles.detail}>{hookLine}</span>}
       </div>
       <span className={styles.status} data-label="Status">
         <InlineStatus tone={health.tone} icon={<Icon name={health.icon} size={12} />}>

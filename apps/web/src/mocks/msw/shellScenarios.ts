@@ -3,6 +3,7 @@ import { roleFixtures } from '../dto/access';
 import { agentsFixture, manyAgents } from '../dto/agents';
 import { agentListId, ids } from '../dto/ids';
 import { defaultTriggerState, mockDb, type InvitationRow, type MockState } from './db';
+import { resetWebhookMock, webhookMock } from './connections';
 import { applyOnboardingScenario } from './onboardingScenarios';
 
 // The mock scenarios of the side-menu shell (spec "E2E requirements"). A spec picks one through sessionStorage
@@ -41,6 +42,10 @@ export const SHELL_SCENARIOS = [
   'memberOthersRuns',
   'phoneLongNames',
   'phoneLongAgentName',
+  'webhookMixed',
+  'webhookSaveFailsOnce',
+  'webhookMissing',
+  'webhookPending',
 ] as const;
 export type ShellScenario = (typeof SHELL_SCENARIOS)[number];
 
@@ -400,9 +405,39 @@ const seeders: Record<ShellScenario, () => void> = {
       acceptedAt: null,
     });
   },
+  // Trigger mode per side: invoicer-api has its board and its repository on different connections, the board on
+  // Webhook and the repository on Polling every 10 minutes.
+  webhookMixed() {
+    applyOnboardingScenario('singleOrg');
+    Object.assign(projectOf(P1), {
+      boardConnectionId: ids.connection.dev,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'polling',
+      codePollIntervalSeconds: 600,
+    });
+  },
+  // The provider refuses the first Webhook save with a 400 at the side; the retry works.
+  webhookSaveFailsOnce() {
+    applyOnboardingScenario('singleOrg');
+    projectOf(P1).triggerMode = 'polling';
+    webhookMock.saveFailsOnce = true;
+  },
+  // A saved Webhook with no hook: the warning and Switch to polling.
+  webhookMissing() {
+    applyOnboardingScenario('singleOrg');
+    projectOf(P1).triggerMode = 'webhook';
+    webhookMock.missingHook = true;
+  },
+  // A Webhook side that reads pending for two refetches, then registered.
+  webhookPending() {
+    applyOnboardingScenario('singleOrg');
+    projectOf(P1).triggerMode = 'webhook';
+    webhookMock.pendingReads = 2;
+  },
 };
 
 /** Resets the store and seeds `scenario`. */
 export function applyShellScenario(scenario: ShellScenario): void {
+  resetWebhookMock();
   seeders[scenario]();
 }

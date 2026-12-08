@@ -656,6 +656,21 @@ export const boardStories = {
   PlatformSystemPromptRestoreRestoring: { title: systemPrompt, exportName: 'PlatformSystemPromptRestoreRestoring' },
   PlatformSystemPromptRestoreError: { title: systemPrompt, exportName: 'PlatformSystemPromptRestoreError' },
   PlatformSystemPromptRestored: { title: systemPrompt, exportName: 'PlatformSystemPromptRestored' },
+  // Trigger mode per side (#434): the desk panel and the connection row.
+  DeskAgentConnectionSame: { title: desk, exportName: 'DeskAgentConnectionSame' },
+  DeskAgentConnectionMixed: { title: desk, exportName: 'DeskAgentConnectionMixed' },
+  DeskAgentConnectionSettingUp: { title: desk, exportName: 'DeskAgentConnectionSettingUp' },
+  DeskAgentConnectionWebhookFailed: { title: desk, exportName: 'DeskAgentConnectionWebhookFailed' },
+  DeskAgentConnectionLastFailure: { title: desk, exportName: 'DeskAgentConnectionLastFailure' },
+  DeskAgentConnectionWebhookUnavailable: { title: desk, exportName: 'DeskAgentConnectionWebhookUnavailable' },
+  DeskAgentConnectionWebhookMissing: { title: desk, exportName: 'DeskAgentConnectionWebhookMissing' },
+  DeskAgentConnectionChecking: { title: desk, exportName: 'DeskAgentConnectionChecking' },
+  DeskAgentConnectionAppLevel: { title: desk, exportName: 'DeskAgentConnectionAppLevel' },
+  DeskAgentConnectionReadOnly: { title: desk, exportName: 'DeskAgentConnectionReadOnly' },
+  DeskAgentConnectionSaveError: { title: desk, exportName: 'DeskAgentConnectionSaveError' },
+  DeskAgentConnectionLoading: { title: desk, exportName: 'DeskAgentConnectionLoading' },
+  DeskAgentConnectionError: { title: desk, exportName: 'DeskAgentConnectionError' },
+  OrgConnectionsWebhook: { title: 'Components/ConnectionRow', exportName: 'OrgConnectionsWebhook' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;

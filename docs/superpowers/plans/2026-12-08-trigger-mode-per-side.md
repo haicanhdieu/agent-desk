@@ -577,11 +577,11 @@ Storybook first is a blocker from the spec: Tasks 15, 16 and 17 wait for this ta
 - Produces (`mocks/connection.ts`): `webhookReasonCopy(reason: WebhookReason, noun: 'repository' | 'board', provider: string): { reason: string; fix: string }` with the spec's reason/fix table verbatim, and the per-side copy constants from the spec (same-connection help, mode help, warning, checking, app-level, last failure). Fixtures and MSW scenarios: side states, failed-save problem (400 with side pointer) then retry success, warning after re-check, two projects on one repo, a read-only reader, a pending side that flips on refetch.
 - Stories: Components/TriggerModeSetting `Default, SettingUp, SetupFailed, Unavailable, LastFailure, Checking, AppLevel, ReadOnly, Error`; Screens/desk the 13 `DeskAgentConnection*` boards; Components/ConnectionRow `OrgConnectionsWebhook`. Each new board registered in `canvas.json`, `screens/storyIds.ts` and `scripts/parity.mjs` together.
 
-- [ ] **Step 1: Write failing tests.** `TriggerModeSetting.test.tsx`: `one available mode shows text and no mode control`; `readOnly shows "Polling · check every 10 min" and no control`; `setting_up disables the controls and shows "Setting up the webhook…"`; `setupFailed is role=alert with reason, fix and tip`; `Setup guide link has target _blank and rel "noopener noreferrer", hidden without href`; `tip is rendered as text (markup shown literally)`. `contract.test.ts`: new fixtures parse.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- TriggerModeSetting contract`; expect FAIL.
-- [ ] **Step 3: Implement** the components, fixtures, scenarios, stories and registrations.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/web test -- TriggerModeSetting contract stories`, `pnpm --filter @agentdesk/web parity`, `pnpm --filter @agentdesk/web typecheck`; expect PASS (story smoke + axe green, parity lists each new board).
-- [ ] **Step 5: Commit** `feat(web): stories for per-side trigger mode on the desk and connection rows`.
+- [x] **Step 1: Write failing tests.** `TriggerModeSetting.test.tsx`: `one available mode shows text and no mode control`; `readOnly shows "Polling · check every 10 min" and no control`; `setting_up disables the controls and shows "Setting up the webhook…"`; `setupFailed is role=alert with reason, fix and tip`; `Setup guide link has target _blank and rel "noopener noreferrer", hidden without href`; `tip is rendered as text (markup shown literally)`. `contract.test.ts`: new fixtures parse.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- TriggerModeSetting contract`; expect FAIL.
+- [x] **Step 3: Implement** the components, fixtures, scenarios, stories and registrations.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/web test -- TriggerModeSetting contract stories`, `pnpm --filter @agentdesk/web parity`, `pnpm --filter @agentdesk/web typecheck`; expect PASS (story smoke + axe green, parity lists each new board).
+- [x] **Step 5: Commit** `feat(web): stories for per-side trigger mode on the desk and connection rows`.
 
 ### Task 14: Storybook: setup step mode groups, SetupReady and compact status boards
 

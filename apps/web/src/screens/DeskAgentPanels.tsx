@@ -31,8 +31,8 @@ import {
   type DeleteAgentDialogProps,
   type ResourceSummaryProps,
 } from '@/components';
-import type { ConnectionHealth, RunnerSize } from '@agentdesk/contracts';
-import { connectionCopy as c } from '@/mocks/connection';
+import type { ConnectionHealth, RunnerSize, WebhookRegistrationStatus } from '@agentdesk/contracts';
+import { DEFAULT_POLL_INTERVAL, connectionCopy as c, triggerSideCopy as t } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import styles from './Screens.module.css';
 import { deleteProjectBody } from './deleteProjectCopy';
@@ -184,11 +184,109 @@ function SideStatus({ health }: { health: ConnectionHealth }) {
   );
 }
 
+/** One side's trigger as the Repository and board tab shows it (mapped from `ProjectConnectionDto`, spec "Data on screen"). */
+export interface SideTriggerView {
+  mode: TriggerMode;
+  interval: PollInterval;
+  /** The modes this side's connection can use; without `webhook` the option is hidden and `registration` says why. */
+  modes: TriggerMode[];
+  /** `reason` and `fix` are already worded (`webhookReasonCopy`); `reason` is null when nothing went wrong. */
+  registration: { status: WebhookRegistrationStatus; reason: string | null; fix?: string };
+  /** A saved Webhook with no working hook: the banner above the side's connection rows. */
+  warning?: { title: string; body: string };
+  /** The last webhook event, worded ("comment, 2 min ago, accepted (webhook)"); absent reads "none yet" on a Webhook side. */
+  lastEvent?: string;
+  /** The last poll, worded ("20s ago, no new comments (polling)"). */
+  lastChecked?: string;
+  /** The plugin's `webhookTip`, plain text. */
+  tip?: string;
+  /** The plugin's `docsUrl`, for the "Setup guide" link. */
+  docsUrl?: string;
+  /** The side's connection delivers webhooks for the whole app: Webhook needs no hook of its own. */
+  appLevel?: boolean;
+  /** No `project:update`: the mode is text. */
+  readOnly: boolean;
+  /** A save is in flight: the latest pick shows and the controls are off. */
+  saving?: boolean;
+  /** The save of Webhook just failed with a reason from the provider. */
+  setupFailed?: { reason: string; fix: string };
+  /** Any other save error, from the problem title. */
+  error?: string;
+}
+
+type TriggerSide = 'board' | 'code';
+
+const NOUN = { board: 'board', code: 'repository' } as const;
+
+/** The Trigger mode row, its Last event / Last checked row and the warning, for one side. */
+function sideRows(
+  side: TriggerSide,
+  view: SideTriggerView,
+  same: boolean,
+  onSave: (side: TriggerSide, next: { mode: TriggerMode; interval: PollInterval }) => void,
+) {
+  const noun = NOUN[side];
+  const { registration } = view;
+  const hasWebhook = view.modes.includes('webhook');
+  const pending = view.mode === 'webhook' && registration.status === 'pending';
+  const failedBefore = view.mode === 'polling' && ['failed', 'skipped'].includes(registration.status);
+  const problem = registration.reason
+    ? { reason: registration.reason, fix: registration.fix ?? '', tip: view.tip, href: view.docsUrl }
+    : undefined;
+  const row = (
+    <TriggerModeSetting
+      label={side === 'board' ? t.boardLabel : t.repositoryLabel}
+      mode={view.mode}
+      interval={view.interval}
+      modes={view.modes}
+      onChange={(next) => onSave(side, next)}
+      readOnly={view.readOnly}
+      state={view.saving && view.mode === 'webhook' ? 'setting_up' : pending ? 'checking' : 'idle'}
+      unavailable={!hasWebhook && problem ? problem : undefined}
+      lastFailure={hasWebhook && failedBefore && problem ? { ...problem, fix: problem.fix ?? '' } : undefined}
+      setupFailed={view.setupFailed ? { ...view.setupFailed, tip: view.tip, href: view.docsUrl } : undefined}
+      appLevelNote={view.appLevel ? t.appLevel(noun) : undefined}
+      help={same ? t.sameConnectionHelp : t.modeHelp}
+      error={view.error}
+    />
+  );
+  const heard =
+    view.mode === 'webhook'
+      ? {
+          term: 'Last event',
+          text: pending ? t.checking : (view.lastEvent ?? t.lastEventNone),
+          ok: !pending && view.lastEvent !== undefined && !view.warning,
+        }
+      : view.lastChecked !== undefined
+        ? { term: 'Last checked', text: view.lastChecked, ok: true }
+        : undefined;
+  const items = [
+    { term: c.triggerModeTerm, value: row },
+    ...(heard
+      ? [
+          {
+            term: heard.term,
+            value: heard.ok ? (
+              <InlineStatus tone="ok" icon={<StatusIcon status="succeeded" size={12} />}>
+                {heard.text}
+              </InlineStatus>
+            ) : (
+              <span className="muted">{heard.text}</span>
+            ),
+          },
+        ]
+      : []),
+  ];
+  return { items };
+}
+
 export interface ConnectionPanelProps {
   /** `loading` and `error` replace the blocks; the other tabs are unaffected. */
   state?: 'ready' | 'loading' | 'error';
   error?: { requestId?: string };
   onRetry?(): void;
+  /** Repository and board are on one connection: one Trigger mode row, in the Board section, covers both. */
+  sameConnection?: boolean;
   /** Where agents write code: "{Provider}, {account}", its health, the repository and its default branch. */
   repository: {
     connection: string;
@@ -196,13 +294,27 @@ export interface ConnectionPanelProps {
     repo: string;
     defaultBranch: string;
     branchNote?: string;
+    /** Only when the sides differ: the repository's own trigger. */
+    trigger?: SideTriggerView;
   };
   /** Where commands come from: "{Provider}, {account}", its health, the board and its last event. */
-  board: { connection: string; health: ConnectionHealth; name: string; lastEvent?: string };
-  mode: TriggerMode;
-  interval: PollInterval;
-  onTriggerChange(next: { mode: TriggerMode; interval: PollInterval }): void;
+  board: {
+    connection: string;
+    health: ConnectionHealth;
+    name: string;
+    lastEvent?: string;
+    /** Without it the panel builds the board's trigger from `mode`, `interval` and `onTriggerChange`. */
+    trigger?: SideTriggerView;
+  };
+  /** The trigger when `board.trigger` is not given (the older, project-wide control). */
+  mode?: TriggerMode;
+  interval?: PollInterval;
+  onTriggerChange?(next: { mode: TriggerMode; interval: PollInterval }): void;
   triggerError?: string;
+  /** A side picked a mode or an interval. */
+  onSave?(side: TriggerSide, next: { mode: TriggerMode; interval: PollInterval }): void;
+  /** The warning's action: save Polling for the side at once. */
+  onSwitchToPolling?(side: TriggerSide): void;
   onCheckNow?(): void;
   checkingNow?: boolean;
   checkNowError?: string;
@@ -218,24 +330,77 @@ export function ConnectionPanel({
   state = 'ready',
   error,
   onRetry,
+  sameConnection = true,
   repository,
   board,
-  mode,
-  interval,
+  mode = 'webhook',
+  interval = DEFAULT_POLL_INTERVAL,
   onTriggerChange,
   triggerError,
+  onSave,
+  onSwitchToPolling,
   onCheckNow,
   checkingNow = false,
   checkNowError,
   lead,
 }: ConnectionPanelProps) {
+  const save = (side: TriggerSide, next: { mode: TriggerMode; interval: PollInterval }) => {
+    onSave?.(side, next);
+    onTriggerChange?.(next);
+  };
+  // The older callers pass one project-wide mode: it becomes the board's trigger.
+  const boardTrigger: SideTriggerView = board.trigger ?? {
+    mode,
+    interval,
+    modes: ['webhook', 'polling'],
+    registration: { status: 'not_applicable', reason: null },
+    ...(mode === 'polling' ? { lastChecked: board.lastEvent } : { lastEvent: board.lastEvent }),
+    readOnly: false,
+    error: triggerError,
+  };
+  const sides = [
+    ...(repository.trigger ? [{ side: 'code' as const, view: repository.trigger }] : []),
+    { side: 'board' as const, view: boardTrigger },
+  ];
+  const polling = sides.some((s) => s.view.mode === 'polling');
+  const rows = (side: TriggerSide) => {
+    const found = sides.find((s) => s.side === side);
+    return found ? sideRows(side, found.view, sameConnection, save).items : [];
+  };
+  const warning = (side: TriggerSide) => {
+    const view = sides.find((s) => s.side === side)?.view;
+    if (!view?.warning) return null;
+    return (
+      <Banner
+        tone="warn"
+        icon={<Icon name="warning" size={16} />}
+        title={view.warning.title}
+        live="polite"
+        actions={
+          view.readOnly ? undefined : (
+            <Button size="sm" onClick={() => onSwitchToPolling?.(side)}>
+              {c.switchToPolling}
+            </Button>
+          )
+        }
+      >
+        {view.warning.body}
+      </Banner>
+    );
+  };
+  const loading = (label: string) => (
+    <div role="status" aria-label={label} aria-busy="true" className={styles.agentLoading}>
+      <Skeleton variant="text" lines={4} width="70%" />
+    </div>
+  );
   return (
     <PanelScroll label="Repository and board" lead={lead}>
       <div className={styles.agentPanelBody}>
         {state === 'loading' && (
-          <div role="status" aria-label="Loading the connections" aria-busy="true" className={styles.agentLoading}>
-            <Skeleton variant="text" lines={4} width="70%" />
-          </div>
+          <>
+            {loading(t.loading.repository)}
+            {loading(t.loading.board)}
+          </>
         )}
         {state === 'error' && (
           <Banner
@@ -244,13 +409,14 @@ export function ConnectionPanel({
             live="assertive"
             actions={<Button onClick={onRetry}>Retry</Button>}
           >
-            <span>Could not load the connections. Try again.</span>
+            <span>{t.loadError}</span>
             {error?.requestId && <span className="mono">Request ID: {error.requestId}</span>}
           </Banner>
         )}
         {state === 'ready' && (
           <>
             <SettingsSection nested title="Repository" description="Where agents write code.">
+              {warning('code')}
               <KeyValue
                 termWidth={150}
                 items={[
@@ -266,46 +432,27 @@ export function ConnectionPanel({
                       </>
                     ),
                   },
+                  ...rows('code'),
                 ]}
               />
             </SettingsSection>
             <SettingsSection nested title="Board" description="Where commands come from.">
+              {warning('board')}
               <KeyValue
                 termWidth={150}
                 items={[
                   { term: 'Connection', value: board.connection },
                   { term: 'Status', value: <SideStatus health={board.health} /> },
                   { term: 'Board', value: <span className="mono">{board.name}</span> },
-                  {
-                    term: c.triggerModeTerm,
-                    value: (
-                      <TriggerModeSetting
-                        mode={mode}
-                        interval={interval}
-                        onChange={onTriggerChange}
-                        error={triggerError}
-                      />
-                    ),
-                  },
-                  ...(board.lastEvent
-                    ? [
-                        {
-                          term: 'Last event',
-                          value: (
-                            <InlineStatus tone="ok" icon={<StatusIcon status="succeeded" size={12} />}>
-                              {board.lastEvent}
-                            </InlineStatus>
-                          ),
-                        },
-                      ]
-                    : []),
+                  ...rows('board'),
                 ]}
               />
-              {mode === 'polling' && (
+              {polling && (
                 <div className={styles.deskActions}>
                   <Button variant="ghost" size="sm" icon="refresh" onClick={onCheckNow} disabled={checkingNow}>
                     {checkingNow ? c.checking : c.checkNow}
                   </Button>
+                  <span className={`muted ${styles.helpLine13}`}>{t.checkNowCaption}</span>
                 </div>
               )}
               {checkNowError && (

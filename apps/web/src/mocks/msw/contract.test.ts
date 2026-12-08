@@ -36,6 +36,7 @@ import {
   RunDto,
   RunEventDto,
   RunListItem,
+  WebhookReason,
   RunListResponse,
   SetupScriptDto,
   SkillDto,
@@ -81,7 +82,9 @@ import { connectionFixtures, connectionShowcase, repoFixtures } from '../dto/con
 import { providerFixtures } from '../dto/providers';
 import { runEventFixtures } from '../dto/events';
 import { ids } from '../dto/ids';
-import { ignoredFixtures, projectConnectionFixtures, projectFixtures } from '../dto/projects';
+import { ignoredFixtures, projectConnectionFixtures, projectFixtures, triggerSideFixtures } from '../dto/projects';
+import { webhookReasonCopy } from '../connection';
+import { resetWebhookMock, webhookMock } from './connections';
 import { ruleFixtures } from '../dto/rules';
 import { runFixtures, type MockRun } from '../dto/runs';
 import { usageRunFixtures } from '../dto/usageRuns';
@@ -99,6 +102,8 @@ import { setPromptTemplateScenario } from './promptTemplateScenarios';
 
 const api = createApi({ baseUrl: 'http://localhost:3000', parse: true });
 const P = ids.project.invoicerApi;
+
+beforeEach(() => resetWebhookMock());
 
 async function rejection(p: Promise<unknown>): Promise<ApiError> {
   try {
@@ -119,6 +124,7 @@ describe('MSW handlers cover the contract', () => {
     const lists: [z.ZodType, unknown[]][] = [
       [ProjectDto, projectFixtures],
       [ProjectConnectionDto, Object.values(projectConnectionFixtures)],
+      [ProjectConnectionDto, Object.values(triggerSideFixtures)],
       [IgnoredEventDto, Object.values(ignoredFixtures).flat()],
       [ConnectionDto, connectionFixtures],
       [ConnectionDto, Object.values(connectionShowcase)],
@@ -669,6 +675,71 @@ describe('MSW handler semantics', () => {
     ).resolves.toMatchObject({ setupStep: 'skills', triggerMode: 'webhook' });
     await expect(api.projects.remove({ params: { projectId: p.id } })).resolves.toBeNull();
     expect((await rejection(api.projects.get({ params: { projectId: p.id } }))).status).toBe(404);
+  });
+
+  it('words every webhook reason with a reason and a fix, naming the side and the provider', () => {
+    for (const reason of WebhookReason.options) {
+      const copy = webhookReasonCopy(reason, 'board', 'Jira');
+      expect(copy.reason.length, reason).toBeGreaterThan(0);
+      expect(copy.fix.length, reason).toBeGreaterThan(0);
+    }
+    expect(webhookReasonCopy('no_permission', 'repository', 'GitHub')).toEqual({
+      reason: 'the account cannot add webhooks to this repository',
+      fix: 'Reconnect with an account that can, or use Polling.',
+    });
+    expect(webhookReasonCopy('not_found', 'board', 'Trello').reason).toBe('Trello could not find this board');
+    expect(webhookReasonCopy('secret_missing', 'board', 'x')).toEqual(
+      webhookReasonCopy('deployment_not_ready', 'board', 'x'),
+    );
+  });
+
+  it('gives a mixed project a code side of its own, with its own mode and interval', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    Object.assign(row, {
+      boardConnectionId: ids.connection.dev,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'polling',
+      codePollIntervalSeconds: 600,
+    });
+    const conn = await api.projects.connection({ params: { projectId: P } });
+    expect(conn).toMatchObject({ mode: 'webhook', code: { mode: 'polling', polling: { intervalSeconds: 600 } } });
+    expect(conn.code?.webhook).toBeNull();
+  });
+
+  it('refuses Webhook once with a 400 pointing at the side, then saves it on the retry', async () => {
+    webhookMock.saveFailsOnce = true;
+    const err = await rejection(api.projects.update({ params: { projectId: P }, body: { triggerMode: 'webhook' } }));
+    expect(err.status).toBe(400);
+    expect(err.errors?.[0]?.pointer).toBe('/triggerMode');
+    await expect(
+      api.projects.update({ params: { projectId: P }, body: { triggerMode: 'webhook' } }),
+    ).resolves.toMatchObject({ triggerMode: 'webhook' });
+    webhookMock.saveFailsOnce = true;
+    const code = await rejection(
+      api.projects.update({ params: { projectId: P }, body: { codeTriggerMode: 'webhook' } }),
+    );
+    expect(code.errors?.[0]?.pointer).toBe('/codeTriggerMode');
+  });
+
+  it('reads a pending Webhook side as pending until the next refetch, then as registered', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    row.triggerMode = 'webhook';
+    webhookMock.pendingReads = 1;
+    const first = await api.projects.connection({ params: { projectId: P } });
+    expect(first.registration.status).toBe('pending');
+    const second = await api.projects.connection({ params: { projectId: P } });
+    expect(second.registration.status).toBe('registered');
+  });
+
+  it('shows the warning when a saved Webhook has no hook', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    row.triggerMode = 'webhook';
+    webhookMock.missingHook = true;
+    const conn = await api.projects.connection({ params: { projectId: P } });
+    expect(conn.registration).toMatchObject({ status: 'failed', reason: 'no_permission' });
   });
 
   it('commits skills with a sha check', async () => {

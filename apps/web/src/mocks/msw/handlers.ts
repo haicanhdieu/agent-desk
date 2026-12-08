@@ -55,7 +55,7 @@ import {
   testAgent,
   updateAgent,
 } from './agentsApi';
-import { connectWithForm, listProviders, reconnectConnection } from './connections';
+import { connectWithForm, listProviders, reconnectConnection, webhookMock } from './connections';
 import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
 import { listLinkedAccounts, signInMethods, startLink, unlinkAccount } from './profile';
 import type { MockRun } from '../dto/runs';
@@ -446,13 +446,37 @@ function toProjectDto(row: ProjectRow): ProjectDto {
 
 function connectionDto(row: ProjectRow): ProjectConnectionDto {
   const trig = db().triggers[row.id] ?? defaultTriggerState();
+  // Trigger mode per side: a Webhook side that reads pending for the next refetch(es), or one whose hook is missing.
+  const webhookSide = row.triggerMode === 'webhook';
+  const pending = webhookSide && webhookMock.pendingReads > 0;
+  if (pending) webhookMock.pendingReads -= 1;
+  const registration: ProjectConnectionDto['registration'] = pending
+    ? { status: 'pending', reason: null, checkedAt: null }
+    : webhookSide && webhookMock.missingHook
+      ? { status: 'failed', reason: 'no_permission', checkedAt: now() }
+      : webhookSide
+        ? { status: 'registered', reason: null, checkedAt: now() }
+        : { status: 'not_applicable', reason: null, checkedAt: null };
+  const mixed = row.codeConnectionId !== row.boardConnectionId;
   return {
     mode: row.triggerMode,
     modes: [row.triggerMode],
-    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    registration,
     webhook: row.triggerMode === 'webhook' ? trig.webhook : null,
     polling: row.triggerMode === 'polling' ? { intervalSeconds: row.pollIntervalSeconds, ...trig.polling } : null,
-    code: null,
+    // The code side has its own mode and interval when the repository sits on another connection than the board.
+    code: mixed
+      ? {
+          mode: row.codeTriggerMode,
+          modes: [row.codeTriggerMode],
+          registration: { status: 'not_applicable', reason: null, checkedAt: null },
+          webhook: row.codeTriggerMode === 'webhook' ? trig.webhook : null,
+          polling:
+            row.codeTriggerMode === 'polling'
+              ? { intervalSeconds: row.codePollIntervalSeconds, ...trig.polling }
+              : null,
+        }
+      : null,
   };
 }
 
@@ -933,6 +957,11 @@ const impl: Impl = {
   'projects.update': ({ params, body }) => {
     const row = projectRow(params.projectId);
     if (body.runnerSize) assertRunnerFits(body.runnerSize);
+    // A Webhook the provider refuses: 400 pointing at the side, the saved mode stays (trigger mode per side).
+    if (webhookMock.saveFailsOnce && (body.triggerMode === 'webhook' || body.codeTriggerMode === 'webhook')) {
+      webhookMock.saveFailsOnce = false;
+      throw invalid(body.triggerMode === 'webhook' ? '/triggerMode' : '/codeTriggerMode', 'no_permission');
+    }
     Object.assign(row, Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     if (row.triggerMode === 'polling' && trig.polling.lastCheckedAt === null) {

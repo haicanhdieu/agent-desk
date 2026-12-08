@@ -5057,7 +5057,119 @@
    "h": 900,
    "title": "System prompt, default restored",
    "expand": "fill"
-  }
+  },
+ "DeskAgentConnectionSame.dc.html": {
+  "x": 0,
+  "y": 160260,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: one connection, one trigger mode",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionMixed.dc.html": {
+  "x": 1520,
+  "y": 160260,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: a trigger mode per side",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionSettingUp.dc.html": {
+  "x": 3040,
+  "y": 160260,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: setting up the webhook",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionWebhookFailed.dc.html": {
+  "x": 0,
+  "y": 161340,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: webhook setup failed",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionLastFailure.dc.html": {
+  "x": 1520,
+  "y": 161340,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: last webhook setup failed",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionWebhookUnavailable.dc.html": {
+  "x": 3040,
+  "y": 161340,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: webhook not available",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionWebhookMissing.dc.html": {
+  "x": 0,
+  "y": 162420,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: saved webhook has no hook",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionChecking.dc.html": {
+  "x": 1520,
+  "y": 162420,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: checking the webhook",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionAppLevel.dc.html": {
+  "x": 3040,
+  "y": 162420,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: webhooks delivered by the app",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionReadOnly.dc.html": {
+  "x": 0,
+  "y": 163500,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: trigger mode read-only",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionSaveError.dc.html": {
+  "x": 1520,
+  "y": 163500,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: saving the trigger mode failed",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionLoading.dc.html": {
+  "x": 3040,
+  "y": 163500,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: loading the connection",
+  "expand": "fill"
+ },
+ "DeskAgentConnectionError.dc.html": {
+  "x": 0,
+  "y": 164580,
+  "w": 1440,
+  "h": 900,
+  "title": "Agent & settings: could not load the connection",
+  "expand": "fill"
+ },
+ "OrgConnectionsWebhook.dc.html": {
+  "x": 1520,
+  "y": 164580,
+  "w": 1440,
+  "h": 900,
+  "title": "Connections: webhook lines",
+  "expand": "fill"
+ }
  },
  "order": [
   "Main.dc.html",
@@ -5690,7 +5802,21 @@
   "PlatformSystemPromptRestoreConfirm.dc.html",
   "PlatformSystemPromptRestoreRestoring.dc.html",
   "PlatformSystemPromptRestoreError.dc.html",
-  "PlatformSystemPromptRestored.dc.html"
+  "PlatformSystemPromptRestored.dc.html",
+  "DeskAgentConnectionSame.dc.html",
+  "DeskAgentConnectionMixed.dc.html",
+  "DeskAgentConnectionSettingUp.dc.html",
+  "DeskAgentConnectionWebhookFailed.dc.html",
+  "DeskAgentConnectionLastFailure.dc.html",
+  "DeskAgentConnectionWebhookUnavailable.dc.html",
+  "DeskAgentConnectionWebhookMissing.dc.html",
+  "DeskAgentConnectionChecking.dc.html",
+  "DeskAgentConnectionAppLevel.dc.html",
+  "DeskAgentConnectionReadOnly.dc.html",
+  "DeskAgentConnectionSaveError.dc.html",
+  "DeskAgentConnectionLoading.dc.html",
+  "DeskAgentConnectionError.dc.html",
+  "OrgConnectionsWebhook.dc.html"
  ],
  "notes": {
   "t-intro": {
