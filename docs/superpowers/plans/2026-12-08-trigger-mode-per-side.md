@@ -794,9 +794,9 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 - Consumes: Task 13 and Task 14 MSW scenarios.
 - Covers BR-3, BR-4, BR-5, BR-6, BR-9, BR-13, BR-27 and the setup-after-create display: `setup-repo-board.spec.ts` TC-3.1, TC-3.2, TC-3.4, TC-6.1, TC-9.2, TC-27.7 plus the waiting line and tip for a registered side and the failure reason for a failed side; `agent-tabs.spec.ts` TC-4.2, TC-4.3, TC-4.4, TC-9.1, TC-9.3 plus loading and error copy; `trigger.spec.ts` TC-5.3, TC-5.4, TC-27.8 (app-level wording, no warning); `desk-access.spec.ts` TC-13.1, TC-13.2, TC-13.3; `setup.spec.ts` SetupReady mixed rows and listening line.
 
-- [ ] **Step 1: Write** the cases, one `test()` per TC id.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/trigger.spec.ts e2e/mock/setup-repo-board.spec.ts e2e/mock/agent-tabs.spec.ts e2e/mock/desk-access.spec.ts e2e/mock/setup.spec.ts` (after `vite build --mode mock` per tests-and-e2e.md §3a); expect PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for per-side trigger states, tips and read-only`.
+- [x] **Step 1: Write** the cases, one `test()` per TC id.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/trigger.spec.ts e2e/mock/setup-repo-board.spec.ts e2e/mock/agent-tabs.spec.ts e2e/mock/desk-access.spec.ts e2e/mock/setup.spec.ts` (after `vite build --mode mock` per tests-and-e2e.md §3a); expect PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for per-side trigger states, tips and read-only`.
 
 ### Task 22: ADR 0050 and runbook fixes
 

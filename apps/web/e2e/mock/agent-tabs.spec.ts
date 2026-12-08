@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { ProjectConnectionDto, ProviderDto, WebhookReason } from '@agentdesk/contracts';
 import { agentsFixture } from '../../src/mocks/dto/agents';
 import { agentListId, ids } from '../../src/mocks/dto/ids';
+import { triggerSideFixtures } from '../../src/mocks/dto/projects';
+import { providerFixtures } from '../../src/mocks/dto/providers';
 import {
   AGENT_DESTINATIONS,
   INVOICER_API,
@@ -9,6 +12,8 @@ import {
   TRANSCRIPT_TIMED_OUT_RUN,
   agentLink,
   agentPanel,
+  answerJson,
+  answerRequest,
   currentProjectItem,
   expectAgentDestination,
   openAgentDestination,
@@ -17,6 +22,7 @@ import {
   seedLists,
   seedOnboarding,
   seedProjectSpace,
+  seedShell,
 } from './mock';
 
 /*
@@ -363,5 +369,173 @@ test.describe('BR-60: links land on the right destination', () => {
       .getByRole('link', { name: 'Start' })
       .click();
     await expectAgentDestination(page, 'Agents');
+  });
+});
+
+/*
+ * Trigger mode per side (spec 2026-12-07-trigger-mode-per-side-design.md): what the Repository and board tab offers per
+ * side, from what the project connection and the provider catalog say. The stock mock serves one mode per side, so each
+ * case states the answers it needs.
+ */
+const connectionTab = `${agentPage}?tab=github`;
+const CONNECTION_PATH = '^/api/projects/[^/]+/connection$';
+const PROJECT_PATH = '^/api/projects/[^/]+$';
+const sideGroup = (page: Page, name: 'Repository trigger mode' | 'Board trigger mode') =>
+  page.getByRole('region', { name: 'Repository and board' }).getByRole('radiogroup', { name });
+const tabPanel = (page: Page) => page.getByRole('region', { name: 'Repository and board' });
+
+function sideFixture(name: string): ProjectConnectionDto {
+  const found: ProjectConnectionDto | undefined = triggerSideFixtures[name];
+  if (!found) throw new Error(`no per-side fixture named ${name}`);
+  return found;
+}
+
+/** A side that cannot carry a hook: Polling only, with the registration reason. */
+function pollingOnlyBecause(reason: WebhookReason): ProjectConnectionDto {
+  const base = sideFixture('pollingOnly');
+  return { ...base, registration: { status: 'skipped', reason, checkedAt: '2026-11-12T14:00:00.000Z' } };
+}
+
+/** The provider catalog with a tip and a guide on each provider, `docsUrl` left out for those named in `noGuide`. */
+function catalogWithTips(noGuide: string[] = []): ProviderDto[] {
+  return providerFixtures.map((p) => ({
+    ...p,
+    webhookTip: `Tip of ${p.displayName}: allow webhooks in its settings.`,
+    docsUrl: noGuide.includes(p.id) ? null : `https://docs.example.test/${p.id}/webhooks`,
+  }));
+}
+
+/** Merges `fields` into the JSON of the GET answers whose path matches `path`. */
+async function mergeIntoAnswer(page: Page, path: string, fields: Record<string, unknown>): Promise<void> {
+  await page.addInitScript(
+    ([source, extra]) => {
+      const original = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const response = await original(input, init);
+        const req = input instanceof Request ? input : undefined;
+        const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+        const url = new URL(req ? req.url : String(input), window.location.href);
+        if (method !== 'GET' || !new RegExp(String(source)).test(url.pathname)) return response;
+        const body: unknown = await response.clone().json();
+        return new Response(JSON.stringify({ ...(body as object), ...(extra as object) }), {
+          status: response.status,
+          headers: { 'content-type': 'application/json' },
+        });
+      };
+    },
+    [path, fields] as const,
+  );
+}
+
+test.describe('BR-4: Polling only when no hook is possible', () => {
+  test('TC-4.2: a side whose key is not the deployment key shows Polling as text with the reason and the fix', async ({
+    page,
+  }) => {
+    await answerJson(page, [{ path: CONNECTION_PATH, body: pollingOnlyBecause('key_not_deployment') }]);
+    await page.goto(connectionTab);
+
+    await expect(tabPanel(page).getByText('Polling', { exact: true })).toBeVisible();
+    await expect(tabPanel(page).getByRole('radio', { name: 'Webhook' })).toHaveCount(0);
+    await expect(
+      tabPanel(page).getByText("Webhook is not available for this connection: the key is not this deployment's key."),
+    ).toBeVisible();
+    await expect(tabPanel(page).getByText("Reconnect with the deployment's key, or use Polling.")).toBeVisible();
+  });
+
+  test('TC-4.3: a side on a deployment whose app-level delivery is not ready is Polling only and says to ask the operator', async ({
+    page,
+  }) => {
+    await answerJson(page, [{ path: CONNECTION_PATH, body: pollingOnlyBecause('deployment_not_ready') }]);
+    await page.goto(connectionTab);
+
+    await expect(tabPanel(page).getByRole('radio', { name: 'Webhook' })).toHaveCount(0);
+    await expect(
+      tabPanel(page).getByText(
+        'Webhook is not available for this connection: webhooks are not set up on this deployment.',
+      ),
+    ).toBeVisible();
+    await expect(tabPanel(page).getByText('Ask your operator to set them up, or use Polling.')).toBeVisible();
+  });
+
+  test('TC-4.4: a side that can carry a hook offers Webhook and Polling and shows no unavailable line', async ({
+    page,
+  }) => {
+    await answerJson(page, [{ path: CONNECTION_PATH, body: sideFixture('mixed') }]);
+    await page.goto(connectionTab);
+
+    const board = sideGroup(page, 'Board trigger mode');
+    await expect(board.getByRole('radio', { name: 'Webhook' })).toBeVisible();
+    await expect(board.getByRole('radio', { name: 'Polling' })).toBeVisible();
+    await expect(tabPanel(page).getByText(/Webhook is not available for this connection/)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-9: the plugin tip and the Setup guide link', () => {
+  // A mixed project on two providers: the repository on GitHub, the board on Jira.
+  async function openMixedOnTwoProviders(page: Page, noGuide: string[] = []): Promise<void> {
+    await seedShell(page, 'webhookMixed');
+    await mergeIntoAnswer(page, PROJECT_PATH, { boardProvider: 'jira' });
+    await answerJson(page, [
+      { path: '^/api/providers$', body: catalogWithTips(noGuide) },
+      { path: CONNECTION_PATH, body: sideFixture('mixed') },
+    ]);
+    await page.goto(connectionTab);
+    await expect(sideGroup(page, 'Board trigger mode')).toBeVisible();
+  }
+
+  test('TC-9.1: each side shows its own provider tip and a Setup guide link that opens in a new tab', async ({
+    page,
+  }) => {
+    await openMixedOnTwoProviders(page);
+
+    const github = page.getByText('Tip of GitHub: allow webhooks in its settings.');
+    const jira = page.getByText('Tip of Jira: allow webhooks in its settings.');
+    await expect(github).toBeVisible();
+    await expect(jira).toBeVisible();
+    for (const id of ['github', 'jira']) {
+      const link = page.locator(`a[href="https://docs.example.test/${id}/webhooks"]`);
+      await expect(link).toHaveText('Setup guide');
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+  });
+
+  test('TC-9.3: a provider with no docsUrl shows its tip and no Setup guide link', async ({ page }) => {
+    await openMixedOnTwoProviders(page, ['jira']);
+
+    await expect(page.getByText('Tip of Jira: allow webhooks in its settings.')).toBeVisible();
+    await expect(page.locator('a[href="https://docs.example.test/jira/webhooks"]')).toHaveCount(0);
+    await expect(page.locator('a[href="https://docs.example.test/github/webhooks"]')).toHaveCount(1);
+  });
+});
+
+test.describe('the Repository and board tab: loading and error', () => {
+  test('shows a loading state for each side while the provider catalog is read, then the sides', async ({ page }) => {
+    await answerRequest(page, { method: 'GET', path: '^/api/providers$', times: 1, hold: true });
+    await page.goto(connectionTab);
+
+    await expect(page.getByLabel('Loading the repository connection')).toBeVisible();
+    await expect(page.getByLabel('Loading the board connection')).toBeVisible();
+
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+    await expect(page.getByLabel('Loading the board connection')).toHaveCount(0);
+    await expect(tabPanel(page).getByText('Trigger mode', { exact: true })).toBeVisible();
+  });
+
+  test('shows "Could not load the connection. Try again." with Retry, and Retry brings the sides back', async ({
+    page,
+  }) => {
+    await answerRequest(page, {
+      method: 'GET',
+      path: '^/api/providers$',
+      // The query client retries a failed read, so the first read and its retries all fail.
+      times: 4,
+      problem: { status: 500, title: 'Internal server error' },
+    });
+    await page.goto(connectionTab);
+
+    await expect(page.getByText('Could not load the connection. Try again.')).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Retry' }).click();
+    await expect(tabPanel(page).getByText('Trigger mode', { exact: true })).toBeVisible();
   });
 });
