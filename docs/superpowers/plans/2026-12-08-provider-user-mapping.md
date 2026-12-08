@@ -745,9 +745,9 @@ graph LR
 - Consumes: the page (Task 17) and MSW handlers (Task 15).
 - Produces: the mock e2e for BR-1, BR-2, BR-3, BR-5, BR-6, BR-8, BR-31, BR-32.
 
-- [ ] **Step 1: Write the spec** with these cases: TC-1.1, TC-1.2 (add and list); TC-2.1, TC-2.2, TC-2.3 (picker, typed lookup, request body has no label); TC-3.1, TC-3.2 (duplicate, then a second id for one user); TC-5.1, TC-5.2, TC-5.3 (empty, `user_not_member`, 255 vs 256); TC-6.1, TC-6.2 (remove, cancel; TC-6.3 is local, Task 23); TC-8.1, TC-8.2 (lower role has no menu action and gets the no-access page; admin sees the page); TC-31.1 to TC-31.4 (503 with Retry, typed fallback, retry succeeds, reauthorization banner); TC-32.1, TC-32.2 (empty state, read-only without Add). Not e2e (proved elsewhere per the spec): BR-4, BR-7, BR-10, BR-11 and the other `—` rows.
-- [ ] **Step 2: Run** the targeted spec only: `pnpm --filter @agentdesk/web exec playwright test --config <mock config per docs/runbooks/tests-and-e2e.md §3a> e2e/mock/user-mappings.spec.ts`; fix the app or spec until it passes (never weaken an assertion).
-- [ ] **Step 3: Commit** `test(web): mock e2e for provider users`.
+- [x] **Step 1: Write the spec** with these cases: TC-1.1, TC-1.2 (add and list); TC-2.1, TC-2.2, TC-2.3 (picker, typed lookup, request body has no label); TC-3.1, TC-3.2 (duplicate, then a second id for one user); TC-5.1, TC-5.2, TC-5.3 (empty, `user_not_member`, 255 vs 256); TC-6.1, TC-6.2 (remove, cancel; TC-6.3 is local, Task 23); TC-8.1, TC-8.2 (lower role has no menu action and gets the no-access page; admin sees the page); TC-31.1 to TC-31.4 (503 with Retry, typed fallback, retry succeeds, reauthorization banner); TC-32.1, TC-32.2 (empty state, read-only without Add). Not e2e (proved elsewhere per the spec): BR-4, BR-7, BR-10, BR-11 and the other `—` rows.
+- [x] **Step 2: Run** the targeted spec only: `pnpm --filter @agentdesk/web exec playwright test --config <mock config per docs/runbooks/tests-and-e2e.md §3a> e2e/mock/user-mappings.spec.ts`; fix the app or spec until it passes (never weaken an assertion).
+- [x] **Step 3: Commit** `test(web): mock e2e for provider users`.
 
 ---
 
