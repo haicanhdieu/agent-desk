@@ -13,16 +13,19 @@ import {
   type RunnerSize,
   type SetupScriptDto,
   type SetupStep,
+  type TriggerMode,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { WHOLE_SET } from '@/app/pagination';
+import type { PollInterval } from '@/mocks/types';
 import { api } from '../api';
 import { agentsKey, deskQueries, rulesKey, skillsKey } from '../desk/queries';
 import { checklistKey } from '../onboarding/checklist';
 import { projectsListKey, projectsQueries } from '../projects/queries';
 import { setupQueries as scriptQueries, versionsKey } from '../setup-script/queries';
+import { pollSeconds } from './map';
 import { setupQueries } from './queries';
 import { stepIndex } from './steps';
 import { SKILL_TEMPLATES } from './templates';
@@ -76,8 +79,39 @@ export type RepoStepInput =
   | {
       kind: 'update';
       project: ProjectDto;
-      body: Pick<CreateProjectRequest, 'name' | 'triggerMode' | 'pollIntervalSeconds'>;
+      body: Pick<
+        CreateProjectRequest,
+        'name' | 'triggerMode' | 'pollIntervalSeconds' | 'codeTriggerMode' | 'codePollIntervalSeconds'
+      >;
     };
+
+/** One group's pick, as step 1 sends it. */
+export interface GroupPick {
+  side: 'both' | 'code' | 'board';
+  mode: TriggerMode;
+  interval: PollInterval;
+}
+
+/**
+ * The trigger fields of the create or update body. The board's group, or the one group of a single connection, is
+ * `triggerMode`/`pollIntervalSeconds`; the repository's own group (a different connection) is the `code…` pair.
+ */
+export function triggerSettingsOf(
+  groups: readonly GroupPick[],
+): Pick<CreateProjectRequest, 'triggerMode' | 'pollIntervalSeconds' | 'codeTriggerMode' | 'codePollIntervalSeconds'> {
+  const board = groups.find((g) => g.side !== 'code');
+  const code = groups.find((g) => g.side === 'code');
+  return {
+    ...(board && {
+      triggerMode: board.mode,
+      ...(board.mode === 'polling' && { pollIntervalSeconds: pollSeconds(board.interval) }),
+    }),
+    ...(code && {
+      codeTriggerMode: code.mode,
+      ...(code.mode === 'polling' && { codePollIntervalSeconds: pollSeconds(code.interval) }),
+    }),
+  };
+}
 
 /** Step `repo`: creates the project (connection, repository, trigger mode), or updates it when revisited. */
 export function useSaveRepoStep(org: string) {

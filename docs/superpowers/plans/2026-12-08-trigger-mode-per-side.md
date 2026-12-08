@@ -671,11 +671,11 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 - Produces (`features/setup/mutations.ts`): create body with `triggerMode`/`pollIntervalSeconds` (board or both) and `codeTriggerMode`/`codePollIntervalSeconds` (mixed only); a 400 with a side pointer keeps every pick and puts the reason block under that group.
 - Covers BR-3, BR-6 (web), BR-27 (setup), setup-after-create display.
 
-- [ ] **Step 1: Write failing tests.** `map.test.ts`: `setup preselects Polling even when Webhook is offered` (spec); `same connection → one group; mixed → one per side`; `no board connection → no board group`; `webhookReason shows the last-failure line with Webhook still offered`; `it.each afterCreateStateOf over registered, failed with reason, connection-wide skip, not applicable, polling: label and tip; never the old ping or relay copy`. `setup.route.test.tsx`: `Continue with Webhook answering 400 /triggerMode keeps every pick and shows the reason block`; `after create shows "Waiting for the first comment" and the provider's tip, no "webhook relay" text`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- setup/map setup.route`; expect FAIL.
-- [ ] **Step 3: Implement** the mappers, mutation and route.
-- [ ] **Step 4: Run** the same command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): per-side trigger modes in setup step 1`.
+- [x] **Step 1: Write failing tests.** `map.test.ts`: `setup preselects Polling even when Webhook is offered` (spec); `same connection → one group; mixed → one per side`; `no board connection → no board group`; `webhookReason shows the last-failure line with Webhook still offered`; `it.each afterCreateStateOf over registered, failed with reason, connection-wide skip, not applicable, polling: label and tip; never the old ping or relay copy`. `setup.route.test.tsx`: `Continue with Webhook answering 400 /triggerMode keeps every pick and shows the reason block`; `after create shows "Waiting for the first comment" and the provider's tip, no "webhook relay" text`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- setup/map setup.route`; expect FAIL.
+- [x] **Step 3: Implement** the mappers, mutation and route.
+- [x] **Step 4: Run** the same command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): per-side trigger modes in setup step 1`.
 
 ### Task 17: Web: compact status surfaces, runs banner and audit labels
 

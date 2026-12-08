@@ -472,6 +472,9 @@ export interface Setup1ConnectionsProps extends SetupNav {
   connectionsHref?: string;
   onCodeConnectionChange?(id: string): void;
   onBoardConnectionChange?(id: string): void;
+  /** The picked repository or board changed (its path); the route reads the modes each one offers. */
+  onRepoChange?(repoPath: string): void;
+  onBoardChange?(boardPath: string): void;
   onRetryRepos?(): void;
   onRetryBoards?(): void;
   onModeChange?(mode: TriggerMode): void;
@@ -764,6 +767,8 @@ function Setup1Connections({
   connectionsHref,
   onCodeConnectionChange,
   onBoardConnectionChange,
+  onRepoChange,
+  onBoardChange,
   onRetryRepos,
   onRetryBoards,
   onModeChange,
@@ -835,6 +840,11 @@ function Setup1Connections({
   const pickRepo = (path: string) => {
     setRepo(path);
     if (!nameEdited) setName(repoTail(path));
+    onRepoChange?.(path);
+  };
+  const pickBoard = (path: string) => {
+    setBoard(path);
+    onBoardChange?.(path);
   };
   const changeCode = (id: string) => {
     setRepo('');
@@ -1002,7 +1012,7 @@ function Setup1Connections({
             onConnectionChange={changeBoard}
             list={mapList(boards, boardChoice)}
             selected={board}
-            onSelect={setBoard}
+            onSelect={pickBoard}
             error={fieldErrors?.board}
             onRetry={onRetryBoards}
             canConnect={canConnect}

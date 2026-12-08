@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { agentKindViews, agentSettings, providerPickerChoices, rules, skillTemplates, user } from '@/mocks';
 import { toModelList } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
+import { setupBoards, setupConnections, setupRepos } from '@/mocks/dto/boards';
+import { providerFixtures } from '@/mocks/dto/providers';
 import { Setup1 } from './Setup1';
 import { Setup2 } from './Setup2';
 import { Setup3 } from './Setup3';
@@ -259,6 +261,35 @@ describe('Setup1 trigger mode', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry now' }));
     expect(onRetry).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  });
+});
+
+describe('Setup1 per-connection pickers tell the route what was picked', () => {
+  const { githubWorking, gitlabWorking, jiraWorking } = setupConnections;
+  const connectionProps = {
+    projectName: '',
+    orgName: 'Harbor Labs',
+    providers: providerFixtures,
+    codeConnections: [githubWorking, gitlabWorking],
+    boardConnections: [jiraWorking],
+    codeConnectionId: githubWorking.id,
+    boardConnectionId: jiraWorking.id,
+    repos: { state: 'ready' as const, items: setupRepos.harbor },
+    boards: { state: 'ready' as const, items: setupBoards.jira },
+    triggerModes: ['webhook' as const, 'polling' as const],
+    canConnect: true,
+  };
+  it('picking a repository calls onRepoChange with its path and a board calls onBoardChange', async () => {
+    const onRepoChange = vi.fn();
+    const onBoardChange = vi.fn();
+    render(<Setup1 {...connectionProps} onRepoChange={onRepoChange} onBoardChange={onBoardChange} />);
+    const firstRepo = setupRepos.harbor[0];
+    const firstBoard = setupBoards.jira[0];
+    if (!firstRepo || !firstBoard) throw new Error('fixtures are empty');
+    await userEvent.click(screen.getAllByRole('radio', { name: new RegExp(firstRepo.repoPath) })[0] as HTMLElement);
+    expect(onRepoChange).toHaveBeenCalledWith(firstRepo.repoPath);
+    await userEvent.click(screen.getAllByRole('radio', { name: new RegExp(firstBoard.path) })[0] as HTMLElement);
+    expect(onBoardChange).toHaveBeenCalledWith(firstBoard.path);
   });
 });
 
