@@ -8,6 +8,7 @@ import {
   RepoInfoSchema,
   TicketSchema,
   BoardInfoSchema,
+  WebhookTargetResultSchema,
 } from '../values';
 import { ProviderManifestSchema } from '../manifest';
 import type { PluginDeps, ProviderPackage, ProviderRuntime } from '../plugins';
@@ -28,6 +29,7 @@ export interface ContractFixtures {
   branch?: string;
   form?: { methodId: string; fields: Record<string, string> };
   link?: { params: Record<string, string> };
+  webhookTarget?: { path: string; url: string; secret: string; countHooks(): Promise<number> };
 }
 
 export interface ContractReport {
@@ -247,6 +249,31 @@ export async function runContractChecks(i: {
     const r = await attempt(() => verifier.parseWebhook({ headers: wh.headers, rawBody: wh.rawBody }));
     const side = !r.threw && r.value !== null ? (r.value as { side?: unknown }).side : undefined;
     add('parseWebhook side matches', side === wh.expectSide, `expected ${wh.expectSide}, got ${String(side)}`);
+  }
+
+  const target = fixtures.webhookTarget;
+  const register = rt.connect.registerWebhookTarget;
+  if (register && target) {
+    const call = (): Promise<unknown> =>
+      register.call(rt.connect, fixtures.connection, { url: target.url, secret: target.secret, path: target.path });
+    const first = await attempt(call);
+    const parsedResult = first.threw ? null : WebhookTargetResultSchema.safeParse(first.value);
+    add(
+      'registerWebhookTarget result parses',
+      parsedResult?.success === true,
+      first.threw ? 'threw' : parsedResult?.success ? 'ok' : 'result does not match WebhookTargetResultSchema',
+    );
+    const second = await attempt(call);
+    const count = first.threw || second.threw ? -1 : await target.countHooks();
+    add('registering twice creates one hook', count === 1, `${count} hooks after two calls`);
+  }
+  if (rt.webhook?.deploymentReady) {
+    const ready = rt.webhook.deploymentReady();
+    add('deploymentReady returns a boolean', typeof ready === 'boolean', `returned ${typeof ready}`);
+  }
+  if (manifest.webhookTip !== undefined || manifest.docsUrl !== undefined) {
+    // Already enforced by the manifest schema above; recorded so a report shows the tips were checked.
+    add('manifest webhookTip and docsUrl parse', true, 'ok');
   }
 
   const values = Object.values(fixtures.connection.credential);

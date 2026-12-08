@@ -17,6 +17,7 @@ import type {
   SkillLinksResult,
   Ticket,
   TicketKind,
+  WebhookTargetResult,
 } from './values';
 
 export interface PluginDeps {
@@ -38,10 +39,21 @@ export interface ConnectPart {
   checkConnection(ctx: ConnectionContext): Promise<'ok' | 'reauth' | 'unavailable'>;
   refreshCredential?(ctx: ConnectionContext): Promise<{ credential: Credential; expiresAt: string | null }>;
   credentialExpiresAt?(credential: Credential): string | null;
+  /** @deprecated use registerWebhookTarget; the host calls it as an account-scope fallback */
   registerWebhook?(ctx: ConnectionContext, i: { url: string; secret: string }): Promise<void>;
+  /**
+   * Registers the delivery hook for one target. Throws `PluginError` to mean failed. MUST NOT create a hook when one
+   * for `url` already exists on that target. `path` `''` means account-wide.
+   */
+  registerWebhookTarget?(
+    ctx: ConnectionContext,
+    i: { url: string; secret: string; path: string },
+  ): Promise<WebhookTargetResult>;
 }
 
 export interface WebhookPart {
+  /** False when the deployment cannot receive this provider's webhooks (for example no reachable public origin). */
+  deploymentReady?(): boolean;
   verifyWebhook(i: {
     headers: Record<string, string>;
     rawBody: string;

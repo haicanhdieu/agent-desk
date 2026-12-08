@@ -4,6 +4,8 @@ import {
   ProviderIdSchema,
   ProviderManifestSchema,
   TicketEventSchema,
+  CONTRACT_VERSION,
+  WebhookTargetResultSchema,
   capabilityPluginIds,
   notImplementedPackage,
   type ProviderManifest,
@@ -50,6 +52,48 @@ describe('ProviderManifestSchema', () => {
 
   it('rejects a secret shape that is not a valid regular expression', () => {
     expect(ProviderManifestSchema.safeParse({ ...githubManifest, secretShapes: ['('] }).success).toBe(false);
+  });
+});
+
+describe('WebhookTargetResultSchema', () => {
+  it.each([
+    { status: 'registered', scope: 'target' },
+    { status: 'registered', scope: 'account' },
+    { status: 'skipped', reason: 'no_permission', scope: 'target' },
+    { status: 'skipped', reason: 'secret_missing', scope: 'connection' },
+  ])('WebhookTargetResult parses %j', (v) => {
+    expect(WebhookTargetResultSchema.safeParse(v).success).toBe(true);
+  });
+
+  it('refuses skipped without reason and an unknown scope', () => {
+    expect(WebhookTargetResultSchema.safeParse({ status: 'skipped', scope: 'target' }).success).toBe(false);
+    expect(WebhookTargetResultSchema.safeParse({ status: 'registered', scope: 'org' }).success).toBe(false);
+    expect(WebhookTargetResultSchema.safeParse({ status: 'ok' }).success).toBe(false);
+  });
+});
+
+describe('ProviderManifestSchema tips', () => {
+  it('refuses a webhookTip over 200 chars, an empty tip and one with "<b>"', () => {
+    for (const webhookTip of ['x'.repeat(201), '', 'use <b>this</b>']) {
+      expect(ProviderManifestSchema.safeParse({ ...githubManifest, webhookTip }).success).toBe(false);
+    }
+    expect(ProviderManifestSchema.safeParse({ ...githubManifest, webhookTip: 'Needs admin rights' }).success).toBe(
+      true,
+    );
+  });
+
+  it('refuses docsUrl "http://x" and "/docs/x"; accepts "https://example.com/docs"', () => {
+    expect(ProviderManifestSchema.safeParse({ ...githubManifest, docsUrl: 'http://x' }).success).toBe(false);
+    expect(ProviderManifestSchema.safeParse({ ...githubManifest, docsUrl: '/docs/x' }).success).toBe(false);
+    expect(ProviderManifestSchema.safeParse({ ...githubManifest, docsUrl: 'https://example.com/docs' }).success).toBe(
+      true,
+    );
+  });
+});
+
+describe('CONTRACT_VERSION', () => {
+  it('CONTRACT_VERSION is 1.1.0', () => {
+    expect(CONTRACT_VERSION).toBe('1.1.0');
   });
 });
 

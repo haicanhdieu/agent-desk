@@ -172,11 +172,11 @@ graph LR
 - Produces (`version.ts`): `CONTRACT_VERSION = '1.1.0'`.
 - Produces (`testkit/checks.ts`): `ContractFixtures.webhookTarget?: { path: string; url: string; secret: string; countHooks(): Promise<number> }`; new checks run when the plugin has `registerWebhookTarget` and the fixture is given: `registerWebhookTarget result parses`, `registering twice creates one hook` (calls twice, `countHooks()` is 1 after both), `deploymentReady returns a boolean` (when present), `manifest webhookTip and docsUrl parse` (when present).
 
-- [ ] **Step 1: Write failing tests.** `schemas.test.ts`: `WebhookTargetResult parses registered/target, registered/account, skipped/no_permission/target, skipped/secret_missing/connection`; `refuses skipped without reason and an unknown scope`; `manifest refuses a webhookTip over 200 chars, an empty tip and one with "<b>"`; `manifest refuses docsUrl "http://x" and "/docs/x"; accepts "https://example.com/docs"`; `CONTRACT_VERSION is 1.1.0`. `testkit.test.ts`: `a conforming fake plugin passes the webhook-target checks`; `a plugin that creates a second hook fails "registering twice creates one hook"` (stub that appends on every call; `countHooks` returns 2); `a plugin returning { status: "ok" } fails "registerWebhookTarget result parses"`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk test`; expect FAIL.
-- [ ] **Step 3: Implement** the schemas, interface members, version bump, exports from `index.ts` (`WebhookTargetResultSchema`, `WebhookSkipReasonSchema` and their types) and the checks.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/plugin-sdk test` and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-sdk): add per-target webhook registration and manifest tips (1.1.0)`.
+- [x] **Step 1: Write failing tests.** `schemas.test.ts`: `WebhookTargetResult parses registered/target, registered/account, skipped/no_permission/target, skipped/secret_missing/connection`; `refuses skipped without reason and an unknown scope`; `manifest refuses a webhookTip over 200 chars, an empty tip and one with "<b>"`; `manifest refuses docsUrl "http://x" and "/docs/x"; accepts "https://example.com/docs"`; `CONTRACT_VERSION is 1.1.0`. `testkit.test.ts`: `a conforming fake plugin passes the webhook-target checks`; `a plugin that creates a second hook fails "registering twice creates one hook"` (stub that appends on every call; `countHooks` returns 2); `a plugin returning { status: "ok" } fails "registerWebhookTarget result parses"`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk test`; expect FAIL.
+- [x] **Step 3: Implement** the schemas, interface members, version bump, exports from `index.ts` (`WebhookTargetResultSchema`, `WebhookSkipReasonSchema` and their types) and the checks.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/plugin-sdk test` and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-sdk): add per-target webhook registration and manifest tips (1.1.0)`.
 
 ### Task 2: Contracts and migration 0060 for per-side modes and webhook targets
 

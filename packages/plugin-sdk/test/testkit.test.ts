@@ -162,6 +162,75 @@ function failed(report: ContractReport): string[] {
   return report.checks.filter((c) => !c.ok).map((c) => c.name);
 }
 
+type TargetImpl = NonNullable<ProviderRuntime['connect']['registerWebhookTarget']>;
+
+function withTarget(registerWebhookTarget: TargetImpl, deploymentReady?: () => boolean): ProviderPackage {
+  const pkg = stubPackage();
+  return {
+    ...pkg,
+    create(d: PluginDeps): ProviderRuntime {
+      const rt = pkg.create(d);
+      return {
+        ...rt,
+        connect: { ...rt.connect, registerWebhookTarget },
+        webhook: rt.webhook && deploymentReady ? { ...rt.webhook, deploymentReady } : rt.webhook,
+      };
+    },
+  };
+}
+
+function targetFixtures(countHooks: () => Promise<number>): ContractFixtures {
+  return {
+    ...fixtures,
+    webhookTarget: { path: 'o/r', url: 'https://desk.test/hook', secret: 's', countHooks },
+  };
+}
+
+describe('webhook target checks', () => {
+  it('a conforming fake plugin passes the webhook-target checks', async () => {
+    let hooks = 0;
+    const pkg = withTarget(
+      () => {
+        hooks = 1;
+        return Promise.resolve({ status: 'registered', scope: 'target' });
+      },
+      () => true,
+    );
+    const report = await runContractChecks({ pkg, deps, fixtures: targetFixtures(() => Promise.resolve(hooks)) });
+    expect(report.failures).toEqual([]);
+    const names = report.checks.map((c) => c.name);
+    expect(names).toContain('registerWebhookTarget result parses');
+    expect(names).toContain('registering twice creates one hook');
+    expect(names).toContain('deploymentReady returns a boolean');
+  });
+
+  it('a plugin that creates a second hook fails "registering twice creates one hook"', async () => {
+    let hooks = 0;
+    const pkg = withTarget(() => {
+      hooks += 1;
+      return Promise.resolve({ status: 'registered', scope: 'target' });
+    });
+    const report = await runContractChecks({ pkg, deps, fixtures: targetFixtures(() => Promise.resolve(hooks)) });
+    expect(failed(report)).toEqual(['registering twice creates one hook']);
+  });
+
+  it('a plugin returning { status: "ok" } fails "registerWebhookTarget result parses"', async () => {
+    const pkg = withTarget(() => Promise.resolve({ status: 'ok' } as never));
+    const report = await runContractChecks({ pkg, deps, fixtures: targetFixtures(() => Promise.resolve(1)) });
+    expect(failed(report)).toContain('registerWebhookTarget result parses');
+  });
+
+  it('a manifest with a webhookTip and docsUrl passes "manifest webhookTip and docsUrl parse"', async () => {
+    const pkg = {
+      ...withTarget(() => Promise.resolve({ status: 'registered', scope: 'target' })),
+      manifest: { ...manifest, webhookTip: 'Needs admin rights', docsUrl: 'https://example.com/docs' },
+    };
+    const report = await runContractChecks({ pkg, deps, fixtures: targetFixtures(() => Promise.resolve(1)) });
+    const c = report.checks.find((x) => x.name === 'manifest webhookTip and docsUrl parse');
+    expect(c?.ok).toBe(true);
+  });
+});
+
 describe('runContractChecks', () => {
   it('a well-formed stub package passes every check', async () => {
     const report = await runContractChecks({ pkg: stubPackage(), deps, fixtures });

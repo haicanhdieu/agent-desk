@@ -7,6 +7,19 @@ export type TicketKind = z.infer<typeof TicketKindSchema>;
 export const TicketSideSchema = z.enum(['board', 'code']);
 export type TicketSide = z.infer<typeof TicketSideSchema>;
 export const IntakeModeSchema = z.enum(['webhook', 'polling']);
+
+export const WebhookSkipReasonSchema = z.enum(['no_permission', 'key_not_deployment', 'secret_missing']);
+export type WebhookSkipReason = z.infer<typeof WebhookSkipReasonSchema>;
+
+export const WebhookTargetResultSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('registered'), scope: z.enum(['target', 'account']) }),
+  z.object({
+    status: z.literal('skipped'),
+    reason: WebhookSkipReasonSchema,
+    scope: z.enum(['target', 'connection']),
+  }),
+]);
+export type WebhookTargetResult = z.infer<typeof WebhookTargetResultSchema>;
 export type IntakeMode = z.infer<typeof IntakeModeSchema>;
 /** Same literals as the contracts `PrState`; the SDK may not import contracts. */
 export const PrStateSchema = z.enum(['open', 'draft', 'merged', 'closed']);
