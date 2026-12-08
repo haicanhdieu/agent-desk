@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
   AgentDto,
-  InstallResponse,
   PlatformResourceAllocationsResponse,
   PlatformResourcePoolSchema,
   ProjectDto,
@@ -30,6 +29,7 @@ import {
   signInAs,
   waitForStatus,
 } from './helpers';
+import { installFake } from './rbac-cast';
 
 /*
  * Local end-to-end for a platform whose total is not set (spec 2026-12-01-hierarchical-resource-allocation-design.md
@@ -102,19 +102,12 @@ async function tenantWithRun(browser: Browser, repo: string): Promise<{ tenant: 
   const handle = `e2e-unset-own-${t}`;
   const owner = await signInOwner(browser, org.id, handle);
 
-  const install = InstallResponse.parse(
-    await ok(await owner.api.post('/api/connections/fake/install'), 201, 'install fake connection'),
-  );
-  const url = new URL(install.url);
-  const callback = await owner.api.get(`${url.pathname}${url.search}`, { maxRedirects: 0 });
-  expect(callback.status(), 'fake install callback').toBe(302);
-  const connectionId = new URL(callback.headers()['location'] ?? '', 'http://localhost').searchParams.get('connection');
-  expect(connectionId, 'fake install callback location').toBeTruthy();
+  const connectionId = await installFake({ api: owner.api });
 
   const project = ProjectDto.parse(
     await ok(
       await owner.api.post('/api/projects', {
-        data: { connectionId: connectionId ?? '', repoPath: repo, triggerMode: 'webhook' },
+        data: { connectionId, repoPath: repo, triggerMode: 'webhook' },
       }),
       201,
       `create project ${repo}`,
