@@ -109,5 +109,9 @@ describe('fake-board provider', () => {
       const pr = JSON.stringify({ ...JSON.parse(body), ticketKind: 'pr' });
       expect((await rt.webhook!.parseWebhook({ headers: {}, rawBody: pr }))?.side).toBe('board');
     });
+
+    it('keeps the inner part deployment readiness', () => {
+      expect(rt.webhook?.deploymentReady()).toBe(true);
+    });
   });
 });

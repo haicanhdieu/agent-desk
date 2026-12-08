@@ -110,6 +110,13 @@ export const DevPostedQuery = z.object({ repoPath: RepoPath, ticketRef: TicketRe
 const TicketPipe = new ZodPipe(DevTicketBody);
 const CommentPipe = new ZodPipe(DevCommentBody);
 const PostedPipe = new ZodPipe(DevPostedQuery);
+const DevWebhookOutcomeBody = z.object({
+  path: z.string().min(1).max(200).optional(),
+  outcome: z.string().min(1).max(100),
+});
+const WebhookOutcomePipe = new ZodPipe(DevWebhookOutcomeBody);
+const DevHooksQuery = z.object({ externalId: ExternalId });
+const HooksPipe = new ZodPipe(DevHooksQuery);
 const ExternalIdPipe = new ZodPipe(ExternalId);
 
 /** Dev routes exist only when `PROVIDER_PLUGINS` names a fake plugin, and never in production. */
@@ -243,6 +250,34 @@ export class FakeController {
   async restore(@Param('externalId', ExternalIdPipe) externalId: string): Promise<void> {
     await this.requireConnection(externalId);
     await this.controls.restore(externalId);
+  }
+
+  /** Scripts what the next hook registrations on this connection answer: for one path, else for all of them. */
+  @Post('connections/:externalId/webhook-outcome')
+  @HttpCode(204)
+  async setWebhookOutcome(
+    @Param('externalId', ExternalIdPipe) externalId: string,
+    @Body(WebhookOutcomePipe) body: z.output<typeof DevWebhookOutcomeBody>,
+  ): Promise<void> {
+    await this.requireConnection(externalId);
+    try {
+      await this.controls.setWebhookOutcome(externalId, {
+        outcome: body.outcome,
+        ...(body.path === undefined ? {} : { path: body.path }),
+      });
+    } catch {
+      // The store rejects a marker it cannot read back; that is the caller's mistake, not a server fault.
+      throw new BadRequestException('Unknown webhook outcome');
+    }
+  }
+
+  /** The hooks the fake host holds for a connection, oldest first. */
+  @Get('hooks')
+  async hooks(
+    @Query(HooksPipe) query: z.output<typeof DevHooksQuery>,
+  ): Promise<{ hooks: { path: string; url: string }[] }> {
+    await this.requireConnection(query.externalId);
+    return { hooks: await this.controls.hooks(query.externalId) };
   }
 
   /** A connection of the session's org with this external id, else 404 (another org's connection looks the same). */
