@@ -40,10 +40,10 @@
   // Hierarchical resource allocation (2026-12-01 spec): its boards are drawn in the side menu shell too.
   const RESOURCE_BOARDS = /^(PlatformCapacity|PlatformSystemPrompt|OrgResources|DeskAgentLimits(Runner|NoLimits|PlatformUnset|Usage)|Setup2AgentCodexRunner|RunsWaiting|RunsBlocked|RunWaiting|RunBlocked|RunFailedTooBig)/;
   // Multi-provider projects (2026-12-04 spec): the Connections and Profile pages and the side menu repository and board block.
-  const CONNECTION_BOARDS = /^(OrgConnections|Profile|RunsSideMenuBoard|RunsUnlinkedBanner|RunsProviderUnavailable|RunsConnectionNeedsReconnect)/;
+  const CONNECTION_BOARDS = /^(OrgConnections|Profile|ProviderUsers|RunsSideMenuBoard|RunsUnlinkedBanner|RunsProviderUnavailable|RunsConnectionNeedsReconnect|RunsConnectionMissing)/;
   Object.keys(AD.B || {}).filter((n) => RESOURCE_BOARDS.test(n) || CONNECTION_BOARDS.test(n)).forEach((n) => NEW.add(n));
   SN.boards = Array.from(NEW);
-  const boardWidth = (n) => (PHONE.includes(n) || /^(OrgConnections|Profile)Phone$/.test(n) ? 390 : n === 'RunIdle1024' ? 1024 : 1440);
+  const boardWidth = (n) => (PHONE.includes(n) || /^(OrgConnections|Profile|ProviderUsers)Phone$/.test(n) ? 390 : n === 'RunIdle1024' ? 1024 : 1440);
 
   const fresh = () => ({ width: 'auto', collapsed: false, runOpen: false, drawer: false, menu: 'live', orgs: 'live', projects: 'live', repo: 'data', view: 'Terminal', savedStep: '3' });
   SN.ui = fresh();
@@ -108,6 +108,7 @@
     if (/^PlatformCapacity/.test(name)) return '/platform/capacity';
     if (/^PlatformSystemPrompt/.test(name)) return '/platform/system-prompt';
     if (/^OrgResources/.test(name)) return o + '/settings/resources';
+    if (/^ProviderUsers/.test(name)) return o + '/settings/connections/c1/people';
     if (/^OrgConnections/.test(name)) return o + '/settings/connections';
     if (/^Profile/.test(name)) return '/profile';
     if (/^RouteLoading|^RouteError/.test(name)) return o + '/projects';
