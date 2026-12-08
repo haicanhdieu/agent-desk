@@ -13,8 +13,20 @@
   const esc = AD.esc;
   const A = AD.acts;
 
+  /* Repository and board tab (trigger-mode-per-side spec): one mode per side, one shared mode when both sides use the same connection. */
+  function connSeed(variant) {
+    const same = variant === 'conn-same';
+    const c = {
+      same, checking: false, refused: false,
+      repo: V.connSide('repo', same ? { appLevel: false } : {}),
+      board: V.connSide('board', same ? { connLabel: 'GitHub, harbor-labs', provider: 'GitHub', path: 'harbor-labs/invoicer-api (issues)' } : {}),
+    };
+    if (variant === 'conn-missing') Object.assign(c.board, { mode: 'webhook', phase: 'missing', missingReason: 'no_permission' });
+    return c;
+  }
+
   /* ---------- store: per org, project and data set ("main", "paged", "empty") ---------- */
-  const variantOf = (s) => (s === 'ag-paged' ? 'paged' : s === 'ag-single' ? 'single' : s === 'empty' ? 'empty' : 'main');
+  const variantOf = (s) => (s === 'ag-paged' ? 'paged' : s === 'ag-single' ? 'single' : s === 'empty' ? 'empty' : s === 'conn-same' ? 'conn-same' : s === 'conn-missing' ? 'conn-missing' : 'main');
   function store(org, project, variant) {
     AD.state.agentDesk = AD.state.agentDesk || {}; // AD.state is replaced on Reset, so the seed comes back
     const k = org + '/' + project + '/' + variant;
@@ -22,6 +34,7 @@
       AD.state.agentDesk[k] = {
         agents: variant === 'paged' ? V.seedMany() : variant === 'empty' ? [] : variant === 'single' ? V.seed().slice(0, 1) : V.seed(),
         gh: { mode: 'webhook', interval: '5 min' },
+        conn: connSeed(variant),
         limits: V.limitsSeed(),
         seq: 1,
       };
@@ -138,6 +151,7 @@
     const st = store(ctx.orgSlug, ctx.params.project, variantOf(s));
     const u = ui([ctx.orgSlug, ctx.params.project, s].join('/'));
     let tab = ['github', 'limits', 'danger'].includes(ctx.q.tab) ? ctx.q.tab : 'agents';
+    if (/^conn-/.test(s)) tab = 'github';
     if (tab === 'danger' && !a.danger) { tab = 'agents'; setTimeout(() => AD.setQuery({ tab: null }, { replace: true }), 0); } // BR-57
     const o = { live: true, can: { write: a.write, secret: a.secret }, tab, canDanger: a.danger, href: tabHref(ctx) };
     let body;
@@ -161,7 +175,9 @@
       body = V.agents(Object.assign({}, o, { state, rows: pg.rows, page: pg, pane, selectedId: pane && pane.agent ? pane.agent.id : null, menuId, testingId: u.testingId, reqId: u.reqId }));
     } else if (tab === 'github') {
       const state = s === 'loading' ? 'loading' : s === 'error' ? 'error' : 'ready';
-      body = V.github(Object.assign({ state }, st.gh, u.gh), o);
+      const ro = !a.write;
+      const cs = st.conn;
+      body = V.conn({ state, same: cs.same, checking: cs.checking, refused: cs.refused, repo: Object.assign({}, cs.repo, { ro }), board: Object.assign({}, cs.board, { ro }) }, o);
     } else if (tab === 'limits') {
       if (!u.lim.values) u.lim.values = Object.assign({}, st.limits);
       body = V.limits({ values: u.lim.values, errors: u.lim.errors, saving: u.lim.saving, banner: u.lim.banner, readOnly: !a.write, extra: limitsExtra(ctx, u.lim, a) }, o);
@@ -408,6 +424,58 @@
     if (fail) { u.gh.triggerError = 'Internal server error'; AD.render(); return; }
     u.gh.triggerError = null; st.gh.interval = el.dataset.id; AD.render();
   };
+  /* Repository and board: per-side mode (spec trigger-mode-per-side). Webhook registers the hook for that side on save (BR-18, BR-27):
+     "Fail the next action with" 403 / 404 / 500 makes the provider refuse, answer not found, or be unavailable. */
+  const connSides = (st, key) => (st.conn.same ? [st.conn.board, st.conn.repo] : [st.conn[key]]);
+  const SIDE_FOCUS = (key, id) => '[data-act="conn-mode"][data-side="' + key + '"][data-id="' + id + '"]';
+  A['conn-mode'] = (el) => {
+    const st = curStore(); const u = AD.ui.ag; const key = el.dataset.side; const id = el.dataset.id;
+    const s = st.conn[key];
+    if (s.mode === id && s.phase !== 'failed') return;
+    const sides = connSides(st, key);
+    if (id === 'polling') {
+      const fail = AD.takeFail();
+      sides.forEach((x) => { x.saveError = !!fail; if (!fail) { x.mode = 'polling'; x.phase = null; } });
+      u.focus = SIDE_FOCUS(key, 'polling'); AD.render(); return;
+    }
+    const prev = s.mode;
+    if (s.appLevel && !st.conn.same) { // app-level delivery: no provider call, no "Setting up" state
+      s.mode = 'webhook'; s.phase = null; s.saveError = false; u.focus = SIDE_FOCUS(key, 'webhook'); AD.render(); return;
+    }
+    const fail = AD.takeFail();
+    sides.forEach((x) => { x.mode = 'webhook'; x.phase = 'settingUp'; x.saveError = false; });
+    u.focus = null; AD.render();
+    lag(() => {
+      sides.forEach((x) => {
+        if (fail) { x.mode = prev === 'webhook' ? 'polling' : prev; x.phase = 'failed'; x.reasonCode = fail === '403' ? 'no_permission' : fail === '404' ? 'not_found' : 'unavailable'; x.lastFailure = x.reasonCode; }
+        else { x.phase = null; x.lastFailure = null; x.lastEvent = 'none yet'; }
+      });
+      u.focus = SIDE_FOCUS(key, fail ? 'polling' : 'webhook'); AD.render();
+    }, 900);
+  };
+  A['conn-interval'] = (el) => {
+    const st = curStore(); const u = AD.ui.ag; const key = el.dataset.side;
+    const fail = AD.takeFail();
+    connSides(st, key).forEach((x) => { x.saveError = !!fail; if (!fail) x.interval = el.dataset.id; });
+    u.focus = '[data-act="conn-interval"][data-side="' + key + '"][data-id="' + el.dataset.id + '"]'; AD.render();
+  };
+  A['conn-switch'] = (el) => { // Switch to polling: that side saves Polling at once, default interval, no confirm; focus moves to its mode control
+    const st = curStore(); const u = AD.ui.ag; const key = el.dataset.side;
+    const fail = AD.takeFail();
+    connSides(st, key).forEach((x) => { x.saveError = !!fail; if (!fail) { x.mode = 'polling'; x.phase = null; x.interval = '5 min'; x.lastChecked = 'just now, no new comments (polling)'; } });
+    u.focus = SIDE_FOCUS(key, 'polling'); AD.render();
+  };
+  A['conn-check'] = () => {
+    const st = curStore(); const u = AD.ui.ag; if (st.conn.checking) return;
+    const fail = AD.takeFail();
+    st.conn.checking = true; st.conn.refused = false; u.focus = '[data-act="conn-check"]'; AD.render();
+    lag(() => {
+      st.conn.checking = false;
+      if (fail) { st.conn.refused = true; AD.render(); return; }
+      AD.render(); AD.toast('ok', 'Checked just now', 'Only the sides on Polling were checked.');
+    }, 800);
+  };
+  A['conn-guide'] = () => AD.toast('ok', 'Setup guide', 'It opens the provider’s runbook in a new tab. Not part of the prototype.');
   A['gh-check'] = () => {
     const u = AD.ui.ag; if (u.gh.checking) return;
     const fail = AD.takeFail();
@@ -663,6 +731,7 @@
     const o = '/o/' + AD.curOrg(); const p = o + '/p/' + AD.curProject();
     if (name === 'DeskAgentList') return { path: p + '/desk/agent', q: {} };
     if (name === 'DeskAgentGitHub') return { path: p + '/desk/agent', q: { tab: 'github' } };
+    if (name === 'SetupReadyMixed') return { path: o + '/projects/new/ready', q: { s: name } };
     if (name === 'DeskAgentLimits') return { path: p + '/desk/agent', q: { tab: 'limits' } };
     if (name === 'DeskAgentDanger') return { path: p + '/desk/agent', q: { tab: 'danger' } };
     if (name === 'DeskRulesAgentWarning') return { path: p + '/desk/rules', q: {} };
@@ -681,6 +750,8 @@
     ['ag-paged', 'Agents: more than one page (24 agents)'],
     ['ag-single', 'Agents: only one agent (Delete is disabled, a project needs one)'],
     ['ag-readonly', 'Read-only role (agent:read only): view agents, no actions'],
+    ['conn-same', 'Repository and board: one connection for both sides (live, one shared mode)'],
+    ['conn-missing', 'Repository and board: board saved as Webhook, no hook (live, Switch to polling)'],
   ].map(([id, label]) => ({ id, label, group: 'Agent & settings states (live, clickable)' }));
   const OLD = /^DeskAgent(AddressChanged|AutoResume.*|CustomModel|ProjectAdmin)?$/;
   desk.snaps = (ctx) => {
