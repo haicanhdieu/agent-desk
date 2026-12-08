@@ -413,10 +413,9 @@ describe('connections', () => {
     await sql("update poll_cursors set paused_reason = 'token_revoked' where project_id = $1 and side = 'board'", [
       projectId,
     ]);
-    await sql(
-      "insert into poll_cursors (project_id, org_id, side, since, paused_reason) values ($1, $2, 'code', now(), 'token_revoked')",
-      [projectId, fayOrg],
-    );
+    await sql("update poll_cursors set paused_reason = 'token_revoked' where project_id = $1 and side = 'code'", [
+      projectId,
+    ]);
     const reasonOf = async (side: string) =>
       (await sql('select paused_reason from poll_cursors where project_id = $1 and side = $2', [projectId, side]))[0]
         ?.paused_reason ?? null;
@@ -431,6 +430,79 @@ describe('connections', () => {
     expect(await reasonOf('code')).toBeNull();
     expect(await reasonOf('board')).toBe('token_revoked');
     expect(t.temporal.callsOfKind('scheduleUnpause').map((c) => c.scheduleId)).toEqual([`poll-${projectId}`]);
+  });
+
+  it('resumes a cursor only when its own side is Polling, whatever the other side is (BR-7)', async () => {
+    const gusOrg = (await createOrg(t, 'Gus', 'gus')).id;
+    const gus = await inviteAndLogin(t, gusOrg, 'gus', 'owner', { type: 'org' });
+    const u = (await install(gus)).json() as { url: string };
+    const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: gus } });
+    const codeConnectionId = new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
+    const board = await t.app.inject({
+      method: 'POST',
+      url: '/api/connections/fake-board',
+      headers: { cookie: gus },
+      payload: {
+        method: 'key',
+        fields: { site: 'https://fake-board.example.test', email: 'gus@example.test', apiKey: 'fake-secret-board1' },
+      },
+    });
+    expect(board.statusCode, board.body).toBeLessThan(300);
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: gus },
+      payload: {
+        codeConnectionId,
+        repoPath: 'dev/demo',
+        boardConnectionId: (board.json() as { id: string }).id,
+        boardPath: 'dev/demo',
+        triggerMode: 'polling',
+        pollIntervalSeconds: 300,
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const projectId = (created.json() as { id: string }).id;
+    const sql = async (text: string, params: unknown[] = []) => {
+      const c = await t.db.pool.connect();
+      try {
+        await c.query('begin');
+        await c.query("select set_config('app.org_id', $1, true)", [gusOrg]);
+        const res = await c.query(text, params);
+        await c.query('commit');
+        return res.rows;
+      } finally {
+        c.release();
+      }
+    };
+    await sql("update poll_cursors set paused_reason = 'token_revoked' where project_id = $1 and side = 'code'", [
+      projectId,
+    ]);
+    const codeReason = async () =>
+      (await sql("select paused_reason from poll_cursors where project_id = $1 and side = 'code'", [projectId]))[0]
+        ?.paused_reason ?? null;
+    const reconnectCode = async () => {
+      const again = await t.app.inject({
+        method: 'GET',
+        url: callbackPath(((await install(gus)).json() as { url: string }).url),
+        headers: { cookie: gus },
+      });
+      expect(again.statusCode).toBe(302);
+    };
+
+    // The code side is Webhook (the board side is Polling): its cursor is not resumed.
+    await sql('update projects set code_trigger_mode = $2 where id = $1', [projectId, 'webhook']);
+    await reconnectCode();
+    expect(await codeReason()).toBe('token_revoked');
+
+    // The code side is Polling while the board side is Webhook: its cursor resumes.
+    await sql('update projects set code_trigger_mode = $2, trigger_mode = $3 where id = $1', [
+      projectId,
+      'polling',
+      'webhook',
+    ]);
+    await reconnectCode();
+    expect(await codeReason()).toBeNull();
   });
 });
 

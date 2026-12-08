@@ -9,9 +9,19 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, eq, inArray, or } from 'drizzle-orm';
-import { connections, organization, pollCursors, projects, user, withOrg, type Db } from '@agentdesk/db';
+import {
+  connections,
+  organization,
+  pollCursors,
+  projects,
+  user,
+  webhookTargets,
+  withOrg,
+  type Db,
+} from '@agentdesk/db';
 import {
   can,
+  WebhookReason,
   type BoardDto,
   type ConnectFormRequest,
   type ConnectionDto,
@@ -26,9 +36,12 @@ import {
 import {
   ConnectionUnavailableError,
   connectionHealth,
+  connectionWebhookOf,
   loadAccess,
   toProviderDto,
   translatePluginError,
+  triggerModesOf,
+  webhookDeliveryOf,
   type InstalledProvider,
   type PluginHost,
   type ProviderRegistry,
@@ -58,6 +71,25 @@ function configString(config: ConnectionRow['config'], key: string): string | nu
 /** The provider's installation settings page, kept in `config.manageUrl`; null when the provider gave none. */
 function manageUrlOf(config: ConnectionRow['config']): string | null {
   return configString(config, 'manageUrl');
+}
+
+function reasonOf(raw: string | null): WebhookReason | null {
+  const parsed = WebhookReason.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+/** What decides whether Webhook can be offered on a connection: its plugin, its method and its stored reason. */
+function webhookFactsOf(row: ConnectionRow, provider: InstalledProvider | null | undefined) {
+  const methodId = configString(row.config, 'method');
+  const method = provider?.manifest.connect.find((m) => m.id === methodId);
+  const delivery = provider
+    ? webhookDeliveryOf(provider, method ? { kind: method.kind, actsAsPerson: method.actsAsPerson } : null)
+    : 'none';
+  return {
+    delivery,
+    deploymentReady: provider?.runtime().webhook?.deploymentReady?.() ?? false,
+    connectionReason: reasonOf(row.webhookReason),
+  } as const;
 }
 
 /** Health from the stored status alone. Kept for the project reads that Task 17 moves onto the plugin host. */
@@ -94,8 +126,7 @@ export function toConnectionDto(
     actingAs: configString(row.config, 'actingAs'),
     connectedBy,
     manageUrl: manageUrlOf(row.config),
-    // Placeholder (Task 8 replaces it): availability is not computed yet.
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: connectionWebhookOf(webhookFactsOf(row, provider)),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -374,8 +405,9 @@ export class ConnectionsService {
 
   /**
    * Saves a completed connect: the row (created, refreshed, or kept and re-activated on a reconnect), its credential
-   * and its webhook secret (kept on a reconnect, new otherwise) in the SecretStore, the provider's webhook where the connection acts as a person or
-   * with a pasted token, and polling projects that were paused for a revoked token.
+   * and its webhook secret (kept on a reconnect, new otherwise) in the SecretStore, and polling sides that were paused
+   * for a revoked token. A connect registers no hook: that happens when a side is saved with Webhook. A reconnect
+   * forgets what was known about the connection's hooks and has the webhook-check workflow look again.
    */
   private async save(i: {
     orgId: string;
@@ -411,31 +443,27 @@ export class ConnectionsService {
     // and a failed registration cannot strand a secret that matches no hook.
     const webhookSecret = (await this.host.webhookSecret(orgId, row.id)) ?? randomBytes(32).toString('hex');
     await this.host.saveCredential(orgId, row.id, completed.credential, webhookSecret);
-    await this.registerWebhook(provider, method, row, completed.credential);
+    if (i.connectionId) await this.recheckWebhooks(orgId, row.id);
     await this.resumeRevokedPolling(orgId, row.id);
     return row;
   }
 
-  private async registerWebhook(
-    provider: InstalledProvider,
-    method: Method,
-    row: ConnectionRow,
-    credential: Completed['credential'],
-  ): Promise<void> {
-    const connect = provider.runtime().connect;
-    // An App-style connection gets deployment-wide deliveries; a pasted token or a person's own grant needs a hook.
-    if (!connect.registerWebhook || !(method.kind === 'form' || method.actsAsPerson)) return;
-    const secret = await this.host.webhookSecret(row.orgId, row.id);
-    if (secret === null) return;
-    const url = `${this.config.PUBLIC_ORIGIN}/webhooks/${encodeURIComponent(row.provider)}/${row.orgId}/${row.id}`;
+  /**
+   * A reconnect may fix or break what the connection can do with hooks: its stored per-path results and its
+   * connection-wide reason no longer hold. They are cleared, then the webhook-check workflow looks again (best effort:
+   * a failed start is logged and the next deploy check or Check now catches up).
+   */
+  private async recheckWebhooks(orgId: string, connectionId: string): Promise<void> {
+    await withOrg(this.db, orgId, async (tx) => {
+      await tx.delete(webhookTargets).where(eq(webhookTargets.connectionId, connectionId));
+      await tx.update(connections).set({ webhookReason: null }).where(eq(connections.id, connectionId));
+    });
     try {
-      await connect.registerWebhook(
-        { connectionId: row.id, externalId: row.externalId, config: row.config, credential },
-        { url, secret },
+      await this.schedules.startWebhookCheck(orgId, connectionId);
+    } catch (err) {
+      this.logger.warn(
+        `webhook check start failed connectionId=${connectionId} error=${err instanceof Error ? err.name : 'error'}`,
       );
-    } catch (e) {
-      // Polling still works without the hook. Only the code is logged, never the provider's text.
-      this.logger.warn(`webhook registration failed provider=${row.provider} connectionId=${row.id} code=${codeOf(e)}`);
     }
   }
 
@@ -512,11 +540,19 @@ export class ConnectionsService {
         .innerJoin(pollCursors, eq(pollCursors.projectId, projects.id))
         .where(
           and(
-            eq(projects.triggerMode, 'polling'),
             eq(pollCursors.pausedReason, 'token_revoked'),
+            // Only a Polling side resumes: a Webhook side has no poll to restart.
             or(
-              and(eq(pollCursors.side, 'board'), eq(projects.boardConnectionId, connectionId)),
-              and(eq(pollCursors.side, 'code'), eq(projects.codeConnectionId, connectionId)),
+              and(
+                eq(pollCursors.side, 'board'),
+                eq(projects.boardConnectionId, connectionId),
+                eq(projects.triggerMode, 'polling'),
+              ),
+              and(
+                eq(pollCursors.side, 'code'),
+                eq(projects.codeConnectionId, connectionId),
+                eq(projects.codeTriggerMode, 'polling'),
+              ),
             ),
           ),
         ),
@@ -557,17 +593,43 @@ export class ConnectionsService {
     return bound;
   }
 
+  /** What decides each path's modes: the connection's facts and the last registration result per path. */
+  private async modesContext(orgId: string, connectionId: string, provider: InstalledProvider | null) {
+    const row = await this.rowOf(orgId, connectionId);
+    const targets = await withOrg(this.db, orgId, (tx) =>
+      tx.select().from(webhookTargets).where(eq(webhookTargets.connectionId, connectionId)),
+    );
+    const byPath = new Map(targets.map((x) => [x.path, x]));
+    const facts = webhookFactsOf(row, provider);
+    const intake = provider?.manifest.intake ?? [];
+    return (path: string) => {
+      const stored = byPath.get(path);
+      const { modes, webhookReason } = triggerModesOf({
+        intake,
+        ...facts,
+        target: stored
+          ? {
+              status: stored.status === 'registered' || stored.status === 'skipped' ? stored.status : 'failed',
+              reason: reasonOf(stored.reason),
+            }
+          : null,
+      });
+      return { triggerModes: modes, webhookReason };
+    };
+  }
+
   async repos(orgId: string, connectionId: string): Promise<RepoDto[]> {
     const bound = await this.bound(orgId, connectionId);
     try {
-      const repos = await bound.code().listRepos();
-      // Placeholder (Task 8 replaces the modes and the reason).
+      const [repos, modesOf] = await Promise.all([
+        bound.code().listRepos(),
+        this.modesContext(orgId, connectionId, bound.provider),
+      ]);
       return repos.map((r) => ({
         repoPath: r.repoPath,
         private: r.private,
         defaultBranch: r.defaultBranch,
-        triggerModes: ['polling'],
-        webhookReason: null,
+        ...modesOf(r.repoPath),
       }));
     } catch (e) {
       throw this.unavailable(e);
@@ -577,14 +639,15 @@ export class ConnectionsService {
   async boards(orgId: string, connectionId: string): Promise<BoardDto[]> {
     const bound = await this.bound(orgId, connectionId);
     try {
-      const boards = await bound.board().listBoards();
-      // Placeholder (Task 8 replaces the modes and the reason).
+      const [boards, modesOf] = await Promise.all([
+        bound.board().listBoards(),
+        this.modesContext(orgId, connectionId, bound.provider),
+      ]);
       return boards.map((b) => ({
         path: b.path,
         name: b.name,
         openTickets: b.openTickets,
-        triggerModes: ['polling'],
-        webhookReason: null,
+        ...modesOf(b.path),
       }));
     } catch (e) {
       throw this.unavailable(e);
