@@ -218,7 +218,6 @@ export class GithubClient {
     return this.parse(GithubUser, res.data);
   }
 
-  /** GitHub's authorization page for the deployment's OAuth client. */
   /** The OAuth client of the deployment, or `unavailable` when it is not configured. */
   oauthClient(): { clientId: string; clientSecret: string } {
     const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = this.config;

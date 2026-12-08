@@ -200,7 +200,6 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
     },
 
     mintWorkspaceToken(ctx) {
-      // The host refreshes an OAuth credential before it hands the connection over, so the stored token is current.
       const token = ctx.credential.token;
       if (!token) return Promise.reject(new PluginError('reauth'));
       const expiresAt = ctx.credential.expiresAt ?? new Date(deps.now().getTime() + STORED_TOKEN_TTL_MS).toISOString();

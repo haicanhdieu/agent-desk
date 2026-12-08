@@ -242,8 +242,6 @@ function ListView({
   const notices = providers.isPending ? undefined : (
     <ProjectNotices
       {...projectNoticesOf(dto, providers.data ?? [])}
-      unlinked={[]}
-      projectName={dto.name}
       {...(access !== undefined &&
         can(access, 'connection:create') && { connectionsHref: `/o/${encodeURIComponent(org)}/settings/connections` })}
     />

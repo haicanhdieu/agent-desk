@@ -80,10 +80,11 @@ describe('parseWebhook', () => {
     });
   });
 
-  it('gives an app, customer or missing author no authorId', async () => {
+  it('gives an app, customer, untyped or missing author no authorId', async () => {
     for (const author of [
       { accountId: 'app-1', displayName: 'Slack for Jira', accountType: 'app' },
       { accountId: 'cust-1', displayName: 'Help Seeker', accountType: 'customer' },
+      { accountId: 'untyped-1', displayName: 'No Type' },
       { displayName: 'Anonymous' },
       null,
     ]) {

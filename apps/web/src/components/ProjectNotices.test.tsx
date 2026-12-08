@@ -11,7 +11,7 @@ const pick = (id: string): ProviderDto => {
 };
 const jira = pick('jira');
 const trello = pick('trello');
-const none = { needsReconnect: [], unavailable: [], unlinked: [] } as const;
+const none = { needsReconnect: [], unavailable: [] } as const;
 
 describe('ProjectNotices', () => {
   it('renders nothing when every connection works', () => {

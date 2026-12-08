@@ -488,7 +488,6 @@ export class ProjectsService {
     };
   }
 
-  /** True only when the viewer may start runs here and has no linked account at an installed identity provider. */
   /** Reads what the DTOs of these rows need from the database; call inside the transaction, then `dtosOf` after it. */
   private async contextOf(tx: Tx, rows: ProjectRow[]): Promise<DtoContext> {
     return {

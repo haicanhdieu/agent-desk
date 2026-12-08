@@ -14,7 +14,7 @@ const refusingHost: Host = { commitIdentity: () => null };
 
 const mapped = { login: 'ann-gh', externalId: '99' };
 const ann = { name: 'Ann Lee', email: 'ann@example.test' };
-const annAuthor = { ...ann, authorizedBy: ann.name };
+const annAuthor = { ...ann, authorizedBy: bot.name };
 type Owner = Parameters<typeof resolveRunAuthor>[0];
 const authorOf = (owner: Owner, host: Host = trustingHost) => resolveRunAuthor(owner, bot, host);
 
@@ -23,8 +23,29 @@ describe('resolveRunAuthor', () => {
     expect(authorOf({ mapping: mapped, user: ann })).toEqual({
       name: 'ann-gh',
       email: '99+ann-gh@users.noreply.example.com',
-      authorizedBy: ann.name,
+      authorizedBy: 'ann-gh',
     });
+  });
+
+  it.each([
+    ['a display name', 'Dana Lee'],
+    ['an apostrophe name', "Zoë O'Brien"],
+    ['a leading dash', '-dana'],
+    ['an empty login', ''],
+  ])('never takes authorizedBy from the display name: %s as the mapped login gives the bot name', (_l, login) => {
+    const user = { name: 'Dana Lee', email: 'dana@example.test' };
+    const author = authorOf({ mapping: { login, externalId: '7' }, user });
+    expect(author.authorizedBy).toBe(bot.name);
+  });
+
+  it('keeps a login with a [bot] suffix as authorizedBy', () => {
+    expect(authorOf({ mapping: { login: 'ci-helper[bot]', externalId: '7' }, user: ann }).authorizedBy).toBe(
+      'ci-helper[bot]',
+    );
+  });
+
+  it('keeps the mapped login as authorizedBy when the adapter refuses the identity', () => {
+    expect(authorOf({ mapping: mapped, user: ann }, refusingHost)).toEqual({ ...ann, authorizedBy: 'ann-gh' });
   });
 
   it('gives the same author on every call for the same owner (follow-up runs agree)', () => {
@@ -42,10 +63,6 @@ describe('resolveRunAuthor', () => {
     expect(authorOf({ mapping: null, user: ann })).toEqual(annAuthor);
   });
 
-  it('falls to the owner when the adapter refuses the mapped identity', () => {
-    expect(authorOf({ mapping: mapped, user: ann }, refusingHost)).toEqual(annAuthor);
-  });
-
   it.each([
     ['whitespace in the name', { name: 'a b', email: 'a@x.y' }],
     ['a newline in the email', { name: 'alice', email: 'a@x.y\nz' }],
@@ -55,12 +72,12 @@ describe('resolveRunAuthor', () => {
     ['an empty email', { name: 'alice', email: '' }],
   ])('falls to the owner when the adapter returns an identity with %s', (_label, identity) => {
     const host: Host = { commitIdentity: () => identity };
-    expect(authorOf({ mapping: mapped, user: ann }, host)).toEqual(annAuthor);
+    expect(authorOf({ mapping: mapped, user: ann }, host)).toEqual({ ...ann, authorizedBy: 'ann-gh' });
   });
 
   it("accepts a name with spaces and an apostrophe, like Zoë O'Brien", () => {
     const user = { name: "Zoë O'Brien", email: 'zoe@example.test' };
-    expect(authorOf({ mapping: null, user })).toEqual({ ...user, authorizedBy: user.name });
+    expect(authorOf({ mapping: null, user })).toEqual({ ...user, authorizedBy: bot.name });
   });
 
   it.each([

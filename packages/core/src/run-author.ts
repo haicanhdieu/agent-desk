@@ -40,6 +40,9 @@ const isSafeEmail = (v: string): boolean => {
   return parts.length === 2 && (parts[0] ?? '').length > 0 && (parts[1] ?? '').length > 0;
 };
 
+// The runner accepts authorizedBy as letters, digits and dashes, no leading dash, with an optional [bot] suffix.
+const isLoginShaped = (v: string): boolean => /^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$/.test(v);
+
 /**
  * The identity a run's commits carry and the name its PR says authorized it, from the run owner only. The owner's
  * mapped provider identity when the code host accepts it; otherwise the owner's own name and email; otherwise the
@@ -56,16 +59,14 @@ export function resolveRunAuthor(
 ): RunAuthor {
   const { mapping, user } = owner;
   const userUsable = user !== null && isSafeName(user.name) && isSafeEmail(user.email);
+  // authorizedBy is login-shaped (the runner checks it): the owner's mapped login, else the bot. Never a display name.
+  const authorizedBy = mapping !== null && isLoginShaped(mapping.login) ? mapping.login : bot.name;
   if (mapping !== null) {
     const identity = code.commitIdentity(mapping);
     if (identity !== null && isSafeValue(identity.name) && isSafeValue(identity.email)) {
-      return {
-        name: identity.name,
-        email: identity.email,
-        authorizedBy: userUsable ? user.name : mapping.login,
-      };
+      return { name: identity.name, email: identity.email, authorizedBy };
     }
   }
-  if (userUsable) return { name: user.name, email: user.email, authorizedBy: user.name };
+  if (userUsable) return { name: user.name, email: user.email, authorizedBy };
   return { ...bot, authorizedBy: bot.name };
 }

@@ -247,7 +247,7 @@ describe('ticket ref and run ref boards (multi-provider projects)', () => {
   });
 });
 
-describe('Profile, sign-in methods and unlinked banner boards', () => {
+describe('Profile, sign-in methods and runs notice boards', () => {
   const boards = [
     ...['', 'Loading', 'Error', 'LastMethod', 'MethodAdding', 'MethodRemoveFailed', 'AccountMenu', 'Phone'].map(
       (s) => `Profile${s}`,

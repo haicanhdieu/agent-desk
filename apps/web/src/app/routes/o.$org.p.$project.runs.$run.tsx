@@ -256,7 +256,6 @@ function RunDetailRoute() {
     final || providers.isPending ? undefined : (
       <ProjectNotices
         {...projectNoticesOf(page.dto, providers.data ?? [])}
-        unlinked={[]}
         {...(access !== undefined &&
           can(access, 'connection:create') && {
             connectionsHref: `/o/${encodeURIComponent(org)}/settings/connections`,

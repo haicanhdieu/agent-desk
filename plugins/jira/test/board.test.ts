@@ -151,7 +151,7 @@ describe('pollEvents', () => {
           comments: [
             {
               id: '10100',
-              author: { accountId: 'a1', displayName: 'Mia Krystof' },
+              author: { accountId: 'a1', displayName: 'Mia Krystof', accountType: 'atlassian' },
               body: 'Newest, missing from the search result',
               created: '2026-11-12T09:00:00.000+0000',
             },

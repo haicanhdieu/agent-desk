@@ -15,16 +15,7 @@ import {
 import { Profile } from '@/screens/Profile';
 import { SignIn, SignInEmailUsedError, SignInFailedError } from '@/screens/SignIn';
 import { AccountInfoProvider, AccountMenu, SignOutProvider } from './AccountMenu';
-import { ProjectNotices } from './ProjectNotices';
 import { SignInMethodRow } from './SignInMethodRow';
-
-const provider = (id: string) => {
-  const found = providerFixtures.find((p) => p.id === id);
-  if (!found) throw new Error(`no provider fixture ${id}`);
-  return found;
-};
-const gitlab = provider('gitlab');
-const jira = provider('jira');
 
 describe('SignInMethodRow', () => {
   it('an added method offers Remove and a missing one offers Add', async () => {
@@ -149,29 +140,6 @@ describe('AccountMenu', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Account menu for/ }));
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Profile', 'My invitations', 'Logout']);
     expect(screen.getByRole('menuitem', { name: 'Profile' })).toHaveAttribute('href', '/profile');
-  });
-});
-
-describe('ProjectNotices, unlinked provider', () => {
-  const base = { needsReconnect: [], unavailable: [] } as const;
-
-  it('tells the person to link the provider of the board, with a Link action to Profile', () => {
-    render(<ProjectNotices {...base} unlinked={[jira]} projectName="invoicer-api" />);
-    expect(screen.getByText('Link your Jira account')).toBeInTheDocument();
-    expect(screen.getByText('Link your Jira account to start runs from the invoicer-api board.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Link' })).toHaveAttribute('href', '/profile');
-  });
-
-  it('names every unlinked provider of a mixed project', () => {
-    render(<ProjectNotices {...base} unlinked={[jira, gitlab]} projectName="invoicer-api" />);
-    expect(screen.getByText('Link your Jira account')).toBeInTheDocument();
-    expect(screen.getByText('Link your GitLab account')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: 'Link' })).toHaveLength(2);
-  });
-
-  it('shows nothing when every provider is linked', () => {
-    const { container } = render(<ProjectNotices {...base} unlinked={[]} />);
-    expect(container).toBeEmptyDOMElement();
   });
 });
 

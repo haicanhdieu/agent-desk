@@ -34,6 +34,11 @@ describe('ProviderUsersQuery', () => {
     expect(ProviderUsersQuery.parse({})).toEqual({});
     expect(ProviderUsersQuery.parse({ search: "o'brien" })).toEqual({ search: "o'brien" });
   });
+
+  it('caps search at 255 characters', () => {
+    expect(ProviderUsersQuery.safeParse({ search: 'a'.repeat(255) }).success).toBe(true);
+    expect(ProviderUsersQuery.safeParse({ search: 'a'.repeat(256) }).success).toBe(false);
+  });
 });
 
 describe('response shapes', () => {

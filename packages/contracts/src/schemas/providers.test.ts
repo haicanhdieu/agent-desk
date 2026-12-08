@@ -6,7 +6,7 @@ const base = {
   displayName: 'Provider',
   logo: null,
   changeRequestLabel: 'pull request',
-  capabilities: { code: true, board: true, identity: true },
+  capabilities: { code: true, board: true, directory: true },
   connect: [],
   intake: ['webhook', 'polling'],
   webhookTip: null,
@@ -26,7 +26,7 @@ describe('ProviderDto', () => {
       {
         ...base,
         id: 'fake-board',
-        capabilities: { code: false, board: true, identity: false },
+        capabilities: { code: false, board: true, directory: false },
         connect: [
           {
             id: 'token',
@@ -41,8 +41,8 @@ describe('ProviderDto', () => {
           },
         ],
       },
-      { ...base, id: 'fake-code', capabilities: { code: true, board: false, identity: false } },
-      { ...base, id: 'fake-identity', capabilities: { code: false, board: false, identity: true } },
+      { ...base, id: 'fake-code', capabilities: { code: true, board: false, directory: false } },
+      { ...base, id: 'fake-directory', capabilities: { code: false, board: false, directory: true } },
     ];
     for (const p of six) expect(ProviderDto.safeParse(p).success, p.id).toBe(true);
   });

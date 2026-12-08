@@ -33,7 +33,7 @@ export const ProviderUserDto = z.object({
 });
 export type ProviderUserDto = z.infer<typeof ProviderUserDto>;
 
-export const ProviderUsersQuery = z.object({ search: z.string().optional() });
+export const ProviderUsersQuery = z.object({ search: z.string().max(255).optional() });
 export type ProviderUsersQuery = z.infer<typeof ProviderUsersQuery>;
 
 /** At most 50 items, not paged. */

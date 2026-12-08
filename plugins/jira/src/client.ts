@@ -7,7 +7,6 @@ const ISSUE_KEY = /^([A-Z][A-Z0-9_]*)-[1-9][0-9]*$/;
 const CLOUD_ID = /^[A-Za-z0-9-]+$/;
 const SITE_HOST = /^[a-z0-9-]+\.atlassian\.net$/;
 
-export const AUTH_ORIGIN = 'https://auth.atlassian.com';
 export const API_ORIGIN = 'https://api.atlassian.com';
 
 /** Where a request goes and how it is signed. */
@@ -27,18 +26,6 @@ export interface RequestOptions {
   query?: Record<string, string | number | boolean>;
   body?: unknown;
 }
-
-export interface OAuthResult {
-  accessToken: string;
-  refreshToken: string | null;
-  expiresAt: string | null;
-}
-
-const OAuthTokens = z.object({
-  access_token: z.string().min(1),
-  refresh_token: z.string().min(1).optional(),
-  expires_in: z.number().positive().optional(),
-});
 
 export const Myself = z.object({ accountId: z.string().min(1), displayName: z.string().min(1) });
 
@@ -195,66 +182,5 @@ export class JiraClient {
 
   async myself(target: Target): Promise<z.infer<typeof Myself>> {
     return this.parse(Myself, (await this.request(target, 'GET', '/rest/api/3/myself')).data);
-  }
-
-  /** Atlassian's authorization page for the deployment's OAuth application. */
-  authorizeUrl(i: { state: string; redirectUri: string; scope: string }): string {
-    const { clientId } = this.oauthClient();
-    const url = new URL(`${AUTH_ORIGIN}/authorize`);
-    url.searchParams.set('audience', 'api.atlassian.com');
-    url.searchParams.set('client_id', clientId);
-    url.searchParams.set('scope', i.scope);
-    url.searchParams.set('redirect_uri', i.redirectUri);
-    url.searchParams.set('state', i.state);
-    url.searchParams.set('response_type', 'code');
-    url.searchParams.set('prompt', 'consent');
-    return url.toString();
-  }
-
-  /** The OAuth application of the deployment, or `unavailable` when it is not configured. */
-  oauthClient(): { clientId: string; clientSecret: string } {
-    const { clientId, clientSecret } = this.config;
-    if (!clientId || !clientSecret) throw new PluginError('unavailable');
-    return { clientId, clientSecret };
-  }
-
-  /** Exchanges an authorization code or a refresh token (Atlassian rotates the refresh token on every use). */
-  async oauthExchange(grant: { code: string; redirectUri: string } | { refreshToken: string }): Promise<OAuthResult> {
-    const { clientId, clientSecret } = this.oauthClient();
-    const body =
-      'code' in grant
-        ? {
-            grant_type: 'authorization_code',
-            client_id: clientId,
-            client_secret: clientSecret,
-            code: grant.code,
-            redirect_uri: grant.redirectUri,
-          }
-        : {
-            grant_type: 'refresh_token',
-            client_id: clientId,
-            client_secret: clientSecret,
-            refresh_token: grant.refreshToken,
-          };
-    let res: Response;
-    try {
-      res = await this.deps.fetch(`${AUTH_ORIGIN}/oauth/token`, {
-        method: 'POST',
-        headers: { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'agent-desk' },
-        body: JSON.stringify(body),
-      });
-    } catch {
-      throw new PluginError('unavailable');
-    }
-    const data = await readBody(res);
-    if (res.status >= 500 || res.status === 429) throw new PluginError('unavailable', { upstreamStatus: res.status });
-    const parsed = OAuthTokens.safeParse(data);
-    if (!res.ok || !parsed.success) throw new PluginError('reauth', { upstreamStatus: res.status });
-    const { access_token, refresh_token, expires_in } = parsed.data;
-    return {
-      accessToken: access_token,
-      refreshToken: refresh_token ?? null,
-      expiresAt: expires_in ? new Date(this.deps.now().getTime() + expires_in * 1000).toISOString() : null,
-    };
   }
 }

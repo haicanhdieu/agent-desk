@@ -15,9 +15,9 @@ const Person = z.object({
 type Person = z.infer<typeof Person>;
 const People = z.array(Person);
 
-/** A person who can be mapped: an Atlassian account, not an app or a customer (an unreported type counts as a person). */
+/** A person who can be mapped: an Atlassian account, not an app or a customer (accountType must be 'atlassian'). */
 export function isAtlassianPerson(user: { accountType?: string | null | undefined }): boolean {
-  return user.accountType === undefined || user.accountType === null || user.accountType === 'atlassian';
+  return user.accountType === 'atlassian';
 }
 
 /** The id to trigger runs by: set only for an Atlassian person, so an app or customer comment never maps to anyone. */

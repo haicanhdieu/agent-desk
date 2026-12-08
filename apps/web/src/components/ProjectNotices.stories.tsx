@@ -11,7 +11,7 @@ const pick = (id: string) => {
 const meta = {
   title: 'Components/ProjectNotices',
   component: ProjectNotices,
-  args: { needsReconnect: [], unavailable: [], unlinked: [] },
+  args: { needsReconnect: [], unavailable: [] },
   decorators: [
     (S) => (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 960 }}>
