@@ -29,14 +29,17 @@
     sso: { name: 'Acme SSO', mono: 'AS', caps: [] },
   };
   const ACCOUNT = { github: 'harbor-labs', jira: 'harbor-labs.atlassian.net', gitlab: 'harbor-labs', trello: 'Harbor Labs' };
+  AD.connAccount = (k) => ACCOUNT[k];
   const NEEDED = { github: '', jira: 'invoicer-api', gitlab: 'invoicer-web', trello: '' }; // projects whose board or repository is on that tool
 
+  AD.connPROV = PROV;
   const S = () => AD.state.conn || (AD.state.conn = { orgs: {}, linked: {}, methods: {} });
   const conns = (slug) => {
     const s = S();
     if (!s.orgs[slug]) s.orgs[slug] = slug === 'harbor-labs' ? [{ id: 'c1', k: 'github', h: 'ok', by: 'Kim Hale', how: 'GitHub App install' }, { id: 'c2', k: 'jira', h: 'reconnect', by: 'Kim Hale', how: 'API token' }] : [];
     return s.orgs[slug];
   };
+  AD.connList = (slug) => conns(slug);
   // Linked accounts per person: provider -> list of { id, login, date }. A person may hold several at one provider.
   const linked = (uid) => S().linked[uid] || (S().linked[uid] = { github: [{ id: 'la1', login: uid, date: '3 Nov 2026' }] });
   const accts = (uid, k) => linked(uid)[k] || [];
@@ -69,7 +72,8 @@
     const menuId = 'row:' + c.id;
     const busy = AD.ui.busyConn === c.id;
     const msg = c.h === 'reconnect' ? `${P.name} no longer accepts this connection. Reconnect it to keep runs starting.` : '';
-    const menu = canEdit && AD.ui.menu === menuId ? `<div class="pop" role="menu" aria-label="Actions for ${esc(P.name)} connection" style="right:12px;top:calc(100% - 4px);width:180px;padding:6px;gap:2px;text-align:left"><button class="btn ghost" role="menuitem" data-act="conn-open" data-id="${c.id}" style="justify-content:flex-start;width:100%;color:var(--text)">Reconnect</button></div>` : '';
+    const item = c.h === 'reconnect' ? `<button class="btn ghost" role="menuitem" data-act="conn-open" data-id="${c.id}" style="justify-content:flex-start;width:100%;color:var(--text)">Reconnect</button>` : `<button class="btn ghost" role="menuitem" data-act="pu-go" data-id="${c.id}" style="justify-content:flex-start;width:100%;color:var(--text)">Provider users</button>`;
+    const menu = canEdit && AD.ui.menu === menuId ? `<div class="pop" role="menu" aria-label="Actions for ${esc(P.name)} connection" style="right:12px;top:calc(100% - 4px);width:180px;padding:6px;gap:2px;text-align:left">${item}</div>` : '';
     const act = canEdit && c.h === 'reconnect' ? `<button class="btn" data-act="conn-open" data-id="${c.id}"${busy ? ' disabled aria-busy="true"' : ''}>${busy ? 'Connecting…' : 'Reconnect'}</button>` : '';
     const dots = canEdit ? `<button class="btn ghost iconbtn" data-act="rowmenu" data-id="${c.id}" aria-label="Actions for ${esc(P.name)} connection" aria-haspopup="menu" aria-expanded="${AD.ui.menu === menuId}">${I.dots}</button>` : '';
     return `<li style="${card};padding:14px 16px;display:flex;flex-wrap:wrap;gap:12px 14px;align-items:center;position:relative"${busy ? ' aria-busy="true"' : ''}>${mark(c.k)}<div class="grow" style="display:flex;flex-direction:column;gap:4px;min-width:200px;flex:1 1 240px"><div class="row" style="gap:10px;flex-wrap:wrap"><b style="font-weight:600;font-size:15px">${esc(P.name)}</b><span class="mono muted">${esc(ACCOUNT[c.k])}</span>${chips(c.k)}</div><span class="faint" style="font-size:12.5px">${esc(c.how)}, connected by ${esc(c.by)}</span>${msg ? `<span style="font-size:13px;color:var(--idle)">${esc(msg)}</span>` : ''}</div>${health(c.h)}${act}${dots}${menu}</li>`;
@@ -265,15 +269,9 @@
       if (s === 'error') return AD.boardOut('ProfileError');
       if (s === 'crash') return AD.boardOut('RouteError');
       const uid = ctx.uid;
-      const providers = Array.from(new Set(AD.userOrgs(uid).flatMap((o) => conns(o.slug).map((c) => c.k)).concat(Object.keys(linked(uid)).filter((k) => accts(uid, k).length))))
-        .filter((k) => PROV[k]).sort();
-      const links = providers.length && s !== 'empty'
-        ? `<ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px">${providers.map((k) => linkGroup(k, uid)).join('')}</ul>`
-        : `<div style="${card};padding:28px 16px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center"><h3>Nothing to link yet</h3><p class="muted" style="font-size:13.5px;max-width:48ch">None of the tools connected in your organizations needs a linked account.</p></div>`;
       const m = methods(uid);
       const only = Object.keys(m).filter((x) => m[x]).length <= 1;
-      const body = `${note2()}<section aria-labelledby="p1" style="display:flex;flex-direction:column;gap:12px"><h2 id="p1">Linked accounts</h2><p class="muted" style="font-size:13.5px">Link your accounts at the tools your projects use, so a command you comment starts a run as you. You can link more than one account per tool.</p>${links}</section>
-<section aria-labelledby="p2" style="display:flex;flex-direction:column;gap:12px"><h2 id="p2">Sign-in methods</h2><ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px">${['github', 'sso'].map((k) => methodRow(k, uid)).join('')}</ul>${only ? '<p id="lastm" class="note">You need at least one way to sign in.</p>' : ''}</section>`;
+      const body = `${note2()}<section aria-labelledby="p2" style="display:flex;flex-direction:column;gap:12px"><h2 id="p2">Sign-in methods</h2><ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px">${['github', 'sso'].map((k) => methodRow(k, uid)).join('')}</ul>${only ? '<p id="lastm" class="note">You need at least one way to sign in.</p>' : ''}</section>`;
       const d = AD.ui.dialog;
       const overlay = d && (d.type === 'unlink' || d.type === 'rmmethod') ? confirmDialog(d) : '';
       return { header: 'global', h: 900, title: 'Profile', html: `<main style="${MAIN}">${head('Profile')}<div class="s-narrow">${body}</div></main>${overlay}` };
