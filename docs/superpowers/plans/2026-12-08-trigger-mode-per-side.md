@@ -695,11 +695,11 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 - Produces: `useShellData` feeds `RepoBlock` the worse side. `toConnectionWarning(status, dto, agentHref, now, providers: readonly ProviderDto[])` names the side's provider from the catalog: title "No webhooks from {Provider} since {time}", body "Comments posted since then have not started runs. {webhookTip} Or switch this {repository|board} to polling, which needs no public URL." (tip left out when null); no hardcoded "GitHub"; actions unchanged. `changeRows` labels `codeTriggerMode` "Repository trigger mode" and `codePollIntervalSeconds` "Repository check interval", and the board fields "Board trigger mode" / "Board check interval" when the entry names a code field (Agent call below).
 - Covers BR-10 (Projects list status), BR-19 (compact), BR-21 (web labels).
 
-- [ ] **Step 1: Write failing tests.** `runs/map.test.ts`: `silent webhook banner names the provider from the catalog and uses its tip`; `no tip → the tip sentence is left out`; `no "GitHub" or "relay" text`; `mixed project: banner is for the failing side`. `changeRows.test.ts`: `code-side fields get repository labels with old and new values`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs/map changeRows useShellData`; expect FAIL.
-- [ ] **Step 3: Implement** the changes.
-- [ ] **Step 4: Run** the same command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): per-side status on compact surfaces and provider-named webhook banner`.
+- [x] **Step 1: Write failing tests.** `runs/map.test.ts`: `silent webhook banner names the provider from the catalog and uses its tip`; `no tip → the tip sentence is left out`; `no "GitHub" or "relay" text`; `mixed project: banner is for the failing side`. `changeRows.test.ts`: `code-side fields get repository labels with old and new values`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs/map changeRows useShellData`; expect FAIL.
+- [x] **Step 3: Implement** the changes.
+- [x] **Step 4: Run** the same command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): per-side status on compact surfaces and provider-named webhook banner`.
 
 ### Task 18: E2E local helpers and existing webhook deliveries on explicit Webhook sides
 

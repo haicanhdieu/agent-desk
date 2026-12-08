@@ -21,13 +21,7 @@ import { toOrgSwitch, toOrgSwitchList } from '../orgs/orgSwitch';
 import { platformCrumbs, type PlatformOrgCrumb } from '../platform/crumbs';
 import { platformOrgQuery } from '../platform/queries';
 import { providersQuery } from '../connections/queries';
-import {
-  boardLineOf,
-  repoSideStatus,
-  toConnectionStatus,
-  toProjectMenuItems,
-  type ProjectSides,
-} from '../projects/map';
+import { boardLineOf, repoSideStatus, toProjectMenuItems, worseSideStatus, type ProjectSides } from '../projects/map';
 import { projectsQueries } from '../projects/queries';
 import { switchTargetHref } from '../projects/switchTarget';
 import { repoUrlOf } from '../runs/map';
@@ -315,7 +309,7 @@ export function useShellData(input: ShellInput): ShellData {
               : 'ready';
       const status =
         connectionQ.data !== undefined && detail !== undefined
-          ? toConnectionStatus(connectionQ.data, detail, now)
+          ? worseSideStatus(connectionQ.data, detail, now)
           : undefined;
       menu = projectMenuModel({
         slug: shown.slug,
