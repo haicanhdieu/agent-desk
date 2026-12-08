@@ -663,11 +663,11 @@ graph LR
 - Consumes: Task 15 registry entries; `ProjectDto.boardConnectionMissing`/`codeConnectionMissing` (Task 1).
 - Produces: `ProjectNotices` notice kind `missing` (tone `warn`, warning icon, `live="polite"`, title "<Provider> is not connected", body "This project's <board|repository> connection was removed. Runs cannot start from it until an admin connects <Provider> again.", button "Open Connections" via `connectionsHref` only when the caller can manage connections); the `link` notice is dropped from the stories; `ConnectionRow` menu action "Provider users" for a `working` connection (prop `onProviderUsers`, shown with read permission) and "Reconnect" for one that needs it; Profile story with sign-in methods only (`ProfileSignInOnly`); Desk Board row "No connection" / "Not connected" with "Open Connect" (`DeskAgentConnectionMissing`); MSW scenario `project-connection-missing`; boards `RunsConnectionMissing`, `RunsConnectionMissingMember`, `DeskAgentConnectionMissing`, `OrgConnectionsRowMenuProviderUsers`, `ProfileSignInOnly` registered in `canvas.json`, `storyIds.ts`, `parity.mjs`.
 
-- [ ] **Step 1: Write failing tests**: `ProjectNotices` renders `missing` with the exact title and body and a button only for managers (TC-27.1, TC-27.2); `ConnectionRow` shows "Provider users" for a working connection and not for a lower role or a needs-reconnect row.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec vitest run src/components/ProjectNotices.test.tsx src/components/ConnectionRow.test.tsx`; expected FAIL.
-- [ ] **Step 3: Implement** the component changes, stories, scenario and registrations.
-- [ ] **Step 4: Run** the tests, typecheck and the parity script; expected PASS.
-- [ ] **Step 5: Commit** `feat(web): connection missing notice and provider users menu stories`.
+- [x] **Step 1: Write failing tests**: `ProjectNotices` renders `missing` with the exact title and body and a button only for managers (TC-27.1, TC-27.2); `ConnectionRow` shows "Provider users" for a working connection and not for a lower role or a needs-reconnect row.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec vitest run src/components/ProjectNotices.test.tsx src/components/ConnectionRow.test.tsx`; expected FAIL.
+- [x] **Step 3: Implement** the component changes, stories, scenario and registrations.
+- [x] **Step 4: Run** the tests, typecheck and the parity script; expected PASS.
+- [x] **Step 5: Commit** `feat(web): connection missing notice and provider users menu stories`.
 
 ---
 

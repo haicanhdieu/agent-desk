@@ -54,3 +54,42 @@ describe('ProjectNotices', () => {
     expect(screen.getAllByRole('status')).toHaveLength(2);
   });
 });
+
+describe('ProjectNotices, connection missing', () => {
+  it('TC-27.1: warns with the exact title and text and an "Open Connections" button for a manager', () => {
+    render(
+      <ProjectNotices
+        {...none}
+        missing={[{ provider: jira, kind: 'board' }]}
+        connectionsHref="/o/harbor-labs/settings/connections"
+      />,
+    );
+    const banner = screen.getByRole('status');
+    expect(within(banner).getByText('Jira is not connected')).toBeInTheDocument();
+    expect(
+      within(banner).getByText(
+        "This project's board connection was removed. Runs cannot start from it until an admin connects Jira again.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(banner).getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
+      'href',
+      '/o/harbor-labs/settings/connections',
+    );
+  });
+
+  it('TC-27.2: says the same with no button for someone who may not connect', () => {
+    render(<ProjectNotices {...none} missing={[{ provider: jira, kind: 'repository' }]} />);
+    expect(screen.getByText('Jira is not connected')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This project's repository connection was removed. Runs cannot start from it until an admin connects Jira again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
+  });
+
+  it('TC-27.4: shows no notice when nothing is missing', () => {
+    const { container } = render(<ProjectNotices {...none} missing={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});

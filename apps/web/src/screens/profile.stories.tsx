@@ -70,6 +70,11 @@ export const ProfileEmpty: Story = {
   name: 'Profile, nothing to link',
   render: () => page({ groups: [] }),
 };
+/** Sign-in methods only: accounts are no longer linked here. */
+export const ProfileSignInOnly: Story = {
+  name: 'Profile, sign-in methods only',
+  render: () => page({ groups: [] }),
+};
 export const ProfileLinking: Story = {
   name: 'Profile, linking the first account',
   render: () => page({ linkingProviderId: 'gitlab' }),

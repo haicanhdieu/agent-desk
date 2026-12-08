@@ -485,6 +485,19 @@ function canOnProject(user: MockUser, permission: PermissionLineDto['permission'
   return can({ userId: user.id, grants }, permission, { projectId });
 }
 
+/**
+ * Scenario `project-connection-missing`: every project reads its board, its repository or both connections as removed
+ * (a person-method connection deleted with the OAuth apps), until the store resets.
+ */
+export type ProjectConnectionMissing = 'board' | 'code' | 'both';
+let projectConnectionMissing: ProjectConnectionMissing | null = null;
+export function setProjectConnectionMissing(which: ProjectConnectionMissing | null): void {
+  projectConnectionMissing = which;
+}
+mockDb.onReset(() => {
+  projectConnectionMissing = null;
+});
+
 function toProjectDto(row: ProjectRow): ProjectDto {
   const runs = db().runs.filter((r) => r.projectId === row.id);
   const lastRunAt = runs.reduce<string | null>((max, r) => (max === null || r.queuedAt > max ? r.queuedAt : max), null);
@@ -498,6 +511,10 @@ function toProjectDto(row: ProjectRow): ProjectDto {
       queued: runs.filter((r) => r.status === 'queued').length,
     },
     lastRunAt,
+    ...(projectConnectionMissing !== null && {
+      boardConnectionMissing: projectConnectionMissing !== 'code',
+      codeConnectionMissing: projectConnectionMissing !== 'board',
+    }),
   };
 }
 
@@ -999,6 +1016,8 @@ const impl: Impl = {
       codeAccountName: null,
       codeLinkRequired: false,
       boardLinkRequired: false,
+      boardConnectionMissing: false,
+      codeConnectionMissing: false,
       triggerMode: body.triggerMode ?? 'polling',
       pollIntervalSeconds: body.pollIntervalSeconds ?? 300,
       codeTriggerMode: body.codeTriggerMode ?? body.triggerMode ?? 'polling',

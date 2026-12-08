@@ -676,6 +676,11 @@ const stories = {
   ProviderUsersAddAlreadyMapped: ['Screens/Provider users', 'ProviderUsersAddAlreadyMapped'],
   ProviderUsersAddSaving: ['Screens/Provider users', 'ProviderUsersAddSaving'],
   ProviderUsersAddFormError: ['Screens/Provider users', 'ProviderUsersAddFormError'],
+  RunsConnectionMissing: ['Screens/Runs', 'RunsConnectionMissing'],
+  RunsConnectionMissingMember: ['Screens/Runs', 'RunsConnectionMissingMember'],
+  DeskAgentConnectionMissing: ['Screens/Desk', 'DeskAgentConnectionMissing'],
+  OrgConnectionsRowMenuProviderUsers: ['Screens/Connections', 'OrgConnectionsRowMenuProviderUsers'],
+  ProfileSignInOnly: ['Screens/Profile', 'ProfileSignInOnly'],
 };
 
 const types = {

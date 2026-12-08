@@ -14,6 +14,7 @@ import { mockDb } from './db';
 import { applyOnboardingScenario, onboardingOverrides, type OnboardingScenario } from './onboardingScenarios';
 import { applyPlatformScenario, platformOverrides, type PlatformScenario } from './platformScenarios';
 import { applyProfileScenario, type ProfileScenario } from './profile';
+import { setProjectConnectionMissing, type ProjectConnectionMissing } from './handlers';
 import { problemResponse, routeHandler, type ProblemInit, type RouteKey } from './http';
 import { scriptRun, type ScriptStep } from './live';
 
@@ -87,6 +88,10 @@ export const scenarios = {
    */
   profile(name: ProfileScenario): void {
     applyProfileScenario(name);
+  },
+  /** `project-connection-missing`: projects read their board, repository or both connections as removed until the store resets. */
+  projectConnectionMissing(which: ProjectConnectionMissing): void {
+    setProjectConnectionMissing(which);
   },
   /** The default branch needs review: skill writes and deletes answer with a pending change request until the store resets. */
   skillReviewRequired(required = true): void {

@@ -5489,6 +5489,46 @@
    "h": 900,
    "title": "Provider users (add, save failed)",
    "expand": "fill"
+  },
+  "RunsConnectionMissing.dc.html": {
+   "x": 0,
+   "y": 169180,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs (a connection was removed)",
+   "expand": "fill"
+  },
+  "RunsConnectionMissingMember.dc.html": {
+   "x": 1520,
+   "y": 169180,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs (a connection was removed, member)",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionMissing.dc.html": {
+   "x": 3040,
+   "y": 169180,
+   "w": 1440,
+   "h": 900,
+   "title": "Desk, Repository and board (board not connected)",
+   "expand": "fill"
+  },
+  "OrgConnectionsRowMenuProviderUsers.dc.html": {
+   "x": 0,
+   "y": 170180,
+   "w": 1440,
+   "h": 900,
+   "title": "Connections (row menu, Provider users)",
+   "expand": "fill"
+  },
+  "ProfileSignInOnly.dc.html": {
+   "x": 1520,
+   "y": 170180,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (sign-in methods only)",
+   "expand": "fill"
   }
  },
  "order": [
@@ -6176,7 +6216,12 @@
   "ProviderUsersAddFieldErrors.dc.html",
   "ProviderUsersAddAlreadyMapped.dc.html",
   "ProviderUsersAddSaving.dc.html",
-  "ProviderUsersAddFormError.dc.html"
+  "ProviderUsersAddFormError.dc.html",
+  "RunsConnectionMissing.dc.html",
+  "RunsConnectionMissingMember.dc.html",
+  "DeskAgentConnectionMissing.dc.html",
+  "OrgConnectionsRowMenuProviderUsers.dc.html",
+  "ProfileSignInOnly.dc.html"
  ],
  "notes": {
   "t-intro": {

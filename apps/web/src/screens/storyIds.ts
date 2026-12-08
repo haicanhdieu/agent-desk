@@ -713,6 +713,11 @@ export const boardStories = {
   ProviderUsersAddAlreadyMapped: { title: providerUsers, exportName: 'ProviderUsersAddAlreadyMapped' },
   ProviderUsersAddSaving: { title: providerUsers, exportName: 'ProviderUsersAddSaving' },
   ProviderUsersAddFormError: { title: providerUsers, exportName: 'ProviderUsersAddFormError' },
+  RunsConnectionMissing: { title: runs, exportName: 'RunsConnectionMissing' },
+  RunsConnectionMissingMember: { title: runs, exportName: 'RunsConnectionMissingMember' },
+  DeskAgentConnectionMissing: { title: desk, exportName: 'DeskAgentConnectionMissing' },
+  OrgConnectionsRowMenuProviderUsers: { title: connections, exportName: 'OrgConnectionsRowMenuProviderUsers' },
+  ProfileSignInOnly: { title: profile, exportName: 'ProfileSignInOnly' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;

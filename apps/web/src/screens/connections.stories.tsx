@@ -145,6 +145,11 @@ export const OrgConnectionsRowMenu: Story = {
   name: 'Connections, row menu open',
   render: () => page({ connections: [githubWorking, jiraNeedsReconnect], openMenuConnectionId: jiraNeedsReconnect.id }),
 };
+export const OrgConnectionsRowMenuProviderUsers: Story = {
+  name: 'Connections, row menu with Provider users',
+  render: () =>
+    page({ connections: [githubWorking, jiraWorking], openMenuConnectionId: githubWorking.id, onProviderUsers: noop }),
+};
 export const OrgConnectionsConnecting: Story = {
   name: 'Connections, connecting: the button is busy',
   render: () => page({ connectingProviderId: 'gitlab' }),

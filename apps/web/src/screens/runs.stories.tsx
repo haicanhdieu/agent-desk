@@ -737,6 +737,37 @@ const withNotices = (menu: ProjectShellFrameProps['menu'], notices: ReactNode, h
       </section>
     </RunsPage>,
   );
+export const RunsConnectionMissing: Story = {
+  name: 'Runs, a connection was removed',
+  globals: viewport(1440, 900),
+  render: () =>
+    withNotices(
+      'boardReconnect',
+      <ProjectNotices
+        needsReconnect={[]}
+        unavailable={[]}
+        unlinked={[]}
+        missing={[{ provider: providerOf('jira'), kind: 'board' }]}
+        projectName="invoicer-api"
+        connectionsHref={connectionsHref}
+      />,
+    ),
+};
+export const RunsConnectionMissingMember: Story = {
+  name: 'Runs, a connection was removed, no action',
+  globals: viewport(1440, 900),
+  render: () =>
+    withNotices(
+      'boardReconnect',
+      <ProjectNotices
+        needsReconnect={[]}
+        unavailable={[]}
+        unlinked={[]}
+        missing={[{ provider: providerOf('jira'), kind: 'board' }]}
+        projectName="invoicer-api"
+      />,
+    ),
+};
 export const RunsConnectionNeedsReconnect: Story = {
   name: 'Runs, a connection needs reconnect',
   globals: viewport(1440, 900),
