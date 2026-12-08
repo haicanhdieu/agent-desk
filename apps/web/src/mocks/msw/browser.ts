@@ -8,7 +8,7 @@ import { usageRunFixtures } from '../dto/usageRuns';
 import { sessionEventFixtures, sessionRunFixtures, sessionTranscriptFixtures } from '../dto/sessionRuns';
 import { mockDb } from './db';
 import { applyMockLists, MOCK_LISTS_KEY, mockListHandlers, parseMockLists } from './e2eLists';
-import { handlers } from './handlers';
+import { handlers, PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from './handlers';
 import { HOLD_KEY, holdHandlers, parseHoldConfig, type HeldRead, type ReadMode } from './holdScenarios';
 import { GITHUB_SYNC_SCENARIO_KEY, GithubSyncScenario } from './githubSync';
 import { PR_STATES_SCENARIO_KEY } from './prStates';
@@ -129,6 +129,20 @@ function loadUninstalledProvider(): void {
     if (sessionStorage.getItem(UNINSTALLED_PROVIDER_SCENARIO_KEY) === '1') scenarios.connectionsUninstalledProvider();
   } catch {
     // Storage blocked: every provider stays installed.
+  }
+}
+
+const StoredProjectConnectionMissing = z.enum(['board', 'code', 'both']) satisfies z.ZodType<ProjectConnectionMissing>;
+
+/** Scenario `project-connection-missing` (BR-27): the stored value names which side reads as removed; anything else is ignored. */
+function loadProjectConnectionMissing(): void {
+  try {
+    const raw = sessionStorage.getItem(PROJECT_CONNECTION_MISSING_SCENARIO_KEY);
+    if (raw === null) return;
+    const parsed = StoredProjectConnectionMissing.safeParse(raw);
+    if (parsed.success) scenarios.projectConnectionMissing(parsed.data);
+  } catch {
+    // Storage blocked: every project keeps its connections.
   }
 }
 
@@ -294,6 +308,7 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadAuth();
     loadBoardSetup();
     loadUninstalledProvider();
+    loadProjectConnectionMissing();
     loadAgentModels();
     loadAgents();
     loadPrStates();

@@ -10,6 +10,7 @@ import {
   UNINSTALLED_PROVIDER_SCENARIO_KEY,
   type BoardSetupScenario,
 } from '../../src/mocks/msw/connections';
+import { PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from '../../src/mocks/msw/handlers';
 import type { WaitReason } from '@agentdesk/contracts';
 import { ids } from '../../src/mocks/dto/ids';
 import { queuedRunFixtures } from '../../src/mocks/dto/runs';
@@ -235,6 +236,20 @@ export async function setUninstalledProvider(page: Page): Promise<void> {
       sessionStorage.setItem(key, '1');
     },
     [UNINSTALLED_PROVIDER_SCENARIO_KEY] as const,
+  );
+}
+
+/**
+ * Starts this test in scenario `project-connection-missing` (BR-27): every project reads its board, its repository or
+ * both connections as removed. Call before the first `page.goto`: browser.ts reads the key once when the mock worker
+ * starts. It lives in sessionStorage, so a reload in the same tab keeps it.
+ */
+export async function seedProjectConnectionMissing(page: Page, which: ProjectConnectionMissing): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [PROJECT_CONNECTION_MISSING_SCENARIO_KEY, which] as const,
   );
 }
 

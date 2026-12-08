@@ -311,6 +311,25 @@ describe('project health from its two connections', () => {
       lastEvent: 'issue_comment, 14:12',
     });
   });
+
+  it('marks a side missing when its connection was removed, with the Connections link only when given', () => {
+    const removed = { boardConnectionMissing: true, codeConnectionMissing: false };
+    const withLink = connectionPanelOf(
+      sides(),
+      providerFixtures,
+      undefined,
+      removed,
+      '/o/harbor-labs/settings/connections',
+    );
+    expect(withLink.board.missing).toBe(true);
+    expect(withLink.board.connectHref).toBe('/o/harbor-labs/settings/connections');
+    expect(withLink.repository.missing).toBeUndefined();
+    expect(withLink.repository.connectHref).toBeUndefined();
+
+    const noLink = connectionPanelOf(sides(), providerFixtures, undefined, removed);
+    expect(noLink.board.missing).toBe(true);
+    expect(noLink.board.connectHref).toBeUndefined();
+  });
 });
 
 describe('per-side trigger views in the Repository and board panel', () => {

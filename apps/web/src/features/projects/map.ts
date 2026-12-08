@@ -240,7 +240,12 @@ export function connectionPanelOf(
   providers: readonly ProviderDto[],
   lastEvent?: string,
   triggers?: PanelTriggerInput,
+  removed: Partial<Pick<ProjectDto, 'boardConnectionMissing' | 'codeConnectionMissing'>> = {},
+  connectHref?: string,
 ): Pick<ConnectionPanelProps, 'repository' | 'board' | 'sameConnection'> {
+  // A removed connection reads "No connection"; the action shows only for who may connect (the caller passes the link).
+  const missing = (gone: boolean | undefined) =>
+    gone === true && { missing: true, ...(connectHref !== undefined && { connectHref }) };
   const sameConnection = triggers
     ? triggers.project.codeConnectionId === triggers.project.boardConnectionId
     : undefined;
@@ -255,6 +260,7 @@ export function connectionPanelOf(
       repo: dto.repoPath,
       defaultBranch: dto.defaultBranch ?? '—',
       ...(codeTrigger && { trigger: codeTrigger }),
+      ...missing(removed.codeConnectionMissing),
     },
     board: {
       connection: connectionName(dto.boardProvider, dto.boardAccountName, providers),
@@ -262,6 +268,7 @@ export function connectionPanelOf(
       name: dto.boardPath,
       ...(lastEvent !== undefined && { lastEvent }),
       ...(boardTrigger && { trigger: boardTrigger }),
+      ...missing(removed.boardConnectionMissing),
     },
   };
 }

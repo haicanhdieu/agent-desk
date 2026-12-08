@@ -62,6 +62,16 @@ test('the account menu shows the name with the full email under it, then Profile
   expect((await m.boundingBox())?.width).toBe(240);
 });
 
+test('BR-25: Profile from the account menu still lists the sign-in methods', async ({ page }) => {
+  await page.goto(`/o/${ORG}/projects`);
+  await avatar(page).click();
+  await menu(page).getByRole('menuitem', { name: 'Profile' }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Sign-in methods' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveCount(1);
+});
+
 test('the top bar brand is the horizontal logo lockup, with the name drawn inside the logo', async ({ page }) => {
   await page.goto(`/o/${ORG}/projects`);
   const brand = page.getByRole('link', { name: 'Agent Desk, all projects' });

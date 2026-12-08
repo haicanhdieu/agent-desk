@@ -768,9 +768,9 @@ graph LR
 - Consumes: scenario `project-connection-missing` (Task 16); the removals (Task 18).
 - Produces: mock e2e for BR-23, BR-25 (account menu part), BR-27, BR-28.
 
-- [ ] **Step 1: Write and update specs**: TC-23.1 and TC-23.2 (Profile sign-in methods only; no link banner on runs index, run list, run detail); `provider-return` link URL is not found; `account-menu.spec.ts` still passes with sign-in methods; TC-27.1 to TC-27.4 (admin sees "Open Connections", member does not, Desk Board row "No connection", token project shows no notice); TC-28.1 (connect form for GitHub, GitLab, Jira and Trello shows token methods, GitHub App install, no OAuth button).
-- [ ] **Step 2: Run** only these specs per `docs/runbooks/tests-and-e2e.md §3a`; expected PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for sign-in only profile and connection missing`.
+- [x] **Step 1: Write and update specs**: TC-23.1 and TC-23.2 (Profile sign-in methods only; no link banner on runs index, run list, run detail); `provider-return` link URL is not found; `account-menu.spec.ts` still passes with sign-in methods; TC-27.1 to TC-27.4 (admin sees "Open Connections", member does not, Desk Board row "No connection", token project shows no notice); TC-28.1 (connect form for GitHub, GitLab, Jira and Trello shows token methods, GitHub App install, no OAuth button).
+- [x] **Step 2: Run** only these specs per `docs/runbooks/tests-and-e2e.md §3a`; expected PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for sign-in only profile and connection missing`.
 
 ---
 

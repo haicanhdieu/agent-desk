@@ -490,6 +490,8 @@ function canOnProject(user: MockUser, permission: PermissionLineDto['permission'
  * (a person-method connection deleted with the OAuth apps), until the store resets.
  */
 export type ProjectConnectionMissing = 'board' | 'code' | 'both';
+/** sessionStorage key the mocked e2e specs seed before the first load (e2e/mock/mock.ts `seedProjectConnectionMissing`). */
+export const PROJECT_CONNECTION_MISSING_SCENARIO_KEY = 'agentdesk.mock.projectConnectionMissing';
 let projectConnectionMissing: ProjectConnectionMissing | null = null;
 export function setProjectConnectionMissing(which: ProjectConnectionMissing | null): void {
   projectConnectionMissing = which;
