@@ -358,6 +358,7 @@ async function prefetchTicket(
           eq(inboundEvents.orgId, target.orgId),
           eq(inboundEvents.provider, event.provider),
           eq(inboundEvents.deliveryId, event.deliveryId),
+          eq(inboundEvents.projectId, projectId),
         ),
       )
       .limit(1);

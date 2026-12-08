@@ -281,9 +281,10 @@ export const inboundEvents = pgTable(
     side: text('side'),
   },
   (t) => [
-    // Per org, so every org that shares an installation records the same delivery (ADR-0039). Deliveries with no
-    // project have a null org, which a plain unique key treats as distinct, so a second key covers those replays.
-    unique('inbound_events_org_provider_delivery_key').on(t.orgId, t.provider, t.deliveryId),
+    // Per org and project, so every org that shares an installation, and every project of an org on one board, records
+    // the same delivery (ADR-0039, amended). Deliveries with no project have a null org, which a plain unique key
+    // treats as distinct, so a second key covers those replays.
+    unique('inbound_events_org_provider_delivery_project_key').on(t.orgId, t.provider, t.deliveryId, t.projectId),
     uniqueIndex('inbound_events_null_org_delivery_key')
       .on(t.provider, t.deliveryId)
       .where(sql`${t.orgId} is null`),

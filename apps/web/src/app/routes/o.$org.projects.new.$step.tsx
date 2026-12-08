@@ -16,7 +16,7 @@ import { relativeTime } from '@/features/relativeTime';
 import { agentStatusText, type ProviderPickerOption, type RuleDraft } from '@/components';
 import { toModelList, type ModelList } from '@/components/ModelPicker';
 import { CommandChip } from '@/ds';
-import { pollIntervalLabel } from '@/features/projects/map';
+import { pollIntervalLabel, refusedReasonOf } from '@/features/projects/map';
 import { orgsQuery } from '@/features/auth/session';
 import { providersQuery } from '@/features/connections/queries';
 import { projectsQueries } from '@/features/projects/queries';
@@ -363,11 +363,11 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
       // A refused Webhook names its reason: it shows under its group, and every pick stays.
       const refused: Partial<Record<'code' | 'board', WebhookReason>> = {};
       const fields = { ...all.fields };
-      for (const [key, side] of [
-        ['mode', 'board'],
-        ['codeMode', 'code'],
+      for (const [key, side, pointer] of [
+        ['mode', 'board', '/triggerMode'],
+        ['codeMode', 'code', '/codeTriggerMode'],
       ] as const) {
-        const reason = WebhookReason.safeParse(fields[key]);
+        const reason = WebhookReason.safeParse(e instanceof ApiError ? refusedReasonOf(e, pointer) : fields[key]);
         if (!reason.success) continue;
         refused[side] = reason.data;
         delete fields[key];

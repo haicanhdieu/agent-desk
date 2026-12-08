@@ -752,10 +752,10 @@ Storybook first is a blocker from the spec: Tasks 16 and 17 wait for this task.
 - Covers BR-1, BR-3, BR-4, BR-5, BR-6, BR-7, BR-15, BR-16, BR-17, BR-18, BR-20, BR-21, BR-25, BR-26, BR-27, BR-28, BR-30, BR-31: TC-1.1, TC-1.2, TC-3.3, TC-4.1, TC-5.1, TC-5.2, TC-6.2, TC-6.3, TC-7.1, TC-7.2, TC-7.3, TC-7.4, TC-15.1, TC-15.2, TC-16.1, TC-16.2, TC-17.1, TC-18.1, TC-18.2, TC-18.3, TC-18.4, TC-20.2, TC-21.2, TC-21.3, TC-25.1, TC-25.2, TC-26.1, TC-26.2, TC-26.3, TC-26.4, TC-27.1, TC-27.2, TC-27.3, TC-27.4, TC-27.5, TC-27.6, TC-28.1, TC-28.2, TC-30.1, TC-30.2, TC-30.3, TC-31.1, TC-31.2, TC-31.3, TC-31.4.
 - Open-question handling follows the spec's E2E Q1–Q6 (assert without fixed text where the spec says so).
 
-- [ ] **Step 1: Write** the spec, one `test()` per TC id in its title, random external ids, hooks counted per connection.
-- [ ] **Step 2: Run** with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/trigger-mode.spec.ts`; fix only real bugs (a bug fix starts with a failing unit/int test in the owning package).
-- [ ] **Step 3: Run** again; expect PASS.
-- [ ] **Step 4: Commit** `test(web): e2e for per-side trigger modes and on-demand webhooks`.
+- [x] **Step 1: Write** the spec, one `test()` per TC id in its title, random external ids, hooks counted per connection.
+- [x] **Step 2: Run** with the stack up `pnpm --filter @agentdesk/web exec playwright test e2e/local/trigger-mode.spec.ts`; fix only real bugs (a bug fix starts with a failing unit/int test in the owning package).
+- [x] **Step 3: Run** again; expect PASS.
+- [x] **Step 4: Commit** `test(web): e2e for per-side trigger modes and on-demand webhooks`.
 
 ### Task 20: E2E local: mixed project, connection health and lower roles per side
 

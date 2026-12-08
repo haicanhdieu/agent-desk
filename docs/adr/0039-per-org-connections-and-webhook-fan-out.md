@@ -42,6 +42,12 @@ Each org owns its own connection row for an installation, and a webhook is handl
 - A delivery's replay is checked once per org, so a retry after a partial failure reprocesses only the orgs that did not finish.
 - The webhook reply cannot describe each org's outcome; per-org outcomes are in each org's `inbound_events`.
 
+## Amendment (2026-12-08): the dedupe key includes the project
+
+The inbound delivery key is now `(org_id, provider, delivery_id, project_id)` (migration 0061), not `(org_id, provider, delivery_id)`. Two projects of one org can sit on the same board; one delivery must be recorded and decided once per project, so a Polling project (`ignored_side_polling`) and a Webhook project (`run_created`) of the same org both get their own row. Without the project in the key, the first project's row hid the delivery from the second. A replay is still a duplicate in every org and project that already recorded it, and the partial key for deliveries with no org is unchanged.
+
+Source: the trigger-mode spec cases TC-26.2 (two Webhook projects on one board each start one run) and TC-31.1 (one Polling and one Webhook project on the same board), and the human decision on 2026-12-08 (option 1: dedupe per project).
+
 ## Links
 
 - Amends [0013](0013-webhook-and-polling-intake.md) (dedupe key, project resolution) and [0006](0006-tenant-ready-schema-with-rls.md) (what `resolve_project` returns)

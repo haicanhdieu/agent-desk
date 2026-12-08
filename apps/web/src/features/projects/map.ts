@@ -306,8 +306,15 @@ function sideTriggerOf(
 
 const SAVE_FAILED = 'Something went wrong. Try again.';
 
+/** The webhook reason a refused save carries at `pointer`: the API sends it as `reason` (older answers put it in `detail`). */
+export function refusedReasonOf(e: ApiError, pointer: string): unknown {
+  const issue = e.errors?.find((x) => x.pointer === pointer);
+  if (!issue) return undefined;
+  return 'reason' in issue ? issue.reason : issue.detail;
+}
+
 /**
- * What a failed save of one side shows (spec §6): a 400 whose problem pointer names this side and whose detail is a
+ * What a failed save of one side shows (spec §6): a 400 whose problem pointer names this side and whose reason is a
  * webhook reason becomes the reason block ("Could not set up the webhook: …"); anything else shows the problem title.
  */
 export function triggerSaveFailureOf(
@@ -318,7 +325,7 @@ export function triggerSaveFailureOf(
 ): Pick<SideUiState, 'error' | 'setupFailed'> {
   if (!(e instanceof ApiError)) return { error: SAVE_FAILED };
   const pointer = side === 'board' ? '/triggerMode' : '/codeTriggerMode';
-  const reason = WebhookReason.safeParse(e.errors?.find((x) => x.pointer === pointer)?.detail);
+  const reason = WebhookReason.safeParse(refusedReasonOf(e, pointer));
   if (!reason.success) return { error: e.title };
   const providerId = side === 'code' ? dto.codeProvider : dto.boardProvider;
   const name = providerId === null ? 'the provider' : providerDisplayName(providerId, providers);

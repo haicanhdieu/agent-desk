@@ -203,6 +203,53 @@ async function seed(modes: { board: Mode; code: Mode }, like?: Seed): Promise<Se
   return { orgId, projectId, boardExternalId, codeExternalId, boardPath, repoPath, author, ownerId };
 }
 
+/** A second project in the same org as `first`, on the same board connection and board path, with its own modes. */
+async function seedSameOrg(first: Seed, modes: { board: Mode; code: Mode }): Promise<Seed> {
+  seq += 1;
+  const repoPath = `acme/app-${seq}`;
+  const projectId = await withOrg(db, first.orgId, async (tx) => {
+    const conns = await tx.select({ id: connections.id, externalId: connections.externalId }).from(connections);
+    const boardConn = conns.find((c) => c.externalId === first.boardExternalId);
+    const codeConn = conns.find((c) => c.externalId === first.codeExternalId);
+    const [p] = await tx
+      .insert(projects)
+      .values({
+        orgId: first.orgId,
+        name: repoPath,
+        repoPath,
+        boardPath: first.boardPath,
+        codeConnectionId: codeConn!.id,
+        boardConnectionId: boardConn!.id,
+        triggerMode: modes.board,
+        codeTriggerMode: modes.code,
+      })
+      .returning({ id: projects.id });
+    const [a] = await tx
+      .insert(agents)
+      .values({ orgId: first.orgId, projectId: p!.id, name: 'default', model: 'sonnet', isDefault: true })
+      .returning({ id: agents.id });
+    await tx.insert(rules).values({
+      orgId: first.orgId,
+      projectId: p!.id,
+      command: 'code-review',
+      skillName: 'code-review',
+      agentId: a!.id,
+      target: 'any',
+      labelFilter: [],
+    });
+    const [member] = await tx.select({ id: roles.id }).from(roles).where(eq(roles.key, 'member'));
+    await tx.insert(roleAssignments).values({
+      orgId: first.orgId,
+      userId: first.ownerId,
+      roleId: member!.id,
+      scopeType: 'project',
+      projectId: p!.id,
+    });
+    return p!.id;
+  });
+  return { ...first, projectId, repoPath };
+}
+
 const boardEvent = (s: Seed): IntakeTicketEvent => {
   const id = randomUUID();
   return {
@@ -288,6 +335,18 @@ describe('intake gate: webhook deliveries for a Polling side', () => {
     expect(startRun).toHaveBeenCalledTimes(1);
     expect(await runsOf(polling)).toHaveLength(0);
     expect(await runsOf(hooked)).toHaveLength(1);
+    expect((await inboundOf(polling))[0]).toMatchObject({ outcome: 'ignored_side_polling', side: 'board' });
+    expect((await inboundOf(hooked))[0]).toMatchObject({ outcome: 'run_created', side: 'board' });
+  });
+
+  it('TC-31.1: two projects of one org on the same board, one Polling and one Webhook, get one ignored row and one run from one delivery', async () => {
+    const polling = await seed({ board: 'polling', code: 'polling' });
+    const hooked = await seedSameOrg(polling, { board: 'webhook', code: 'webhook' });
+    const { deps, startRun } = harness();
+    await processTicketEvent(deps, boardEvent(polling), 'webhook');
+    expect(await runsOf(polling)).toHaveLength(0);
+    expect(await runsOf(hooked)).toHaveLength(1);
+    expect(startRun).toHaveBeenCalledTimes(1);
     expect((await inboundOf(polling))[0]).toMatchObject({ outcome: 'ignored_side_polling', side: 'board' });
     expect((await inboundOf(hooked))[0]).toMatchObject({ outcome: 'run_created', side: 'board' });
   });

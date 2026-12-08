@@ -428,6 +428,13 @@
       "when": 1796711104187,
       "tag": "0060_trigger_mode_per_side",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1796719702125,
+      "tag": "0061_inbound_events_project_key",
+      "breakpoints": true
     }
   ]
 }
