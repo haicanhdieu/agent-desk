@@ -75,7 +75,8 @@ test('ticket and PR numbers on the Run Board open GitHub in a new window', async
   const rowTicket = page
     .getByRole('row')
     .filter({ has: page.getByRole('link', { name: /^Run \d+$/ }) })
-    .getByRole('link', { name: /^#\d+$|^PR #\d+$/ })
+    // A run row's ticket and PR text is plain; its "Open in <provider>" link is what opens the ticket.
+    .getByRole('link', { name: /^Open in / })
     .first();
   await expect(rowTicket).toBeVisible();
   await expect(rowTicket).toHaveAttribute('href', /^https:\/\/github\.com\/.+\/(issues|pull)\/\d+$/);
@@ -85,11 +86,66 @@ test('ticket and PR numbers on the Run Board open GitHub in a new window', async
   const groupTicket = page
     .getByRole('row')
     .filter({ hasText: / of \d+ runs$/ })
-    .getByRole('link', { name: /^(Issue|PR) #\d+$/ })
+    .getByRole('link', { name: /^(?:\w+ )?(?:Ticket \d+|Pull request pr-\d+)$/ })
     .first();
   await expect(groupTicket).toHaveAttribute('href', /^https:\/\/github\.com\/.+\/(issues|pull)\/\d+$/);
   await expect(groupTicket).toHaveAttribute('target', '_blank');
   await expect(groupTicket).toHaveAttribute('rel', 'noopener noreferrer');
+});
+
+/**
+ * The external-link icon on the right of a group header row: the only "Open …" link in a row that has no Run link.
+ * Its label is "Open in <provider>" once the provider catalog has loaded, "Open #N in GitHub" before that.
+ */
+const groupOpenLink = (page: Page): Locator =>
+  page
+    .getByRole('row')
+    .filter({ hasNot: page.getByRole('link', { name: /^Run \d+$/ }) })
+    .filter({ has: page.getByRole('link', { name: /^Open / }) })
+    .getByRole('link', { name: /^Open / });
+
+test.describe('the group row external link', () => {
+  for (const { label, kind, number, url } of [
+    {
+      label: 'ticket',
+      kind: 'issue' as const,
+      number: 142,
+      url: 'https://github.com/harbor-labs/invoicer-api/issues/142',
+    },
+    {
+      label: 'pull request',
+      kind: 'pr' as const,
+      number: 148,
+      url: 'https://github.com/harbor-labs/invoicer-api/pull/148',
+    },
+  ]) {
+    test(`opening the ${label} from a group row keeps the Run List open and shows it in a new tab`, async ({
+      page,
+      context,
+    }) => {
+      await seedLists(page, { ticketRuns: [{ kind, number }] });
+      // The popup must not reach the internet: answer it with a stub page, then read the address it asked for.
+      await context.route('https://github.com/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<title>GitHub</title>' }),
+      );
+      const runsUrl = `/o/${ORG}/p/${INVOICER_API}/runs`;
+      await page.goto(runsUrl);
+      const link = groupOpenLink(page);
+      await expect(link).toHaveAttribute('href', url);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+
+      const opened = page.waitForEvent('popup');
+      await link.click();
+      const popup = await opened;
+      await popup.waitForLoadState();
+      await expect(popup).toHaveTitle('GitHub');
+      expect(popup.url()).toBe(url);
+      // The Run List stays where it was, so the ticket opened in the other tab only.
+      expect(new URL(page.url()).pathname).toBe(runsUrl);
+      await expect(link).toBeVisible();
+    });
+  }
 });
 
 test('the Run List shows the routing rule command in a Routing rule column instead of Skill', async ({ page }) => {
@@ -130,6 +186,7 @@ test('the Ticket column shows the ticket or PR title under the number when group
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await page.evaluate(async () => (await document.fonts.ready).status);
   const count = await runRows.count();
   expect(count).toBeGreaterThan(0);
   for (let i = 0; i < count; i++) {
@@ -139,10 +196,15 @@ test('the Ticket column shows the ticket or PR title under the number when group
     await expect(title).toHaveCount(1);
     await expect(title).not.toBeEmpty();
     // The title is the second line, below the ticket number.
-    const numberBox = await ticketCell.getByRole('link', { name: /^#\d+$|^PR #\d+$/ }).boundingBox();
-    const titleBox = await title.boundingBox();
-    if (!numberBox || !titleBox) throw new Error('ticket number or title is not rendered');
-    expect(titleBox.y).toBeGreaterThanOrEqual(numberBox.y + numberBox.height - 1);
+    // Read both boxes in one step: the web fonts and the provider refs reflow the row, so two separate reads can come
+    // from two layouts.
+    const { numberBottom, titleTop } = await ticketCell.evaluate((cell) => {
+      const number = Array.from(cell.querySelectorAll('span')).find((s) => /^(?:pr-)?\d+$/.test(s.textContent ?? ''));
+      const title = cell.querySelector('div[title]');
+      if (!number || !title) throw new Error('ticket number or title is not rendered');
+      return { numberBottom: number.getBoundingClientRect().bottom, titleTop: title.getBoundingClientRect().top };
+    });
+    expect(titleTop).toBeGreaterThanOrEqual(numberBottom - 1);
   }
 });
 
@@ -164,13 +226,23 @@ interface Group {
 const board = (page: Page): Promise<Group[]> =>
   page.evaluate(() => {
     const groups: { head: string; rows: string[] }[] = [];
+    const text = (el: Element): string => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    // The mock's refs are "142" and "pr-148"; the page draws them as "Ticket 142" and "Pull request pr-148". The cases
+    // keep their own labels: "Issue #142" and "PR #148" for a group head, "#142" and "PR #148" for a row.
+    const labelOf = (t: string, issue: string, pr: string): string | undefined => {
+      const m = /(?:^|\s)(?:Ticket (\d+)|Pull request pr-(\d+))/.exec(t);
+      if (!m) return undefined;
+      return m[1] !== undefined ? `${issue}${m[1]}` : `${pr}${m[2]}`;
+    };
     for (const tr of Array.from(document.querySelectorAll('tbody tr'))) {
-      const links = Array.from(tr.querySelectorAll('a')).map((a) => (a.textContent ?? '').trim());
+      const links = Array.from(tr.querySelectorAll('a')).map(text);
       const run = links.find((t) => /^Run \d+$/.test(t));
       if (run === undefined) {
-        groups.push({ head: links.find((t) => /^(Issue|PR) #\d+$/.test(t)) ?? '', rows: [] });
+        const head = links.map((t) => labelOf(t, 'Issue #', 'PR #')).find((t) => t !== undefined);
+        groups.push({ head: head ?? '', rows: [] });
       } else {
-        const ticket = links.find((t) => /^(PR )?#\d+$/.test(t)) ?? '';
+        const cell = tr.querySelector('td[data-label="Ticket"]');
+        const ticket = (cell && labelOf(text(cell), '#', 'PR #')) ?? '';
         // A flat list has no header: its rows go to one group with an empty head.
         if (groups.length === 0) groups.push({ head: '', rows: [] });
         groups[groups.length - 1]?.rows.push(`${run.slice(4)}:${ticket}`);
@@ -187,7 +259,14 @@ const rowsOf = (page: Page, head: string): Promise<string[] | undefined> =>
  * The accessible name of a ticket link. Once `tickets.prStates` answers, a PR link also names its live state
  * ("Merged PR #148", see TicketRef), so the name is matched with or without that state word.
  */
-const ticketLink = (label: string): RegExp => new RegExp(`^(?:(?:Open|Draft|Merged|Closed) )?${label}$`);
+const ticketLink = (label: string): RegExp => {
+  // Since #405 a ticket link is named from the provider's ref (the mock gives "142" and "pr-148") with a word first:
+  // "Ticket 142", "Pull request pr-148", and the PR state ("Merged ...") before it. The cases keep their own labels.
+  const m = /^(Issue|PR) #(\d+)$/.exec(label);
+  if (!m) throw new Error(`not a ticket label: ${label}`);
+  const name = m[1] === 'PR' ? `Pull request pr-${m[2]}` : `Ticket ${m[2]}`;
+  return new RegExp(`^(?:(?:Open|Draft|Merged|Closed) )?${name}$`);
+};
 
 /** The header row that holds the link named `label` and no `Run N` link. */
 const header = (page: Page, label: string): Locator =>
@@ -323,7 +402,10 @@ test.describe('BR-11 a PR linked to two issues joins the lower one', () => {
     await expect.poll(() => rowsOf(page, 'Issue #150')).toEqual(['2:#150']);
     await expect(header(page, 'Issue #150')).toContainText(/1 of 10 runs$/);
     await expect(header(page, 'Issue #150')).not.toContainText(CHAIN_ARROW);
-    await expect(page.getByRole('link', { name: ticketLink('PR #148') })).toHaveCount(1);
+    // A PR run row shows its ref as plain text, so count the rows (the board maps them to "PR #148").
+    await expect
+      .poll(async () => (await board(page)).flatMap((g) => g.rows).filter((r) => r.endsWith(':PR #148')))
+      .toHaveLength(1);
   });
 });
 
@@ -493,7 +575,9 @@ test('TC-12.1: every row has one one-line usage cell and no model, split, note o
 test('TC-12.2: at a narrow viewport the usage cell stays on one line and the page does not scroll sideways', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
+  // 640 px is the narrowest width that keeps the table: below it (639 px) the Run List turns into phone cards, which have
+  // no sideways scroll (#319, sidebar-navigation-shell BR-65).
+  await page.setViewportSize({ width: 640, height: 800 });
   await openUsageRuns(page);
   for (const run of [USAGE_RUNS.oneModel, USAGE_RUNS.unpriced, USAGE_RUNS.nonePriced]) {
     const cell = await usageCell(page, run);
