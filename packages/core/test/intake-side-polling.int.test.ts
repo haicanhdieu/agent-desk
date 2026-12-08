@@ -55,7 +55,6 @@ const ticket = (n: number): Ticket => ({
   ref: String(n),
   kind: 'issue',
   title: `Ticket ${n}`,
-  body: '',
   url: `https://example.test/${n}`,
   labels: [],
 });

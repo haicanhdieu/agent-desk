@@ -347,9 +347,16 @@ describe('webhook availability on connection DTOs (BR-29, BR-30)', () => {
     expect(await webhookOf(conn.id)).toEqual({ delivery: 'per_target', available: false, reason: 'secret_missing' });
   });
 
-  it('a provider that cannot deliver webhooks says none', async () => {
-    const board = (await connectBoard(admin, { ...BOARD_FIELDS, email: 'avail@example.test' })).json() as ConnectionDto;
-    expect(await webhookOf(board.id)).toEqual({ delivery: 'none', available: false, reason: null });
+  it('a connection that cannot deliver webhooks says none', async () => {
+    // The fake board now carries webhook targets, so a connection with no known connect method stands for "cannot".
+    const id = (
+      await sql<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name)
+         values ($1, 'github', '{"code":true,"board":true}', 'no-hook-1', 'no-hook') returning id`,
+        [orgId],
+      )
+    )[0]?.id;
+    expect(await webhookOf(id ?? '')).toEqual({ delivery: 'none', available: false, reason: null });
   });
 
   it('/repos: a failed target keeps Webhook in triggerModes with its reason; other repositories have none', async () => {

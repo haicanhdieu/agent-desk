@@ -460,7 +460,7 @@ function connectionDto(row: ProjectRow): ProjectConnectionDto {
   const mixed = row.codeConnectionId !== row.boardConnectionId;
   return {
     mode: row.triggerMode,
-    modes: [row.triggerMode],
+    modes: ['webhook', 'polling'],
     registration,
     webhook: row.triggerMode === 'webhook' ? trig.webhook : null,
     polling: row.triggerMode === 'polling' ? { intervalSeconds: row.pollIntervalSeconds, ...trig.polling } : null,
@@ -468,7 +468,7 @@ function connectionDto(row: ProjectRow): ProjectConnectionDto {
     code: mixed
       ? {
           mode: row.codeTriggerMode,
-          modes: [row.codeTriggerMode],
+          modes: ['webhook', 'polling'],
           registration: { status: 'not_applicable', reason: null, checkedAt: null },
           webhook: row.codeTriggerMode === 'webhook' ? trig.webhook : null,
           polling:

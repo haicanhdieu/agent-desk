@@ -317,6 +317,7 @@ describe('per-side trigger views in the Repository and board panel', () => {
     codeTriggerMode: 'polling',
     codePollIntervalSeconds: 900,
   } as const;
+  const boardPolling = { ...same, triggerMode: 'polling' } as const;
   const side = (over: Partial<NonNullable<ProjectConnectionDto['code']>> = {}) => ({
     mode: 'webhook' as const,
     modes: ['webhook', 'polling'] as ('webhook' | 'polling')[],
@@ -326,8 +327,11 @@ describe('per-side trigger views in the Repository and board panel', () => {
     ...over,
   });
   const conn = (over: Partial<ProjectConnectionDto> = {}): ProjectConnectionDto => ({ ...side(), code: null, ...over });
-  const panel = (project: typeof same | typeof mixedProject, connection: ProjectConnectionDto, canEdit = true) =>
-    connectionPanelOf(sides, providerFixtures, undefined, { project, connection, canEdit, now });
+  const panel = (
+    project: typeof same | typeof mixedProject | typeof boardPolling,
+    connection: ProjectConnectionDto,
+    canEdit = true,
+  ) => connectionPanelOf(sides, providerFixtures, undefined, { project, connection, canEdit, now });
 
   it('same connection: one trigger row on the board side', () => {
     const p = panel(same, conn());
@@ -378,7 +382,7 @@ describe('per-side trigger views in the Repository and board panel', () => {
 
   it('a Polling side with a failed registration keeps the reason for the last-failure line, with no warning', () => {
     const p = panel(
-      { ...same, triggerMode: 'polling' },
+      boardPolling,
       conn({
         mode: 'polling',
         webhook: null,

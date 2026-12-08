@@ -7,6 +7,7 @@ const config = { TEMPORAL_ADDRESS: 'temporal:7233', TEMPORAL_NAMESPACE: 'default
 const mocks = vi.hoisted(() => ({
   ensureResourceGate: vi.fn(),
   ensureSchedules: vi.fn(),
+  ensureWebhookChecks: vi.fn(),
   workerCreate: vi.fn(),
   workerRun: vi.fn(),
   poolFromConfig: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock('../src/activities/poll-ops', () => ({ pollScheduleOps: vi.fn(() => ({})
 vi.mock('../src/activities/temporal-ops', () => ({ temporalOps: vi.fn(() => ({})) }));
 vi.mock('../src/resource-gate-boot', () => ({ ensureResourceGate: mocks.ensureResourceGate }));
 vi.mock('../src/schedules', () => ({ ensureSchedules: mocks.ensureSchedules }));
+vi.mock('../src/webhook-check-boot', () => ({ ensureWebhookChecks: mocks.ensureWebhookChecks }));
 vi.mock('../src/worker.module', () => ({
   WorkerModule: class {},
   CONFIG: 'CONFIG',
@@ -66,6 +68,7 @@ describe('worker boot', () => {
     mocks.poolFromConfig.mockReturnValue(pool);
     mocks.ensureSchedules.mockImplementation(async () => void order.push('schedules'));
     mocks.ensureResourceGate.mockImplementation(async () => void order.push('gate'));
+    mocks.ensureWebhookChecks.mockImplementation(async () => void order.push('webhook-checks'));
     mocks.workerCreate.mockImplementation(async () => {
       order.push('worker');
       return { run: mocks.workerRun };
@@ -78,6 +81,6 @@ describe('worker boot', () => {
     expect(mocks.poolFromConfig).toHaveBeenCalledWith(config);
     expect(mocks.ensureResourceGate).toHaveBeenCalledTimes(1);
     expect(mocks.ensureResourceGate).toHaveBeenCalledWith(expect.objectContaining({ workflow: {} }), pool);
-    expect(order).toEqual(['schedules', 'gate', 'worker']);
+    expect(order).toEqual(['schedules', 'gate', 'webhook-checks', 'worker']);
   });
 });
