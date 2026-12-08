@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { connections, withOrg, type Db } from '@agentdesk/db';
 import { isPluginError } from '@agentdesk/plugin-sdk';
-import type { BoardPart, CodePart, ConnectionContext, Credential } from '@agentdesk/plugin-sdk';
+import type { BoardPart, CodePart, ConnectionContext, Credential, WebhookTargetResult } from '@agentdesk/plugin-sdk';
 import type { Clock } from '../clock';
 import type { SecretStore } from '../secrets/secret-store';
 import { connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
@@ -31,6 +31,12 @@ export interface BoundConnection {
   code(): BoundCode;
   board(): BoundBoard;
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
+  /**
+   * Registers the delivery hook for one target through the connect part, bound with the connection's credential.
+   * A plugin that only has the deprecated `registerWebhook` is treated as an account-scope registration.
+   * Throws `ConnectionUnavailableError` when the plugin can register neither way.
+   */
+  registerWebhookTarget(i: { url: string; secret: string; path: string }): Promise<WebhookTargetResult>;
 }
 
 export interface PluginHost {
@@ -159,6 +165,19 @@ export function createPluginHost(d: {
           if (isPluginError(e)) return e.code === 'reauth' ? 'reauth' : 'unavailable';
           throw e;
         }
+      },
+      async registerWebhookTarget(i) {
+        const connect = provider?.runtime().connect;
+        try {
+          if (connect?.registerWebhookTarget) return await connect.registerWebhookTarget(ctx, i);
+          if (connect?.registerWebhook) {
+            await connect.registerWebhook(ctx, { url: i.url, secret: i.secret });
+            return { status: 'registered', scope: 'account' };
+          }
+        } catch (e) {
+          return fail(row, e, []);
+        }
+        throw new ConnectionUnavailableError('no installed plugin registers webhooks for this connection');
       },
     };
   }

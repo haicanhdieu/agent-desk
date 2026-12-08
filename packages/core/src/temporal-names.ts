@@ -13,6 +13,8 @@ export const WORKFLOW = {
   reconcile: 'ReconcileWorkflow',
   setupTest: 'SetupTestWorkflow',
   priceSync: 'PriceSyncWorkflow',
+  /** Registers and re-checks the delivery hooks of the Webhook sides of one connection. */
+  webhookCheck: 'WebhookCheckWorkflow',
 } as const;
 
 export const SIGNAL = {
@@ -92,6 +94,10 @@ export const gateWorkflowId = (projectId: string): string => `gate-${projectId}`
 export const resourceGateWorkflowId = 'resource-gate';
 export const pollScheduleId = (projectId: string): string => `poll-${projectId}`;
 export const pollResumeWorkflowId = (projectId: string): string => `poll-resume-${projectId}`;
+export const webhookCheckWorkflowId = (connectionId: string): string => `webhook-check-${connectionId}`;
+/** The one-off poll when a side switches from Polling to Webhook. */
+export const pollFinalWorkflowId = (projectId: string, side: 'board' | 'code'): string =>
+  `poll-final-${projectId}-${side}`;
 export const OUTBOX_SWEEP_SCHEDULE_ID = 'outbox-sweep';
 export const RECONCILE_SCHEDULE_ID = 'reconcile-daily';
 export const PRICE_SYNC_SCHEDULE_ID = 'price-sync';

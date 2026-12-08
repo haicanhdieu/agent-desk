@@ -73,4 +73,37 @@ describe('toProviderDto', () => {
     expect(ProviderDto.safeParse(dto).success).toBe(true);
     expect(dto.capabilities).toEqual({ code: true, board: false, identity: false });
   });
+
+  it('carries the manifest webhookTip and docsUrl', () => {
+    const pkg = stubProviderPackage({ id: 'alpha' });
+    const tipped = {
+      ...pkg,
+      manifest: { ...pkg.manifest, webhookTip: 'Needs admin rights.', docsUrl: 'https://docs.example.test/hooks' },
+    };
+    const reg = createProviderRegistry({
+      enabled: ['alpha-code'],
+      packages: [tipped],
+      deps,
+      log: { warn: () => undefined },
+    });
+    const p = reg.get('alpha');
+    if (!p) throw new Error('alpha not installed');
+    const dto = toProviderDto(p);
+    expect(dto.webhookTip).toBe('Needs admin rights.');
+    expect(dto.docsUrl).toBe('https://docs.example.test/hooks');
+  });
+
+  it('webhookTip and docsUrl are null when the manifest has none', () => {
+    const reg = createProviderRegistry({
+      enabled: ['alpha-code'],
+      packages: [stubProviderPackage({ id: 'alpha' })],
+      deps,
+      log: { warn: () => undefined },
+    });
+    const p = reg.get('alpha');
+    if (!p) throw new Error('alpha not installed');
+    const dto = toProviderDto(p);
+    expect(dto.webhookTip).toBeNull();
+    expect(dto.docsUrl).toBeNull();
+  });
 });
