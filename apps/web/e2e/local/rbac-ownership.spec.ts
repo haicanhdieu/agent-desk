@@ -13,7 +13,7 @@ import {
   pageOf,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
-import { API, CommentResult, ok, runOf, waitForStatus } from './helpers';
+import { API, mapProviderUser, newProviderUser, ok, postFakeComment, runOf, waitForStatus } from './helpers';
 import { REPO_NEW, REPO_P1, buildCast, disposeCast, openTerminal, type Actor, type Cast } from './rbac-cast';
 
 /*
@@ -389,7 +389,7 @@ test.describe("BR-49: a member cannot control another member's run", () => {
 /**
  * The Given of BR-68: O switches P1 to polling (every 30 minutes; a tick can still land on a wall-clock :00/:30, so each case switches P1 back to webhook mode, which
  * deletes the schedule), then B's
- * linked identity comments `/rbac-run` on a new P1 ticket with `deliver: 'poll'`; the comment is queued, not polled.
+ * mapped provider user comments `/rbac-run` on a new P1 ticket with `deliver: 'poll'`; the comment is queued, not polled.
  */
 async function queuePolledComment(c: Cast): Promise<void> {
   await ok(
@@ -405,22 +405,24 @@ async function queuePolledComment(c: Cast): Promise<void> {
     201,
     'fake ticket',
   );
-  const comment = CommentResult.parse(
-    await ok(
-      await c.b.api.post('/dev/fake/comments', {
-        data: {
-          repoPath: REPO_P1,
-          ticketNumber,
-          body: '/rbac-run',
-          deliver: 'poll',
-          projectId: c.p1,
-          author: c.b.handle,
-        },
-      }),
-      201,
-      'fake comment',
-    ),
-  );
+  // B comments as a provider user the org's admin mapped to B (a person may hold several provider users).
+  const { providerUserId, providerLogin } = newProviderUser();
+  await mapProviderUser(c.o.api, {
+    connectionId: c.connectionId,
+    providerUserId,
+    login: providerLogin,
+    userId: c.b.userId,
+  });
+  const comment = await postFakeComment(c.b.api, {
+    side: 'code',
+    repoPath: REPO_P1,
+    ticketRef: String(ticketNumber),
+    body: '/rbac-run',
+    authorHandle: providerLogin,
+    authorId: providerUserId,
+    projectId: c.p1,
+    deliver: 'poll',
+  });
   expect(comment.outcome, 'the comment is queued for the poller').toBe('queued_for_poll');
 }
 

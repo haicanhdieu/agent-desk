@@ -2,16 +2,19 @@ import { randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { RunDto, RunLogResponse } from '@agentdesk/contracts';
+import { z } from 'zod';
+import { AccessDto, ConnectionDto, RunDto, RunLogResponse } from '@agentdesk/contracts';
 import {
   API,
   CommentResult,
   FAKE_STATE_DIR,
   REPO,
   asPlatformAdmin,
-  commentOnNewTicket,
+  mapProviderUser,
+  newProviderUser,
   ok,
   platformOrgIdBySlug,
+  postFakeComment,
   seedProjectLimits,
   setAutoResumeMax,
   setRunnerSize,
@@ -37,6 +40,79 @@ test.beforeAll(async ({ request }) => {
   expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
 });
 
+/** A provider user on the fake provider: the login a comment shows and the id the mapping is keyed by. */
+interface Commenter {
+  login: string;
+  id: string;
+}
+
+/**
+ * Signs in as a new owner, creates the project (the wizard connects one fake connection, for code and board), and maps
+ * the owner to a new provider user on that connection: a comment starts a run only as a mapped provider user.
+ */
+async function signInMapped(page: Page): Promise<{ handle: string; projectId: string; as: Commenter }> {
+  const { handle, projectId } = await signInAndCreateProject(page);
+  const connection = z
+    .array(ConnectionDto)
+    .parse(await ok(await page.request.get('/api/connections'), 200, 'connections'))
+    .find((c) => c.provider === 'fake');
+  if (!connection) throw new Error('the wizard left no fake connection');
+  const access = AccessDto.parse(await ok(await page.request.get('/api/me/access'), 200, 'me access'));
+  const { providerUserId, providerLogin } = newProviderUser();
+  await mapProviderUser(page.request, {
+    connectionId: connection.id,
+    providerUserId,
+    login: providerLogin,
+    userId: access.userId,
+  });
+  return { handle, projectId, as: { login: providerLogin, id: providerUserId } };
+}
+
+/** A new pull request on the fake repo; returns its number. */
+async function newTicket(page: Page, handle: string): Promise<number> {
+  const ticketNumber = randomInt(100_000, 1_000_000_000);
+  await ok(
+    await page.request.post('/dev/fake/tickets', {
+      data: { repoPath: REPO, number: ticketNumber, kind: 'pr', title: `e2e ${handle}` },
+    }),
+    201,
+    'fake ticket',
+  );
+  return ticketNumber;
+}
+
+/** `body` as `as` on the ticket, delivered as a webhook. */
+async function commentOn(
+  page: Page,
+  projectId: string,
+  ticketNumber: number,
+  body: string,
+  as: Commenter,
+): Promise<z.infer<typeof CommentResult>> {
+  return postFakeComment(page.request, {
+    side: 'code',
+    repoPath: REPO,
+    ticketRef: String(ticketNumber),
+    body,
+    authorHandle: as.login,
+    authorId: as.id,
+    projectId,
+  });
+}
+
+/** A new ticket and `body` on it as `as`: the run it starts. */
+async function commentOnNewTicket(
+  page: Page,
+  handle: string,
+  projectId: string,
+  body: string,
+  as: Commenter,
+): Promise<string> {
+  const comment = await commentOn(page, projectId, await newTicket(page, handle), body, as);
+  expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
+  return comment.runId ?? '';
+}
+
 test('a comment on the fake board becomes a live run: idle, terminal echo, finish, read-only scrollback', async ({
   page,
 }) => {
@@ -46,26 +122,10 @@ test('a comment on the fake board becomes a live run: idle, terminal echo, finis
   });
   page.on('pageerror', (e) => consoleErrors.push(e.message));
 
-  const { handle, projectId } = await signInAndCreateProject(page);
+  const { handle, projectId, as } = await signInMapped(page);
 
-  // A pull request on the fake board, and `/code-review` on it delivered as a webhook.
-  const ticketNumber = randomInt(100_000, 1_000_000_000);
-  await ok(
-    await page.request.post('/dev/fake/tickets', {
-      data: { repoPath: REPO, number: ticketNumber, kind: 'pr', title: `e2e ${handle}` },
-    }),
-    201,
-    'fake ticket',
-  );
-  const comment = CommentResult.parse(
-    await ok(
-      await page.request.post('/dev/fake/comments', {
-        data: { repoPath: REPO, ticketNumber, body: '/code-review', deliver: 'webhook', projectId, author: handle },
-      }),
-      201,
-      'fake comment',
-    ),
-  );
+  // A pull request on the fake board, and `/code-review` on it delivered as a webhook by the mapped owner.
+  const comment = await commentOn(page, projectId, await newTicket(page, handle), '/code-review', as);
   expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
 
   // The run shows up in the open list without a reload (project event stream).
@@ -120,8 +180,8 @@ test('a comment on the fake board becomes a live run: idle, terminal echo, finis
 });
 
 test('a --fake-done run shows Done and Finish closes it as succeeded', async ({ page }) => {
-  const { handle, projectId } = await signInAndCreateProject(page);
-  await commentOnNewTicket(page, handle, projectId, '/code-review --fake-done');
+  const { handle, projectId, as } = await signInMapped(page);
+  await commentOnNewTicket(page, handle, projectId, '/code-review --fake-done', as);
 
   const runLink = page.getByRole('link', { name: 'Run 1', exact: true });
   await expect(runLink).toBeVisible({ timeout: 30_000 });
@@ -138,9 +198,9 @@ test('a --fake-done run shows Done and Finish closes it as succeeded', async ({ 
 });
 
 test('a --fake-fail run pauses with "agent crashed (exit code 3)" and offers Resume', async ({ page }) => {
-  const { handle, projectId } = await signInAndCreateProject(page);
+  const { handle, projectId, as } = await signInMapped(page);
   await setAutoResumeMax(page, projectId, 0);
-  const runId = await commentOnNewTicket(page, handle, projectId, '/code-review --fake-fail');
+  const runId = await commentOnNewTicket(page, handle, projectId, '/code-review --fake-fail', as);
   const number = RunDto.parse(await ok(await page.request.get(`/api/runs/${runId}`), 200, 'run')).number;
 
   // The fake agent exits 3 after its first turn: the run parks as paused with the reason, not as failed.
@@ -186,7 +246,7 @@ test.describe('pause and resume', () => {
 
   test('an idle run pauses, frees its slot for a queued run, and resumes with its conversation', async ({ page }) => {
     const waitMs = (IDLE_END_SECONDS + 60) * 1000;
-    const { handle, projectId } = await signInAndCreateProject(page);
+    const { handle, projectId, as } = await signInMapped(page);
 
     // One slot, so the second run queues behind the first.
     const pa = await asPlatformAdmin();
@@ -200,8 +260,8 @@ test.describe('pause and resume', () => {
     } finally {
       await pa.dispose();
     }
-    const first = await commentOnNewTicket(page, handle, projectId, '/code-review');
-    const second = await commentOnNewTicket(page, handle, projectId, '/code-review');
+    const first = await commentOnNewTicket(page, handle, projectId, '/code-review', as);
+    const second = await commentOnNewTicket(page, handle, projectId, '/code-review', as);
     await expect.poll(() => statusOf(page, second), { timeout: 30_000 }).toBe('queued');
 
     // The first run asks its question (needs you), nobody attaches, and the idle time stops its pod.
@@ -251,8 +311,8 @@ test.describe('pause and resume', () => {
     page,
     context,
   }) => {
-    const { handle, projectId } = await signInAndCreateProject(page);
-    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
+    const { handle, projectId, as } = await signInMapped(page);
+    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review', as);
     const number = RunDto.parse(await ok(await page.request.get(`/api/runs/${runId}`), 200, 'run')).number;
     await expect.poll(() => statusOf(page, runId), { timeout: 60_000 }).toBe('idle');
 
@@ -301,11 +361,17 @@ test.describe('pause and resume', () => {
 });
 
 /*
- * Run identity. The fake pod runs no git and no `gh`, so there is no fake repo to read a commit author or a PR body
- * from. What this proves is that the person who triggered the run reaches the pod as its git identity (the pod's log line
- * `agentdesk: git identity <name> <email>`, read from the fake cluster's state dir); the real entrypoint, commit hook and
- * `gh` wrapper are proven with real git and a stub `gh` in images/runner/test (entrypoint, commit-trailer and
+ * Run identity (BR-19: TC-19.1 and TC-19.4 here; TC-19.2 in mixed-project.spec.ts, where the code and the board are two
+ * connections). The fake pod runs no git and no `gh`, so there is no fake repo to read a commit author or a PR body
+ * from. What this proves is that the run owner, never the comment author, reaches the pod as its git identity (the pod's
+ * log line `agentdesk: git identity <name> <email>`, read from the fake cluster's state dir); the real entrypoint, commit
+ * hook and `gh` wrapper are proven with real git and a stub `gh` in images/runner/test (entrypoint, commit-trailer and
  * gh-authorized-by tests). Needs the stack's state dir: E2E_FAKE_STATE_DIR when it is not the default.
+ *
+ * Not proved here: TC-19.3 (an owner with neither a usable mapping nor a usable name and email gets the bot). A dev
+ * login always gives the user a valid name and email and `/auth/update-user` is not an allowed path, so the stack cannot
+ * make them unusable. The lowest layer that proves it is packages/core/test/run-author.test.ts (resolveRunAuthor). A
+ * bot comment's follow-up run keeps the owner's identity (BR-34): proved in run-author.spec.ts, not here.
  */
 test.describe('run identity', () => {
   /** The pod's stdout so far (the fake cluster keeps it in the run's pod dir while the pod exists). */
@@ -314,27 +380,41 @@ test.describe('run identity', () => {
   }
   const identityLine = (log: string) => log.split('\n').find((l) => l.startsWith('agentdesk: git identity '));
 
-  test('a run is committed as the person whose comment started it, and as the bot when the bot started it', async ({
+  test('TC-19.1: a run is committed as the owner’s mapped provider identity', async ({ page }) => {
+    const { handle, projectId, as } = await signInMapped(page);
+
+    // The owner is mapped on the code connection: the provider's identity for that login is the git identity.
+    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review', as);
+    await expect
+      .poll(async () => identityLine(await podLog(runId)), { timeout: 60_000 })
+      .toBe(`agentdesk: git identity ${as.login} ${as.login}@users.noreply.fake.invalid`);
+    expect(await podLog(runId)).not.toContain('agentdesk[bot]');
+    await ok(await page.request.post(`/api/runs/${runId}/cancel`), 202, 'cancel').catch(() => null);
+  });
+
+  test('TC-19.4: an outside person commenting on the pull request is never the commit author; the owner is', async ({
     page,
   }) => {
-    const { handle, projectId } = await signInAndCreateProject(page);
+    const { handle, projectId, as } = await signInMapped(page);
+    const outsider = newProviderUser();
+    const ticket = await newTicket(page, handle);
 
-    // A person's comment: their login and noreply address are the git identity, never the bot.
-    const personRun = await commentOnNewTicket(page, handle, projectId, '/code-review', handle);
-    await expect
-      .poll(async () => identityLine(await podLog(personRun)), { timeout: 60_000 })
-      .toBe(`agentdesk: git identity ${handle} ${handle}@users.noreply.fake.invalid`);
-    expect(await podLog(personRun)).not.toContain('agentdesk[bot]');
+    // The outside person comments the command first: nobody maps their account, so no run starts.
+    const refused = await commentOn(page, projectId, ticket, '/code-review', {
+      login: outsider.providerLogin,
+      id: outsider.providerUserId,
+    });
+    expect(refused.runId, `outside comment outcome ${refused.outcome}`).toBeUndefined();
 
-    // The bot's own comment: nobody is credited who did not authorize the run, so the identity stays the bot. A bot
-    // comment is tied to the run that wrote it (the one active run here), so the person's run stays up until it is read.
-    const botRun = await commentOnNewTicket(page, handle, projectId, '/code-review', 'agentdesk[bot]');
+    // The owner comments the same command on the same pull request: the run starts, owned by them.
+    const started = await commentOn(page, projectId, ticket, '/code-review', as);
+    expect(started.runId, `owner comment outcome ${started.outcome}`).toBeTruthy();
+    const runId = started.runId ?? '';
     await expect
-      .poll(async () => identityLine(await podLog(botRun)), { timeout: 60_000 })
-      .toMatch(/^agentdesk: git identity agentdesk\[bot\] \S+$/);
-    expect(await podLog(botRun)).not.toContain(handle);
-    await ok(await page.request.post(`/api/runs/${botRun}/cancel`), 202, 'cancel').catch(() => null);
-    await ok(await page.request.post(`/api/runs/${personRun}/cancel`), 202, 'cancel').catch(() => null);
+      .poll(async () => identityLine(await podLog(runId)), { timeout: 60_000 })
+      .toBe(`agentdesk: git identity ${as.login} ${as.login}@users.noreply.fake.invalid`);
+    expect(await podLog(runId), 'the outside login is not in the pod log').not.toContain(outsider.providerLogin);
+    await ok(await page.request.post(`/api/runs/${runId}/cancel`), 202, 'cancel').catch(() => null);
   });
 });
 
@@ -372,8 +452,8 @@ test.describe('cluster outage', () => {
   test('a short cluster outage mid-run does not fail the run: the timeline shows lost and restored contact', async ({
     page,
   }) => {
-    const { handle, projectId } = await signInAndCreateProject(page);
-    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
+    const { handle, projectId, as } = await signInMapped(page);
+    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review', as);
     await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('idle');
 
     try {
@@ -392,9 +472,9 @@ test.describe('cluster outage', () => {
   });
 
   test('an outage longer than the window parks the run with its work kept and it can be resumed', async ({ page }) => {
-    const { handle, projectId } = await signInAndCreateProject(page);
+    const { handle, projectId, as } = await signInMapped(page);
     await setAutoResumeMax(page, projectId, 0);
-    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review');
+    const runId = await commentOnNewTicket(page, handle, projectId, '/code-review', as);
     const number = (await runOf(page, runId)).number;
     await expect.poll(async () => (await runOf(page, runId)).status, { timeout: 60_000 }).toBe('idle');
 

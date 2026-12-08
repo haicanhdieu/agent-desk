@@ -10,15 +10,29 @@ import {
   pageOf,
   type RunDto,
 } from '@agentdesk/contracts';
-import { API, CommentResult, ok, runOf, waitForStatus } from './helpers';
+import {
+  API,
+  CommentResult,
+  mapProviderUser,
+  newProviderUser,
+  ok,
+  postFakeComment,
+  runOf,
+  waitForStatus,
+} from './helpers';
 import { REPO_P1, REPO_P2, buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for RBAC foundation, trigger comments and the owners of the runs they start (spec "E2E requirements":
- * BR-50, BR-51, BR-52, BR-53, BR-71, BR-72). A run starts for a trigger comment only when its commenter is linked to a
- * user who holds run:create on the project, and shows that user as its owner; a bot comment takes the owner of the single
- * run that wrote it. BR-71's ownerless-origin part is not e2e (spec: no product path makes an ownerless run). Every case
- * runs in a fresh org (`buildCast`); comments come in through the fake provider with an explicit author handle.
+ * Local end-to-end for trigger comments and the owners of the runs they start (provider user mapping spec "E2E
+ * requirements": BR-12, BR-13, BR-15, BR-18; the bot follow-up cases BR-53, BR-71, BR-72 and BO come from the RBAC
+ * spec). A run starts for a trigger comment only when its author's provider user id is mapped, on the event's
+ * connection, to a user who holds run:create on the project, and shows that user as its owner; a bot comment takes the
+ * owner of the single run that wrote it. BR-71's ownerless-origin part is not e2e (spec: no product path makes an
+ * ownerless run). Every case runs in a fresh org (`buildCast`); comments come in through the fake provider with an
+ * explicit author login and provider user id.
+ *
+ * TC-15.2 (member role without run:create): the role matrix gives the member role run:create (migration 0026), so the
+ * case is proved with a mapped member whose only assignment was revoked, who holds no run:create.
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -65,7 +79,8 @@ const FOLLOW_UP = '/rbac-follow';
 const BOT = 'agentdesk[bot]';
 
 const NOT_PERMITTED = 'ignored_owner_not_permitted';
-const UNLINKED = 'ignored_owner_unlinked';
+/** The intake outcome for an author with no mapping on the event's connection (the stored name predates mappings). */
+const UNMAPPED = 'ignored_owner_unlinked';
 
 async function runsOf(who: Actor, projectId: string): Promise<RunListResponse['items']> {
   return RunListResponse.parse(
@@ -83,6 +98,16 @@ async function ignoredOf(who: Actor, projectId: string): Promise<IgnoredEventDto
   return pageOf(IgnoredEventDto).parse(
     await ok(await who.api.get(`/api/projects/${projectId}/ignored?pageSize=100`), 200, 'ignored list'),
   ).items;
+}
+
+/** What the desk posted on a ticket of the repo (the fake provider's posted list): its replies to a commenter. */
+async function repliesOn(who: Actor, repoPath: string, ticket: number): Promise<string[]> {
+  const res = await ok(await who.api.get(`/dev/fake/posted?repoPath=${encodeURIComponent(repoPath)}`), 200, 'posted');
+  return z
+    .array(z.object({ ticketRef: z.string(), body: z.string() }))
+    .parse(res)
+    .filter((c) => isTicket(c.ticketRef, ticket))
+    .map((c) => c.body);
 }
 
 /** A ticket on the fake board (a pull request unless `kind` says issue), made as `who`; returns its number. `linked`: the issues a PR closes. */
@@ -109,24 +134,62 @@ async function newTicket(
 }
 
 /** Posts the trigger command on the ticket through the fake provider as `author`; the session is only the way in. */
+/** Who writes a comment at the fake provider: the login the ignored list shows, and the provider user id the mapping is keyed by. */
+interface Commenter {
+  login: string;
+  /** Absent for a bot, an app or a ghost: they carry no provider user id. */
+  id?: string;
+  kind?: 'user' | 'bot';
+}
+
+/** The provider users the spec mapped, by person (each case builds a new cast, so a person is mapped once per case). */
+const mappedAs = new WeakMap<Actor, Commenter>();
+
+/** The person's own provider user on the org's fake connection: mapped by O the first time it is asked for. */
+async function commenterOf(c: Cast, who: Actor): Promise<Commenter> {
+  const known = mappedAs.get(who);
+  if (known) return known;
+  const { providerUserId, providerLogin } = newProviderUser();
+  await mapProviderUser(c.o.api, {
+    connectionId: c.connectionId,
+    providerUserId,
+    login: providerLogin,
+    userId: who.userId,
+  });
+  const made: Commenter = { login: providerLogin, id: providerUserId };
+  mappedAs.set(who, made);
+  return made;
+}
+
+/** A provider user nobody mapped (someone else's account). */
+function strangerOf(login?: string): Commenter {
+  const { providerUserId, providerLogin } = newProviderUser();
+  return { login: login ?? providerLogin, id: providerUserId };
+}
+
+/** The desk's own comments: a bot author carries no provider user id. */
+const BOT_COMMENTER: Commenter = { login: BOT, kind: 'bot' };
+
 async function commentAs(
   session: Actor,
-  author: string,
+  author: Commenter,
   projectId: string,
   repoPath: string,
   ticketNumber: number,
   deliver: 'webhook' | 'poll',
   command: string = TRIGGER,
 ): Promise<z.infer<typeof CommentResult>> {
-  return CommentResult.parse(
-    await ok(
-      await session.api.post('/dev/fake/comments', {
-        data: { repoPath, ticketNumber, body: command, deliver, projectId, author },
-      }),
-      201,
-      'fake comment',
-    ),
-  );
+  return postFakeComment(session.api, {
+    side: 'code',
+    repoPath,
+    ticketRef: String(ticketNumber),
+    body: command,
+    authorHandle: author.login,
+    ...(author.id === undefined ? {} : { authorId: author.id }),
+    authorKind: author.kind ?? 'user',
+    projectId,
+    deliver,
+  });
 }
 
 /** O adds the prompt rule `/rbac-follow` to P1 (the follow-up command an agent writes). */
@@ -178,7 +241,7 @@ async function expectIgnored(
   projectId: string,
   ticketNumber: number,
   author: string,
-  outcome: typeof NOT_PERMITTED | typeof UNLINKED,
+  outcome: typeof NOT_PERMITTED | typeof UNMAPPED,
 ): Promise<void> {
   const forTicket = async (): Promise<IgnoredEventDto[]> =>
     (await ignoredOf(who, projectId)).filter((e) => isTicket(e.ticketRef, ticketNumber));
@@ -219,7 +282,7 @@ async function pollP1Now(c: Cast): Promise<void> {
 }
 
 /** Queues the author's trigger comment on a new P1 ticket for the poller (not delivered by webhook); returns the ticket. */
-async function queueOnNewP1Ticket(c: Cast, author: string): Promise<number> {
+async function queueOnNewP1Ticket(c: Cast, author: Commenter): Promise<number> {
   const ticket = await newTicket(c.o, REPO_P1);
   const comment = await commentAs(c.o, author, c.p1, REPO_P1, ticket, 'poll');
   expect(comment.outcome, 'the comment is queued for the poller').toBe('queued_for_poll');
@@ -259,11 +322,11 @@ async function revokeBOnP1(c: Cast): Promise<void> {
   await revokeAssignment(c, ofB.find((x) => x.scope.type === 'project' && x.scope.projectId === c.p1)?.id);
 }
 
-test.describe('BR-50: a linked commenter with run:create starts a run they own', () => {
-  test('TC-50.1: B commenting the trigger on a P1 ticket by webhook starts a run that shows B as its owner', async () => {
+test.describe('BR-12: a mapped member with run:create starts a run they own', () => {
+  test('TC-12.2: B, mapped on the connection, commenting the trigger on a P1 pull request by webhook starts a run that shows B as its owner', async () => {
     const { b, o, p1 } = cast;
     const ticket = await newTicket(b, REPO_P1);
-    const comment = await commentAs(b, b.handle, p1, REPO_P1, ticket, 'webhook');
+    const comment = await commentAs(b, await commenterOf(cast, b), p1, REPO_P1, ticket, 'webhook');
     if (comment.runId) started.push(comment.runId);
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
 
@@ -271,13 +334,17 @@ test.describe('BR-50: a linked commenter with run:create starts a run they own',
     expect(run.id).toBe(comment.runId);
     expect(run.ownerUserId, 'the run shows B as its owner').toBe(b.userId);
     expect((await runOf(o.page, run.id)).ownerUserId, 'O reads the same owner').toBe(b.userId);
+    expect(
+      (await ignoredOf(o, p1)).filter((e) => isTicket(e.ticketRef, ticket)),
+      'the intake ignored nothing for the ticket',
+    ).toEqual([]);
   });
 
-  test('TC-50.2: B commenting the trigger on a P1 ticket, picked up by the poll, starts a run that shows B as its owner', async () => {
+  test('TC-12.2: B, mapped on the connection, commenting the trigger on a P1 pull request, picked up by the poll, starts a run that shows B as its owner', async () => {
     const { b, p1 } = cast;
     try {
       await switchP1ToPolling(cast);
-      const ticket = await queueOnNewP1Ticket(cast, b.handle);
+      const ticket = await queueOnNewP1Ticket(cast, await commenterOf(cast, b));
       await pollP1Now(cast);
       const run = await awaitRunOn(b, p1, ticket);
       expect(run.triggerSource, 'the poller started it').toBe('polling');
@@ -288,75 +355,131 @@ test.describe('BR-50: a linked commenter with run:create starts a run they own',
   });
 });
 
-test.describe('BR-51: a linked commenter without run:create starts nothing', () => {
-  test('TC-51.1: V commenting the trigger on a P1 ticket starts no run and the ignored list shows no permission', async () => {
+test.describe('BR-15: a mapped member without run:create starts nothing, a permitted one runs', () => {
+  test('TC-15.1: V, a mapped viewer, commenting the trigger on a P1 ticket starts no run and the ignored list shows no permission', async () => {
     const { v, o, p1, rb, rc } = cast;
+    const as = await commenterOf(cast, v);
     const ticket = await newTicket(o, REPO_P1);
-    const comment = await commentAs(o, v.handle, p1, REPO_P1, ticket, 'webhook');
+    const comment = await commentAs(o, as, p1, REPO_P1, ticket, 'webhook');
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
-    await expectIgnored(o, p1, ticket, v.handle, NOT_PERMITTED);
+    await expectIgnored(o, p1, ticket, as.login, NOT_PERMITTED);
     await expectRuns(o, p1, [rb, rc], ticket);
   });
 
-  test('TC-51.2: A commenting the trigger on a P2 ticket (no scope on P2) starts no run and the ignored list shows no permission', async () => {
-    const { a, o, p2, rp2 } = cast;
-    const ticket = await newTicket(o, REPO_P2);
-    const comment = await commentAs(o, a.handle, p2, REPO_P2, ticket, 'webhook');
-    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
-    await expectIgnored(o, p2, ticket, a.handle, NOT_PERMITTED);
-    await expectRuns(o, p2, [rp2], ticket);
+  test('TC-15.1: V, a mapped viewer, queued for the poll starts no run and the ignored list shows no permission', async () => {
+    const { v, o, p1, rb, rc } = cast;
+    const as = await commenterOf(cast, v);
+    try {
+      await switchP1ToPolling(cast);
+      const ticket = await queueOnNewP1Ticket(cast, as);
+      await pollP1Now(cast);
+      await expectIgnored(o, p1, ticket, as.login, NOT_PERMITTED);
+      await expectRuns(o, p1, [rb, rc], ticket);
+    } finally {
+      await restoreWebhook(cast);
+    }
   });
 
-  test('TC-51.3: C commenting the trigger on a P1 ticket after the revoke of their P1 assignment starts no run and the ignored list shows no permission', async () => {
+  test('TC-15.2: C, a mapped member whose P1 assignment was revoked, commenting the trigger on a P1 ticket starts no run and the ignored list shows no permission', async () => {
     const { c, o, p1, rb, rc } = cast;
+    const as = await commenterOf(cast, c);
     await revokeCOnP1(cast);
 
     const ticket = await newTicket(o, REPO_P1);
-    const comment = await commentAs(o, c.handle, p1, REPO_P1, ticket, 'webhook');
+    const comment = await commentAs(o, as, p1, REPO_P1, ticket, 'webhook');
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
-    await expectIgnored(o, p1, ticket, c.handle, NOT_PERMITTED);
+    await expectIgnored(o, p1, ticket, as.login, NOT_PERMITTED);
     await expectRuns(o, p1, [rb, rc], ticket);
   });
 
-  test('TC-51.4: V commenting the trigger on a P1 ticket, picked up by the poll, starts no run and the ignored list shows no permission', async () => {
-    const { v, o, p1, rb, rc } = cast;
-    try {
-      await switchP1ToPolling(cast);
-      const ticket = await queueOnNewP1Ticket(cast, v.handle);
-      await pollP1Now(cast);
-      await expectIgnored(o, p1, ticket, v.handle, NOT_PERMITTED);
-      await expectRuns(o, p1, [rb, rc], ticket);
-    } finally {
-      await restoreWebhook(cast);
-    }
+  test('TC-15.2: A, a mapped admin of P1 only, commenting the trigger on a P2 ticket starts no run and the ignored list shows no permission', async () => {
+    const { a, o, p2, rp2 } = cast;
+    const as = await commenterOf(cast, a);
+    const ticket = await newTicket(o, REPO_P2);
+    const comment = await commentAs(o, as, p2, REPO_P2, ticket, 'webhook');
+    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
+    await expectIgnored(o, p2, ticket, as.login, NOT_PERMITTED);
+    await expectRuns(o, p2, [rp2], ticket);
+  });
+
+  test('TC-15.3: B, mapped and holding run:create on P1, commenting the same trigger starts a run (the permission alone decides)', async () => {
+    const { b, o, p1 } = cast;
+    const ticket = await newTicket(o, REPO_P1);
+    const comment = await commentAs(o, await commenterOf(cast, b), p1, REPO_P1, ticket, 'webhook');
+    if (comment.runId) started.push(comment.runId);
+    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
+    expect((await runOf(o.page, comment.runId ?? '')).ownerUserId, 'the run shows B as its owner').toBe(b.userId);
   });
 });
 
-test.describe('BR-52: an unlinked commenter starts nothing', () => {
-  const stranger = (): string => `e2e-${randomBytes(4).toString('hex')}`;
-
-  test('TC-52.1: an author no Agent Desk user signed in with commenting the trigger on a P1 ticket starts no run and the ignored list shows not linked', async () => {
+test.describe('BR-13: an author with no mapping starts nothing', () => {
+  test('TC-13.1: an author with no mapping on the connection commenting the trigger on a P1 ticket starts no run and the ignored list shows no mapping', async () => {
     const { o, p1, rb, rc } = cast;
-    const author = stranger();
+    const as = strangerOf();
     const ticket = await newTicket(o, REPO_P1);
-    const comment = await commentAs(o, author, p1, REPO_P1, ticket, 'webhook');
+    const comment = await commentAs(o, as, p1, REPO_P1, ticket, 'webhook');
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
-    await expectIgnored(o, p1, ticket, author, UNLINKED);
+    await expectIgnored(o, p1, ticket, as.login, UNMAPPED);
     await expectRuns(o, p1, [rb, rc], ticket);
   });
 
-  test('TC-52.2: the same author queued for the poll starts no run and the ignored list shows not linked', async () => {
+  test('TC-13.1: the same author queued for the poll starts no run and the ignored list shows no mapping', async () => {
     const { o, p1, rb, rc } = cast;
-    const author = stranger();
+    const as = strangerOf();
     try {
       await switchP1ToPolling(cast);
-      const ticket = await queueOnNewP1Ticket(cast, author);
+      const ticket = await queueOnNewP1Ticket(cast, as);
       await pollP1Now(cast);
-      await expectIgnored(o, p1, ticket, author, UNLINKED);
+      await expectIgnored(o, p1, ticket, as.login, UNMAPPED);
       await expectRuns(o, p1, [rb, rc], ticket);
     } finally {
       await restoreWebhook(cast);
     }
+  });
+
+  test('TC-13.2: the reply to an unmapped author and to a mapped one without permission is the same, so nothing says whether a mapping exists', async () => {
+    const { o, v, p1 } = cast;
+    const mappedViewer = await commenterOf(cast, v);
+    const stranger = strangerOf();
+    const forViewer = await newTicket(o, REPO_P1);
+    const forStranger = await newTicket(o, REPO_P1);
+    await commentAs(o, mappedViewer, p1, REPO_P1, forViewer, 'webhook');
+    await commentAs(o, stranger, p1, REPO_P1, forStranger, 'webhook');
+    await expectIgnored(o, p1, forViewer, mappedViewer.login, NOT_PERMITTED);
+    await expectIgnored(o, p1, forStranger, stranger.login, UNMAPPED);
+    // A reply, when there is one, is posted a moment after the decision: give it time before comparing.
+    await o.page.waitForTimeout(5_000);
+    expect(await repliesOn(o, REPO_P1, forViewer), 'the two tickets got the same replies').toEqual(
+      await repliesOn(o, REPO_P1, forStranger),
+    );
+  });
+});
+
+test.describe('BR-18: regression, someone else’s provider account starts nothing', () => {
+  test('TC-18.1: an account that shares B’s login but is another provider user, with no mapping, starts no run', async () => {
+    const { b, o, p1, rb, rc } = cast;
+    const mine = await commenterOf(cast, b);
+    const other = strangerOf(mine.login);
+    const ticket = await newTicket(o, REPO_P1);
+    const comment = await commentAs(o, other, p1, REPO_P1, ticket, 'webhook');
+    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
+    await expectIgnored(o, p1, ticket, other.login, UNMAPPED);
+    await expectRuns(o, p1, [rb, rc], ticket);
+  });
+
+  test('TC-18.2: after the other account was refused, B’s own mapped account still starts a run', async () => {
+    const { b, o, p1, rb, rc } = cast;
+    const mine = await commenterOf(cast, b);
+    const refused = await newTicket(o, REPO_P1);
+    await commentAs(o, strangerOf(mine.login), p1, REPO_P1, refused, 'webhook');
+    await expectIgnored(o, p1, refused, mine.login, UNMAPPED);
+    await expectRuns(o, p1, [rb, rc], refused);
+
+    const own = await newTicket(o, REPO_P1);
+    const comment = await commentAs(o, mine, p1, REPO_P1, own, 'webhook');
+    if (comment.runId) started.push(comment.runId);
+    expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
+    expect((await runOf(o.page, comment.runId ?? '')).ownerUserId, 'the run shows B as its owner').toBe(b.userId);
   });
 });
 
@@ -365,7 +488,7 @@ test.describe('BR-53: a bot-written trigger inherits the owner of the run that w
   async function botTriggerFromRb(c: Cast): Promise<{ ticket: number; followUp: string | undefined; outcome: string }> {
     await addFollowUpRule(c);
     const ticket = Number.parseInt((await runOf(c.o.page, c.rb)).ticket.ref.replace(/^#/, ''), 10);
-    const comment = await commentAs(c.o, BOT, c.p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
+    const comment = await commentAs(c.o, BOT_COMMENTER, c.p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
     if (comment.runId) started.push(comment.runId);
     return { ticket, followUp: comment.runId, outcome: comment.outcome };
   }
@@ -399,9 +522,9 @@ test.describe('BR-71: a bot-written trigger without a single same-project origin
   test('TC-71.1: the bot trigger on a P1 ticket no P1 run is active on starts no run and the ignored list shows not linked', async () => {
     const { o, p1, rb, rc } = cast;
     const ticket = await newTicket(o, REPO_P1);
-    const comment = await commentAs(o, BOT, p1, REPO_P1, ticket, 'webhook');
+    const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook');
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
-    await expectIgnored(o, p1, ticket, BOT, UNLINKED);
+    await expectIgnored(o, p1, ticket, BOT, UNMAPPED);
     await expectRuns(o, p1, [rb, rc], ticket);
   });
 
@@ -413,9 +536,9 @@ test.describe('BR-71: a bot-written trigger without a single same-project origin
     await waitForStatus(o.page, rp2, 'succeeded', 60_000);
 
     const ticket = await newTicket(o, REPO_P2);
-    const comment = await commentAs(o, BOT, p2, REPO_P2, ticket, 'webhook');
+    const comment = await commentAs(o, BOT_COMMENTER, p2, REPO_P2, ticket, 'webhook');
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
-    await expectIgnored(o, p2, ticket, BOT, UNLINKED);
+    await expectIgnored(o, p2, ticket, BOT, UNMAPPED);
     await expectRuns(o, p2, [rp2], ticket);
     expect(idsOf(await runsOf(o, p1)), 'P1 got no run either').toEqual([rb, rc].sort());
   });
@@ -435,7 +558,7 @@ test.describe('BO-1, BO-4: a bot-written trigger on a PR takes the owner from th
   test('TC-BO-1.1: the bot trigger on a PR linked to the issue B started, while RB and RC are active, starts a run that shows B as its owner', async () => {
     const { o, b, p1, rb, rc } = cast;
     const issue = await newTicket(o, REPO_P1, { kind: 'issue' });
-    await commentAs(o, b.handle, p1, REPO_P1, issue, 'webhook');
+    await commentAs(o, await commenterOf(cast, b), p1, REPO_P1, issue, 'webhook');
     const issueRun = await awaitRunOn(b, p1, issue);
     await waitForStatus(b.page, issueRun.id, 'idle', 90_000); // active, so its started_at is set
     expect(issueRun.ownerUserId, 'B owns the issue run').toBe(b.userId);
@@ -444,7 +567,7 @@ test.describe('BO-1, BO-4: a bot-written trigger on a PR takes the owner from th
     );
 
     const pr = await newTicket(o, REPO_P1, { linked: [issue] });
-    const comment = await commentAs(o, BOT, p1, REPO_P1, pr, 'webhook');
+    const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, pr, 'webhook');
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
     if (comment.runId) started.push(comment.runId);
     await expect
@@ -459,9 +582,9 @@ test.describe('BO-1, BO-4: a bot-written trigger on a PR takes the owner from th
   test('TC-BO-2.1: the bot trigger on a PR with no link and two active runs starts no run, the ignored list shows not linked, and the PR shows the notice once', async () => {
     const { o, p1, rb, rc } = cast;
     const pr = await newTicket(o, REPO_P1);
-    const comment = await commentAs(o, BOT, p1, REPO_P1, pr, 'webhook');
+    const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, pr, 'webhook');
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
-    await expectIgnored(o, p1, pr, BOT, UNLINKED);
+    await expectIgnored(o, p1, pr, BOT, UNMAPPED);
     await expectRuns(o, p1, [rb, rc], pr);
     await expect
       .poll(async () => (await postedOn(o, REPO_P1, pr)).length, { timeout: 60_000, intervals: [500, 1000] })
@@ -485,7 +608,7 @@ test.describe('BR-72: a bot-written trigger whose origin owner lost run:create s
     await addFollowUpRule(cast);
     const ticket = Number.parseInt((await runOf(o.page, rb)).ticket.ref.replace(/^#/, ''), 10);
     const before = await runsOnTicket(o, p1, ticket);
-    const comment = await commentAs(o, BOT, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
+    const comment = await commentAs(o, BOT_COMMENTER, p1, REPO_P1, ticket, 'webhook', FOLLOW_UP);
     expect(comment.runId, `comment outcome ${comment.outcome}`).toBeUndefined();
     await expectIgnored(o, p1, ticket, BOT, NOT_PERMITTED);
     expect(idsOf(await runsOnTicket(o, p1, ticket)), 'no run was added on the ticket').toEqual(idsOf(before));

@@ -814,9 +814,9 @@ graph LR
 - Consumes: Task 21 helpers.
 - Produces: local e2e for BR-12, BR-13, BR-15, BR-18, BR-19 (identity part).
 
-- [ ] **Step 1: Write failing specs first** (BR-18 regression first, red against the linking code before Task 5 and green now): TC-12.1, TC-12.2 (board and MR comment by a mapped member starts a run owned by them; inbound events list shows allowed outcome, provider user id and mapped user); TC-13.1, TC-13.2 (unmapped, and mapped-without-permission, give identical replies or none); TC-15.1, TC-15.2, TC-15.3 (viewer and member role refused, permitted user runs); TC-18.1, TC-18.2 (other account with no mapping starts nothing; own mapped account still runs); TC-19.1 to TC-19.4 (identity line: mapped provider identity, Agent Desk name and email, bot, outside MR commenter never the author). Rename `intake-linked.spec.ts` content for mappings but keep its filename; update `run.spec.ts` for the identity line without link seeding.
-- [ ] **Step 2: Run** only these specs with the stack up (`docs/runbooks/tests-and-e2e.md §3a`, targeted local Playwright); fix the code, never the assertion; expected PASS.
-- [ ] **Step 3: Commit** `test(web): local e2e for mapped run triggers`.
+- [x] **Step 1: Write failing specs first** (BR-18 regression first, red against the linking code before Task 5 and green now): TC-12.1, TC-12.2 (board and MR comment by a mapped member starts a run owned by them; inbound events list shows allowed outcome, provider user id and mapped user); TC-13.1, TC-13.2 (unmapped, and mapped-without-permission, give identical replies or none); TC-15.1, TC-15.2, TC-15.3 (viewer and member role refused, permitted user runs); TC-18.1, TC-18.2 (other account with no mapping starts nothing; own mapped account still runs); TC-19.1 to TC-19.4 (identity line: mapped provider identity, Agent Desk name and email, bot, outside MR commenter never the author). Rename `intake-linked.spec.ts` content for mappings but keep its filename; update `run.spec.ts` for the identity line without link seeding.
+- [x] **Step 2: Run** only these specs with the stack up (`docs/runbooks/tests-and-e2e.md §3a`, targeted local Playwright); fix the code, never the assertion; expected PASS.
+- [x] **Step 3: Commit** `test(web): local e2e for mapped run triggers`.
 
 ---
 
