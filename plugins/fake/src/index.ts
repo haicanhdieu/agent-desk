@@ -3,7 +3,7 @@ import { createBoardPart } from './board';
 import { createCodePart } from './code';
 import { FakeConfigSchema, readFakeConfig } from './config';
 import { createConnectPart } from './connect';
-import { createIdentityPart } from './identity';
+import { createDirectoryPart } from './directory';
 import { fakeManifest } from './manifest';
 import { FakeStore } from './store';
 import { createWebhookPart } from './webhook';
@@ -23,7 +23,7 @@ export const fakeProvider: ProviderPackage = {
       webhook: createWebhookPart(config.FAKE_WEBHOOK_SECRET, deps.now),
       board: createBoardPart(store),
       code: createCodePart(store, deps),
-      identity: createIdentityPart(fakeManifest.id, deps),
+      directory: createDirectoryPart(store),
     };
   },
 };

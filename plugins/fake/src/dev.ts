@@ -1,10 +1,26 @@
 import { PluginError } from '@agentdesk/plugin-sdk';
-import type { FakeStore, NewComment, PostedComment, StoredComment, StoredTicket } from './store';
-import { accountNumber } from './identity';
+import type {
+  DirectoryFailure,
+  FakeStore,
+  Member,
+  NewComment,
+  PostedComment,
+  StoredComment,
+  StoredTicket,
+} from './store';
+import { accountNumber } from './connect';
 
 /** The state store the controls act on: the api builds one over the same folder and clock as the plugins. */
 export { FakeStore, parseTicketNumber, parseWebhookOutcome } from './store';
-export type { NewComment, PostedComment, RefStyle, StoredComment, StoredTicket } from './store';
+export type {
+  DirectoryFailure,
+  Member,
+  NewComment,
+  PostedComment,
+  RefStyle,
+  StoredComment,
+  StoredTicket,
+} from './store';
 
 /**
  * Dev-only controls over the fake state, for the API's `/dev/fake` routes and e2e helpers. Not part of the plugin
@@ -25,6 +41,10 @@ export function fakeDevControls(store: FakeStore) {
       store.setWebhookOutcome(externalId, o),
     /** The hooks registered for a connection, oldest first. */
     hooks: (externalId: string): Promise<{ path: string; url: string }[]> => store.hooks(externalId),
+    /** The provider's member list (people, bots, apps, ghosts) the directory reads. */
+    setMembers: (members: Member[]): Promise<void> => store.setMembers(members),
+    /** Every directory call now fails as a refused credential (`reauth`) or an outage (`unavailable`); null clears it. */
+    failDirectory: (failure: DirectoryFailure | null): Promise<void> => store.setDirectoryFailure(failure),
     /** Comments the desk itself posted, oldest first. */
     posted: (): Promise<PostedComment[]> => store.listPosted(),
     /**

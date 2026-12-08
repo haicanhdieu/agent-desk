@@ -27,11 +27,10 @@ beforeEach(async () => {
 });
 
 describe('fake connect', () => {
-  it('declares the app, token and person ways', () => {
+  it('declares the app and token ways, none acting as a person', () => {
     expect(fakeProvider.manifest.connect.map((m) => [m.id, m.kind, m.actsAsPerson])).toEqual([
       ['app', 'redirect', false],
       ['token', 'form', false],
-      ['person', 'redirect', true],
     ]);
   });
 
@@ -52,14 +51,23 @@ describe('fake connect', () => {
     ).rejects.toMatchObject({ code: 'unavailable' });
   });
 
-  it('fake connect person returns actingAs', async () => {
+  it('fake connect has no person way: it is unavailable', async () => {
+    await expect(
+      rt.connect.completeConnect({ methodId: 'person', params: { account: '2' }, redirectUri: 'https://desk.test/cb' }),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(
+      rt.connect.startConnect({ methodId: 'person', state: 's', redirectUri: 'https://desk.test/cb' }),
+    ).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
+  it('fake connect app with an account number gives that numbered install', async () => {
     const done = await rt.connect.completeConnect({
-      methodId: 'person',
+      methodId: 'app',
       params: { account: '2' },
       redirectUri: 'https://desk.test/cb',
     });
-    expect(done.actingAs).toEqual({ login: 'e2e-2' });
     expect(done.externalId).toBe('fake-2');
+    expect(done.actingAs).toBeNull();
   });
 
   it('fake connect app has no acting person', async () => {

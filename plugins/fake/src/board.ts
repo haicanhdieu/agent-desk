@@ -51,7 +51,7 @@ export async function toEvents(
       ...(t ? { ticketKind: t.kind } : {}),
       body: c.body,
       author: c.author,
-      authorId: c.author,
+      ...(c.authorId && c.authorKind === 'user' ? { authorId: c.authorId } : {}),
       authorTrusted: c.trusted,
       createdAt: c.createdAt,
     };

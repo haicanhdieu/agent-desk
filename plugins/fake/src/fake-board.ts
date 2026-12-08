@@ -2,7 +2,7 @@ import type { ProviderPackage, WebhookPart } from '@agentdesk/plugin-sdk';
 import { createBoardPart } from './board';
 import { createBoardConnectPart } from './connect';
 import { FakeConfigSchema, readFakeConfig } from './config';
-import { createIdentityPart } from './identity';
+import { createDirectoryPart } from './directory';
 import { fakeBoardManifest as baseManifest } from './manifest';
 import { FakeStore } from './store';
 import { createWebhookPart, FAKE_SIGNATURE_HEADER } from './webhook';
@@ -58,7 +58,7 @@ export const fakeBoardProvider: ProviderPackage = {
       connect: createBoardConnectPart(store, deps),
       webhook: createBoardWebhookPart(config.FAKE_WEBHOOK_SECRET, deps.now),
       board: createBoardPart(store),
-      identity: createIdentityPart(fakeBoardManifest.id, deps),
+      directory: createDirectoryPart(store),
     };
   },
 };

@@ -31,7 +31,7 @@ describe('fake board part: polling', () => {
     const other = createBoardPart(new FakeStore(dir, now));
     await store.addTicket({ ...base, number: 1, kind: 'issue' });
     const since = new Date(t).toISOString();
-    await store.addComment({ repoPath: boardPath, ticketRef: '#1', body: '/fix', author: 'me' });
+    await store.addComment({ repoPath: boardPath, ticketRef: '#1', body: '/fix', author: 'me', authorId: 'me' });
     const res = events(await other.pollEvents(ctx, { boardPath, cursor: { since, etag: null } }));
     expect(res.events).toHaveLength(1);
     expect(res.events[0]).toMatchObject({

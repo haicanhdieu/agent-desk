@@ -527,11 +527,11 @@ graph LR
 - Consumes: `DirectoryPart` (Task 3).
 - Produces: the fake provider keeps a member list in its store (`{providerUserId, login, displayName, kind: 'user'|'bot'|'app'|'ghost'}`); `directory.listUsers` returns only `kind: 'user'` entries, supports search and `limit`, and honours a dev switch to fail with reauthorization or unavailable; `lookupUser` returns `null` for non-users. The dev comment endpoint accepts an explicit `authorId` (and `authorHandle`); a comment with `kind` bot, app or ghost author carries no `authorId`. Members and search fixtures live under `plugins/fake/test/`.
 
-- [ ] **Step 1: Write failing tests**: directory lists only users and bounds at `limit`; search narrows; a forced failure mode returns the reauthorization or unavailable error; the dev endpoint passes `authorId` into the emitted `TicketEvent`; a ghost author gives an event without `authorId`; contract testkit passes.
-- [ ] **Step 2: Run** `pnpm --filter ./plugins/fake exec vitest run`; expected FAIL.
-- [ ] **Step 3: Implement** in the store, directory and dev endpoint.
-- [ ] **Step 4: Run** tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugins): fake provider directory and explicit author id`.
+- [x] **Step 1: Write failing tests**: directory lists only users and bounds at `limit`; search narrows; a forced failure mode returns the reauthorization or unavailable error; the dev endpoint passes `authorId` into the emitted `TicketEvent`; a ghost author gives an event without `authorId`; contract testkit passes.
+- [x] **Step 2: Run** `pnpm --filter ./plugins/fake exec vitest run`; expected FAIL.
+- [x] **Step 3: Implement** in the store, directory and dev endpoint.
+- [x] **Step 4: Run** tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(plugins): fake provider directory and explicit author id`.
 
 ---
 
