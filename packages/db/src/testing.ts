@@ -8,8 +8,11 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
 import { bootstrapDatabase } from './bootstrap';
 import { startLocalPg } from './local-pg';
+import { type Db } from './client';
 import { runMigrations } from './migrate';
+import { providerUserMappings } from './schema';
 import { readTestPgConfig } from './test-pg-config';
+import { withOrg } from './withOrg';
 
 export { ensurePool, seedAllocations } from './testing-resources';
 
@@ -94,4 +97,37 @@ export async function startPgAt(tag: string): Promise<TestPg & { migrateRest: ()
     }
   });
   return { ...pgEnv, migrateRest: () => runMigrations(pgEnv.ownerUrl) };
+}
+
+export type MappingRow = typeof providerUserMappings.$inferSelect;
+
+/** Test factory: one provider user mapping, written through withOrg as the app role (RLS applies). */
+export async function makeProviderUserMapping(
+  db: Db,
+  orgId: string,
+  o: {
+    connectionId: string;
+    providerUserId: string;
+    userId: string;
+    label?: string;
+    createdBy?: string;
+    createdAt?: Date;
+  },
+): Promise<MappingRow> {
+  return withOrg(db, orgId, async (tx) => {
+    const [row] = await tx
+      .insert(providerUserMappings)
+      .values({
+        orgId,
+        connectionId: o.connectionId,
+        providerUserId: o.providerUserId,
+        userId: o.userId,
+        label: o.label ?? '',
+        createdBy: o.createdBy ?? o.userId,
+        ...(o.createdAt ? { createdAt: o.createdAt } : {}),
+      })
+      .returning();
+    if (!row) throw new Error('makeProviderUserMapping: insert returned no row');
+    return row;
+  });
 }

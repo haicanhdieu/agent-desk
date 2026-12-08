@@ -435,6 +435,20 @@
       "when": 1796719702125,
       "tag": "0061_inbound_events_project_key",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1796719816741,
+      "tag": "0062_provider_user_mappings",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1796719817741,
+      "tag": "0063_delete_oauth_connections",
+      "breakpoints": true
     }
   ]
 }

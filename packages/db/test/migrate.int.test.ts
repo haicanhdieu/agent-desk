@@ -29,6 +29,7 @@ const APP_TABLES = [
   'run_usage_entries',
   'resource_allocations',
   'webhook_targets',
+  'provider_user_mappings',
 ];
 
 let env: TestPg;
@@ -1633,9 +1634,9 @@ describe('role templates and run owner backfill on an upgraded database', () => 
         [orgId],
       );
       expect(rows).toEqual([
-        { key: 'admin', built_in: true, has_template: true, n: '36' },
+        { key: 'admin', built_in: true, has_template: true, n: '39' },
         { key: 'member', built_in: true, has_template: true, n: '6' },
-        { key: 'owner', built_in: true, has_template: true, n: '37' },
+        { key: 'owner', built_in: true, has_template: true, n: '40' },
         { key: 'viewer', built_in: true, has_template: true, n: '2' },
       ]);
     }
@@ -3241,6 +3242,184 @@ describe('migration 0058: runs.prompt_template', () => {
     } finally {
       await client.end();
     }
+  });
+});
+
+describe('migrations 0062 and 0063: provider user mappings, and OAuth connections deleted', () => {
+  const PERMS = ['connection-user-mapping:create', 'connection-user-mapping:delete', 'connection-user-mapping:read'];
+  const orgA = randomUUID();
+  const orgB = randomUUID();
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const ids: Record<string, string> = {};
+
+  async function owner<T extends pg.QueryResultRow>(sql: string, params: unknown[] = [], orgId?: string): Promise<T[]> {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      if (orgId) await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  }
+
+  const one = async (sql: string, params: unknown[], orgId: string): Promise<string> => {
+    const row = (await owner<{ id: string }>(sql, params, orgId))[0];
+    if (!row) throw new Error('insert returned no row');
+    return row.id;
+  };
+
+  /** The way 0026 copied the templates into an org: roles, then role_permissions, in the org's own scope. */
+  async function copyTemplates(orgId: string): Promise<void> {
+    await owner(`insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [orgId]);
+    await owner(
+      `insert into roles (org_id, key, name, built_in, template_id, assignable_scopes)
+       select $1::uuid, t.key, t.name, true, t.id, t.assignable_scopes from role_templates t`,
+      [orgId],
+      orgId,
+    );
+    await owner(
+      `insert into role_permissions (org_id, role_id, permission, condition)
+       select $1::uuid, r.id, tp.permission, tp.condition
+       from roles r join role_template_permissions tp on tp.template_id = r.template_id where r.org_id = $1::uuid`,
+      [orgId],
+      orgId,
+    );
+  }
+
+  /** `connection-user-mapping:*` lines per built-in role key of one org. */
+  async function lines(orgId: string): Promise<Record<string, string[]>> {
+    const rows = await owner<{ key: string; line: string }>(
+      `select r.key, p.permission || '=' || p.condition as line from roles r
+       join role_permissions p on p.role_id = r.id
+       where r.org_id = $1 and p.permission like 'connection-user-mapping:%' order by 1, 2`,
+      [orgId],
+      orgId,
+    );
+    const out: Record<string, string[]> = {};
+    for (const r of rows) (out[r.key] ??= []).push(r.line);
+    return out;
+  }
+
+  const connection = (orgId: string, name: string, config: object): Promise<string> =>
+    one(
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, config)
+       values ($1, 'fake', '{"code":true,"board":true}', $2, $2, $3) returning id`,
+      [orgId, name, JSON.stringify(config)],
+      orgId,
+    );
+
+  const project = (orgId: string, name: string, code: string, board: string): Promise<string> =>
+    one(
+      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+       values ($1, $2, $2, $3, $4) returning id`,
+      [orgId, name, code, board],
+      orgId,
+    );
+
+  const run = (orgId: string, projectId: string): Promise<string> =>
+    one(
+      `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source)
+       values ($1, $2, '/fix', 'fix', '#1', 'issue', 'main', 'manual') returning id`,
+      [orgId, projectId],
+      orgId,
+    );
+
+  beforeAll(async () => {
+    old = await startPgAt('0059_poll_cursor_side');
+    await copyTemplates(orgA);
+    await copyTemplates(orgB);
+    const person = await connection(orgA, 'person', { method: 'person' });
+    const token = await connection(orgA, 'token', { method: 'token' });
+    const app = await connection(orgA, 'app', { method: 'app' });
+    const none = await connection(orgA, 'none', {});
+    const personB = await connection(orgB, 'personB', { method: 'person' });
+    const tokenB = await connection(orgB, 'tokenB', { method: 'token' });
+    const boardPerson = await project(orgA, 'board-person', token, person);
+    await project(orgA, 'code-person', person, token);
+    await project(orgA, 'both-person', person, person);
+    const tokenOnly = await project(orgA, 'token-only', token, app);
+    await project(orgA, 'none-only', none, none);
+    await project(orgB, 'person-b', personB, tokenB);
+    await project(orgB, 'kept-b', tokenB, tokenB);
+    await run(orgA, boardPerson);
+    ids.keptRun = await run(orgA, tokenOnly);
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0062 gives owner and admin the three mapping permissions in every org, nobody else', async () => {
+    const held = { admin: PERMS.map((p) => `${p}=any`), owner: PERMS.map((p) => `${p}=any`) };
+    expect(await lines(orgA)).toEqual(held);
+    expect(await lines(orgB)).toEqual(held);
+    const templates = await owner<{ key: string; n: string }>(
+      `select t.key, count(*)::text as n from role_template_permissions p join role_templates t on t.id = p.template_id
+       where p.permission like 'connection-user-mapping:%' group by t.key order by 1`,
+    );
+    expect(templates).toEqual([
+      { key: 'admin', n: '3' },
+      { key: 'owner', n: '3' },
+    ]);
+  });
+
+  it('0062 is idempotent: applying its seed again adds no permission line', async () => {
+    const sql = await readFile(new URL('../migrations/0062_provider_user_mappings.sql', import.meta.url), 'utf8');
+    const before = await lines(orgA);
+    const seed = sql
+      .split('--> statement-breakpoint')
+      .filter((s) => /role_template_permissions|role_permissions/.test(s));
+    expect(seed.length).toBeGreaterThan(0);
+    for (const statement of seed) await owner(statement);
+    expect(await lines(orgA)).toEqual(before);
+  });
+
+  it('0062 adds the author columns to inbound_events as nullable text', async () => {
+    const cols = await owner<{ column_name: string; data_type: string; is_nullable: string }>(
+      `select column_name, data_type, is_nullable from information_schema.columns
+       where table_name = 'inbound_events' and column_name in ('author_external_id', 'mapped_user_id') order by 1`,
+    );
+    expect(cols).toEqual([
+      { column_name: 'author_external_id', data_type: 'text', is_nullable: 'YES' },
+      { column_name: 'mapped_user_id', data_type: 'text', is_nullable: 'YES' },
+    ]);
+  });
+
+  it('0063 deletes projects (and their runs) on a person connection, on either side, and that connection', async () => {
+    const projects = await owner<{ name: string }>(
+      `select name from projects where org_id = $1 order by name`,
+      [orgA],
+      orgA,
+    );
+    expect(projects.map((p) => p.name)).toEqual(['none-only', 'token-only']);
+    const runs = await owner<{ id: string }>(`select id from runs where org_id = $1`, [orgA], orgA);
+    expect(runs.map((r) => r.id)).toEqual([ids.keptRun]);
+    const conns = await owner<{ account_name: string }>(
+      `select account_name from connections where org_id = $1 order by account_name`,
+      [orgA],
+      orgA,
+    );
+    expect(conns.map((c) => c.account_name)).toEqual(['app', 'none', 'token']);
+  });
+
+  it('0063 does the same in every org and keeps the token connections and their projects', async () => {
+    const projects = await owner<{ name: string }>(
+      `select name from projects where org_id = $1 order by name`,
+      [orgB],
+      orgB,
+    );
+    expect(projects.map((p) => p.name)).toEqual(['kept-b']);
+    const conns = await owner<{ account_name: string }>(
+      `select account_name from connections where org_id = $1`,
+      [orgB],
+      orgB,
+    );
+    expect(conns.map((c) => c.account_name)).toEqual(['tokenB']);
   });
 });
 

@@ -209,11 +209,11 @@ graph LR
 - Consumes: none.
 - Produces: Drizzle `providerUserMappings` table export from `packages/db/src/schema/app.ts` (columns exactly as the spec table: `id, orgId, connectionId, providerUserId, label, userId, createdBy, createdAt`); `inboundEvents.authorExternalId` and `.mappedUserId` (nullable text); test factory `makeProviderUserMapping(db, orgId, {connectionId, providerUserId, userId, label?, createdBy?, createdAt?}): Promise<MappingRow>` in `packages/db/src/testing.ts`, writing through `withOrg`.
 
-- [ ] **Step 1: Write failing tests.** `provider-user-mappings.int.test.ts` as `agentdesk_app`: org B cannot read or delete org A's row (RLS leak test); duplicate `(connection_id, provider_user_id)` fails; empty and 256-char ids fail the check; UPDATE is denied (no grant); deleting the connection and deleting the user cascade the row. `migrate.int.test.ts`: 0060 adds the three permissions to owner and admin template and every existing org's owner and admin copies and to no other role; 0061 deletes a project whose board or code connection has `config.method = 'person'` (and its runs) and that connection, and keeps token and app connections and their projects.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/db test` (integration; needs Postgres per `docs/runbooks/tests-and-e2e.md`) and confirm FAIL.
-- [ ] **Step 3: Implement** 0060 and 0061 as specified, update the journal, `app.ts`, the sha256 file and the factory. The 0061 delete is a plain SQL statement with no interpolation.
-- [ ] **Step 4: Run** the db tests; expected PASS. Run `pnpm --filter @agentdesk/db typecheck`.
-- [ ] **Step 5: Commit** `feat(db): add provider user mappings and delete OAuth connections`.
+- [x] **Step 1: Write failing tests.** `provider-user-mappings.int.test.ts` as `agentdesk_app`: org B cannot read or delete org A's row (RLS leak test); duplicate `(connection_id, provider_user_id)` fails; empty and 256-char ids fail the check; UPDATE is denied (no grant); deleting the connection and deleting the user cascade the row. `migrate.int.test.ts`: 0060 adds the three permissions to owner and admin template and every existing org's owner and admin copies and to no other role; 0061 deletes a project whose board or code connection has `config.method = 'person'` (and its runs) and that connection, and keeps token and app connections and their projects.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/db test` (integration; needs Postgres per `docs/runbooks/tests-and-e2e.md`) and confirm FAIL.
+- [x] **Step 3: Implement** 0060 and 0061 as specified, update the journal, `app.ts`, the sha256 file and the factory. The 0061 delete is a plain SQL statement with no interpolation.
+- [x] **Step 4: Run** the db tests; expected PASS. Run `pnpm --filter @agentdesk/db typecheck`.
+- [x] **Step 5: Commit** `feat(db): add provider user mappings and delete OAuth connections`.
 
 ---
 
