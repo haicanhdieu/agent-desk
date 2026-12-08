@@ -9,7 +9,7 @@ export interface AuditEntry {
   actorUserId: string;
   actorKind?: 'member' | 'platform_admin';
   action: AuditAction;
-  targetType: 'user' | 'invitation' | 'org';
+  targetType: 'user' | 'invitation' | 'org' | 'connection';
   targetId: string;
   payload: Record<string, unknown>;
   /** The projects the event belongs to (audit_log.project_ids); absent = none. */

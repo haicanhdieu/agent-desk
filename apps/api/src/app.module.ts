@@ -17,6 +17,7 @@ import { DbModule } from './db/db.module';
 import { IntakeModule } from './intake/intake.module';
 import { InvitationsModule } from './invitations/invitations.module';
 import { MembersModule } from './members/members.module';
+import { UserMappingsModule } from './user-mappings/user-mappings.module';
 import { KubeGatewayModule } from './kube/kube-gateway.module';
 import { OrgsModule } from './orgs/orgs.module';
 import { PlatformAdminsModule } from './platform-admins/platform-admins.module';
@@ -60,6 +61,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     InvitationsModule,
     AssignmentsModule,
     MembersModule,
+    UserMappingsModule,
     PlatformAdminsModule,
     ResourcesModule,
     PromptTemplatesModule,

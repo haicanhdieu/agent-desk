@@ -429,6 +429,22 @@ describe('POST /webhooks/:provider', () => {
   });
 });
 
+describe('webhook signature comes before any mapping lookup', () => {
+  it('BR-22: a bad signature from a mapped author opens no connection and runs no query, so no mapping is read', async () => {
+    const connect = vi.spyOn(t.db.pool, 'connect');
+    const query = vi.spyOn(t.db.pool, 'query');
+    try {
+      const res = await webhook({ authorId: 'fake-user-1' }, 'wrong-secret').send();
+      expect(res.statusCode).toBe(401);
+      expect(connect).toHaveBeenCalledTimes(0);
+      expect(query).toHaveBeenCalledTimes(0);
+    } finally {
+      connect.mockRestore();
+      query.mockRestore();
+    }
+  });
+});
+
 describe('POST /webhooks/:provider for a suspended organization', () => {
   const setStatus = (status: 'active' | 'suspended') =>
     admin.query(

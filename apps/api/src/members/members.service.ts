@@ -1,7 +1,7 @@
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Logger } from 'pino';
 import { and, asc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
-import { member, projects, roleAssignments, roles, user, withOrg, type Db } from '@agentdesk/db';
+import { member, projects, providerUserMappings, roleAssignments, roles, user, withOrg, type Db } from '@agentdesk/db';
 import {
   can,
   holdsAnywhere,
@@ -263,6 +263,10 @@ export class MembersService {
         throw new ConflictProblemException('The organization needs at least one owner', []);
       }
       await tx.delete(roleAssignments).where(and(eq(roleAssignments.orgId, orgId), eq(roleAssignments.userId, userId)));
+      // the person's provider user mappings go with them, in this transaction
+      await tx
+        .delete(providerUserMappings)
+        .where(and(eq(providerUserMappings.orgId, orgId), eq(providerUserMappings.userId, userId)));
       await tx.delete(member).where(and(eq(member.organizationId, orgId), eq(member.userId, userId)));
       await writeAuditEntry(tx, {
         orgId,

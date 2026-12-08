@@ -1,11 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import pg from 'pg';
 import pino from 'pino';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemberDto, type Access, type Page } from '@agentdesk/contracts';
 import { loadAccess } from '@agentdesk/core';
-import { auditLog, connections, member, projects, roleAssignments, roles, runs, withOrg } from '@agentdesk/db';
+import {
+  auditLog,
+  connections,
+  member,
+  projects,
+  providerUserMappings,
+  roleAssignments,
+  roles,
+  runs,
+  withOrg,
+} from '@agentdesk/db';
 import { ConflictProblemException } from '../src/common/zod-validation';
 import { lockOrgOwnerRows } from '../src/members/owner-lock';
 import { MembersService, NOT_A_MEMBER } from '../src/members/members.service';
@@ -720,6 +731,55 @@ async function memberCount(orgId: string, userId: string): Promise<number> {
     return rows.length;
   });
 }
+
+describe('removing a member deletes their provider user mappings', () => {
+  async function mapTo(orgId: string, userId: string, providerUserId: string): Promise<void> {
+    await withOrg(t.db, orgId, async (tx) => {
+      const [conn] = await tx.select({ id: connections.id }).from(connections).limit(1);
+      await tx.insert(providerUserMappings).values({
+        orgId,
+        connectionId: conn?.id ?? '',
+        providerUserId,
+        label: providerUserId,
+        userId,
+        createdBy: userId,
+      });
+    });
+  }
+  const mappingsOf = (orgId: string, userId: string) =>
+    withOrg(t.db, orgId, (tx) => tx.select().from(providerUserMappings).where(eq(providerUserMappings.userId, userId)));
+
+  it('BR-7: the member goes and so do their mappings; another member keeps theirs', async () => {
+    const f = await buildCast('mem-map');
+    await mapTo(f.orgId, f.ids.b, 'prov-b');
+    await mapTo(f.orgId, f.ids.v, 'prov-v');
+    expect((await removeMember(t, f.o, f.orgId, f.ids.b)).statusCode).toBe(204);
+    expect(await mappingsOf(f.orgId, f.ids.b)).toEqual([]);
+    expect(await mappingsOf(f.orgId, f.ids.v)).toHaveLength(1);
+  });
+
+  it('BR-7: a removal that fails keeps both the member and the mappings (one transaction)', async () => {
+    const f = await buildCast('mem-map-rollback');
+    await mapTo(f.orgId, f.ids.b, 'prov-rb');
+    const url = new URL(t.pg.adminUrl);
+    url.pathname = '/agentdesk';
+    const admin = new pg.Pool({ connectionString: url.toString() });
+    try {
+      await admin.query(`create or replace function fail_member_removed_audit() returns trigger language plpgsql as
+        $$ begin if new.action = 'member.removed' then raise exception 'forced failure'; end if; return new; end $$`);
+      await admin.query(
+        `create trigger fail_member_removed_audit before insert on audit_log for each row execute function fail_member_removed_audit()`,
+      );
+      const res = await removeMember(t, f.o, f.orgId, f.ids.b);
+      expect(res.statusCode).toBe(500);
+      expect(await mappingsOf(f.orgId, f.ids.b)).toHaveLength(1);
+      expect(await memberCount(f.orgId, f.ids.b)).toBe(1);
+    } finally {
+      await admin.query('drop trigger if exists fail_member_removed_audit on audit_log');
+      await admin.end();
+    }
+  });
+});
 
 async function assignmentCount(orgId: string, userId: string): Promise<number> {
   return withOrg(t.db, orgId, async (tx) => {
