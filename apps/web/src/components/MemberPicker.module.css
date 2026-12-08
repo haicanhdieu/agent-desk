@@ -72,3 +72,23 @@
   white-space: nowrap;
   flex: 0 0 auto;
 }
+.reason,
+.detail {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--fs-12_5);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.detail {
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  color: var(--faint);
+}
+.reason + .detail {
+  margin-left: 0;
+}
+.option[data-disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
