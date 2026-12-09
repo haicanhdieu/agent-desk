@@ -37,7 +37,12 @@ async function main(): Promise<void> {
     const client = new Client({ connection, namespace: config.TEMPORAL_NAMESPACE, plugins: tracing.plugins });
     await ensureSchedules(client);
     await ensureResourceGate(client, poolFromConfig(config));
-    await ensureWebhookChecks(client, db, dbWebhookCheckSources(app.get<PluginHost>(PLUGIN_HOST).registry));
+    // Best effort: one transient database or Temporal error must not stop the worker booting; the daily reconcile restarts lost checks.
+    try {
+      await ensureWebhookChecks(client, db, dbWebhookCheckSources(app.get<PluginHost>(PLUGIN_HOST).registry));
+    } catch (err) {
+      console.warn('worker: webhook checks not started at boot', err instanceof Error ? err.name : 'unknown error');
+    }
     const ops = temporalOps(client);
     const worker = await Worker.create({
       connection: nativeConnection,
