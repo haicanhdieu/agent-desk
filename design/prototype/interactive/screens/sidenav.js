@@ -34,7 +34,7 @@
     PlatformAuditPhone PlatformOrgOverviewPhone PlatformOrgProjectsPhone PlatformOrgMembersPhone PlatformOrgInvitationsPhone
     CreateOrgPhone MyInvitationsPhone InvitationAcceptPhone RouteErrorPhone OrgSuspendedPhone RunIdlePhone RunIdlePhoneDetails
     RunReconnectPhone RunStoppedPhone RunRunningPhoneCancelConfirm ProjectsPhoneDrawer RunsPhoneDrawer ProjectsPhoneSwitcher
-    DeskAgentAddPhone DeskAgentEditPhone DeskAgentRowMenuPhone DeskAgentDeletePhone DeskAgentGitHubPhone DeskAgentLimitsPhone
+    ProjectConnectionsPhone DeskAgentConnectionNotSetPhone DeskAgentAddPhone DeskAgentEditPhone DeskAgentRowMenuPhone DeskAgentDeletePhone DeskAgentGitHubPhone DeskAgentLimitsPhone
     Setup2AgentPickedPhone Setup2AgentRejectedPhone`);
   const NEW = new Set(DESKTOP.concat(PHONE));
   // Hierarchical resource allocation (2026-12-01 spec): its boards are drawn in the side menu shell too.
@@ -130,6 +130,7 @@
     if (/^Runs/.test(name)) return p + '/runs';
     if (/^RunRunning/.test(name)) return p + '/runs/61';
     if (/^Run/.test(name)) return p + '/runs/62';
+    if (/^ProjectConnections/.test(name)) return p + '/desk/connections';
     if ((m = /^Desk(Agent|Rules|Setup|Skills|Members|Audit)/.exec(name))) return p + '/desk/' + m[1].toLowerCase();
     return o + '/projects';
   }
@@ -307,7 +308,7 @@
     const groups = [{ items: [item('runs', 'Runs', base + '/runs', active, { current, badge: live && sample ? sample.needs : 0 })] }];
     if (full && live) {
       const agent = (k, l, q) => item(k, l, base + '/desk/agent' + q, active);
-      groups.push({ h: 'Configure', items: [['rules', 'Routing rules'], ['skills', 'Skills'], ['setup', 'Workspace setup']].map(([k, l]) => item(k, l, base + '/desk/' + k, active)).concat([agent('agent', 'Agents', ''), agent('agentGithub', 'Repository connection', '?tab=github'), agent('agentLimits', 'Limits', '?tab=limits')]) });
+      groups.push({ h: 'Configure', items: [['rules', 'Routing rules'], ['skills', 'Skills'], ['setup', 'Workspace setup']].map(([k, l]) => item(k, l, base + '/desk/' + k, active)).concat([agent('agent', 'Agents', ''), item('connections', 'Connections', base + '/desk/connections', active), agent('agentGithub', 'Repository connection', '?tab=github'), agent('agentLimits', 'Limits', '?tab=limits')]) });
       groups.push({ h: 'Access', items: [['members', 'Members'], ['audit', 'Audit log']].map(([k, l]) => item(k, l, base + '/desk/' + k, active)) });
       if (p.orgAdmin) groups.push({ h: 'Danger zone', items: [item('agentDanger', 'Delete project', base + '/desk/agent?tab=danger', active)] });
     }

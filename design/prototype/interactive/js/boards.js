@@ -45,6 +45,7 @@
     if (/^PlatformSystemPrompt/.test(name)) return v('/platform/system-prompt', 'PlatformSystemPrompt');
     if (/^OrgResources/.test(name)) return v(o('/settings/resources'), 'OrgResources');
     if (/^OrgConnections/.test(name)) return v(o('/settings/connections'), 'OrgConnections');
+    if (/^ProjectConnections/.test(name)) return v(o(`/p/${proj}/desk/connections`), 'ProjectConnections');
     if (/^PlatformAdmins/.test(name)) return v('/platform/admins', 'PlatformAdmins');
     if (/^PlatformOrgs/.test(name)) return v('/platform/orgs', 'PlatformOrgs');
     if (/^PlatformAudit/.test(name)) return v('/platform/audit', 'PlatformAudit');
@@ -56,6 +57,8 @@
     }
     if (/^OrgSuspended/.test(name)) return { path: o('/projects'), q: { s: name } };
     if (/^Projects/.test(name)) return v(o('/projects'), 'Projects');
+    if (name === 'Setup1') return { path: o('/projects/new/1'), q: { s: name } }; // the repository step is gone: step 1 now opens on Setup1NameOnly
+    if (name === 'Setup1NameOnly') return { path: o('/projects/new/1'), q: {} };
     if ((m = /^Setup([1-4])$/.exec(name))) return { path: o('/projects/new/' + m[1]), q: {} };
     if (/^Setup1(Polling|PollingOk)$/.test(name) || /^Setup1(?!Phone)[A-Z]/.test(name)) return { path: o('/projects/new/1'), q: { s: name } };
     if (name === 'SetupReady') return { path: o('/projects/new/ready'), q: {} };
