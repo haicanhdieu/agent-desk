@@ -26,12 +26,15 @@ function checkConnection(store: FakeStore): ConnectPart['checkConnection'] {
 /** Connect part of `fake`: install as an app, paste a token, or connect as a person. */
 export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publicOrigin' | 'now'>): ConnectPart {
   return {
-    startConnect({ methodId, state, redirectUri }) {
+    startConnect({ methodId, state, redirectUri, setup }) {
       if (!REDIRECT_METHODS.has(methodId)) return Promise.reject(new PluginError('unavailable'));
+      if (setup?.appId !== undefined && !/^[0-9]+$/.test(setup.appId)) {
+        return Promise.reject(new PluginError('conflict', { reason: 'setup_field_invalid', field: 'appId' }));
+      }
       const q = new URLSearchParams({ kind: 'connect', state, account: '1', redirect_uri: redirectUri });
       return Promise.resolve({ url: `${deps.publicOrigin}/dev/fake/authorize?${q.toString()}` });
     },
-    completeConnect({ methodId, params, fields }): Promise<CompletedConnection> {
+    completeConnect({ methodId, params, fields, setup }): Promise<CompletedConnection> {
       const base = { capabilities: { code: true, board: true }, config: {}, manageUrl: null };
       if (methodId === 'token') {
         const token = fields?.token;
@@ -51,12 +54,18 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
       } catch (e) {
         return Promise.reject(e instanceof Error ? e : new PluginError('unavailable'));
       }
+      const appId = setup?.appId;
       return Promise.resolve({
         ...base,
         externalId: `fake-${n}`,
         accountName: `Fake account ${n}`,
-        credential: { token: `fake-secret-${methodId}${n}` },
+        credential: {
+          token: `fake-secret-${methodId}${n}`,
+          ...(appId === undefined ? {} : { identity: `app-${appId}` }),
+        },
         actingAs: null,
+        ...(appId === undefined ? {} : { config: { appId }, displayValues: [{ label: 'App ID', value: appId }] }),
+        ...(setup?.webhookSecret ? { webhookSecret: setup.webhookSecret } : {}),
       });
     },
     checkConnection: checkConnection(store),

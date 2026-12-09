@@ -42,6 +42,15 @@ describe('fake code part: repos and identity', () => {
     expect(code.runnerTools).toEqual([]);
   });
 
+  it("mintWorkspaceToken records the connection's identity", async () => {
+    await code.mintWorkspaceToken({ ...ctx, connectionId: 'c-7', credential: { identity: 'app-12345' } }, target);
+    await code.mintWorkspaceToken({ ...ctx, connectionId: 'c-8', credential: { identity: 'app-99' } }, target);
+    expect(await store.mints()).toEqual([
+      { connectionId: 'c-7', identity: 'app-12345' },
+      { connectionId: 'c-8', identity: 'app-99' },
+    ]);
+  });
+
   it('checks out a change request by number and an issue at the default branch', () => {
     expect(code.checkoutRef({ kind: 'pr', ref: '#7' })).toBe('refs/pull/7/head');
     expect(code.checkoutRef({ kind: 'issue', ref: '#7' })).toBe('main');

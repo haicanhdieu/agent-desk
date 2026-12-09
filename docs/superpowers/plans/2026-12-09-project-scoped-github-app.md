@@ -400,11 +400,11 @@ graph LR
 
 - Produces: the fake redirect method declares `setup` `[appId (text, pattern digits), privateKey (secret-file, accept .pem)]`; `completeConnect` with setup returns `config { appId }`, `credential { identity: 'app-<appId>' }`, `displayValues [{ label: 'App ID', value: appId }]`, `webhookSecret` when given; `mintWorkspaceToken` records `{ connectionId, identity }` in the fake store call log (`store.mints()`), so api and worker tests can assert which identity minted (BR-4, BR-5, BR-7, BR-28). `dev.ts` dev connect takes `projectId`.
 
-- [ ] **Step 1: Write failing tests.** `connect.test.ts`: `setup values come back as config, credential identity and display values`; `startConnect with a non-digit appId fails on field appId`. `code.test.ts`: `mintWorkspaceToken records the connection's identity`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/plugin-fake test` and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-fake): connect setup fields and observable app identity`.
+- [x] **Step 1: Write failing tests.** `connect.test.ts`: `setup values come back as config, credential identity and display values`; `startConnect with a non-digit appId fails on field appId`. `code.test.ts`: `mintWorkspaceToken records the connection's identity`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/plugin-fake test` and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-fake): connect setup fields and observable app identity`.
 
 ### Task 8: API projects: set, switch and clear sides, create, delete cleanup, schedules per set side
 
