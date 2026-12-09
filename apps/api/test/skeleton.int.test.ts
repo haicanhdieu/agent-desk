@@ -37,13 +37,14 @@ describe('config', () => {
     expect(() => parseConfig({})).toThrow(/DATABASE_APP_URL/);
   });
   it('treats empty strings as undefined for optional keys', () => {
-    const cfg = parseConfig({ ...validEnv(), GITHUB_APP_ID: '', KUBECONFIG: '', OTEL_EXPORTER_OTLP_ENDPOINT: '' });
-    expect(cfg.GITHUB_APP_ID).toBeUndefined();
+    const cfg = parseConfig({ ...validEnv(), GITHUB_CLIENT_ID: '', KUBECONFIG: '', OTEL_EXPORTER_OTLP_ENDPOINT: '' });
+    expect(cfg.GITHUB_CLIENT_ID).toBeUndefined();
     expect(cfg.KUBECONFIG).toBeUndefined();
     expect(cfg.PORT).toBe(3000);
   });
-  it('requires all or none of the GitHub keys', () => {
-    expect(() => parseConfig({ ...validEnv(), GITHUB_APP_ID: '1' })).toThrow(/GITHUB_/);
+  it('no longer reads the deployment GitHub App keys, so a partial set does not fail', () => {
+    const cfg = parseConfig({ ...validEnv(), GITHUB_APP_ID: '1' });
+    expect(cfg).not.toHaveProperty('GITHUB_APP_ID');
   });
   it('dev flags rejected in production', () => {
     expect(() => parseConfig({ ...validEnv(), NODE_ENV: 'production', AUTH_DEV_LOGIN: 'true' })).toThrow(

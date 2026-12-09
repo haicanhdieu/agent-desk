@@ -30,15 +30,6 @@ const jsonValue = <T extends z.ZodType>(schema: T) =>
     return z.NEVER;
   });
 
-const GITHUB_KEYS = [
-  'GITHUB_APP_ID',
-  'GITHUB_APP_SLUG',
-  'GITHUB_PRIVATE_KEY',
-  'GITHUB_WEBHOOK_SECRET',
-  'GITHUB_CLIENT_ID',
-  'GITHUB_CLIENT_SECRET',
-] as const;
-
 const TolerationSchema = z.object({
   key: z.string().optional(),
   operator: z.enum(['Exists', 'Equal']).optional(),
@@ -86,10 +77,6 @@ export const ConfigSchema = z
     TEMPORAL_ADDRESS: z.string().min(1),
     TEMPORAL_NAMESPACE: z.string().min(1),
     BETTER_AUTH_SECRET: z.string().min(32),
-    GITHUB_APP_ID: optional(z.string()),
-    GITHUB_APP_SLUG: optional(z.string()),
-    GITHUB_PRIVATE_KEY: optional(z.string()),
-    GITHUB_WEBHOOK_SECRET: optional(z.string()),
     GITHUB_CLIENT_ID: optional(z.string()),
     GITHUB_CLIENT_SECRET: optional(z.string()),
     KUBE_MODE: blankDefault(z.enum(['fake', 'kubeconfig', 'incluster']).default('fake')),
@@ -195,20 +182,11 @@ export const ConfigSchema = z
     TERMINAL_PING_MS: blankDefault(z.coerce.number().int().min(10).default(30000)),
     POLL_MAX_BACKOFF_SECONDS: blankDefault(z.coerce.number().int().min(1).default(3600)),
     OTEL_EXPORTER_OTLP_ENDPOINT: optional(z.string()),
-    /** Defaults to the app login `<GITHUB_APP_SLUG>[bot]` (see below), else `agentdesk[bot]`. */
+    /** Defaults to `agentdesk[bot]` (see below). */
     BOT_NAME: optional(z.string()),
     BOT_EMAIL: blankDefault(z.string().default('agentdesk-bot@users.noreply.local')),
   })
   .superRefine((cfg, ctx) => {
-    const set = GITHUB_KEYS.filter((k) => cfg[k] !== undefined);
-    if (set.length > 0 && set.length < GITHUB_KEYS.length) {
-      const missing = GITHUB_KEYS.filter((k) => cfg[k] === undefined);
-      ctx.addIssue({
-        code: 'custom',
-        path: [missing[0] ?? 'GITHUB_APP_ID'],
-        message: `GITHUB_* keys are all-or-none; missing ${missing.join(', ')}`,
-      });
-    }
     // One missed tick must not drop an attached terminal's lease, so the interval is at most half the lease time.
     if (cfg.TERMINAL_LEASE_INTERVAL_MS * 2 > cfg.RUN_LEASE_TTL_SECONDS * 1000) {
       ctx.addIssue({
@@ -263,8 +241,7 @@ export const ConfigSchema = z
   })
   .transform((cfg) => ({
     ...cfg,
-    // GitHub reports the app's own comments as `<slug>[bot]`; the router trusts that login, so the default must match.
-    BOT_NAME: cfg.BOT_NAME ?? (cfg.GITHUB_APP_SLUG ? `${cfg.GITHUB_APP_SLUG}[bot]` : 'agentdesk[bot]'),
+    BOT_NAME: cfg.BOT_NAME ?? 'agentdesk[bot]',
   }));
 
 export type Config = z.infer<typeof ConfigSchema>;

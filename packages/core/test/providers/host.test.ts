@@ -19,8 +19,12 @@ import {
   SkillNotFoundError,
   RepoFileError,
 } from '../../src/providers/errors';
-import { createPluginHost, type HostConnectionRow } from '../../src/providers/host';
-import { connectionSecretName } from '../../src/providers/credential';
+import { createPluginHost, displayValuesOf, type HostConnectionRow } from '../../src/providers/host';
+import {
+  connectSetupSecretName,
+  connectionSecretName,
+  connectionWebhookSecretName,
+} from '../../src/providers/credential';
 import { createProviderRegistry } from '../../src/providers/registry';
 import { stubProviderPackage } from '../../src/providers/testing';
 
@@ -37,6 +41,7 @@ const row = (over: Partial<HostConnectionRow> = {}): HostConnectionRow => ({
   config: { site: 'x' },
   status: 'active',
   capabilities: { code: true, board: true },
+  ownerProjectId: null,
   ...over,
 });
 
@@ -443,5 +448,42 @@ describe('plugin host credentials', () => {
     expect(await host.webhookSecret(ORG, CONN)).toBe('whsec');
     await host.saveCredential(ORG, OTHER_CONN, { token: 'u' });
     expect(await host.webhookSecret(ORG, OTHER_CONN)).toBeNull();
+  });
+
+  it('putConnectSetup then readConnectSetup returns the values; deleteConnectSetup removes them', async () => {
+    const { host, secrets } = setup();
+    const P = '55555555-5555-4555-8555-555555555555';
+    expect(await host.readConnectSetup(ORG, P, 'alpha')).toBeNull();
+    await host.putConnectSetup(ORG, P, 'alpha', { appId: '1', privateKey: 'pem' });
+    expect(await secrets.get(connectSetupSecretName(ORG, P, 'alpha'))).toEqual({ appId: '1', privateKey: 'pem' });
+    expect(await host.readConnectSetup(ORG, P, 'alpha')).toEqual({ appId: '1', privateKey: 'pem' });
+    expect(await host.readConnectSetup(OTHER_ORG, P, 'alpha')).toBeNull();
+    await host.deleteConnectSetup(ORG, P, 'alpha');
+    expect(await host.readConnectSetup(ORG, P, 'alpha')).toBeNull();
+  });
+
+  it('deleteConnectionSecrets removes both Secrets', async () => {
+    const { host, secrets } = setup();
+    await host.saveCredential(ORG, CONN, { token: 't' }, 'whsec');
+    await host.saveCredential(ORG, OTHER_CONN, { token: 'u' }, 'other');
+    await host.deleteConnectionSecrets(ORG, CONN);
+    expect(await secrets.get(connectionSecretName(ORG, CONN))).toBeNull();
+    expect(await secrets.get(connectionWebhookSecretName(ORG, CONN))).toBeNull();
+    expect(await host.webhookSecret(ORG, OTHER_CONN)).toBe('other');
+  });
+});
+
+describe('displayValuesOf', () => {
+  it('returns [] for a missing or malformed key', () => {
+    expect(displayValuesOf({})).toEqual([]);
+    expect(displayValuesOf({ displayValues: 'x' })).toEqual([]);
+    expect(displayValuesOf({ displayValues: [{ label: 'App ID' }] })).toEqual([]);
+    expect(displayValuesOf({ displayValues: [{ label: 'a', value: 1 }] })).toEqual([]);
+  });
+
+  it('returns the label and value pairs', () => {
+    expect(displayValuesOf({ displayValues: [{ label: 'App ID', value: '123' }] })).toEqual([
+      { label: 'App ID', value: '123' },
+    ]);
   });
 });

@@ -1,6 +1,25 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MIN_SECRET_LENGTH, maskCacheSize, redact, setSecretShapes, unfinishedTokenStart } from '../src/redact';
 
+describe('private keys and install state', () => {
+  const body = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\nKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\nMzEfYyjiWA4R4/M2bS1GB4t7NXp98C3S';
+
+  it('a PKCS#1 and a PKCS#8 PEM block are redacted', () => {
+    const rsa = `-----BEGIN RSA PRIVATE KEY-----\n${body}\n-----END RSA PRIVATE KEY-----`;
+    const pkcs8 = `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----`;
+    expect(redact(`key:\n${rsa}\nafter`, [])).toBe('key:\n***\nafter');
+    expect(redact(`key:\n${pkcs8}\nafter`, [])).toBe('key:\n***\nafter');
+  });
+
+  it('an install state value is redacted', () => {
+    const payload = Buffer.from(JSON.stringify({ orgId: 'o', projectId: 'p', userId: 'u', exp: 1 })).toString(
+      'base64url',
+    );
+    const state = `${payload}.${'A1b2C3d4'.repeat(5)}`;
+    expect(redact(`redirect ?state=${state}&code=1`, [])).toBe('redirect ?state=***&code=1');
+  });
+});
+
 describe('provider secret shapes', () => {
   afterEach(() => setSecretShapes([]));
 

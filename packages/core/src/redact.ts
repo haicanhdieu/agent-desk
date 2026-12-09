@@ -24,6 +24,8 @@ const TOKEN_PATTERNS: TokenPattern[] = [
   { prefix: 'ghr_', body: '[A-Za-z0-9]', min: 36 },
   { prefix: 'github_pat_', body: '[A-Za-z0-9_]', min: 22 },
   { prefix: 'sk-ant-', body: '[A-Za-z0-9_-]', min: 10 },
+  // A signed install state: base64url JSON (starts `eyJ`), a dot, then the MAC.
+  { prefix: 'eyJ', body: '[A-Za-z0-9_.-]', min: 40 },
 ];
 
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -31,6 +33,8 @@ const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const PATTERNS = TOKEN_PATTERNS.map(
   (p) => new RegExp(`${escape(p.prefix)}${p.body}{${p.min},${p.max ?? ''}}${escape(p.suffix ?? '')}`, 'g'),
 );
+/** A PEM private key block of any kind (PKCS#1 `RSA`, PKCS#8, EC, ...), armor lines included. Lazy and capped at 16 KiB so a text of many BEGIN lines stays cheap. */
+const PEM_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{0,16384}?-----END [A-Z ]*PRIVATE KEY-----/g;
 /** What a cut leaves of each pattern: the prefix and a body so far, at the end of the text. */
 const UNFINISHED = TOKEN_PATTERNS.map((p) => new RegExp(`${escape(p.prefix)}${p.body}{0,${p.max ?? ''}}$`));
 
@@ -116,6 +120,7 @@ export function redact(text: string, secrets: string[]): string {
   for (const s of targets.sort((a, b) => b.length - a.length)) {
     out = out.split(s).join('***');
   }
+  out = out.replace(PEM_BLOCK, '***');
   for (const p of PATTERNS) out = out.replace(p, '***');
   for (const p of providerPatterns) out = out.replace(p, '***');
   return out;

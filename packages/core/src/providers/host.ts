@@ -1,4 +1,5 @@
 import { and, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { connections, withOrg, type Db } from '@agentdesk/db';
 import { isPluginError } from '@agentdesk/plugin-sdk';
 import type {
@@ -11,9 +12,20 @@ import type {
 } from '@agentdesk/plugin-sdk';
 import type { Clock } from '../clock';
 import type { SecretStore } from '../secrets/secret-store';
-import { connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
+import { connectSetupSecretName, connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
 import { ConnectionUnavailableError, ProviderReauthRequiredError, translatePluginError } from './errors';
 import type { InstalledProvider, ProviderRegistry } from './registry';
+
+/** The key of `connections.config` that holds the non-secret values a plugin asks to show (App ID, slug, ...). */
+export const DISPLAY_VALUES_CONFIG_KEY = 'displayValues';
+
+const DisplayValues = z.array(z.object({ label: z.string(), value: z.string() }));
+
+/** The display values stored in a connection's config; `[]` when the key is missing or not a list of label and value pairs. */
+export function displayValuesOf(config: Record<string, unknown>): { label: string; value: string }[] {
+  const parsed = DisplayValues.safeParse(config[DISPLAY_VALUES_CONFIG_KEY]);
+  return parsed.success ? parsed.data : [];
+}
 
 export interface HostConnectionRow {
   id: string;
@@ -23,6 +35,8 @@ export interface HostConnectionRow {
   config: Record<string, unknown>;
   status: string;
   capabilities: { code: boolean; board: boolean };
+  /** The project that owns the connection; null for one no project owns. Optional so callers that build a row by hand keep compiling. */
+  ownerProjectId?: string | null;
 }
 
 type Bound<T> = {
@@ -63,6 +77,12 @@ export interface PluginHost {
   saveCredential(orgId: string, connectionId: string, credential: Credential, webhookSecret?: string): Promise<void>;
   /** A SecretStore read only, no db. */
   webhookSecret(orgId: string, connectionId: string): Promise<string | null>;
+  /** Keeps the setup values (App id, key, client secret, ...) a project typed before the redirect, in the SecretStore only. */
+  putConnectSetup(orgId: string, projectId: string, provider: string, setup: Record<string, string>): Promise<void>;
+  readConnectSetup(orgId: string, projectId: string, provider: string): Promise<Record<string, string> | null>;
+  deleteConnectSetup(orgId: string, projectId: string, provider: string): Promise<void>;
+  /** Removes the credential Secret and the webhook Secret of one connection. */
+  deleteConnectionSecrets(orgId: string, connectionId: string): Promise<void>;
 }
 
 /** Methods of the code and board parts that take no connection context first: bound as they are. */
@@ -227,6 +247,7 @@ export function createPluginHost(d: {
         config: found.config,
         status: found.status,
         capabilities: found.capabilities,
+        ownerProjectId: found.ownerProjectId,
       });
     },
     async saveCredential(orgId, connectionId, credential, webhookSecret) {
@@ -238,6 +259,19 @@ export function createPluginHost(d: {
     async webhookSecret(orgId, connectionId) {
       const data = await d.secrets.get(connectionWebhookSecretName(orgId, connectionId));
       return data?.secret ?? null;
+    },
+    async putConnectSetup(orgId, projectId, provider, setup) {
+      await d.secrets.put(connectSetupSecretName(orgId, projectId, provider), setup);
+    },
+    async readConnectSetup(orgId, projectId, provider) {
+      return d.secrets.get(connectSetupSecretName(orgId, projectId, provider));
+    },
+    async deleteConnectSetup(orgId, projectId, provider) {
+      await d.secrets.delete(connectSetupSecretName(orgId, projectId, provider));
+    },
+    async deleteConnectionSecrets(orgId, connectionId) {
+      await d.secrets.delete(connectionSecretName(orgId, connectionId));
+      await d.secrets.delete(connectionWebhookSecretName(orgId, connectionId));
     },
   };
 }

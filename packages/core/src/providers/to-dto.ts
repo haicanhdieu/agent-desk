@@ -10,7 +10,11 @@ export function toProviderDto(p: InstalledProvider): ProviderDto {
     logo: m.logo === null ? null : { viewBox: m.logo.viewBox, paths: [...m.logo.paths] },
     changeRequestLabel: m.changeRequestLabel,
     capabilities: { ...p.capabilities },
-    connect: m.connect.map((c) => (c.kind === 'form' ? { ...c, fields: c.fields.map((f) => ({ ...f })) } : { ...c })),
+    connect: m.connect.map((c) => {
+      if (c.kind === 'form') return { ...c, fields: c.fields.map((f) => ({ ...f })) };
+      // A redirect method carries the fields the person fills in before the redirect.
+      return c.setup ? { ...c, setup: c.setup.map((f) => ({ ...f })) } : { ...c };
+    }),
     intake: [...m.intake],
     webhookTip: m.webhookTip ?? null,
     docsUrl: m.docsUrl ?? null,

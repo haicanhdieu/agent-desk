@@ -13,7 +13,7 @@ import { createGithubOauthStub } from './helpers/github-oauth-stub';
  * fetch: no network.
  */
 
-const ENV = { GITHUB_APP_SLUG: 'agent-desk-test', GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' };
+const ENV = { GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' };
 const stub = createGithubOauthStub();
 const saved: Record<string, string | undefined> = {};
 

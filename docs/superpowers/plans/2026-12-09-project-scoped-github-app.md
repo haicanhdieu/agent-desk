@@ -339,11 +339,11 @@ graph LR
 - Produces (`config.ts`): no `GITHUB_APP_ID|SLUG|PRIVATE_KEY|WEBHOOK_SECRET`, no all-or-none refine; `BOT_NAME` default `'agentdesk[bot]'`.
 - Produces (`redact.ts`): PEM armor blocks (`-----BEGIN [A-Z ]*PRIVATE KEY-----…-----END [A-Z ]*PRIVATE KEY-----`) and install-state values are redacted.
 
-- [ ] **Step 1: Write failing tests.** `config.test.ts`: `GITHUB_APP_* keys are not read and a partial set no longer fails`; `BOT_NAME defaults to agentdesk[bot]`. `credential-secret.test.ts`: `connectSetupSecretName carries orgId, projectId and provider`. `redact.test.ts`: `a PKCS#1 and a PKCS#8 PEM block are redacted`; `an install state value is redacted`. `host.test.ts`: `displayValuesOf returns [] for a missing or malformed key`; `putConnectSetup then readConnectSetup returns the values; deleteConnectSetup removes them`; `deleteConnectionSecrets removes both Secrets`. `auth.int`, `skeleton.int`, `connections-token.int`: drop the App keys from their config fixtures, assertions unchanged.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- config credential-secret redact host`; expect FAIL.
-- [ ] **Step 3: Implement** the helpers, host methods, config removal, redaction and `.env.example` (four keys removed, sign-in keys kept with their ADR-0047 comment).
-- [ ] **Step 4: Run** the Step 2 command, `pnpm --filter @agentdesk/core typecheck`, `pnpm --filter @agentdesk/api test:integration -- auth skeleton connections-token`; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): pending connect setup, display values and no deployment GitHub App`.
+- [x] **Step 1: Write failing tests.** `config.test.ts`: `GITHUB_APP_* keys are not read and a partial set no longer fails`; `BOT_NAME defaults to agentdesk[bot]`. `credential-secret.test.ts`: `connectSetupSecretName carries orgId, projectId and provider`. `redact.test.ts`: `a PKCS#1 and a PKCS#8 PEM block are redacted`; `an install state value is redacted`. `host.test.ts`: `displayValuesOf returns [] for a missing or malformed key`; `putConnectSetup then readConnectSetup returns the values; deleteConnectSetup removes them`; `deleteConnectionSecrets removes both Secrets`. `auth.int`, `skeleton.int`, `connections-token.int`: drop the App keys from their config fixtures, assertions unchanged.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- config credential-secret redact host`; expect FAIL.
+- [x] **Step 3: Implement** the helpers, host methods, config removal, redaction and `.env.example` (four keys removed, sign-in keys kept with their ADR-0047 comment).
+- [x] **Step 4: Run** the Step 2 command, `pnpm --filter @agentdesk/core typecheck`, `pnpm --filter @agentdesk/api test:integration -- auth skeleton connections-token`; expect PASS.
+- [x] **Step 5: Commit** `feat(core): pending connect setup, display values and no deployment GitHub App`.
 
 ### Task 6: GitHub plugin: the project's own App
 
