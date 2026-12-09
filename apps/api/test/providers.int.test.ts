@@ -393,6 +393,76 @@ describe('reconnect repairs a legacy connection in place', () => {
     expect(await rowOf(conn.id)).toEqual(before);
   });
 
+  it('a form reconnect of a legacy token connection still completes the new token and refuses another account', async () => {
+    const conn = await installFakeToken(t, admin, 'recon-legacy2');
+    await dropMethod(conn.id);
+    const connect = host.registry.get('fake')?.runtime().connect;
+    if (!connect) throw new Error('fake plugin is not installed');
+    const confirm = vi.spyOn(connect, 'confirmMethod');
+    const complete = vi.spyOn(connect, 'completeConnect');
+    try {
+      const same = await reconnect(conn.id, { method: 'token', fields: { token: 'fake-secret-recon-legacy2' } });
+      expect(same.statusCode, same.body).toBeLessThan(300);
+      expect(expectContract('connections.reconnect', same)).toMatchObject({ kind: 'connected' });
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(confirm).not.toHaveBeenCalled();
+      expect((await rowOf(conn.id))?.config['method']).toBe('token');
+
+      await dropMethod(conn.id);
+      const other = await reconnect(conn.id, { method: 'token', fields: { token: 'fake-secret-someone-else' } });
+      expect(other.statusCode, other.body).toBe(409);
+      expect(other.body).toContain('The details belong to a different account');
+      expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
+    } finally {
+      confirm.mockRestore();
+      complete.mockRestore();
+    }
+  });
+
+  it('a row that got a method while the plugin was asked is not overwritten and no check starts', async () => {
+    const conn = await connectRedirect(admin, 'fake', 'app', '44');
+    await dropMethod(conn.id);
+    const connect = host.registry.get('fake')?.runtime().connect;
+    if (!connect) throw new Error('fake plugin is not installed');
+    const confirm = vi.spyOn(connect, 'confirmMethod').mockImplementation(async () => {
+      await sql(`update connections set config = config || '{"method":"token"}' where id = $1`, [conn.id]);
+      return true;
+    });
+    t.temporal.reset();
+    try {
+      const res = await reconnect(conn.id, { method: 'app' });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'connected' });
+      expect((await rowOf(conn.id))?.config['method']).toBe('token');
+      expect(t.temporal.callsOfKind('start').filter((c) => c.workflowId === webhookCheckWorkflowId(conn.id))).toEqual(
+        [],
+      );
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('a credential read that throws does not turn the redirect into a 500 and logs only the name and id', async () => {
+    const conn = await connectRedirect(admin, 'fake', 'app', '45');
+    await dropMethod(conn.id);
+    const connect = host.registry.get('fake')?.runtime().connect;
+    if (!connect) throw new Error('fake plugin is not installed');
+    const confirm = vi.spyOn(connect, 'confirmMethod').mockRejectedValue(new Error('decrypt failed s3cret'));
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const res = await reconnect(conn.id, { method: 'app' });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+      const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(logged).toContain(conn.id);
+      expect(logged).not.toContain('s3cret');
+      expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
+    } finally {
+      confirm.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   it("another org's admin gets 404 and the row is not repaired", async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '43');
     await dropMethod(conn.id);

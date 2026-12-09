@@ -8,7 +8,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import {
   connections,
   organization,
@@ -350,11 +350,11 @@ export class ConnectionsService {
     const row = await this.rowOf(orgId, connectionId);
     const provider = this.host.registry.get(row.provider);
     if (!provider) throw new ConflictException('This provider is not installed on this deployment');
-    if (await this.repairedInPlace(orgId, row, body.method)) {
-      return { kind: 'connected', connection: await this.dtoOf(orgId, row.id) };
-    }
     const method = this.method(provider, body.method ?? configString(row.config, 'method'));
     if (method.kind === 'redirect') {
+      if (await this.repairedInPlace(orgId, row, body.method)) {
+        return { kind: 'connected', connection: await this.dtoOf(orgId, row.id) };
+      }
       const { url } = await this.start({ orgId, userId, provider, method, connectionId });
       return { kind: 'redirect', url };
     }
@@ -376,15 +376,25 @@ export class ConnectionsService {
    */
   private async repairedInPlace(orgId: string, row: ConnectionRow, methodId: string | undefined): Promise<boolean> {
     if (!methodId || configString(row.config, 'method')) return false;
-    const bound = await this.host.load(orgId, row.id);
-    if (!bound || !(await bound.confirmMethod(methodId))) return false;
-    await withOrg(this.db, orgId, (tx) =>
+    try {
+      const bound = await this.host.load(orgId, row.id);
+      if (!bound || !(await bound.confirmMethod(methodId))) return false;
+    } catch (e) {
+      // A credential or plugin failure must not turn today's redirect into an error; log the name only, never the message.
+      this.logger.warn(
+        `method confirmation failed connectionId=${row.id} error=${e instanceof Error ? e.name : 'error'}`,
+      );
+      return false;
+    }
+    // Only the method key is merged, and only while it is still unset: a method saved meanwhile is not overwritten.
+    const updated = await withOrg(this.db, orgId, (tx) =>
       tx
         .update(connections)
-        .set({ config: { ...row.config, method: methodId } })
-        .where(eq(connections.id, row.id)),
+        .set({ config: sql`${connections.config} || ${JSON.stringify({ method: methodId })}::jsonb` })
+        .where(and(eq(connections.id, row.id), sql`${connections.config}->>'method' is null`))
+        .returning({ id: connections.id }),
     );
-    await this.recheckWebhooks(orgId, row.id);
+    if (updated.length > 0) await this.recheckWebhooks(orgId, row.id);
     return true;
   }
 
