@@ -547,6 +547,10 @@ async function decideInTx(
       botLogin: deps.botLogin,
       now: deps.clock.now(),
     });
+    // The decision row keeps the mapped user, as for a command.
+    if (routing.mappedUserId !== undefined) {
+      await tx.update(inboundEvents).set({ mappedUserId: routing.mappedUserId }).where(eq(inboundEvents.id, inboundId));
+    }
     if (routing.reply === undefined) {
       const result = await finish(routing.outcome, routing.detail ?? null);
       return routing.runId !== undefined ? { ...result, runId: routing.runId } : result;

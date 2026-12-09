@@ -1472,6 +1472,21 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     expect(await outcomesOf(s)).toEqual(['reply_delivered']);
   });
 
+  it('BR-30: a reply records the mapped user, whether it is delivered or finds no waiting run', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    await processTicketEvent(h.deps, reply(s), 'webhook');
+    const lone = await seed();
+    await processTicketEvent(h.deps, reply(lone), 'webhook');
+    expect(await inboundOf(s)).toMatchObject([
+      { outcome: 'reply_delivered', authorExternalId: s.author, mappedUserId: s.ownerId },
+    ]);
+    expect(await inboundOf(lone)).toMatchObject([
+      { outcome: 'ignored_reply_no_run', authorExternalId: lone.author, mappedUserId: lone.ownerId },
+    ]);
+  });
+
   it.each(['idle_timeout', 'stopped', 'pod_lost', 'agent_crashed'])(
     'a paused run (%s, session kept) is answered',
     async (pauseReason) => {

@@ -11,6 +11,8 @@ export interface ReplyRouting {
   outcome: string;
   detail?: string;
   runId?: string;
+  /** The Agent Desk user the author maps to, when a mapping was found (kept on the decision row). */
+  mappedUserId?: string;
   /** Present only when the reply is to be delivered: the run is known and the author may answer it. */
   reply?: RunReply;
 }
@@ -40,6 +42,7 @@ export async function routeReply(
   const mapping = await findProviderUserMapping(tx, connectionId, event.authorId);
   if (!mapping) return ignore('ignored_owner_unlinked', 'commenter is not mapped to an Agent Desk user');
   const { userId } = mapping;
+  const decided = (r: ReplyRouting): ReplyRouting => ({ ...r, mappedUserId: userId });
 
   const commentAt = new Date(event.createdAt);
   const questionStart = sql`coalesce(${runs.idleSince}, ${runs.pausedAt})`;
@@ -66,16 +69,17 @@ export async function routeReply(
     )
     .limit(2);
   const [run] = waiting;
-  if (!run) return ignore('ignored_reply_no_run', 'no run is waiting on this ticket');
-  if (waiting.length > 1) return ignore('ignored_reply_ambiguous', 'more than one run is waiting on this ticket');
+  if (!run) return decided(ignore('ignored_reply_no_run', 'no run is waiting on this ticket'));
+  if (waiting.length > 1)
+    return decided(ignore('ignored_reply_ambiguous', 'more than one run is waiting on this ticket'));
 
   const access = await loadAccess(tx, userId);
   if (!can(access, 'run:update', { projectId, ownerUserId: run.ownerUserId })) {
-    return { ...ignore('ignored_reply_not_permitted', 'commenter may not answer this run'), runId: run.id };
+    return decided({ ...ignore('ignored_reply_not_permitted', 'commenter may not answer this run'), runId: run.id });
   }
-  return {
+  return decided({
     outcome: 'reply_pending',
     runId: run.id,
     reply: { text: parsed.text, commentId: event.commentId, login: event.author },
-  };
+  });
 }
