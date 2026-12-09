@@ -66,7 +66,12 @@ async function readGroups(page: Page): Promise<Group[]> {
     for (const tr of Array.from(document.querySelectorAll('main tbody tr'))) {
       const isRun = Array.from(tr.querySelectorAll('a')).some((a) => /^Run \d+$/.test((a.textContent ?? '').trim()));
       if (isRun) {
-        const ticket = (tr.querySelectorAll('td')[2]?.textContent ?? '').trim();
+        // A ticket reads "Ticket #142" or "Pull request #148" (the kind word is the provider's, #405): an issue's
+        // visible text is just "#142", a PR's is "PR #148".
+        const ticket = (tr.querySelectorAll('td')[2]?.textContent ?? '')
+          .trim()
+          .replace(/^Ticket\s+(?=#)/, '')
+          .replace(/^Pull request\s+(?=#)/, 'PR ');
         groups[groups.length - 1]?.runs.push(ticket.match(/^(?:PR )?#\d+/)?.[0] ?? ticket);
         continue;
       }
@@ -77,7 +82,13 @@ async function readGroups(page: Page): Promise<Group[]> {
       );
       const chain = (chainEl?.textContent ?? '').trim();
       groups.push({
-        lead: text.match(/^\s*(?:Issue|PR) #\d+/)?.[0].trim() ?? '',
+        // textContent, not innerText: the kind word ("Ticket", "Pull request") is screen-reader-only text.
+        lead:
+          (tr.textContent ?? '')
+            .match(/^\s*(?:Ticket|Issue|Pull request|PR) #\d+/)?.[0]
+            .trim()
+            .replace(/^(?:Ticket|Issue)\s+/, 'Issue ')
+            .replace(/^(?:Pull request|PR)\s+/, 'PR ') ?? '',
         chain,
         chainTitle: chainEl?.getAttribute('title') ?? '',
         rest: chain ? text.replace(chain, '') : text,

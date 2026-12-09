@@ -298,14 +298,25 @@ test.describe('BR-12: a saved credential is never shown', () => {
     bodies.push(pageText);
     // Wait for every in-flight response body to be read before scanning.
     await Promise.allSettled(pending);
-    // scripts/runner-stack.sh writes one log per service to <RUNNER_STACK_DIR>/logs; a missing dir or no api.log fails.
-    const logDir =
+    // The service logs: scripts/runner-stack.sh writes one per service to <RUNNER_STACK_DIR>/logs (api.log must be there);
+    // the devbox stack writes every service to <checkout>/.devbox/compose.log (api lines carry an `[api` prefix).
+    const runnerLogs =
       process.env.RUNNER_STACK_DIR !== undefined && process.env.RUNNER_STACK_DIR !== ''
         ? `${process.env.RUNNER_STACK_DIR}/logs`
         : fileURLToPath(new URL('../../../../.agentdesk/runner-stack/logs', import.meta.url));
-    const logNames = (await readdir(logDir)).filter((n) => n.endsWith('.log'));
-    expect(logNames, `service logs in ${logDir}`).toContain('api.log');
-    for (const name of logNames) bodies.push(await readFile(`${logDir}/${name}`, 'utf8'));
+    const devboxLog = fileURLToPath(new URL('../../../../.devbox/compose.log', import.meta.url));
+    const runnerNames = await readdir(runnerLogs).then(
+      (names) => names.filter((n) => n.endsWith('.log')),
+      () => [],
+    );
+    if (runnerNames.length > 0) {
+      expect(runnerNames, `service logs in ${runnerLogs}`).toContain('api.log');
+      for (const name of runnerNames) bodies.push(await readFile(`${runnerLogs}/${name}`, 'utf8'));
+    } else {
+      const compose = await readFile(devboxLog, 'utf8').catch(() => '');
+      expect(compose, `service logs in ${runnerLogs} or ${devboxLog}`).toContain('[api');
+      bodies.push(compose);
+    }
     for (const text of bodies) {
       for (const canary of canaries) expect(text.includes(canary), `${canary} is shown`).toBe(false);
       expect(text.includes(file), 'the credentials file text is shown').toBe(false);

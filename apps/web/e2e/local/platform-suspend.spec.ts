@@ -309,7 +309,7 @@ test.describe('BR-43: the org audit log of a suspension', () => {
     await expect(page.getByRole('heading', { name: 'Audit log', level: 1 })).toBeVisible();
     for (const sentence of ['suspended the organization', 'reactivated the organization']) {
       const row = bodyRows(page).filter({
-        has: page.locator('td:nth-child(3)', { hasText: new RegExp(`\\b${sentence}\\s*$`) }),
+        has: page.locator('td:nth-child(3)', { hasText: new RegExp(`\\b${sentence}(?:\\s*Show changes)?\\s*$`) }),
       });
       await expect(row).toHaveCount(1);
       await expect(row.locator('td:nth-child(2)').getByText('Platform admin', { exact: true })).toBeVisible();
@@ -469,6 +469,9 @@ test.describe('BR-79: the only org is suspended and there is no platform role', 
     await page.getByRole('menuitem', { name: 'Logout' }).click();
 
     await expect(page).toHaveURL(/\/sign-in/);
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    // TC-79.3 expects only that the sign-in page shows: its page heading is what proves it.
+    await expect(
+      page.getByRole('heading', { level: 1, name: /to Claude Code, and watch every run live\.$/ }),
+    ).toBeVisible();
   });
 });

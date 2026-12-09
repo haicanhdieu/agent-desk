@@ -191,7 +191,8 @@ test('TC-46.2: a platform admin on an org page picks Platform and lands on the O
     const page = await ctx.newPage();
     await inviteAndSignIn(page, scope.pa, a.id, PLATFORM_ADMIN_HANDLE, 'owner', { type: 'org' });
     await page.goto(`/o/${a.slug}/projects`);
-    await expect(projectsHeading(page)).toBeVisible(FIRST_HEADING);
+    // The org has no project yet: its first screen is "Create your first project", not the Projects list.
+    await expect(page.getByRole('heading', { level: 1, name: 'Create your first project' })).toBeVisible(FIRST_HEADING);
     await switchButton(page).click();
     await page.getByRole('dialog', { name: 'Scope' }).getByRole('link', { name: 'Platform', exact: true }).click();
     await expect(page).toHaveURL(/\/platform\/orgs$/);

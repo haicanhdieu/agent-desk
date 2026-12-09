@@ -88,7 +88,17 @@ test('TC-1.1: the list holds the seeded admin@dev.local entry with its account a
   const body: unknown = await ok(await pa.get('/api/platform/admins?pageSize=100'), 200, 'list admins');
   pageOf(PlatformAdminDto).parse(body);
   for (const raw of RawPage.parse(body).items) {
-    expect(Object.keys(raw).sort()).toEqual(['email', 'grantedAt', 'grantedBy', 'handle', 'id', 'name', 'userId']);
+    // The platform admin dashboard spec (2026-11-23, R14) added `lastWorkingAdmin` to the entry.
+    expect(Object.keys(raw).sort()).toEqual([
+      'email',
+      'grantedAt',
+      'grantedBy',
+      'handle',
+      'id',
+      'lastWorkingAdmin',
+      'name',
+      'userId',
+    ]);
   }
   const entry = (await allPlatformAdmins(pa)).find((e) => e.email === 'admin@dev.local');
   expect(entry, 'admin@dev.local is not listed: the local stack start seeds it').toBeTruthy();

@@ -13,9 +13,14 @@
 //
 // Rules (one import level deep, never `vitest --changed`): a changed test file; the test beside a changed source
 // file; the test files that import a changed source file directly (relative, path alias, workspace sub-path,
-// vi.mock); the e2e cases whose lines the diff touches (the whole file when in doubt); every spec that imports a changed
-// e2e helper; every case that was red; the ticket's cases when product code changed; the tests that name a changed
+// vi.mock); every case that was red; the ticket's cases when product code changed; the tests that name a changed
 // shell script, .mjs, .py, Dockerfile or nginx.conf. It only reads git and files and starts no test process.
+//
+// E2E is case-level only, never a whole spec file: the cases whose line range the diff touches (a changed or added
+// line inside the test block); the cases that call, by name, an export a changed e2e helper file added or changed.
+// Importing a changed helper selects nothing. A diff that cannot be mapped to a case (a line outside every test
+// block, an unreadable spec, a helper line outside every export, a whole-file --red line) selects no case and prints
+// "UNCOVERED: <file>".
 // Plain Node, no dependencies.
 
 import { spawnSync } from 'node:child_process';
@@ -229,10 +234,33 @@ const parseSpec = (file) => {
   for (const m of text.matchAll(CASE_RE)) {
     const open = text.indexOf('(', m.index);
     const end = caseEnd(text, open);
-    if (end < 0) return { cases: [], serial: true }; // cannot read the file: the whole file
+    if (end < 0) return { cases: [], text, unreadable: true };
     cases.push({ title: m[2], start: lineAt(text, m.index), end: lineAt(text, end) });
   }
-  return { cases, serial: /mode:\s*['"]serial['"]|\.serial\b/.test(text) };
+  return { cases, text };
+};
+const uncoveredE2e = new Set(); // e2e files whose diff could not be mapped to a case
+// exports of an e2e helper file with the line range each declaration spans (up to the next export)
+const EXPORT_RE = /^export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|enum)\s+([A-Za-z_$][\w$]*)/;
+const exportRanges = (text) => {
+  const ls = text.split('\n');
+  const starts = [];
+  ls.forEach((l, i) => {
+    const m = EXPORT_RE.exec(l);
+    if (m) starts.push({ name: m[1], start: i + 1 });
+    const list = /^export\s*\{([^}]*)\}/.exec(l);
+    if (list)
+      for (const part of list[1].split(','))
+        if (part.trim())
+          starts.push({
+            name: part
+              .trim()
+              .split(/\s+as\s+/)
+              .pop(),
+            start: i + 1,
+          });
+  });
+  return starts.map((x, i) => ({ ...x, end: (starts[i + 1]?.start ?? ls.length + 1) - 1 }));
 };
 const touchedLines = (file) => {
   const out = [];
@@ -250,19 +278,43 @@ const touchedLines = (file) => {
 // ---- rules ----
 for (const f of changed) {
   if (isSpec(f)) {
-    const { cases, serial } = parseSpec(f);
-    const hit = new Set();
-    let whole = serial || cases.length === 0;
-    if (!whole)
+    const { cases, unreadable } = parseSpec(f);
+    if (unreadable) uncoveredE2e.add(f);
+    else
       for (const n of touchedLines(f)) {
         const c = cases.find((x) => n >= x.start && n <= x.end);
-        if (c) hit.add(c);
-        else whole = true;
+        if (c) add(classOfTest(f), f, 'changed e2e case', { title: c.title, line: c.start });
+        else uncoveredE2e.add(f);
       }
-    if (whole) add(classOfTest(f), f, 'changed e2e spec');
-    else for (const c of hit) add(classOfTest(f), f, 'changed e2e case', { title: c.title, line: c.start });
   } else if (isE2eDir(f) && /\.ts$/.test(f)) {
-    for (const s of importersOf(f, isSpec)) add(classOfTest(s), s, `imports changed e2e helper ${posix.basename(f)}`);
+    // a helper: the cases that call, by name, an export the diff added or changed
+    const ranges = exportRanges(read(f));
+    const names = new Set();
+    for (const n of touchedLines(f)) {
+      const r = ranges.find((x) => n >= x.start && n <= x.end);
+      if (r) names.add(r.name);
+      else uncoveredE2e.add(f);
+    }
+    for (const s of importersOf(f, isSpec)) {
+      const { cases, text, unreadable } = parseSpec(s);
+      if (unreadable) {
+        uncoveredE2e.add(s);
+        continue;
+      }
+      // blank out import statements (also multi-line ones), keeping the line numbers
+      const body = text
+        .replace(/^import\b[^;'"]*?from\s*['"][^'"\n]+['"];?/gm, (m) => m.replace(/[^\n]/g, ''))
+        .split('\n');
+      for (const name of names) {
+        const re = new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
+        const used = body.map((l, i) => (re.test(l) ? i + 1 : 0)).filter(Boolean);
+        for (const n of used) {
+          const c = cases.find((x) => n >= x.start && n <= x.end);
+          if (c) add(classOfTest(s), s, `calls changed e2e helper export ${name}`, { title: c.title, line: c.start });
+          else uncoveredE2e.add(s);
+        }
+      }
+    }
   } else if (isTest(f)) {
     add(classOfTest(f), f, 'changed test file');
   } else if (isSource(f)) {
@@ -297,6 +349,8 @@ if (opt.red) {
     const [file, ...rest] = line.split('::');
     if (!tracked.has(file)) continue;
     if (rest.length > 0) add(classOfTest(file), file, 'red last time', { title: rest.join('::') });
+    else if (isSpec(file))
+      uncoveredE2e.add(file); // an e2e line without a case title is never a whole file
     else add(classOfTest(file), file, 'red last time');
   }
 }
@@ -371,5 +425,6 @@ for (const [k, n, ps] of headers) {
   }
 }
 for (const f of changed.filter((x) => isSource(x) && !covered.has(x))) console.log(`UNCOVERED: ${f}`);
+for (const f of [...uncoveredE2e].sort()) console.log(`UNCOVERED: ${f}`);
 for (const f of leftToCi) console.log(`LEFT TO CI: ${f} (config change)`);
 console.log(`LIGHT: ${light.join(' ')}`);

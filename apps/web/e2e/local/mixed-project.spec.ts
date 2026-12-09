@@ -407,7 +407,7 @@ interface Mixed {
 async function mixedProject(opts: { board: Mode; code: Mode; runnable?: boolean }): Promise<Mixed> {
   const { owner } = world;
   const account = accountNo();
-  const code = await connectFake(owner.page, 'person', account);
+  const code = await connectFake(owner.page, 'app', account);
   const email = `mx-${TAG}-${randomBytes(3).toString('hex')}@board.test`;
   const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
   const board = await connectFakeBoard(owner.page, { email, apiKey });

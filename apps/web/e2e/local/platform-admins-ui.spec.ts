@@ -218,10 +218,10 @@ test.describe('BR-15: revoking your own platform access', () => {
     // `/` hands over to the active org's projects, so the browser has left /platform.
     await expect(page).toHaveURL(/^[^?#]*?\/(o\/[^/]+\/projects)?$/);
     await expect(page).not.toHaveURL(/\/platform/);
-    await page.getByRole('button', { name: /^Switch scope/ }).click();
-    const orgs = page.getByRole('dialog', { name: 'Scope' });
-    await expect(orgs).toBeVisible();
-    await expect(orgs.getByText('Platform admin')).toHaveCount(0);
+    // With one org and no platform role the top bar names the org as plain text: there is no scope menu to offer Platform.
+    await expect(page.getByRole('banner').getByText(/^E2E PAU /)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Switch scope/ })).toHaveCount(0);
+    await expect(page.getByRole('banner').getByText('Platform admin')).toHaveCount(0);
 
     await page.goto('/platform/orgs');
     await expect(page.getByText("You don't have access", { exact: true })).toBeVisible();

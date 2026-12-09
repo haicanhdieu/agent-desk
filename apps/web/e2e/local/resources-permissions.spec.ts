@@ -1,6 +1,6 @@
 import { expect, test, type APIResponse } from '@playwright/test';
 import { OrgResourcesSchema, PlatformResourceAllocationsResponse, ProjectResourcesSchema } from '@agentdesk/contracts';
-import { AMPLE_LIMITS, API, deskAgentUrl, ok } from './helpers';
+import { AMPLE_LIMITS, API, bareAdmin, deskAgentUrl, ok } from './helpers';
 import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
@@ -101,10 +101,17 @@ test.describe('BR-4: a setter writes only the level below it', () => {
 
   test('TC-4.5: a platform admin cannot save project allocations either, and the project limits are unchanged', async () => {
     const before = await projectLimits(cast.p1);
-    const res = await cast.pa.put(`/api/orgs/${cast.orgId}/resource-allocations`, {
-      data: { rows: [{ projectId: cast.p1, limits: AMPLE_LIMITS }] },
-    });
-    await expectStatus(res, 403, 'PUT /api/orgs/:orgId/resource-allocations as a platform admin');
+    // A platform admin with no membership anywhere (`bareAdmin`), not the shared `admin@dev.local`, which another spec
+    // may have made an owner of some org: its org-path writes for another org are then refused 404, not 403.
+    const bare = await bareAdmin(cast.pa, cast.orgId);
+    try {
+      const res = await bare.api.put(`/api/orgs/${cast.orgId}/resource-allocations`, {
+        data: { rows: [{ projectId: cast.p1, limits: AMPLE_LIMITS }] },
+      });
+      await expectStatus(res, 403, 'PUT /api/orgs/:orgId/resource-allocations as a platform admin');
+    } finally {
+      await bare.done();
+    }
     expect(await projectLimits(cast.p1)).toEqual(before);
   });
 });

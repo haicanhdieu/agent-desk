@@ -90,16 +90,25 @@ test("Runs rows and a PR-led header show each PR's state; an issue keeps its ico
       await expectPrColour(icon.locator('xpath=..'), state);
     }
     await expect(runRow(page, bareRun).getByLabel(STATE_LABEL)).toHaveCount(0);
-    await expect(runRow(page, bareRun).getByRole('link', { name: new RegExp(`PR #${bare}$`) })).toBeVisible();
+    // BR-42 of the multi-provider spec: the ref is plain text as the provider gives it, beside an "Open in {provider}" link.
+    await expect(runRow(page, bareRun)).toContainText(new RegExp(`Pull request #${bare}(?!\\d)`));
+    await expect(
+      runRow(page, bareRun)
+        .getByRole('link', { name: /^Open in / })
+        .first(),
+    ).toBeVisible();
     await expect(runRow(page, issueRun).getByLabel(STATE_LABEL)).toHaveCount(0);
   };
 
   // Grouped by ticket (the default): each PR leads its own group header.
   for (const { state, number } of runs) {
-    await expectPrColour(stateIcon(headerRow(page, new RegExp(`PR #${number}$`)), state).locator('xpath=..'), state);
+    await expectPrColour(
+      stateIcon(headerRow(page, new RegExp(`Pull request #${number}$`)), state).locator('xpath=..'),
+      state,
+    );
   }
-  await expect(headerRow(page, new RegExp(`PR #${bare}$`)).getByLabel(STATE_LABEL)).toHaveCount(0);
-  await expect(headerRow(page, new RegExp(`Issue #${issue}$`)).getByLabel(STATE_LABEL)).toHaveCount(0);
+  await expect(headerRow(page, new RegExp(`Pull request #${bare}$`)).getByLabel(STATE_LABEL)).toHaveCount(0);
+  await expect(headerRow(page, new RegExp(`Ticket #${issue}$`)).getByLabel(STATE_LABEL)).toHaveCount(0);
   await checkRows();
 
   // Flat.

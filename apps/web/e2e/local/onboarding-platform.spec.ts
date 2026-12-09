@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { API, acceptViaApi, inviteAndSignIn, inviteViaApi, signInAs, PLATFORM_ADMIN_HANDLE } from './helpers';
+import { API, acceptViaApi, inviteAndSignIn, inviteViaApi, signInAs } from './helpers';
 import { withScope, type Scope } from './onboarding-scope';
 
 /*
@@ -8,8 +8,8 @@ import { withScope, type Scope } from './onboarding-scope';
  * BR-35, BR-38, BR-40). A dev-login handle `h` signs in as the verified email `h@dev.local`, which is the address an
  * invitation names.
  *
- * The shared platform admin (`admin@dev.local`) only creates orgs through the UI: it never accepts an invitation, so it
- * stays a member of no org (BR-34, BR-40.2). Every case makes its own handles and orgs with a random tag, one browser
+ * The platform admin here is a fresh one (`scope.bareAdminHandle()`), a member of no org (BR-34, BR-40.2): the shared
+ * `admin@dev.local` owns the orgs other specs leave behind (platform-suspend TC-51.2). Every case makes its own handles and orgs with a random tag, one browser
  * context per person, and closes every context it opened.
  *
  * TC-40.1 (a platform admin who IS a member of one org) is not written here: the only platform admin of the local
@@ -36,10 +36,10 @@ const createOrgControl = (page: Page) =>
     .getByRole('link', { name: 'Create organization', exact: true })
     .or(page.getByRole('button', { name: 'Create organization', exact: true }));
 
-/** The platform admin on the welcome page (a fresh context, signed in through dev-login). */
+/** A platform admin who is a member of no org, on the welcome page (a fresh context, signed in through dev-login). */
 async function adminOnWelcome(scope: Scope, browser: Browser): Promise<Page> {
   const context = await scope.person(browser);
-  const page = await signInAs(context, PLATFORM_ADMIN_HANDLE);
+  const page = await signInAs(context, await scope.bareAdminHandle());
   await expect(page.getByRole('heading', { level: 1, name: WELCOME_HEADING })).toBeVisible();
   return page;
 }

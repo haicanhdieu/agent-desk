@@ -148,7 +148,7 @@ async function mapOwner(connectionId: string): Promise<Commenter> {
 }
 
 /** A new per-target (`person`) or app-level (`app`) fake connection on a random account. */
-async function freshConn(method: 'person' | 'app' = 'person'): Promise<Conn> {
+async function freshConn(method: 'person' | 'app' = 'app'): Promise<Conn> {
   const account = randomInt(100_000, 999_999);
   const dto = await connectFake(w().page, method, account);
   return { dto, externalId: `fake-${account}`, account, commenter: await mapOwner(dto.id) };

@@ -116,11 +116,19 @@ const WHAT = 2;
 function entryRows(page: Page, sentence: string): Locator {
   return page.locator('tbody tr').filter({ has: page.locator('td:nth-child(3)', { hasText: exact(sentence) }) });
 }
-const exact = (sentence: string): RegExp => new RegExp(`^${escapeRegExp(sentence)}$`);
+/** The What cell reads the sentence; a row with field changes also carries its "Show changes" button after it. */
+const SHOW_CHANGES = 'Show changes';
+const exact = (sentence: string): RegExp =>
+  new RegExp(`^${escapeRegExp(sentence)}(?:\\s*${escapeRegExp(SHOW_CHANGES)})?$`);
 
 /** Every What cell of the audit table, in the order shown. */
 async function whatTexts(page: Page): Promise<string[]> {
-  return (await page.locator('tbody tr td:nth-child(3)').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+  return (await page.locator('tbody tr td:nth-child(3)').allInnerTexts()).map((t) =>
+    t
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(new RegExp(`\\s*${escapeRegExp(SHOW_CHANGES)}$`), ''),
+  );
 }
 
 async function openAudit(page: Page, slug: string): Promise<void> {
@@ -301,7 +309,9 @@ test('TC-21.5: sole owner O has no menu on the own row and is refused changing i
 
     await openAudit(page, w.org.slug);
     // Positive control: the page lists entries (the org's creation row), so an empty match below is not an unloaded page.
-    await expect(page.locator('tbody tr td:nth-child(3)').filter({ hasText: 'org.created' })).toHaveCount(1);
+    await expect(page.locator('tbody tr td:nth-child(3)').filter({ hasText: 'created the organization' })).toHaveCount(
+      1,
+    );
     await expect(page.locator('tbody tr td:nth-child(3)').filter({ hasText: "'s role from" })).toHaveCount(0);
     expect((await auditOf(w.o.api, w.org.id)).filter((e) => e.action === 'member.role_changed')).toHaveLength(0);
   });

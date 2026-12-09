@@ -239,6 +239,34 @@ export async function grantPlatformAdmin(
   return { status: res.status(), entry: PlatformAdminDto.parse(JSON.parse(text)) };
 }
 
+/**
+ * A platform admin who has no membership or assignment anywhere, signed in on its own request context (an account made
+ * by an invitation it never accepts, then granted the role). The shared `admin@dev.local` is not that when another spec
+ * made it an owner (platform-suspend TC-51.2), and a tenant route then answers for the org it owns. `done()` revokes the
+ * role and closes the context.
+ */
+export async function bareAdmin(
+  pa: APIRequestContext,
+  orgId: string,
+): Promise<{ api: APIRequestContext; handle: string; done: () => Promise<void> }> {
+  const person = await freshUser(pa, orgId);
+  let adminId: string | undefined;
+  try {
+    adminId = (await grantPlatformAdmin(pa, person.email)).entry.id;
+  } catch (error) {
+    await person.api.dispose().catch(() => null);
+    throw error;
+  }
+  return {
+    api: person.api,
+    handle: person.handle,
+    done: async () => {
+      if (adminId) await revokePlatformAdmin(pa, adminId).catch(() => null);
+      await person.api.dispose().catch(() => null);
+    },
+  };
+}
+
 /** Removes a platform admin entry (exactly 204). */
 export async function revokePlatformAdmin(pa: APIRequestContext, adminId: string): Promise<void> {
   await ok(await pa.delete(`/api/platform/admins/${adminId}`), 204, 'revoke platform admin');
@@ -524,6 +552,8 @@ async function newOwner(page: Page): Promise<string> {
   const pa = await asPlatformAdmin();
   try {
     const org = await createOrg(pa, `E2E ${handle}`, handle);
+    // A new org has no allocation (0/0), so its runs would wait at the resource gate (local-dev.md section 10, ADR-0043).
+    await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
     await inviteAndSignIn(page, pa, org.id, handle, 'owner', { type: 'org' });
   } finally {
     await pa.dispose();
@@ -546,7 +576,9 @@ async function pickRepoAndBoard(page: Page): Promise<void> {
 async function startWizard(page: Page): Promise<string> {
   const handle = await newOwner(page);
   // The fake connection goes through the consent page, then the wizard's repository step opens on it.
-  const connection = await connectFake(page, 'app');
+  // Each wizard gets its own provider account, so the org's connection (external id `fake-<n>`) is not shared with the
+  // projects other specs left on the stack: a delivery for it reaches this org's project only.
+  const connection = await connectFake(page, 'app', randomInt(1000, 1_000_000));
   const projectId = await openAgentStepOfNewProject(page, handle, connection.id);
   // A new project polls by default; the specs built on this wizard deliver webhooks, so its one connection is saved Webhook.
   await ok(
@@ -812,7 +844,7 @@ const PostedComments = z.array(z.object({ ticketRef: z.string(), body: z.string(
 export async function postedComments(page: Page): Promise<{ ticketNumber: number; body: string }[]> {
   const res = await page.request.get(`/dev/fake/posted?repoPath=${encodeURIComponent(REPO)}`);
   return PostedComments.parse(await ok(res, 200, 'posted comments')).map((c) => ({
-    ticketNumber: Number.parseInt(c.ticketRef, 10),
+    ticketNumber: Number.parseInt(c.ticketRef.replace(/^#/, ''), 10),
     body: c.body,
   }));
 }

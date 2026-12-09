@@ -27,7 +27,9 @@ import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type C
 test.describe.configure({ timeout: 300_000 });
 
 const FIRST = { timeout: 30_000 };
-const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General'];
+// The settings group also holds Connections (multi-provider spec, BR-3) and Resources, "the last item" (resource
+// allocation spec), added after this spec's cases were written.
+const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
 
 let cast: Cast;
 let castBuilt: Cast | undefined;
@@ -356,13 +358,15 @@ test.describe('BR-31: the platform menu', () => {
     await page.goto('/platform/orgs');
     const menu = platformMenu(page);
     const links = ['Organizations', 'Platform admins', 'Audit log'];
+    // The menu also holds Capacity (resource allocation spec) and System prompt (admin ticket prompt spec).
+    const items = ['Organizations', 'Capacity', 'Platform admins', 'System prompt', 'Audit log'];
     for (const [i, name] of links.entries()) {
       if (i > 0) {
         await menu.getByRole('link', { name, exact: true }).click();
         await expect(page).toHaveURL(i === 1 ? /\/platform\/admins$/ : /\/platform\/audit$/);
       }
-      await expect(menu.getByRole('link')).toHaveText(links, FIRST);
-      for (const other of links) {
+      await expect(menu.getByRole('link')).toHaveText(items, FIRST);
+      for (const other of items) {
         const link = menu.getByRole('link', { name: other, exact: true });
         if (other === name) await expect(link).toHaveAttribute('aria-current', 'page');
         else await expect(link).not.toHaveAttribute('aria-current', 'page');

@@ -12,7 +12,7 @@ import {
   pageOf,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
-import { API, acceptViaApi, asPlatformAdmin, createOrg, ok } from './helpers';
+import { API, acceptViaApi, asPlatformAdmin, bareAdmin, createOrg, ok } from './helpers';
 import { REPO_P1, REPO_P2, buildCast, disposeCast, installFake, type Actor, type Cast } from './rbac-cast';
 
 /*
@@ -177,7 +177,14 @@ test.describe('platform admin and the cast', () => {
 
   test.describe('BR-38: platform admin has no tenant data without an assignment', () => {
     test('TC-38.1: PA gets no project from the tenant project list of org X (403 or 404)', async () => {
-      await expectRefusedNoData(await cast.pa.get('/api/projects?pageSize=100'), 'PA projects.list');
+      // A platform admin with no membership or assignment anywhere (`bareAdmin`): the shared `admin@dev.local` may own
+      // an org another spec made it join, where its tenant list is legitimately that org's.
+      const bare = await bareAdmin(cast.pa, cast.orgId);
+      try {
+        await expectRefusedNoData(await bare.api.get('/api/projects?pageSize=100'), 'PA projects.list');
+      } finally {
+        await bare.done();
+      }
     });
 
     test('TC-38.2: PA is refused the tenant member and assignment lists of org X (403 or 404, no data)', async () => {
