@@ -215,7 +215,8 @@ export class UserMappingsService {
     if (!directory) throw new ConflictException('This connection does not offer a user directory');
     const trimmed = search?.trim();
     const users = await directory.listUsers({
-      scope: bound.row.externalId,
+      // Empty: the whole connection. `externalId` is the connecting account (a Trello member id), never a board.
+      scope: '',
       ...(trimmed ? { search: trimmed } : {}),
       limit: PROVIDER_USERS_LIMIT,
     });
