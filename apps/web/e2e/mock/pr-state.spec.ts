@@ -144,12 +144,15 @@ test('Runs rows in each state, flat and grouped; a PR-led header matches its row
     // #110 has no state, and the issue is not a PR: neither gets a state.
     await expect(runRow(page, 5).getByLabel(/^(Open|Draft|Merged|Closed)$/)).toHaveCount(0);
     await expect(runRow(page, 6).getByLabel(/^(Open|Draft|Merged|Closed)$/)).toHaveCount(0);
-    await expect(runRow(page, 5).getByRole('link', { name: /PR #110$/ })).toBeVisible();
+    await expect(runRow(page, 5).getByText('pr-110', { exact: true })).toBeVisible();
   }
   await page.getByRole('button', { name: 'Grouped by ticket' }).click();
   for (const [run, state] of PR_RUNS) {
     const number = 100 + run * 2;
-    await expectPrColour(stateIcon(headerRow(page, new RegExp(`PR #${number}$`)), state).locator('xpath=..'), state);
+    await expectPrColour(
+      stateIcon(headerRow(page, new RegExp(`Pull request pr-${number}$`)), state).locator('xpath=..'),
+      state,
+    );
     await expectPrColour(stateIcon(runRow(page, run), state).locator('xpath=..'), state);
   }
 });
@@ -162,7 +165,8 @@ test('a merged group keeps its issue header and a plain chain note', async ({ pa
     ],
   });
   await page.goto(runsUrl());
-  const lead = headerRow(page, 'Issue #120');
+  // The lead link reads "Ticket 120" while a run of the issue is on the page.
+  const lead = headerRow(page, /^(?:Issue #|Ticket )120$/);
   await expect(lead).toBeVisible();
   await expect(lead).toContainText('→ PR #106');
   await expect(lead.getByLabel(/^(Open|Draft|Merged|Closed)$/)).toHaveCount(0);

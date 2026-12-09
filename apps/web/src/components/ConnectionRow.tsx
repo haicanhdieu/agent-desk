@@ -15,6 +15,8 @@ export interface ConnectionRowProps {
   onReconnect: (connection: ConnectionDto) => void;
   /** What the connection says about webhooks; defaults to `connection.webhook`. */
   webhook?: ConnectionDto['webhook'];
+  /** Opens the connection's Provider users page. Given only to viewers who may read mappings; shown for a working connection. */
+  onProviderUsers?: (connection: ConnectionDto) => void;
 }
 
 /** The line about webhooks of a connection: off with the reason, sent by the app, or nothing (one hook per target). */
@@ -41,11 +43,20 @@ const nameOf = (id: string) => `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
  * One connection of the organization: the tool, its account, what it is used for, how it was made and who it acts as,
  * its health, and (for a viewer who may manage connections) Reconnect. As a list item; text only, never HTML.
  */
-export function ConnectionRow({ connection, provider, canManage, onReconnect, webhook }: ConnectionRowProps) {
+export function ConnectionRow({
+  connection,
+  provider,
+  canManage,
+  onReconnect,
+  webhook,
+  onProviderUsers,
+}: ConnectionRowProps) {
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
   const name = provider?.displayName ?? nameOf(connection.provider);
   const health = HEALTH[connection.health];
   const canReconnect = canManage && provider !== null && connection.health !== 'unavailable';
+  const canProviderUsers = onProviderUsers !== undefined && connection.health === 'working';
+  const hasMenu = canReconnect || canProviderUsers;
   const label = `Actions for ${name} connection`;
   const madeWith = [connection.method?.label, connection.actingAs && `as ${connection.actingAs}`].filter(Boolean);
   const hookLine = connection.health === 'working' ? webhookLine(webhook ?? connection.webhook, name) : null;
@@ -92,7 +103,7 @@ export function ConnectionRow({ connection, provider, canManage, onReconnect, we
       {canReconnect && connection.health === 'needs_reconnect' && (
         <Button onClick={() => onReconnect(connection)}>Reconnect</Button>
       )}
-      {canReconnect && (
+      {hasMenu && (
         <span ref={moreRef} className={styles.menu}>
           <IconButton icon="more" aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={toggleMenu} />
           <Popover
@@ -101,17 +112,32 @@ export function ConnectionRow({ connection, provider, canManage, onReconnect, we
             onClose={closeMenu}
             style={{ position: 'fixed', top: menuAt?.top, right: menuAt?.right, padding: 6, gap: 2 }}
           >
-            <Button
-              variant="ghost"
-              size="sm"
-              className={styles.menuAction}
-              onClick={() => {
-                closeMenu();
-                onReconnect(connection);
-              }}
-            >
-              Reconnect
-            </Button>
+            {canProviderUsers && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={styles.menuAction}
+                onClick={() => {
+                  closeMenu();
+                  onProviderUsers(connection);
+                }}
+              >
+                Provider users
+              </Button>
+            )}
+            {canReconnect && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={styles.menuAction}
+                onClick={() => {
+                  closeMenu();
+                  onReconnect(connection);
+                }}
+              >
+                Reconnect
+              </Button>
+            )}
           </Popover>
         </span>
       )}

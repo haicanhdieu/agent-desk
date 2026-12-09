@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import { gitlabProvider } from '../src/index';
 
 const API = 'https://gitlab.com/api/v4';
-const OAUTH = 'https://gitlab.com/oauth/token';
 const REDIRECT = 'https://desk.test/api/connections/gitlab/callback';
 const NOW = new Date('2026-11-12T10:00:00Z');
 
@@ -33,7 +32,7 @@ function connectOf(
   const t = recordedTransport(exchanges);
   const sent: Sent[] = [];
   const deps: PluginDeps = {
-    config: { GITLAB_CLIENT_ID: 'cid', GITLAB_CLIENT_SECRET: 'csecret', ...config },
+    config,
     fetch: (input, init) => {
       const headers = Object.fromEntries(new Headers(init?.headers).entries());
       sent.push({
@@ -58,37 +57,39 @@ const projects = (body: unknown): RecordedExchange => ({
   status: 200,
   body,
 });
-const oauth: RecordedExchange = { method: 'POST', url: OAUTH, status: 200, body: fixture('oauth.token.json') };
 
-describe('startConnect', () => {
-  it('sends the person way to GitLab authorization with the api scope', async () => {
+describe('connect methods', () => {
+  it('offers only the token way: no redirect method, no OAuth', async () => {
+    expect(gitlabProvider.manifest.connect.map((m) => m.id)).toEqual(['token']);
+    expect(gitlabProvider.manifest.connect.some((m) => m.actsAsPerson)).toBe(false);
+    expect(Object.keys(gitlabProvider.config.shape)).toEqual(['GITLAB_BASE_URL']);
     const { part } = connectOf([]);
-    const { url } = await part.startConnect({ methodId: 'person', state: 'S1', redirectUri: REDIRECT });
-    const u = new URL(url);
-    expect(`${u.origin}${u.pathname}`).toBe('https://gitlab.com/oauth/authorize');
-    expect(u.searchParams.get('scope')).toBe('api');
-    expect(u.searchParams.get('state')).toBe('S1');
-    expect(u.searchParams.get('redirect_uri')).toBe(REDIRECT);
-    expect(u.searchParams.get('client_id')).toBe('cid');
+    for (const methodId of ['token', 'person']) {
+      await expect(part.startConnect({ methodId, state: 'S', redirectUri: REDIRECT })).rejects.toMatchObject({
+        code: 'not_found',
+      });
+    }
+    expect(part.refreshCredential).toBeUndefined();
   });
 
-  it('knows no redirect for the token way, and is unavailable without an OAuth client', async () => {
+  it('refuses the person way that was removed', async () => {
+    const { part } = connectOf([]);
     await expect(
-      connectOf([]).part.startConnect({ methodId: 'token', state: 'S', redirectUri: REDIRECT }),
+      part.completeConnect({ methodId: 'person', params: { code: 'abc' }, redirectUri: REDIRECT }),
     ).rejects.toMatchObject({ code: 'not_found' });
-    await expect(
-      connectOf([], { GITLAB_CLIENT_ID: undefined }).part.startConnect({
-        methodId: 'person',
-        state: 'S',
-        redirectUri: REDIRECT,
-      }),
-    ).rejects.toMatchObject({ code: 'unavailable' });
   });
 
   it('uses the configured GitLab host', async () => {
-    const { part } = connectOf([], { GITLAB_BASE_URL: 'https://git.example.com/' });
-    const { url } = await part.startConnect({ methodId: 'person', state: 'S', redirectUri: REDIRECT });
-    expect(new URL(url).origin).toBe('https://git.example.com');
+    const { part, sent } = connectOf(
+      [
+        { method: 'GET', url: 'https://git.example.com/api/v4/user', status: 200, body: fixture('user.json') },
+        { method: 'GET', url: /^https:\/\/git\.example\.com\/api\/v4\/projects\?/, status: 200, body: [] },
+      ],
+      { GITLAB_BASE_URL: 'https://git.example.com/' },
+    );
+    const done = await part.completeConnect({ methodId: 'token', fields: { token: 'glpat-x' }, redirectUri: REDIRECT });
+    expect(done.manageUrl).toBe('https://git.example.com/-/user_settings/personal_access_tokens');
+    expect(new URL(sent[0]?.url ?? '').origin).toBe('https://git.example.com');
   });
 
   it('refuses a host that is not https when the plugin is built', () => {
@@ -152,69 +153,6 @@ describe('completeConnect(token)', () => {
     await expect(part.completeConnect({ methodId: 'zzz', redirectUri: REDIRECT })).rejects.toMatchObject({
       code: 'not_found',
     });
-  });
-});
-
-describe('completeConnect(person)', () => {
-  it('completeConnect(person) exchanges the code and stores the refresh token', async () => {
-    const { part, sent } = connectOf([oauth, user]);
-    const done = await part.completeConnect({ methodId: 'person', params: { code: 'abc' }, redirectUri: REDIRECT });
-    expect(done).toMatchObject({
-      externalId: '1',
-      accountName: 'john_smith',
-      actingAs: { login: 'john_smith' },
-      manageUrl: 'https://gitlab.com/-/user_settings/applications',
-      credential: {
-        token: 'de6780bc506a0446309bd9362820ba8aed28aa506c71eedbe1c5c4f9dd350e54',
-        refreshToken: '8257e65c97202ed1726cf9571600918f3bffb2544b400e0b6d53c5e9ee5b3a1f',
-        expiresAt: '2026-11-12T12:00:00.000Z',
-      },
-    });
-    expect(sent[0]?.body).toEqual({
-      client_id: 'cid',
-      client_secret: 'csecret',
-      code: 'abc',
-      grant_type: 'authorization_code',
-      redirect_uri: REDIRECT,
-    });
-  });
-
-  it('asks to reconnect when there is no code or GitLab refuses it', async () => {
-    await expect(
-      connectOf([oauth]).part.completeConnect({ methodId: 'person', params: {}, redirectUri: REDIRECT }),
-    ).rejects.toMatchObject({ code: 'reauth' });
-    const refused = connectOf([{ method: 'POST', url: OAUTH, status: 400, body: { error: 'invalid_grant' } }]).part;
-    await expect(
-      refused.completeConnect({ methodId: 'person', params: { code: 'old' }, redirectUri: REDIRECT }),
-    ).rejects.toMatchObject({ code: 'reauth' });
-  });
-});
-
-describe('refreshCredential', () => {
-  it('refreshCredential returns a new access token and expiry', async () => {
-    const { part, sent } = connectOf([oauth]);
-    const out = await part.refreshCredential?.({ ...ctx, credential: { token: 'old', refreshToken: 'r-old' } });
-    expect(out).toEqual({
-      credential: {
-        token: 'de6780bc506a0446309bd9362820ba8aed28aa506c71eedbe1c5c4f9dd350e54',
-        refreshToken: '8257e65c97202ed1726cf9571600918f3bffb2544b400e0b6d53c5e9ee5b3a1f',
-        expiresAt: '2026-11-12T12:00:00.000Z',
-      },
-      expiresAt: '2026-11-12T12:00:00.000Z',
-    });
-    expect(sent[0]?.body).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'r-old' });
-  });
-
-  it('asks to reconnect when there is no refresh token', async () => {
-    await expect(connectOf([oauth]).part.refreshCredential?.(ctx)).rejects.toMatchObject({ code: 'reauth' });
-  });
-
-  it('reads the expiry stored in the credential', () => {
-    const { part } = connectOf([]);
-    expect(part.credentialExpiresAt?.({ token: 't', expiresAt: '2026-11-12T12:00:00.000Z' })).toBe(
-      '2026-11-12T12:00:00.000Z',
-    );
-    expect(part.credentialExpiresAt?.({ token: 't' })).toBeNull();
   });
 });
 

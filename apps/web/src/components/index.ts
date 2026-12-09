@@ -140,7 +140,15 @@ export { InvitationRow, type InvitationRowProps } from './InvitationRow';
 export { ChangeRoleDialog, type ChangeRoleDialogProps } from './ChangeRoleDialog';
 export { MemberRow, memberColumns, type MemberRowProps } from './MemberRow';
 export { ProjectMemberRow, projectMemberColumns, type ProjectMemberRowProps } from './ProjectMemberRow';
-export { MemberPicker, type MemberPickerProps } from './MemberPicker';
+export { MemberPicker, type MemberPickerProps, type PickerOption, type PickerCopy } from './MemberPicker';
+export { ProviderUserPicker, type ProviderUserPickerProps } from './ProviderUserPicker';
+export {
+  ProviderUserMappingRow,
+  providerUserColumns,
+  type ProviderUserMappingRowProps,
+  type ProviderUserMappingRowView,
+} from './ProviderUserMappingRow';
+export { AddMappingDialog, type AddMappingDialogProps } from './AddMappingDialog';
 export { AddProjectMemberDialog, type AddProjectMemberDialogProps } from './AddProjectMemberDialog';
 export { AuditRow, auditColumns } from './AuditRow';
 export { InvitationCard, type InvitationCardProps } from './InvitationCard';

@@ -5,6 +5,7 @@ import {
   CompletedConnectionSchema,
   ParsedWebhookSchema,
   PollResultSchema,
+  ProviderUserSchema,
   RepoInfoSchema,
   TicketSchema,
   BoardInfoSchema,
@@ -30,7 +31,13 @@ export interface ContractFixtures {
   form?: { methodId: string; fields: Record<string, string> };
   link?: { params: Record<string, string> };
   webhookTarget?: { path: string; url: string; secret: string; countHooks(): Promise<number> };
+  /** Scope handed to `directory.listUsers` (a repository, board or project path of the fixture connection). */
+  directory?: { scope: string };
 }
+
+/** The most users the directory check asks for; a plugin returning more breaks the contract. */
+const DIRECTORY_LIMIT = 2;
+const DIRECTORY_UNKNOWN_REF = 'agent-desk-contract-unknown-ref';
 
 export interface ContractReport {
   checks: { name: string; ok: boolean; detail: string }[];
@@ -135,6 +142,20 @@ function probes(rt: ProviderRuntime, f: ContractFixtures): Probe[] {
       }
     }
   }
+  if (rt.directory && f.directory) {
+    const directory = rt.directory;
+    const { scope } = f.directory;
+    out.push({
+      label: 'directory.listUsers',
+      schema: z.array(ProviderUserSchema),
+      run: () => directory.listUsers(ctx, { scope, limit: DIRECTORY_LIMIT }),
+    });
+    out.push({
+      label: 'directory.lookupUser',
+      schema: ProviderUserSchema.nullable(),
+      run: () => directory.lookupUser(ctx, { ref: DIRECTORY_UNKNOWN_REF }),
+    });
+  }
   return out;
 }
 
@@ -203,7 +224,7 @@ export async function runContractChecks(i: {
   if (!rt.connect) missing.push('connect');
   if (manifest.offers.code && !rt.code) missing.push('code');
   if (manifest.offers.board && !rt.board) missing.push('board');
-  if (manifest.offers.identity && !rt.identity) missing.push('identity');
+  if (manifest.offers.directory && !rt.directory) missing.push('directory');
   if (manifest.intake.includes('webhook') && !rt.webhook) missing.push('webhook');
   add('declared parts exist', missing.length === 0, missing.length ? `missing: ${missing.join(', ')}` : 'ok');
 
@@ -233,6 +254,20 @@ export async function runContractChecks(i: {
       const j = r.threw ? judgeError(r.error) : { ok: true, detail: 'did not throw' };
       add(`PluginError only (${t.name}): ${p.label}`, j.ok, j.detail);
     }
+  }
+
+  if (rt.directory && fixtures.directory) {
+    const directory = rt.directory;
+    const { scope } = fixtures.directory;
+    const listed = await attempt(() => directory.listUsers(fixtures.connection, { scope, limit: DIRECTORY_LIMIT }));
+    const count = !listed.threw && Array.isArray(listed.value) ? listed.value.length : 0;
+    add('directory.listUsers within limit', count <= DIRECTORY_LIMIT, `${count} returned, limit ${DIRECTORY_LIMIT}`);
+    const unknown = await attempt(() => directory.lookupUser(fixtures.connection, { ref: DIRECTORY_UNKNOWN_REF }));
+    add(
+      'directory.lookupUser unknown ref is null',
+      !unknown.threw && unknown.value === null,
+      unknown.threw ? 'threw' : `returned ${JSON.stringify(unknown.value)}`,
+    );
   }
 
   const wh = fixtures.webhook;

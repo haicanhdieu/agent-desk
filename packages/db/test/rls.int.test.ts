@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, withOrg, type Db, type Tx } from '../src';
-import { startPg, type TestPg } from './helpers/pg';
+import { makeProviderUserMapping, startPg, type TestPg } from './helpers/pg';
 import { ORG_A, ORG_B, seedOrg, type SeededOrg } from './helpers/seed';
 
 let pgx: TestPg;
@@ -19,6 +19,12 @@ beforeAll(async () => {
   b = await seedOrg(pgx.ownerUrl, ORG_B, {
     externalId: 'acct-2',
     repoPath: 'dev/other',
+  });
+  // seedOrg has no mapping row; the RLS loop below needs one in org A.
+  await makeProviderUserMapping(db, ORG_A, {
+    connectionId: a.connectionId,
+    providerUserId: 'seed-p',
+    userId: a.userId,
   });
 });
 
@@ -69,6 +75,9 @@ const inserts: Record<string, (tx: Tx, orgId: string) => Promise<unknown>> = {
   project_env_vars: (tx, o) =>
     tx.execute(sql`insert into project_env_vars (org_id, project_id, name, kind, value, size_bytes, updated_by)
       values (${o}, ${a.projectId}, ${`V_${Math.floor(Math.random() * 1e9)}`}, 'plain', 'v', 10, 'u1')`),
+  provider_user_mappings: (tx, o) =>
+    tx.execute(sql`insert into provider_user_mappings (org_id, connection_id, provider_user_id, user_id, created_by)
+      values (${o}, ${a.connectionId}, ${`p-${Math.random()}`}, ${a.userId}, 'u1')`),
   audit_log: (tx, o) =>
     tx.execute(
       sql`insert into audit_log (org_id, action, project_ids) values (${o}, 'x', array[${a.projectId}]::uuid[])`,
@@ -466,6 +475,16 @@ describe('resource_allocations', () => {
     expect(updated.rows).toHaveLength(0);
     const deleted = await withOrg(db, ORG_B, (tx) => tx.execute(sql`delete from resource_allocations returning 1`));
     expect(deleted.rows).toHaveLength(0);
+  });
+});
+
+describe('linked_accounts is gone (BR-26)', () => {
+  it('the app role cannot select it: the table no longer exists', async () => {
+    const err = await db.pool.query('select 1 from linked_accounts').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(pgCode(err)).toBe('42P01');
   });
 });
 

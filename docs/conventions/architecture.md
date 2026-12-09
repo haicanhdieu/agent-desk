@@ -71,7 +71,7 @@ interface CreateRuleBody {
 Provider-agnostic naming is a project-wide rule. GitHub is the first provider, not the model.
 
 - **MUST NOT** use provider names in tables, columns, routes, modules, files, types or enums outside adapters: no `github_*`, `GithubProject`, `installation_id` columns. Use `connection`, `code host`, `board`, `ticket`, `ticketRef`, `repoPath`, `externalId`. _Why:_ GitLab, Bitbucket and Jira are on the roadmap; a provider name in the schema is a migration later.
-- **MUST** put all provider specifics (signature headers, delivery ids, installation tokens, `refs/pull/N/head`, ETag polling, token formats) in `plugins/<provider>/`, behind the SDK parts (`ConnectPart`, `WebhookPart`, `BoardPart`, `CodePart`, `IdentityPart`). _Why:_ the router, intake and workflows must behave identically for every provider.
+- **MUST** put all provider specifics (signature headers, delivery ids, installation tokens, `refs/pull/N/head`, ETag polling, token formats) in `plugins/<provider>/`, behind the SDK parts (`ConnectPart`, `WebhookPart`, `BoardPart`, `CodePart`, `DirectoryPart`). _Why:_ the router, intake and workflows must behave identically for every provider.
 - **MUST** resolve plugins through the core plugin host and registry keyed by `provider` and capability, never by importing a plugin package from api/worker code (only `core/src/providers/builtin.ts` imports them, plus the api dev module for `@agentdesk/plugin-fake/dev`).
 - **MUST** implement the `fake` plugin alongside any seam change, so tests and the local stack (`devbox run dev`) exercise it. _Why:_ the fake is the test seam and the local-dev path.
 - **SHOULD** store provider-specific per-connection data in `connections.config` (jsonb) or `external_id`, not new columns.

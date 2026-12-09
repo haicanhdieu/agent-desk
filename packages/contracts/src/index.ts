@@ -10,7 +10,7 @@ export * from './schemas/common';
 export * from './schemas/access';
 export * from './schemas/platform';
 export * from './schemas/prompt-templates';
-export * from './schemas/linked-accounts';
+export * from './schemas/user-mappings';
 export * from './schemas/auth-methods';
 export * from './schemas/audit';
 export * from './schemas/page';

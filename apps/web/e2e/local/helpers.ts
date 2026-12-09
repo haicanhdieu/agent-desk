@@ -29,7 +29,6 @@ import {
   CreateOrgResponse,
   InstallResponse,
   InvitationDto,
-  LinkedAccountsDto,
   PlatformAdminDto,
   PlatformAuditEntryDto,
   PlatformMemberDto,
@@ -266,13 +265,27 @@ export const AMPLE_LIMITS: AllocationLimits = {
 
 /** Sets an org's platform limits through the platform route (as a platform admin), reading its current version first. */
 export async function seedOrgLimits(pa: APIRequestContext, orgId: string, limits: AllocationLimits): Promise<void> {
-  const list = PlatformResourceAllocationsResponse.parse(
-    await ok(await pa.get('/api/platform/resource-allocations?pageSize=100'), 200, 'platform resource allocations'),
-  );
-  const row = list.items.find((r) => r.orgId === orgId);
+  // The platform list is paged and has no read by org id: walk its pages until this org's row (and its current version).
+  const pageSize = 100;
+  let version = 0;
+  for (let page = 1; ; page++) {
+    const list = PlatformResourceAllocationsResponse.parse(
+      await ok(
+        await pa.get(`/api/platform/resource-allocations?page=${page}&pageSize=${pageSize}`),
+        200,
+        'platform resource allocations',
+      ),
+    );
+    const row = list.items.find((r) => r.orgId === orgId);
+    if (row) {
+      version = row.version;
+      break;
+    }
+    if (list.items.length < pageSize) break;
+  }
   await ok(
     await pa.put('/api/platform/resource-allocations', {
-      data: { rows: [{ orgId, version: row?.version ?? 0, limits }] },
+      data: { rows: [{ orgId, version, limits }] },
     }),
     200,
     `set org limits ${orgId}`,
@@ -688,13 +701,13 @@ export async function signInAndStartProject(
   return { handle, projectId };
 }
 
-/** A pull request on the fake board with a webhook comment; returns the run it created. The comment's author is `author`, else the signed-in handle (its linked identity). */
+/** A pull request on the fake board with a webhook comment; returns the run it created. The comment is from a provider user mapped to `author`, else to the signed-in user (see `mappedAuthor`). */
 export async function commentOnNewTicket(
   page: Page,
   handle: string,
   projectId: string,
   body: string,
-  author?: string,
+  author?: AuthorRef,
 ): Promise<string> {
   const ticketNumber = randomInt(100_000, 1_000_000_000);
   await ok(
@@ -704,10 +717,19 @@ export async function commentOnNewTicket(
     201,
     'fake ticket',
   );
+  const as = await mappedAuthor(page, projectId, author);
   const comment = CommentResult.parse(
     await ok(
       await page.request.post('/dev/fake/comments', {
-        data: { repoPath: REPO, ticketNumber, body, deliver: 'webhook', projectId, author: author ?? handle },
+        data: {
+          repoPath: REPO,
+          ticketNumber,
+          body,
+          deliver: 'webhook',
+          projectId,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
+        },
       }),
       201,
       'fake comment',
@@ -743,18 +765,27 @@ export async function addFakeTicket(
   return number;
 }
 
-/** A webhook-delivered comment on an existing fake ticket of the project. `author` must be a linked user (the signed-in handle) to start a run. */
+/** A webhook-delivered comment on an existing fake ticket of the project. From a provider user mapped to `author`, else to the signed-in user (see `mappedAuthor`). */
 export async function commentOn(
   page: Page,
   projectId: string,
   ticketNumber: number,
   body: string,
-  author?: string,
+  author?: AuthorRef,
 ): Promise<{ outcome: string; runId?: string }> {
+  const as = await mappedAuthor(page, projectId, author);
   return CommentResult.parse(
     await ok(
       await page.request.post('/dev/fake/comments', {
-        data: { repoPath: REPO, ticketNumber, body, deliver: 'webhook', projectId, ...(author ? { author } : {}) },
+        data: {
+          repoPath: REPO,
+          ticketNumber,
+          body,
+          deliver: 'webhook',
+          projectId,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
+        },
       }),
       201,
       'fake comment',
@@ -856,6 +887,177 @@ export async function podInput(runId: string): Promise<string> {
 export async function podLogLines(runId: string): Promise<string[]> {
   const log = await readFile(`${FAKE_STATE_DIR}/kube/run-${runId}/log`, 'utf8').catch(() => '');
   return log === '' ? [] : log.split('\n');
+}
+
+/**
+ * A fresh provider user for one spec or actor: a random id and login, so specs on the shared fake board never collide
+ * (a provider user id maps to one person per connection).
+ */
+export function newProviderUser(): { providerUserId: string; providerLogin: string } {
+  const tag = randomBytes(5).toString('hex');
+  return { providerUserId: `fake-user-${tag}`, providerLogin: `pu-${tag}` };
+}
+
+/** The roster the fake provider starts with (`plugins/fake` DEFAULT_MEMBERS); written first when no roster file exists. */
+const FAKE_DEFAULT_ROSTER = [
+  { providerUserId: 'fake-user-1', login: 'e2e-1', displayName: 'E2E One', kind: 'user' },
+  { providerUserId: 'fake-user-2', login: 'e2e-2', displayName: 'E2E Two', kind: 'user' },
+  { providerUserId: 'fake-bot-1', login: 'agentdesk[bot]', displayName: 'Agent Desk', kind: 'bot' },
+];
+const FakeRoster = z.object({
+  members: z.array(
+    z.object({ providerUserId: z.string(), login: z.string(), displayName: z.string(), kind: z.string() }),
+  ),
+});
+
+/** Adds a `user` to the fake provider's roster (`<FAKE_STATE_DIR>/members.json`), so the directory can look it up. */
+async function addFakeRosterUser(providerUserId: string, login: string): Promise<void> {
+  const file = `${FAKE_STATE_DIR}/members.json`;
+  const raw = await readFile(file, 'utf8').catch(() => null);
+  const members = raw === null ? FAKE_DEFAULT_ROSTER : FakeRoster.parse(JSON.parse(raw)).members;
+  if (members.some((m) => m.providerUserId === providerUserId)) return;
+  await mkdir(FAKE_STATE_DIR, { recursive: true });
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  await writeFile(
+    tmp,
+    JSON.stringify({ members: [...members, { providerUserId, login, displayName: login, kind: 'user' }] }),
+  );
+  await rename(tmp, file);
+}
+
+/**
+ * Maps a provider user on a connection to an Agent Desk user, as the caller (an admin who holds
+ * `connection-user-mapping:create`). The provider user is first put on the fake provider's roster, which the API looks
+ * it up in; a parallel spec may overwrite the roster file in between, so a "not found" answer is retried.
+ */
+export async function mapProviderUser(
+  api: APIRequestContext,
+  opts: { connectionId: string; providerUserId: string; login: string; userId: string },
+): Promise<void> {
+  const url = `/api/connections/${opts.connectionId}/user-mappings`;
+  let last = '';
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await addFakeRosterUser(opts.providerUserId, opts.login);
+    const res = await api.post(url, { data: { providerUserId: opts.providerUserId, userId: opts.userId } });
+    if (res.status() === 201) return;
+    last = `${res.status()} ${await res.text()}`;
+    if (!last.includes('provider_user_not_found')) break;
+  }
+  throw new Error(`map provider user ${opts.providerUserId} on ${opts.connectionId}: ${last}`);
+}
+
+/** Who a helper comment is from: the signed-in user (omitted), or another person, named by their user id (`userId`). */
+export type AuthorRef = string | { userId: string };
+
+/** Provider users already mapped by `mappedAuthor`, keyed by connection and person: one provider user per person per connection. */
+const mappedAuthors = new Map<string, { providerUserId: string; providerLogin: string }>();
+
+/**
+ * The provider user a helper comment is posted as. A comment starts a run only as a provider user mapped to a person
+ * on the project's code connection, so the first comment of a person maps a new provider user to them (as the signed-in
+ * caller, who holds `connection-user-mapping:create`); later ones reuse it. The person is the signed-in user, or `{ userId }`
+ * for another member (the caller maps them); a plain string names the signed-in user (its handle).
+ */
+async function mappedAuthor(
+  page: Page,
+  projectId: string,
+  author?: AuthorRef,
+): Promise<{ providerUserId: string; providerLogin: string }> {
+  return mappedAuthorOn(page.request, projectId, typeof author === 'object' ? author.userId : undefined);
+}
+
+/**
+ * As `mappedAuthor`, for a caller that holds an API context instead of a page. The person is `userId`, else the user the
+ * context is signed in as; the context's user maps them, so it needs `connection-user-mapping:create` on the connection.
+ */
+export async function mappedAuthorOn(
+  api: APIRequestContext,
+  projectId: string,
+  userId?: string,
+): Promise<{ providerUserId: string; providerLogin: string }> {
+  const project = ProjectDto.parse(await ok(await api.get(`/api/projects/${projectId}`), 200, 'project'));
+  const person = userId ?? AccessDto.parse(await ok(await api.get('/api/me/access'), 200, 'me access')).userId;
+  const key = `${project.codeConnectionId}|${person}`;
+  const known = mappedAuthors.get(key);
+  if (known) return known;
+  const made = newProviderUser();
+  await mapProviderUser(api, {
+    connectionId: project.codeConnectionId,
+    providerUserId: made.providerUserId,
+    login: made.providerLogin,
+    userId: person,
+  });
+  mappedAuthors.set(key, made);
+  return made;
+}
+
+/**
+ * Posts a comment on the fake provider's `code` or `board` side as a provider user (`authorId`, shown as
+ * `authorHandle`), as the caller. `repoPath` defaults to the shared fake repo; `deliver` to the webhook.
+ */
+export async function postFakeComment(
+  api: APIRequestContext,
+  opts: {
+    side: 'code' | 'board';
+    ticketRef: string;
+    body: string;
+    authorHandle: string;
+    authorId?: string;
+    authorKind?: 'user' | 'bot' | 'app' | 'ghost';
+    repoPath?: string;
+    projectId?: string;
+    deliver?: 'webhook' | 'poll';
+  },
+): Promise<z.infer<typeof CommentResult>> {
+  return CommentResult.parse(
+    await ok(
+      await api.post('/dev/fake/comments', {
+        data: {
+          provider: opts.side === 'board' ? 'fake-board' : 'fake',
+          repoPath: opts.repoPath ?? REPO,
+          ticketRef: opts.ticketRef,
+          body: opts.body,
+          author: opts.authorHandle,
+          ...(opts.authorId === undefined ? {} : { authorId: opts.authorId }),
+          authorKind: opts.authorKind ?? 'user',
+          deliver: opts.deliver ?? 'webhook',
+          ...(opts.projectId === undefined ? {} : { projectId: opts.projectId }),
+        },
+      }),
+      201,
+      'fake comment',
+    ),
+  );
+}
+
+/** Posts a comment by a bot, app or ghost author: it carries no provider user id, so it can never map to a person. */
+export async function postBotComment(
+  api: APIRequestContext,
+  opts: {
+    side: 'code' | 'board';
+    ticketRef: string;
+    body: string;
+    authorHandle: string;
+    authorKind: 'bot' | 'app' | 'ghost';
+    repoPath?: string;
+    projectId?: string;
+    deliver?: 'webhook' | 'poll';
+  },
+): Promise<z.infer<typeof CommentResult>> {
+  return postFakeComment(api, opts);
+}
+
+/**
+ * The git identity a run's pod was given (the fake pod logs `agentdesk: git identity <name> <email>`); the last
+ * such line, since a resume logs it again. The email is the last word, the name is the rest.
+ */
+export async function readIdentityLine(runId: string): Promise<{ name: string; email: string }> {
+  const prefix = 'agentdesk: git identity ';
+  const line = (await podLogLines(runId)).filter((l) => l.startsWith(prefix)).at(-1);
+  expect(line, `run ${runId} logged a git identity line`).toBeTruthy();
+  const text = (line ?? '').slice(prefix.length).trim();
+  const at = text.lastIndexOf(' ');
+  return { name: text.slice(0, at), email: text.slice(at + 1) };
 }
 
 // ---- Desk → Agent & settings: shared by the specs that drive the agent screen and its API ----
@@ -1204,7 +1406,15 @@ export async function addFakeBoardTicket(page: Page, boardPath: string): Promise
 /** A comment on a fake-board ticket of the project's board, delivered by `deliver`; `author` is the comment's account. */
 export async function commentOnFakeBoard(
   page: Page,
-  opts: { projectId: string; ticketRef: string; body: string; author: string; deliver: 'webhook' | 'poll' },
+  opts: {
+    projectId: string;
+    ticketRef: string;
+    body: string;
+    author: string;
+    /** The author's provider user id: a command comment starts a run only from a provider user mapped to a person. */
+    authorId?: string;
+    deliver: 'webhook' | 'poll';
+  },
 ): Promise<z.infer<typeof CommentResult>> {
   const project = ProjectDto.parse(await ok(await page.request.get(`/api/projects/${opts.projectId}`), 200, 'project'));
   return CommentResult.parse(
@@ -1216,6 +1426,7 @@ export async function commentOnFakeBoard(
           ticketRef: opts.ticketRef,
           body: opts.body,
           author: opts.author,
+          ...(opts.authorId === undefined ? {} : { authorId: opts.authorId }),
           deliver: opts.deliver,
           projectId: opts.projectId,
         },
@@ -1226,61 +1437,10 @@ export async function commentOnFakeBoard(
   );
 }
 
-// ---- Linked accounts on the Profile page: the dev authorize page hands out one fake account per number ----
-
-/** The name the Profile gives a provider's group (the plugin's display name). */
+/** A provider's display name, as the screens show it. */
 export async function providerNameOf(page: Page, provider: string): Promise<string> {
   const all = z.array(ProviderDto).parse(await ok(await page.request.get('/api/providers'), 200, 'providers'));
   const found = all.find((p) => p.id === provider);
   expect(found, `provider ${provider} is installed`).toBeTruthy();
   return found?.displayName ?? provider;
-}
-
-/** The provider's group on the Profile page: a region named after the provider. */
-export function linkedGroup(page: Page, providerName: string): Locator {
-  return page.getByRole('region', { name: providerName, exact: true });
-}
-
-/**
- * Opens Profile, presses the provider's Link (or "Link another") button and finishes the dev authorize page as fake
- * account `accountNo`. Ends on Profile with the link result shown; it asserts nothing about that result.
- */
-export async function startFakeLink(page: Page, provider: 'fake' | 'fake-board', accountNo: number): Promise<void> {
-  const group = linkedGroup(page, await providerNameOf(page, provider));
-  await page.goto('/profile');
-  // First paint of Profile waits for the access, providers and linked-accounts reads, and the Vite dev server may still
-  // be re-optimising its dependencies (the page reloads) on a loaded pod: the region is there, only late.
-  await expect(group).toBeVisible({ timeout: 30_000 });
-  await group.getByRole('button', { name: /^Link( another .* account)?$/ }).click();
-  await page.waitForURL(/\/dev\/fake\/authorize\?/);
-  const url = new URL(page.url());
-  url.searchParams.set('account', String(accountNo));
-  await page.goto(url.toString());
-  await page.getByRole('button', { name: `Continue as account ${accountNo}`, exact: true }).click();
-  await page.waitForURL(/\/profile(\?|$)/);
-}
-
-/** Links fake account `accountNo` (login `e2e-<n>`) to the signed-in person and returns its row. */
-export async function linkFakeAccount(
-  page: Page,
-  provider: 'fake' | 'fake-board',
-  accountNo: number,
-): Promise<{ id: string; login: string }> {
-  await startFakeLink(page, provider, accountNo);
-  const login = `e2e-${accountNo}`;
-  // The banner renders only once Profile is 'ready' (access, providers and linked-accounts reads done), after a full page
-  // load: on a loaded pod that is as late as the first paint startFakeLink waits 30 s for.
-  await expect(page.getByText(`Linked @${login}`, { exact: true })).toBeVisible({ timeout: 30_000 });
-  const groups = LinkedAccountsDto.parse(
-    await ok(await page.request.get('/api/me/linked-accounts'), 200, 'linked accounts'),
-  );
-  const row = groups.find((g) => g.provider === provider)?.accounts.find((a) => a.login === login);
-  expect(row, `${login} is linked at ${provider}`).toBeTruthy();
-  return { id: row?.id ?? '', login };
-}
-
-/** Unlinks one of the signed-in person's linked accounts through the API (setup, not the UI). */
-export async function unlinkFakeAccount(page: Page, linkedAccountId: string): Promise<void> {
-  const res = await page.request.delete(`/api/me/linked-accounts/${linkedAccountId}`);
-  expect([200, 204], `unlink ${linkedAccountId}: ${res.status()} ${await res.text()}`).toContain(res.status());
 }

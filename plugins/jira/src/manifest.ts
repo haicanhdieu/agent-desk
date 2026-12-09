@@ -2,7 +2,7 @@ import type { ProviderManifest } from '@agentdesk/plugin-sdk';
 
 export const jiraManifest: ProviderManifest = {
   id: 'jira',
-  contractVersion: '1.0.0',
+  contractVersion: '2.0.0',
   displayName: 'Jira',
   logo: null,
   // Jira has no code side; the label is never shown for a board-only provider.
@@ -21,16 +21,9 @@ export const jiraManifest: ProviderManifest = {
       ],
       actsAsPerson: false,
     },
-    {
-      id: 'person',
-      label: 'Sign in with Atlassian',
-      description: 'Agent Desk acts as you after you authorize it on Atlassian. Comments show your name.',
-      kind: 'redirect',
-      actsAsPerson: true,
-    },
   ],
   intake: ['webhook', 'polling'],
-  offers: { code: false, board: true, identity: true },
+  offers: { code: false, board: true, directory: true },
   secretShapes: ['ATATT3[A-Za-z0-9_=-]{20,}'],
   webhookTip: 'Webhooks need a Jira account that is allowed to create webhooks (Jira admin).',
   docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-jira.md',

@@ -18,16 +18,6 @@ export const Route = createFileRoute('/provider-return/$kind/$provider')({
 });
 
 function ProviderReturnPage() {
-  const { kind, provider } = Route.useParams();
-  // beforeLoad refused any other kind
-  const flow = kind === 'link' ? 'link' : 'connect';
-  const state = useProviderReturn(flow, provider);
-  return (
-    <ProviderReturn
-      state={state}
-      what={flow === 'link' ? 'account link' : 'connection'}
-      restartHref={flow === 'link' ? '/profile' : '/'}
-      restartLabel={flow === 'link' ? 'Back to Profile' : 'Back to Agent Desk'}
-    />
-  );
+  const state = useProviderReturn();
+  return <ProviderReturn state={state} what="connection" restartHref="/" restartLabel="Back to Agent Desk" />;
 }

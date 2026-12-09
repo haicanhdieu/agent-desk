@@ -27,6 +27,8 @@ type Story = StoryObj<typeof meta>;
 export const Working: Story = {};
 /** A connection made as a person: "API token, as kim.hale@harborlabs.dev". */
 export const WorkingAsPerson: Story = { args: { connection: jiraWorking, provider: jira } };
+/** A viewer who may read mappings gets "Provider users" in the row menu of a working connection. */
+export const WorkingProviderUsers: Story = { args: { onProviderUsers: fn() } };
 export const NeedsReconnect: Story = { args: { connection: jiraNeedsReconnect, provider: jira } };
 /** Without the permission to manage connections the row still says what is wrong, with no button. */
 export const NeedsReconnectReadOnly: Story = {

@@ -20,6 +20,13 @@ describe('Jira provider contract', () => {
       { method: 'POST', url: `${SITE}/rest/api/3/search/approximate-count`, status: 200, body: { count: 3 } },
       { method: 'POST', url: `${SITE}/rest/api/3/search/jql`, status: 200, body: json('search.comments.json') },
       { method: 'GET', url: /\/rest\/api\/3\/issue\/ABC-12\?/, status: 200, body: json('issue.json') },
+      {
+        method: 'GET',
+        url: `${SITE}/rest/api/3/users/search?maxResults=100`,
+        status: 200,
+        body: [json('myself.json')],
+      },
+      { method: 'GET', url: /\/rest\/api\/3\/user\?accountId=/, status: 404 },
     ]);
     // Jira keeps the site hooks: a POST adds one, a GET lists them, so "registering twice" can be counted.
     const hooks: { url: string }[] = [];
@@ -36,7 +43,7 @@ describe('Jira provider contract', () => {
       return t.fetch(input, init);
     };
     const deps: PluginDeps = {
-      config: { JIRA_CLIENT_ID: 'cid', JIRA_CLIENT_SECRET: 'csecret' },
+      config: {},
       fetch: fetchWithHooks,
       now: () => new Date('2026-11-12T10:00:00Z'),
       publicOrigin: 'https://desk.test',
@@ -70,6 +77,7 @@ describe('Jira provider contract', () => {
         boardPath: 'ABC',
         ticketRef: 'ABC-12',
         form: { methodId: 'token', fields: { site: 'acme.atlassian.net', email: 'mia@example.com', apiToken } },
+        directory: { scope: '' },
       },
     });
 

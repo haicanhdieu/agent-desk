@@ -15,6 +15,10 @@ const FakeWebhookBody = z.object({
   ticketKind: z.enum(['issue', 'pr']).optional(),
   body: z.string(),
   author: z.string(),
+  /** The author's provider user id; absent gives an event without `authorId`. */
+  authorId: z.string().optional(),
+  /** A bot, app or ghost author carries no `authorId` into the event. */
+  authorKind: z.enum(['user', 'bot', 'app', 'ghost']).default('user'),
   authorTrusted: z.boolean().default(true),
   createdAt: z.string().optional(),
   /** The connection's external id (`fake-<orgId>`); defaults to the shared id. */
@@ -68,7 +72,7 @@ export function createWebhookPart(defaultSecret: string, now: () => Date): Webho
           ...(b.ticketKind ? { ticketKind: b.ticketKind } : {}),
           body: b.body,
           author: b.author,
-          authorId: b.author,
+          ...(b.authorId && b.authorKind === 'user' ? { authorId: b.authorId } : {}),
           authorTrusted: b.authorTrusted,
           createdAt: b.createdAt ?? now().toISOString(),
         },

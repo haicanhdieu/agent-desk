@@ -9,6 +9,7 @@ describe('runOwnerLogFields', () => {
       origin: 'human',
       outcome: 'owner',
       ownerUserId: 'u1',
+      providerUserId: '42',
     });
   });
 
@@ -28,7 +29,7 @@ describe('runOwnerLogFields', () => {
       event,
       'agentdesk[bot]',
     );
-    expect(fields).toEqual({ origin: 'human', outcome: 'ignored_owner_unlinked' });
+    expect(fields).toEqual({ origin: 'human', outcome: 'ignored_owner_unlinked', providerUserId: '42' });
     expect(JSON.stringify(fields)).not.toContain('alice');
   });
 

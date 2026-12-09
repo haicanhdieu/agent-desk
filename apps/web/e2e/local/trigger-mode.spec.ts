@@ -29,7 +29,8 @@ import {
   addFakeBoardTicket,
   fakeBoardExternalId,
   finishFakeAuthorize,
-  linkFakeAccount,
+  mapProviderUser,
+  newProviderUser,
   asPlatformAdmin,
   connectFake,
   connectFakeBoard,
@@ -74,6 +75,7 @@ interface World {
   orgId: string;
   slug: string;
   handle: string;
+  userId: string;
   ctx: BrowserContext;
   page: Page;
 }
@@ -101,8 +103,8 @@ test.beforeAll(async ({ browser, request }) => {
     await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
     const page = await ctx.newPage();
     const handle = `tm-owner-${TAG}`;
-    await inviteAndSignIn(page, pa, org.id, handle, 'owner', { type: 'org' });
-    world = { pa, orgId: org.id, slug, handle, ctx, page };
+    const { userId } = await inviteAndSignIn(page, pa, org.id, handle, 'owner', { type: 'org' });
+    world = { pa, orgId: org.id, slug, handle, userId, ctx, page };
   } catch (error) {
     await ctx.close().catch(() => null);
     await pa.dispose();
@@ -124,13 +126,32 @@ interface Conn {
   /** The connection's handle at the fake provider, the key of its hooks and scripted outcomes. */
   externalId: string;
   account: number;
+  /** The provider user mapped to the owner on this connection: a comment of theirs starts a run as the owner. */
+  commenter: Commenter;
+}
+
+interface Commenter {
+  login: string;
+  id: string;
+}
+
+/** Maps the org owner to a new provider user on the connection; a comment starts a run only as a mapped provider user. */
+async function mapOwner(connectionId: string): Promise<Commenter> {
+  const { providerUserId, providerLogin } = newProviderUser();
+  await mapProviderUser(w().page.request, {
+    connectionId,
+    providerUserId,
+    login: providerLogin,
+    userId: w().userId,
+  });
+  return { login: providerLogin, id: providerUserId };
 }
 
 /** A new per-target (`person`) or app-level (`app`) fake connection on a random account. */
 async function freshConn(method: 'person' | 'app' = 'person'): Promise<Conn> {
   const account = randomInt(100_000, 999_999);
   const dto = await connectFake(w().page, method, account);
-  return { dto, externalId: `fake-${account}`, account };
+  return { dto, externalId: `fake-${account}`, account, commenter: await mapOwner(dto.id) };
 }
 
 interface Proj {
@@ -230,9 +251,16 @@ async function newIssue(): Promise<number> {
 }
 
 /** A command comment stored at the provider; no webhook is sent and nothing polls it yet. */
-async function storeComment(ticketNumber: number): Promise<string> {
+async function storeComment(conn: Conn, ticketNumber: number): Promise<string> {
   const res = await w().page.request.post('/dev/fake/comments', {
-    data: { repoPath: REPO, ticketNumber, body: TRIGGER, author: w().handle, deliver: 'poll' },
+    data: {
+      repoPath: REPO,
+      ticketNumber,
+      body: TRIGGER,
+      author: conn.commenter.login,
+      authorId: conn.commenter.id,
+      deliver: 'poll',
+    },
   });
   return CommentStored.parse(await ok(res, 201, 'fake comment')).commentId;
 }
@@ -252,7 +280,8 @@ async function deliver(
       ticketRef: String(ticketNumber),
       ticketKind: 'issue',
       body: TRIGGER,
-      author: w().handle,
+      author: conn.commenter.login,
+      authorId: conn.commenter.id,
       authorAssociation: 'OWNER',
       createdAt: new Date().toISOString(),
       externalId: conn.externalId,
@@ -270,7 +299,7 @@ async function deliver(
 /** Stores a command comment on a new ticket and delivers it as a webhook. */
 async function webhookComment(conn: Conn): Promise<{ ticketNumber: number; commentId: string; res: APIResponse }> {
   const ticketNumber = await newIssue();
-  const commentId = await storeComment(ticketNumber);
+  const commentId = await storeComment(conn, ticketNumber);
   return { ticketNumber, commentId, res: await deliver(conn, ticketNumber, commentId) };
 }
 
@@ -306,8 +335,8 @@ interface BoardSide {
   board: ConnectionDto;
   /** The board connection's handle at the fake board, the key of its hooks. */
   boardExternalId: string;
-  /** The commenter of the fake board account linked to the owner. */
-  author: string;
+  /** The provider user mapped to the owner on the board connection. */
+  author: Commenter;
 }
 
 async function boardSide(): Promise<BoardSide> {
@@ -315,13 +344,11 @@ async function boardSide(): Promise<BoardSide> {
   const code = await freshConn();
   const email = `tm-${TAG}-${randomBytes(3).toString('hex')}@board.test`;
   const board = await connectFakeBoard(page, { email });
-  const account = randomInt(100_000, 999_999);
-  await linkFakeAccount(page, 'fake-board', account);
   return {
     code,
     board,
     boardExternalId: fakeBoardExternalId(FAKE_BOARD_SITE, email),
-    author: `fake-board-acct-${account}`,
+    author: await mapOwner(board.id),
   };
 }
 
@@ -362,7 +389,15 @@ async function boardWebhookComment(s: BoardSide): Promise<{ ticketRef: string; r
   const { page } = w();
   const ticketRef = await addFakeBoardTicket(page, BOARD_PATH);
   const stored = await page.request.post('/dev/fake/comments', {
-    data: { provider: 'fake-board', repoPath: BOARD_PATH, ticketRef, body: TRIGGER, author: s.author, deliver: 'poll' },
+    data: {
+      provider: 'fake-board',
+      repoPath: BOARD_PATH,
+      ticketRef,
+      body: TRIGGER,
+      author: s.author.login,
+      authorId: s.author.id,
+      deliver: 'poll',
+    },
   });
   const { commentId } = CommentStored.parse(await ok(stored, 201, 'fake board comment'));
   const payload = Buffer.from(
@@ -373,7 +408,8 @@ async function boardWebhookComment(s: BoardSide): Promise<{ ticketRef: string; r
       ticketRef,
       ticketKind: 'issue',
       body: TRIGGER,
-      author: s.author,
+      author: s.author.login,
+      authorId: s.author.id,
       authorTrusted: true,
       createdAt: new Date().toISOString(),
       externalId: s.boardExternalId,
@@ -715,7 +751,7 @@ test.describe('BR-15: a comment on a Polling side starts a run after its next po
   test('TC-15.1: a comment on a Polling side starts a run after Check now', async () => {
     const p = await projectOn(await freshConn(), { runnable: true });
     const ticket = await newIssue();
-    await storeComment(ticket);
+    await storeComment(p.conn, ticket);
 
     const page = await openDesk(p.id);
     const polled = page.waitForResponse(
@@ -732,7 +768,7 @@ test.describe('BR-15: a comment on a Polling side starts a run after its next po
   test('TC-15.2: before any poll a comment on a Polling side has started no run', async () => {
     const p = await projectOn(await freshConn(), { runnable: true });
     const ticket = await newIssue();
-    await storeComment(ticket);
+    await storeComment(p.conn, ticket);
 
     await expectNoRun(p.id, ticket);
   });
@@ -762,7 +798,7 @@ test.describe('BR-16: a webhook delivered to a Polling side is ignored', () => {
     const conn = await freshConn();
     const p = await projectOn(conn, { runnable: true });
     const ticketNumber = await newIssue();
-    const commentId = await storeComment(ticketNumber);
+    const commentId = await storeComment(conn, ticketNumber);
 
     const res = await deliver(conn, ticketNumber, commentId, `wrong-${WEBHOOK_SECRET}`);
     expect(res.status(), await res.text()).toBe(401);
@@ -910,7 +946,7 @@ test.describe('BR-25: a comment posted shortly before the switch to Webhook', ()
   test('TC-25.1: a comment posted before the switch starts exactly one run, without a further poll', async () => {
     const p = await projectOn(await freshConn(), { runnable: true });
     const ticket = await newIssue();
-    await storeComment(ticket);
+    await storeComment(p.conn, ticket);
     pending = { p, ticket };
 
     const res = await saveMode(p.id, 'webhook');
@@ -1200,7 +1236,7 @@ test.describe('BR-31: hooks are kept when a side switches to Polling or its proj
     const p = await projectOn(conn, { mode: 'webhook', runnable: true });
     expect((await saveMode(p.id, 'polling')).status()).toBe(200);
     const ticket = await newIssue();
-    await storeComment(ticket);
+    await storeComment(conn, ticket);
     await expectNoRun(p.id, ticket);
 
     const page = await openDesk(p.id);

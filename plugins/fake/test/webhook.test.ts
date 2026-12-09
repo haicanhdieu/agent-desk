@@ -9,6 +9,7 @@ const body = JSON.stringify({
   ticketRef: '1',
   body: '/fix',
   author: 'me',
+  authorId: 'me',
 });
 const part = createWebhookPart('dev', now);
 const signed = (rawBody: string, secret = 'dev') => ({ [FAKE_SIGNATURE_HEADER]: fakeSignature(secret, rawBody) });

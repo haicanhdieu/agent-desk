@@ -47,7 +47,7 @@ describe('provider registry', () => {
     const l = log();
     const registry = createProviderRegistry({
       enabled: ['alpha-code', 'beta-code'],
-      packages: [stubProviderPackage({ id: 'alpha', contractVersion: '2.0.0' }), stubProviderPackage({ id: 'beta' })],
+      packages: [stubProviderPackage({ id: 'alpha', contractVersion: '1.0.0' }), stubProviderPackage({ id: 'beta' })],
       deps,
       log: l,
     });
@@ -55,25 +55,25 @@ describe('provider registry', () => {
     expect(registry.list().map((p) => p.manifest.id)).toEqual(['beta']);
     expect(l.warn).toHaveBeenCalledTimes(1);
     const [fields] = l.warn.mock.calls[0] ?? [];
-    expect(fields).toMatchObject({ provider: 'alpha', contractVersion: '2.0.0' });
+    expect(fields).toMatchObject({ provider: 'alpha', contractVersion: '1.0.0' });
   });
 
-  it('identity is installed with any capability of the provider', () => {
+  it('directory is installed with any capability of the provider', () => {
     const registry = createProviderRegistry({
       enabled: ['alpha-board'],
-      packages: [stubProviderPackage({ id: 'alpha', offers: { code: true, board: true, identity: true } })],
+      packages: [stubProviderPackage({ id: 'alpha', offers: { code: true, board: true, directory: true } })],
       deps,
       log: log(),
     });
-    expect(registry.get('alpha')?.capabilities).toEqual({ code: false, board: true, identity: true });
+    expect(registry.get('alpha')?.capabilities).toEqual({ code: false, board: true, directory: true });
   });
 
   it('fake-board and fake-board-board resolve to different providers', () => {
     const registry = createProviderRegistry({
       enabled: ['fake-board', 'fake-board-board'],
       packages: [
-        stubProviderPackage({ id: 'fake', offers: { code: false, board: true, identity: false } }),
-        stubProviderPackage({ id: 'fake-board', offers: { code: false, board: true, identity: false } }),
+        stubProviderPackage({ id: 'fake', offers: { code: false, board: true } }),
+        stubProviderPackage({ id: 'fake-board', offers: { code: false, board: true } }),
       ],
       deps,
       log: log(),
@@ -140,7 +140,7 @@ describe('provider registry', () => {
     );
     expect(registry.list().map((p) => p.manifest.id)).toEqual(['jira', 'trello']);
     expect(registry.list().map((p) => p.manifest.displayName)).toEqual(['Jira', 'Trello']);
-    expect(registry.get('jira')?.capabilities).toEqual({ code: false, board: true, identity: true });
-    expect(registry.get('trello')?.capabilities).toEqual({ code: false, board: true, identity: true });
+    expect(registry.get('jira')?.capabilities).toEqual({ code: false, board: true, directory: true });
+    expect(registry.get('trello')?.capabilities).toEqual({ code: false, board: true, directory: true });
   });
 });

@@ -38,6 +38,9 @@ const TENANT_PERMISSIONS = [
   'project-audit:read',
   'resource-allocation:read',
   'resource-allocation:update',
+  'connection-user-mapping:read',
+  'connection-user-mapping:create',
+  'connection-user-mapping:delete',
 ] as const;
 
 const PLATFORM_PERMISSIONS = [
@@ -90,6 +93,9 @@ const ORG_LEVEL = new Set<string>([
   'audit:read',
   'resource-allocation:read',
   'resource-allocation:update',
+  'connection-user-mapping:read',
+  'connection-user-mapping:create',
+  'connection-user-mapping:delete',
 ]);
 
 function levelOf(permission: Permission): PermissionLevel {

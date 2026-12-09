@@ -14,7 +14,8 @@ import {
   createOrg,
   createProjectWith,
   inviteAndSignIn,
-  linkFakeAccount,
+  mapProviderUser,
+  newProviderUser,
   ok,
   providerNameOf,
   runHeader,
@@ -52,6 +53,7 @@ interface World {
   memUserId: string;
   /** The `fake-board` commenter name of the member. */
   memBoardAuthor: string;
+  memBoardAuthorId: string;
 }
 
 let world: World;
@@ -117,8 +119,13 @@ test.beforeAll(async ({ browser, request }) => {
       ),
     );
     const mem = await person('member', 'mem');
-    const n = accountNo();
-    await linkFakeAccount(mem.page, 'fake-board', n);
+    const boardUser = newProviderUser();
+    await mapProviderUser(owner.page.request, {
+      connectionId: board.id,
+      providerUserId: boardUser.providerUserId,
+      login: boardUser.providerLogin,
+      userId: mem.userId,
+    });
     world = {
       pa,
       slug,
@@ -126,7 +133,8 @@ test.beforeAll(async ({ browser, request }) => {
       owner: owner.page,
       mem: mem.page,
       memUserId: mem.userId,
-      memBoardAuthor: `fake-board-acct-${n}`,
+      memBoardAuthor: boardUser.providerLogin,
+      memBoardAuthorId: boardUser.providerUserId,
     };
   } catch (error) {
     await Promise.all(contexts.map((c) => c.close().catch(() => null)));
@@ -149,6 +157,7 @@ async function startBoardRun(): Promise<{ run: RunDto; ticketRef: string }> {
     ticketRef,
     body: TRIGGER,
     author: world.memBoardAuthor,
+    authorId: world.memBoardAuthorId,
     deliver: 'webhook',
   });
   expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();

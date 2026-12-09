@@ -908,6 +908,34 @@ export const DeskAgentConnectionUnavailable: Story = connectionBoard(
   'Repository and board, the board tool is unavailable',
   'unavailable',
 );
+export const DeskAgentConnectionMissing: Story = {
+  name: 'Repository and board, the board connection was removed',
+  render: () => (
+    <AgentShell crumb="Repository and board">
+      <DeskAgentScreen
+        frame={deskFrame}
+        limits={agentLimits}
+        agents={agentList()}
+        tab="github"
+        connectionPanel={{
+          repository: {
+            connection: 'GitHub, harbor-labs',
+            health: 'working',
+            repo: 'harbor-labs/invoicer-api',
+            defaultBranch: 'main',
+          },
+          board: {
+            connection: '',
+            health: 'working',
+            name: 'ACME',
+            missing: true,
+            connectHref: '/o/harbor-labs/settings/connections',
+          },
+        }}
+      />
+    </AgentShell>
+  ),
+};
 
 // Trigger mode per side (#434): one row for a same-connection project, a row per side for a mixed one, and every
 // state of the hook (spec "UI and Storybook"). Reasons and fixes come from `webhookReasonCopy`.

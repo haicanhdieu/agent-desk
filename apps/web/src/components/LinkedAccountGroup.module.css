@@ -1,4 +1,4 @@
-/* Profile page: the column, the sections, one card per provider and one per sign-in method. */
+/* Profile page: the column, the sections and one card per sign-in method. */
 .narrow {
   width: 100%;
   max-width: 760px;
@@ -16,10 +16,6 @@
   font-weight: 600;
   margin: 0;
 }
-.intro {
-  margin: 0;
-  font-size: var(--fs-13_5);
-}
 .list {
   list-style: none;
   margin: 0;
@@ -32,85 +28,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-/* One provider: its heading, its accounts, then what to do next. */
-.group {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-10);
-  background: var(--panel);
-  overflow: hidden;
-}
-.head {
-  padding: 14px 16px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.name {
-  flex: 1 1 auto;
-  margin: 0;
-  font-size: var(--fs-15);
-  font-weight: 600;
-}
-.rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-.row {
-  padding: 12px 16px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.who {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.login {
-  font-family: var(--mono);
-  font-size: var(--fs-12_5);
-  overflow-wrap: anywhere;
-}
-.linkedAt {
-  color: var(--faint);
-  font-size: var(--fs-12_5);
-}
-.notLinked {
-  padding: 0 16px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.neededBy {
-  color: var(--faint);
-  font-size: var(--fs-12_5);
-  overflow-wrap: anywhere;
-}
-.actions {
-  padding: 12px 16px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-.note {
-  margin: 0;
-  max-width: 60ch;
-  color: var(--muted);
-  font-size: var(--fs-12_5);
-}
-.unavailableNote {
-  padding: 12px 16px;
-  border-top: 1px solid var(--line);
 }
 
 /* One sign-in method. */
@@ -141,28 +58,6 @@
   font-size: var(--fs-12_5);
 }
 
-/* The unlink confirm. */
-.confirmBody {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.confirmText {
-  margin: 0;
-  font-size: var(--fs-13_5);
-}
 .request {
   font-size: var(--fs-12);
-}
-
-/* Phone: single column; a row's action drops under the handle. */
-@media (max-width: 639px) {
-  .row {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-  }
-  .who {
-    width: 100%;
-  }
 }

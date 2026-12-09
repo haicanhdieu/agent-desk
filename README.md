@@ -53,7 +53,8 @@ devbox run db-reset   # wipe local Postgres, Temporal and fake-provider state
 ### Run a ticket locally with the fake provider
 
 1. In the setup flow, choose the **fake** connection and the repo `dev/demo`. Add any string as the agent credential, add the `code-review` skill, and create a rule `code-review`.
-2. Create a ticket and post a comment as if it came from the provider:
+2. Map the commenter: a comment starts a run only when its author is mapped to an Agent Desk user. Open Settings > Connections, choose **Provider users** in the fake connection's menu, and map the fake user `e2e-1` to yourself ([ADR 0051](docs/adr/0051-provider-user-mapping-replaces-account-linking.md)).
+3. Create a ticket and post a comment as if it came from the provider:
 
 ```bash
 curl -c cookies.txt -o /dev/null 'http://localhost:3000/auth/dev-login?handle=me&redirect=/'
@@ -64,10 +65,10 @@ curl -s -X POST http://localhost:3000/dev/fake/tickets \
 
 curl -s -X POST http://localhost:3000/dev/fake/comments \
   -H 'content-type: application/json' -b cookies.txt \
-  -d '{"repoPath":"dev/demo","ticketNumber":1,"body":"/code-review please","deliver":"webhook"}'
+  -d '{"repoPath":"dev/demo","ticketNumber":1,"body":"/code-review please","author":"e2e-1","authorId":"fake-user-1","deliver":"webhook"}'
 ```
 
-3. The run appears in the dashboard and reaches **Idle**. Attach to its terminal, type `ok`, and press Enter. Then click **Finish**.
+4. The run appears in the dashboard and reaches **Idle**. Attach to its terminal, type `ok`, and press Enter. Then click **Finish**.
 
 ### Use a real GitHub repository
 

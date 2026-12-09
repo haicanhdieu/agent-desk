@@ -96,6 +96,7 @@ test.describe('tab names', () => {
       'Projects',
       'Members',
       'Invitations',
+      'Connections',
       'Audit log',
       'General',
       'Resources',

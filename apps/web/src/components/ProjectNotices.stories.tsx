@@ -11,7 +11,7 @@ const pick = (id: string) => {
 const meta = {
   title: 'Components/ProjectNotices',
   component: ProjectNotices,
-  args: { needsReconnect: [], unavailable: [], unlinked: [] },
+  args: { needsReconnect: [], unavailable: [] },
   decorators: [
     (S) => (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 960 }}>
@@ -29,12 +29,15 @@ export const NeedsReconnect: Story = {
 /** A person who may not connect tools: the same message, no action. */
 export const NeedsReconnectNoAction: Story = { args: { needsReconnect: [pick('jira')] } };
 export const Unavailable: Story = { args: { unavailable: [pick('trello')] } };
-/** The person has no linked account at the board's provider: Link goes to their profile. */
-export const Unlinked: Story = { args: { unlinked: [pick('jira')], projectName: 'invoicer-api' } };
-/** A project whose board and code host differ: one notice per provider the person has not linked. */
-export const UnlinkedMixed: Story = {
-  args: { unlinked: [pick('jira'), pick('gitlab')], projectName: 'invoicer-api' },
+/** The project's board connection was removed: an admin can go to Connections. */
+export const Missing: Story = {
+  args: {
+    missing: [{ provider: pick('jira'), kind: 'board' }],
+    connectionsHref: '/o/harbor-labs/settings/connections',
+  },
 };
+/** A person who may not connect tools: the same message, no action. */
+export const MissingNoAction: Story = { args: { missing: [{ provider: pick('github'), kind: 'repository' }] } };
 export const Both: Story = {
   args: {
     needsReconnect: [pick('github')],

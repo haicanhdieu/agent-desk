@@ -151,7 +151,7 @@ describe('pollEvents', () => {
           comments: [
             {
               id: '10100',
-              author: { accountId: 'a1', displayName: 'Mia Krystof' },
+              author: { accountId: 'a1', displayName: 'Mia Krystof', accountType: 'atlassian' },
               body: 'Newest, missing from the search result',
               created: '2026-11-12T09:00:00.000+0000',
             },
@@ -163,6 +163,23 @@ describe('pollEvents', () => {
     expect(result.kind === 'events' && result.events.map((e) => e.commentId)).toEqual(['10100']);
     const fetched = calls.find((c) => c.method === 'GET');
     expect(fetched?.url).toContain('orderBy=-created');
+  });
+
+  it('gives an app or customer author no authorId', async () => {
+    const search = fixture('search.comments.json') as {
+      issues: { fields: { comment: { comments: { author: unknown }[] } } }[];
+    };
+    const [older, newer] = search.issues[0]!.fields.comment.comments;
+    older!.author = { accountId: 'app-1', displayName: 'Slack for Jira', accountType: 'app' };
+    newer!.author = { accountId: 'cust-1', displayName: 'Help Seeker', accountType: 'customer' };
+    const { board } = boardOf([{ method: 'POST', url: `${SITE}/rest/api/3/search/jql`, status: 200, body: search }]);
+    const result = await board.pollEvents(ctx, {
+      boardPath: 'ABC',
+      cursor: { since: '2026-10-01T00:00:00.000Z', etag: null },
+    });
+    const events = result.kind === 'events' ? result.events : [];
+    expect(events.length).toBeGreaterThan(0);
+    for (const e of events) expect(e).not.toHaveProperty('authorId');
   });
 
   it('does not fetch the comments again when the search result is complete', async () => {

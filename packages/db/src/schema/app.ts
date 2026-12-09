@@ -82,6 +82,38 @@ export const webhookTargets = pgTable(
 );
 export type WebhookTargetRow = typeof webhookTargets.$inferSelect;
 
+/**
+ * An admin-managed mapping from a stable provider user id on one connection to an Agent Desk user. Rows are never
+ * edited (a change is delete and create), so the app role has no UPDATE grant (migration 0062).
+ */
+export const providerUserMappings = pgTable(
+  'provider_user_mappings',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id').notNull(),
+    connectionId: uuid('connection_id')
+      .notNull()
+      .references(() => connections.id, { onDelete: 'cascade' }),
+    providerUserId: text('provider_user_id').notNull(),
+    /** Display only; set server-side from the plugin's lookupUser login. */
+    label: text('label').notNull().default(''),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    createdBy: text('created_by').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    unique('provider_user_mappings_connection_provider_user_key').on(t.connectionId, t.providerUserId),
+    index('provider_user_mappings_org_user_idx').on(t.orgId, t.userId),
+    check(
+      'provider_user_mappings_provider_user_id_check',
+      sql`${t.providerUserId} <> '' and char_length(${t.providerUserId}) <= 255`,
+    ),
+    orgPolicy(),
+  ],
+);
+
 export const projects = pgTable(
   'projects',
   {
@@ -275,6 +307,10 @@ export const inboundEvents = pgTable(
     outcome: text('outcome').notNull(),
     ticketRef: text('ticket_ref'),
     author: text('author'),
+    /** Provider user id of the event author (null when the event carried none). */
+    authorExternalId: text('author_external_id'),
+    /** The Agent Desk user the author id maps to; null when there is no mapping. */
+    mappedUserId: text('mapped_user_id'),
     command: text('command'),
     detail: text('detail'),
     /** Which side of the project the delivery matched: 'board' or 'code'; null when not resolved. */

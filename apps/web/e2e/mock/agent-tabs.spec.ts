@@ -44,9 +44,10 @@ const webhook = (page: Page) => page.getByRole('radio', { name: 'Webhook' });
 const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });
 const idleField = (page: Page) => page.getByLabel('End idle runs after');
 
-async function openAgentPage(page: Page, search = ''): Promise<void> {
+async function openAgentPage(page: Page, search = '', title = 'Agents'): Promise<void> {
   await page.goto(`${agentPage}${search}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Agents' })).toBeVisible();
+  // Each destination titles the page (#365): the address with tab=limits opens the page titled Limits.
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 }
 
 test.describe('BR-55: the Project menu destinations', () => {
@@ -73,7 +74,7 @@ test.describe('BR-55: the Project menu destinations', () => {
     // #365: the supporting copy is the page header's row, above the details, and the panel draws no heading of its own.
     const connectionTitle = page.getByRole('heading', { level: 1, name: 'Repository and board', exact: true });
     await expect(connectionTitle.locator('xpath=ancestor::header[1]')).toContainText(
-      'Where commands come from and where agents write.',
+      'Where commands come from, and where agents write.',
     );
     await expect(page.getByRole('heading', { level: 2, name: 'Repository and board' })).toHaveCount(0);
     await expect(webhook(page)).toBeVisible();
@@ -121,7 +122,7 @@ test.describe('BR-56: destination URLs and keyboard', () => {
   });
 
   test('TC-56.3: the address with tab=limits opens Limits', async ({ page }) => {
-    await openAgentPage(page, '?tab=limits');
+    await openAgentPage(page, '?tab=limits', 'Limits');
     await expectAgentDestination(page, 'Limits');
     await expect(limitsField(page)).toBeVisible();
   });
@@ -232,7 +233,7 @@ test.describe('BR-58: changing destination drops the pane', () => {
   });
 
   test('TC-58.4: an unsaved Limits edit is dropped on the way back; saved values stay', async ({ page }) => {
-    await openAgentPage(page, '?tab=limits');
+    await openAgentPage(page, '?tab=limits', 'Limits');
     await expect(idleField(page)).toHaveValue('30');
     await idleField(page).fill('90');
     await page.getByRole('button', { name: 'Save limits' }).click();
@@ -271,7 +272,7 @@ test.describe('BR-59: per-destination errors', () => {
   });
 
   test('TC-59.3: a refused Limits save shows field errors and leaves Agents loading and saving', async ({ page }) => {
-    await openAgentPage(page, '?tab=limits');
+    await openAgentPage(page, '?tab=limits', 'Limits');
     await idleField(page).fill('2');
     await page.getByRole('button', { name: 'Save limits' }).click();
     await expect(page.getByText('Idle runs must end after between 5 minutes and 7 days')).toBeVisible();

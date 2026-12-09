@@ -4762,78 +4762,6 @@
    "title": "Profile (failed to load)",
    "expand": "fill"
   },
-  "ProfileEmpty.dc.html": {
-   "x": 0,
-   "y": 146380,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (nothing to link)",
-   "expand": "fill"
-  },
-  "ProfileLinking.dc.html": {
-   "x": 1520,
-   "y": 146380,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (linking)",
-   "expand": "fill"
-  },
-  "ProfileLinkAnother.dc.html": {
-   "x": 3040,
-   "y": 146380,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (linking another account)",
-   "expand": "fill"
-  },
-  "ProfileLinkRefused.dc.html": {
-   "x": 0,
-   "y": 147360,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (link refused, another user)",
-   "expand": "fill"
-  },
-  "ProfileLinkRefusedOwn.dc.html": {
-   "x": 1520,
-   "y": 147360,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (link refused, already yours)",
-   "expand": "fill"
-  },
-  "ProfileUnavailable.dc.html": {
-   "x": 3040,
-   "y": 147360,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (provider unavailable)",
-   "expand": "fill"
-  },
-  "ProfileUnlinkConfirm.dc.html": {
-   "x": 0,
-   "y": 148340,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (unlink, confirm)",
-   "expand": "fill"
-  },
-  "ProfileUnlinking.dc.html": {
-   "x": 1520,
-   "y": 148340,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (unlinking)",
-   "expand": "fill"
-  },
-  "ProfileUnlinkFailed.dc.html": {
-   "x": 3040,
-   "y": 148340,
-   "w": 1440,
-   "h": 900,
-   "title": "Profile (unlink failed)",
-   "expand": "fill"
-  },
   "ProfileLastMethod.dc.html": {
    "x": 0,
    "y": 149320,
@@ -5273,7 +5201,263 @@
   "h": 960,
   "title": "Runs: no webhook on the board",
   "expand": "fill"
- }
+ },
+  "ProviderUsers.dc.html": {
+   "x": 0,
+   "y": 171940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users",
+   "expand": "fill"
+  },
+  "ProviderUsersLoading.dc.html": {
+   "x": 1520,
+   "y": 171940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (loading)",
+   "expand": "fill"
+  },
+  "ProviderUsersEmpty.dc.html": {
+   "x": 3040,
+   "y": 171940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (empty)",
+   "expand": "fill"
+  },
+  "ProviderUsersError.dc.html": {
+   "x": 0,
+   "y": 172940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (error)",
+   "expand": "fill"
+  },
+  "ProviderUsersForbidden.dc.html": {
+   "x": 1520,
+   "y": 172940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (no access)",
+   "expand": "fill"
+  },
+  "ProviderUsersPaged.dc.html": {
+   "x": 3040,
+   "y": 172940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (page 2 of 2)",
+   "expand": "fill"
+  },
+  "ProviderUsersReadOnly.dc.html": {
+   "x": 0,
+   "y": 173940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (read only)",
+   "expand": "fill"
+  },
+  "ProviderUsersNotWorking.dc.html": {
+   "x": 1520,
+   "y": 173940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (connection not working)",
+   "expand": "fill"
+  },
+  "ProviderUsersMapped.dc.html": {
+   "x": 3040,
+   "y": 173940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (mapping added)",
+   "expand": "fill"
+  },
+  "ProviderUsersPhone.dc.html": {
+   "x": 1520,
+   "y": 174940,
+   "w": 390,
+   "h": 844,
+   "title": "Phone: provider users as cards",
+   "expand": "fill"
+  },
+  "ProviderUsersRemoveConfirm.dc.html": {
+   "x": 1520,
+   "y": 174940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (remove confirm)",
+   "expand": "fill"
+  },
+  "ProviderUsersRemoving.dc.html": {
+   "x": 3040,
+   "y": 174940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (removing)",
+   "expand": "fill"
+  },
+  "ProviderUsersRemoveError.dc.html": {
+   "x": 0,
+   "y": 175940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (remove failed)",
+   "expand": "fill"
+  },
+  "ProviderUsersAdd.dc.html": {
+   "x": 1520,
+   "y": 175940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add mapping)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddLoading.dc.html": {
+   "x": 3040,
+   "y": 175940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, list loading)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddSearch.dc.html": {
+   "x": 0,
+   "y": 176940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, searching)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddMember.dc.html": {
+   "x": 1520,
+   "y": 176940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, choose the person)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddNoMatch.dc.html": {
+   "x": 3040,
+   "y": 176940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, no matches)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddUnmappable.dc.html": {
+   "x": 0,
+   "y": 177940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, accounts that cannot be mapped)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddListError.dc.html": {
+   "x": 1520,
+   "y": 177940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, list failed)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddReauth.dc.html": {
+   "x": 3040,
+   "y": 177940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, connection refused)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddTyped.dc.html": {
+   "x": 0,
+   "y": 178940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, typed lookup)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddNotFound.dc.html": {
+   "x": 1520,
+   "y": 178940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, typed login not found)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddFieldErrors.dc.html": {
+   "x": 3040,
+   "y": 178940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, field errors)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddAlreadyMapped.dc.html": {
+   "x": 0,
+   "y": 179940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, already mapped)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddSaving.dc.html": {
+   "x": 1520,
+   "y": 179940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, saving)",
+   "expand": "fill"
+  },
+  "ProviderUsersAddFormError.dc.html": {
+   "x": 3040,
+   "y": 179940,
+   "w": 1440,
+   "h": 900,
+   "title": "Provider users (add, save failed)",
+   "expand": "fill"
+  },
+  "RunsConnectionMissing.dc.html": {
+   "x": 0,
+   "y": 169180,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs (a connection was removed)",
+   "expand": "fill"
+  },
+  "RunsConnectionMissingMember.dc.html": {
+   "x": 1520,
+   "y": 169180,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs (a connection was removed, member)",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionMissing.dc.html": {
+   "x": 3040,
+   "y": 169180,
+   "w": 1440,
+   "h": 900,
+   "title": "Desk, Repository and board (board not connected)",
+   "expand": "fill"
+  },
+  "OrgConnectionsRowMenuProviderUsers.dc.html": {
+   "x": 0,
+   "y": 170180,
+   "w": 1440,
+   "h": 900,
+   "title": "Connections (row menu, Provider users)",
+   "expand": "fill"
+  },
+  "ProfileSignInOnly.dc.html": {
+   "x": 1520,
+   "y": 170180,
+   "w": 1440,
+   "h": 900,
+   "title": "Profile (sign-in methods only)",
+   "expand": "fill"
+  }
  },
  "order": [
   "Main.dc.html",
@@ -5870,15 +6054,6 @@
   "Profile.dc.html",
   "ProfileLoading.dc.html",
   "ProfileError.dc.html",
-  "ProfileEmpty.dc.html",
-  "ProfileLinking.dc.html",
-  "ProfileLinkAnother.dc.html",
-  "ProfileLinkRefused.dc.html",
-  "ProfileLinkRefusedOwn.dc.html",
-  "ProfileUnavailable.dc.html",
-  "ProfileUnlinkConfirm.dc.html",
-  "ProfileUnlinking.dc.html",
-  "ProfileUnlinkFailed.dc.html",
   "ProfileLastMethod.dc.html",
   "ProfileMethodAdding.dc.html",
   "ProfileMethodRemoveFailed.dc.html",
@@ -5933,7 +6108,39 @@
   "SetupReadyMixed.dc.html",
   "ProjectsWebhookMissing.dc.html",
   "ProjectsMemberWebhookMissing.dc.html",
-  "RunsProblemsWebhookSilent.dc.html"
+  "RunsProblemsWebhookSilent.dc.html",
+  "ProviderUsers.dc.html",
+  "ProviderUsersLoading.dc.html",
+  "ProviderUsersEmpty.dc.html",
+  "ProviderUsersError.dc.html",
+  "ProviderUsersForbidden.dc.html",
+  "ProviderUsersPaged.dc.html",
+  "ProviderUsersReadOnly.dc.html",
+  "ProviderUsersNotWorking.dc.html",
+  "ProviderUsersMapped.dc.html",
+  "ProviderUsersPhone.dc.html",
+  "ProviderUsersRemoveConfirm.dc.html",
+  "ProviderUsersRemoving.dc.html",
+  "ProviderUsersRemoveError.dc.html",
+  "ProviderUsersAdd.dc.html",
+  "ProviderUsersAddLoading.dc.html",
+  "ProviderUsersAddSearch.dc.html",
+  "ProviderUsersAddMember.dc.html",
+  "ProviderUsersAddNoMatch.dc.html",
+  "ProviderUsersAddUnmappable.dc.html",
+  "ProviderUsersAddListError.dc.html",
+  "ProviderUsersAddReauth.dc.html",
+  "ProviderUsersAddTyped.dc.html",
+  "ProviderUsersAddNotFound.dc.html",
+  "ProviderUsersAddFieldErrors.dc.html",
+  "ProviderUsersAddAlreadyMapped.dc.html",
+  "ProviderUsersAddSaving.dc.html",
+  "ProviderUsersAddFormError.dc.html",
+  "RunsConnectionMissing.dc.html",
+  "RunsConnectionMissingMember.dc.html",
+  "DeskAgentConnectionMissing.dc.html",
+  "OrgConnectionsRowMenuProviderUsers.dc.html",
+  "ProfileSignInOnly.dc.html"
  ],
  "notes": {
   "t-intro": {

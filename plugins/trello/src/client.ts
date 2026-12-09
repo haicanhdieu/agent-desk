@@ -3,7 +3,6 @@ import { PluginError, type ConnectionContext, type PluginDeps } from '@agentdesk
 import type { TrelloConfig } from './config';
 
 const API_BASE = 'https://api.trello.com/1';
-const AUTHORIZE_URL = 'https://trello.com/1/authorize';
 const ID = /^[A-Za-z0-9]{1,64}$/;
 const SHORT_ID = /^[0-9]{1,9}$/;
 
@@ -90,12 +89,6 @@ export class TrelloClient {
     return this.deps.log;
   }
 
-  /** The deployment's API key, or `unavailable` when the Power-Up is not configured. */
-  deploymentKey(): string {
-    if (!this.config.apiKey) throw new PluginError('unavailable');
-    return this.config.apiKey;
-  }
-
   /** The stored key and token of a connection; a connection without them has to be reconnected. */
   authFor(ctx: ConnectionContext): TrelloAuth {
     const { apiKey, token } = ctx.credential;
@@ -138,28 +131,5 @@ export class TrelloClient {
   async currentMember(auth: TrelloAuth): Promise<z.infer<typeof TrelloMember>> {
     const res = await this.request(auth, 'GET', '/members/me', { query: { fields: 'id,username' } });
     return this.parse(TrelloMember, res.data);
-  }
-
-  /**
-   * Trello's authorization page for the deployment's key. Trello hands the token back in the fragment of the return
-   * URL, so the page behind `redirectUri` passes it on to the callback as the `token` parameter.
-   */
-  authorizeUrl(i: { state: string; redirectUri: string; scope: 'read' | 'read,write'; expiration: string }): string {
-    let back: URL;
-    try {
-      back = new URL(i.redirectUri);
-    } catch {
-      throw new PluginError('unavailable');
-    }
-    back.searchParams.set('state', i.state);
-    const url = new URL(AUTHORIZE_URL);
-    url.searchParams.set('key', this.deploymentKey());
-    url.searchParams.set('name', 'Agent Desk');
-    url.searchParams.set('response_type', 'token');
-    url.searchParams.set('callback_method', 'fragment');
-    url.searchParams.set('scope', i.scope);
-    url.searchParams.set('expiration', i.expiration);
-    url.searchParams.set('return_url', back.toString());
-    return url.toString();
   }
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PluginError } from '@agentdesk/plugin-sdk';
 
-/** The deployment's Trello Power-Up: its API key (for sign-in and linking) and the secret that signs webhooks. */
+/** The deployment's Trello Power-Up: the secret that signs webhooks, and its API key (the fallback when a connection brings none). */
 export const TrelloConfigSchema = z.object({
   TRELLO_API_KEY: z.string().optional(),
   TRELLO_API_SECRET: z.string().optional(),

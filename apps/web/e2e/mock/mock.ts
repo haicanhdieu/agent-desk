@@ -10,6 +10,7 @@ import {
   UNINSTALLED_PROVIDER_SCENARIO_KEY,
   type BoardSetupScenario,
 } from '../../src/mocks/msw/connections';
+import { PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from '../../src/mocks/msw/handlers';
 import type { WaitReason } from '@agentdesk/contracts';
 import { ids } from '../../src/mocks/dto/ids';
 import { queuedRunFixtures } from '../../src/mocks/dto/runs';
@@ -235,6 +236,20 @@ export async function setUninstalledProvider(page: Page): Promise<void> {
       sessionStorage.setItem(key, '1');
     },
     [UNINSTALLED_PROVIDER_SCENARIO_KEY] as const,
+  );
+}
+
+/**
+ * Starts this test in scenario `project-connection-missing` (BR-27): every project reads its board, its repository or
+ * both connections as removed. Call before the first `page.goto`: browser.ts reads the key once when the mock worker
+ * starts. It lives in sessionStorage, so a reload in the same tab keeps it.
+ */
+export async function seedProjectConnectionMissing(page: Page, which: ProjectConnectionMissing): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [PROJECT_CONNECTION_MISSING_SCENARIO_KEY, which] as const,
   );
 }
 
@@ -603,6 +618,8 @@ export async function openSideMenu(page: Page): Promise<Locator> {
 /** The four Agent & settings destinations, named as they appear in the project sidebar. */
 export const AGENT_DESTINATIONS = ['Agents', 'Repository and board', 'Limits', 'Delete project'] as const;
 export type AgentDestination = (typeof AGENT_DESTINATIONS)[number];
+/** The destinations only a project admin gets: Limits also opens read-only for a member or viewer (hierarchical resource allocation BR-5). */
+export const ADMIN_AGENT_DESTINATIONS = AGENT_DESTINATIONS.filter((name) => name !== 'Limits');
 
 /** The sidebar's Delete project item opens the page titled Danger zone; the other three keep their names. */
 export const agentTitle = (name: AgentDestination | string): string =>

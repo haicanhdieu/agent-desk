@@ -4,11 +4,13 @@ import { AgentDto, InstallResponse, PlatformRoleDto, ProjectDto, RuleDto } from 
 import { z } from 'zod';
 import {
   AMPLE_LIMITS,
-  CommentResult,
   asPlatformAdmin,
   createOrg,
   inviteAndSignIn,
+  mapProviderUser,
+  newProviderUser,
   ok,
+  postFakeComment,
   seedOrgLimits,
   seedProjectLimits,
   setRunnerSize,
@@ -113,6 +115,28 @@ export async function installFake(who: Pick<Actor, 'api'>): Promise<string> {
   return connection ?? '';
 }
 
+const providerUsers = new WeakMap<Actor, { providerUserId: string; providerLogin: string }>();
+
+/** The actor's provider user on the cast's fake connection: random, made on first use and the same afterwards. */
+export function providerUserOf(who: Actor): { providerUserId: string; providerLogin: string } {
+  const known = providerUsers.get(who);
+  if (known) return known;
+  const made = newProviderUser();
+  providerUsers.set(who, made);
+  return made;
+}
+
+/** Maps `who`'s provider user to them on the connection; `mapper` needs the permission to manage mappings (the owner). */
+export async function mapActor(mapper: Pick<Actor, 'api'>, connectionId: string, who: Actor): Promise<void> {
+  const provider = providerUserOf(who);
+  await mapProviderUser(mapper.api, {
+    connectionId,
+    providerUserId: provider.providerUserId,
+    login: provider.providerLogin,
+    userId: who.userId,
+  });
+}
+
 /** A project on `repoPath` with the agent credential, the prompt rule `/rbac-run` and three concurrent runs, made as `who` (an owner). */
 async function setUpProject(who: Actor, orgId: string, connectionId: string, repoPath: string): Promise<string> {
   const project = ProjectDto.parse(
@@ -152,8 +176,8 @@ async function setUpProject(who: Actor, orgId: string, connectionId: string, rep
 }
 
 /**
- * Posts `/rbac-run` as `who` on a new pull request on the fake board (the comment's author is their handle, the linked
- * identity), then waits until the run it started is active (idle after its first turn). Returns the run id.
+ * Posts `/rbac-run` as `who` on a new pull request on the fake board (the comment's author id is their mapped provider
+ * user), then waits until the run it started is active (idle after its first turn). Returns the run id.
  */
 async function startRun(
   who: Actor,
@@ -169,15 +193,15 @@ async function startRun(
     201,
     'fake ticket',
   );
-  const comment = CommentResult.parse(
-    await ok(
-      await who.api.post('/dev/fake/comments', {
-        data: { repoPath, ticketNumber, body: '/rbac-run', deliver: 'webhook', projectId, author: who.handle },
-      }),
-      201,
-      'fake comment',
-    ),
-  );
+  const comment = await postFakeComment(who.api, {
+    side: 'code',
+    repoPath,
+    ticketRef: String(ticketNumber),
+    projectId,
+    authorId: providerUserOf(who).providerUserId,
+    authorHandle: who.handle,
+    body: '/rbac-run',
+  });
   expect(comment.runId, `comment outcome ${comment.outcome}`).toBeTruthy();
   const runId = comment.runId ?? '';
   onStarted(runId);
@@ -221,6 +245,8 @@ export async function buildCast(browser: Browser): Promise<Cast> {
     const c = await join('c', 'member', { type: 'project', projectIds: [p1] });
     const v = await join('v', 'viewer', { type: 'org' });
     const d = await join('d', 'admin', { type: 'org' });
+    // One mapped provider user per person: a comment only starts a run for the person its author id maps to.
+    for (const who of [o, a, b, c, v, d]) await mapActor(o, connectionId, who);
 
     const rb = await start(b, p1, REPO_P1);
     const rc = await start(c, p1, REPO_P1);
@@ -260,6 +286,7 @@ export async function secondOrg(
   await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
   const owner = await signIn(browser, pa, org.id, `rbac-y-${tag}`, 'owner', { type: 'org' });
   const connectionId = await installFake(owner);
+  await mapActor(owner, connectionId, owner);
   const project = await setUpProject(owner, org.id, connectionId, REPO_NEW);
   const run = await startRun(owner, project, REPO_NEW);
   return { orgId: org.id, slug: `rbac-y-${tag}`, owner, project, run };

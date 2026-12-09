@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { agentLink, answerRequest, INVOICER_API, ORG, openAgentDestination, seedAgents } from './mock';
+import { agentLink, agentTitle, answerRequest, INVOICER_API, ORG, openAgentDestination, seedAgents } from './mock';
 
 /*
  * BR-61: Agent & settings fits the window and only the open destination's panel scrolls. Layout is asserted from boxes
@@ -231,7 +231,8 @@ for (const [name, overflows, height] of [
   test(`TC-61.4: only the ${name} panel scrolls`, async ({ page }) => {
     await open(page, height);
     await openAgentDestination(page, name);
-    const area = panel(page, name);
+    // The Delete project destination titles its panel "Danger zone".
+    const area = panel(page, agentTitle(name));
     await expect(area).toBeVisible();
     await expectPageFits(page);
     const h0 = await box(heading(page));

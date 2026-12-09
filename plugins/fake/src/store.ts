@@ -35,12 +35,37 @@ export type StoredTicket = z.input<typeof StoredTicket>;
 type ParsedTicket = z.output<typeof StoredTicket>;
 const TicketsFile = z.object({ tickets: z.array(StoredTicket) });
 
+export const MemberKind = z.enum(['user', 'bot', 'app', 'ghost']);
+export type MemberKind = z.infer<typeof MemberKind>;
+const Member = z.object({
+  providerUserId: z.string().min(1),
+  login: z.string(),
+  displayName: z.string(),
+  kind: MemberKind,
+});
+export type Member = z.infer<typeof Member>;
+const MembersFile = z.object({ members: z.array(Member) });
+
+/** The roster a fresh state dir starts with: two people and a bot. */
+const DEFAULT_MEMBERS: Member[] = [
+  { providerUserId: 'fake-user-1', login: 'e2e-1', displayName: 'E2E One', kind: 'user' },
+  { providerUserId: 'fake-user-2', login: 'e2e-2', displayName: 'E2E Two', kind: 'user' },
+  { providerUserId: 'fake-bot-1', login: FAKE_BOT, displayName: 'Agent Desk', kind: 'bot' },
+];
+
+export const DirectoryFailure = z.enum(['reauth', 'unavailable']);
+export type DirectoryFailure = z.infer<typeof DirectoryFailure>;
+
 const StoredComment = z.object({
   id: z.string(),
   repoPath: z.string(),
   ticketRef: z.string(),
   body: z.string(),
   author: z.string(),
+  /** The author's provider user id; a comment without one has an event without `authorId`. */
+  authorId: z.string().optional(),
+  /** Only a `user` author carries an `authorId` into an event. */
+  authorKind: MemberKind.default('user'),
   /** Whether the author may command the desk (the plugin's `authorTrusted`). */
   trusted: z.boolean().default(true),
   createdAt: z.string(),
@@ -238,7 +263,13 @@ export class FakeStore {
     const existing = await this.listComments();
     const last = existing.reduce((m, x) => Math.max(m, Date.parse(x.createdAt)), 0);
     const at = Math.max(this.now().getTime(), last + 1);
-    const comment: StoredComment = { trusted: true, ...c, id: randomUUID(), createdAt: new Date(at).toISOString() };
+    const comment: StoredComment = {
+      trusted: true,
+      ...c,
+      authorKind: c.authorKind ?? 'user',
+      id: randomUUID(),
+      createdAt: new Date(at).toISOString(),
+    };
     await this.appendLine(this.path('comments.jsonl'), comment);
     return comment;
   }
@@ -333,6 +364,32 @@ export class FakeStore {
   /** Board and code calls on a revoked connection fail like a provider that rejected the credential. */
   async assertActive(externalId: string): Promise<void> {
     if (await this.isRevoked(externalId)) throw new PluginError('reauth');
+  }
+
+  // ---- members (the directory's roster) and its forced-failure switch
+
+  async listMembers(): Promise<Member[]> {
+    const raw = await this.readOrNull(this.path('members.json'));
+    return raw ? MembersFile.parse(JSON.parse(raw)).members : DEFAULT_MEMBERS;
+  }
+
+  async setMembers(members: Member[]): Promise<void> {
+    await this.atomicWrite(
+      this.path('members.json'),
+      JSON.stringify({ members: MembersFile.parse({ members }).members }),
+    );
+  }
+
+  /** Makes every directory call fail like a provider that refused the credential (`reauth`) or was down. */
+  async setDirectoryFailure(failure: DirectoryFailure | null): Promise<void> {
+    const file = this.path('directory-failure');
+    if (failure) await this.atomicWrite(file, DirectoryFailure.parse(failure));
+    else await rm(file, { force: true });
+  }
+
+  async directoryFailure(): Promise<DirectoryFailure | null> {
+    const parsed = DirectoryFailure.safeParse((await this.readOrNull(this.path('directory-failure')))?.trim());
+    return parsed.success ? parsed.data : null;
   }
 
   // ---- repo files (repo-files/<repo>/<path>), so tests and dev can seed e.g. .claude/settings.json

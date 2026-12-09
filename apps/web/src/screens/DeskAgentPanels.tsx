@@ -301,6 +301,10 @@ export interface ConnectionPanelProps {
     branchNote?: string;
     /** Only when the sides differ: the repository's own trigger. */
     trigger?: SideTriggerView;
+    /** The connection was removed: the block reads "No connection" and "Not connected". */
+    missing?: boolean;
+    /** The Connections page, for a person who may connect: the action of a removed connection. */
+    connectHref?: string;
   };
   /** Where commands come from: "{Provider}, {account}", its health, the board and its last event. */
   board: {
@@ -310,6 +314,8 @@ export interface ConnectionPanelProps {
     lastEvent?: string;
     /** Without it the panel builds the board's trigger from `mode`, `interval` and `onTriggerChange`. */
     trigger?: SideTriggerView;
+    missing?: boolean;
+    connectHref?: string;
   };
   /** The trigger when `board.trigger` is not given (the older, project-wide control). */
   mode?: TriggerMode;
@@ -393,6 +399,14 @@ export function ConnectionPanel({
       </Banner>
     );
   };
+  const openConnect = (href: string | undefined) =>
+    href !== undefined && (
+      <div className={styles.deskActions}>
+        <Button variant="ghost" size="sm" href={href}>
+          Open Connect
+        </Button>
+      </div>
+    );
   const loading = (label: string) => (
     <div role="status" aria-label={label} aria-busy="true" className={styles.agentLoading}>
       <Skeleton variant="text" lines={4} width="70%" />
@@ -421,38 +435,68 @@ export function ConnectionPanel({
         {state === 'ready' && (
           <>
             <SettingsSection nested title="Repository" description="Where agents write code.">
-              {warning('code')}
-              <KeyValue
-                termWidth={150}
-                items={[
-                  { term: 'Connection', value: repository.connection },
-                  { term: 'Status', value: <SideStatus health={repository.health} /> },
-                  { term: 'Repository', value: <span className="mono">{repository.repo}</span> },
-                  {
-                    term: 'Default branch',
-                    value: (
-                      <>
-                        <span className="mono">{repository.defaultBranch}</span>
-                        {repository.branchNote && <span className="faint"> {repository.branchNote}</span>}
-                      </>
-                    ),
-                  },
-                  ...rows('code'),
-                ]}
-              />
+              {repository.missing ? (
+                <>
+                  <KeyValue
+                    termWidth={150}
+                    items={[
+                      { term: 'Connection', value: 'No connection' },
+                      { term: 'Status', value: 'Not connected' },
+                    ]}
+                  />
+                  {openConnect(repository.connectHref)}
+                </>
+              ) : (
+                <>
+                  {warning('code')}
+                  <KeyValue
+                    termWidth={150}
+                    items={[
+                      { term: 'Connection', value: repository.connection },
+                      { term: 'Status', value: <SideStatus health={repository.health} /> },
+                      { term: 'Repository', value: <span className="mono">{repository.repo}</span> },
+                      {
+                        term: 'Default branch',
+                        value: (
+                          <>
+                            <span className="mono">{repository.defaultBranch}</span>
+                            {repository.branchNote && <span className="faint"> {repository.branchNote}</span>}
+                          </>
+                        ),
+                      },
+                      ...rows('code'),
+                    ]}
+                  />
+                </>
+              )}
             </SettingsSection>
             <SettingsSection nested title="Board" description="Where commands come from.">
-              {warning('board')}
-              <KeyValue
-                termWidth={150}
-                items={[
-                  { term: 'Connection', value: board.connection },
-                  { term: 'Status', value: <SideStatus health={board.health} /> },
-                  { term: 'Board', value: <span className="mono">{board.name}</span> },
-                  ...rows('board'),
-                ]}
-              />
-              {polling && (
+              {board.missing ? (
+                <>
+                  <KeyValue
+                    termWidth={150}
+                    items={[
+                      { term: 'Connection', value: 'No connection' },
+                      { term: 'Status', value: 'Not connected' },
+                    ]}
+                  />
+                  {openConnect(board.connectHref)}
+                </>
+              ) : (
+                <>
+                  {warning('board')}
+                  <KeyValue
+                    termWidth={150}
+                    items={[
+                      { term: 'Connection', value: board.connection },
+                      { term: 'Status', value: <SideStatus health={board.health} /> },
+                      { term: 'Board', value: <span className="mono">{board.name}</span> },
+                      ...rows('board'),
+                    ]}
+                  />
+                </>
+              )}
+              {!board.missing && polling && (
                 <div className={styles.deskActions}>
                   <Button variant="ghost" size="sm" icon="refresh" onClick={onCheckNow} disabled={checkingNow}>
                     {checkingNow ? c.checking : c.checkNow}

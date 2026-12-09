@@ -40,6 +40,7 @@ import {
   runPodConfigFrom,
   runPodReservation,
   poolFromConfig,
+  loadRunAuthorSources,
   resolveRunAuthor,
   resumeNoteText,
   usablePodReason,
@@ -60,7 +61,6 @@ import {
 import {
   agents,
   connections,
-  linkedAccounts,
   notifyRunStatus,
   organization,
   platformOrgAllocations,
@@ -308,13 +308,8 @@ interface RunDetails {
   baseUrl: string | null;
   /** `runs.agent_id` now (null when the agent was deleted); resume reads it fresh instead of trusting a RunContext. */
   agentId: string | null;
-  /** Login and provider user id of the person who triggered the run; null on runs created before they were recorded. */
-  triggeredBy: string | null;
-  triggeredByExternalId: string | null;
-  /** The person the run belongs to (null when unowned); their linked accounts credit board-side runs' commits. */
+  /** The person the run belongs to (null when unowned); their mapping and name credit the run's commits. */
   ownerUserId: string | null;
-  /** Provider of the project's code connection. */
-  codeProvider: string;
   /** The organization's status now: a suspended organization's run is not started (a resume still is). */
   orgStatus: 'active' | 'suspended';
   /** The agent's last note (already capped and redacted when stored) and when the run last became idle; null when unset. */
@@ -421,10 +416,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         baseUrl: agents.baseUrl,
         credentialUpdatedAt: agents.credentialUpdatedAt,
         agentId: runs.agentId,
-        triggeredBy: runs.triggeredBy,
-        triggeredByExternalId: runs.triggeredByExternalId,
         ownerUserId: runs.ownerUserId,
-        codeProvider: code.provider,
         agentNote: runs.agentNote,
         idleSince: runs.idleSince,
       })
@@ -477,10 +469,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       baseUrl: r.baseUrl,
       credentialUpdatedAt: r.credentialUpdatedAt,
       agentId: r.agentId,
-      triggeredBy: r.triggeredBy,
-      triggeredByExternalId: r.triggeredByExternalId,
       ownerUserId: r.ownerUserId,
-      codeProvider: r.codeProvider,
       agentNote: r.agentNote,
       idleSince: r.idleSince,
     };
@@ -492,13 +481,15 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     return d;
   };
 
-  /** The owner's linked accounts at the code provider (one query); none for an unowned run. Platform table, no RLS. */
-  const ownerCodeAccounts = async (d: RunDetails): Promise<{ login: string; externalId: string }[]> => {
-    if (d.ownerUserId === null) return [];
-    return db.orm
-      .select({ login: linkedAccounts.login, externalId: linkedAccounts.externalId })
-      .from(linkedAccounts)
-      .where(and(eq(linkedAccounts.userId, d.ownerUserId), eq(linkedAccounts.provider, d.codeProvider)));
+  /**
+   * What the run's commit author is built from: the owner's oldest mapping on the code connection and the owner's name
+   * and email, read in the org's scope. Called at pod start and on resume, so a follow-up run gets the same author.
+   */
+  const ownerAuthor = async (orgId: string, d: RunDetails) => {
+    const { mapping, user } = await withOrg(db, orgId, (tx) =>
+      loadRunAuthorSources(tx, { ownerUserId: d.ownerUserId, codeConnectionId: d.codeConnectionId }),
+    );
+    return { mapping: mapping === null ? null : { login: mapping.label, externalId: mapping.providerUserId }, user };
   };
 
   const codeOf = async (orgId: string, d: RunDetails): Promise<BoundCode> => {
@@ -863,8 +854,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         botName: deps.config.BOT_NAME,
         botEmail: deps.config.BOT_EMAIL,
         author: resolveRunAuthor(
-          d,
-          await ownerCodeAccounts(d),
+          await ownerAuthor(ctx.orgId, d),
           { name: deps.config.BOT_NAME, email: deps.config.BOT_EMAIL },
           codeHost,
         ),

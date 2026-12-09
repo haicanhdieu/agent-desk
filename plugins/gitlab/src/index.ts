@@ -3,7 +3,7 @@ import { createBoardPart } from './board';
 import { GitlabClient } from './client';
 import { GitlabConfigSchema, readGitlabConfig } from './config';
 import { createConnectPart } from './connect';
-import { createIdentityPart } from './identity';
+import { createDirectoryPart } from './directory';
 import { gitlabManifest } from './manifest';
 import { createWebhookPart } from './webhook';
 
@@ -21,7 +21,7 @@ export const gitlabProvider: ProviderPackage = {
       webhook: createWebhookPart(client),
       code: createCodePart(deps, client),
       board: createBoardPart(client),
-      identity: createIdentityPart(client),
+      directory: createDirectoryPart(client),
     };
   },
 };

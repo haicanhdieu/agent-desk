@@ -10,6 +10,7 @@ import {
   inboundEvents,
   platformPromptTemplates,
   projects,
+  providerUserMappings,
   roleAssignments,
   roles,
   rules,
@@ -70,17 +71,12 @@ interface Seed {
   roleIds: Record<string, string>;
 }
 
-async function makeLinkedUser(handle: string, accountId: string): Promise<string> {
+async function makeUser(handle: string): Promise<string> {
   const id = randomUUID();
   await admin.query(`insert into "user" (id, name, email, handle) values ($1, $2, $3, $2)`, [
     id,
     handle,
     `${handle}-${id}@example.test`,
-  ]);
-  await admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $3)`, [
-    id,
-    accountId,
-    handle,
   ]);
   return id;
 }
@@ -108,13 +104,7 @@ async function seed(
 ): Promise<Seed> {
   seq += 1;
   const author = over.like?.author ?? `alice-${seq}-${randomUUID().slice(0, 8)}`;
-  const ownerId = over.like?.ownerId ?? (await makeLinkedUser(author, author));
-  for (const extra of over.extraAccountIds ?? []) {
-    await admin.query(
-      `insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`,
-      [ownerId, extra],
-    );
-  }
+  const ownerId = over.like?.ownerId ?? (await makeUser(author));
   const orgId = randomUUID();
   const externalId = over.like?.externalId ?? `fake-${orgId}`;
   const repoPath = over.like?.repoPath ?? `acme/app-${seq}`;
@@ -146,6 +136,19 @@ async function seed(
           })
           .returning({ id: connections.id })
       : [conn];
+    // An admin mapped each of the commenter's provider user ids on every connection of the project.
+    for (const c of new Set([conn!.id, codeConn!.id])) {
+      for (const providerUserId of [author, ...(over.extraAccountIds ?? [])]) {
+        await tx.insert(providerUserMappings).values({
+          orgId,
+          connectionId: c,
+          providerUserId,
+          userId: ownerId,
+          label: author,
+          createdBy: ownerId,
+        });
+      }
+    }
     const [p] = await tx
       .insert(projects)
       .values({
@@ -793,6 +796,7 @@ describe('processTicketEvent: run owner', () => {
         origin: 'human',
         outcome: 'owner',
         ownerUserId: s.ownerId,
+        providerUserId: s.author,
       },
       'intake run owner decided',
     );
@@ -817,6 +821,69 @@ describe('processTicketEvent: run owner', () => {
     const e = { ...eventFor(s), authorId: undefined };
     expect((await processTicketEvent(h.deps, e, 'webhook')).outcome).toBe('ignored_owner_unlinked');
     expect(await runsOf(s)).toHaveLength(0);
+  });
+
+  it('BR-18: an account mapped in another org does not start a run here, even for a user with run:create', async () => {
+    const s = await seed();
+    const elsewhere = await seed();
+    const h = harness();
+    const e = eventFor(s, { author: elsewhere.author, authorId: elsewhere.author });
+    expect(await processTicketEvent(h.deps, e, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getTicket).not.toHaveBeenCalled();
+  });
+
+  it('BR-11: the mapping of the other connection is not used (code side mapped, board side not)', async () => {
+    const s = await seed({ separateCode: true });
+    await withOrg(db, s.orgId, async (tx) => {
+      const [board] = await tx
+        .select({ id: connections.id })
+        .from(connections)
+        .where(eq(connections.externalId, s.externalId));
+      await tx.delete(providerUserMappings).where(eq(providerUserMappings.connectionId, board!.id));
+    });
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const onBoard = eventFor(s, { ticketRef: '8', ticketKind: 'pr' });
+    expect(await processTicketEvent(h.deps, onBoard, 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    const onCode = eventFor(s, { side: 'code', externalId: s.codeExternalId, ticketRef: '8', ticketKind: 'pr' });
+    expect((await processTicketEvent(h.deps, onCode, 'webhook')).outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ownerUserId: s.ownerId }]);
+  });
+
+  it('BR-21: a mapping deleted before the comment is judged starts no run', async () => {
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) => tx.delete(providerUserMappings));
+    const h = harness();
+    expect(await processTicketEvent(h.deps, eventFor(s), 'webhook')).toEqual({ outcome: 'ignored_owner_unlinked' });
+    expect(await runsOf(s)).toHaveLength(0);
+  });
+
+  it('BR-30: the decision row holds the author id and the mapped user', async () => {
+    const s = await seed();
+    const h = harness();
+    await processTicketEvent(h.deps, eventFor(s), 'webhook');
+    expect(await inboundOf(s)).toMatchObject([
+      { outcome: 'run_created', authorExternalId: s.author, mappedUserId: s.ownerId },
+    ]);
+  });
+
+  it('BR-30: an unmapped author id is recorded with no mapped user', async () => {
+    const s = await seed();
+    const h = harness();
+    const id = `stranger-${randomUUID()}`;
+    await processTicketEvent(h.deps, eventFor(s, { authorId: id }), 'webhook');
+    expect(await inboundOf(s)).toMatchObject([
+      { outcome: 'ignored_owner_unlinked', authorExternalId: id, mappedUserId: null },
+    ]);
+  });
+
+  it('BR-30, BR-15: a mapped viewer is recorded with the mapped user and starts no run', async () => {
+    const s = await seed({ role: 'viewer' });
+    const h = harness();
+    await processTicketEvent(h.deps, eventFor(s), 'webhook');
+    expect(await inboundOf(s)).toMatchObject([
+      { outcome: 'ignored_owner_not_permitted', authorExternalId: s.author, mappedUserId: s.ownerId },
+    ]);
   });
 
   it.each(['viewer', 'none'] as const)('a linked commenter with role %s lacks run:create', async (role) => {
@@ -1405,6 +1472,21 @@ describe('processTicketEvent: /reply to a waiting run', () => {
     expect(await outcomesOf(s)).toEqual(['reply_delivered']);
   });
 
+  it('BR-30: a reply records the mapped user, whether it is delivered or finds no waiting run', async () => {
+    const s = await seed();
+    await waitingRun(s);
+    const h = harness();
+    await processTicketEvent(h.deps, reply(s), 'webhook');
+    const lone = await seed();
+    await processTicketEvent(h.deps, reply(lone), 'webhook');
+    expect(await inboundOf(s)).toMatchObject([
+      { outcome: 'reply_delivered', authorExternalId: s.author, mappedUserId: s.ownerId },
+    ]);
+    expect(await inboundOf(lone)).toMatchObject([
+      { outcome: 'ignored_reply_no_run', authorExternalId: lone.author, mappedUserId: lone.ownerId },
+    ]);
+  });
+
   it.each(['idle_timeout', 'stopped', 'pod_lost', 'agent_crashed'])(
     'a paused run (%s, session kept) is answered',
     async (pauseReason) => {
@@ -1518,7 +1600,7 @@ describe('processTicketEvent: /reply to a waiting run', () => {
       `update role_permissions set condition = 'own' where org_id = $1 and role_id = $2 and permission = 'run:update'`,
       [s.orgId, s.roleIds.member],
     );
-    const otherOwner = await makeLinkedUser(`bob-${randomUUID().slice(0, 8)}`, `bob-${randomUUID()}`);
+    const otherOwner = await makeUser(`bob-${randomUUID().slice(0, 8)}`);
     const theirs = await waitingRun(s, { ownerUserId: otherOwner, ticketRef: '8' });
     const mine = await waitingRun(s, { ticketRef: '9' });
     const h = harness();
@@ -1539,7 +1621,7 @@ describe('processTicketEvent: /reply to a waiting run', () => {
       `update role_permissions set condition = 'any' where org_id = $1 and role_id = $2 and permission = 'run:update'`,
       [s.orgId, s.roleIds.member],
     );
-    const otherOwner = await makeLinkedUser(`bob-${randomUUID().slice(0, 8)}`, `bob-${randomUUID()}`);
+    const otherOwner = await makeUser(`bob-${randomUUID().slice(0, 8)}`);
     const runId = await waitingRun(s, { ownerUserId: otherOwner });
     const h = harness();
     expect((await processTicketEvent(h.deps, reply(s), 'webhook')).outcome).toBe('reply_delivered');

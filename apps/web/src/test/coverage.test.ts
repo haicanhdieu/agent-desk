@@ -21,8 +21,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 658 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(658);
+  it('lists exactly the 681 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(681);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -150,6 +150,52 @@ describe('Connections boards (multi-provider projects)', () => {
   });
 });
 
+describe('Provider users boards (provider user mapping)', () => {
+  const boards = [
+    'ProviderUsers',
+    ...[
+      'Loading',
+      'Empty',
+      'Error',
+      'Forbidden',
+      'Paged',
+      'ReadOnly',
+      'NotWorking',
+      'Mapped',
+      'Phone',
+      'RemoveConfirm',
+      'Removing',
+      'RemoveError',
+      'Add',
+      'AddLoading',
+      'AddSearch',
+      'AddMember',
+      'AddNoMatch',
+      'AddUnmappable',
+      'AddListError',
+      'AddReauth',
+      'AddTyped',
+      'AddNotFound',
+      'AddFieldErrors',
+      'AddAlreadyMapped',
+      'AddSaving',
+      'AddFormError',
+    ].map((s) => `ProviderUsers${s}`),
+  ];
+
+  it('registers the 27 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(27);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
+  });
+});
+
 describe('repository and board setup, project health and desk panel boards (multi-provider projects)', () => {
   const boards = [
     ...[
@@ -201,27 +247,11 @@ describe('ticket ref and run ref boards (multi-provider projects)', () => {
   });
 });
 
-describe('Profile, sign-in methods and unlinked banner boards (linked accounts)', () => {
+describe('Profile, sign-in methods and runs notice boards', () => {
   const boards = [
-    ...[
-      '',
-      'Loading',
-      'Error',
-      'Empty',
-      'Linking',
-      'LinkAnother',
-      'LinkRefused',
-      'LinkRefusedOwn',
-      'Unavailable',
-      'UnlinkConfirm',
-      'Unlinking',
-      'UnlinkFailed',
-      'LastMethod',
-      'MethodAdding',
-      'MethodRemoveFailed',
-      'AccountMenu',
-      'Phone',
-    ].map((s) => `Profile${s}`),
+    ...['', 'Loading', 'Error', 'LastMethod', 'MethodAdding', 'MethodRemoveFailed', 'AccountMenu', 'Phone'].map(
+      (s) => `Profile${s}`,
+    ),
     'SignInMethods',
     'SignInSigningIn',
     'SignInError',
@@ -229,8 +259,8 @@ describe('Profile, sign-in methods and unlinked banner boards (linked accounts)'
     'RunsUnlinkedBanner',
   ];
 
-  it('registers the 22 boards of the prototype in canvas.json and the story ids together', () => {
-    expect(boards).toHaveLength(22);
+  it('registers the 13 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(13);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });
@@ -279,9 +309,31 @@ describe('System prompt boards (platform ticket prompt template)', () => {
   });
 });
 
+describe('connection missing, provider users menu and sign-in only boards (provider user mapping)', () => {
+  const boards = [
+    'RunsConnectionMissing',
+    'RunsConnectionMissingMember',
+    'DeskAgentConnectionMissing',
+    'OrgConnectionsRowMenuProviderUsers',
+    'ProfileSignInOnly',
+  ];
+
+  it('registers the 5 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(5);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
+  });
+});
+
 describe('screens layout', () => {
   it('every Screens stories file sets parameters.layout to fullscreen', () => {
-    expect(modules).toHaveLength(16);
+    expect(modules).toHaveLength(17);
     for (const m of modules) {
       const meta = m.default as { title: string; parameters?: { layout?: string } };
       expect(meta.parameters?.layout, meta.title).toBe('fullscreen');

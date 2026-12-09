@@ -1,5 +1,4 @@
 import { RunListFilter, can } from '@agentdesk/contracts';
-import type { ProjectDto, ProviderDto } from '@agentdesk/contracts';
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query';
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
@@ -81,18 +80,6 @@ export const Route = createFileRoute('/o/$org/p/$project/runs/')({
   },
   component: RunsRoute,
 });
-
-/** Providers of this project the viewer has no linked account at: the board's, then the code host's when it differs. */
-function unlinkedProvidersOf(
-  dto: Pick<ProjectDto, 'boardProvider' | 'codeProvider' | 'boardLinkRequired' | 'codeLinkRequired'>,
-  providers: readonly ProviderDto[],
-): ProviderDto[] {
-  const wanted = [
-    dto.boardLinkRequired ? dto.boardProvider : null,
-    dto.codeLinkRequired ? dto.codeProvider : null,
-  ].filter((id, i, all): id is string => id !== null && all.indexOf(id) === i);
-  return wanted.flatMap((id) => providers.find((p) => p.id === id) ?? []);
-}
 
 /** What both views share: the project page, and the numbers (chips, Today, slots) from the server. */
 function useRunsCommon(org: string, projectId: string, q: string | undefined, now: Date) {
@@ -255,8 +242,6 @@ function ListView({
   const notices = providers.isPending ? undefined : (
     <ProjectNotices
       {...projectNoticesOf(dto, providers.data ?? [])}
-      unlinked={unlinkedProvidersOf(dto, providers.data ?? [])}
-      projectName={dto.name}
       {...(access !== undefined &&
         can(access, 'connection:create') && { connectionsHref: `/o/${encodeURIComponent(org)}/settings/connections` })}
     />

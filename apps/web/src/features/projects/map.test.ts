@@ -119,8 +119,8 @@ describe('toProject', () => {
     boardHealth: 'working',
     boardAccountName: null,
     codeAccountName: null,
-    codeLinkRequired: false,
-    boardLinkRequired: false,
+    boardConnectionMissing: false,
+    codeConnectionMissing: false,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
     codeTriggerMode: 'webhook',
@@ -170,8 +170,8 @@ describe('toProjectMenuItems', () => {
     boardHealth: 'working',
     boardAccountName: null,
     codeAccountName: null,
-    codeLinkRequired: false,
-    boardLinkRequired: false,
+    boardConnectionMissing: false,
+    codeConnectionMissing: false,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
     codeTriggerMode: 'webhook',
@@ -241,7 +241,27 @@ describe('project health from its two connections', () => {
   const names = (list: readonly { displayName: string }[]) => list.map((p) => p.displayName);
 
   it('has no notice while both sides work', () => {
-    expect(projectNoticesOf(sides(), providerFixtures)).toEqual({ needsReconnect: [], unavailable: [] });
+    expect(projectNoticesOf(sides(), providerFixtures)).toEqual({ needsReconnect: [], unavailable: [], missing: [] });
+  });
+
+  it('names the board side as missing, with its provider', () => {
+    const { missing } = projectNoticesOf(sides({ boardConnectionMissing: true }), providerFixtures);
+    expect(missing.map((m) => [m.provider.displayName, m.kind])).toEqual([['Jira', 'board']]);
+  });
+
+  it('names the repository side as missing, with its provider', () => {
+    const { missing } = projectNoticesOf(sides({ codeConnectionMissing: true }), providerFixtures);
+    expect(missing.map((m) => [m.provider.displayName, m.kind])).toEqual([['GitHub', 'repository']]);
+  });
+
+  it('lists both sides when both connections are missing, and none for a side with no provider', () => {
+    const both = projectNoticesOf(
+      sides({ boardConnectionMissing: true, codeConnectionMissing: true }),
+      providerFixtures,
+    );
+    expect(both.missing.map((m) => m.kind)).toEqual(['repository', 'board']);
+    const none = projectNoticesOf(sides({ boardProvider: null, boardConnectionMissing: true }), providerFixtures);
+    expect(none.missing).toEqual([]);
   });
 
   it('names the provider of a side that needs reconnect', () => {
@@ -290,6 +310,26 @@ describe('project health from its two connections', () => {
       name: 'OPS',
       lastEvent: 'issue_comment, 14:12',
     });
+  });
+
+  it('marks a side missing when its connection was removed, with the Connections link only when given', () => {
+    const removed = { boardConnectionMissing: true, codeConnectionMissing: false };
+    const withLink = connectionPanelOf(
+      sides(),
+      providerFixtures,
+      undefined,
+      undefined,
+      removed,
+      '/o/harbor-labs/settings/connections',
+    );
+    expect(withLink.board.missing).toBe(true);
+    expect(withLink.board.connectHref).toBe('/o/harbor-labs/settings/connections');
+    expect(withLink.repository.missing).toBeUndefined();
+    expect(withLink.repository.connectHref).toBeUndefined();
+
+    const noLink = connectionPanelOf(sides(), providerFixtures, undefined, undefined, removed);
+    expect(noLink.board.missing).toBe(true);
+    expect(noLink.board.connectHref).toBeUndefined();
   });
 });
 

@@ -96,7 +96,7 @@ describe('GET /api/providers', () => {
       expect(providers.map((p) => p.displayName)).toEqual(['Fake', 'Fake Board', 'GitHub']);
     }
     const fake = ((await inject('GET', '/api/providers', admin)).json() as ProviderDto[]).find((p) => p.id === 'fake');
-    expect(fake?.connect.map((m) => m.id)).toEqual(['app', 'token', 'person']);
+    expect(fake?.connect.map((m) => m.id)).toEqual(['app', 'token']);
   });
 
   it('is 401 without a session', async () => {
@@ -428,16 +428,17 @@ describe('GET /api/providers tips (BR-30)', () => {
 });
 
 describe('connection list', () => {
-  it('person connect shows actingAs and who connected it', async () => {
-    const conn = await connectRedirect(admin, 'fake', 'person', '3');
-    expect(conn).toMatchObject({ actingAs: 'e2e-3', method: { id: 'person' }, health: 'working', status: 'active' });
-    expect(conn.connectedBy).toBeTruthy();
-  });
-
   it('an app connection shows no actingAs', async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '4');
     expect(conn.actingAs).toBeNull();
     expect(conn.method?.id).toBe('app');
+  });
+
+  it('the person connect method no longer exists (BR-28): install with it is a 400 and adds no row', async () => {
+    const before = (await list(admin)).length;
+    const res = await inject('POST', '/api/connections/fake/install', admin, { method: 'person' });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(await list(admin)).toHaveLength(before);
   });
 
   it('suspended lists as needs_reconnect', async () => {

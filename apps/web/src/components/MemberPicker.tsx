@@ -11,20 +11,47 @@ const LOAD_THRESHOLD = 5;
 const MAX_QUERY = 100;
 const LOAD_MORE_LABEL = 'Load more people';
 
+/** A person in the list. `detail` is a muted extra (a provider's stable id); `disabledReason` makes it unselectable. */
+export interface PickerOption extends MemberPickerOption {
+  detail?: string;
+  disabledReason?: string;
+}
+
+/** The words of the picker; the defaults are the org member picker's. */
+export interface PickerCopy {
+  placeholder: string;
+  listLabel: string;
+  loading: string;
+  loadError: string;
+  noMatch: (query: string) => string;
+  /** No search text and nothing to list. */
+  empty: string;
+  total: (count: number) => string;
+  picked: (option: PickerOption) => string;
+}
+
+const defaultLabel = (o: PickerOption) => (o.handle ? `${o.name} (${o.handle})` : o.name);
+
 export interface MemberPickerProps {
   id?: string;
   query: string;
   onQueryChange: (q: string) => void;
-  options: MemberPickerOption[];
+  options: PickerOption[];
   total: number;
   hasMore: boolean;
   state: MemberPickerState;
-  picked: MemberPickerOption | null;
-  onPick: (o: MemberPickerOption) => void;
+  picked: PickerOption | null;
+  onPick: (o: PickerOption) => void;
   onLoadMore: () => void;
   orgName: string;
   invalid?: boolean;
   describedBy?: string;
+  /** Another kind of person than an org member: its words. */
+  copy?: Partial<PickerCopy>;
+  /** The field shows its value and nothing opens (saving, or nothing to choose from). */
+  readOnly?: boolean;
+  /** The list never opens, but typing still reports. */
+  closed?: boolean;
 }
 
 /** True when more people should load: hasMore, not already loading, and the last rendered index within `threshold` rows of the end. */
@@ -40,11 +67,21 @@ export function shouldLoadMore(a: {
   return lastRenderedIndex >= loadedCount - 1 - threshold;
 }
 
-const labelOf = (o: MemberPickerOption) => (o.handle ? `${o.name} (${o.handle})` : o.name);
-
 /** A controlled combobox over a server-searched, paged, virtualized list. It never filters: the route owns the search. */
 export function MemberPicker(p: MemberPickerProps) {
   const { options, hasMore, state, query, picked } = p;
+  const copy: PickerCopy = {
+    placeholder: 'Search by name or handle',
+    listLabel: 'People',
+    loading: 'Loading people…',
+    loadError: 'Could not load people.',
+    noMatch: (q) => `No member matches "${q}".`,
+    empty: `Everyone in ${p.orgName} already has a role here.`,
+    total: (n) => `${n} people`,
+    picked: defaultLabel,
+    ...p.copy,
+  };
+  const inert = p.readOnly === true || p.closed === true;
   const autoId = useId();
   const id = p.id ?? `${autoId}-picker`;
   const listId = `${id}-list`;
@@ -121,6 +158,7 @@ export function MemberPicker(p: MemberPickerProps) {
   };
   const choose = (i: number) => {
     const o = options[i];
+    if (o?.disabledReason) return;
     if (o) {
       p.onPick(o);
       setOpen(false);
@@ -136,6 +174,7 @@ export function MemberPicker(p: MemberPickerProps) {
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (inert) return;
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
@@ -175,17 +214,18 @@ export function MemberPicker(p: MemberPickerProps) {
     }
   };
 
-  const showValue = picked && query === '' ? labelOf(picked) : query;
+  const showValue = picked && query === '' ? copy.picked(picked) : query;
   const first = state.kind === 'loading' && options.length === 0;
   const failed = state.kind === 'error' && options.length === 0;
   const empty = state.kind === 'idle' && options.length === 0;
+  const shown = open && !inert;
   const status =
     state.kind === 'searching'
       ? 'Searching…'
       : moreLoaded > 0
         ? `${moreLoaded} more people loaded`
         : options.length > 0
-          ? `${p.total} people`
+          ? copy.total(p.total)
           : '';
 
   return (
@@ -193,15 +233,16 @@ export function MemberPicker(p: MemberPickerProps) {
       <TextInput
         id={id}
         role="combobox"
-        aria-expanded={open && count > 0}
-        aria-controls={count > 0 ? listId : undefined}
+        aria-expanded={shown && count > 0}
+        aria-controls={shown && count > 0 ? listId : undefined}
         aria-autocomplete="list"
-        aria-activedescendant={open && active >= 0 && count > 0 ? optionId(active) : undefined}
+        aria-activedescendant={shown && active >= 0 && count > 0 ? optionId(active) : undefined}
         aria-invalid={p.invalid ? true : undefined}
         aria-describedby={p.describedBy}
         autoComplete="off"
         maxLength={MAX_QUERY}
-        placeholder="Search by name or handle"
+        readOnly={p.readOnly}
+        placeholder={copy.placeholder}
         value={showValue}
         onChange={(e) => {
           setOpen(true);
@@ -213,32 +254,26 @@ export function MemberPicker(p: MemberPickerProps) {
         onKeyDown={onKeyDown}
       />
       <div role="status" className={styles.status}>
-        {open ? status : ''}
+        {shown ? status : ''}
       </div>
-      {open && (
+      {shown && (
         <div className={styles.panel}>
-          {first && <div className={styles.note}>Loading people…</div>}
+          {first && <div className={styles.note}>{copy.loading}</div>}
           {failed && state.kind === 'error' && (
             <div className={styles.note}>
-              Could not load people.
+              {copy.loadError}
               <Button size="sm" onClick={state.onRetry}>
                 Try again
               </Button>
             </div>
           )}
-          {empty && (
-            <div className={styles.note}>
-              {query.trim()
-                ? `No member matches "${query.trim()}".`
-                : `Everyone in ${p.orgName} already has a role here.`}
-            </div>
-          )}
+          {empty && <div className={styles.note}>{query.trim() ? copy.noMatch(query.trim()) : copy.empty}</div>}
           {count > 0 && (
             <div ref={scrollRef} className={styles.scroll} style={{ height: Math.min(count, PICKER_ROWS) * ROW_PX }}>
               <div
                 id={listId}
                 role="listbox"
-                aria-label="People"
+                aria-label={copy.listLabel}
                 className={styles.list}
                 style={{ height: virtualizer.getTotalSize() }}
               >
@@ -252,10 +287,12 @@ export function MemberPicker(p: MemberPickerProps) {
                         id={optionId(v.index)}
                         role="option"
                         aria-selected={picked?.userId === o.userId}
+                        aria-disabled={o.disabledReason ? true : undefined}
                         aria-setsize={p.total}
                         aria-posinset={v.index + 1}
                         className={styles.option}
                         data-active={v.index === active || undefined}
+                        data-disabled={o.disabledReason ? true : undefined}
                         style={style}
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => choose(v.index)}
@@ -264,6 +301,8 @@ export function MemberPicker(p: MemberPickerProps) {
                           {o.name}
                         </span>
                         {o.handle && <span className={styles.handle}>{o.handle}</span>}
+                        {o.disabledReason && <span className={styles.reason}>{o.disabledReason}</span>}
+                        {o.detail && <span className={styles.detail}>{o.detail}</span>}
                       </div>
                     );
                   }

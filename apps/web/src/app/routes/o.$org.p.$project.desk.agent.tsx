@@ -225,14 +225,23 @@ function DeskAgentPage() {
 
   // The Repository and board panel names each side's provider from the catalog; its own state is the catalog's.
   const providers = providerList;
+  // A removed OAuth connection shows "No connection"; "Open Connect" only for who holds `connection:create`.
+  const mayConnect = useCan(org, 'connection:create');
   const connectionPanel = {
-    ...connectionPanelOf(project, providers.data ?? [], undefined, {
+    ...connectionPanelOf(
       project,
-      connection,
-      canEdit: mayUpdateProject,
-      now,
-      sides: sideUi,
-    }),
+      providers.data ?? [],
+      undefined,
+      {
+        project,
+        connection,
+        canEdit: mayUpdateProject,
+        now,
+        sides: sideUi,
+      },
+      project,
+      mayConnect ? `/o/${encodeURIComponent(org)}/settings/connections` : undefined,
+    ),
     onSave: (side: TriggerSide, next: Trigger) => saveSide(side, next),
     onSwitchToPolling,
   };

@@ -24,35 +24,14 @@ export function createConnectPart(client: TrelloClient): ConnectPart {
     };
   }
 
-  async function completePerson(params: Record<string, string> | undefined): Promise<CompletedConnection> {
-    const token = params?.token?.trim();
-    if (!token) throw new PluginError('reauth');
-    const apiKey = client.deploymentKey();
-    const member = await client.currentMember({ apiKey, token });
-    return {
-      externalId: member.id,
-      accountName: member.username,
-      capabilities: boardOnly,
-      config: {},
-      credential: { apiKey, token },
-      actingAs: { login: member.username },
-      manageUrl: MANAGE_URL,
-    };
-  }
-
   return {
-    startConnect({ methodId, state, redirectUri }) {
-      if (methodId === 'person') {
-        return Promise.resolve().then(() => ({
-          url: client.authorizeUrl({ state, redirectUri, scope: 'read,write', expiration: 'never' }),
-        }));
-      }
+    // The only method is a form: there is no redirect flow to start.
+    startConnect() {
       return Promise.reject(new PluginError('not_found'));
     },
 
-    completeConnect({ methodId, params, fields }) {
+    completeConnect({ methodId, fields }) {
       if (methodId === 'key') return completeKey(fields);
-      if (methodId === 'person') return completePerson(params);
       return Promise.reject(new PluginError('not_found'));
     },
 

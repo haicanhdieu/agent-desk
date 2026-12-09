@@ -61,6 +61,7 @@ describe('fake plugins contract', () => {
         ticketRef: '#5',
         repoPath: 'dev/demo',
         form: { methodId: 'token', fields: { token: 'fake-secret-abc123' } },
+        directory: { scope: '' },
       },
     });
     expect(fake.failures).toEqual([]);
@@ -88,6 +89,7 @@ describe('fake plugins contract', () => {
           methodId: 'key',
           fields: { site: 'https://fb.example.test', email: 'a@b.test', apiKey: 'fake-secret-k1' },
         },
+        directory: { scope: '' },
       },
     });
     expect(fb.failures).toEqual([]);

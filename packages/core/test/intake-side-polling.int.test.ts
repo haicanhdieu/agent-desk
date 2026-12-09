@@ -8,6 +8,7 @@ import {
   createDb,
   inboundEvents,
   projects,
+  providerUserMappings,
   roleAssignments,
   roles,
   rules,
@@ -112,16 +113,12 @@ function harness() {
   return { deps, startRun };
 }
 
-async function makeLinkedUser(handle: string): Promise<string> {
+async function makeUser(handle: string): Promise<string> {
   const id = randomUUID();
   await admin.query(`insert into "user" (id, name, email, handle) values ($1, $2, $3, $2)`, [
     id,
     handle,
     `${handle}-${id}@example.test`,
-  ]);
-  await admin.query(`insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $2)`, [
-    id,
-    handle,
   ]);
   return id;
 }
@@ -141,7 +138,7 @@ interface Seed {
 async function seed(modes: { board: Mode; code: Mode }, like?: Seed): Promise<Seed> {
   seq += 1;
   const author = like?.author ?? `alice-${seq}-${randomUUID().slice(0, 8)}`;
-  const ownerId = like?.ownerId ?? (await makeLinkedUser(author));
+  const ownerId = like?.ownerId ?? (await makeUser(author));
   const orgId = randomUUID();
   const boardExternalId = like?.boardExternalId ?? `fake-board-${orgId}`;
   const codeExternalId = like?.codeExternalId ?? `fake-code-${orgId}`;
@@ -171,6 +168,17 @@ async function seed(modes: { board: Mode; code: Mode }, like?: Seed): Promise<Se
         capabilities: { code: true, board: true },
       })
       .returning({ id: connections.id });
+    // An admin mapped the author's provider user id on both connections.
+    for (const c of [board!, code!]) {
+      await tx.insert(providerUserMappings).values({
+        orgId,
+        connectionId: c.id,
+        providerUserId: author,
+        label: author,
+        userId: ownerId,
+        createdBy: ownerId,
+      });
+    }
     const [p] = await tx
       .insert(projects)
       .values({

@@ -62,7 +62,7 @@ Surface: UI (the "Provider users" admin screen per connection is the outermost s
 | BR-27 | compatibility | After the update, connections made through a provider OAuth app are gone; a project that used one has no working connection and starts no run from it until an admin connects it with a token or the GitHub App. |
 | BR-28 | conditional-display | When an admin connects a provider, the connect form offers only token-based methods (and the GitHub App install); no provider OAuth button appears. |
 | BR-29 | audit | When an admin creates or deletes a mapping, the audit log shows who did it, the action, the provider user id and mapped user, with no secret. |
-| BR-30 | audit | When a comment is allowed or refused, the inbound events list shows the outcome, the provider user id, and the mapped user when there is one. |
+| BR-30 | audit | Every allow or deny decision stores the provider user id and the mapped user (null when unmapped). The inbound events list shows neither (a project viewer can read it; the mapping is admin-only data); an allowed comment shows as its run, owned by the mapped user. |
 | BR-31 | conditional-display | When the member list cannot be fetched (credential refused, provider limit), the picker shows an error with Retry, and the typed fallback still works where the provider allows it. |
 | BR-32 | conditional-display | When a connection has no mappings, the page shows an empty state saying comments from unmapped accounts start no run, with Add mapping for admins. |
 | BR-33 | happy-path | When the run owner has one or more mappings on the project's code (repo) connection, the commits are authored with that mapped provider user's name and email, whether the first comment was on the board or the code host. With several mappings the oldest by creation is used, the same for every run of that owner. |
@@ -119,7 +119,7 @@ Surface: UI (the "Provider users" admin screen per connection is the outermost s
 - `linked_accounts` is dropped with no backfill; OAuth-made connections are deleted in the migration (BR-26, BR-27). Old link routes return 404; login is unchanged. Old link and unlink audit rows stay readable.
 - Audit rows for mapping create and delete (`audit_log`); per-comment decisions on the inbound event record.
 - The commenter gets a generic notice or nothing; "link your account" notices are gone. The existing bot-trigger notice (ADR-0034) stays fixed text and also covers BR-37.
-- Supersedes ADR-0047's linked-account parts and spec 2026-12-04-multi-provider-projects-design.md BR-13, BR-14, BR-18 to BR-22, BR-24, BR-36, BR-43, BR-44; a new ADR and edits to those stale lines go in the same PR. ADR 0050 also amends ADR-0034 (header note only on 0034).
+- Supersedes ADR-0047's linked-account parts and spec 2026-12-04-multi-provider-projects-design.md BR-13, BR-14, BR-18 to BR-22, BR-24, BR-36, BR-43, BR-44; a new ADR and edits to those stale lines go in the same PR. ADR 0051 also amends ADR-0034 (header note only on 0034).
 - Agent call: the roles that hold `connection:create` today hold the new permissions (business: exact grants for the migration are owner and admin).
 
 ### Out of scope
@@ -164,14 +164,14 @@ Layering (apps to core to db to contracts; web to contracts only):
 
 ### Data model
 
-Migration: three new migrations. 0060 creates `provider_user_mappings`, adds the two `inbound_events` columns and seeds the new permissions; 0061 deletes OAuth-made connections; 0062 drops `linked_accounts`. Agent call: separate migrations, create first and drop last, so the previous app version stays safe (database.md §5 expand/contract).
+Migration: three new migrations. 0062 creates `provider_user_mappings`, adds the two `inbound_events` columns and seeds the new permissions; 0063 deletes OAuth-made connections; 0064 drops `linked_accounts`. Agent call: separate migrations, create first and drop last, so the previous app version stays safe (database.md §5 expand/contract).
 
 ```mermaid
 erDiagram
     CONNECTIONS ||--o{ PROVIDER_USER_MAPPINGS : "has (new)"
     USER ||--o{ PROVIDER_USER_MAPPINGS : "is mapped by (new)"
     CONNECTIONS ||--o{ INBOUND_EVENTS : "receives"
-    LINKED_ACCOUNTS }o--|| USER : "dropped in 0062"
+    LINKED_ACCOUNTS }o--|| USER : "dropped in 0064"
 ```
 
 #### provider_user_mappings (new; scope: org)
@@ -200,12 +200,12 @@ RLS: unchanged.
 
 #### linked_accounts (removed)
 
-Dropped by migration 0062 with no backfill. `docs/conventions/database.md` §2 sentence about it and `packages/db/test/applied-migrations.sha256` are updated.
+Dropped by migration 0064 with no backfill. `docs/conventions/database.md` §2 sentence about it and `packages/db/test/applied-migrations.sha256` are updated.
 
 #### Other data changes
 
-- Migration 0060 seeds `connection-user-mapping:read|create|delete` into `role_template_permissions` and every org's built-in owner and admin role copies (pattern of `0036_seed_project_audit_read.sql`).
-- Migration 0061 deletes projects whose `code_connection_id` or `board_connection_id` references a connection with `config->>'method' = 'person'` (cascading to their runs), then deletes those connections. Sensitive: data delete.
+- Migration 0062 seeds `connection-user-mapping:read|create|delete` into `role_template_permissions` and every org's built-in owner and admin role copies (pattern of `0036_seed_project_audit_read.sql`).
+- Migration 0063 deletes projects whose `code_connection_id` or `board_connection_id` references a connection with `config->>'method' = 'person'` (cascading to their runs), then deletes those connections. Sensitive: data delete.
 - Agent call: a mapped user must be an org member: the API checks the better-auth `member` row for (org, userId) on create (422 `user_not_member` otherwise, one answer for an unknown id and a non-member, so no leak); `MembersService` removal deletes that user's mappings in the same transaction; intake still needs `run:create` via `loadAccess`, so a stale row can never start a run.
 - Agent call: deleted/ghost/bot/app ids cannot be saved: plugins return only mappable humans from `listUsers`/`lookupUser`, and create re-verifies the id with the plugin (`lookupUser` by id) before insert, so a typed ghost id is refused with 422.
 
@@ -243,7 +243,7 @@ Naming: every path follows `docs/conventions/backend.md` §12.
 
 DTOs (new `schemas/user-mappings.ts`): `UserMappingDto {id, connectionId, providerUserId, label, userId, user{name,handle}, createdAt}`, `CreateUserMappingRequest {providerUserId, userId}`, `ProviderUserDto {providerUserId, login, displayName}`, `ProviderUsersQuery {search?}`. Removed: `schemas/linked-accounts.ts`, `routes.me.linkedAccounts/startLink/completeLink/unlink`, `routes.connections.complete`, `ProjectDto.boardLinkRequired/codeLinkRequired`; `ProviderDto.capabilities.identity` becomes `directory`.
 
-Agent call: the project DTO gets two booleans, `boardConnectionMissing` and `codeConnectionMissing` (one per side, generic names), replacing the removed `boardLinkRequired`/`codeLinkRequired`. They are true when that side's connection was deleted by migration 0061, and drive the BR-27 notice. ui-ux asked architecture for the name; this is the name chosen.
+Agent call: the project DTO gets two booleans, `boardConnectionMissing` and `codeConnectionMissing` (one per side, generic names), replacing the removed `boardLinkRequired`/`codeLinkRequired`. They are true when that side's connection was deleted by migration 0063, and drive the BR-27 notice. ui-ux asked architecture for the name; this is the name chosen.
 
 ### Folder structure
 
@@ -268,10 +268,10 @@ packages/contracts/
         └── connections.ts              # M  remove the fragment-return request used by connections.complete
 packages/db/
 ├── migrations/
-│   ├── 0060_provider_user_mappings.sql # A  table, RLS, grants, inbound_events columns, permission seed
-│   ├── 0061_delete_oauth_connections.sql # A  delete projects then connections with config method person
-│   ├── 0062_drop_linked_accounts.sql   # A  drop linked_accounts
-│   └── meta/_journal.json              # M  drizzle journal and snapshot for 0060 to 0062
+│   ├── 0062_provider_user_mappings.sql # A  table, RLS, grants, inbound_events columns, permission seed
+│   ├── 0063_delete_oauth_connections.sql # A  delete projects then connections with config method person
+│   ├── 0064_drop_linked_accounts.sql   # A  drop linked_accounts
+│   └── meta/_journal.json              # M  drizzle journal and snapshot for 0062 to 0064
 ├── src/schema/
 │   ├── app.ts                          # M  providerUserMappings table; inbound_events author_external_id, mapped_user_id
 │   └── auth.ts                         # M  remove linkedAccounts
@@ -279,7 +279,7 @@ packages/db/
     ├── applied-migrations.sha256       # M  hashes of the new migrations
     ├── provider-user-mappings.int.test.ts # A  RLS leak, constraints, grants
     ├── linked-accounts.int.test.ts     # D
-    ├── migrate.int.test.ts             # M  0061 and 0062 with rows
+    ├── migrate.int.test.ts             # M  0063 and 0064 with rows
     ├── rls.int.test.ts                 # M
     └── functions.int.test.ts           # M
 packages/core/
@@ -392,7 +392,7 @@ apps/web/
 scripts/
 └── e2e-local.ts                        # M  seed mappings instead of links
 docs/
-├── adr/0050-provider-user-mapping-replaces-account-linking.md # A  amends 0034, 0047, 0045; includes the privacy note (the owner's email appears in a commit)
+├── adr/0051-provider-user-mapping-replaces-account-linking.md # A  amends 0034, 0047, 0045; includes the privacy note (the owner's email appears in a commit)
 ├── adr/0034-bot-trigger-owner-from-linked-issue.md # M  header note only: amended by 0050
 ├── adr/0047-....md, adr/0045-....md, adr/README.md # M
 ├── conventions/database.md             # M  §2
@@ -432,11 +432,11 @@ No new env var and no feature flag.
 - Plugins: `TicketEvent.authorId` stays optional; a plugin MUST omit it for deleted or ghost users, bots and app accounts (GitHub `user.type != 'User'` or ghost id; GitLab ghost or bot; Jira `accountType != 'atlassian'`; Trello missing member). `DirectoryPart { listUsers(ctx,{scope,search?,limit}): ProviderUser[]; lookupUser(ctx,{ref}): ProviderUser|null }`, `ProviderUser = {providerUserId, login, displayName}`. Manifest `offers.identity` becomes `offers.directory`; `CONTRACT_VERSION` 1.0.0 to 2.0.0 (removing a part is a major bump, ADR-0045). Core never names a provider.
 - Agent call: the directory list is per connection, using the connection's own reach: GitHub org members and collaborators of the connection account, GitLab members of groups and projects the token reaches, Jira user search, Trello members of boards the token reaches; typed login or id via `lookupUser`.
 - Agent call: the two existing outcomes `ignored_owner_unlinked` (no mapping or unmappable) and `ignored_owner_not_permitted` are kept, to avoid migrating stored rows and web copy; only the detail text changes.
-- Intake owner resolution (`run-owner.ts`): a comment is the desk's own bot when `event.author` equals the configured bot login (intake config, unchanged); this check runs first, before any use of `authorId` or any mapping lookup, and the pre-fetch guard in `process-ticket-event.ts` stays as is. Bot branch (unchanged code): `findOrigin` (linked issue run, else the single active run on the ticket, else the single active run in the project, all scoped by projectId under `withOrg`) gives `origin.ownerUserId` and `originRunId`, then `loadAccess` and `can(run:create, {projectId})` are rechecked for that owner at trigger time. No origin, several candidates, or an origin without owner gives `ignored_owner_unlinked` and the fixed notice; an owner without `run:create` gives `ignored_owner_not_permitted`. Human branch (changed): `findProviderUserMapping(tx, connection of the event side, authorId)`; no `authorId` (ghost, bot of another system, app, missing) or no mapping gives `ignored_owner_unlinked`; then `run:create`. The unmappable-author refusal (BR-14) therefore applies to humans and foreign bots; the desk's own bot with an origin run is not refused. `routeReply` stays human-only. Residual, unchanged from ADR-0034 and restated in ADR 0050: the bot is matched by login and the origin is found by time and link heuristics; a finished origin run with no issue link gives no follow-up.
-- Commit author (BR-19, BR-33 to BR-35, BR-41), for every run, from the run owner only: (1) the owner's mapping on the run's code connection (`providerUserId` and the stored login label through `commitIdentity`); (2) else the owner's Agent Desk user name and email (a name guard `isSafeName`: control characters removed, whitespace collapsed, no leading dash, 1 to 100 characters; email must match a strict address pattern: no whitespace, one `@`, at most 254 characters, no leading dash; both travel only as env values and git arguments, never in a shell string); (3) else the bot; no owner gives the bot. With several mappings on the code connection the oldest wins (created_at asc, then id asc), so the first run, every follow-up and every resume give the same author. The worker reads `RunDetails.ownerUserId` (a follow-up run has `owner_user_id` from its origin, written at insert with `origin_run_id`) and `RunDetails.codeConnectionId` and calls `loadRunAuthorSources(tx, {ownerUserId, codeConnectionId})` inside `withOrg(db, orgId, ...)` at pod start and on resume; it returns the owner's mappings (`providerUserId`, `label`) and the owner's `user.name` and `user.email`. `runs.triggered_by` and `triggered_by_external_id` are no longer read for authorship; a code-side commenter's login never becomes a commit author. Nothing extra is stored on the run. A stale login label is accepted (the id is the identity). The owner's email appears in the commit; sign-in emails are verified (ADR-0047); the privacy note goes in ADR 0050. The runner commit-identity code is verified in the plan.
+- Intake owner resolution (`run-owner.ts`): a comment is the desk's own bot when `event.author` equals the configured bot login (intake config, unchanged); this check runs first, before any use of `authorId` or any mapping lookup, and the pre-fetch guard in `process-ticket-event.ts` stays as is. Bot branch (unchanged code): `findOrigin` (linked issue run, else the single active run on the ticket, else the single active run in the project, all scoped by projectId under `withOrg`) gives `origin.ownerUserId` and `originRunId`, then `loadAccess` and `can(run:create, {projectId})` are rechecked for that owner at trigger time. No origin, several candidates, or an origin without owner gives `ignored_owner_unlinked` and the fixed notice; an owner without `run:create` gives `ignored_owner_not_permitted`. Human branch (changed): `findProviderUserMapping(tx, connection of the event side, authorId)`; no `authorId` (ghost, bot of another system, app, missing) or no mapping gives `ignored_owner_unlinked`; then `run:create`. The unmappable-author refusal (BR-14) therefore applies to humans and foreign bots; the desk's own bot with an origin run is not refused. `routeReply` stays human-only. Residual, unchanged from ADR-0034 and restated in ADR 0051: the bot is matched by login and the origin is found by time and link heuristics; a finished origin run with no issue link gives no follow-up.
+- Commit author (BR-19, BR-33 to BR-35, BR-41), for every run, from the run owner only: (1) the owner's mapping on the run's code connection (`providerUserId` and the stored login label through `commitIdentity`); (2) else the owner's Agent Desk user name and email (a name guard `isSafeName`: a name with a control character is refused, not cleaned (Agent call: refusing falls to the bot, the safe direction, and never rewrites a person's name), no leading dash, 1 to 100 characters; email must match a strict address pattern: no whitespace, one `@`, at most 254 characters, no leading dash; both travel only as env values and git arguments, never in a shell string); (3) else the bot; no owner gives the bot. With several mappings on the code connection the oldest wins (created_at asc, then id asc), so the first run, every follow-up and every resume give the same author. The worker reads `RunDetails.ownerUserId` (a follow-up run has `owner_user_id` from its origin, written at insert with `origin_run_id`) and `RunDetails.codeConnectionId` and calls `loadRunAuthorSources(tx, {ownerUserId, codeConnectionId})` inside `withOrg(db, orgId, ...)` at pod start and on resume; it returns the owner's mappings (`providerUserId`, `label`) and the owner's `user.name` and `user.email`. `runs.triggered_by` and `triggered_by_external_id` are no longer read for authorship; a code-side commenter's login never becomes a commit author. Nothing extra is stored on the run. A stale login label is accepted (the id is the identity). The owner's email appears in the commit; sign-in emails are verified (ADR-0047); the privacy note goes in ADR 0051. The runner commit-identity code is verified in the plan.
 - Failure: fail closed everywhere (no mapping, unmappable, no permission, DB error gives an ignored outcome and no run). A directory call failure is a 502/503 problem for the picker only. Log fields are ids and fixed labels (existing `runOwnerLogFields`) plus the provider user id.
 - Secrets: mapping rows hold provider user ids and display labels only. Directory calls use the connection credential through the host and never log it.
-- ADR: new ADR 0050 "provider-user mapping replaces account linking" (run trigger identified by an admin-managed mapping; account linking removed), amending ADR-0034, ADR-0047 (linked-account bullets and the `linked_accounts` exception) and ADR-0045 (IdentityPart to DirectoryPart, contract 2.0.0). Text for 0034: "Amends 0034: a comment by the desk's own bot (matched by login against the configured bot login, before any mapping lookup) still starts a follow-up run owned by the origin run's owner, and that owner's `run:create` is rechecked. The unmappable-author refusal applies to human and foreign-bot authors. Commit authorship follows the run owner only: mapped provider identity on the code connection (oldest if several), then the owner's Agent Desk name and email, then the bot; the trigger comment's author never chooses it."; also `access.ts` plus the 0060 role migration plus the role-matrix test.
+- ADR: new ADR 0051 "provider-user mapping replaces account linking" (run trigger identified by an admin-managed mapping; account linking removed), amending ADR-0034, ADR-0047 (linked-account bullets and the `linked_accounts` exception) and ADR-0045 (IdentityPart to DirectoryPart, contract 2.0.0). Text for 0034: "Amends 0034: a comment by the desk's own bot (matched by login against the configured bot login, before any mapping lookup) still starts a follow-up run owned by the origin run's owner, and that owner's `run:create` is rechecked. The unmappable-author refusal applies to human and foreign-bot authors. Commit authorship follows the run owner only: mapped provider identity on the code connection (oldest if several), then the owner's Agent Desk name and email, then the bot; the trigger comment's author never chooses it."; also `access.ts` plus the 0062 role migration plus the role-matrix test.
 
 ## UI and Storybook
 
@@ -444,7 +444,7 @@ Screens and components this changes:
 
 - Profile: the "Linked accounts" section is removed; "Sign-in methods" stays. Banners `linked`, `already_yours`, `linked_to_other` and the unlink dialog go; `addFailed` and `removeFailed` stay.
 - Project run pages (`ProjectNotices`, runs index, run detail): the "Link your X account" banner is removed, with no replacement (Agent call: the requirement adds none, and a "you are not mapped" notice would need per-user data nobody asked for).
-- Project whose connection was deleted by migration 0061 (BR-27). Agent call: a new `missing` project notice in `ProjectNotices`, shown above the runs on the project runs page and on the run list and detail pages that already render `ProjectNotices`, to everyone with project access. Tone `warn`, warning icon, `live="polite"`, title "<Provider> is not connected", body "This project's <board|repository> connection was removed. Runs cannot start from it until an admin connects <Provider> again." The "Open Connections" button (`connectionsHref`) shows only for people with `connection:create`; others see the text only. The Setup/Desk connection page shows the same state as its existing "unavailable"/"needs reconnect" row ("No connection", action only for managers). The project DTO says per side that its connection is missing (`boardConnectionMissing`, `codeConnectionMissing`, see API).
+- Project whose connection was deleted by migration 0063 (BR-27). Agent call: a new `missing` project notice in `ProjectNotices`, shown above the runs on the project runs page and on the run list and detail pages that already render `ProjectNotices`, to everyone with project access. Tone `warn`, warning icon, `live="polite"`, title "<Provider> is not connected", body "This project's <board|repository> connection was removed. Runs cannot start from it until an admin connects <Provider> again." The "Open Connections" button (`connectionsHref`) shows only for people with `connection:create`; others see the text only. The Setup/Desk connection page shows the same state as its existing "unavailable"/"needs reconnect" row ("No connection", action only for managers). The project DTO says per side that its connection is missing (`boardConnectionMissing`, `codeConnectionMissing`, see API).
 - `provider-return.$kind.$provider`: kind `link` is removed; old link URLs fall to the not-found page. The GitHub App install redirect connect stays.
 - New page `o.$org.settings.connections.$connection.people` ("Provider users" of one connection), chrome `{ mode: 'standard', scope: 'org', item: 'connections' }`, crumb Connections > <Provider> > Provider users, guard `requirePermission(queryClient, org, 'connection-user-mapping:read')`. Agent call: a page rather than a dialog or one org-wide page, because a mapping is keyed by connection, the list needs `Pagination` with `?page=N`, and the picker needs room. Entry: a new "Provider users" action in the `ConnectionRow` menu for a `working` connection, shown with read permission.
 - New `ProviderUsers` screen, `ProviderUserMappingRow`, `AddMappingDialog`, and `ProviderUserPicker` (a combobox like `MemberPicker`; generalise `MemberPicker` by option shape instead of copying if possible, Agent call: prefer reuse). Changed: `ConnectionRow`, `ProjectNotices`, `Profile`, `ProviderReturn`. Deleted with their stories and tests: `LinkedAccountGroup`, `LinkedAccountRow`. Audit phrases are added for mapping created/deleted; legacy `me.link`/`me.unlink` phrases stay (Agent call: old audit rows still exist and must read well).
@@ -532,7 +532,7 @@ Confirmed by the human at planning time.
 | BR-40 | Origin run only in another project or org: no run (projectId-scoped, cross-org) | integration | same | — |
 | BR-41 | Outside human on the MR with an unmapped login: `ignored_owner_unlinked`; a login equal to another connection's bot login has no effect; the login never becomes the author | integration, unit | intake test, `run.activities.int.test.ts`, `run-author.test.ts` (the input type has no trigger fields) | — |
 
-Non-BR behaviours (Rule `—`): the plugin contract (`DirectoryPart`, `CONTRACT_VERSION` 2.0.0) is proven in `packages/plugin-sdk/test/testkit.test.ts` and per-plugin contract tests; the new permissions are held by owner and admin only, never from a project grant, in `role-matrix.test.ts`, `route-access.test.ts` and the 0060 migration test (roles gain them in existing orgs).
+Non-BR behaviours (Rule `—`): the plugin contract (`DirectoryPart`, `CONTRACT_VERSION` 2.0.0) is proven in `packages/plugin-sdk/test/testkit.test.ts` and per-plugin contract tests; the new permissions are held by owner and admin only, never from a project grant, in `role-matrix.test.ts`, `route-access.test.ts` and the 0062 migration test (roles gain them in existing orgs).
 
 ### Not provable by e2e
 
@@ -569,7 +569,7 @@ None proposed. No new dependency is added; existing zod, drizzle, nest and TanSt
 - Agent call: no cap on mappings per connection (business: none stated).
 - Agent call: one Agent Desk user may have several provider ids on a connection; one provider id maps to at most one user per connection (business: follows multi-account linking in the 2026-12-04 spec and the key).
 - Agent call: create and delete only, no edit; delete and recreate (business: the requirement lists create, list, delete).
-- Agent call: separate migrations 0060, 0061, 0062 (architecture: previous app version stays safe, expand/contract).
+- Agent call: separate migrations 0062, 0063, 0064 (architecture: previous app version stays safe, expand/contract).
 - Agent call: a mapped user must be an org member, checked on create, and member removal deletes their mappings in the same transaction (architecture: a stale row can never start a run).
 - Agent call: unmappable ids refused by re-verifying with the plugin (`lookupUser`) before insert (architecture: the spikes showed deleted users collapse to one shared id).
 - Agent call: the provider-users list is a plain bounded list of at most 50, not `pageOf` (architecture: provider member APIs give no reliable total).
@@ -638,7 +638,7 @@ These rules are requirements. Each is what a user can see at the UI (the "Provid
 | BR-27 | compatibility | After the update, connections made through a provider OAuth app are gone; a project that used one has no working connection and starts no run from it until an admin connects it with a token or the GitHub App. | spec Business rules > Rules |
 | BR-28 | conditional-display | When an admin connects a provider, the connect form offers only token-based methods (and the GitHub App install); no provider OAuth button appears. | spec Business rules > Rules |
 | BR-29 | audit | When an admin creates or deletes a mapping, the audit log shows who did it, the action, the provider user id and mapped user, with no secret. | spec Business rules > Rules |
-| BR-30 | audit | When a comment is allowed or refused, the inbound events list shows the outcome, the provider user id, and the mapped user when there is one. | spec Business rules > Rules |
+| BR-30 | audit | Every allow or deny decision stores the provider user id and the mapped user (null when unmapped). The inbound events list shows neither (a project viewer can read it; the mapping is admin-only data); an allowed comment shows as its run, owned by the mapped user. | spec Business rules > Rules |
 | BR-31 | conditional-display | When the member list cannot be fetched (credential refused, provider limit), the picker shows an error with Retry, and the typed fallback still works where the provider allows it. | spec Business rules > Rules |
 | BR-32 | conditional-display | When a connection has no mappings, the page shows an empty state saying comments from unmapped accounts start no run, with Add mapping for admins. | spec Business rules > Rules |
 | BR-33 | happy-path | When the run owner has one or more mappings on the project's code (repo) connection, the commits are authored with that mapped provider user's name and email, whether the first comment was on the board or the code host. With several mappings the oldest by creation is used, the same for every run of that owner. | spec Business rules > Rules |
@@ -725,7 +725,7 @@ Not e2e: cross-org and cross-connection id reuse is proved by integration (spec 
 
 | Case | Type | Env | Given | Steps | Expected |
 | ---- | ---- | --- | ----- | ----- | -------- |
-| TC-12.1 | positive | local | Member M with `run:create` on P, mapped to `m-gh` on P's board connection; a ticket on P's board | 1. Post a command comment on the ticket as `m-gh`. | A run starts for the ticket and shows M as owner; the inbound events list shows an allowed outcome. |
+| TC-12.1 | positive | local | Member M with `run:create` on P, mapped to `m-gh` on P's board connection; a ticket on P's board | 1. Post a command comment on the ticket as `m-gh`. | A run starts for the ticket and shows M as owner. |
 | TC-12.2 | positive | local | As TC-12.1 plus a pull or merge request on P's code connection | 1. Post the command comment on the pull or merge request as `m-gh`. | A run starts owned by M. |
 
 #### BR-13: No mapping

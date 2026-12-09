@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { PluginError, type BoardPart, type PollResult, type TicketEvent } from '@agentdesk/plugin-sdk';
 import { adfToText, textToAdf } from './adf';
 import { issueKey, projectKey, type JiraClient } from './client';
+import { atlassianAuthorId } from './directory';
 import { isoTime } from './webhook';
 
 /** Issues looked at per poll. Later ones are picked up as the cursor moves on (the search is oldest first). */
@@ -21,7 +22,13 @@ const ProjectPage = z.object({
 const Count = z.object({ count: z.number().int().nonnegative() });
 const IssueComment = z.object({
   id: z.union([z.string(), z.number()]),
-  author: z.object({ accountId: z.string().optional(), displayName: z.string().optional() }).nullish(),
+  author: z
+    .object({
+      accountId: z.string().optional(),
+      displayName: z.string().optional(),
+      accountType: z.string().optional(),
+    })
+    .nullish(),
   body: z.unknown(),
   created: z.string(),
   updated: z.string().optional(),
@@ -128,6 +135,7 @@ export function createBoardPart(client: JiraClient): BoardPart {
           const createdAt = isoTime(c.created);
           since = later(since, c.updated ? isoTime(c.updated) : null);
           if (!createdAt || Date.parse(createdAt) < sinceMs) continue;
+          const authorId = atlassianAuthorId(c.author);
           events.push({
             deliveryId: `poll-${c.id}`,
             commentId: String(c.id),
@@ -137,7 +145,7 @@ export function createBoardPart(client: JiraClient): BoardPart {
             ticketKind: 'issue',
             body: adfToText(c.body),
             author: c.author?.displayName ?? 'unknown',
-            ...(c.author?.accountId ? { authorId: c.author.accountId } : {}),
+            ...(authorId ? { authorId } : {}),
             authorTrusted: true,
             createdAt,
           });

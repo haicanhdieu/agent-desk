@@ -1,5 +1,4 @@
 /** The one thing resolveRunAuthor needs from a code host: the git identity that credits a person. */
-import type { TicketSide } from '@agentdesk/contracts';
 
 export interface CommitIdentityResolver {
   /** Null when the login or id is not valid for the provider. */
@@ -24,38 +23,50 @@ const hasUnsafeChar = (v: string): boolean => {
 };
 const isSafeValue = (v: string): boolean => v.length > 0 && !v.startsWith('-') && !hasUnsafeChar(v);
 
+const hasControlChar = (v: string): boolean => {
+  for (let i = 0; i < v.length; i++) {
+    const code = v.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+};
+// A person's display name may hold spaces and punctuation ("Zoë O'Brien"), but never control characters, a leading
+// dash (it would read as a git option) or more than 100 characters.
+const isSafeName = (v: string): boolean => v.length > 0 && v.length <= 100 && !v.startsWith('-') && !hasControlChar(v);
+// One @ with text on both sides, no whitespace or control characters, no leading dash, at most 254 characters.
+const isSafeEmail = (v: string): boolean => {
+  if (v.length > 254 || !isSafeValue(v)) return false;
+  const parts = v.split('@');
+  return parts.length === 2 && (parts[0] ?? '').length > 0 && (parts[1] ?? '').length > 0;
+};
+
+// The runner accepts authorizedBy as letters, digits and dashes, no leading dash, with an optional [bot] suffix.
+const isLoginShaped = (v: string): boolean => /^[A-Za-z0-9][A-Za-z0-9-]*(\[bot\])?$/.test(v);
+
 /**
- * The identity a run's commits carry and the name its PR says authorized it. The trigger person when there is one
- * (a recorded login that is not the bot, with a provider user id, that the code host accepts); otherwise the bot, so
- * nobody is credited who did not authorize the run. The login is untrusted text, so anything the adapter refuses or
- * that fails the generic guard falls back to the bot too.
+ * The identity a run's commits carry and the name its PR says authorized it, from the run owner only. The owner's
+ * mapped provider identity when the code host accepts it; otherwise the owner's own name and email; otherwise the
+ * bot. Nothing about who wrote the trigger comment goes in (BR-41). Every value ends up as env values and git
+ * arguments, so anything the adapter refuses or that fails the guards falls to the next source.
  */
 export function resolveRunAuthor(
-  run: {
-    triggeredBy: string | null;
-    triggeredByExternalId: string | null;
-    ticketSide: TicketSide;
-    ownerUserId: string | null;
+  owner: {
+    mapping: { login: string; externalId: string } | null;
+    user: { name: string; email: string } | null;
   },
-  // The owner's accounts passed in are already limited to the provider of the project's code connection.
-  ownerCodeAccounts: { login: string; externalId: string }[],
   bot: { name: string; email: string },
   code: CommitIdentityResolver,
 ): RunAuthor {
-  const fallback: RunAuthor = { ...bot, authorizedBy: bot.name };
-  const { triggeredBy, triggeredByExternalId } = run;
-  let person: { login: string; externalId: string } | null = null;
-  if (run.ticketSide === 'code') {
-    // The comment is on the code host: the commenter is the account that wrote it.
-    if (triggeredBy !== null && triggeredBy !== bot.name && triggeredByExternalId !== null) {
-      person = { login: triggeredBy, externalId: triggeredByExternalId };
+  const { mapping, user } = owner;
+  const userUsable = user !== null && isSafeName(user.name) && isSafeEmail(user.email);
+  // authorizedBy is login-shaped (the runner checks it): the owner's mapped login, else the bot. Never a display name.
+  const authorizedBy = mapping !== null && isLoginShaped(mapping.login) ? mapping.login : bot.name;
+  if (mapping !== null) {
+    const identity = code.commitIdentity(mapping);
+    if (identity !== null && isSafeValue(identity.name) && isSafeValue(identity.email)) {
+      return { name: identity.name, email: identity.email, authorizedBy };
     }
-  } else if (run.ownerUserId !== null && ownerCodeAccounts.length === 1) {
-    // Board-side: never guess between a person's accounts, so with none or several there it is the bot (BR-44).
-    person = ownerCodeAccounts[0] ?? null;
   }
-  if (person === null) return fallback;
-  const identity = code.commitIdentity(person);
-  if (identity === null || !isSafeValue(identity.name) || !isSafeValue(identity.email)) return fallback;
-  return { name: identity.name, email: identity.email, authorizedBy: person.login };
+  if (userUsable) return { name: user.name, email: user.email, authorizedBy };
+  return { ...bot, authorizedBy: bot.name };
 }

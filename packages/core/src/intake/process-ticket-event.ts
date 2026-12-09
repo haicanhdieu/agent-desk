@@ -389,7 +389,7 @@ async function prefetchTicket(
     // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the provider.
     const owner = await resolveRunOwner(tx, {
       projectId,
-      boardProvider: event.provider,
+      connectionId: sideConnectionId(proj, event),
       event,
       botLogin: deps.botLogin,
     });
@@ -405,6 +405,11 @@ async function prefetchTicket(
   } catch (err) {
     return { ok: false, err };
   }
+}
+
+/** The connection a comment came in on: the board connection for a board-side event, the code connection otherwise. */
+function sideConnectionId(proj: ProjectContext, event: { side: TicketSide }): string {
+  return event.side === 'board' ? proj.board.id : proj.code.id;
 }
 
 /** Whether the org is suspended, by its resolved id. A missing organization row counts as not suspended. */
@@ -474,6 +479,7 @@ async function routeInTx(
       side: event.side,
       ticketRef: event.ticketRef,
       author: event.author,
+      authorExternalId: event.authorId ?? null,
       command: commandColumn(event.body),
       receivedAt: deps.clock.now(),
     })
@@ -534,7 +540,17 @@ async function decideInTx(
 
   // A `/reply` is an answer to a waiting run, never a command: it takes its own path and starts no run.
   if (parseReply(event.body) !== null) {
-    const routing = await routeReply(tx, { event, projectId, botLogin: deps.botLogin, now: deps.clock.now() });
+    const routing = await routeReply(tx, {
+      event,
+      projectId,
+      connectionId: sideConnectionId(proj, event),
+      botLogin: deps.botLogin,
+      now: deps.clock.now(),
+    });
+    // The decision row keeps the mapped user, as for a command.
+    if (routing.mappedUserId !== undefined) {
+      await tx.update(inboundEvents).set({ mappedUserId: routing.mappedUserId }).where(eq(inboundEvents.id, inboundId));
+    }
     if (routing.reply === undefined) {
       const result = await finish(routing.outcome, routing.detail ?? null);
       return routing.runId !== undefined ? { ...result, runId: routing.runId } : result;
@@ -614,15 +630,20 @@ async function decideInTx(
       activeRuleIdsOnTicket: [...new Set(active.flatMap((a) => (a.ruleId === null ? [] : [a.ruleId])))],
     },
     botLogin: deps.botLogin,
-    // The owner is the linked commenter (or, for the bot, the origin run's owner) and must hold run:create here.
+    // The owner is the mapped commenter (or, for the bot, the origin run's owner) and must hold run:create here.
     owner: async () => {
       const owner = await resolveRunOwner(tx, {
         projectId,
-        boardProvider: event.provider,
+        connectionId: sideConnectionId(proj, event),
         event,
         botLogin: deps.botLogin,
         ...(event.author === deps.botLogin ? { linkedIssueRefs: await linkedIssueRefsOf(fetchTicket, deps.log) } : {}),
       });
+      // The decision row keeps the mapped user (null when unmapped or a bot comment) next to the author id.
+      await tx
+        .update(inboundEvents)
+        .set({ mappedUserId: owner.mappedUserId ?? null })
+        .where(eq(inboundEvents.id, inboundId));
       deps.log?.info?.(
         { deliveryId: event.deliveryId, projectId, channel, ...runOwnerLogFields(owner, event, deps.botLogin) },
         'intake run owner decided',

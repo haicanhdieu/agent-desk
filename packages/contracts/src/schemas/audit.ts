@@ -20,6 +20,8 @@ export const AuditAction = z.enum([
   'project_member.removed',
   'resource_allocation.updated',
   'project.runner_size.updated',
+  'connection.user_mapping_created',
+  'connection.user_mapping_deleted',
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

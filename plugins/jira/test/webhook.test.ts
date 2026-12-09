@@ -80,6 +80,29 @@ describe('parseWebhook', () => {
     });
   });
 
+  it('gives an app, customer, untyped or missing author no authorId', async () => {
+    for (const author of [
+      { accountId: 'app-1', displayName: 'Slack for Jira', accountType: 'app' },
+      { accountId: 'cust-1', displayName: 'Help Seeker', accountType: 'customer' },
+      { accountId: 'untyped-1', displayName: 'No Type' },
+      { displayName: 'Anonymous' },
+      null,
+    ]) {
+      const payload = JSON.parse(rawBody) as { comment: { author: unknown } };
+      payload.comment.author = author;
+      const parsed = await webhook().parseWebhook({ headers: {}, rawBody: JSON.stringify(payload) });
+      expect(parsed?.event).toBeDefined();
+      expect(parsed?.event).not.toHaveProperty('authorId');
+    }
+  });
+
+  it('keeps the authorId of an Atlassian account', async () => {
+    const payload = JSON.parse(rawBody) as { comment: { author: unknown } };
+    payload.comment.author = { accountId: 'a1', displayName: 'Mia', accountType: 'atlassian' };
+    const parsed = await webhook().parseWebhook({ headers: {}, rawBody: JSON.stringify(payload) });
+    expect(parsed?.event.authorId).toBe('a1');
+  });
+
   it('turns an ADF comment body into plain text and falls back to a comment-based delivery id', async () => {
     const payload = JSON.parse(rawBody) as { comment: { body: unknown } };
     payload.comment.body = {

@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { expect, test, type APIRequestContext, type Browser } from '@playwright/test';
 import {
   AgentDto,
-  InstallResponse,
   PlatformResourceAllocationsResponse,
   PlatformResourcePoolSchema,
   ProjectDto,
@@ -23,6 +22,7 @@ import {
   createOrg,
   ensureGuaranteeRoom,
   inviteAndSignIn,
+  mappedAuthorOn,
   ok,
   platformAdminContext,
   runOf,
@@ -31,6 +31,7 @@ import {
   signInAs,
   waitForStatus,
 } from './helpers';
+import { installFake } from './rbac-cast';
 
 exclusivePlatform();
 
@@ -165,20 +166,11 @@ test.describe('BR-25: the total is below the guarantees', () => {
     try {
       const page = await ctx.newPage();
       await inviteAndSignIn(page, pa, org.id, handle, 'owner', { type: 'org' });
-      const install = InstallResponse.parse(
-        await ok(await page.request.post('/api/connections/fake/install'), 201, 'install fake connection'),
-      );
-      const url = new URL(install.url);
-      const callback = await page.request.get(`${url.pathname}${url.search}`, { maxRedirects: 0 });
-      expect(callback.status(), 'fake install callback').toBe(302);
-      const connectionId = new URL(callback.headers()['location'] ?? '', 'http://localhost').searchParams.get(
-        'connection',
-      );
-      expect(connectionId, 'fake install callback location').toBeTruthy();
+      const connectionId = await installFake({ api: page.request });
       const project = ProjectDto.parse(
         await ok(
           await page.request.post('/api/projects', {
-            data: { connectionId: connectionId ?? '', repoPath: REPO, triggerMode: 'webhook' },
+            data: { connectionId, repoPath: REPO, triggerMode: 'webhook' },
           }),
           201,
           'create project',
@@ -217,6 +209,7 @@ test.describe('BR-25: the total is below the guarantees', () => {
         201,
         'fake ticket',
       );
+      const as = await mappedAuthorOn(page.request, project.id);
       const comment = CommentResult.parse(
         await ok(
           await page.request.post('/dev/fake/comments', {
@@ -226,7 +219,8 @@ test.describe('BR-25: the total is below the guarantees', () => {
               body: '/e2e-run',
               deliver: 'webhook',
               projectId: project.id,
-              author: handle,
+              author: as.providerLogin,
+              authorId: as.providerUserId,
             },
           }),
           201,

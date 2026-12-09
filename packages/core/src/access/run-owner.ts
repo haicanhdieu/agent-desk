@@ -4,15 +4,22 @@ import { can } from '@agentdesk/contracts';
 import type { TicketEvent } from '@agentdesk/plugin-sdk';
 import { normalizeLinkedRefs } from '../providers/linked-refs';
 import { loadAccess } from './load-access';
-import { findLinkedUser } from './linked-user';
+import { findProviderUserMapping } from './provider-user-mapping';
 
+/** `mappedUserId` is set only for a human commenter: the Agent Desk user an admin mapped the provider user to. */
 export type RunOwner =
-  | { kind: 'owner'; userId: string; originRunId: string | null }
-  | { kind: 'ignored'; outcome: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted'; detail: string };
+  | { kind: 'owner'; userId: string; originRunId: string | null; mappedUserId?: string }
+  | {
+      kind: 'ignored';
+      outcome: 'ignored_owner_unlinked' | 'ignored_owner_not_permitted';
+      detail: string;
+      mappedUserId?: string;
+    };
 
 export interface RunOwnerInput {
   projectId: string;
-  boardProvider: string;
+  /** The connection of the event's side (board or code): the mapping is looked up on it. */
+  connectionId: string;
   event: Pick<TicketEvent, 'author' | 'authorId' | 'ticketRef' | 'createdAt'>;
   botLogin: string;
   /** Issue refs the commented PR links to (`Ticket.linkedRefs`). Untrusted: normalised here. Only a bot comment reads it. */
@@ -115,15 +122,16 @@ async function findOrigin(
 
 /**
  * Who a run started by this trigger comment belongs to, and whether they may start it.
- * Human: findLinkedUser(boardProvider, authorId). Bot (author === botLogin): the owner of the originating run of
+ * Human: the admin-made mapping of (connectionId of the event's side, authorId). Bot (author === botLogin): the owner of the originating run of
  * this project (see findOrigin: the linked issue's run first, then the time match); zero or several, or an origin
  * without an owner, is unlinked. Then the owner must hold run:create at projectId, else not permitted. Every failure
  * is an ignored outcome (fail closed). Runs inside the caller's withOrg tx; all values are bound parameters.
  */
 export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<RunOwner> {
-  const { projectId, boardProvider, event, botLogin } = input;
-  let userId: string | null;
+  const { projectId, connectionId, event, botLogin } = input;
+  let userId: string;
   let originRunId: string | null = null;
+  let mappedUserId: string | undefined;
 
   if (botLogin !== '' && event.author === botLogin) {
     const origin = await findOrigin(tx, projectId, event, input.linkedIssueRefs ?? []);
@@ -133,8 +141,10 @@ export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<Run
     originRunId = origin.id;
   } else {
     if (!event.authorId) return unlinked('commenter has no provider user id');
-    userId = await findLinkedUser(tx, boardProvider, event.authorId);
-    if (!userId) return unlinked('commenter is not linked to an Agent Desk user');
+    const mapping = await findProviderUserMapping(tx, connectionId, event.authorId);
+    if (!mapping) return unlinked('commenter is not mapped to an Agent Desk user');
+    userId = mapping.userId;
+    mappedUserId = mapping.userId;
   }
 
   const access = await loadAccess(tx, userId);
@@ -143,9 +153,10 @@ export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<Run
       kind: 'ignored',
       outcome: 'ignored_owner_not_permitted',
       detail: 'owner does not hold run:create on the project',
+      ...(mappedUserId === undefined ? {} : { mappedUserId }),
     };
   }
-  return { kind: 'owner', userId, originRunId };
+  return { kind: 'owner', userId, originRunId, ...(mappedUserId === undefined ? {} : { mappedUserId }) };
 }
 
 /**
@@ -155,15 +166,18 @@ export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<Run
  */
 export function runOwnerLogFields(
   owner: RunOwner,
-  event: Pick<TicketEvent, 'author'>,
+  event: Pick<TicketEvent, 'author' | 'authorId'>,
   botLogin: string,
-): { origin: 'human' | 'bot'; outcome: string; ownerUserId?: string; originRunId?: string } {
+): { origin: 'human' | 'bot'; outcome: string; ownerUserId?: string; originRunId?: string; providerUserId?: string } {
   const origin = botLogin !== '' && event.author === botLogin ? 'bot' : 'human';
-  if (owner.kind === 'ignored') return { origin, outcome: owner.outcome };
+  // The provider user id is logged for a human only; the commenter's login is never logged.
+  const who = origin === 'human' && event.authorId ? { providerUserId: event.authorId } : {};
+  if (owner.kind === 'ignored') return { origin, outcome: owner.outcome, ...who };
   return {
     origin,
     outcome: 'owner',
     ownerUserId: owner.userId,
     ...(owner.originRunId === null ? {} : { originRunId: owner.originRunId }),
+    ...who,
   };
 }

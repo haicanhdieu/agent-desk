@@ -11,7 +11,7 @@
  * repo's .env when set there. Exit code 0 only when every scenario passes.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client, Connection } from '@temporalio/client';
@@ -19,6 +19,7 @@ import { createParser, type EventSourceMessage } from 'eventsource-parser';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import {
+  AccessDto,
   AgentDto,
   ConnectionDto,
   CreateOrgResponse,
@@ -37,6 +38,8 @@ import {
   SetupScriptDto,
   SetupTestDto,
   SkillDto,
+  UserMappingDto,
+  UserMappingsPage,
   type RunStatus,
 } from '@agentdesk/contracts';
 
@@ -62,6 +65,18 @@ const FINAL_TIMEOUT_MS = 30_000;
 const CREDENTIAL = `sk-ant-e2e-test-${randomBytes(8).toString('hex')}`;
 
 const rand = (): string => randomBytes(4).toString('hex');
+
+/** The roster a fresh fake state dir starts with (`plugins/fake` DEFAULT_MEMBERS). */
+const FAKE_DEFAULT_ROSTER = [
+  { providerUserId: 'fake-user-1', login: 'e2e-1', displayName: 'E2E One', kind: 'user' },
+  { providerUserId: 'fake-user-2', login: 'e2e-2', displayName: 'E2E Two', kind: 'user' },
+  { providerUserId: 'fake-bot-1', login: 'agentdesk[bot]', displayName: 'Agent Desk', kind: 'bot' },
+];
+const RosterFile = z.object({
+  members: z.array(
+    z.object({ providerUserId: z.string(), login: z.string(), displayName: z.string(), kind: z.string() }),
+  ),
+});
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const isFinal = (s: RunStatus): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(s);
 
@@ -139,12 +154,44 @@ interface Setup {
   session: Session;
   project: ProjectDto;
   ticketNumber: number;
+  /** The owner's provider user on the fake connection; comments are written as it. */
+  providerUserId: string;
+}
+
+/** Puts a `user` on the fake provider's roster (`<FAKE_STATE_DIR>/members.json`), so the directory can look it up. */
+function addFakeRosterUser(providerUserId: string, login: string): void {
+  const file = join(FAKE_STATE_DIR, 'members.json');
+  const roster = RosterFile.safeParse(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null);
+  const members = roster.success ? roster.data.members : FAKE_DEFAULT_ROSTER;
+  mkdirSync(FAKE_STATE_DIR, { recursive: true });
+  const tmp = `${file}.${process.pid}.${rand()}.tmp`;
+  writeFileSync(
+    tmp,
+    JSON.stringify({ members: [...members, { providerUserId, login, displayName: login, kind: 'user' }] }),
+  );
+  renameSync(tmp, file);
+}
+
+/** Maps the session's user to a new provider user on the connection, and checks the list route returns the mapping. */
+async function seedMapping(name: string, session: Session, connectionId: string): Promise<string> {
+  const access = await session.json('GET', '/api/me/access', AccessDto);
+  const providerUserId = `fake-user-${rand()}`;
+  addFakeRosterUser(providerUserId, `pu-${rand()}`);
+  const url = `/api/connections/${connectionId}/user-mappings`;
+  await session.json('POST', url, UserMappingDto, { providerUserId, userId: access.userId }, [201]);
+  const listed = await session.json('GET', url, UserMappingsPage);
+  assert(
+    listed.items.some((m) => m.providerUserId === providerUserId && m.userId === access.userId),
+    `the mapping of ${providerUserId} is not in the list of connection ${connectionId}`,
+  );
+  logStep(name, `provider user ${providerUserId} mapped to ${session.handle}`);
+  return providerUserId;
 }
 
 /** Steps shared by every scenario: login, fake install, project, credential, skill, rule, ticket. */
 async function setup(name: string, mode: 'webhook' | 'polling'): Promise<Setup> {
   // A platform admin creates the org (slug = the handle) and invites the handle as its owner; the handle's dev-login
-  // accepts the invitation and links the fake identity that the comments below are written as.
+  // accepts the invitation; the mapping seeded below ties the comments' provider user to it.
   const handle = `e2e-${rand()}`;
   const admin = await Session.login(PLATFORM_ADMIN_HANDLE);
   const org = await admin.json(
@@ -177,6 +224,7 @@ async function setup(name: string, mode: 'webhook' | 'polling'): Promise<Setup> 
   const connection = connections.find((c) => c.provider === 'fake');
   assert(connection, 'fake connection missing after install');
   logStep(name, `fake connection ${connection.id}`);
+  const providerUserId = await seedMapping(name, session, connection.id);
 
   const project = await session.json(
     'POST',
@@ -233,7 +281,7 @@ async function setup(name: string, mode: 'webhook' | 'polling'): Promise<Setup> 
     expect: [201],
   });
   logStep(name, `fake ticket #${ticketNumber}`);
-  return { session, project, ticketNumber };
+  return { session, project, ticketNumber, providerUserId };
 }
 
 const CommentResult = z.object({ commentId: z.string(), outcome: z.string(), runId: z.string().optional() });
@@ -243,7 +291,15 @@ async function comment(s: Setup, body: string, deliver: 'webhook' | 'poll'): Pro
     'POST',
     '/dev/fake/comments',
     CommentResult,
-    { repoPath: REPO, ticketNumber: s.ticketNumber, body, deliver, projectId: s.project.id, author: s.session.handle },
+    {
+      repoPath: REPO,
+      ticketNumber: s.ticketNumber,
+      body,
+      deliver,
+      projectId: s.project.id,
+      author: s.session.handle,
+      authorId: s.providerUserId,
+    },
     [201],
   );
 }

@@ -320,14 +320,17 @@ test('TC-37.1: a pasted token connects as the app and the row names the way, wit
   await expect(row).not.toContainText(/, as /);
 });
 
-test('TC-37.2: connecting as a person shows the way and the account it acts as', async () => {
+test('TC-37.2: connecting as a person is gone: the choice does not offer it and the API refuses it', async () => {
+  // Provider user mapping spec: the person connect method and OAuth code are removed from every provider.
   const { page } = w().admin;
-  await startRedirectConnect(page, 'Fake', 'As a person');
-  await finishFakeAuthorize(page, 2);
+  await openConnections(page);
+  await card(page, 'Fake').getByRole('button', { name: 'Connect', exact: true }).click();
+  const dialog = dialogOf(page, 'Fake');
+  await expect(dialog.getByRole('radio', { name: 'App install' })).toBeVisible();
+  await expect(dialog.getByRole('radio', { name: 'As a person' })).toHaveCount(0);
 
-  const row = rows(page, 'Fake').filter({ hasText: 'Fake account 2' });
-  await expect(row).toBeVisible();
-  await expect(row).toContainText('As a person, as e2e-2');
+  const res = await page.request.post('/api/connections/fake/install', { data: { method: 'person' } });
+  expect(res.status(), await res.text()).toBe(400);
 });
 
 test('TC-37.3: a provider with a single way skips the choice and shows the form', async () => {

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONTRACT_VERSION,
   ConnectMethodSchema,
   ProviderIdSchema,
   ProviderManifestSchema,
+  ProviderUserSchema,
   TicketEventSchema,
-  CONTRACT_VERSION,
   WebhookTargetResultSchema,
   capabilityPluginIds,
   notImplementedPackage,
@@ -13,7 +14,7 @@ import {
 
 const githubManifest: ProviderManifest = {
   id: 'github',
-  contractVersion: '1.0.0',
+  contractVersion: '2.0.0',
   displayName: 'GitHub',
   logo: { viewBox: '0 0 16 16', paths: ['M8 0C3.58 0 0 3.58 0 8z'] },
   changeRequestLabel: 'Pull request',
@@ -35,7 +36,7 @@ const githubManifest: ProviderManifest = {
     },
   ],
   intake: ['webhook', 'polling'],
-  offers: { code: true, board: true, identity: true },
+  offers: { code: true, board: true },
   secretShapes: ['ghp_[A-Za-z0-9]{36}'],
 };
 
@@ -52,6 +53,35 @@ describe('ProviderManifestSchema', () => {
 
   it('rejects a secret shape that is not a valid regular expression', () => {
     expect(ProviderManifestSchema.safeParse({ ...githubManifest, secretShapes: ['('] }).success).toBe(false);
+  });
+
+  it('accepts offers.directory and keeps it optional', () => {
+    const offers = { ...githubManifest.offers, directory: true };
+    const parsed = ProviderManifestSchema.safeParse({ ...githubManifest, offers });
+    expect(parsed.success && parsed.data.offers.directory).toBe(true);
+    expect(ProviderManifestSchema.safeParse(githubManifest).success).toBe(true);
+  });
+
+  it('rejects a manifest that offers identity', () => {
+    const offers = { ...githubManifest.offers, identity: true };
+    expect(ProviderManifestSchema.safeParse({ ...githubManifest, offers }).success).toBe(false);
+  });
+
+  it('accepts contractVersion 2.0.0', () => {
+    expect(ProviderManifestSchema.safeParse({ ...githubManifest, contractVersion: '2.0.0' }).success).toBe(true);
+    expect(CONTRACT_VERSION).toBe('2.0.0');
+  });
+});
+
+describe('ProviderUserSchema', () => {
+  const user = { providerUserId: '42', login: 'octo', displayName: 'Octo Cat' };
+
+  it('accepts a provider user', () => {
+    expect(ProviderUserSchema.safeParse(user).success).toBe(true);
+  });
+
+  it('rejects an empty providerUserId', () => {
+    expect(ProviderUserSchema.safeParse({ ...user, providerUserId: '' }).success).toBe(false);
   });
 });
 
@@ -92,8 +122,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 1.1.0', () => {
-    expect(CONTRACT_VERSION).toBe('1.1.0');
+  it('CONTRACT_VERSION is 2.0.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.0.0');
   });
 });
 
@@ -132,8 +162,8 @@ describe('TicketEventSchema', () => {
 
 describe('capabilityPluginIds', () => {
   it('returns fake-code,fake-board for fake and fake-board-board for fake-board', () => {
-    const fake = { ...githubManifest, id: 'fake', offers: { code: true, board: true, identity: true } };
-    const fakeBoard = { ...githubManifest, id: 'fake-board', offers: { code: false, board: true, identity: true } };
+    const fake = { ...githubManifest, id: 'fake', offers: { code: true, board: true } };
+    const fakeBoard = { ...githubManifest, id: 'fake-board', offers: { code: false, board: true } };
     expect(capabilityPluginIds(fake)).toEqual(['fake-code', 'fake-board']);
     expect(capabilityPluginIds(fakeBoard)).toEqual(['fake-board-board']);
   });

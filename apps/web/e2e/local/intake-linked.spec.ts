@@ -8,6 +8,7 @@ import {
   ProjectDto,
   RuleDto,
   RunListResponse,
+  UserMappingsPage,
   pageOf,
   type ConnectionDto,
 } from '@agentdesk/contracts';
@@ -18,7 +19,6 @@ import {
   acceptViaApi,
   addFakeBoardTicket,
   asPlatformAdmin,
-  commentOnFakeBoard,
   connectFake,
   connectFakeBoard,
   createOrg,
@@ -27,32 +27,41 @@ import {
   grant,
   inviteAndSignIn,
   inviteViaApi,
-  linkFakeAccount,
+  mapProviderUser,
+  newProviderUser,
   ok,
+  postFakeComment,
   runOf,
   seedOrgLimits,
   seedProjectLimits,
   setRunnerSize,
-  unlinkFakeAccount,
   type InviteScope,
   type RoleKey,
 } from './helpers';
 import { REPO_NEW, REPO_P1, REPO_P2 } from './rbac-cast';
 
 /*
- * Local end-to-end for runs started by comments through linked accounts (spec "E2E requirements": BR-12 same
- * connection, BR-13, BR-14, BR-15, BR-16, BR-22 runs part, BR-29, BR-43). A comment starts a run only when its
- * author's provider account is linked to a user who holds run:create on the project; the run then shows that user as
- * its owner. A dev login links a `fake` account (the handle) for every user, which the `fake` cases use; the
- * `fake-board` cases link accounts through the Profile flow (the account `n` is the commenter `fake-board-acct-n`, and
- * the numbers are global, so each one is drawn at random). Comments come in through the dev fake endpoints with an
- * explicit author; the session is only the way in.
+ * Local end-to-end for runs started by comments through provider user mappings (provider user mapping spec "E2E
+ * requirements": BR-12, BR-13, BR-15, BR-18, plus regressions kept from the linked-accounts version of this file). A
+ * comment starts a run only when its author's provider user id is mapped, on the connection the event came from, to a
+ * user who holds run:create on the project; the run then shows that user as its owner. An org admin (the owner of the
+ * org here) maps people through the mapping route, one provider user per account; a `fake-board` account `n` comments
+ * as its mapping's login with its provider user id. Comments come in through the dev fake endpoints with an explicit
+ * author login and author id; the session is only the way in.
  *
  * Not proved here: the "change request opens and the result comment appears" part of TC-12.2. The local fake pod
  * (packages/core/src/kube/fake-pod.mjs) runs the agent but opens no change request and posts no result comment, so the
  * case asserts the run (right project, owner) and the "started" comment on the board ticket. The lower tests that prove
  * the rest are in apps/worker/test/run.activities.int.test.ts ("a code-side run posts on the change request", "posts a
  * finish comment again when the end status differs, and once per status").
+ *
+ * Not observable at the surface: the inbound events list shows only refused events (`GET /api/projects/:id/ignored`),
+ * so TC-12.1 and TC-12.2 assert the run and its owner, and the refusals assert the outcome and the commenter in that
+ * list. The allowed outcome with the provider user id and the mapped user (BR-30) is proved by integration.
+ *
+ * TC-15.2 (member role without run:create): the role matrix gives the member role run:create (migration 0026), so the
+ * refusal for a person who holds nothing on the project is proved with the viewer (TC-15.1) and with an admin of another
+ * project (TC-15.2).
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -63,19 +72,24 @@ const TRIGGER = '/lk-run';
 const RUNNER = { cpuMillicores: 500, memoryMiB: 1024 };
 const WEBHOOK_SECRET = process.env['FAKE_WEBHOOK_SECRET'] ?? 'dev';
 const NOT_PERMITTED = 'ignored_owner_not_permitted';
-const UNLINKED = 'ignored_owner_unlinked';
+/** The intake outcome for an author with no mapping on the event's connection (the stored name predates mappings). */
+const UNMAPPED = 'ignored_owner_unlinked';
 const UNAUTHORIZED = 'ignored_unauthorized';
 
+/** A provider user mapped (or not) on a connection: what a comment is written as. */
 interface Account {
-  id: string;
-  /** The commenter the fake board reports for this account. */
+  /** The provider user id the mapping is keyed by; a comment carries it as its author id. */
+  providerUserId: string;
+  /** The commenter login the provider shows for it. */
   author: string;
+  connectionId: string;
 }
 
 interface Person {
   handle: string;
   userId: string;
   page: Page;
+  /** The provider users the person is mapped to on the org's board connection. */
   accounts: Account[];
 }
 
@@ -90,6 +104,8 @@ interface Side {
   slug: string;
   owner: Person;
   boardEmail: string;
+  /** The org's `fake-board` connection, set once it is connected. */
+  boardId: string;
 }
 
 interface World {
@@ -103,6 +119,8 @@ interface World {
   ps: Proj;
   pb: Proj;
   mem: Person;
+  /** `mem` on PS's code connection (the same connection carries its board). */
+  memCode: Account;
   viewer: Person;
   adminP2: Person;
   dual: Person;
@@ -129,13 +147,50 @@ async function join(browser: Browser, orgId: string, name: string, role: RoleKey
   return { handle, userId, page, accounts: [] };
 }
 
-/** Links a new fake-board account (through the Profile flow) to the person; the commenter name is its author. */
-async function linkBoard(who: Person): Promise<Account> {
-  const n = accountNo();
-  const { id } = await linkFakeAccount(who.page, 'fake-board', n);
-  const account = { id, author: `fake-board-acct-${n}` };
+/** `admin` maps `who` to a provider user on the connection (a new one unless `as` names it); returns the account. */
+async function mapAccount(
+  admin: Person,
+  connectionId: string,
+  who: Person,
+  as: { providerUserId: string; providerLogin: string } = newProviderUser(),
+): Promise<Account> {
+  await mapProviderUser(admin.page.request, {
+    connectionId,
+    providerUserId: as.providerUserId,
+    login: as.providerLogin,
+    userId: who.userId,
+  });
+  return { providerUserId: as.providerUserId, author: as.providerLogin, connectionId };
+}
+
+/** Maps the person to a new provider user on the org's board connection; the account is kept on the person. */
+async function mapBoard(side: Side, who: Person): Promise<Account> {
+  const account = await mapAccount(side.owner, side.boardId, who);
   who.accounts.push(account);
   return account;
+}
+
+/** The person's n-th board account. */
+function accountOf(who: Person, n = 0): Account {
+  const account = who.accounts[n];
+  if (!account) throw new Error(`${who.handle} has no board account #${n}`);
+  return account;
+}
+
+/** A provider user nobody mapped: someone else's account. */
+function strangerOf(): Account {
+  const { providerUserId, providerLogin } = newProviderUser();
+  return { providerUserId, author: providerLogin, connectionId: '' };
+}
+
+/** Deletes the account's mapping, as the org's admin (the Provider users page's Remove). */
+async function unmap(admin: Person, account: Account): Promise<void> {
+  const url = `/api/connections/${account.connectionId}/user-mappings`;
+  const page = UserMappingsPage.parse(await ok(await admin.page.request.get(`${url}?pageSize=100`), 200, 'mappings'));
+  const row = page.items.find((m) => m.providerUserId === account.providerUserId);
+  expect(row, `${account.author} is mapped on ${account.connectionId}`).toBeTruthy();
+  const res = await admin.page.request.delete(`${url}/${row?.id ?? ''}`);
+  expect([200, 204], `userMappings.remove: ${res.status()} ${await res.text()}`).toContain(res.status());
 }
 
 async function makeProject(
@@ -194,14 +249,14 @@ async function makeProject(
 
 async function makeSide(browser: Browser, label: string): Promise<Side> {
   const slug = `lk${label}-${TAG}`;
-  const org = await createOrg(platform, `Linked ${label} ${TAG}`, slug);
+  const org = await createOrg(platform, `Mapped ${label} ${TAG}`, slug);
   await seedOrgLimits(platform, org.id, AMPLE_LIMITS);
   const owner = await join(browser, org.id, `${label}-owner`, 'owner', { type: 'org' });
-  return { id: org.id, slug, owner, boardEmail: `lk-${label}-${TAG}@board.test` };
+  return { id: org.id, slug, owner, boardEmail: `lk-${label}-${TAG}@board.test`, boardId: '' };
 }
 
 test.beforeAll(async ({ browser, request }) => {
-  // The world (two orgs, six projects, ten people, a Profile link each) takes minutes on a small machine: the default
+  // The world (two orgs, six projects, ten people, a mapping each) takes minutes on a small machine: the default
   // 30 s hook timeout does not cover it, and the tests' own 5 minutes (describe.configure above) do not apply to hooks.
   test.setTimeout(900_000);
   TAG = randomBytes(3).toString('hex');
@@ -220,6 +275,7 @@ test.beforeAll(async ({ browser, request }) => {
     const codeA = await connectFake(a.owner.page, 'app', accountNo());
     const codeA2 = await connectFake(a.owner.page, 'app', accountNo());
     const boardA = await connectFakeBoard(a.owner.page, { email: a.boardEmail });
+    a.boardId = boardA.id;
     // The fake-board connection lists only the fake plugin's fixed boards (dev/demo, dev/demo-2, dev/demo-3), so each
     // project of org A takes its own; org B's lives on its own connection, so it may reuse one.
     const board = (name: 'p1' | 'p2' | 'pl' | 'pb'): string =>
@@ -238,6 +294,7 @@ test.beforeAll(async ({ browser, request }) => {
     // Org B: one project on its own fake-board board.
     const codeB = await connectFake(b.owner.page, 'app', accountNo());
     const boardB = await connectFakeBoard(b.owner.page, { email: b.boardEmail });
+    b.boardId = boardB.id;
     const pb = await makeProject(b.owner, b.id, { code: codeB, repo: REPO_P1, board: boardB, boardPath: board('pb') });
 
     const projectsOfA: InviteScope = { type: 'project', projectIds: [p1.id, p2.id, pl.id, ps.id] };
@@ -252,12 +309,20 @@ test.beforeAll(async ({ browser, request }) => {
     const second = await inviteViaApi(pa, b.id, `${xorg.handle}@dev.local`, 'viewer', { type: 'org' });
     await acceptViaApi(xorg.page, second.id);
 
-    world = { pa, a, b, p1, p2, pl, ps, pb, mem, viewer, adminP2, dual, dual2, qs, xorg };
-    for (const who of [mem, viewer, adminP2, qs, xorg]) await linkBoard(who);
+    // `mem` also comments on PS's code connection, which carries its board.
+    const memCode = await mapAccount(a.owner, codeA2.id, mem);
+    world = { pa, a, b, p1, p2, pl, ps, pb, mem, memCode, viewer, adminP2, dual, dual2, qs, xorg };
+    for (const who of [mem, viewer, adminP2, qs, xorg]) await mapBoard(a, who);
     for (const who of [dual, dual2]) {
-      await linkBoard(who);
-      await linkBoard(who);
+      await mapBoard(a, who);
+      await mapBoard(a, who);
     }
+    // xorg comments as one provider user in both orgs: org B's admin maps the same provider user on org B's board.
+    const xorgAccount = accountOf(xorg);
+    await mapAccount(b.owner, boardB.id, xorg, {
+      providerUserId: xorgAccount.providerUserId,
+      providerLogin: xorgAccount.author,
+    });
   } catch (error) {
     await Promise.all(contexts.map((c) => c.close().catch(() => null)));
     await pa.dispose();
@@ -279,16 +344,24 @@ interface Commented {
   runId?: string;
 }
 
-/** A new ticket on the project's fake-board board and a comment on it by `author`, posted through the dev endpoint. */
+/** A new ticket on the project's fake-board board and a comment on it as `account`, posted through the dev endpoint. */
 async function boardComment(
   side: Side,
   p: Proj,
-  author: string,
+  account: Account,
   deliver: 'webhook' | 'poll' = 'webhook',
 ): Promise<Commented> {
-  const page = side.owner.page;
-  const ticketRef = await addFakeBoardTicket(page, p.boardPath ?? '');
-  const result = await commentOnFakeBoard(page, { projectId: p.id, ticketRef, body: TRIGGER, author, deliver });
+  const ticketRef = await addFakeBoardTicket(side.owner.page, p.boardPath ?? '');
+  const result = await postFakeComment(side.owner.page.request, {
+    side: 'board',
+    repoPath: p.boardPath ?? '',
+    ticketRef,
+    body: TRIGGER,
+    authorHandle: account.author,
+    authorId: account.providerUserId,
+    projectId: p.id,
+    deliver,
+  });
   return { ticketRef, ...result };
 }
 
@@ -349,7 +422,7 @@ async function deliverBoardComment(
   side: Side,
   p: Proj,
   c: { ticketRef: string; commentId: string },
-  author: string,
+  account: Account,
 ): Promise<void> {
   const payload = Buffer.from(
     JSON.stringify({
@@ -359,7 +432,9 @@ async function deliverBoardComment(
       ticketRef: c.ticketRef,
       ticketKind: 'issue',
       body: TRIGGER,
-      author,
+      author: account.author,
+      authorId: account.providerUserId,
+      authorKind: 'user',
       authorTrusted: true,
       createdAt: new Date().toISOString(),
       externalId: fakeBoardExternalId(FAKE_BOARD_SITE, side.boardEmail),
@@ -388,9 +463,14 @@ async function expectOneRunOn(side: Side, p: Proj, ticketRef: string): Promise<v
 
 // ---- BR-12 ----
 
-test.describe('BR-12: a linked member comments and a run starts (same connection)', () => {
-  test('TC-12.2: a linked member with run:create comments on a ticket of a same-connection project, a run starts in its repo and the ticket gets the desk comment', async () => {
-    const { a, ps, mem } = world;
+test.describe('BR-12: a mapped member comments and a run starts', () => {
+  test('TC-12.1: a mapped member with run:create comments on a ticket of the board, a run starts in the project and shows them as owner', async () => {
+    const { a, p1, mem } = world;
+    await expectRun(a, p1, await boardComment(a, p1, accountOf(mem)), mem.userId);
+  });
+
+  test('TC-12.2: a mapped member with run:create comments on a change request of a same-connection project, a run starts in its repo and the ticket gets the desk comment', async () => {
+    const { a, ps, mem, memCode } = world;
     const ticket = randomInt(100_000, 1_000_000_000);
     await ok(
       await a.owner.page.request.post('/dev/fake/tickets', {
@@ -406,7 +486,8 @@ test.describe('BR-12: a linked member comments and a run starts (same connection
         body: TRIGGER,
         deliver: 'webhook',
         projectId: ps.id,
-        author: mem.handle,
+        author: memCode.author,
+        authorId: memCode.providerUserId,
       },
     });
     const body = z
@@ -426,60 +507,77 @@ test.describe('BR-12: a linked member comments and a run starts (same connection
 
 // ---- BR-13 ----
 
-test.describe('BR-13: an author linked to nobody starts nothing', () => {
-  test('TC-13.1: a comment by an account linked to nobody starts no run and the ticket gets no comment', async () => {
+test.describe('BR-13: an author with no mapping starts nothing', () => {
+  test('TC-13.1: a comment by an account mapped to nobody starts no run and the ticket gets no comment', async () => {
     const { a, p1 } = world;
-    const c = await boardComment(a, p1, `fake-board-acct-${accountNo()}`);
-    await expectNoRun(a, p1, c, UNLINKED);
+    const c = await boardComment(a, p1, strangerOf());
+    await expectNoRun(a, p1, c, UNMAPPED);
   });
 
-  test('TC-13.2: a member who unlinks between the comment and its processing starts no run', async () => {
+  test('TC-13.2: the desk answers an unmapped author and a mapped one without permission the same way', async () => {
+    const { a, p1, viewer } = world;
+    const mappedViewer = await boardComment(a, p1, accountOf(viewer));
+    const stranger = await boardComment(a, p1, strangerOf());
+    expect(mappedViewer.outcome, 'the viewer is refused for permission').toBe(NOT_PERMITTED);
+    expect(stranger.outcome, 'the stranger is refused for no mapping').toBe(UNMAPPED);
+    // A reply, when there is one, is posted a moment after the decision: give it time before comparing.
+    await a.owner.page.waitForTimeout(5_000);
+    const board = p1.boardPath ?? p1.repo;
+    expect(await postedOn(a, board, mappedViewer.ticketRef), 'the two tickets got the same replies').toEqual(
+      await postedOn(a, board, stranger.ticketRef),
+    );
+  });
+});
+
+// ---- BR-21 ----
+
+test.describe('BR-21: the mapping is judged when the comment is processed', () => {
+  test('a member whose mapping is deleted between the comment and its processing starts no run', async () => {
     const { a, pl, qs } = world;
-    const account = qs.accounts[0];
-    expect(account, 'qs has a linked account').toBeTruthy();
-    const c = await boardComment(a, pl, account?.author ?? '', 'poll');
+    const account = accountOf(qs);
+    const c = await boardComment(a, pl, account, 'poll');
     expect(c.outcome, 'the comment waits for the poller').toBe('queued_for_poll');
-    await unlinkFakeAccount(qs.page, account?.id ?? '');
+    await unmap(a.owner, account);
     await pollNow(a, pl);
     await expect
       .poll(async () => (await ignoredFor(a, pl, c.ticketRef)).map((e) => e.outcome), {
         timeout: 60_000,
         intervals: [500, 1000],
       })
-      .toEqual([UNLINKED]);
+      .toEqual([UNMAPPED]);
     expect((await runsOf(a, pl)).filter((r) => r.ticket.ref === c.ticketRef)).toEqual([]);
-  });
-});
-
-// ---- BR-14 ----
-
-test.describe('BR-14: a linked author without run:create on the project starts nothing', () => {
-  test('TC-14.1: a linked viewer comments on a ticket of P1 and no run starts', async () => {
-    const { a, p1, viewer } = world;
-    const c = await boardComment(a, p1, viewer.accounts[0]?.author ?? '');
-    await expectNoRun(a, p1, c, NOT_PERMITTED);
-  });
-
-  test('TC-14.2: a user who is admin of P2 only comments on a ticket of P1 and no run starts for P1', async () => {
-    const { a, p1, adminP2 } = world;
-    const c = await boardComment(a, p1, adminP2.accounts[0]?.author ?? '');
-    await expectNoRun(a, p1, c, NOT_PERMITTED);
-  });
-
-  test('TC-14.3: the same user comments on a ticket of P2 and a run starts for P2', async () => {
-    const { a, p2, adminP2 } = world;
-    const c = await boardComment(a, p2, adminP2.accounts[0]?.author ?? '');
-    await expectRun(a, p2, c, adminP2.userId);
   });
 });
 
 // ---- BR-15 ----
 
-test.describe('BR-15: only a trusted commenter starts a run', () => {
+test.describe('BR-15: a mapped author without run:create on the project starts nothing', () => {
+  test('TC-15.1: a mapped viewer comments on a ticket of P1 and no run starts', async () => {
+    const { a, p1, viewer } = world;
+    const c = await boardComment(a, p1, accountOf(viewer));
+    await expectNoRun(a, p1, c, NOT_PERMITTED);
+  });
+
+  test('TC-15.2: a user who is admin of P2 only comments on a ticket of P1 and no run starts for P1', async () => {
+    const { a, p1, adminP2 } = world;
+    const c = await boardComment(a, p1, accountOf(adminP2));
+    await expectNoRun(a, p1, c, NOT_PERMITTED);
+  });
+
+  test('TC-15.3: the same user comments on a ticket of P2 and a run starts for P2 (the permission alone decides)', async () => {
+    const { a, p2, adminP2 } = world;
+    const c = await boardComment(a, p2, accountOf(adminP2));
+    await expectRun(a, p2, c, adminP2.userId);
+  });
+});
+
+// ---- trust ----
+
+test.describe('Trust: only a trusted commenter starts a run', () => {
   async function fakeComment(
     trust: 'NONE' | 'MEMBER',
   ): Promise<{ ticketRef: string; outcome: string; runId?: string }> {
-    const { a, ps, mem } = world;
+    const { a, ps, memCode } = world;
     const ticket = randomInt(100_000, 1_000_000_000);
     await ok(
       await a.owner.page.request.post('/dev/fake/tickets', {
@@ -495,7 +593,8 @@ test.describe('BR-15: only a trusted commenter starts a run', () => {
         body: TRIGGER,
         deliver: 'webhook',
         projectId: ps.id,
-        author: mem.handle,
+        author: memCode.author,
+        authorId: memCode.providerUserId,
         authorAssociation: trust,
       },
     });
@@ -505,106 +604,104 @@ test.describe('BR-15: only a trusted commenter starts a run', () => {
     return { ticketRef: String(ticket), ...body };
   }
 
-  test('TC-15.1: a linked commenter with run:create who is not trusted on the fake board starts no run', async () => {
+  test('a mapped commenter with run:create who is not trusted on the fake host starts no run', async () => {
     const { a, ps } = world;
     const c = await fakeComment('NONE');
     await expectNoRun(a, ps, c, UNAUTHORIZED);
   });
 
-  test('TC-15.2: the same commenter with a trusted author value starts a run', async () => {
+  test('the same commenter with a trusted author value starts a run', async () => {
     const { a, ps, mem } = world;
     await expectRun(a, ps, await fakeComment('MEMBER'), mem.userId);
   });
-
-  test('TC-15.3: on the fake-board board a linked commenter with run:create who is no member of the code host starts a run', async () => {
-    const { a, p1, mem } = world;
-    const c = await boardComment(a, p1, mem.accounts[0]?.author ?? '');
-    await expectRun(a, p1, c, mem.userId);
-  });
 });
 
-// ---- BR-16 ----
+// ---- the same comment twice ----
 
-test.describe('BR-16: the same comment twice starts one run', () => {
-  test('TC-16.1: the same comment delivered twice by webhook leaves exactly one run', async ({ request }) => {
+test.describe('Regression: the same comment twice starts one run', () => {
+  test('the same comment delivered twice by webhook leaves exactly one run', async ({ request }) => {
     const { a, p1, mem } = world;
-    const author = mem.accounts[0]?.author ?? '';
+    const account = accountOf(mem);
     const ticketRef = await addFakeBoardTicket(a.owner.page, p1.boardPath ?? '');
-    const staged = await commentOnFakeBoard(a.owner.page, {
-      projectId: p1.id,
+    const staged = await postFakeComment(a.owner.page.request, {
+      side: 'board',
+      repoPath: p1.boardPath ?? '',
       ticketRef,
       body: TRIGGER,
-      author,
+      authorHandle: account.author,
+      authorId: account.providerUserId,
+      projectId: p1.id,
       deliver: 'poll',
     });
     const comment = { ticketRef, commentId: staged.commentId };
-    await deliverBoardComment(request, a, p1, comment, author);
-    await deliverBoardComment(request, a, p1, comment, author);
+    await deliverBoardComment(request, a, p1, comment, account);
+    await deliverBoardComment(request, a, p1, comment, account);
     await expectOneRunOn(a, p1, ticketRef);
   });
 
-  test('TC-16.2: a comment delivered by webhook and then picked up by polling leaves exactly one run', async ({
-    request,
-  }) => {
+  test('a comment delivered by webhook and then picked up by polling leaves exactly one run', async ({ request }) => {
     const { a, pl, mem } = world;
-    const author = mem.accounts[0]?.author ?? '';
+    const account = accountOf(mem);
     const ticketRef = await addFakeBoardTicket(a.owner.page, pl.boardPath ?? '');
-    const staged = await commentOnFakeBoard(a.owner.page, {
-      projectId: pl.id,
+    const staged = await postFakeComment(a.owner.page.request, {
+      side: 'board',
+      repoPath: pl.boardPath ?? '',
       ticketRef,
       body: TRIGGER,
-      author,
+      authorHandle: account.author,
+      authorId: account.providerUserId,
+      projectId: pl.id,
       deliver: 'poll',
     });
-    await deliverBoardComment(request, a, pl, { ticketRef, commentId: staged.commentId }, author);
+    await deliverBoardComment(request, a, pl, { ticketRef, commentId: staged.commentId }, account);
     await pollNow(a, pl);
     await expectOneRunOn(a, pl, ticketRef);
   });
 });
 
-// ---- BR-22 (runs part) ----
+// ---- BR-6: one mapping removed, the other stays ----
 
-test.describe('BR-22: after one account is unlinked only the other still starts runs', () => {
+test.describe('BR-6: after one mapping is removed only the other still starts runs', () => {
   test.describe.configure({ mode: 'serial' });
 
   test.beforeAll(async () => {
-    const { dual2 } = world;
-    expect(dual2.accounts, 'dual2 has two linked accounts').toHaveLength(2);
-    await unlinkFakeAccount(dual2.page, dual2.accounts[0]?.id ?? '');
+    const { a, dual2 } = world;
+    expect(dual2.accounts, 'dual2 has two mapped accounts').toHaveLength(2);
+    await unmap(a.owner, accountOf(dual2, 0));
   });
 
-  test('TC-22.2: a comment by the unlinked account starts no run', async () => {
+  test('a comment by the removed account starts no run', async () => {
     const { a, p1, dual2 } = world;
-    const c = await boardComment(a, p1, dual2.accounts[0]?.author ?? '');
-    await expectNoRun(a, p1, c, UNLINKED);
+    const c = await boardComment(a, p1, accountOf(dual2, 0));
+    await expectNoRun(a, p1, c, UNMAPPED);
   });
 
-  test('TC-22.3: a comment by the other account starts a run owned by the person', async () => {
+  test('a comment by the other account starts a run owned by the person', async () => {
     const { a, p1, dual2 } = world;
-    const c = await boardComment(a, p1, dual2.accounts[1]?.author ?? '');
+    const c = await boardComment(a, p1, accountOf(dual2, 1));
     await expectRun(a, p1, c, dual2.userId);
   });
 });
 
-// ---- BR-29 ----
+// ---- one person in two orgs ----
 
-test.describe('BR-29: one person in two orgs is checked in each project only', () => {
+test.describe('Two orgs: one person is checked in each project only', () => {
   test.describe.configure({ mode: 'serial' });
 
-  test('TC-29.1: run:create in P-A and viewer in P-B: a run starts in P-A and none in P-B', async () => {
+  test('run:create in P-A and viewer in P-B: a run starts in P-A and none in P-B', async () => {
     const { a, b, p1, pb, xorg } = world;
-    const author = xorg.accounts[0]?.author ?? '';
-    await expectRun(a, p1, await boardComment(a, p1, author), xorg.userId);
-    const inB = await boardComment(b, pb, author);
+    const account = accountOf(xorg);
+    await expectRun(a, p1, await boardComment(a, p1, account), xorg.userId);
+    const inB = await boardComment(b, pb, account);
     await expectNoRun(b, pb, inB, NOT_PERMITTED);
   });
 
-  test('TC-29.2: with run:create in both orgs a run starts in each and each org shows nothing of the other', async () => {
+  test('with run:create in both orgs a run starts in each and each org shows nothing of the other', async () => {
     const { pa, a, b, p1, pb, xorg } = world;
     await grant(pa, b.id, xorg.userId, 'member', { type: 'project', projectId: pb.id });
-    const author = xorg.accounts[0]?.author ?? '';
-    await expectRun(a, p1, await boardComment(a, p1, author), xorg.userId);
-    await expectRun(b, pb, await boardComment(b, pb, author), xorg.userId);
+    const account = accountOf(xorg);
+    await expectRun(a, p1, await boardComment(a, p1, account), xorg.userId);
+    await expectRun(b, pb, await boardComment(b, pb, account), xorg.userId);
 
     const asXorg = (org: Side, path: string) => xorg.page.request.get(path, { headers: { [ORG_HEADER]: org.id } });
     // What each org's Connections shows its own owner: the names that must never appear in the other org's pages.
@@ -656,13 +753,13 @@ test.describe('BR-29: one person in two orgs is checked in each project only', (
   });
 });
 
-// ---- BR-43 ----
+// ---- several provider users for one person ----
 
-test.describe('BR-43: a person with two accounts at one provider comments from either', () => {
-  test('TC-43.1: a comment as account #1 on P1 and as account #2 on P2 start a run each, both owned by the person', async () => {
+test.describe('Several provider users: a person with two accounts at one provider comments from either', () => {
+  test('a comment as account #1 on P1 and as account #2 on P2 start a run each, both owned by the person', async () => {
     const { a, p1, p2, dual } = world;
-    expect(dual.accounts, 'dual has two linked accounts').toHaveLength(2);
-    await expectRun(a, p1, await boardComment(a, p1, dual.accounts[0]?.author ?? ''), dual.userId);
-    await expectRun(a, p2, await boardComment(a, p2, dual.accounts[1]?.author ?? ''), dual.userId);
+    expect(dual.accounts, 'dual has two mapped accounts').toHaveLength(2);
+    await expectRun(a, p1, await boardComment(a, p1, accountOf(dual, 0)), dual.userId);
+    await expectRun(a, p2, await boardComment(a, p2, accountOf(dual, 1)), dual.userId);
   });
 });

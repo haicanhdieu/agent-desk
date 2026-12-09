@@ -1,6 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { z } from 'zod';
 import type { ConnectionContext, ConnectPart, PluginDeps, WebhookPart } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
@@ -68,15 +67,14 @@ const installations: RecordedExchange = {
 const sentJson = (s: Seen | undefined): unknown => JSON.parse(s?.body ?? 'null');
 
 describe('manifest', () => {
-  it('offers the App, a pasted token and a person sign-in', () => {
+  it('offers the App and a pasted token, and a directory instead of identity', () => {
     expect(githubManifest.id).toBe('github');
     expect(githubManifest.changeRequestLabel).toBe('Pull request');
     expect(githubManifest.intake).toEqual(['webhook', 'polling']);
-    expect(githubManifest.offers).toEqual({ code: true, board: true, identity: true });
+    expect(githubManifest.offers).toEqual({ code: true, board: true, directory: true });
     expect(githubManifest.connect.map((m) => [m.id, m.kind, m.actsAsPerson])).toEqual([
       ['app', 'redirect', false],
       ['token', 'form', false],
-      ['person', 'redirect', true],
     ]);
     const token = githubManifest.connect.find((m) => m.id === 'token');
     expect(token).toMatchObject({ fields: [{ key: 'token', type: 'secret' }] });
@@ -114,17 +112,10 @@ describe('startConnect', () => {
     expect(url.searchParams.get('state')).toBe('S1');
   });
 
-  it('sends a person sign-in to GitHub authorization with the redirect and state', async () => {
-    const out = await connectOf(spied([]).fetch).startConnect({
-      methodId: 'person',
-      state: 'S2',
-      redirectUri: REDIRECT,
-    });
-    const url = new URL(out.url);
-    expect(`${url.origin}${url.pathname}`).toBe('https://github.com/login/oauth/authorize');
-    expect(url.searchParams.get('client_id')).toBe('cid');
-    expect(url.searchParams.get('redirect_uri')).toBe(REDIRECT);
-    expect(url.searchParams.get('state')).toBe('S2');
+  it('has no person sign-in: the method is unknown', async () => {
+    await expect(
+      connectOf(spied([]).fetch).startConnect({ methodId: 'person', state: 'S2', redirectUri: REDIRECT }),
+    ).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('refuses a method that is not a redirect method', async () => {
@@ -239,26 +230,12 @@ describe('completeConnect', () => {
     expect(empty.seen).toEqual([]);
   });
 
-  it('completeConnect(person) returns actingAs login and a refresh token credential', async () => {
+  it('completeConnect(person) is refused: the method no longer exists', async () => {
     const t = spied([oauthOk, user]);
-    const done = await connectOf(t.fetch).completeConnect({
-      methodId: 'person',
-      params: { code: 'the-code' },
-      redirectUri: REDIRECT,
-    });
-    expect(done).toMatchObject({
-      externalId: '583231',
-      accountName: 'octocat',
-      actingAs: { login: 'octocat' },
-      credential: {
-        token: 'ghu_0123456789abcdefghijklmnopqrstuvwxyz',
-        refreshToken: expect.stringMatching(/^ghr_/) as unknown,
-        expiresAt: new Date(NOW.getTime() + 28_800_000).toISOString(),
-      },
-    });
-    expect(t.seen.find((s) => s.url === `${API}/user`)?.headers.authorization).toBe(
-      'Bearer ghu_0123456789abcdefghijklmnopqrstuvwxyz',
-    );
+    await expect(
+      connectOf(t.fetch).completeConnect({ methodId: 'person', params: { code: 'c' }, redirectUri: REDIRECT }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    expect(t.seen).toEqual([]);
   });
 
   it('completeConnect refuses an unknown method', async () => {
@@ -269,42 +246,10 @@ describe('completeConnect', () => {
 });
 
 describe('credential lifecycle', () => {
-  const person: ConnectionContext = {
-    connectionId: 'c3',
-    externalId: '583231',
-    config: {},
-    credential: { token: 'ghu_old', refreshToken: 'ghr_old', expiresAt: '2026-11-12T09:00:00.000Z' },
-  };
-
-  it('refreshes a person token with the refresh token and returns the new credential and expiry', async () => {
-    const t = spied([oauthOk]);
-    const out = await connectOf(t.fetch).refreshCredential?.(person);
-    const expiresAt = new Date(NOW.getTime() + 28_800_000).toISOString();
-    expect(out).toEqual({
-      credential: {
-        token: 'ghu_0123456789abcdefghijklmnopqrstuvwxyz',
-        refreshToken: z.object({ refresh_token: z.string() }).parse(fixture('oauth.token.json')).refresh_token,
-        expiresAt,
-      },
-      expiresAt,
-    });
-    expect(sentJson(t.seen[0])).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'ghr_old' });
-  });
-
-  it('asks to reconnect when there is no refresh token or GitHub refuses it', async () => {
-    const part = connectOf(
-      spied([{ method: 'POST', url: OAUTH, status: 200, body: { error: 'bad_refresh_token' } }]).fetch,
-    );
-    await expect(part.refreshCredential?.({ ...person, credential: { token: 'ghu_old' } })).rejects.toMatchObject({
-      code: 'reauth',
-    });
-    await expect(part.refreshCredential?.(person)).rejects.toMatchObject({ code: 'reauth' });
-  });
-
-  it('reports the credential expiry only when it has one', () => {
+  it('has no OAuth token refresh: stored tokens are pasted tokens or App installations', () => {
     const part = connectOf(spied([]).fetch);
-    expect(part.credentialExpiresAt?.(person.credential)).toBe('2026-11-12T09:00:00.000Z');
-    expect(part.credentialExpiresAt?.({ token: 'ghp_x' })).toBeNull();
+    expect(part.refreshCredential).toBeUndefined();
+    expect(part.credentialExpiresAt).toBeUndefined();
   });
 });
 

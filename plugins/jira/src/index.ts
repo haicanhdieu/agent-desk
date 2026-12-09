@@ -3,7 +3,7 @@ import { createBoardPart } from './board';
 import { JiraClient } from './client';
 import { JiraConfigSchema, readJiraConfig } from './config';
 import { createConnectPart } from './connect';
-import { createIdentityPart } from './identity';
+import { createDirectoryPart } from './directory';
 import { jiraManifest } from './manifest';
 import { createWebhookPart } from './webhook';
 
@@ -18,7 +18,7 @@ export const jiraProvider: ProviderPackage = {
       connect: createConnectPart(client),
       webhook: createWebhookPart(),
       board: createBoardPart(client),
-      identity: createIdentityPart(client),
+      directory: createDirectoryPart(client),
     };
   },
 };

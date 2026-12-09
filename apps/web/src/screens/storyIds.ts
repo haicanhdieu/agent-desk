@@ -19,6 +19,7 @@ const connections = 'Screens/Connections';
 const systemPrompt = 'Screens/System prompt';
 const profile = 'Screens/Profile';
 const providerReturn = 'Screens/Provider return';
+const providerUsers = 'Screens/Provider users';
 
 /** The boards of design/prototype/project/canvas.json, in canvas order. */
 export const boardStories = {
@@ -619,15 +620,6 @@ export const boardStories = {
   Profile: { title: profile, exportName: 'Profile' },
   ProfileLoading: { title: profile, exportName: 'ProfileLoading' },
   ProfileError: { title: profile, exportName: 'ProfileError' },
-  ProfileEmpty: { title: profile, exportName: 'ProfileEmpty' },
-  ProfileLinking: { title: profile, exportName: 'ProfileLinking' },
-  ProfileLinkAnother: { title: profile, exportName: 'ProfileLinkAnother' },
-  ProfileLinkRefused: { title: profile, exportName: 'ProfileLinkRefused' },
-  ProfileLinkRefusedOwn: { title: profile, exportName: 'ProfileLinkRefusedOwn' },
-  ProfileUnavailable: { title: profile, exportName: 'ProfileUnavailable' },
-  ProfileUnlinkConfirm: { title: profile, exportName: 'ProfileUnlinkConfirm' },
-  ProfileUnlinking: { title: profile, exportName: 'ProfileUnlinking' },
-  ProfileUnlinkFailed: { title: profile, exportName: 'ProfileUnlinkFailed' },
   ProfileLastMethod: { title: profile, exportName: 'ProfileLastMethod' },
   ProfileMethodAdding: { title: profile, exportName: 'ProfileMethodAdding' },
   ProfileMethodRemoveFailed: { title: profile, exportName: 'ProfileMethodRemoveFailed' },
@@ -685,6 +677,38 @@ export const boardStories = {
   ProjectsWebhookMissing: { title: entry, exportName: 'ProjectsWebhookMissing' },
   ProjectsMemberWebhookMissing: { title: entry, exportName: 'ProjectsMemberWebhookMissing' },
   RunsProblemsWebhookSilent: { title: runs, exportName: 'RunsProblemsWebhookSilent' },
+  ProviderUsers: { title: providerUsers, exportName: 'ProviderUsers' },
+  ProviderUsersLoading: { title: providerUsers, exportName: 'ProviderUsersLoading' },
+  ProviderUsersEmpty: { title: providerUsers, exportName: 'ProviderUsersEmpty' },
+  ProviderUsersError: { title: providerUsers, exportName: 'ProviderUsersError' },
+  ProviderUsersForbidden: { title: providerUsers, exportName: 'ProviderUsersForbidden' },
+  ProviderUsersPaged: { title: providerUsers, exportName: 'ProviderUsersPaged' },
+  ProviderUsersReadOnly: { title: providerUsers, exportName: 'ProviderUsersReadOnly' },
+  ProviderUsersNotWorking: { title: providerUsers, exportName: 'ProviderUsersNotWorking' },
+  ProviderUsersMapped: { title: providerUsers, exportName: 'ProviderUsersMapped' },
+  ProviderUsersPhone: { title: providerUsers, exportName: 'ProviderUsersPhone' },
+  ProviderUsersRemoveConfirm: { title: providerUsers, exportName: 'ProviderUsersRemoveConfirm' },
+  ProviderUsersRemoving: { title: providerUsers, exportName: 'ProviderUsersRemoving' },
+  ProviderUsersRemoveError: { title: providerUsers, exportName: 'ProviderUsersRemoveError' },
+  ProviderUsersAdd: { title: providerUsers, exportName: 'ProviderUsersAdd' },
+  ProviderUsersAddLoading: { title: providerUsers, exportName: 'ProviderUsersAddLoading' },
+  ProviderUsersAddSearch: { title: providerUsers, exportName: 'ProviderUsersAddSearch' },
+  ProviderUsersAddMember: { title: providerUsers, exportName: 'ProviderUsersAddMember' },
+  ProviderUsersAddNoMatch: { title: providerUsers, exportName: 'ProviderUsersAddNoMatch' },
+  ProviderUsersAddUnmappable: { title: providerUsers, exportName: 'ProviderUsersAddUnmappable' },
+  ProviderUsersAddListError: { title: providerUsers, exportName: 'ProviderUsersAddListError' },
+  ProviderUsersAddReauth: { title: providerUsers, exportName: 'ProviderUsersAddReauth' },
+  ProviderUsersAddTyped: { title: providerUsers, exportName: 'ProviderUsersAddTyped' },
+  ProviderUsersAddNotFound: { title: providerUsers, exportName: 'ProviderUsersAddNotFound' },
+  ProviderUsersAddFieldErrors: { title: providerUsers, exportName: 'ProviderUsersAddFieldErrors' },
+  ProviderUsersAddAlreadyMapped: { title: providerUsers, exportName: 'ProviderUsersAddAlreadyMapped' },
+  ProviderUsersAddSaving: { title: providerUsers, exportName: 'ProviderUsersAddSaving' },
+  ProviderUsersAddFormError: { title: providerUsers, exportName: 'ProviderUsersAddFormError' },
+  RunsConnectionMissing: { title: runs, exportName: 'RunsConnectionMissing' },
+  RunsConnectionMissingMember: { title: runs, exportName: 'RunsConnectionMissingMember' },
+  DeskAgentConnectionMissing: { title: desk, exportName: 'DeskAgentConnectionMissing' },
+  OrgConnectionsRowMenuProviderUsers: { title: connections, exportName: 'OrgConnectionsRowMenuProviderUsers' },
+  ProfileSignInOnly: { title: profile, exportName: 'ProfileSignInOnly' },
 } as const satisfies Record<string, BoardStory>;
 
 export type BoardName = keyof typeof boardStories;
@@ -815,10 +839,10 @@ export const stateStories = {
   PlatformAuditResourceLimits: { title: platform, exportName: 'PlatformAuditResourceLimits', board: 'PlatformAudit' },
   OrgAuditResourceLimits: { title: orgSettings, exportName: 'OrgAuditResourceLimits', board: 'OrgAudit' },
   DeskAuditResourceLimits: { title: desk, exportName: 'DeskAuditResourceLimits', board: 'DeskAudit' },
-  ProviderReturnWorking: { title: providerReturn, exportName: 'Working', board: 'ProfileLinking' },
+  ProviderReturnWorking: { title: providerReturn, exportName: 'Working', board: 'OrgConnections' },
   ProviderReturnNothingToFinish: { title: providerReturn, exportName: 'NothingToFinish', board: 'OrgConnections' },
   ProviderReturnFailed: { title: providerReturn, exportName: 'Failed', board: 'OrgConnections' },
-  ProviderReturnLinkFailed: { title: providerReturn, exportName: 'LinkFailed', board: 'ProfileLinking' },
+  ProviderReturnLinkFailed: { title: providerReturn, exportName: 'LinkFailed', board: 'OrgConnections' },
 } as const satisfies Record<string, BoardStory & { board: BoardName }>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */

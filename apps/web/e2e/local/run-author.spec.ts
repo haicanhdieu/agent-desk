@@ -1,0 +1,250 @@
+import { randomBytes, randomInt } from 'node:crypto';
+import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { AgentDto, RuleDto } from '@agentdesk/contracts';
+import {
+  AMPLE_LIMITS,
+  API,
+  addFakeBoardTicket,
+  asPlatformAdmin,
+  connectFake,
+  connectFakeBoard,
+  createOrg,
+  createProjectWith,
+  inviteAndSignIn,
+  mapProviderUser,
+  newProviderUser,
+  ok,
+  podLogLines,
+  postBotComment,
+  postFakeComment,
+  readIdentityLine,
+  runOf,
+  seedOrgLimits,
+  seedProjectLimits,
+  setRunnerSize,
+  waitForStatus,
+} from './helpers';
+import { REPO_P1 } from './rbac-cast';
+
+/*
+ * Local end-to-end for the commit identity across a follow-up (provider user mapping spec "E2E requirements": BR-34,
+ * TC-34.1 and TC-34.2). Person A comments on a board ticket; run 1 starts owned by A and logs the git identity it
+ * commits as (the pod log line `agentdesk: git identity <name> <email>`; the fake pod runs no git, the real commit is
+ * proved in the worker integration tests). The desk's bot then comments on a change request of the same project; run 2
+ * starts owned by A (the single active run of the project is its origin) and must log the same identity.
+ *
+ * The run list does not expose a run's origin (`originRunId` lives in the database; `packages/core/test/intake.int.test.ts`
+ * proves it), so the cases assert the follow-up run's owner and identity at the surface.
+ */
+
+test.describe.configure({ timeout: 300_000 });
+
+const TRIGGER = '/author-run';
+const RUNNER = { cpuMillicores: 500, memoryMiB: 1024 };
+const BOT = 'agentdesk[bot]';
+const IDENTITY_PREFIX = 'agentdesk: git identity ';
+
+interface World {
+  pa: APIRequestContext;
+  owner: Page;
+  /** A: an org-wide member with run:create. */
+  a: { page: Page; handle: string; userId: string };
+  projectId: string;
+  boardPath: string;
+  /** A's account on the board connection (what the board comment is written as). */
+  boardAccount: { providerUserId: string; providerLogin: string };
+  /** A's account on the code connection, when mapped. */
+  codeAccount: { providerUserId: string; providerLogin: string } | null;
+}
+
+let world: World | undefined;
+const contexts: BrowserContext[] = [];
+let started: string[] = [];
+
+test.beforeAll(async ({ request }) => {
+  const ready = await request.get(`${API}/readyz`).catch(() => null);
+  expect(ready?.ok(), `${API}/readyz is not ready: start the stack with \`pnpm dev\` at the repo root`).toBe(true);
+});
+
+test.afterEach(async () => {
+  const done = world;
+  world = undefined;
+  if (done) for (const run of started) await done.owner.request.post(`/api/runs/${run}/cancel`).catch(() => null);
+  started = [];
+  await Promise.all(contexts.splice(0).map((c) => c.close().catch(() => null)));
+  await done?.pa.dispose().catch(() => null);
+});
+
+/** One org: an owner, member A, a code connection and a board connection, one project on both, A mapped on the board (and, when asked, on the code connection). */
+async function buildWorld(browser: Browser, opts: { mapCode: boolean }): Promise<World> {
+  const pa = await asPlatformAdmin();
+  try {
+    const tag = randomBytes(4).toString('hex');
+    const org = await createOrg(pa, `Author ${tag}`, `author-${tag}`);
+    await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
+    const join = async (handle: string, role: 'owner' | 'member') => {
+      const ctx = await browser.newContext();
+      contexts.push(ctx);
+      const page = await ctx.newPage();
+      const { userId } = await inviteAndSignIn(page, pa, org.id, handle, role, { type: 'org' });
+      return { page, handle, userId };
+    };
+    const owner = await join(`author-o-${tag}`, 'owner');
+    const a = await join(`author-a-${tag}`, 'member');
+
+    const code = await connectFake(owner.page, 'app', randomInt(100_000, 999_999));
+    const board = await connectFakeBoard(owner.page);
+    const boardPath = 'dev/demo';
+    const { projectId } = await createProjectWith(owner.page, { code, repo: REPO_P1, board, boardPath });
+    const api = owner.page.request;
+    await setRunnerSize(api, projectId, RUNNER);
+    await seedProjectLimits(api, org.id, projectId, AMPLE_LIMITS);
+    const agent = AgentDto.parse(await ok(await api.get(`/api/projects/${projectId}/agent`), 200, 'agent'));
+    await ok(
+      await api.put(`/api/agents/${agent.id}/credential`, {
+        data: { type: 'api_key', value: `sk-ant-e2e-${randomBytes(8).toString('hex')}` },
+      }),
+      200,
+      'set credential',
+    );
+    RuleDto.parse(
+      await ok(
+        await api.post(`/api/projects/${projectId}/rules`, {
+          data: {
+            command: TRIGGER.slice(1),
+            labelFilter: [],
+            target: 'any',
+            enabled: true,
+            kind: 'prompt',
+            prompt: 'Reply with one short sentence.',
+          },
+        }),
+        201,
+        'create rule',
+      ),
+    );
+
+    const boardAccount = newProviderUser();
+    await mapProviderUser(api, {
+      connectionId: board.id,
+      providerUserId: boardAccount.providerUserId,
+      login: boardAccount.providerLogin,
+      userId: a.userId,
+    });
+    let codeAccount: World['codeAccount'] = null;
+    if (opts.mapCode) {
+      codeAccount = newProviderUser();
+      await mapProviderUser(api, {
+        connectionId: code.id,
+        providerUserId: codeAccount.providerUserId,
+        login: codeAccount.providerLogin,
+        userId: a.userId,
+      });
+    }
+    return { pa, owner: owner.page, a, projectId, boardPath, boardAccount, codeAccount };
+  } catch (error) {
+    await Promise.all(contexts.splice(0).map((c) => c.close().catch(() => null)));
+    await pa.dispose().catch(() => null);
+    throw error;
+  }
+}
+
+/** The identity line a run's pod logged (waits for the pod to write it). */
+async function identityOf(runId: string): Promise<{ name: string; email: string }> {
+  await expect
+    .poll(async () => (await podLogLines(runId)).some((l) => l.startsWith(IDENTITY_PREFIX)), {
+      timeout: 60_000,
+      intervals: [500, 1000],
+    })
+    .toBe(true);
+  return readIdentityLine(runId);
+}
+
+/** Steps 1 to 4: A comments on a board ticket, the bot comments on a change request; returns both runs' ids and identities. */
+async function runBoth(w: World): Promise<{
+  run1: string;
+  run2: string;
+  identity1: { name: string; email: string };
+  identity2: { name: string; email: string };
+}> {
+  const api = w.owner.request;
+  // 1. Post a command on the board ticket as A's board account.
+  const boardTicket = await addFakeBoardTicket(w.owner, w.boardPath);
+  const first = await postFakeComment(api, {
+    side: 'board',
+    repoPath: w.boardPath,
+    ticketRef: boardTicket,
+    body: TRIGGER,
+    authorHandle: w.boardAccount.providerLogin,
+    authorId: w.boardAccount.providerUserId,
+    projectId: w.projectId,
+    deliver: 'webhook',
+  });
+  expect(first.runId, `board comment outcome ${first.outcome}`).toBeTruthy();
+  const run1 = first.runId ?? '';
+  started.push(run1);
+  // 2. Wait for run 1 (active: it is then the origin of a bot comment); read its identity line.
+  await waitForStatus(w.a.page, run1, 'idle', 90_000);
+  expect((await runOf(w.a.page, run1)).ownerUserId, 'run 1 is owned by A').toBe(w.a.userId);
+  const identity1 = await identityOf(run1);
+
+  // 3. Post a command comment as the desk's bot on a change request of the project.
+  const number = randomInt(100_000, 1_000_000_000);
+  await ok(
+    await api.post('/dev/fake/tickets', {
+      data: { repoPath: REPO_P1, number, kind: 'pr', title: `follow-up ${randomBytes(3).toString('hex')}` },
+    }),
+    201,
+    'fake change request',
+  );
+  const second = await postBotComment(api, {
+    side: 'code',
+    repoPath: REPO_P1,
+    ticketRef: String(number),
+    body: TRIGGER,
+    authorHandle: BOT,
+    authorKind: 'bot',
+    projectId: w.projectId,
+    deliver: 'webhook',
+  });
+  expect(second.runId, `bot comment outcome ${second.outcome}`).toBeTruthy();
+  const run2 = second.runId ?? '';
+  started.push(run2);
+  // 4. Wait for run 2; read its identity line.
+  await waitForStatus(w.a.page, run2, 'idle', 90_000);
+  const identity2 = await identityOf(run2);
+  return { run1, run2, identity1, identity2 };
+}
+
+test.describe('BR-34: the same identity across a follow-up', () => {
+  test('TC-34.1: A mapped on the board and the code connection: run 1 shows the code identity, the bot follow-up run 2 is owned by A and shows the same', async ({
+    browser,
+  }) => {
+    world = await buildWorld(browser, { mapCode: true });
+    const w = world;
+    const { run1, run2, identity1, identity2 } = await runBoth(w);
+    expect(run2, 'the follow-up is a new run').not.toBe(run1);
+    // The fake code plugin's identity of a provider user: the login and `<login>@users.noreply.fake.invalid`.
+    const codeLogin = w.codeAccount?.providerLogin ?? '';
+    expect(codeLogin, 'A has a code mapping').not.toBe('');
+    const code = { name: codeLogin, email: `${codeLogin}@users.noreply.fake.invalid` };
+    expect(identity1, "run 1 shows A's code-connection name and email").toEqual(code);
+    expect(identity1, "run 1 does not show A's Agent Desk identity").not.toEqual({
+      name: w.a.handle,
+      email: `${w.a.handle}@dev.local`,
+    });
+    expect((await runOf(w.a.page, run2)).ownerUserId, 'run 2 is owned by A').toBe(w.a.userId);
+    expect(identity2, "run 2 shows A's code-connection name and email, the same as run 1").toEqual(code);
+    expect(identity2, 'run 2 shows the same identity as run 1').toEqual(identity1);
+  });
+
+  test("TC-34.2: A without a code mapping: both runs show A's Agent Desk name and email", async ({ browser }) => {
+    world = await buildWorld(browser, { mapCode: false });
+    const w = world;
+    const { run2, identity1, identity2 } = await runBoth(w);
+    const desk = { name: w.a.handle, email: `${w.a.handle.toLowerCase()}@dev.local` };
+    expect(identity1, "run 1 shows A's Agent Desk name and email").toEqual(desk);
+    expect((await runOf(w.a.page, run2)).ownerUserId, 'run 2 is owned by A').toBe(w.a.userId);
+    expect(identity2, "run 2 shows A's Agent Desk name and email").toEqual(desk);
+  });
+});

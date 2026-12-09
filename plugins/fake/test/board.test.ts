@@ -31,7 +31,7 @@ describe('fake board part: polling', () => {
     const other = createBoardPart(new FakeStore(dir, now));
     await store.addTicket({ ...base, number: 1, kind: 'issue' });
     const since = new Date(t).toISOString();
-    await store.addComment({ repoPath: boardPath, ticketRef: '#1', body: '/fix', author: 'me' });
+    await store.addComment({ repoPath: boardPath, ticketRef: '#1', body: '/fix', author: 'me', authorId: 'me' });
     const res = events(await other.pollEvents(ctx, { boardPath, cursor: { since, etag: null } }));
     expect(res.events).toHaveLength(1);
     expect(res.events[0]).toMatchObject({
@@ -64,6 +64,17 @@ describe('fake board part: polling', () => {
     await store.addComment({ repoPath: 'other/repo', ticketRef: '#1', body: 'c', author: 'me' });
     const res = events(await board.pollEvents(ctx, { boardPath, cursor: { since, etag: null } }));
     expect(res.events.map((e) => e.body)).toEqual(['a']);
+  });
+
+  it('a board that also hosts change requests polls the PR comments too, as one GitHub connection does', async () => {
+    const both = createBoardPart(store, { includeChangeRequests: true });
+    await store.addTicket({ ...base, number: 1, kind: 'issue' });
+    await store.addTicket({ ...base, number: 2, kind: 'pr' });
+    const since = new Date(t).toISOString();
+    await store.addComment({ repoPath: boardPath, ticketRef: '#1', body: 'a', author: 'me' });
+    await store.addComment({ repoPath: boardPath, ticketRef: '#2', body: 'b', author: 'me' });
+    const res = events(await both.pollEvents(ctx, { boardPath, cursor: { since, etag: null } }));
+    expect(res.events.map((e) => e.body)).toEqual(['a', 'b']);
   });
 
   it('a revoked connection throws reauth on poll', async () => {

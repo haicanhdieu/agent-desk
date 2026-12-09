@@ -61,11 +61,8 @@ import {
   ReconnectRequest,
   ReconnectResponse,
   RepoDto,
-  ReturnRequest,
-  ReturnResponse,
 } from './schemas/connections';
 import { ProviderDto } from './schemas/providers';
-import { LinkedAccountsDto, LinkStartResponse } from './schemas/linked-accounts';
 import {
   CreateProjectRequest,
   IgnoredEventDto,
@@ -85,6 +82,13 @@ import {
 } from './schemas/resources';
 import { PrStatesQuery, PrStatesResponse } from './schemas/tickets';
 import { PageQuery, pageOf } from './schemas/page';
+import {
+  CreateUserMappingRequest,
+  ProviderUsersQuery,
+  ProviderUsersResponse,
+  UserMappingDto,
+  UserMappingsPage,
+} from './schemas/user-mappings';
 import {
   CreatePromptTemplateRequest,
   PromptPreviewRequest,
@@ -137,6 +141,7 @@ export interface RouteDef {
   response: z.ZodType;
 }
 
+const connectionParams = z.object({ connectionId: z.uuid() });
 const projectParams = z.object({ projectId: z.uuid() });
 const projectMemberParams = z.object({ projectId: z.uuid(), userId: MemberUserId });
 const runParams = z.object({ runId: z.uuid() });
@@ -169,18 +174,6 @@ export const routes = {
       params: z.object({ provider: Provider }),
       body: InstallRequest,
       response: InstallResponse,
-    },
-    /**
-     * 200: finishes a redirect connect whose provider returned its result in the address fragment (Trello's token). The
-     * web landing page sends the signed state with those values in the body; the answer is where to go next. Same
-     * guards and state checks as the provider's own `GET .../callback`.
-     */
-    complete: {
-      method: 'POST',
-      path: '/api/connections/:provider/callback',
-      params: z.object({ provider: Provider }),
-      body: ReturnRequest,
-      response: ReturnResponse,
     },
     /** 201: connects with a form method (the person's fields, e.g. a token); the secret goes to the SecretStore. */
     connectForm: {
@@ -218,6 +211,35 @@ export const routes = {
       path: '/api/connections/:connectionId/repos',
       params: z.object({ connectionId: z.uuid() }),
       response: z.array(RepoDto),
+    },
+    userMappingsList: {
+      method: 'GET',
+      path: '/api/connections/:connectionId/user-mappings',
+      params: connectionParams,
+      query: PageQuery,
+      response: UserMappingsPage,
+    },
+    /** 201. Errors carry a machine code in `errors[].detail`: user_not_member, already_mapped, provider_user_unmappable, provider_user_not_found. */
+    userMappingsCreate: {
+      method: 'POST',
+      path: '/api/connections/:connectionId/user-mappings',
+      params: connectionParams,
+      body: CreateUserMappingRequest,
+      response: UserMappingDto,
+    },
+    userMappingsRemove: {
+      method: 'DELETE',
+      path: '/api/connections/:connectionId/user-mappings/:mappingId',
+      params: z.object({ connectionId: z.uuid(), mappingId: z.uuid() }),
+      response: empty,
+    },
+    /** At most 50 provider users matching `search`; not paged. */
+    providerUsers: {
+      method: 'GET',
+      path: '/api/connections/:connectionId/provider-users',
+      params: connectionParams,
+      query: ProviderUsersQuery,
+      response: ProviderUsersResponse,
     },
   },
   projects: {
@@ -606,27 +628,6 @@ export const routes = {
       method: 'POST',
       path: '/api/me/invitations/:invitationId/decline',
       params: invitationParams,
-      response: empty,
-    },
-    linkedAccounts: { method: 'GET', path: '/api/me/linked-accounts', response: LinkedAccountsDto },
-    startLink: {
-      method: 'POST',
-      path: '/api/me/linked-accounts/:provider/start',
-      params: z.object({ provider: Provider }),
-      response: LinkStartResponse,
-    },
-    /** 200: the same as `connections.complete`, for an account link; answers where the Profile return goes next. */
-    completeLink: {
-      method: 'POST',
-      path: '/api/me/linked-accounts/:provider/callback',
-      params: z.object({ provider: Provider }),
-      body: ReturnRequest,
-      response: ReturnResponse,
-    },
-    unlink: {
-      method: 'DELETE',
-      path: '/api/me/linked-accounts/:linkedAccountId',
-      params: z.object({ linkedAccountId: z.uuid() }),
       response: empty,
     },
   },

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type APIResponse, type Browser, type Page } from '@playwright/test';
-import { PlatformOrgDto, RunLogResponse, pageOf } from '@agentdesk/contracts';
+import { AccessDto, PlatformOrgDto, RunLogResponse, pageOf } from '@agentdesk/contracts';
 import {
   API,
   addFakeTicket,
@@ -406,8 +406,10 @@ test.describe('BR-21: a resume gets the current values', () => {
     const v1 = `v1-${rand()}`;
     const v2 = `v2-${rand()}`;
     await addEntry(page, projectId, 'plain', name, v1);
-    await withAdmin(browser, handle, async (admin, adminHandle) => {
-      const runId = await commentOnNewTicket(page, handle, projectId, '/code-review', adminHandle);
+    await withAdmin(browser, handle, async (admin) => {
+      // The admin's comment: the owner maps a provider user to the admin, whose user id the admin's own session reports.
+      const { userId } = AccessDto.parse(await ok(await admin.request.get('/api/me/access'), 200, 'admin access'));
+      const runId = await commentOnNewTicket(page, handle, projectId, '/code-review', { userId });
       try {
         await waitForStatus(admin, runId, 'idle');
         await expectPodLine(runId, envLine(name, v1));

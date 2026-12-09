@@ -10,13 +10,12 @@ import { ConfigModule } from './config/config.module';
 import { ConnectionsController } from './connections/connections.controller';
 import { ConnectionsService } from './connections/connections.service';
 import { ProvidersController } from './connections/providers.controller';
-import { LinkedAccountsController } from './linked-accounts/linked-accounts.controller';
-import { LinkedAccountsService } from './linked-accounts/linked-accounts.service';
 import { CLOCK } from './common/clock';
 import { DbModule } from './db/db.module';
 import { IntakeModule } from './intake/intake.module';
 import { InvitationsModule } from './invitations/invitations.module';
 import { MembersModule } from './members/members.module';
+import { UserMappingsModule } from './user-mappings/user-mappings.module';
 import { KubeGatewayModule } from './kube/kube-gateway.module';
 import { OrgsModule } from './orgs/orgs.module';
 import { PlatformAdminsModule } from './platform-admins/platform-admins.module';
@@ -60,6 +59,7 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     InvitationsModule,
     AssignmentsModule,
     MembersModule,
+    UserMappingsModule,
     PlatformAdminsModule,
     ResourcesModule,
     PromptTemplatesModule,
@@ -69,7 +69,6 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
     HealthController,
     ConnectionsController,
     ProvidersController,
-    LinkedAccountsController,
     ProjectsController,
     AgentsController,
     RulesController,
@@ -80,7 +79,6 @@ import { TemporalClientModule } from './temporal/temporal-client.module';
   ],
   providers: [
     ConnectionsService,
-    LinkedAccountsService,
     { provide: CLOCK, useValue: systemClock },
     ProjectSchedules,
     ProjectsService,

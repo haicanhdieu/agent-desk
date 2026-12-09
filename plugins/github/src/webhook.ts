@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { ParsedWebhook, WebhookPart } from '@agentdesk/plugin-sdk';
+import { humanAuthorId } from './directory';
 import { formatGithubRef } from './refs';
 
 const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
@@ -8,6 +9,14 @@ const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 /** Comment authors who may command the desk: people with a standing on the repository. */
 export function authorTrusted(authorAssociation: string): boolean {
   return TRUSTED_ASSOCIATIONS.has(authorAssociation);
+}
+
+/** The event's `authorId`, only for a human: a ghost, bot or app account has none, so it never maps to a member. */
+export function authorIdOf(user: { login: string; id: number; type?: string | undefined } | null): {
+  authorId?: string;
+} {
+  const id = humanAuthorId(user);
+  return id === undefined ? {} : { authorId: id };
 }
 
 export function headerValue(headers: Record<string, string>, name: string): string | undefined {
@@ -33,7 +42,7 @@ const IssueCommentPayload = z.object({
   comment: z.object({
     id: z.number(),
     body: z.string().nullable(),
-    user: z.object({ login: z.string(), id: z.number() }).nullable(),
+    user: z.object({ login: z.string(), id: z.number(), type: z.string().optional() }).nullable(),
     created_at: z.string(),
     author_association: z.string(),
   }),
@@ -76,7 +85,7 @@ export function parseIssueComment(
       ticketKind: p.issue.pull_request !== undefined ? 'pr' : 'issue',
       body: p.comment.body ?? '',
       author: p.comment.user?.login ?? 'ghost',
-      ...(p.comment.user ? { authorId: String(p.comment.user.id) } : {}),
+      ...authorIdOf(p.comment.user),
       authorTrusted: authorTrusted(p.comment.author_association),
       createdAt: p.comment.created_at,
     },

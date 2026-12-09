@@ -22,7 +22,6 @@ const platform = (permission: Extract<RouteAccess, { scope: 'platform' }>['permi
 const expected: Record<RouteKey, RouteAccess> = {
   'connections.list': org('connection:read'),
   'connections.install': org('connection:create'),
-  'connections.complete': org('connection:create'),
   'connections.sync': org('connection:create'),
   'connections.repos': org('connection:read'),
   'providers.list': { scope: 'user' },
@@ -97,10 +96,6 @@ const expected: Record<RouteKey, RouteAccess> = {
   'me.getInvitation': { scope: 'user' },
   'me.acceptInvitation': { scope: 'user' },
   'me.declineInvitation': { scope: 'user' },
-  'me.linkedAccounts': { scope: 'user' },
-  'me.startLink': { scope: 'user' },
-  'me.completeLink': { scope: 'user' },
-  'me.unlink': { scope: 'user' },
   'roles.list': admin('assignment:read'),
   'projectMembers.list': project('assignment:read'),
   'projectMembers.add': project('assignment:create'),
@@ -152,13 +147,17 @@ const expected: Record<RouteKey, RouteAccess> = {
   'resources.orgResourceAllocationsList': org('resource-allocation:read'),
   'resources.orgResourceAllocationsUpdate': org('resource-allocation:update'),
   'resources.projectResources': project('project:update'),
+  'connections.userMappingsList': org('connection-user-mapping:read'),
+  'connections.userMappingsCreate': org('connection-user-mapping:create'),
+  'connections.userMappingsRemove': org('connection-user-mapping:delete'),
+  'connections.providerUsers': org('connection-user-mapping:create'),
 };
 
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 132 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(132);
+  it('matches the approved permission map for all 131 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(131);
     expect(routeAccess).toEqual(expected);
   });
 

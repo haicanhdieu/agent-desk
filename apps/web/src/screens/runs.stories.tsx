@@ -737,43 +737,54 @@ const withNotices = (menu: ProjectShellFrameProps['menu'], notices: ReactNode, h
       </section>
     </RunsPage>,
   );
+export const RunsConnectionMissing: Story = {
+  name: 'Runs, a connection was removed',
+  globals: viewport(1440, 900),
+  render: () =>
+    withNotices(
+      'boardReconnect',
+      <ProjectNotices
+        needsReconnect={[]}
+        unavailable={[]}
+        missing={[{ provider: providerOf('jira'), kind: 'board' }]}
+        connectionsHref={connectionsHref}
+      />,
+    ),
+};
+export const RunsConnectionMissingMember: Story = {
+  name: 'Runs, a connection was removed, no action',
+  globals: viewport(1440, 900),
+  render: () =>
+    withNotices(
+      'boardReconnect',
+      <ProjectNotices
+        needsReconnect={[]}
+        unavailable={[]}
+        missing={[{ provider: providerOf('jira'), kind: 'board' }]}
+      />,
+    ),
+};
 export const RunsConnectionNeedsReconnect: Story = {
   name: 'Runs, a connection needs reconnect',
   globals: viewport(1440, 900),
   render: () =>
     withNotices(
       'boardReconnect',
-      <ProjectNotices
-        needsReconnect={[providerOf('jira')]}
-        unavailable={[]}
-        unlinked={[]}
-        connectionsHref={connectionsHref}
-      />,
+      <ProjectNotices needsReconnect={[providerOf('jira')]} unavailable={[]} connectionsHref={connectionsHref} />,
     ),
 };
 export const RunsProviderUnavailable: Story = {
   name: 'Runs, the tool of a connection is unavailable',
   globals: viewport(1440, 900),
   render: () =>
-    withNotices(
-      'boardUnavailable',
-      <ProjectNotices needsReconnect={[]} unavailable={[providerOf('jira')]} unlinked={[]} />,
-    ),
+    withNotices('boardUnavailable', <ProjectNotices needsReconnect={[]} unavailable={[providerOf('jira')]} />),
 };
+// The prototype canvas still has this board (design/prototype/project/canvas.json), so the story id stays; the banner
+// it showed is gone (provider user mapping replaced account linking), so it renders the runs list with no notice.
 export const RunsUnlinkedBanner: Story = {
-  name: 'Runs, the person has not linked the board tool',
+  name: 'Runs, no project notice (the link-your-account banner is gone)',
   globals: viewport(1440, 1000),
-  render: () =>
-    withNotices(
-      'board',
-      <ProjectNotices
-        needsReconnect={[]}
-        unavailable={[]}
-        unlinked={[providerOf('jira')]}
-        projectName="invoicer-api"
-      />,
-      1000,
-    ),
+  render: () => withNotices('board', <ProjectNotices needsReconnect={[]} unavailable={[]} />, 1000),
 };
 export const RunsSideProjectSwitcher: Story = {
   name: 'Runs, project switcher open',

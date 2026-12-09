@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
   AgentDto,
-  InstallResponse,
   PlatformResourcePoolSchema,
   ProjectDto,
   RuleDto,
@@ -22,6 +21,7 @@ import {
   asPlatformAdmin,
   createOrg,
   inviteAndSignIn,
+  mappedAuthorOn,
   ok,
   platformAdminContext,
   runOf,
@@ -31,6 +31,7 @@ import {
   signInAs,
   waitForStatus,
 } from './helpers';
+import { installFake } from './rbac-cast';
 
 /*
  * Local end-to-end for orgs that start with no limits and a platform total that is not set (spec
@@ -101,15 +102,8 @@ async function newOrg(browser: Browser, limits: AllocationLimits | null): Promis
   const page = await ctx.newPage();
   await inviteAndSignIn(page, pa, created.id, `${name}-own`, 'owner', { type: 'org' });
   const owner: Owner = { ctx, page, api: ctx.request };
-  const install = InstallResponse.parse(
-    await ok(await owner.api.post('/api/connections/fake/install'), 201, 'install fake connection'),
-  );
-  const url = new URL(install.url);
-  const callback = await owner.api.get(`${url.pathname}${url.search}`, { maxRedirects: 0 });
-  expect(callback.status(), 'fake install callback').toBe(302);
-  const connectionId = new URL(callback.headers()['location'] ?? '', 'http://localhost').searchParams.get('connection');
-  expect(connectionId, 'fake install callback location').toBeTruthy();
-  return { id: created.id, name, owner, connectionId: connectionId ?? '', projects: [], runs: [] };
+  const connectionId = await installFake({ api: owner.api });
+  return { id: created.id, name, owner, connectionId, projects: [], runs: [] };
 }
 
 /** A project of the org with a credential, the rule `/e2e-run`, a runner size and, when given, its own limits. */
@@ -167,6 +161,8 @@ async function startRun(org: Org, project: Project): Promise<string> {
     201,
     'fake ticket',
   );
+  // A comment starts a run only as a provider user mapped to the owner (mapped once, by the owner).
+  const as = await mappedAuthorOn(org.owner.api, project.id);
   const comment = CommentResult.parse(
     await ok(
       await org.owner.api.post('/dev/fake/comments', {
@@ -176,7 +172,8 @@ async function startRun(org: Org, project: Project): Promise<string> {
           body: '/e2e-run',
           deliver: 'webhook',
           projectId: project.id,
-          author: `${org.name}-own`,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
         },
       }),
       201,

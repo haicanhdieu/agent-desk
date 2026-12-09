@@ -108,6 +108,60 @@ describe('ConnectionRow', () => {
   });
 });
 
+describe('ConnectionRow, Provider users', () => {
+  it('offers "Provider users" in the row menu of a working connection when the viewer may read mappings', async () => {
+    const onProviderUsers = vi.fn();
+    render(
+      <ConnectionRow
+        connection={githubWorking}
+        provider={github}
+        canManage
+        onReconnect={vi.fn()}
+        onProviderUsers={onProviderUsers}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Provider users' }));
+    expect(onProviderUsers).toHaveBeenCalledWith(githubWorking);
+  });
+
+  it('offers it without the manage permission, and no Reconnect with it', async () => {
+    render(
+      <ConnectionRow
+        connection={githubWorking}
+        provider={github}
+        canManage={false}
+        onReconnect={vi.fn()}
+        onProviderUsers={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    expect(await screen.findByRole('button', { name: 'Provider users' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+  });
+
+  it('hides it for a viewer who may not read mappings (no handler)', async () => {
+    render(<ConnectionRow connection={githubWorking} provider={github} canManage onReconnect={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    await screen.findByRole('button', { name: 'Reconnect' });
+    expect(screen.queryByRole('button', { name: 'Provider users' })).toBeNull();
+  });
+
+  it('hides it on a connection that needs reconnecting', async () => {
+    render(
+      <ConnectionRow
+        connection={jiraNeedsReconnect}
+        provider={jira}
+        canManage
+        onReconnect={vi.fn()}
+        onProviderUsers={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Jira connection' }));
+    expect(screen.queryByRole('button', { name: 'Provider users' })).toBeNull();
+  });
+});
+
 describe('CapabilityChips', () => {
   it('lists only the capabilities the provider has, named for the provider', () => {
     render(<CapabilityChips providerName="Jira" capabilities={{ code: false, board: true }} />);

@@ -1,57 +1,53 @@
-import { expect, test } from '@playwright/test';
-import { seedProfile } from './mock';
+import { expect, test, type Page } from '@playwright/test';
+import { IDLE_RUN, INVOICER_API, ORG } from './mock';
 
 /*
- * The Profile page on the mocked API (spec "E2E requirements": BR-18 boundary, BR-21). Seed data: GitHub has two
- * accounts, GitLab none, Jira one. The `profile-empty` scenario has no identity-capable provider;
- * `profile-link-already-yours` answers every link with the account the person already linked.
+ * The Profile page on the mocked API (spec "E2E requirements": BR-23). Profile lists sign-in methods only; account
+ * linking is gone, and no project page asks the person to link an account. The mock's signed-in member has no provider
+ * account mapped.
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
-test.describe('BR-18: Profile content', () => {
-  test('TC-18.2: with no identity-capable provider Profile says there is nothing to link and still shows Sign-in methods', async ({
+async function expectNoLinking(page: Page): Promise<void> {
+  await expect(page.getByText(/^Link your .+ account$/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Link|Unlink)\b/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /^Link\b/ })).toHaveCount(0);
+}
+
+test.describe('BR-23: Profile has no linked accounts', () => {
+  test('TC-23.1: Profile shows only Sign-in methods, each Added or Not added with Remove or Add, and no linking', async ({
     page,
   }) => {
-    await seedProfile(page, 'profile-empty');
     await page.goto('/profile');
     await expect(page.getByRole('heading', { level: 1, name: 'Profile' })).toBeVisible();
-    await expect(page.getByText('Nothing to link yet', { exact: true })).toBeVisible();
-    await expect(
-      page.getByText('None of the tools connected in your organizations needs a linked account.', { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Sign-in methods' })).toBeVisible();
-  });
-});
-
-test.describe('BR-21: linking an account you already linked', () => {
-  test('TC-21.1: a provider with one account offers "Link another" next to its Unlink, with the hint', async ({
-    page,
-  }) => {
-    await page.goto('/profile');
-    const jira = page.getByRole('region', { name: 'Jira', exact: true });
-    await expect(jira.getByRole('button', { name: /^Unlink @.+ \(Jira\)$/ })).toHaveCount(1);
-    await expect(jira.getByRole('button', { name: 'Link another Jira account' })).toBeVisible();
-    await expect(
-      jira.getByText('Sign out of Jira first, or pick another account there, to link a different one.', {
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['Sign-in methods']);
+    const methods = page.getByRole('region', { name: 'Sign-in methods' }).getByRole('listitem');
+    await expect(methods.first()).toBeVisible();
+    const rows = await methods.count();
+    for (let i = 0; i < rows; i++) {
+      const row = methods.nth(i);
+      await expect(row.getByText(/^(Added|Not added)$/)).toHaveCount(1);
+      await expect(row.getByRole('button', { name: /^(Remove|Add|Adding…)$/ })).toHaveCount(1);
+    }
+    await expect(page.getByText(/linked account/i)).toHaveCount(0);
+    await expectNoLinking(page);
   });
 
-  test('TC-21.2: a link that returns an account the person already linked shows "already linked to you" and changes no row', async ({
+  test('TC-23.2: with no mapped provider account the project runs page, a run list and a run detail show no "Link your" banner', async ({
     page,
   }) => {
-    await seedProfile(page, 'profile-link-already-yours');
-    await page.goto('/profile');
-    const github = page.getByRole('region', { name: 'GitHub', exact: true });
-    const unlinks = github.getByRole('button', { name: /^Unlink @/ });
-    await expect(unlinks).toHaveCount(2);
-    const before = await github.getByRole('listitem').allTextContents();
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Runs' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Run results' })).toBeVisible();
+    await expectNoLinking(page);
 
-    await github.getByRole('button', { name: 'Link another GitHub account' }).click();
-    await expect(page.getByText(/^@.+ is already linked to you\.$/)).toBeVisible();
-    await expect(github.getByRole('button', { name: /^Unlink @/ })).toHaveCount(2);
-    expect(await github.getByRole('listitem').allTextContents()).toEqual(before);
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs?filter=ended`);
+    await expect(page.getByRole('region', { name: 'Run results' })).toBeVisible();
+    await expectNoLinking(page);
+
+    await page.goto(`/o/${ORG}/p/${INVOICER_API}/runs/${IDLE_RUN}`);
+    await expect(page.getByRole('complementary', { name: 'Run context' })).toBeVisible();
+    await expectNoLinking(page);
   });
 });

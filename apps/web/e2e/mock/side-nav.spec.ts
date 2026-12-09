@@ -134,12 +134,13 @@ test.describe('BR-31: the Platform menu', () => {
   }) => {
     await openPlatform(page, 'platformAdminOrgs', ORGS);
     const menu = platformMenu(page);
-    const links = ['Organizations', 'Platform admins', 'Capacity', 'Audit log'];
+    const links = ['Organizations', 'Capacity', 'Platform admins', 'System prompt', 'Audit log'];
     for (const [i, current] of links.entries()) {
       if (i > 0) {
         await menu.getByRole('link', { name: current, exact: true }).click();
         await expect(page).toHaveURL(
-          i === 1 ? /\/platform\/admins$/ : i === 2 ? /\/platform\/capacity$/ : /\/platform\/audit$/,
+          [/\/platform\/capacity$/, /\/platform\/admins$/, /\/platform\/system-prompt$/, /\/platform\/audit$/][i - 1] ??
+            /\/platform\/audit$/,
         );
       }
       await expect(menu.getByRole('link')).toHaveText(links);
@@ -159,7 +160,13 @@ test.describe('BR-31: the Platform menu', () => {
     await expect(page).toHaveURL(/\/platform\/orgs\/new$/);
 
     const menu = platformMenu(page);
-    await expect(menu.getByRole('link')).toHaveText(['Organizations', 'Platform admins', 'Capacity', 'Audit log']);
+    await expect(menu.getByRole('link')).toHaveText([
+      'Organizations',
+      'Capacity',
+      'Platform admins',
+      'System prompt',
+      'Audit log',
+    ]);
     await expect(menu.getByRole('link', { name: 'Organizations', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
@@ -308,7 +315,13 @@ test.describe('BR-35: the platform org menu while the org read loads, fails or f
       'aria-current',
       'page',
     );
-    await expect(menu.getByRole('link')).toHaveText(['Organizations', 'Platform admins', 'Capacity', 'Audit log']);
+    await expect(menu.getByRole('link')).toHaveText([
+      'Organizations',
+      'Capacity',
+      'Platform admins',
+      'System prompt',
+      'Audit log',
+    ]);
   });
 });
 
@@ -1799,7 +1812,9 @@ test.describe('BR-41: the run page header', () => {
     await expect(header.getByRole('heading', { level: 1, name: `Run ${IDLE_RUN}` })).toBeVisible();
     await expect(header.getByText('Needs you', { exact: true })).toBeVisible();
     await expect(header.getByText(/^\/?code-review$/)).toBeVisible();
-    await expect(header.getByText(/issue #\d+|PR #\d+/i)).toBeVisible();
+    await expect(
+      header.getByText(/(?:issue|ticket|pull request|merge request|change request) #?\d+|PR #\d+/i),
+    ).toBeVisible();
     await expect(header.getByText(/\d+:\d{2}/)).toBeVisible();
     await expect(header.getByRole('button', { name: 'Stop session' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Cancel run' })).toBeVisible();
@@ -1879,7 +1894,9 @@ test.describe('BR-42: run actions by permission', () => {
     await page.goto(runUrl(IDLE_RUN));
     const header = runHeader(page);
     await expect(header.getByText('Needs you', { exact: true })).toBeVisible();
-    await expect(header.getByText(/issue #\d+|PR #\d+/i)).toBeVisible();
+    await expect(
+      header.getByText(/(?:issue|ticket|pull request|merge request|change request) #?\d+|PR #\d+/i),
+    ).toBeVisible();
     await expect(anyAction(page)).toHaveCount(0);
   });
 
@@ -2129,8 +2146,9 @@ test.describe('BR-1, BR-2, BR-3: the top bar, the sign-in page and the deeper sc
     await expect(anySideMenu(page)).toHaveCount(1);
     await expect(platformMenu(page).getByRole('link')).toHaveText([
       'Organizations',
-      'Platform admins',
       'Capacity',
+      'Platform admins',
+      'System prompt',
       'Audit log',
     ]);
     await page.getByRole('main').getByRole('link', { name: 'Acme', exact: true }).click();

@@ -9,7 +9,7 @@ import {
 } from '@agentdesk/plugin-sdk';
 import { sameOriginLink, splitRepoPath, type ApiResult, type GithubClient } from './client';
 import { formatGithubRef, normalizeLinkedRefs, parseGithubRef } from './refs';
-import { authorTrusted } from './webhook';
+import { authorIdOf, authorTrusted } from './webhook';
 
 const MAX_PAGES = 10;
 const MAX_BODY_SCAN = 65_536;
@@ -52,7 +52,7 @@ const CommentList = z.array(
   z.object({
     id: z.number(),
     issue_url: z.string(),
-    user: z.object({ login: z.string(), id: z.number() }).nullable(),
+    user: z.object({ login: z.string(), id: z.number(), type: z.string().optional() }).nullable(),
     created_at: z.string(),
     updated_at: z.string(),
     author_association: z.string(),
@@ -159,7 +159,7 @@ export function createBoardPart(deps: PluginDeps, client: GithubClient): BoardPa
               ticketRef: formatGithubRef(ticket),
               body: c.body ?? '',
               author: c.user?.login ?? 'ghost',
-              ...(c.user ? { authorId: String(c.user.id) } : {}),
+              ...authorIdOf(c.user),
               authorTrusted: authorTrusted(c.author_association),
               createdAt: c.created_at,
             });

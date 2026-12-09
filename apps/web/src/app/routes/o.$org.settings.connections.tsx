@@ -2,7 +2,7 @@ import type { ConnectionDto, ProviderDto } from '@agentdesk/contracts';
 import { ProviderId } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Outlet, useChildMatches, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { ConnectDialog } from '@/components/ConnectDialog';
@@ -24,7 +24,7 @@ export const Route = createFileRoute('/o/$org/settings/connections')({
   // Read rights are checked before the page loads; the page keeps its own no-access state as a second line.
   beforeLoad: ({ context: { queryClient }, params }) => requirePermission(queryClient, params.org, 'connection:read'),
   validateSearch: ConnectionsSearch,
-  component: ConnectionsRoute,
+  component: ConnectionsLayout,
 });
 
 const isForbidden = (e: unknown) => e instanceof ApiError && e.status === 403;
@@ -36,8 +36,16 @@ interface DialogTarget {
   connection?: ConnectionDto;
 }
 
+/** A connection's own page (Provider users) is a child of this route: it takes the place of the list. */
+function ConnectionsLayout() {
+  const nested = useChildMatches({ select: (matches) => matches.length > 0 });
+  return nested ? <Outlet /> : <ConnectionsRoute />;
+}
+
 function ConnectionsRoute() {
   const { org } = Route.useParams();
+  const navigate = useNavigate();
+  const canMap = useCan(org, 'connection-user-mapping:read');
   const search = Route.useSearch();
   const toast = useToast();
   const canConnect = useCan(org, 'connection:create');
@@ -142,6 +150,15 @@ function ConnectionsRoute() {
           const provider = providers.data?.find((p) => p.id === connection.provider);
           if (provider) open({ provider, connection });
         }}
+        onProviderUsers={
+          canMap
+            ? (connection) =>
+                void navigate({
+                  to: '/o/$org/settings/connections/$connection/people',
+                  params: { org, connection: connection.id },
+                })
+            : undefined
+        }
         connectingProviderId={startConnect.isPending || startConnect.isSuccess ? target?.provider.id : undefined}
         projectsHref={`/o/${encodeURIComponent(org)}/projects`}
       >

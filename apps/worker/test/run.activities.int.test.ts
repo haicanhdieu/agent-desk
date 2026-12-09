@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +25,7 @@ import {
   type RunPod,
 } from '@agentdesk/core';
 import {
+  connections,
   createDb,
   runEvents,
   runs,
@@ -33,7 +35,7 @@ import {
   withOrg,
   type Db,
 } from '@agentdesk/db';
-import { startPg, type TestPg } from '@agentdesk/db/testing';
+import { makeProviderUserMapping, startPg, type TestPg } from '@agentdesk/db/testing';
 import type { FollowPodLogsResult, RunActivities, RunContext } from '../src/activities/run.activities';
 import { createRunActivities, type RunActivityDeps, type RunSignaller } from '../src/activities/run.activities.impl';
 import { PostedComments, runPluginHost } from './helpers/activity-deps';
@@ -653,42 +655,76 @@ describe('refreshWorkspaceToken', () => {
 });
 
 describe('createRunSecretAndJob', () => {
-  let nextAccount = 4200;
-  /** A run with the given trigger person and ticket side; `ownerLogin` also gives it an owner with one linked account. */
-  const authorEnvOf = async (
-    triggeredBy: string | null,
-    externalId: string | null,
-    opts: { side?: 'board' | 'code'; ownerLogin?: string } = {},
+  const OWNER_NAME = 'Ann Lee';
+  /** One statement as the table owner (no org scope); the first returned `id`, or ''. */
+  const ownerOnly = async (sql: string, args: unknown[]): Promise<string> => {
+    const c = new pg.Client({ connectionString: pgx.ownerUrl });
+    await c.connect();
+    try {
+      const r = await c.query<{ id?: string }>(sql, args);
+      return r.rows[0]?.id ?? '';
+    } finally {
+      await c.end();
+    }
+  };
+  const codeConnectionOf = async (): Promise<string> =>
+    asOwner(async (c) => {
+      const r = await c.query<{ code_connection_id: string }>('select code_connection_id from projects where id = $1', [
+        projectId,
+      ]);
+      return r.rows[0]?.code_connection_id ?? '';
+    });
+  /** A user with a usable name and email; the id is unique per call. */
+  const makeOwner = async (name = OWNER_NAME): Promise<string> => {
+    const id = `owner-${randomUUID()}`;
+    await asOwner((c) =>
+      c.query('insert into "user" (id, name, email, handle) values ($1, $2, $3, $1)', [id, name, `${id}@example.com`]),
+    );
+    return id;
+  };
+  /** A run with an owner and trigger fields as given; the run's code connection is the project's. */
+  const seedOwnedRun = async (
+    ownerId: string | null,
+    opts: { triggeredBy?: string; externalId?: string; side?: 'board' | 'code'; originRunId?: string } = {},
   ) => {
     const runId = await seedRun('x');
-    await asOwner(async (c) => {
-      let ownerId: string | null = null;
-      if (opts.ownerLogin !== undefined) {
-        ownerId = `owner-${runId}`;
-        await c.query('insert into "user" (id, name, email, handle) values ($1, $2, $3, $2)', [
+    await asOwner((c) =>
+      c.query(
+        'update runs set triggered_by = $1, triggered_by_external_id = $2, ticket_side = $3, owner_user_id = $4, origin_run_id = $5 where id = $6',
+        [
+          opts.triggeredBy ?? null,
+          opts.externalId ?? null,
+          opts.side ?? 'board',
           ownerId,
-          opts.ownerLogin,
-          `${ownerId}@example.com`,
-        ]);
-        await c.query(
-          "insert into linked_accounts (user_id, provider, external_id, login) values ($1, 'fake', $2, $3)",
-          [ownerId, String(nextAccount++), opts.ownerLogin],
-        );
-      }
-      await c.query(
-        'update runs set triggered_by = $1, triggered_by_external_id = $2, ticket_side = $3, owner_user_id = $4 where id = $5',
-        [triggeredBy, externalId, opts.side ?? 'board', ownerId, runId],
-      );
-    });
+          opts.originRunId ?? null,
+          runId,
+        ],
+      ),
+    );
+    return runId;
+  };
+  const envOf = async (runId: string, resume = false) => {
     const acts = createRunActivities(deps());
-    await acts.createRunSecretAndJob(await ctxFor(runId));
+    await acts.createRunSecretAndJob(await ctxFor(runId), resume ? { resume: true } : {});
     const env = await kube.podEnv(`run-${runId}`);
     await acts.deleteJob(await ctxFor(runId));
     return env;
   };
+  const authorKeys = (env: Record<string, string | undefined> | undefined) => ({
+    RUN_AUTHOR_NAME: env?.RUN_AUTHOR_NAME,
+    RUN_AUTHOR_EMAIL: env?.RUN_AUTHOR_EMAIL,
+    RUN_AUTHORIZED_BY: env?.RUN_AUTHORIZED_BY,
+  });
 
-  it('credits the commenter on a code-side ticket as author and authorizer in the Job env, and keeps the bot for the trailer', async () => {
-    const env = await authorEnvOf('alice', '42', { side: 'code' });
+  it("credits the owner's mapped provider identity on the code connection, whoever wrote the comment (BR-33)", async () => {
+    const ownerId = await makeOwner();
+    await makeProviderUserMapping(db, ORG, {
+      connectionId: await codeConnectionOf(),
+      providerUserId: '4201',
+      userId: ownerId,
+      label: 'alice',
+    });
+    const env = await envOf(await seedOwnedRun(ownerId, { triggeredBy: 'mallory', externalId: '666' }));
     expect(env).toMatchObject({
       RUN_AUTHOR_NAME: 'alice',
       RUN_AUTHOR_EMAIL: 'alice@users.noreply.fake.invalid',
@@ -698,27 +734,100 @@ describe('createRunSecretAndJob', () => {
     });
   });
 
-  it("credits the owner's one linked code-host account on a board-side ticket (BR-44)", async () => {
-    const env = await authorEnvOf('someone-else', '99', { side: 'board', ownerLogin: 'alice' });
-    expect(env).toMatchObject({
-      RUN_AUTHOR_NAME: 'alice',
-      RUN_AUTHOR_EMAIL: 'alice@users.noreply.fake.invalid',
-      RUN_AUTHORIZED_BY: 'alice',
+  it("falls to the owner's own name and email when the owner has no mapping (BR-34)", async () => {
+    const ownerId = await makeOwner();
+    const env = await envOf(await seedOwnedRun(ownerId));
+    expect(authorKeys(env)).toEqual({
+      RUN_AUTHOR_NAME: OWNER_NAME,
+      RUN_AUTHOR_EMAIL: `${ownerId}@example.com`,
+      RUN_AUTHORIZED_BY: config.BOT_NAME,
     });
   });
 
-  it('keeps the bot on a board-side ticket whose run has no owner, whatever the trigger recorded', async () => {
-    const env = await authorEnvOf('alice', '42', { side: 'board' });
-    expect(env).toMatchObject({ RUN_AUTHOR_NAME: config.BOT_NAME, RUN_AUTHORIZED_BY: config.BOT_NAME });
-  });
-
-  it('keeps the bot as author and authorizer for an older run with no trigger person', async () => {
-    const env = await authorEnvOf(null, null);
-    expect(env).toMatchObject({
+  it('keeps the bot when the run has no owner, whatever the trigger recorded (BR-35)', async () => {
+    const env = await envOf(await seedOwnedRun(null, { triggeredBy: 'alice', externalId: '42', side: 'code' }));
+    expect(authorKeys(env)).toEqual({
       RUN_AUTHOR_NAME: config.BOT_NAME,
       RUN_AUTHOR_EMAIL: config.BOT_EMAIL,
       RUN_AUTHORIZED_BY: config.BOT_NAME,
     });
+  });
+
+  it('keeps the bot when the owner name is unusable and there is no mapping', async () => {
+    const ownerId = await makeOwner('-rf');
+    const env = await envOf(await seedOwnedRun(ownerId));
+    expect(env).toMatchObject({ RUN_AUTHOR_NAME: config.BOT_NAME, RUN_AUTHORIZED_BY: config.BOT_NAME });
+  });
+
+  it('ignores a mapping on another connection of the org and one in another org', async () => {
+    const ownerId = await makeOwner();
+    const otherConnection = await asOwner(async (c) => {
+      const r = await c.query<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name)
+         values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
+        [ORG, `fake-other-${randomUUID()}`],
+      );
+      return r.rows[0]?.id ?? '';
+    });
+    await makeProviderUserMapping(db, ORG, {
+      connectionId: otherConnection,
+      providerUserId: 'x1',
+      userId: ownerId,
+      label: 'other-conn',
+    });
+    const otherOrg = randomUUID();
+    await ownerOnly(`insert into organization (id, name, slug, created_at) values ($1, 'B', $2, now())`, [
+      otherOrg,
+      `b-${otherOrg}`,
+    ]);
+    const [otherOrgRow] = await withOrg(db, otherOrg, (tx) =>
+      tx
+        .insert(connections)
+        .values({
+          orgId: otherOrg,
+          provider: 'fake',
+          externalId: `fake-${otherOrg}`,
+          accountName: 'dev',
+          capabilities: { code: true, board: true },
+        })
+        .returning({ id: connections.id }),
+    );
+    const otherOrgConnection = otherOrgRow?.id ?? '';
+    await makeProviderUserMapping(db, otherOrg, {
+      connectionId: otherOrgConnection,
+      providerUserId: 'x2',
+      userId: ownerId,
+      label: 'other-org',
+    });
+    const env = await envOf(await seedOwnedRun(ownerId));
+    expect(authorKeys(env)).toEqual({
+      RUN_AUTHOR_NAME: OWNER_NAME,
+      RUN_AUTHOR_EMAIL: `${ownerId}@example.com`,
+      RUN_AUTHORIZED_BY: config.BOT_NAME,
+    });
+  });
+
+  it('a code-side comment by an outside human never authors the run (BR-41)', async () => {
+    const ownerId = await makeOwner();
+    const env = await envOf(await seedOwnedRun(ownerId, { triggeredBy: 'mallory', externalId: '666', side: 'code' }));
+    expect(JSON.stringify(env)).not.toContain('mallory');
+    expect(env).toMatchObject({ RUN_AUTHOR_NAME: OWNER_NAME });
+  });
+
+  it('a follow-up run of the same owner gets the same author at pod start and at resume (BR-19, BR-33 to BR-35)', async () => {
+    const ownerId = await makeOwner();
+    await makeProviderUserMapping(db, ORG, {
+      connectionId: await codeConnectionOf(),
+      providerUserId: '4202',
+      userId: ownerId,
+      label: 'bob',
+    });
+    const first = await seedOwnedRun(ownerId, { triggeredBy: 'someone', externalId: '1' });
+    const followUp = await seedOwnedRun(ownerId, { triggeredBy: 'the-bot', externalId: '2', originRunId: first });
+    const expected = authorKeys(await envOf(first));
+    expect(expected.RUN_AUTHOR_NAME).toBe('bob');
+    expect(authorKeys(await envOf(followUp))).toEqual(expected);
+    expect(authorKeys(await envOf(followUp, true))).toEqual(expected);
   });
 
   it('creates Secret and Job run-{id} once, with the clone URL and the agent credential in the Secret', async () => {

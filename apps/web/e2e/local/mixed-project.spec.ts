@@ -10,32 +10,25 @@ import {
 } from '@playwright/test';
 import pg from 'pg';
 import { z } from 'zod';
-import {
-  AgentDto,
-  AuditEntryDto,
-  ConnectionDto,
-  LinkedAccountsDto,
-  ProjectDto,
-  RuleDto,
-  pageOf,
-  type RunDto,
-} from '@agentdesk/contracts';
+import { AgentDto, AuditEntryDto, ConnectionDto, ProjectDto, RuleDto, pageOf, type RunDto } from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
   FAKE_BOARD_SITE,
   addFakeBoardTicket,
   asPlatformAdmin,
-  commentOnFakeBoard,
   connectFake,
   connectFakeBoard,
   createOrg,
   createProjectWith,
   fakeBoardExternalId,
   inviteAndSignIn,
-  linkFakeAccount,
+  mapProviderUser,
+  newProviderUser,
   ok,
   openAgent,
+  podLogLines,
+  postFakeComment,
   providerNameOf,
   revokeConnection,
   runHeader,
@@ -44,18 +37,18 @@ import {
   seedOrgLimits,
   seedProjectLimits,
   setRunnerSize,
-  unlinkFakeAccount,
   waitForSideRegistration,
 } from './helpers';
 import { REPO_P1 } from './rbac-cast';
 
 /*
- * Local end-to-end for a mixed project, one whose code is on `fake` and whose board is on `fake-board` (spec "E2E
- * requirements": BR-12 mixed, BR-17, BR-34, BR-35, BR-36). A comment starts a run only when its author's provider
- * account is linked to a user who holds run:create on the project. A dev login links a `fake` account (the handle) for
- * every user; the `fake-board` account is linked through the Profile flow (account `n` comments as
- * `fake-board-acct-n`, and the numbers are global, so each is drawn at random). Comments come in through the dev fake
- * endpoints with an explicit author.
+ * Local end-to-end for a mixed project, one whose code is on `fake` and whose board is on `fake-board` (provider user
+ * mapping spec "E2E requirements": BR-19 TC-19.1 and TC-19.2, plus the mixed-project cases kept from the multi-provider
+ * spec: BR-12 mixed, BR-17, BR-34, BR-35). A comment starts a run only when its author's provider user id is mapped, on
+ * the connection the event came from, to a user who holds run:create on the project. The board and the code host are two
+ * connections, so a person is mapped on each separately (an admin maps; the owner does it here). Comments come in
+ * through the dev fake endpoints with an explicit author login and provider user id. The Profile "link your account"
+ * notice (old BR-36) no longer exists (spec BR-23): its absence is a mock case.
  *
  * Not proved here: that the agent opens a change request and posts its result comment (TC-12.1, TC-34.1). The local
  * fake pod (packages/core/src/kube/fake-pod.mjs) runs the agent but opens no change request and posts no result
@@ -82,6 +75,12 @@ interface Person {
   page: Page;
 }
 
+/** A provider user on the fake provider: the login a comment shows and the id the mapping is keyed by. */
+interface Commenter {
+  login: string;
+  id: string;
+}
+
 interface World {
   browser: Browser;
   pa: APIRequestContext;
@@ -89,10 +88,14 @@ interface World {
   slug: string;
   projectId: string;
   owner: Person;
-  /** A member with run:create linked at both providers. */
+  /** The project's code connection (`fake`) and board connection (`fake-board`). */
+  codeId: string;
+  boardId: string;
+  /** A member with run:create mapped on both connections. */
   mem: Person;
-  /** The `fake-board` commenter name of `mem`. */
-  memBoardAuthor: string;
+  /** `mem`'s provider users on the board connection and on the code connection. */
+  memBoard: Commenter;
+  memCode: Commenter;
 }
 
 let world: World;
@@ -115,6 +118,18 @@ async function join(
   const handle = `mx-${name}-${TAG}`;
   const { userId } = await inviteAndSignIn(page, pa, orgId, handle, role, { type: 'org' });
   return { handle, userId, page };
+}
+
+/** Maps `who` to a new provider user on the connection (the owner is the admin who does it); returns that user. */
+async function mapPerson(admin: Person, connectionId: string, who: Person): Promise<Commenter> {
+  const { providerUserId, providerLogin } = newProviderUser();
+  await mapProviderUser(admin.page.request, {
+    connectionId,
+    providerUserId,
+    login: providerLogin,
+    userId: who.userId,
+  });
+  return { login: providerLogin, id: providerUserId };
 }
 
 test.beforeAll(async ({ browser, request }) => {
@@ -145,9 +160,21 @@ test.beforeAll(async ({ browser, request }) => {
     await waitForSideRegistration(owner.page, projectId, 'board', 'registered');
     await makeRunnable(owner.page, org.id, projectId);
     const mem = await join(browser, pa, org.id, 'member', 'mem');
-    const n = accountNo();
-    await linkFakeAccount(mem.page, 'fake-board', n);
-    world = { browser, pa, orgId: org.id, slug, projectId, owner, mem, memBoardAuthor: `fake-board-acct-${n}` };
+    const memBoard = await mapPerson(owner, board.id, mem);
+    const memCode = await mapPerson(owner, code.id, mem);
+    world = {
+      browser,
+      pa,
+      orgId: org.id,
+      slug,
+      projectId,
+      owner,
+      codeId: code.id,
+      boardId: board.id,
+      mem,
+      memBoard,
+      memCode,
+    };
   } catch (error) {
     await Promise.all(contexts.map((c) => c.close().catch(() => null)));
     await pa.dispose();
@@ -173,16 +200,18 @@ async function postedOn(repoPath: string, ticketRef: string): Promise<string[]> 
 
 const STARTED = /^Agent Desk started run #\d+ /;
 
-/** A new ticket on the project's board and a trigger comment on it by the linked member: the run it starts. */
-async function startBoardRun(): Promise<{ run: RunDto; ticketRef: string }> {
+/** A new ticket on the project's board and a trigger comment on it by the mapped member: the run it starts. */
+async function startBoardRun(as: Commenter = world.memBoard): Promise<{ run: RunDto; ticketRef: string }> {
   const { owner, mem, projectId } = world;
   const ticketRef = await addFakeBoardTicket(owner.page, BOARD_PATH);
-  const res = await commentOnFakeBoard(owner.page, {
-    projectId,
+  const res = await postFakeComment(owner.page.request, {
+    side: 'board',
+    repoPath: BOARD_PATH,
     ticketRef,
     body: TRIGGER,
-    author: world.memBoardAuthor,
-    deliver: 'webhook',
+    authorHandle: as.login,
+    authorId: as.id,
+    projectId,
   });
   expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();
   const runId = res.runId ?? '';
@@ -211,7 +240,7 @@ async function setChangeRequest(runId: string, ref: string): Promise<void> {
 const runUrl = (run: RunDto): string => `/o/${world.slug}/p/${world.projectId}/runs/${run.number}`;
 
 test.describe('BR-12: a command comment on a board of another provider starts a run', () => {
-  test('TC-12.1: a linked member with run:create comments on a fake-board ticket of a mixed project, a run starts in the project and the ticket gets the desk comment', async () => {
+  test('TC-12.1: a mapped member with run:create comments on a fake-board ticket of a mixed project, a run starts in the project and the ticket gets the desk comment', async () => {
     const { run, ticketRef } = await startBoardRun();
     expect(run.projectId, 'the run is in the project').toBe(world.projectId);
     expect(run.ownerUserId, 'the run is owned by the member').toBe(world.mem.userId);
@@ -253,8 +282,8 @@ test.describe('BR-17: the run page links both refs', () => {
 });
 
 test.describe('BR-34: a comment on a change request starts a run', () => {
-  test('TC-34.1: a linked member comments a command on a change request of the fake repo, a run starts and the change request gets the desk comment', async () => {
-    const { owner, mem, projectId } = world;
+  test('TC-34.1: a mapped member comments a command on a change request of the fake repo, a run starts and the change request gets the desk comment', async () => {
+    const { owner, mem, memCode, projectId } = world;
     const number = randomInt(100_000, 1_000_000_000);
     await ok(
       await owner.page.request.post('/dev/fake/tickets', {
@@ -263,22 +292,15 @@ test.describe('BR-34: a comment on a change request starts a run', () => {
       201,
       'fake change request',
     );
-    const res = z.object({ outcome: z.string(), runId: z.string().optional() }).parse(
-      await ok(
-        await owner.page.request.post('/dev/fake/comments', {
-          data: {
-            repoPath: REPO_P1,
-            ticketNumber: number,
-            body: TRIGGER,
-            deliver: 'webhook',
-            projectId,
-            author: mem.handle,
-          },
-        }),
-        201,
-        'fake comment',
-      ),
-    );
+    const res = await postFakeComment(owner.page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: TRIGGER,
+      authorHandle: memCode.login,
+      authorId: memCode.id,
+      projectId,
+    });
     expect(res.runId, `comment outcome ${res.outcome}`).toBeTruthy();
     const runId = res.runId ?? '';
     started.push(runId);
@@ -294,8 +316,8 @@ test.describe('BR-34: a comment on a change request starts a run', () => {
 });
 
 test.describe('BR-35: a code-host issue comment in a mixed project starts nothing', () => {
-  test('TC-35.1: a linked member with run:create comments a command on an issue of the fake repo, no run starts and nothing is posted', async () => {
-    const { owner, mem, projectId } = world;
+  test('TC-35.1: a mapped member with run:create comments a command on an issue of the fake repo, no run starts and nothing is posted', async () => {
+    const { owner, memCode, projectId } = world;
     const number = randomInt(100_000, 1_000_000_000);
     await ok(
       await owner.page.request.post('/dev/fake/tickets', {
@@ -305,22 +327,15 @@ test.describe('BR-35: a code-host issue comment in a mixed project starts nothin
       'fake issue',
     );
     const runsBefore = (await listRunIds()).length;
-    const res = z.object({ outcome: z.string(), runId: z.string().optional() }).parse(
-      await ok(
-        await owner.page.request.post('/dev/fake/comments', {
-          data: {
-            repoPath: REPO_P1,
-            ticketNumber: number,
-            body: TRIGGER,
-            deliver: 'webhook',
-            projectId,
-            author: mem.handle,
-          },
-        }),
-        201,
-        'fake comment',
-      ),
-    );
+    const res = await postFakeComment(owner.page.request, {
+      side: 'code',
+      repoPath: REPO_P1,
+      ticketRef: String(number),
+      body: TRIGGER,
+      authorHandle: memCode.login,
+      authorId: memCode.id,
+      projectId,
+    });
     expect(res.outcome, 'the intake outcome').toBe('ignored_target');
     expect(res.runId, 'no run id').toBeUndefined();
     expect((await listRunIds()).length, 'no run started').toBe(runsBefore);
@@ -532,11 +547,16 @@ test.describe('BR-17: a Webhook side is never polled', () => {
     const p = await mixedProject({ board: 'webhook', code: 'polling', runnable: true });
     const { owner } = world;
     const ticketRef = await addFakeBoardTicket(owner.page, BOARD_PATH);
-    const posted = await commentOnFakeBoard(owner.page, {
-      projectId: p.id,
+    // Mapped on this project's own board connection, so the only reason no run starts is that the side is not polled.
+    const commenter = await mapPerson(owner, p.board.id, world.mem);
+    const posted = await postFakeComment(owner.page.request, {
+      side: 'board',
+      repoPath: BOARD_PATH,
       ticketRef,
       body: TRIGGER,
-      author: world.memBoardAuthor,
+      authorHandle: commenter.login,
+      authorId: commenter.id,
+      projectId: p.id,
       deliver: 'poll',
     });
     expect(posted.outcome, 'the comment is stored for a poll').toBe('queued_for_poll');
@@ -629,42 +649,41 @@ test.describe('BR-21: the audit log names the side, the old and the new value', 
   });
 });
 
-test.describe('BR-36: the notice names every unlinked provider', () => {
-  // The second case continues the first with the same person: serial.
-  test.describe.configure({ mode: 'serial' });
+/** The git identity line the run's pod logged, once it appears (the fake pod logs it at start). */
+async function identityOf(runId: string): Promise<string> {
+  const prefix = 'agentdesk: git identity ';
+  const seen: { line?: string } = {};
+  await expect
+    .poll(
+      async () => {
+        const line = (await podLogLines(runId)).find((l) => l.startsWith(prefix));
+        if (line !== undefined) seen.line = line;
+        return line !== undefined;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+  return (seen.line ?? '').slice(prefix.length);
+}
 
-  let who: Person | undefined;
-  const banner = (page: Page, providerName: string) =>
-    page.getByText(`Link your ${providerName} account`, { exact: true });
-
-  test('TC-36.1: a member with run:create linked at neither provider sees the notice name both', async () => {
-    const person = await join(world.browser, world.pa, world.orgId, 'member', 'half');
-    who = person;
-    // A dev login linked a `fake` account: remove it so neither provider is linked.
-    const groups = LinkedAccountsDto.parse(
-      await ok(await person.page.request.get('/api/me/linked-accounts'), 200, 'linked accounts'),
-    );
-    for (const a of groups.find((g) => g.provider === 'fake')?.accounts ?? []) {
-      await unlinkFakeAccount(person.page, a.id);
-    }
-    const boardName = await providerNameOf(person.page, 'fake-board');
-    const codeName = await providerNameOf(person.page, 'fake');
-
-    await person.page.goto(`/o/${world.slug}/p/${world.projectId}/runs`);
-    await expect(person.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-    await expect(banner(person.page, boardName)).toBeVisible();
-    await expect(banner(person.page, codeName)).toBeVisible();
+test.describe('BR-19: the run owner authors the commits, from the code connection', () => {
+  test('TC-19.1: a run started from the board by a member mapped on the code connection is committed as their mapped code identity', async () => {
+    const { run } = await startBoardRun();
+    const { login } = world.memCode;
+    expect(await identityOf(run.id)).toBe(`${login} ${login}@users.noreply.fake.invalid`);
   });
 
-  test('TC-36.2: the same member with fake-board linked only sees the notice name only fake', async () => {
-    if (!who) throw new Error('TC-36.1 did not run first');
-    const boardName = await providerNameOf(who.page, 'fake-board');
-    const codeName = await providerNameOf(who.page, 'fake');
-    await linkFakeAccount(who.page, 'fake-board', accountNo());
-
-    await who.page.goto(`/o/${world.slug}/p/${world.projectId}/runs`);
-    await expect(who.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-    await expect(banner(who.page, codeName)).toBeVisible();
-    await expect(banner(who.page, boardName)).toHaveCount(0);
+  test('TC-19.2: a run started from the board by a member with no mapping on the code connection is committed as their Agent Desk name and email', async () => {
+    const person = await join(world.browser, world.pa, world.orgId, 'member', 'boardonly');
+    const onBoard = await mapPerson(world.owner, world.boardId, person);
+    const { run } = await startBoardRun(onBoard);
+    expect(run.ownerUserId, 'the run is owned by the board-only member').toBe(person.userId);
+    // A dev login names the user by the handle and gives it `<handle>@dev.local`, both lower case.
+    const name = person.handle.toLowerCase();
+    expect(await identityOf(run.id)).toBe(`${name} ${name}@dev.local`);
   });
 });
+
+// TC-19.3 (neither a usable mapping nor a usable name and email: the bot) is not proved here: a dev login always gives
+// the user a valid name and email, and `/auth/update-user` is not an allowed path, so the stack cannot make them unusable.
+// The lowest layer that proves it is packages/core/test/run-author.test.ts (resolveRunAuthor).

@@ -42,6 +42,13 @@ describe('GitHub provider contract', () => {
         body: json('comments.list.json'),
       },
       { method: 'GET', url: `${API}/repos/acme/widgets/issues/5`, status: 200, body: json('issue.json') },
+      { method: 'GET', url: `${API}/user/orgs?per_page=5`, status: 200, body: [] },
+      {
+        method: 'GET',
+        url: `${API}/users/agent-desk-contract-unknown-ref`,
+        status: 404,
+        body: { message: 'Not Found' },
+      },
     ]);
     // A stateful stand-in for the repository's hooks: a POST adds one, a GET lists what was added.
     const posted: { config: { url: string } }[] = [];
@@ -101,6 +108,7 @@ describe('GitHub provider contract', () => {
         branch: 'agent/fix-5',
         ticketRef: '#5',
         form: { methodId: 'token', fields: { token: `ghp_${'a'.repeat(36)}` } },
+        directory: { scope: '' },
       },
     });
 

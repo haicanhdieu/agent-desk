@@ -7,6 +7,7 @@ import {
   REPO,
   asPlatformAdmin,
   commentOnNewTicket,
+  mappedAuthorOn,
   ok,
   platformOrgIdBySlug,
   seedProjectLimits,
@@ -121,6 +122,7 @@ test.describe('BR-20: paging through a list while no rows change', () => {
     const { handle, projectId } = await signInAndCreateProject(page);
     const first = randomInt(100_000, 900_000_000);
     const tickets = Array.from({ length: 27 }, (_, i) => first + i);
+    const as = await mappedAuthorOn(page.request, projectId);
     for (const number of tickets) {
       await ok(
         await page.request.post('/dev/fake/tickets', {
@@ -139,7 +141,8 @@ test.describe('BR-20: paging through a list while no rows change', () => {
               body: '/no-such-rule',
               deliver: 'webhook',
               projectId,
-              author: handle,
+              author: as.providerLogin,
+              authorId: as.providerUserId,
             },
           }),
           201,

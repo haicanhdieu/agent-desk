@@ -196,6 +196,49 @@ describe('GitLab code part', () => {
     }
   });
 
+  it('pollChangeRequestEvents leaves authorId out for a deleted account, the ghost user and bots', async () => {
+    const note = (id: number, author: unknown): Record<string, unknown> => ({
+      id,
+      body: '@desk go',
+      author,
+      created_at: '2026-11-12T09:00:00Z',
+      updated_at: '2026-11-12T09:00:00Z',
+      system: false,
+    });
+    const { code } = setup([
+      {
+        method: 'GET',
+        url: /projects\/acme%2Fwidgets\/merge_requests\?.*updated_after=/,
+        status: 200,
+        body: [{ iid: 5, updated_at: '2026-11-12T09:00:00Z' }],
+      },
+      {
+        method: 'GET',
+        url: /merge_requests\/5\/notes\?/,
+        status: 200,
+        body: [
+          note(1, null),
+          note(2, { id: 3, username: 'ghost' }),
+          note(3, { id: 4, username: 'group_2_bot_x' }),
+          note(4, { id: 5, username: 'helper', bot: true }),
+          note(5, { id: 7, username: 'ada' }),
+        ],
+      },
+      { method: 'GET', url: /members\/all\?/, status: 200, body: [{ id: 7, access_level: 30 }] },
+    ]);
+    const res = await code.pollChangeRequestEvents(ctx, {
+      repoPath: 'acme/widgets',
+      cursor: { since: '2026-11-12T00:00:00Z', etag: null },
+    });
+    if (res.kind !== 'events') throw new Error('expected events');
+    const byId = new Map(res.events.map((e) => [e.commentId, e]));
+    for (const id of ['1', '2', '3', '4']) {
+      expect(byId.get(id)).toBeDefined();
+      expect(byId.get(id)).not.toHaveProperty('authorId');
+    }
+    expect(byId.get('5')).toMatchObject({ authorId: '7', authorTrusted: true });
+  });
+
   it('pollChangeRequestEvents turns merge request notes into events', async () => {
     const { code } = setup([
       {

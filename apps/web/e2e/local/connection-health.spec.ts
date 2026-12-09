@@ -15,7 +15,8 @@ import {
   fakeBoardExternalId,
   finishFakeAuthorize,
   inviteAndSignIn,
-  linkFakeAccount,
+  mapProviderUser,
+  newProviderUser,
   ok,
   openAgent,
   providerNameOf,
@@ -36,8 +37,8 @@ import {
  * reaches a run's log or transcript (BR-11, TC-11.2; TC-11.1 is in connections.spec.ts). Cases are in the spec's
  * `## E2E requirements`. The tests run in order on one org.
  *
- * Project P1: code on `fake` (app install), board on `fake-board` (saved with a known secret). Project P2: one `fake`
- * connection made as a person, for code and board. The fake provider's revoke marker is deployment-wide, so every
+ * Project P1: code on `fake` (app install), board on `fake-board` (saved with a known secret). Project P2: a second `fake`
+ * app-install connection, for code and board. The fake provider's revoke marker is deployment-wide, so every
  * account number here is random and no other spec shares a connection with this one.
  */
 
@@ -63,12 +64,12 @@ interface World {
   /** A member of the org who holds `run:create`; their handle is the commenter. */
   member: Actor;
   memberHandle: string;
-  /** The member's account on the board provider (linked in setup): a comment on a board ticket is theirs. */
-  memberBoardAuthor: string;
+  /** The member's provider user on the connection a comment of that provider comes from. */
+  memberAccounts: Record<'fake' | 'fake-board', { providerUserId: string; providerLogin: string }>;
   viewer: Actor;
   /** P1: the board connection is `fake-board`, saved with `secret`. */
   p1: Board & { email: string; secret: string; codeSecret: string };
-  /** P2: one `fake` connection made as a person, `account` is its fake account number. */
+  /** P2: a second `fake` app-install connection, `account` is its fake account number. */
   p2: Board & { account: number };
 }
 
@@ -111,13 +112,13 @@ test.beforeAll(async ({ browser, request }) => {
     who: string,
     orgId: string,
     roleKey: 'admin' | 'member' | 'viewer',
-  ): Promise<Actor & { handle: string }> => {
+  ): Promise<Actor & { handle: string; userId: string }> => {
     const ctx = await browser.newContext();
     contexts.push(ctx);
     const page = await ctx.newPage();
     const handle = `health-${who}-${tag}`;
-    await inviteAndSignIn(page, pa, orgId, handle, roleKey, { type: 'org' });
-    return { ctx, page, handle };
+    const { userId } = await inviteAndSignIn(page, pa, orgId, handle, roleKey, { type: 'org' });
+    return { ctx, page, handle, userId };
   };
   try {
     const slug = `health-${tag}`;
@@ -126,9 +127,6 @@ test.beforeAll(async ({ browser, request }) => {
     const admin = await join('admin', org.id, 'admin');
     const member = await join('member', org.id, 'member');
     const viewer = await join('viewer', org.id, 'viewer');
-    // A comment on a board ticket starts a run for the member whose board account wrote it: link that account.
-    const memberBoardNo = randomInt(100_000, 999_999);
-    await linkFakeAccount(member.page, 'fake-board', memberBoardNo);
 
     // P1: code on `fake`, board on `fake-board` with a known secret.
     const email = `health-${tag}@board.test`;
@@ -149,19 +147,33 @@ test.beforeAll(async ({ browser, request }) => {
     await waitForSideRegistration(admin.page, p1.projectId, 'board', 'registered');
     await giveAgent(admin.page, p1.projectId);
 
-    // P2: one connection made as a person, for code and board.
+    // P2: a second app-install connection (the provider has no person connect method any more).
     const account = randomInt(100_000, 999_999);
-    const person = await connectFake(admin.page, 'person', account);
+    const person = await connectFake(admin.page, 'app', account);
     const p2 = await createProjectWith(admin.page, { code: person, repo: 'dev/demo-3', triggerMode: 'webhook' });
     await giveAgent(admin.page, p2.projectId, 'code-review');
 
+    // A comment starts a run only as a provider user mapped to the member on the connection it comes from. Mapped now,
+    // while both connections work: the tests below revoke them.
+    const mapMember = async (connectionId: string): Promise<{ providerUserId: string; providerLogin: string }> => {
+      const account = newProviderUser();
+      await mapProviderUser(admin.page.request, {
+        connectionId,
+        providerUserId: account.providerUserId,
+        login: account.providerLogin,
+        userId: member.userId,
+      });
+      return account;
+    };
+    const memberAccounts = { 'fake-board': await mapMember(board.id), fake: await mapMember(person.id) };
+
     world = {
+      memberAccounts,
       pa,
       slug,
       admin,
       member,
       memberHandle: member.handle,
-      memberBoardAuthor: `fake-board-acct-${memberBoardNo}`,
       viewer,
       p1: {
         connection: board,
@@ -547,7 +559,8 @@ async function comment(
       repoPath: opts.boardPath,
       ticketRef: opts.ticketRef,
       body: opts.body,
-      author: opts.provider === 'fake-board' ? w().memberBoardAuthor : w().memberHandle,
+      author: w().memberAccounts[opts.provider].providerLogin,
+      authorId: w().memberAccounts[opts.provider].providerUserId,
       deliver: 'webhook',
       projectId: opts.projectId,
     },
@@ -714,10 +727,9 @@ test('TC-5.2: after the reconnect a command comment starts a run again', async (
   expect(result.runId, `comment status ${result.status}`).toBeTruthy();
 });
 
-test('TC-41.1: a connection made as a person shows Needs reconnect when that person loses access at the provider', async () => {
+test('TC-41.1: a connection shows Needs reconnect when access is lost at the provider', async () => {
   const { admin, p2 } = w();
   await openConnections(admin.page);
-  await expect(personRow(admin.page)).toContainText('As a person');
   await expect(personRow(admin.page)).toContainText('Working');
 
   await revokeConnection(admin.page, p2.externalId);
@@ -727,7 +739,7 @@ test('TC-41.1: a connection made as a person shows Needs reconnect when that per
   await expect(personRow(admin.page)).toContainText('Needs reconnect');
 });
 
-test('TC-41.2: a command comment starts no run until an admin reconnects the person connection', async () => {
+test('TC-41.2: a command comment starts no run until an admin reconnects the connection', async () => {
   const { admin, p2 } = w();
   const before = await runCount(admin.page, p2.projectId);
   const ticketRef = await newTicket(admin.page, 'fake', p2.boardPath, 'person');
@@ -741,12 +753,12 @@ test('TC-41.2: a command comment starts no run until an admin reconnects the per
   expect(refused.runId, `comment status ${refused.status}`).toBeUndefined();
   expect(await runCount(admin.page, p2.projectId)).toBe(before);
 
-  // The admin reconnects it as the person again, and the same comment now starts a run.
+  // The admin reconnects it by the app install again, and the same comment now starts a run.
   await restoreConnection(admin.page, p2.externalId);
   await openConnections(admin.page);
   await personRow(admin.page).getByRole('button', { name: 'Reconnect', exact: true }).click();
   const dialog = dialogOf(admin.page, 'Fake');
-  const way = dialog.getByRole('radio', { name: 'As a person' });
+  const way = dialog.getByRole('radio', { name: 'App install' });
   if ((await way.count()) > 0) await way.check();
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
   await finishFakeAuthorize(admin.page, p2.account);

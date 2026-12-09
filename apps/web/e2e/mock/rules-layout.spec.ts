@@ -106,6 +106,8 @@ for (const height of [420, 240]) {
     const list = page.getByRole('region', { name: 'Rules list' });
     await expect(newRule).toBeVisible();
     await expect(pager).toBeVisible();
+    // Measure once the fonts are in: a late font swap resizes the header and the button, and would read as the menu moving them.
+    await page.evaluate(() => document.fonts.ready);
 
     const o = await pageScroll(page);
     expect(o.scroll).toBe(o.inner);

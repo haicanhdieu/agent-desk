@@ -29,7 +29,11 @@ export const ProviderDto = z.object({
   /** SVG path data the web app paints; never markup. */
   logo: z.object({ viewBox: z.string().min(1), paths: z.array(z.string()) }).nullable(),
   changeRequestLabel: z.string().min(1),
-  capabilities: z.object({ code: z.boolean(), board: z.boolean(), identity: z.boolean() }),
+  capabilities: z.object({
+    code: z.boolean(),
+    board: z.boolean(),
+    directory: z.boolean().default(false),
+  }),
   connect: z.array(ConnectMethodDto),
   intake: z.array(TriggerMode),
   /** One short plain-text tip about this provider's webhooks; never markup. */

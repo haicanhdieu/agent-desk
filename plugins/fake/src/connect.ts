@@ -1,9 +1,16 @@
 import { PluginError, type CompletedConnection, type ConnectPart, type PluginDeps } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
-import { accountNumber } from './identity';
 import { sha1, type FakeStore } from './store';
 
-const REDIRECT_METHODS = new Set(['app', 'person']);
+const REDIRECT_METHODS = new Set(['app']);
+const ACCOUNT = /^[1-9]\d{0,5}$/;
+
+/** The fake account number a dev callback carries: 1 when absent, `unavailable` when it is not a small number. */
+export function accountNumber(raw: string | undefined): number {
+  if (raw === undefined || raw === '') return 1;
+  if (!ACCOUNT.test(raw)) throw new PluginError('unavailable');
+  return Number(raw);
+}
 
 const KeyForm = z.object({
   site: z.url(),
@@ -49,7 +56,7 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
         externalId: `fake-${n}`,
         accountName: `Fake account ${n}`,
         credential: { token: `fake-secret-${methodId}${n}` },
-        actingAs: methodId === 'person' ? { login: `e2e-${n}` } : null,
+        actingAs: null,
       });
     },
     checkConnection: checkConnection(store),

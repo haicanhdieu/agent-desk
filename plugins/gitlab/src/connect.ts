@@ -1,4 +1,4 @@
-import { PluginError, type CompletedConnection, type ConnectPart, type Credential } from '@agentdesk/plugin-sdk';
+import { PluginError, type CompletedConnection, type ConnectPart } from '@agentdesk/plugin-sdk';
 import { z } from 'zod';
 import { ProjectList } from './board';
 import { projectSegment, type GitlabClient } from './client';
@@ -10,17 +10,6 @@ const ProjectAccess = z.object({
 });
 /** Hooks need the Maintainer role; the plugin registers one on each project a side saves as Webhook. */
 const MAINTAINER = 40;
-function personCredential(i: {
-  accessToken: string;
-  refreshToken: string | null;
-  expiresAt: string | null;
-}): Credential {
-  return {
-    token: i.accessToken,
-    ...(i.refreshToken ? { refreshToken: i.refreshToken } : {}),
-    ...(i.expiresAt ? { expiresAt: i.expiresAt } : {}),
-  };
-}
 
 export function createConnectPart(client: GitlabClient): ConnectPart {
   const both = { code: true, board: true };
@@ -50,36 +39,14 @@ export function createConnectPart(client: GitlabClient): ConnectPart {
     };
   }
 
-  async function completePerson(
-    params: Record<string, string> | undefined,
-    redirectUri: string,
-  ): Promise<CompletedConnection> {
-    const code = params?.code;
-    if (!code) throw new PluginError('reauth');
-    const tokens = await client.oauthExchange({ code, redirectUri });
-    const user = await client.currentUser(tokens.accessToken);
-    return {
-      externalId: String(user.id),
-      accountName: user.username,
-      capabilities: both,
-      config: {},
-      credential: personCredential(tokens),
-      actingAs: { login: user.username },
-      manageUrl: `${base}/-/user_settings/applications`,
-    };
-  }
-
   return {
-    startConnect({ methodId, state, redirectUri }) {
-      if (methodId === 'person') {
-        return Promise.resolve().then(() => ({ url: client.authorizeUrl({ state, redirectUri, scope: 'api' }) }));
-      }
+    // The token way has no redirect, so there is nothing to start.
+    startConnect() {
       return Promise.reject(new PluginError('not_found'));
     },
 
-    completeConnect({ methodId, params, fields, redirectUri }) {
+    completeConnect({ methodId, fields }) {
       if (methodId === 'token') return completeToken(fields);
-      if (methodId === 'person') return completePerson(params, redirectUri);
       return Promise.reject(new PluginError('not_found'));
     },
 
@@ -90,20 +57,6 @@ export function createConnectPart(client: GitlabClient): ConnectPart {
       } catch (e) {
         return e instanceof PluginError && e.code === 'reauth' ? 'reauth' : 'unavailable';
       }
-    },
-
-    async refreshCredential(ctx) {
-      const refreshToken = ctx.credential.refreshToken;
-      if (!refreshToken) throw new PluginError('reauth');
-      const tokens = await client.oauthExchange({ refreshToken });
-      return {
-        credential: personCredential({ ...tokens, refreshToken: tokens.refreshToken ?? refreshToken }),
-        expiresAt: tokens.expiresAt,
-      };
-    },
-
-    credentialExpiresAt(credential) {
-      return credential.expiresAt ?? null;
     },
 
     /**

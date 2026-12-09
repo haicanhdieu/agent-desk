@@ -100,3 +100,20 @@ export const LongName: Story = {
     total: 6,
   },
 };
+/** Another kind of person: an extra under the handle, and an option that cannot be chosen, with its reason as text. */
+export const DetailAndDisabled: Story = {
+  args: {
+    options: [
+      {
+        userId: 'p-bot',
+        name: 'Dependabot',
+        handle: '@dependabot',
+        detail: 'id 49699333',
+        disabledReason: 'Bot account',
+      },
+      { userId: 'p-kim', name: 'Kim Hale', handle: '@kim-hale', detail: 'id 4120938' },
+    ],
+    total: 2,
+  },
+};
+export const ReadOnly: Story = { args: { picked: memberPickerOptions[0] ?? null, readOnly: true } };

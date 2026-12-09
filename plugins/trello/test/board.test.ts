@@ -106,6 +106,27 @@ describe('pollEvents', () => {
     });
   });
 
+  it('a comment by a member Trello no longer knows has no authorId', async () => {
+    const actions = [
+      {
+        id: '6021c0ffee0123456789abcf',
+        idMemberCreator: '5e1a2b3c4d5e6f7a8b9c0009',
+        type: 'commentCard',
+        date: '2026-11-12T09:30:00.000Z',
+        data: { text: 'hi', card: { id: '5f1a2b3c4d5e6f7a8b9c0d77', name: 'n', idShort: 12, shortLink: 'x1y2z3Q9' } },
+        memberCreator: null,
+      },
+    ];
+    const { part } = boardOf([get(/\/actions\?/, actions)]);
+    const result = await part.pollEvents(ctx, {
+      boardPath: BOARD,
+      cursor: { since: '2026-11-12T09:00:00.000Z', etag: null },
+    });
+    const event = result.kind === 'events' ? result.events[0] : undefined;
+    expect(event?.author).toBe('unknown');
+    expect(event).not.toHaveProperty('authorId');
+  });
+
   it('logs when the poll returned a full page, because older comments past the limit are not read', async () => {
     const warned: string[] = [];
     const full = Array.from({ length: 1000 }, (_, i) => ({

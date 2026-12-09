@@ -12,64 +12,55 @@ const trustingHost: Host = {
 };
 const refusingHost: Host = { commitIdentity: () => null };
 
-const alice = { login: 'alice', externalId: '42' };
-const codeRun = { triggeredBy: 'alice', triggeredByExternalId: '42', ticketSide: 'code' as const, ownerUserId: null };
-const boardRun = { triggeredBy: 'ann', triggeredByExternalId: '7', ticketSide: 'board' as const, ownerUserId: 'u1' };
-const authorOf = (
-  run: Parameters<typeof resolveRunAuthor>[0],
-  accounts: { login: string; externalId: string }[],
-  host = trustingHost,
-) => resolveRunAuthor(run, accounts, bot, host);
+const mapped = { login: 'ann-gh', externalId: '99' };
+const ann = { name: 'Ann Lee', email: 'ann@example.test' };
+const annAuthor = { ...ann, authorizedBy: bot.name };
+type Owner = Parameters<typeof resolveRunAuthor>[0];
+const authorOf = (owner: Owner, host: Host = trustingHost) => resolveRunAuthor(owner, bot, host);
 
 describe('resolveRunAuthor', () => {
-  it('credits the commenter when the trigger is on the code host', () => {
-    expect(authorOf(codeRun, [])).toEqual({
-      name: 'alice',
-      email: '42+alice@users.noreply.example.com',
-      authorizedBy: 'alice',
-    });
-  });
-
-  it('passes the login and external id to the adapter', () => {
-    let seen: unknown;
-    authorOf(codeRun, [], { commitIdentity: (u) => ((seen = u), null) });
-    expect(seen).toEqual(alice);
-  });
-
-  it('credits the only linked account of the owner at the code provider when the trigger is on the board', () => {
-    expect(authorOf(boardRun, [{ login: 'ann-gh', externalId: '99' }])).toEqual({
+  it('credits the mapped provider identity of the owner', () => {
+    expect(authorOf({ mapping: mapped, user: ann })).toEqual({
       name: 'ann-gh',
       email: '99+ann-gh@users.noreply.example.com',
       authorizedBy: 'ann-gh',
     });
   });
 
-  it('falls back to the bot when the owner has no account at the code provider', () => {
-    expect(authorOf(boardRun, [])).toEqual(botAuthor);
-  });
-
-  it('falls back to the bot when the owner has several accounts at the code provider', () => {
-    const two = [
-      { login: 'ann-a', externalId: '1' },
-      { login: 'ann-b', externalId: '2' },
-    ];
-    expect(authorOf(boardRun, two)).toEqual(botAuthor);
-  });
-
-  it('falls back to the bot on a board trigger with no owner', () => {
-    expect(authorOf({ ...boardRun, ownerUserId: null }, [{ login: 'ann-gh', externalId: '99' }])).toEqual(botAuthor);
-  });
-
   it.each([
-    ['no trigger person (older run)', { ...codeRun, triggeredBy: null }],
-    ['the bot itself', { ...codeRun, triggeredBy: 'agentdesk[bot]' }],
-    ['no external id', { ...codeRun, triggeredByExternalId: null }],
-  ])('falls back to the bot for %s', (_label, run) => {
-    expect(authorOf(run, [])).toEqual(botAuthor);
+    ['a display name', 'Dana Lee'],
+    ['an apostrophe name', "Zoë O'Brien"],
+    ['a leading dash', '-dana'],
+    ['an empty login', ''],
+  ])('never takes authorizedBy from the display name: %s as the mapped login gives the bot name', (_l, login) => {
+    const user = { name: 'Dana Lee', email: 'dana@example.test' };
+    const author = authorOf({ mapping: { login, externalId: '7' }, user });
+    expect(author.authorizedBy).toBe(bot.name);
   });
 
-  it('falls back to the bot when the adapter refuses the identity', () => {
-    expect(authorOf(codeRun, [], refusingHost)).toEqual(botAuthor);
+  it('keeps a login with a [bot] suffix as authorizedBy', () => {
+    expect(authorOf({ mapping: { login: 'ci-helper[bot]', externalId: '7' }, user: ann }).authorizedBy).toBe(
+      'ci-helper[bot]',
+    );
+  });
+
+  it('keeps the mapped login as authorizedBy when the adapter refuses the identity', () => {
+    expect(authorOf({ mapping: mapped, user: ann }, refusingHost)).toEqual({ ...ann, authorizedBy: 'ann-gh' });
+  });
+
+  it('gives the same author on every call for the same owner (follow-up runs agree)', () => {
+    const owner = { mapping: mapped, user: ann };
+    expect(authorOf(owner)).toEqual(authorOf(owner));
+  });
+
+  it('passes the mapping login and external id to the adapter', () => {
+    let seen: unknown;
+    authorOf({ mapping: mapped, user: ann }, { commitIdentity: (u) => ((seen = u), null) });
+    expect(seen).toEqual(mapped);
+  });
+
+  it('falls to the owner name and email when the owner has no mapping', () => {
+    expect(authorOf({ mapping: null, user: ann })).toEqual(annAuthor);
   });
 
   it.each([
@@ -79,8 +70,43 @@ describe('resolveRunAuthor', () => {
     ['a leading dash', { name: '-alice', email: 'a@x.y' }],
     ['an empty name', { name: '', email: 'a@x.y' }],
     ['an empty email', { name: 'alice', email: '' }],
-  ])('an unsafe login falls back to the bot when an adapter returns an identity with %s', (_label, identity) => {
+  ])('falls to the owner when the adapter returns an identity with %s', (_label, identity) => {
     const host: Host = { commitIdentity: () => identity };
-    expect(authorOf(codeRun, [], host)).toEqual(botAuthor);
+    expect(authorOf({ mapping: mapped, user: ann }, host)).toEqual({ ...ann, authorizedBy: 'ann-gh' });
+  });
+
+  it("accepts a name with spaces and an apostrophe, like Zoë O'Brien", () => {
+    const user = { name: "Zoë O'Brien", email: 'zoe@example.test' };
+    expect(authorOf({ mapping: null, user })).toEqual({ ...user, authorizedBy: bot.name });
+  });
+
+  it.each([
+    ['a leading dash in the name', { name: '-x', email: 'a@x.y' }],
+    ['a control character in the name', { name: 'a\u0007b', email: 'a@x.y' }],
+    ['a newline in the name', { name: 'a\nb', email: 'a@x.y' }],
+    ['a 101-character name', { name: 'n'.repeat(101), email: 'a@x.y' }],
+    ['an empty name', { name: '', email: 'a@x.y' }],
+    ['a space in the email', { name: 'Ann', email: 'a b@x.y' }],
+    ['two @ in the email', { name: 'Ann', email: 'a@b@x.y' }],
+    ['no @ in the email', { name: 'Ann', email: 'ax.y' }],
+    ['a leading dash in the email', { name: 'Ann', email: '-a@x.y' }],
+    ['a 255-character email', { name: 'Ann', email: `${'a'.repeat(251)}@x.y` }],
+  ])('falls to the bot when the owner has %s', (_label, unusable) => {
+    expect(authorOf({ mapping: null, user: unusable })).toEqual(botAuthor);
+  });
+
+  it('falls to the bot when the owner is unusable and the mapping is refused', () => {
+    expect(authorOf({ mapping: mapped, user: { name: '-x', email: 'a@x.y' } }, refusingHost)).toEqual(botAuthor);
+  });
+
+  it('gives the bot when there is no owner', () => {
+    expect(authorOf({ mapping: null, user: null })).toEqual(botAuthor);
+  });
+
+  it('takes no trigger fields (BR-41)', () => {
+    // @ts-expect-error a trigger field is not part of the input: the comment writer never authors
+    authorOf({ mapping: null, user: ann, triggeredBy: 'mallory' });
+    const keys: (keyof Owner)[] = ['mapping', 'user'];
+    expect(keys).toHaveLength(2);
   });
 });

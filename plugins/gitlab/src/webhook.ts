@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { ParsedWebhook, WebhookPart } from '@agentdesk/plugin-sdk';
 import type { GitlabClient } from './client';
+import { authorIdField } from './directory';
 import { formatIssueRef, formatMergeRequestRef } from './refs';
 
 /** GitLab's Developer role: the lowest one that may command the desk. */
@@ -37,7 +38,7 @@ function isJsonObject(rawBody: string): boolean {
 }
 
 const NotePayload = z.object({
-  user: z.object({ id: z.number().int(), username: z.string().min(1) }),
+  user: z.object({ id: z.number().int(), username: z.string().min(1), bot: z.boolean().optional() }),
   project: z.object({ id: z.number().int(), path_with_namespace: z.string().min(1) }),
   object_attributes: z.object({
     id: z.number().int(),
@@ -104,7 +105,7 @@ export function parseNote(headers: Record<string, string>, rawBody: string): Par
       ticketKind,
       body: note.note ?? '',
       author: p.user.username,
-      authorId: String(p.user.id),
+      ...authorIdField(p.user),
       authorTrusted: false,
       createdAt,
     },

@@ -22,6 +22,8 @@ export interface OrgConnectionsProps {
   onRetry: () => void;
   onConnect: (provider: ProviderDto) => void;
   onReconnect: (connection: ConnectionDto) => void;
+  /** Opens a working connection's Provider users page; given only to viewers who may read mappings. */
+  onProviderUsers?: ((connection: ConnectionDto) => void) | undefined;
   /** The provider whose connect is in flight (its button is busy). */
   connectingProviderId?: string | undefined;
   /** The no-access page's way out; omitted, the page has no button. */
@@ -45,6 +47,7 @@ export function OrgConnections({
   onRetry,
   onConnect,
   onReconnect,
+  onProviderUsers,
   connectingProviderId,
   projectsHref,
   openMenuConnectionId,
@@ -136,6 +139,7 @@ export function OrgConnections({
                       provider={providers.find((p) => p.id === c.provider) ?? null}
                       canManage={canConnect}
                       onReconnect={onReconnect}
+                      {...(onProviderUsers !== undefined && { onProviderUsers })}
                     />
                   ))}
                 </ul>

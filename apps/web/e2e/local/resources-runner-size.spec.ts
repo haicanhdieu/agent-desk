@@ -1,14 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import {
-  AgentDto,
-  InstallResponse,
-  ProjectDto,
-  RuleDto,
-  type AllocationLimits,
-  type RunnerSize,
-} from '@agentdesk/contracts';
+import { AgentDto, ProjectDto, RuleDto, type AllocationLimits, type RunnerSize } from '@agentdesk/contracts';
 import {
   exclusivePlatform,
   API,
@@ -19,6 +12,7 @@ import {
   createOrg,
   deskAgentUrl,
   inviteAndSignIn,
+  mappedAuthorOn,
   ok,
   runOf,
   seedOrgLimits,
@@ -26,6 +20,7 @@ import {
   setRunnerSize,
   waitForStatus,
 } from './helpers';
+import { installFake } from './rbac-cast';
 
 exclusivePlatform();
 
@@ -81,6 +76,7 @@ async function startRun(): Promise<string> {
     201,
     'fake ticket',
   );
+  const as = await mappedAuthorOn(owner.request, projectId);
   const comment = CommentResult.parse(
     await ok(
       await owner.request.post('/dev/fake/comments', {
@@ -90,7 +86,8 @@ async function startRun(): Promise<string> {
           body: '/e2e-run',
           deliver: 'webhook',
           projectId,
-          author: `${orgName}-own`,
+          author: as.providerLogin,
+          authorId: as.providerUserId,
         },
       }),
       201,
@@ -110,18 +107,11 @@ async function setup(browser: Browser): Promise<void> {
   ownerCtx = await browser.newContext();
   owner = await ownerCtx.newPage();
   await inviteAndSignIn(owner, pa, orgId, `${orgName}-own`, 'owner', { type: 'org' });
-  const install = InstallResponse.parse(
-    await ok(await owner.request.post('/api/connections/fake/install'), 201, 'install fake connection'),
-  );
-  const url = new URL(install.url);
-  const callback = await owner.request.get(`${url.pathname}${url.search}`, { maxRedirects: 0 });
-  expect(callback.status(), 'fake install callback').toBe(302);
-  const connectionId = new URL(callback.headers()['location'] ?? '', 'http://localhost').searchParams.get('connection');
-  expect(connectionId, 'fake install callback location').toBeTruthy();
+  const connectionId = await installFake({ api: owner.request });
   const dto = ProjectDto.parse(
     await ok(
       await owner.request.post('/api/projects', {
-        data: { connectionId: connectionId ?? '', repoPath: REPO, triggerMode: 'webhook' },
+        data: { connectionId, repoPath: REPO, triggerMode: 'webhook' },
       }),
       201,
       'create project',

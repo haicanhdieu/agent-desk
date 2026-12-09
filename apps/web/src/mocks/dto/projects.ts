@@ -5,8 +5,6 @@ import { ids } from './ids';
 // 5 min), docs-site (webhook silent for 2 days), billing-jobs (polling rate limited), plus acme's storefront.
 // `counts` and `lastRunAt` match mocks/dto/runs.ts; the MSW store recomputes them from the runs it holds.
 const base = {
-  boardLinkRequired: false,
-  codeLinkRequired: false,
   maxConcurrentRuns: 2,
   maxRunsPerTicket: 10,
   // The five run limits every project carries (ADR 0021, 0022).
@@ -24,6 +22,8 @@ const base = {
   boardHealth: 'working',
   boardAccountName: null,
   codeAccountName: null,
+  boardConnectionMissing: false,
+  codeConnectionMissing: false,
 } as const;
 
 export const projectFixtures: ProjectDto[] = [

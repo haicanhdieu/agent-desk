@@ -206,6 +206,8 @@ test.describe('BR-7: the Person picker and the field errors', () => {
   });
 
   test('TC-7.9: an empty submit shows both field errors, adds nothing and keeps the dialog open', async ({ page }) => {
+    // With both errors shown the dialog is taller than the default 720 px window, which puts Cancel below the fold.
+    await page.setViewportSize({ width: 1280, height: 1000 });
     await seedProjectSpace(page, { role: 'projectAdmin' });
     await openAdd(page);
     await dialog(page).getByRole('button', { name: 'Add member' }).click();
@@ -214,7 +216,7 @@ test.describe('BR-7: the Person picker and the field errors', () => {
     await expect(dialog(page)).toBeVisible();
     await dialog(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog(page)).toHaveCount(0);
-    await expect(page.locator('tbody tr')).toHaveCount(6);
+    await expect(page.locator('tbody tr')).toHaveCount(8);
   });
 
   test('TC-7.10: a person without a role shows only Choose a role and keeps the person picked', async ({ page }) => {
@@ -263,12 +265,14 @@ test.describe('BR-12: a person gone or changed while the dialog is open', () => 
     await expect(page.getByText(/added as/)).toHaveCount(0);
     await dialog(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(rowOf(page, 'Reliable Rae')).toHaveCount(0);
-    await expect(page.locator('tbody tr')).toHaveCount(6);
+    await expect(page.locator('tbody tr')).toHaveCount(8);
   });
 
   test('TC-12.2: a person who got a role meanwhile gives the 409 banner, clears the person and keeps the role', async ({
     page,
   }) => {
+    // The 409 banner and the open list make the dialog taller than the default 720 px window, which puts Cancel below the fold.
+    await page.setViewportSize({ width: 1280, height: 1000 });
     await seedProjectSpace(page, { role: 'projectAdmin', scenario: 'roleAddedMeanwhile' });
     const seen = watchPicker(page);
     await openAdd(page);

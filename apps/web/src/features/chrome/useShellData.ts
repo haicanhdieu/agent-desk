@@ -20,7 +20,7 @@ import { deskRightsOf, projectPaths } from '../desk/frame';
 import { toOrgSwitch, toOrgSwitchList } from '../orgs/orgSwitch';
 import { platformCrumbs, type PlatformOrgCrumb } from '../platform/crumbs';
 import { platformOrgQuery } from '../platform/queries';
-import { providersQuery } from '../connections/queries';
+import { connectionsQuery, providersQuery } from '../connections/queries';
 import { boardLineOf, repoSideStatus, toProjectMenuItems, worseSideStatus, type ProjectSides } from '../projects/map';
 import { projectsQueries } from '../projects/queries';
 import { switchTargetHref } from '../projects/switchTarget';
@@ -41,7 +41,7 @@ import type { MenuItemKey, RouteChrome } from './routeChrome';
 export interface ShellInput {
   chrome: RouteChrome | undefined;
   pathname: string;
-  params: { org?: string; project?: string; orgId?: string; run?: string };
+  params: { org?: string; project?: string; orgId?: string; run?: string; connection?: string };
   pageState?: ShellPageState;
 }
 
@@ -96,6 +96,26 @@ function targetFromPath(pathname: string): Target {
     return projectId === undefined ? { scope: 'org', slug } : { scope: 'project', slug, projectId };
   } catch {
     return { scope: 'none' };
+  }
+}
+
+/** The connection a Provider users address names (`/o/<org>/settings/connections/<id>/people`), for a host that passes no `connection` param. */
+function connectionOfPath(pathname: string): string | undefined {
+  const parts = pathname.split('/').filter(Boolean);
+  const [o, , settings, connections, id, page] = parts;
+  if (
+    o !== 'o' ||
+    settings !== 'settings' ||
+    connections !== 'connections' ||
+    page !== 'people' ||
+    parts.length !== 6
+  ) {
+    return undefined;
+  }
+  try {
+    return id === undefined ? undefined : decodeURIComponent(id);
+  } catch {
+    return undefined;
   }
 }
 
@@ -201,8 +221,12 @@ export function useShellData(input: ShellInput): ShellData {
     ...projectsQueries.connection(tenantSlug ?? '', projectId ?? ''),
     enabled: projectOn,
   });
+  // A connection's own page (Provider users) names its provider in the crumbs, from the connections and the providers.
+  const connectionId = target.scope === 'org' ? (params.connection ?? connectionOfPath(pathname)) : undefined;
+  const connectionOn = tenantOk && connectionId !== undefined;
+  const connectionsQ = useQuery({ ...connectionsQuery(tenantSlug ?? ''), enabled: connectionOn });
   // The providers name the board line; it waits for them so a provider never shows under its id first.
-  const providersQ = useQuery({ ...providersQuery(tenantSlug ?? ''), enabled: projectOn });
+  const providersQ = useQuery({ ...providersQuery(tenantSlug ?? ''), enabled: projectOn || connectionOn });
   const inaccessible = projectOn && detailQ.isError && isStatus(detailQ.error, 403, 404);
   const detail = projectOn && !inaccessible ? detailQ.data : undefined;
   const projectKnown: 'accessible' | 'inaccessible' | 'unknown' =
@@ -409,7 +433,17 @@ export function useShellData(input: ShellInput): ShellData {
       // A run page has no crumb of its own: its trail is the Runs link and "Run n".
       if (params.run !== undefined && runs !== undefined)
         crumbs = [{ label: 'Runs', href: runs }, { label: `Run ${params.run}` }];
-      else if (label !== undefined) crumbs = [{ label }];
+      else if (connectionId !== undefined && label !== undefined && slug !== undefined) {
+        // Connections / <Provider> / <page>: the provider is named once the connection and the providers are known.
+        const providerId = connectionsQ.data?.find((c) => c.id === connectionId)?.provider;
+        const providerName =
+          providerId === undefined ? undefined : providersQ.data?.find((p) => p.id === providerId)?.displayName;
+        crumbs = [
+          { label: 'Connections', href: `/o/${encodeURIComponent(slug)}/settings/connections` },
+          ...(providerName === undefined ? [] : [{ label: providerName }]),
+          { label },
+        ];
+      } else if (label !== undefined) crumbs = [{ label }];
     }
     if (target.scope === 'org' && member !== undefined && !suspended) titleScope = member.name;
     if (target.scope === 'project' && detail !== undefined) titleScope = detail.name;

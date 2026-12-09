@@ -1,7 +1,14 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { connections, withOrg, type Db } from '@agentdesk/db';
 import { isPluginError } from '@agentdesk/plugin-sdk';
-import type { BoardPart, CodePart, ConnectionContext, Credential, WebhookTargetResult } from '@agentdesk/plugin-sdk';
+import type {
+  BoardPart,
+  CodePart,
+  ConnectionContext,
+  Credential,
+  DirectoryPart,
+  WebhookTargetResult,
+} from '@agentdesk/plugin-sdk';
 import type { Clock } from '../clock';
 import type { SecretStore } from '../secrets/secret-store';
 import { connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
@@ -23,6 +30,7 @@ type Bound<T> = {
 };
 export type BoundCode = Bound<CodePart>;
 export type BoundBoard = Bound<BoardPart>;
+export type BoundDirectory = Bound<DirectoryPart>;
 
 export interface BoundConnection {
   row: HostConnectionRow;
@@ -30,6 +38,8 @@ export interface BoundConnection {
   provider: InstalledProvider | null;
   code(): BoundCode;
   board(): BoundBoard;
+  /** Null when the plugin offers no user directory (or is not installed). */
+  directory(): BoundDirectory | null;
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
   /**
    * Registers the delivery hook for one target through the connect part, bound with the connection's credential.
@@ -156,6 +166,10 @@ export function createPluginHost(d: {
         const part = provider?.capabilities.board ? provider.runtime().board : undefined;
         if (!part) throw new ConnectionUnavailableError('no installed plugin serves the board for this connection');
         return bindPart(row, part, ctx);
+      },
+      directory() {
+        const part = provider?.capabilities.directory ? provider.runtime().directory : undefined;
+        return part ? bindPart(row, part, ctx) : null;
       },
       async check() {
         if (!provider) return 'unavailable';

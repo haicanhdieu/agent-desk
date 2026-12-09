@@ -1,5 +1,5 @@
 import { relations, sql } from 'drizzle-orm';
-import { pgTable, text, timestamp, boolean, index, uniqueIndex, check, unique, uuid } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, boolean, index, uniqueIndex, check } from 'drizzle-orm/pg-core';
 
 export const user = pgTable(
   'user',
@@ -65,29 +65,6 @@ export const account = pgTable(
     index('account_userId_idx').on(table.userId),
     // Linked-user lookup on intake and the run-owner backfill: account (provider_id, account_id).
     index('account_provider_account_idx').on(table.providerId, table.accountId),
-  ],
-);
-
-/**
- * A person's account at an outside provider (GitHub, GitLab, ...), separate from how they sign in. A person may hold
- * several at one provider, so there is no unique index on (user_id, provider); one external account belongs to one
- * person. Platform table like the better-auth ones: no org_id, no RLS.
- */
-export const linkedAccounts = pgTable(
-  'linked_accounts',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    userId: text('user_id')
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
-    provider: text('provider').notNull(),
-    externalId: text('external_id').notNull(),
-    login: text('login').notNull(),
-    linkedAt: timestamp('linked_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    unique('linked_accounts_provider_external_id_key').on(table.provider, table.externalId),
-    index('linked_accounts_user_provider_idx').on(table.userId, table.provider),
   ],
 );
 
