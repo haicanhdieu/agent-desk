@@ -307,11 +307,14 @@ test.describe('BR-60: links land on the right destination', () => {
     await expect(webhook(page)).toBeVisible();
   });
 
-  test('TC-60.3: the projects-list switch-to-polling link opens Repository and board', async ({ page }) => {
+  test('TC-60.3: "Switch to polling" in the projects-list row saves Polling and the warning goes (trigger mode TC-11.2)', async ({
+    page,
+  }) => {
     await page.goto(`/o/${ORG}/projects`);
-    await page.getByRole('link', { name: 'Switch to polling for docs-site' }).click();
-    await expectAgentDestination(page, 'Repository and board');
-    await expect(page).toHaveURL(new RegExp(`/p/${ids.project.docsSite}/desk/agent\\?tab=github$`));
+    const switchTo = page.getByRole('button', { name: 'Switch to polling for docs-site' });
+    await switchTo.click();
+    await expect(switchTo).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
   });
 
   test('TC-60.4: "Change time limit" on a timed-out run opens Limits', async ({ page }) => {
