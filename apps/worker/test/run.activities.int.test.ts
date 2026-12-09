@@ -728,7 +728,7 @@ describe('createRunSecretAndJob', () => {
     expect(env).toMatchObject({
       RUN_AUTHOR_NAME: 'alice',
       RUN_AUTHOR_EMAIL: 'alice@users.noreply.fake.invalid',
-      RUN_AUTHORIZED_BY: OWNER_NAME,
+      RUN_AUTHORIZED_BY: 'alice',
       BOT_NAME: config.BOT_NAME,
       BOT_EMAIL: config.BOT_EMAIL,
     });
@@ -740,7 +740,7 @@ describe('createRunSecretAndJob', () => {
     expect(authorKeys(env)).toEqual({
       RUN_AUTHOR_NAME: OWNER_NAME,
       RUN_AUTHOR_EMAIL: `${ownerId}@example.com`,
-      RUN_AUTHORIZED_BY: OWNER_NAME,
+      RUN_AUTHORIZED_BY: config.BOT_NAME,
     });
   });
 
@@ -803,7 +803,7 @@ describe('createRunSecretAndJob', () => {
     expect(authorKeys(env)).toEqual({
       RUN_AUTHOR_NAME: OWNER_NAME,
       RUN_AUTHOR_EMAIL: `${ownerId}@example.com`,
-      RUN_AUTHORIZED_BY: OWNER_NAME,
+      RUN_AUTHORIZED_BY: config.BOT_NAME,
     });
   });
 
