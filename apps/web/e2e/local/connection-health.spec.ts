@@ -349,6 +349,7 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     await expect(board.getByText('Comments on this board do not start runs.')).toBeVisible();
     // The no_permission reason, worded for the board, sits in the Board section's warning.
     await expect(board).toContainText('The account cannot add webhooks to this board.');
+    await expect(board).toContainText('Reconnect with an account that can, or use Polling.');
     await expect(board.getByRole('button', { name: 'Switch to polling', exact: true })).toBeVisible();
     await expect(modeGroup(page, 'Board').getByRole('radio', { name: 'Webhook', exact: true })).toHaveAttribute(
       'aria-checked',
@@ -404,6 +405,10 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
     // wait here: Check now polls the Polling side at once and shows what "Last checked" reads for it.
     await page.getByRole('button', { name: 'Check now', exact: true }).click();
     await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toBeVisible({ timeout: 60_000 });
+    // A Polling side also names when the next poll is due.
+    const nextCheck = sectionOf(page, 'Board').getByText('Next check', { exact: true });
+    await expect(nextCheck).toBeVisible();
+    await expect(sectionOf(page, 'Board')).toContainText(/Next check\s*in .+/);
 
     await page.reload();
     await expect(polling()).toHaveAttribute('aria-checked', 'true');

@@ -8,14 +8,14 @@ const act = proxyActivities<Activities>({
   retry: ACTIVITY_RETRY,
 });
 
+/** The longest the workflow waits out one rate limit. */
+const MAX_RATE_LIMIT_SLEEP_SECONDS = 3600;
+
 /**
  * Registers the delivery hook for each path of one connection that a Webhook side uses and has no recorded target,
  * one path at a time. A rate limit that says how long to wait sleeps that long, then tries the path once more.
  * Every activity is idempotent, so a terminated or restarted run just continues with what is still unchecked.
  */
-/** The longest the workflow waits out one rate limit. */
-const MAX_RATE_LIMIT_SLEEP_SECONDS = 3600;
-
 export async function WebhookCheckWorkflow(input: WebhookCheckInput): Promise<{ checked: number }> {
   const paths = await act.listUncheckedWebhookPaths(input);
   let checked = 0;

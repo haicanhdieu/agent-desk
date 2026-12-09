@@ -987,7 +987,7 @@ const sideBoard = (
 
 export const DeskAgentConnectionSame: Story = sideBoard('Repository and board, one trigger mode for both', {});
 export const DeskAgentConnectionMixed: Story = sideBoard('Repository and board, a trigger mode per side', {
-  code: pollingSide(),
+  code: pollingSide({ nextCheck: 'in 9 min' }),
   board: sideTrigger(),
 });
 export const DeskAgentConnectionSettingUp: Story = sideBoard('Repository and board, setting up the webhook', {

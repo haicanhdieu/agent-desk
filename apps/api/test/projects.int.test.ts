@@ -1328,7 +1328,7 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
     expect(reverse.statusCode).toBe(404);
   });
 
-  it('polling on a webhook-only board plugin answers 400 and webhook is accepted (BR-10)', async () => {
+  it('polling on a webhook-only board plugin answers 400 (BR-10)', async () => {
     const host = t.app.get<PluginHost>(PLUGIN_HOST);
     const load = host.load.bind(host);
     host.load = async (orgId, id) => {
@@ -1347,9 +1347,10 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
       const polling = await post({ ...body, triggerMode: 'polling' });
       expect(polling.statusCode).toBe(400);
       expect(pointers(polling)).toEqual(['/triggerMode']);
-      // The manifest lists webhook intake and the fake connection can carry a hook, so Webhook is accepted on it.
+      // This board plugin registers no hooks, so Webhook is not offered on it either.
       const webhook = await post({ ...body, repoPath: 'dev/poll-3', triggerMode: 'webhook' });
-      expect(webhook.statusCode).toBe(201);
+      expect(webhook.statusCode).toBe(400);
+      expect(pointers(webhook)).toEqual(['/triggerMode']);
     } finally {
       host.load = load;
     }
