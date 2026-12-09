@@ -322,13 +322,7 @@ function sideTriggerOf(
   const tip = provider?.webhookTip ?? undefined;
   const lastEventAt = sideDto.webhook?.lastEventAt;
   const lastCheckedAt = sideDto.polling?.lastCheckedAt;
-  // The API holds a next poll time only while a side backs off; a healthy side's next check is one interval after the last.
-  const intervalMs = (sideDto.polling?.intervalSeconds ?? 0) * 1000;
-  const nextPollAt =
-    sideDto.polling?.nextPollAt ??
-    (lastCheckedAt && intervalMs > 0
-      ? new Date(new Date(lastCheckedAt).getTime() + intervalMs).toISOString()
-      : undefined);
+  const nextPollAt = sideDto.polling?.nextPollAt;
   return {
     mode,
     interval: ui?.pick?.interval ?? pollIntervalLabel(intervalSeconds),

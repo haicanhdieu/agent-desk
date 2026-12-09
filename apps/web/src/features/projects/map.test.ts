@@ -410,21 +410,6 @@ describe('per-side trigger views in the Repository and board panel', () => {
     });
   });
 
-  it('a healthy Polling side names its next check one interval after the last one', () => {
-    const p = panel(same, polling({ intervalSeconds: 300, lastCheckedAt: ago(60_000), nextPollAt: null }));
-    expect(p.board.trigger).toMatchObject({ mode: 'polling', nextCheck: 'in 4 min' });
-  });
-
-  it('a Polling side that was never checked names no next check', () => {
-    const p = panel(same, polling({ lastCheckedAt: null, nextPollAt: null }));
-    expect(p.board.trigger?.nextCheck).toBeUndefined();
-  });
-
-  it('a paused Polling side names no next check', () => {
-    const p = panel(same, polling({ pausedReason: 'token_revoked', nextPollAt: null }));
-    expect(p.board.trigger?.nextCheck).toBeUndefined();
-  });
-
   it('Webhook side pending: checking, no warning', () => {
     const p = panel(same, conn({ registration: { status: 'pending', reason: null, checkedAt: null } }));
     expect(p.board.trigger?.registration.status).toBe('pending');
