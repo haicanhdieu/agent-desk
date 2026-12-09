@@ -107,7 +107,7 @@ export function TriggerModeSetting({
             onChange={(m) => onChange?.({ mode: m, interval })}
           />
         ) : (
-          <span {...aria}>{modeText(modes[0] ?? mode)}</span>
+          <span {...aria}>{modeText(mode)}</span>
         )}
         {mode === 'polling' && (
           <SegmentedControl

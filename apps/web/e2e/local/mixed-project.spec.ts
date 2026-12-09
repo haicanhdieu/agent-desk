@@ -561,6 +561,8 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
     await checkNow(page).click();
     const repository = sectionOf(page, 'Repository');
     await expect(repository.getByText('Last checked', { exact: true })).toBeVisible({ timeout: 60_000 });
+    // The poll found nothing to act on: no comment was posted, so it started no run.
+    expect(await runsOf(p.id), 'no new comments, so no run').toEqual([]);
     await expect(repository.getByText(/No webhook on|Needs reconnect|Polling failed/)).toHaveCount(0);
     await expect(sectionOf(page, 'Board').getByText(`No webhook on ${boardName}`)).toBeVisible();
   });

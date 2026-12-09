@@ -956,17 +956,9 @@ test.describe('BR-26: one hook per path and one run per comment', () => {
     const { ticketRef, res } = await boardWebhookComment(s);
     expect(res.status(), await res.text()).toBeLessThan(300);
 
-    // Spec Q5: whether each project gets its own run is not decided, so the case asserts that the comment starts a run
-    // and that no project gets two.
-    await expect
-      .poll(async () => (await runsFor(p1, ticketRef)).length + (await runsFor(p2, ticketRef)).length, {
-        timeout: 60_000,
-        intervals: [500, 1000],
-      })
-      .toBeGreaterThanOrEqual(1);
-    await w().page.waitForTimeout(3_000);
-    expect((await runsFor(p1, ticketRef)).length, 'P1 has at most one run').toBeLessThanOrEqual(1);
-    expect((await runsFor(p2, ticketRef)).length, 'P2 has at most one run').toBeLessThanOrEqual(1);
+    // Inbound dedupe is per project (R3): each project gets its own run and none gets two.
+    await expectOneRun(p1, ticketRef);
+    await expectOneRun(p2, ticketRef);
   });
 
   test('TC-26.3: saving Webhook again after Polling keeps one hook and one comment starts one run', async () => {
@@ -1050,7 +1042,10 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
     await scriptWebhookOutcome(page, conn.externalId, 'failed:unavailable');
 
     await pickMode(page, 'Webhook');
-    await expect(page.getByRole('alert')).toContainText('Could not set up the webhook');
+    const provider = await providerNameOf(page, 'fake');
+    await expect(page.getByRole('alert')).toContainText(
+      `Could not set up the webhook: ${provider} refused to add a webhook.`,
+    );
     await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
   });
 
@@ -1191,6 +1186,9 @@ test.describe('BR-31: hooks are kept when a side switches to Polling or its proj
 
     const { ticketNumber, res } = await webhookComment(conn);
     expect(res.status(), 'the delivery is accepted or dropped, never a fault').toBeLessThan(500);
+    const outcome = z.object({ outcome: z.string(), runId: z.string().optional() }).parse(await res.json());
+    expect(outcome.outcome, 'the delivery matches no project').toBe('ignored_unknown_project');
+    expect(outcome.runId, 'no run starts').toBeUndefined();
     const posted = await w().page.request.get(
       `/dev/fake/posted?repoPath=${encodeURIComponent(REPO)}&ticketRef=${ticketNumber}`,
     );

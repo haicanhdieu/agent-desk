@@ -297,10 +297,23 @@ export class FakeStore {
 
   /** Records a delivery hook; the same url on the same path is kept once. */
   async recordHook(i: { externalId: string; path: string; url: string }): Promise<'created' | 'exists'> {
-    const existing = await this.hooks(i.externalId);
-    if (existing.some((h) => h.path === i.path && h.url === i.url)) return 'exists';
-    await this.appendLine(this.hooksFile(i.externalId), { path: i.path, url: i.url });
-    return 'created';
+    // Queued per hooks file in this process, so two concurrent saves cannot both append the same hook.
+    const file = this.hooksFile(i.externalId);
+    const previous = ticketWrites.get(file) ?? Promise.resolve();
+    const next = previous.then(async (): Promise<'created' | 'exists'> => {
+      const existing = await this.hooks(i.externalId);
+      if (existing.some((h) => h.path === i.path && h.url === i.url)) return 'exists';
+      await this.appendLine(file, { path: i.path, url: i.url });
+      return 'created';
+    });
+    ticketWrites.set(
+      file,
+      next.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return next;
   }
 
   /** Scripts what the next registrations do: for one path, or (no `path`) for the whole connection. */

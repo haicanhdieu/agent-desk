@@ -347,6 +347,8 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
 
     await expect(board.getByText(WARNING(await providerNameOf(page, 'fake-board')))).toBeVisible();
     await expect(board.getByText('Comments on this board do not start runs.')).toBeVisible();
+    // The no_permission reason, worded for the board, sits in the Board section's warning.
+    await expect(board).toContainText('The account cannot add webhooks to this board.');
     await expect(board.getByRole('button', { name: 'Switch to polling', exact: true })).toBeVisible();
     await expect(modeGroup(page, 'Board').getByRole('radio', { name: 'Webhook', exact: true })).toHaveAttribute(
       'aria-checked',

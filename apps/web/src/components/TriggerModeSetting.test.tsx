@@ -103,3 +103,11 @@ describe('TriggerModeSetting', () => {
     expect(screen.getByText('Delivered by the app; this board needs no webhook of its own.')).toBeInTheDocument();
   });
 });
+
+describe('TriggerModeSetting with one offered mode', () => {
+  it('prints the saved mode, not the only offered one', () => {
+    render(<TriggerModeSetting {...base} mode="webhook" modes={['polling']} />);
+    expect(screen.getByText('Webhook')).toBeInTheDocument();
+    expect(screen.queryByText('Polling')).toBeNull();
+  });
+});

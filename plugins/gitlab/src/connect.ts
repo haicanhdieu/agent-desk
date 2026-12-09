@@ -8,7 +8,7 @@ const Access = z.object({ access_level: z.number().int() }).nullish();
 const ProjectAccess = z.object({
   permissions: z.object({ project_access: Access, group_access: Access }).nullish(),
 });
-/** Hooks need the Maintainer role; the plugin registers on a few projects at most. */
+/** Hooks need the Maintainer role; the plugin registers one on each project a side saves as Webhook. */
 const MAINTAINER = 40;
 function personCredential(i: {
   accessToken: string;

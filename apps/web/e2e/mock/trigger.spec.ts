@@ -64,7 +64,13 @@ test.describe('BR-5: both modes offered; last failure and app-level delivery sho
     const group = tab(page).getByRole('radiogroup', { name: 'Board trigger mode' });
     await expect(group.getByRole('radio', { name: 'Webhook' })).toBeVisible();
     await expect(group.getByRole('radio', { name: 'Polling' })).toBeVisible();
-    await expect(tab(page).getByText('Delivered by the app; this board needs no webhook of its own.')).toBeVisible();
+    const muted = tab(page).getByText('Delivered by the app; this board needs no webhook of its own.');
+    await expect(muted).toBeVisible();
+    // The line shows in either mode: pick the other one and it is still there.
+    const other = (await group.getByRole('radio', { name: 'Webhook' }).isChecked()) ? 'Polling' : 'Webhook';
+    await group.getByRole('radio', { name: other }).check();
+    await expect(group.getByRole('radio', { name: other })).toBeChecked();
+    await expect(muted).toBeVisible();
     // The side has no hook of its own: nothing mentions one failing or being set up.
     await expect(
       tab(page).getByText(/Last webhook setup failed|Could not set up the webhook|No webhook on/),

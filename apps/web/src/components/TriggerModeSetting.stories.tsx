@@ -43,6 +43,9 @@ export const Unavailable: Story = {
     },
   },
 };
+
+/** The saved mode is Webhook but only Polling is offered: the text shows the saved mode. */
+export const SavedWebhookOnlyPollingOffered: Story = { args: { mode: 'webhook', modes: ['polling'] } };
 export const LastFailure: Story = {
   args: { lastFailure: { reason: denied.reason, fix: denied.fix, tip: TIP, href: GUIDE } },
 };

@@ -113,6 +113,14 @@ describe('webhook hooks and scripted outcomes', () => {
     expect(await store.hooks('fake-2')).toEqual([]);
   });
 
+  it('concurrent recordHook calls for one url and path keep one hook', async () => {
+    const store = new FakeStore(dir, now);
+    const hook = { externalId: 'fake-1', path: 'dev/demo', url: 'https://desk.test/w/1' };
+    const results = await Promise.all([store.recordHook(hook), store.recordHook(hook), store.recordHook(hook)]);
+    expect(results.filter((r) => r === 'created')).toHaveLength(1);
+    expect(await store.hooks('fake-1')).toEqual([{ path: 'dev/demo', url: 'https://desk.test/w/1' }]);
+  });
+
   it('the same url on another path is another hook', async () => {
     const store = new FakeStore(dir, now);
     await store.recordHook({ externalId: 'fake-1', path: 'dev/demo', url: 'https://desk.test/w/1' });

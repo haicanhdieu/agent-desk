@@ -12,7 +12,7 @@ const UserInstallations = z.object({
 });
 
 const RepoHooks = z.array(z.object({ config: z.object({ url: z.string().optional() }).optional() }));
-/** Hooks need repository admin; a token or person connection registers on the most recently pushed ones at most. */
+/** Hooks need repository admin; a token or person connection registers one on each repository a project side saves as Webhook. */
 const DIGITS = /^[1-9]\d{0,17}$/;
 
 function manageUrl(login: string, type: string | undefined, id: string): string {

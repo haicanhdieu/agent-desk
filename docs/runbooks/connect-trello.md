@@ -115,7 +115,7 @@ Give these to the operator through the **secrets channel** your team uses for cr
 | `TRELLO_API_SECRET` | Same **Trello Auth** tab                                                          | **Yes**                                                    |
 | Public address      | The `https://<your-agent-desk-host>` you used in 2.3                              | No                                                         |
 
-Both settings are optional in the code (`plugins/trello/src/config.ts:5-8`, `.env.example:49-52`), but see the table at the top: without `TRELLO_API_KEY` nobody can use **Sign in with Trello** or link a Trello account, so no run starts from a card comment. Without `TRELLO_API_SECRET` no webhook is verified (`webhook.ts:86-91`) or registered (`connect.ts:80`),. A project side saves Webhook only when the hook can be registered; otherwise it stays on Polling.
+Both settings are optional in the code (`plugins/trello/src/config.ts:5-8`, `.env.example:49-52`), but see the table at the top: without `TRELLO_API_KEY` nobody can use **Sign in with Trello** or link a Trello account, so no run starts from a card comment. Without `TRELLO_API_SECRET` no webhook is verified (`webhook.ts:86-91`) or registered (`connect.ts:80`). A project side saves Webhook only when the hook can be registered; otherwise it stays on Polling.
 
 You never hand over an individual Trello **token**. People create those themselves in section 5.
 

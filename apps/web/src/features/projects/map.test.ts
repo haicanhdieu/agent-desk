@@ -1,4 +1,5 @@
 import type { ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
+import { ApiError } from '@agentdesk/contracts/client';
 import { describe, expect, it } from 'vitest';
 import { providerFixtures } from '@/mocks/dto/providers';
 import {
@@ -6,6 +7,7 @@ import {
   connectionPanelOf,
   pollIntervalLabel,
   projectNoticesOf,
+  refusedReasonOf,
   toConnectionStatus,
   toProject,
   toProjectMenuItems,
@@ -470,5 +472,72 @@ describe('worseSideStatus', () => {
       side: null,
       text: 'Polling failed: x',
     });
+  });
+});
+
+describe('a Webhook side without a hook', () => {
+  const noHook = (status: 'failed' | 'skipped'): ProjectConnectionDto => ({
+    ...webhook(ago(1000)),
+    registration: { status, reason: 'no_permission', checkedAt: ago(1000) },
+  });
+
+  it.each(['failed', 'skipped'] as const)('says "No webhook on {Provider}" when the registration %s', (status) => {
+    expect(toConnectionStatus(noHook(status), project, now, 'board', 'GitHub')).toEqual({
+      mode: 'webhook',
+      tone: 'warn',
+      text: 'No webhook on GitHub',
+    });
+  });
+
+  it('names the provider in the compact status of a mixed project, with the "Board: " prefix', () => {
+    const mixed = {
+      ...noHook('failed'),
+      code: {
+        mode: 'polling' as const,
+        modes: ['polling' as const],
+        registration: { status: 'not_applicable' as const, reason: null, checkedAt: null },
+        webhook: null,
+        polling: {
+          intervalSeconds: 900 as const,
+          lastCheckedAt: null,
+          lastError: null,
+          pausedReason: null,
+          nextPollAt: null,
+        },
+      },
+    };
+    expect(
+      worseSideStatus(
+        mixed,
+        { ...project, codeTriggerMode: 'polling', codePollIntervalSeconds: 900, boardProvider: 'jira' },
+        now,
+        providerFixtures,
+      ),
+    ).toMatchObject({ side: 'board', tone: 'warn', text: 'Board: No webhook on Jira' });
+  });
+});
+
+describe('refusedReasonOf', () => {
+  const refused = (errors: ConstructorParameters<typeof ApiError>[0]['errors']) =>
+    new ApiError({ status: 400, type: 'about:blank', title: 'Bad request', errors });
+
+  it('reads the reason first', () => {
+    expect(
+      refusedReasonOf(
+        refused([{ pointer: '/boardTriggerMode', detail: 'd', reason: 'no_permission' }]),
+        '/boardTriggerMode',
+      ),
+    ).toBe('no_permission');
+  });
+
+  it('falls back to the detail when there is no reason', () => {
+    expect(
+      refusedReasonOf(refused([{ pointer: '/boardTriggerMode', detail: 'secret_missing' }]), '/boardTriggerMode'),
+    ).toBe('secret_missing');
+  });
+
+  it('is undefined for another pointer or no errors', () => {
+    expect(refusedReasonOf(refused([{ pointer: '/other', detail: 'x' }]), '/boardTriggerMode')).toBeUndefined();
+    expect(refusedReasonOf(refused(undefined), '/boardTriggerMode')).toBeUndefined();
   });
 });
