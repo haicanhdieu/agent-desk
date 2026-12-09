@@ -451,13 +451,6 @@
       "breakpoints": true
     },
     {
-      "idx": 62,
-      "version": "7",
-      "when": 1796725989649,
-      "tag": "0062_drop_linked_accounts",
-      "breakpoints": true
-    },
-    {
       "idx": 64,
       "version": "7",
       "when": 1796725989649,
