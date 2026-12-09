@@ -159,33 +159,62 @@ describe('select-tests.mjs', () => {
     expect(picked(base)).toEqual(['apps/web/e2e/mock/s.spec.ts::TC-1.2: second (line 5)']);
   });
 
-  it('selects the whole spec when the diff touches an import, or the file is serial', () => {
-    const imp = branch(
+  it('selects no e2e case and prints UNCOVERED when the diff is outside every test block, never a whole file', () => {
+    const base = branch(
       { 'apps/web/e2e/mock/s.spec.ts': SPEC },
       { 'apps/web/e2e/mock/s.spec.ts': SPEC.replace('@playwright/test', '@playwright/test2') },
     );
-    expect(picked(imp)).toEqual(['apps/web/e2e/mock/s.spec.ts']);
+    expect(picked(base)).toEqual([]);
+    expect(run(base).stdout).toContain('UNCOVERED: apps/web/e2e/mock/s.spec.ts');
+    expect(run(base, '--format', 'jobs').stdout).toBe('');
   });
 
-  it('selects the whole spec for a serial file', () => {
+  it('selects only the touched case of a serial file, never the whole file', () => {
     const serial = `test.describe.configure({ mode: 'serial' });\n${SPEC}`;
     const base = branch(
       { 'apps/web/e2e/local/s.spec.ts': serial },
       { 'apps/web/e2e/local/s.spec.ts': serial.replace('await a();', 'await z();') },
     );
-    expect(picked(base)).toEqual(['apps/web/e2e/local/s.spec.ts']);
+    expect(picked(base)).toEqual(['apps/web/e2e/local/s.spec.ts::TC-1.1: first (line 3)']);
   });
 
-  it('selects every spec that imports a changed e2e helper, and no other spec', () => {
+  const HELPER_SPEC = [
+    "import { h, k } from './helpers';",
+    "test('TC-2.1: uses h', async () => {",
+    '  h();',
+    '});',
+    "test('TC-2.2: uses k', async () => {",
+    '  k();',
+    '});',
+    '',
+  ].join('\n');
+
+  it('does not select a spec that only imports a changed e2e helper without calling the changed export', () => {
     const base = branch(
       {
-        'apps/web/e2e/local/helpers.ts': 'export const h = 1;',
-        'apps/web/e2e/local/a.spec.ts': "import { h } from './helpers';",
-        'apps/web/e2e/local/b.spec.ts': "import { x } from './other';",
+        'apps/web/e2e/local/helpers.ts': 'export const h = 1;\nexport const k = 1;\n',
+        'apps/web/e2e/local/a.spec.ts':
+          "import { k } from './helpers';\ntest('TC-3.1: uses k', async () => {\n  k();\n});\n",
+        'apps/web/e2e/local/b.spec.ts': "import { x } from './other';\n",
       },
-      { 'apps/web/e2e/local/helpers.ts': 'export const h = 2;' },
+      { 'apps/web/e2e/local/helpers.ts': 'export const h = 2;\nexport const k = 1;\n' },
     );
-    expect(picked(base)).toEqual(['apps/web/e2e/local/a.spec.ts']);
+    expect(picked(base)).toEqual([]);
+    expect(run(base, '--format', 'jobs').stdout).toBe('');
+  });
+
+  it('selects the case that calls a changed e2e helper export, by name, and no other case', () => {
+    const base = branch(
+      {
+        'apps/web/e2e/local/helpers.ts': 'export const h = 1;\nexport const k = 1;\n',
+        'apps/web/e2e/local/a.spec.ts': HELPER_SPEC,
+      },
+      { 'apps/web/e2e/local/helpers.ts': 'export const h = 2;\nexport const k = 1;\n' },
+    );
+    expect(picked(base)).toEqual(['apps/web/e2e/local/a.spec.ts::TC-2.1: uses h (line 2)']);
+    expect(run(base, '--format', 'jobs').stdout.trim()).toBe(
+      'e2e:local|apps/web|apps/web/e2e/local/a.spec.ts::TC-2.1: uses h',
+    );
   });
 
   it('always selects what was red last time', () => {
