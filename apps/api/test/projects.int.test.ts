@@ -9,6 +9,7 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import {
+  adoptConnection,
   fakeHooks,
   installFake,
   installFakeToken,
@@ -252,7 +253,10 @@ describe('projects', () => {
   it('a project whose code connection is not visible in its org has no repository link', async () => {
     // Installing in Bob's org gives us a real connection that Alice's RLS scope cannot see. Pointing the project at it
     // is the same state the API sees when a connection was removed from the org.
-    const bobConnection = await installFake(t, bob);
+    // A separate org keeps the placeholder project that owns the connection out of Bob's project list.
+    const otherOrg = (await createOrg(t, 'Orphan Org', 'orphan-org')).id;
+    const otherOwner = await inviteAndLogin(t, otherOrg, 'orphan-org', 'owner', { type: 'org' });
+    const bobConnection = await installFake(t, otherOwner);
     expect(bobConnection).not.toBe('');
 
     const created = (await createProject({})).json() as ProjectDto;
@@ -1203,6 +1207,9 @@ describe('projects.list paging', () => {
     bConn = await installFakeConnection(b);
     aIds.push(...(await seed(aOrg, aConn, 'paging-a/p', 26)));
     bIds.push(...(await seed(bOrg, bConn, 'paging-b/p', 30)));
+    // The connection is owned by a placeholder project; hand it to a seeded one so the org lists only the seeded rows.
+    await adoptConnection(t, a, aConn, aIds[0] as string);
+    await adoptConnection(t, b, bConn, bIds[0] as string);
   });
 
   async function installFakeConnection(cookie: string): Promise<string> {
@@ -1231,6 +1238,7 @@ describe('projects.list paging', () => {
     const cookie = await inviteAndLogin(t, orgId, 'paging-ties', 'owner', { type: 'org' });
     const conn = await installFakeConnection(cookie);
     const ids = await seed(orgId, conn, 'paging-ties/p', 22, new Date('2026-01-01T00:00:00Z'));
+    await adoptConnection(t, cookie, conn, ids[0] as string);
     const first = (expectContract('projects.list', await list(cookie)) as Page<ProjectDto>).items.map((p) => p.id);
     const second = (expectContract('projects.list', await list(cookie)) as Page<ProjectDto>).items.map((p) => p.id);
     expect(first).toEqual(second);
