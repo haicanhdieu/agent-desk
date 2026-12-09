@@ -248,17 +248,17 @@ describe('resolveProjects by side', () => {
 });
 
 describe('inbound_events dedupe key', () => {
-  it('is per org: two orgs record one delivery id, a replay in one org and a null-org replay are refused', async () => {
+  it('is per org and project: two orgs and two projects of one org record one delivery id, a replay in one project and a null-org replay are refused', async () => {
     const client = new pg.Client({ connectionString: pgx.ownerUrl });
     await client.connect();
-    const insert = async (org: string | null) => {
+    const insert = async (org: string | null, project: string | null) => {
       await client.query('begin');
       try {
         await client.query(`select set_config('app.org_id', $1, true)`, [org ?? '']);
         await client.query(
-          `insert into inbound_events (provider, channel, delivery_id, org_id, outcome)
-           values ('fake', 'webhook', 'dlv-shared', $1, 'received')`,
-          [org],
+          `insert into inbound_events (provider, channel, delivery_id, org_id, project_id, outcome)
+           values ('fake', 'webhook', 'dlv-shared', $1, $2, 'received')`,
+          [org, project],
         );
         await client.query('commit');
       } catch (err) {
@@ -267,11 +267,13 @@ describe('inbound_events dedupe key', () => {
       }
     };
     try {
-      await insert(ORG_A);
-      await insert(ORG_B);
-      await expect(insert(ORG_A)).rejects.toMatchObject({ code: '23505' });
-      await insert(null);
-      await expect(insert(null)).rejects.toMatchObject({ code: '23505' });
+      await insert(ORG_A, a.projectId);
+      await insert(ORG_A, a.secondProjectId);
+      await insert(ORG_B, b.projectId);
+      await expect(insert(ORG_A, a.projectId)).rejects.toMatchObject({ code: '23505' });
+      await expect(insert(ORG_A, a.secondProjectId)).rejects.toMatchObject({ code: '23505' });
+      await insert(null, null);
+      await expect(insert(null, null)).rejects.toMatchObject({ code: '23505' });
     } finally {
       await client.end();
     }
