@@ -7,6 +7,7 @@ import { PR_STATES_SCENARIO_KEY, type PrStatesScenario } from '../../src/mocks/m
 import { PROFILE_SCENARIO_KEY, type ProfileScenario } from '../../src/mocks/msw/profile';
 import {
   BOARD_SETUP_SCENARIO_KEY,
+  LEGACY_RECONNECT_SCENARIO_KEY,
   UNINSTALLED_PROVIDER_SCENARIO_KEY,
   type BoardSetupScenario,
 } from '../../src/mocks/msw/connections';
@@ -236,6 +237,19 @@ export async function setUninstalledProvider(page: Page): Promise<void> {
       sessionStorage.setItem(key, '1');
     },
     [UNINSTALLED_PROVIDER_SCENARIO_KEY] as const,
+  );
+}
+
+/**
+ * Scenario `connections-legacy-reconnect`: the org's GitHub connections have no saved method and need a reconnect
+ * (src/mocks/msw/connections.ts `seedLegacyReconnect`). Call before the first `page.goto`.
+ */
+export async function setLegacyReconnect(page: Page): Promise<void> {
+  await page.addInitScript(
+    ([key]) => {
+      sessionStorage.setItem(key, '1');
+    },
+    [LEGACY_RECONNECT_SCENARIO_KEY] as const,
   );
 }
 

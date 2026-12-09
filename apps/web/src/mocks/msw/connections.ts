@@ -100,6 +100,12 @@ export function reconnectConnection(orgId: string, connectionId: string, body: R
   if (!provider) throw invalid('/connectionId', `${row.provider} is not installed on this deployment.`);
   const method = provider.connect.find((m) => m.id === (body.method ?? row.method?.id));
   if (!method) throw invalid('/method', `${provider.displayName} has no such way to connect.`);
+  if (method.kind === 'redirect' && row.method === null && body.method !== undefined) {
+    // A connection saved before the provider-plugin change has no method: the API repairs it in place.
+    row.method = { id: method.id, label: method.label };
+    row.health = 'working';
+    return { kind: 'connected', connection: row };
+  }
   if (method.kind === 'redirect') return { kind: 'redirect', url: `https://${provider.id}.invalid/reconnect` };
   checkedForm(provider, { method: method.id, fields: body.fields ?? {} });
   row.health = 'working';
@@ -124,6 +130,21 @@ export const UNINSTALLED_PROVIDER_SCENARIO_KEY = 'agentdesk.mock.uninstalledProv
 
 export function uninstalledProviderOverrides(): RequestHandler[] {
   return [routeHandler('providers.list', async () => jsonResponse(providerFixtures.filter((p) => p.id !== TRELLO)))];
+}
+
+/** sessionStorage key the mocked e2e specs seed before the first load (e2e/mock/mock.ts `setLegacyReconnect`). */
+export const LEGACY_RECONNECT_SCENARIO_KEY = 'agentdesk.mock.legacyReconnect';
+
+/**
+ * Scenario `connections-legacy-reconnect`: the org's GitHub connections were saved before the provider-plugin change,
+ * so they have no method and read as needing a reconnect. Reconnect repairs them in place.
+ */
+export function seedLegacyReconnect(): void {
+  const orgId = mockDb.auth.activeOrganizationId ?? ids.org.alice;
+  for (const row of mockDb.state.connections) {
+    if (row.orgId === orgId && row.provider === 'github')
+      Object.assign(row, { method: null, health: 'needs_reconnect' });
+  }
 }
 
 /** The scenarios of the project setup step's repository and board pickers. */

@@ -13,7 +13,12 @@ import { HOLD_KEY, holdHandlers, parseHoldConfig, type HeldRead, type ReadMode }
 import { GITHUB_SYNC_SCENARIO_KEY, GithubSyncScenario } from './githubSync';
 import { PR_STATES_SCENARIO_KEY } from './prStates';
 import { PROFILE_SCENARIO_KEY, parseProfileScenario } from './profile';
-import { BOARD_SETUP_SCENARIO_KEY, StoredBoardSetupScenario, UNINSTALLED_PROVIDER_SCENARIO_KEY } from './connections';
+import {
+  BOARD_SETUP_SCENARIO_KEY,
+  LEGACY_RECONNECT_SCENARIO_KEY,
+  StoredBoardSetupScenario,
+  UNINSTALLED_PROVIDER_SCENARIO_KEY,
+} from './connections';
 import { SKILL_LINK_GAPS_KEY, SKILL_REVIEW_KEY } from './skillReview';
 import { ONBOARDING_SCENARIO_KEY, parseOnboardingScenario } from './onboardingScenarios';
 import { PLATFORM_SCENARIO_KEY, parsePlatformScenario } from './platformScenarios';
@@ -121,6 +126,14 @@ function loadBoardSetup(): void {
     if (parsed.success) scenarios.boardSetup(parsed.data);
   } catch {
     // Storage blocked: the normal answer applies.
+  }
+}
+
+function loadLegacyReconnect(): void {
+  try {
+    if (sessionStorage.getItem(LEGACY_RECONNECT_SCENARIO_KEY) === '1') scenarios.connectionsLegacyReconnect();
+  } catch {
+    // Storage blocked: the connections keep their methods.
   }
 }
 
@@ -308,6 +321,7 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadAuth();
     loadBoardSetup();
     loadUninstalledProvider();
+    loadLegacyReconnect();
     loadProjectConnectionMissing();
     loadAgentModels();
     loadAgents();

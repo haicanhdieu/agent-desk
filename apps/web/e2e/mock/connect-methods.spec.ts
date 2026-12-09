@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ORG } from './mock';
+import { ORG, setLegacyReconnect } from './mock';
 
 /*
  * BR-28 (mocked): the connect form of every provider offers only token-based methods, and GitHub also the App install.
@@ -54,4 +54,23 @@ test.describe('BR-28: Connect offers token methods only', () => {
       await expectNoOAuth(page);
     });
   }
+});
+
+test('a legacy GitHub connection (no saved method) is repaired in place: Reconnect closes the dialog and confirms', async ({
+  page,
+}) => {
+  await setLegacyReconnect(page);
+  await page.goto(`/o/${ORG}/settings/connections`);
+  await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+  const row = page
+    .getByRole('region', { name: 'Connected' })
+    .getByRole('listitem', { name: 'GitHub connection' })
+    .first();
+  await row.getByRole('button', { name: 'Reconnect' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Connect GitHub' });
+  await dialog.getByRole('radio', { name: /Install the GitHub App/ }).check();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Connected GitHub.')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/o/${ORG}/settings/connections$`));
 });
