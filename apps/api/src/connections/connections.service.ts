@@ -449,7 +449,7 @@ export class ConnectionsService {
         connectionId: i.connectionId,
       });
     } catch (err) {
-      // (org_id, provider, external_id) is unique: a concurrent connect for the same account inserted it first.
+      // (org_id, owner_project_id, provider, external_id) is unique: a concurrent connect for the same account inserted it first.
       if (isUniqueViolation(err)) throw new ConflictException('Connection already exists');
       throw err;
     }

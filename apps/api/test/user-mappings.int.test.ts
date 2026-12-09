@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProviderUsersResponse, UserMappingDto, UserMappingsPage } from '@agentdesk/contracts';
-import { auditLog, connections, providerUserMappings, withOrg } from '@agentdesk/db';
+import { auditLog, connections, projects, providerUserMappings, withOrg } from '@agentdesk/db';
 import { FakeStore } from '@agentdesk/plugin-fake/dev';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, removeMember, userIdOf } from './helpers/auth';
@@ -79,6 +79,10 @@ async function mappingRows(orgId: string, connectionId: string) {
 
 async function seedConnection(orgId: string): Promise<string> {
   return withOrg(t.db, orgId, async (tx) => {
+    const [owner] = await tx
+      .insert(projects)
+      .values({ orgId, name: `owner-${randomUUID()}`, repoPath: '' })
+      .returning({ id: projects.id });
     const [row] = await tx
       .insert(connections)
       .values({
@@ -87,6 +91,7 @@ async function seedConnection(orgId: string): Promise<string> {
         capabilities: { code: true, board: true },
         externalId: randomUUID(),
         accountName: 'other',
+        ownerProjectId: owner?.id ?? '',
       })
       .returning({ id: connections.id });
     return row?.id ?? '';

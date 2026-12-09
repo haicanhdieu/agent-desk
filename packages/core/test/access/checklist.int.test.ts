@@ -20,16 +20,24 @@ afterAll(async () => {
 
 const KEYS = ['connect_code_host', 'create_project', 'add_agent', 'add_rule'];
 let tick = 0;
+/** Connection id to its not yet adopted owner project. */
+const owners = new Map<string, string>();
 
 async function addConnection(
   tx: Tx,
   orgId: string,
   o: { code: boolean; board: boolean; status?: string },
 ): Promise<string> {
+  // A connection is owned by one project; the owner starts side-less and addProject adopts it.
+  const [owner] = await tx
+    .insert(projects)
+    .values({ orgId, name: 'owner', repoPath: '' })
+    .returning({ id: projects.id });
   const [c] = await tx
     .insert(connections)
     .values({
       orgId,
+      ownerProjectId: owner!.id,
       provider: 'fake',
       externalId: `fake-${randomUUID()}`,
       accountName: 'acme',
@@ -37,23 +45,30 @@ async function addConnection(
       status: o.status ?? 'active',
     })
     .returning({ id: connections.id });
+  owners.set(c!.id, owner!.id);
   return c!.id;
 }
 
 /** createdAt grows with each call so "newest" is deterministic. */
 async function addProject(tx: Tx, orgId: string, connId: string): Promise<string> {
   tick += 1;
-  const [p] = await tx
-    .insert(projects)
-    .values({
-      orgId,
-      name: `p${tick}`,
-      repoPath: `acme/${randomUUID()}`,
-      codeConnectionId: connId,
-      boardConnectionId: connId,
-      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, tick)),
-    })
-    .returning({ id: projects.id });
+  const repoPath = `acme/${randomUUID()}`;
+  const sides = {
+    name: `p${tick}`,
+    repoPath,
+    boardPath: repoPath,
+    codeConnectionId: connId,
+    boardConnectionId: connId,
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, tick)),
+  };
+  const adopt = owners.get(connId);
+  owners.delete(connId);
+  const [p] = adopt
+    ? await tx.update(projects).set(sides).where(eq(projects.id, adopt)).returning({ id: projects.id })
+    : await tx
+        .insert(projects)
+        .values({ orgId, ...sides })
+        .returning({ id: projects.id });
   return p!.id;
 }
 

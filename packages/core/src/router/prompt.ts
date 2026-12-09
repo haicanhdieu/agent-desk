@@ -45,10 +45,12 @@ export function renderPromptTemplate(
 /** The skill line or the custom prompt text, a newline, then the rendered template. */
 export function buildPrompt(p: PromptInput): string {
   const kind = p.ticketKind === 'pr' ? 'pull request' : 'issue';
+  // A project with no repository has an empty repo path: the line then names no repository.
+  const where = p.repoPath === '' ? '' : ` in ${oneLine(p.repoPath)}`;
   const first =
     'customPrompt' in p
       ? p.customPrompt
-      : `Use the skill "${oneLine(p.skillName)}" on ${kind} ${oneLine(p.ticketRef)} in ${oneLine(p.repoPath)}.`;
+      : `Use the skill "${oneLine(p.skillName)}" on ${kind} ${oneLine(p.ticketRef)}${where}.`;
   const body = renderPromptTemplate(p.template, { ticketUrl: p.ticketUrl, repository: p.repoPath, userArgs: p.args });
   return `${first}\n${body}`;
 }

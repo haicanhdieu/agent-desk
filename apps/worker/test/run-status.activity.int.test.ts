@@ -39,15 +39,20 @@ beforeAll(async () => {
   await c.connect();
   await c.query('begin');
   await c.query(`select set_config('app.org_id', $1, true)`, [ORG]);
-  const conn = await c.query<{ id: string }>(
-    `insert into connections (org_id, provider, capabilities, external_id, account_name)
-     values ($1, 'fake', '{"code":true,"board":true}', 'acct', 'acct') returning id`,
-    [ORG],
-  );
   const proj = await c.query<{ id: string }>(
     `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-     values ($1, 'demo', 'dev/demo', $2, $2) returning id`,
-    [ORG, conn.rows[0]?.id],
+     values ($1, 'demo', '', null, null) returning id`,
+    [ORG],
+  );
+  const conn = await c.query<{ id: string }>(
+    `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+     values ($1, 'fake', '{"code":true,"board":true}', 'acct', 'acct', $2) returning id`,
+    [ORG, proj.rows[0]?.id],
+  );
+  await c.query(
+    `update projects set repo_path = 'dev/demo', board_path = 'dev/demo', code_connection_id = $2,
+       board_connection_id = $2 where id = $1`,
+    [proj.rows[0]?.id, conn.rows[0]?.id],
   );
   await c.query('commit');
   await c.end();

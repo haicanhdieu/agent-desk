@@ -22,7 +22,6 @@ let db: Db;
 let dir: string;
 let kube: FakeKubeGateway;
 let config: Config;
-let connId: string;
 const secrets = new MemorySecretStore();
 const signals: { runId: string; signal: string }[] = [];
 const signaller: RunSignaller = { signalRun: async (runId, signal) => void signals.push({ runId, signal }) };
@@ -49,10 +48,20 @@ async function seedProject(
     const proj = await c.query<{ id: string }>(
       `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id,
          paused_keep_seconds, done_keep_seconds)
-       values ($1, $2, $4, $3, $3, $5, $6) returning id`,
-      [ORG, `p-${Math.random()}`, connId, `dev/demo-${Math.random()}`, keep.paused ?? 604800, keep.done ?? 86400],
+       values ($1, $2, '', null, null, $3, $4) returning id`,
+      [ORG, `p-${Math.random()}`, keep.paused ?? 604800, keep.done ?? 86400],
     );
     const projectId = proj.rows[0]?.id ?? '';
+    const k = await c.query<{ id: string }>(
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+      [ORG, `fake-${ORG}`, projectId],
+    );
+    await c.query(
+      `update projects set repo_path = $3, board_path = $3, code_connection_id = $2, board_connection_id = $2
+       where id = $1`,
+      [projectId, k.rows[0]?.id, `dev/demo-${Math.random()}`],
+    );
     const agent = await c.query<{ id: string }>(
       `insert into agents (org_id, project_id, name, model)
        values ($1, $2, 'claude', 'sonnet') returning id`,
@@ -122,14 +131,6 @@ beforeAll(async () => {
   await c.connect();
   await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'Acme', 'acme', now())`, [ORG]);
   await c.end();
-  connId = await asOwner(async (cl) => {
-    const conn = await cl.query<{ id: string }>(
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
-      [ORG, `fake-${ORG}`],
-    );
-    return conn.rows[0]?.id ?? '';
-  });
 }, 180_000);
 
 afterAll(async () => {

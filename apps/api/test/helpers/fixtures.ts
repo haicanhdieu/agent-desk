@@ -1,10 +1,14 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CreateProjectRequest } from '@agentdesk/contracts';
 import type { BoundConnection, PluginHost } from '@agentdesk/core';
+import { connections, projects, withOrg, type Db } from '@agentdesk/db';
 import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake/dev';
+import { eq } from 'drizzle-orm';
+import pg from 'pg';
+import { PLUGIN_HOST } from '../../src/providers/plugin-host.module';
 import type { TestApp } from './app';
 
 /** Listed by the wide fake repo set with default branch `develop` (every other repo uses `main`). */
@@ -46,15 +50,75 @@ export function wideFakeHost(host: PluginHost): PluginHost {
 }
 
 /** Installs the fake provider for the cookie's org and returns the connection id. */
-export async function installFake(t: TestApp, cookie: string): Promise<string> {
-  const inst = await t.app.inject({ method: 'POST', url: '/api/connections/fake/install', headers: { cookie } });
-  const cb = await t.app.inject({
-    method: 'GET',
-    url: installCallbackPath((inst.json() as { url: string }).url),
-    headers: { cookie },
+async function sessionOrg(t: TestApp, cookie: string): Promise<{ userId: string; orgId: string }> {
+  const me = await t.app.inject({ method: 'GET', url: '/api/me/access', headers: { cookie } });
+  if (me.statusCode !== 200) throw new Error(`/api/me/access answered ${me.statusCode}`);
+  const { userId } = me.json() as { userId: string };
+  // The member table has no row-level security: read it as the table owner (a user's first org).
+  const owner = new pg.Client({ connectionString: t.pg.ownerUrl });
+  await owner.connect();
+  try {
+    const found = await owner.query<{ organization_id: string }>(
+      'select organization_id from member where user_id = $1 order by created_at limit 1',
+      [userId],
+    );
+    const orgId = found.rows[0]?.organization_id;
+    if (orgId === undefined) throw new Error('the session user is a member of no org');
+    return { userId, orgId };
+  } finally {
+    await owner.end();
+  }
+}
+
+/**
+ * Seeds a fake connection owned by a project straight into the database: the org install route no longer creates
+ * connections (every connection is owned by a project). Without `projectId` a bare placeholder project owns it until
+ * `makeProject` hands the connection to the first real project that uses it.
+ */
+export async function installFake(t: TestApp, cookie: string, projectId?: string): Promise<string> {
+  const { userId, orgId } = await sessionOrg(t, cookie);
+  const ownerId = projectId ?? (await seedProjectWithConnections(t.db, { orgId })).projectId;
+  const id = await withOrg(t.db, orgId, async (tx) => {
+    const [conn] = await tx
+      .insert(connections)
+      .values({
+        orgId,
+        provider: 'fake',
+        capabilities: { code: true, board: true },
+        externalId: 'fake-1',
+        accountName: 'Fake account 1',
+        config: { method: 'app' },
+        linkedByUserId: userId,
+        ownerProjectId: ownerId,
+      })
+      .returning({ id: connections.id });
+    if (!conn) throw new Error('connection insert returned no row');
+    return conn.id;
   });
-  if (cb.statusCode !== 302) throw new Error(`fake install callback answered ${cb.statusCode}`);
-  return new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
+  // The credential the fake app install would have saved (the one its `app` method confirms for account fake-1).
+  await t.app
+    .get<PluginHost>(PLUGIN_HOST)
+    .saveCredential(orgId, id, { token: 'fake-secret-app1' }, randomBytes(32).toString('hex'));
+  return id;
+}
+
+/** Hands a connection that a bare placeholder project owns to the project that now uses it, and drops the placeholder. */
+async function adoptConnection(t: TestApp, cookie: string, connectionId: string, projectId: string): Promise<void> {
+  const { orgId } = await sessionOrg(t, cookie);
+  await withOrg(t.db, orgId, async (tx) => {
+    const [conn] = await tx
+      .select({ owner: connections.ownerProjectId })
+      .from(connections)
+      .where(eq(connections.id, connectionId));
+    if (!conn?.owner || conn.owner === projectId) return;
+    const [old] = await tx
+      .select({ repoPath: projects.repoPath, code: projects.codeConnectionId, board: projects.boardConnectionId })
+      .from(projects)
+      .where(eq(projects.id, conn.owner));
+    if (!old || old.repoPath !== '' || old.code !== null || old.board !== null) return;
+    await tx.update(connections).set({ ownerProjectId: projectId }).where(eq(connections.id, connectionId));
+    await tx.delete(projects).where(eq(projects.id, conn.owner));
+  });
 }
 
 /**
@@ -68,6 +132,8 @@ export function installCallbackPath(installUrl: string): string {
 }
 
 let seq = 0;
+/** Counts the projects `seedProjectWithConnections` makes, apart from `seq` which numbers the wide fake repos. */
+let seedSeq = 0;
 /** Creates a project on a unique repo path and returns { projectId, repoPath }. */
 export async function makeProject(
   t: TestApp,
@@ -83,7 +149,68 @@ export async function makeProject(
     payload: { connectionId, repoPath, triggerMode: 'webhook' },
   });
   if (res.statusCode !== 201) throw new Error(`project create failed: ${res.body}`);
-  return { projectId: (res.json() as { id: string }).id, repoPath };
+  const projectId = (res.json() as { id: string }).id;
+  await adoptConnection(t, cookie, connectionId, projectId);
+  return { projectId, repoPath };
+}
+
+interface SeedSide {
+  provider: string;
+  path: string;
+}
+
+/**
+ * Seeds a project straight into the database with its connections, every connection owned by that project
+ * (the order the owner check needs: project, then connection with `ownerProjectId`, then the project's sides).
+ * A null or absent side stays unset. `sameConnection` makes the board side reuse the code connection.
+ */
+export async function seedProjectWithConnections(
+  db: Db,
+  o: { orgId: string; code?: SeedSide | null; board?: SeedSide | null; sameConnection?: boolean },
+): Promise<{ projectId: string; codeConnectionId: string | null; boardConnectionId: string | null }> {
+  seedSeq += 1;
+  const seq = seedSeq;
+  return withOrg(db, o.orgId, async (tx) => {
+    const [project] = await tx
+      .insert(projects)
+      .values({ orgId: o.orgId, name: `seed-${seq}`, repoPath: '' })
+      .returning({ id: projects.id });
+    if (!project) throw new Error('project insert returned no row');
+    const connect = async (side: SeedSide, capabilities: { code: boolean; board: boolean }): Promise<string> => {
+      const [conn] = await tx
+        .insert(connections)
+        .values({
+          orgId: o.orgId,
+          provider: side.provider,
+          capabilities,
+          externalId: `seed-${seq}-${side.provider}-${capabilities.code ? 'code' : 'board'}`,
+          accountName: 'dev',
+          ownerProjectId: project.id,
+        })
+        .returning({ id: connections.id });
+      if (!conn) throw new Error('connection insert returned no row');
+      return conn.id;
+    };
+    const code = o.code ?? null;
+    const board = o.board ?? null;
+    const shared = o.sameConnection === true && code !== null && board !== null;
+    const codeConnectionId = code ? await connect(code, { code: true, board: shared }) : null;
+    const boardConnectionId = shared
+      ? codeConnectionId
+      : board
+        ? await connect(board, { code: false, board: true })
+        : null;
+    await tx
+      .update(projects)
+      .set({
+        repoPath: code?.path ?? '',
+        boardPath: board?.path ?? '',
+        codeConnectionId,
+        boardConnectionId,
+      })
+      .where(eq(projects.id, project.id));
+    return { projectId: project.id, codeConnectionId, boardConnectionId };
+  });
 }
 
 /**

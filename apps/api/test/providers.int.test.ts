@@ -60,6 +60,15 @@ async function sql<R extends Record<string, unknown> = Record<string, unknown>>(
   }
 }
 
+/** A project with no repository or board, to own a connection seeded straight into the table. */
+async function ownerProject(name: string): Promise<string> {
+  const rows = await sql<{ id: string }>(
+    "insert into projects (org_id, name, repo_path) values ($1, $2, '') returning id",
+    [orgId, name],
+  );
+  return rows[0]?.id ?? '';
+}
+
 const inject = (method: 'GET' | 'POST', url: string, cookie?: string, payload?: unknown) =>
   t.app.inject({ method, url, ...(cookie ? { headers: { cookie } } : {}), ...(payload ? { payload } : {}) });
 
@@ -503,9 +512,9 @@ describe('webhook availability on connection DTOs (BR-29, BR-30)', () => {
     // The fake board now carries webhook targets, so a connection with no known connect method stands for "cannot".
     const id = (
       await sql<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'github', '{"code":true,"board":true}', 'no-hook-1', 'no-hook') returning id`,
-        [orgId],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'github', '{"code":true,"board":true}', 'no-hook-1', 'no-hook', $2) returning id`,
+        [orgId, await ownerProject('no-hook-1')],
       )
     )[0]?.id;
     expect(await webhookOf(id ?? '')).toEqual({ delivery: 'none', available: false, reason: null });
@@ -605,9 +614,9 @@ describe('connection list', () => {
   it('a connection whose plugin is not installed lists as unavailable and is not deleted (BR-6)', async () => {
     const id = (
       await sql<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'gitlab', '{"code":true,"board":true}', 'gl-1', 'gitlab-co') returning id`,
-        [orgId],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'gitlab', '{"code":true,"board":true}', 'gl-1', 'gitlab-co', $2) returning id`,
+        [orgId, await ownerProject('gl-1')],
       )
     )[0]?.id;
     const listed = (await list(admin)).find((c) => c.id === id);
@@ -619,9 +628,9 @@ describe('connection list', () => {
   it('an existing App connection with no secret still lists working (BR-28)', async () => {
     const id = (
       await sql<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'github', '{"code":true,"board":true}', '4242', 'old-app') returning id`,
-        [orgId],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'github', '{"code":true,"board":true}', '4242', 'old-app', $2) returning id`,
+        [orgId, await ownerProject('4242')],
       )
     )[0]?.id;
     expect(await t.secrets.get(connectionSecretName(orgId, id ?? ''))).toBeNull();
@@ -635,9 +644,9 @@ describe('connection list', () => {
   it('capabilities are limited to what the installed plugin serves', async () => {
     const id = (
       await sql<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'fake-board', '{"code":true,"board":true}', 'fb-extra', 'extra') returning id`,
-        [orgId],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake-board', '{"code":true,"board":true}', 'fb-extra', 'extra', $2) returning id`,
+        [orgId, await ownerProject('fb-extra')],
       )
     )[0]?.id;
     expect((await list(admin)).find((c) => c.id === id)).toMatchObject({

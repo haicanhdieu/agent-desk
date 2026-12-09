@@ -27,6 +27,7 @@ import {
 import {
   connections,
   createDb,
+  projects,
   runEvents,
   runs,
   runTranscriptEntries,
@@ -249,16 +250,21 @@ beforeAll(async () => {
   await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'Acme', 'acme', now())`, [ORG]);
   await c.end();
   projectId = await asOwner(async (cl) => {
-    const conn = await cl.query<{ id: string }>(
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
-      [ORG, `fake-${ORG}`],
-    );
     const proj = await cl.query<{ id: string }>(
       `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, max_concurrent_runs,
          timeout_seconds)
-       values ($1, 'demo', 'dev/demo', $2, $2, 3, 900) returning id`,
-      [ORG, conn.rows[0]?.id],
+       values ($1, 'demo', '', null, null, 3, 900) returning id`,
+      [ORG],
+    );
+    const conn = await cl.query<{ id: string }>(
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+      [ORG, `fake-${ORG}`, proj.rows[0]?.id],
+    );
+    await cl.query(
+      `update projects set repo_path = 'dev/demo', board_path = 'dev/demo', code_connection_id = $2,
+         board_connection_id = $2 where id = $1`,
+      [proj.rows[0]?.id, conn.rows[0]?.id],
     );
     const pid = proj.rows[0]?.id ?? '';
     await cl.query(
@@ -762,10 +768,15 @@ describe('createRunSecretAndJob', () => {
   it('ignores a mapping on another connection of the org and one in another org', async () => {
     const ownerId = await makeOwner();
     const otherConnection = await asOwner(async (c) => {
+      const owning = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'other-conn-owner', '', null, null) returning id`,
+        [ORG],
+      );
       const r = await c.query<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
-        [ORG, `fake-other-${randomUUID()}`],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+        [ORG, `fake-other-${randomUUID()}`, owning.rows[0]?.id],
       );
       return r.rows[0]?.id ?? '';
     });
@@ -780,18 +791,23 @@ describe('createRunSecretAndJob', () => {
       otherOrg,
       `b-${otherOrg}`,
     ]);
-    const [otherOrgRow] = await withOrg(db, otherOrg, (tx) =>
-      tx
+    const [otherOrgRow] = await withOrg(db, otherOrg, async (tx) => {
+      const [owning] = await tx
+        .insert(projects)
+        .values({ orgId: otherOrg, name: 'other-org-owner', repoPath: '' })
+        .returning({ id: projects.id });
+      return tx
         .insert(connections)
         .values({
           orgId: otherOrg,
+          ownerProjectId: owning?.id,
           provider: 'fake',
           externalId: `fake-${otherOrg}`,
           accountName: 'dev',
           capabilities: { code: true, board: true },
         })
-        .returning({ id: connections.id }),
-    );
+        .returning({ id: connections.id });
+    });
     const otherOrgConnection = otherOrgRow?.id ?? '';
     await makeProviderUserMapping(db, otherOrg, {
       connectionId: otherOrgConnection,
@@ -1303,17 +1319,27 @@ describe('createRunSecretAndJob prompt', () => {
 
     it('an empty repository fails non-retryably and creates no Secret or Job', async () => {
       const runId = await seedRun('x');
-      await asOwner((c) => c.query(`update projects set repo_path = '' where id = $1`, [projectId]));
+      // projects_code_side_check makes an empty repo_path and a code connection mutually exclusive: the empty
+      // repository state is a null code side.
+      await asOwner((c) =>
+        c.query(`update projects set repo_path = '', code_connection_id = null where id = $1`, [projectId]),
+      );
       try {
         const err = await createRunActivities(deps())
           .createRunSecretAndJob(await ctxFor(runId))
           .catch((e: unknown) => e);
         expect(err).toBeInstanceOf(ApplicationFailure);
         expect((err as ApplicationFailure).nonRetryable).toBe(true);
+        expect((err as ApplicationFailure).message).toBe('no repository connected');
         expect(await kube.readSecret(`run-${runId}`)).toBeNull();
         expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
       } finally {
-        await asOwner((c) => c.query(`update projects set repo_path = 'dev/demo' where id = $1`, [projectId]));
+        await asOwner((c) =>
+          c.query(
+            `update projects set repo_path = 'dev/demo', code_connection_id = board_connection_id where id = $1`,
+            [projectId],
+          ),
+        );
       }
     });
 
@@ -2805,23 +2831,28 @@ describe('run activities on the plugin host', () => {
 
   beforeAll(async () => {
     await asOwner(async (c) => {
+      const proj = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id,
+           max_concurrent_runs, timeout_seconds)
+         values ($1, 'split', '', '', null, null, 3, 900) returning id`,
+        [ORG],
+      );
+      splitProject = proj.rows[0]?.id ?? '';
       const conn = async (externalId: string, caps: string) =>
         (
           await c.query<{ id: string }>(
-            `insert into connections (org_id, provider, capabilities, external_id, account_name)
-             values ($1, 'fake', $2, $3, 'dev') returning id`,
-            [ORG, caps, externalId],
+            `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+             values ($1, 'fake', $2, $3, 'dev', $4) returning id`,
+            [ORG, caps, externalId, splitProject],
           )
         ).rows[0]?.id ?? '';
       codeConnection = await conn(`split-code-${ORG}`, '{"code":true,"board":false}');
       boardConnection = await conn(`split-board-${ORG}`, '{"code":false,"board":true}');
-      const proj = await c.query<{ id: string }>(
-        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id,
-           max_concurrent_runs, timeout_seconds)
-         values ($1, 'split', 'dev/demo', 'board/demo', $2, $3, 3, 900) returning id`,
-        [ORG, codeConnection, boardConnection],
+      await c.query(
+        `update projects set repo_path = 'dev/demo', board_path = 'board/demo', code_connection_id = $2,
+           board_connection_id = $3 where id = $1`,
+        [splitProject, codeConnection, boardConnection],
       );
-      splitProject = proj.rows[0]?.id ?? '';
     });
   });
 

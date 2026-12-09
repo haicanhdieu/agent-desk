@@ -36,8 +36,8 @@ afterAll(async () => {
 /** Inserts one row for `orgId` into a table, referencing the A-org rows for foreign keys. */
 const inserts: Record<string, (tx: Tx, orgId: string) => Promise<unknown>> = {
   connections: (tx, o) =>
-    tx.execute(sql`insert into connections (org_id, provider, capabilities, external_id, account_name)
-      values (${o}, 'fake', '{"code":true,"board":true}', ${`x-${Math.random()}`}, 'acct')`),
+    tx.execute(sql`insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+      values (${o}, 'fake', '{"code":true,"board":true}', ${`x-${Math.random()}`}, 'acct', ${a.projectId})`),
   projects: (tx, o) =>
     tx.execute(sql`insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
       values (${o}, 'p', ${`r/${Math.random()}`}, ${a.connectionId}, ${a.connectionId})`),
@@ -671,3 +671,37 @@ describe('agent configuration columns (two orgs)', () => {
     ).toEqual([{ agent_id: null, id: a.ruleId }]);
   });
 });
+
+describe('connection owner and project side checks', () => {
+  it('org A cannot read org B connections by owner_project_id', async () => {
+    const asA = await withOrg(db, ORG_A, (tx) =>
+      tx.execute<{ id: string }>(sql`select id from connections where owner_project_id = ${b.projectId}`),
+    );
+    expect(asA.rows).toEqual([]);
+    const asB = await withOrg(db, ORG_B, (tx) =>
+      tx.execute<{ id: string }>(sql`select id from connections where owner_project_id = ${b.projectId}`),
+    );
+    expect(asB.rows.map((r) => r.id)).toContain(b.connectionId);
+  });
+
+  it('the per-side checks hold for the app role', async () => {
+    const insertSides = (repo: string, board: string, codeId: string | null, boardId: string | null) =>
+      pgCode0(
+        withOrg(db, ORG_A, (tx) =>
+          tx.execute(sql`insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id)
+            values (${ORG_A}, 'side', ${repo}, ${board}, ${codeId}, ${boardId})`),
+        ),
+      );
+    expect(await insertSides('', '', a.connectionId, null)).toBe('23514');
+    expect(await insertSides('r/x', '', null, null)).toBe('23514');
+    expect(await insertSides('', 'b/x', null, null)).toBe('23514');
+    expect(await insertSides('', '', null, null)).toBeUndefined();
+    expect(await insertSides('r/only', '', a.connectionId, null)).toBeUndefined();
+  });
+});
+
+const pgCode0 = (p: Promise<unknown>) =>
+  p.then(
+    () => undefined,
+    (e: unknown) => pgCode(e),
+  );

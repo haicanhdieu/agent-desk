@@ -137,6 +137,8 @@ export class SkillsService {
       return { ...row, configured };
     });
     if (!row) throw new NotFoundException('Project not found');
+    // Placeholder until project-scoped skills read through the project's own connection (Task 9).
+    if (row.codeConnectionId === null) throw new ConflictException('no repository connected');
     const bound = await this.pluginHost.load(org.orgId, row.codeConnectionId);
     if (!bound) throw new NotFoundException('Project not found');
     // Every configured agent gets links, in the folder its own CLI loads; reads follow the default agent's folders.

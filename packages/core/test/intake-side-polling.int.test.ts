@@ -148,10 +148,22 @@ async function seed(modes: { board: Mode; code: Mode }, like?: Seed): Promise<Se
     await copyRoleTemplates(tx, orgId);
     const roleIds: Record<string, string> = {};
     for (const r of await tx.select({ id: roles.id, key: roles.key }).from(roles)) roleIds[r.key] = r.id;
+    const [owned] = await tx
+      .insert(projects)
+      .values({
+        orgId,
+        name: repoPath,
+        repoPath: '',
+        boardPath: '',
+        triggerMode: modes.board,
+        codeTriggerMode: modes.code,
+      })
+      .returning({ id: projects.id });
     const [board] = await tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: owned!.id,
         provider: 'fake',
         externalId: boardExternalId,
         accountName: 'acme',
@@ -162,6 +174,7 @@ async function seed(modes: { board: Mode; code: Mode }, like?: Seed): Promise<Se
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: owned!.id,
         provider: 'fake',
         externalId: codeExternalId,
         accountName: 'acme-code',
@@ -180,17 +193,14 @@ async function seed(modes: { board: Mode; code: Mode }, like?: Seed): Promise<Se
       });
     }
     const [p] = await tx
-      .insert(projects)
-      .values({
-        orgId,
-        name: repoPath,
+      .update(projects)
+      .set({
         repoPath,
         boardPath,
         codeConnectionId: code!.id,
         boardConnectionId: board!.id,
-        triggerMode: modes.board,
-        codeTriggerMode: modes.code,
       })
+      .where(eq(projects.id, owned!.id))
       .returning({ id: projects.id });
     const [a] = await tx
       .insert(agents)
@@ -222,21 +232,51 @@ async function seedSameOrg(first: Seed, modes: { board: Mode; code: Mode }): Pro
   seq += 1;
   const repoPath = `acme/app-${seq}`;
   const projectId = await withOrg(db, first.orgId, async (tx) => {
-    const conns = await tx.select({ id: connections.id, externalId: connections.externalId }).from(connections);
-    const boardConn = conns.find((c) => c.externalId === first.boardExternalId);
-    const codeConn = conns.find((c) => c.externalId === first.codeExternalId);
-    const [p] = await tx
+    // Connections are owned by one project, so the second project holds its own rows for the same installations.
+    const [owned] = await tx
       .insert(projects)
       .values({
         orgId: first.orgId,
         name: repoPath,
-        repoPath,
-        boardPath: first.boardPath,
-        codeConnectionId: codeConn!.id,
-        boardConnectionId: boardConn!.id,
+        repoPath: '',
+        boardPath: '',
         triggerMode: modes.board,
         codeTriggerMode: modes.code,
       })
+      .returning({ id: projects.id });
+    const own = async (externalId: string, accountName: string) => {
+      const [c] = await tx
+        .insert(connections)
+        .values({
+          orgId: first.orgId,
+          ownerProjectId: owned!.id,
+          provider: 'fake',
+          externalId,
+          accountName,
+          capabilities: { code: true, board: true },
+        })
+        .returning({ id: connections.id });
+      await tx.insert(providerUserMappings).values({
+        orgId: first.orgId,
+        connectionId: c!.id,
+        providerUserId: first.author,
+        label: first.author,
+        userId: first.ownerId,
+        createdBy: first.ownerId,
+      });
+      return c!;
+    };
+    const boardConn = await own(first.boardExternalId, 'acme');
+    const codeConn = await own(first.codeExternalId, 'acme-code');
+    const [p] = await tx
+      .update(projects)
+      .set({
+        repoPath,
+        boardPath: first.boardPath,
+        codeConnectionId: codeConn.id,
+        boardConnectionId: boardConn.id,
+      })
+      .where(eq(projects.id, owned!.id))
       .returning({ id: projects.id });
     const [a] = await tx
       .insert(agents)

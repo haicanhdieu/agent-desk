@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connections, createDb, providerUserMappings, user, withOrg, type Db } from '../src';
+import { connections, createDb, projects, providerUserMappings, user, withOrg, type Db } from '../src';
 import { makeProviderUserMapping, startPg, type TestPg } from './helpers/pg';
 import { ORG_A, ORG_B, seedOrg, type SeededOrg } from './helpers/seed';
 
@@ -24,10 +24,16 @@ const newUser = async (): Promise<string> => {
 
 const newConnection = async (orgId: string): Promise<string> =>
   withOrg(db, orgId, async (tx) => {
+    const [owner] = await tx
+      .insert(projects)
+      .values({ orgId, name: `owner-${randomUUID()}`, repoPath: '' })
+      .returning({ id: projects.id });
+    if (!owner) throw new Error('no owner project');
     const [row] = await tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: owner.id,
         provider: 'fake',
         capabilities: { code: true, board: true },
         externalId: `x-${randomUUID()}`,

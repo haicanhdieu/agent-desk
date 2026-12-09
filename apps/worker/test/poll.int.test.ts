@@ -224,6 +224,34 @@ const codeFeed = (all: BoardEvent[]) => async (cursor: PollCursor) => {
   };
 };
 
+describe('pollOnce: projects with one side not set', () => {
+  const inboundOf = (s: Seed) =>
+    withOrg(db, s.orgId, (tx) => tx.select().from(inboundEvents).where(eq(inboundEvents.projectId, s.projectId)));
+
+  it('a board-only project has no code poll and records nothing', async () => {
+    reset();
+    const s = await seed({ only: 'board', codeMode: 'polling' });
+    await comment(s);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(codePollInputs).toHaveLength(0);
+    expect(await cursorsOf(s, 'code')).toHaveLength(0);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(await inboundOf(s)).toHaveLength(0);
+  });
+
+  it('a repo-only project polls pull requests and no board', async () => {
+    reset();
+    const s = await seed({ only: 'code' });
+    await comment(s);
+    codePollImpl = codeFeed([]);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollInputs).toHaveLength(0);
+    expect(codePollInputs).toHaveLength(1);
+    expect(codePollInputs[0]!.repoPath).toBe(s.repoPath);
+    expect(await cursorsOf(s, 'code')).toHaveLength(1);
+  });
+});
+
 describe('pollOnce: mixed projects (board and code on different connections)', () => {
   it('a mixed project keeps separate board and code cursors', async () => {
     reset();
@@ -350,6 +378,8 @@ async function seed(
     codeInterval?: number;
     role?: 'member' | 'viewer' | 'none';
     mixed?: boolean;
+    /** Set only one side: `code` is a repository-only project, `board` a board-only one. */
+    only?: 'board' | 'code';
   } = {},
 ): Promise<Seed> {
   seq += 1;
@@ -359,10 +389,24 @@ async function seed(
   const repoPath = `acme/poll-${seq}`;
   const connectionIds: string[] = [];
   const projectId = await withOrg(db, orgId, async (tx) => {
+    // The project is created with no sides; its connections belong to it and its sides are set after.
+    const [p] = await tx
+      .insert(projects)
+      .values({
+        orgId,
+        name: repoPath,
+        repoPath: '',
+        triggerMode: over.mode ?? 'polling',
+        pollIntervalSeconds: over.interval ?? 300,
+        codeTriggerMode: over.codeMode ?? over.mode ?? 'polling',
+        codePollIntervalSeconds: over.codeInterval ?? over.interval ?? 300,
+      })
+      .returning({ id: projects.id });
     const [conn] = await tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: p!.id,
         provider: 'fake',
         externalId: `fake-${orgId}`,
         accountName: 'acme',
@@ -375,6 +419,7 @@ async function seed(
           .insert(connections)
           .values({
             orgId,
+            ownerProjectId: p!.id,
             provider: 'fake',
             externalId: `fake-code-${orgId}`,
             accountName: 'acme-code',
@@ -383,20 +428,17 @@ async function seed(
           .returning({ id: connections.id })
       : [conn];
     connectionIds.push(...new Set([conn!.id, codeConn!.id]));
-    const [p] = await tx
-      .insert(projects)
-      .values({
-        orgId,
-        name: repoPath,
-        repoPath,
-        codeConnectionId: codeConn!.id,
-        boardConnectionId: conn!.id,
-        triggerMode: over.mode ?? 'polling',
-        pollIntervalSeconds: over.interval ?? 300,
-        codeTriggerMode: over.codeMode ?? over.mode ?? 'polling',
-        codePollIntervalSeconds: over.codeInterval ?? over.interval ?? 300,
+    const codeId = over.only === 'board' ? null : codeConn!.id;
+    const boardId = over.only === 'code' ? null : conn!.id;
+    await tx
+      .update(projects)
+      .set({
+        codeConnectionId: codeId,
+        boardConnectionId: boardId,
+        repoPath: codeId === null ? '' : repoPath,
+        boardPath: boardId === null ? '' : repoPath,
       })
-      .returning({ id: projects.id });
+      .where(eq(projects.id, p!.id));
     const [a] = await tx
       .insert(agents)
       .values({ orgId, projectId: p!.id, name: 'default', model: 'sonnet' })

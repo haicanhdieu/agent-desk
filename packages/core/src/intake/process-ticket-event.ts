@@ -93,7 +93,8 @@ async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectCon
     .from(projects)
     .where(eq(projects.id, projectId))
     .limit(1);
-  if (!proj) return undefined;
+  // A side that is not set means the project takes no events (see `hasBothSides`).
+  if (!proj || proj.boardConnectionId === null || proj.codeConnectionId === null) return undefined;
   const rows = await tx
     .select()
     .from(connections)
@@ -269,6 +270,8 @@ async function processForProject(
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
 ): Promise<IntakeResult> {
+  // A project with no repository or no board takes no events: nothing is recorded, fetched or posted.
+  if (!(await hasBothSides(deps, target))) return { outcome: 'ignored_unknown_project' };
   const prefetched = await prefetchTicket(deps, event, channel, target);
   const routed = await withOrg(deps.db, target.orgId, (tx) => routeInTx(deps, tx, event, channel, target, prefetched));
   if (routed.notice) await postOwnerNotice(deps, routed.notice);
@@ -281,6 +284,19 @@ async function processForProject(
     await deps.startRun(target.orgId, result.runId);
   }
   return result;
+}
+
+/** False when the project is gone or has no code or no board connection set. Reads only; writes nothing. */
+async function hasBothSides(deps: IntakeDeps, target: { orgId: string; projectId: string }): Promise<boolean> {
+  const [proj] = await withOrg(deps.db, target.orgId, (tx) =>
+    tx
+      .select({ code: projects.codeConnectionId, board: projects.boardConnectionId })
+      .from(projects)
+      .where(eq(projects.id, target.projectId))
+      .limit(1),
+  );
+  // A project that no longer exists keeps its recorded `ignored_unknown_project` decision in the routing transaction.
+  return !proj || (proj.code !== null && proj.board !== null);
 }
 
 const REPLY_OUTCOME = {

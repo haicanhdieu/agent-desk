@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { connections, createDb, webhookTargets, withOrg, type Db } from '@agentdesk/db';
+import { connections, createDb, projects, webhookTargets, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { PluginError, type ConnectPart, type ProviderRuntime } from '@agentdesk/plugin-sdk';
 import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
@@ -68,19 +68,24 @@ function setup(over: Partial<ConnectPart>) {
 
 async function seed(host: ReturnType<typeof setup>['host']): Promise<{ orgId: string; connectionId: string }> {
   const orgId = randomUUID();
-  const [inserted] = await withOrg(db, orgId, (tx) =>
-    tx
+  const [inserted] = await withOrg(db, orgId, async (tx) => {
+    const [owner] = await tx
+      .insert(projects)
+      .values({ orgId, name: 'owner', repoPath: '' })
+      .returning({ id: projects.id });
+    return tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: owner!.id,
         provider: 'alpha',
         externalId: `ext-${orgId}`,
         accountName: 'acme',
         capabilities: { code: true, board: false },
         config: { method: 'token' },
       })
-      .returning(),
-  );
+      .returning();
+  });
   if (!inserted) throw new Error('seed failed');
   await host.saveCredential(orgId, inserted.id, { token: 't' }, SECRET);
   return { orgId, connectionId: inserted.id };

@@ -122,6 +122,8 @@ export function createSetupTestActivities(deps: SetupTestActivityDeps): SetupTes
     if (!row) throw ApplicationFailure.nonRetryable('setup test not found');
     // Ended (or already finished) while the workflow was starting: nothing to create, and no token to mint.
     if (row.endedAt !== null || !isLive(row.status)) return;
+    // A project whose repository was removed has nothing to check out.
+    if (row.codeConnectionId === null) throw ApplicationFailure.nonRetryable('no repository connected');
     if (!row.defaultBranch) throw ApplicationFailure.nonRetryable('the project has no default branch to check out');
     const script = row.script ?? '';
     const name = setupTestJobName(ref.setupTestId);

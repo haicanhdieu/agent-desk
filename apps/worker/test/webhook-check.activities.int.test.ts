@@ -8,7 +8,7 @@ import {
   stubProviderPackage,
   type PluginHost,
 } from '@agentdesk/core';
-import { createDb, webhookTargets, withOrg, connections, type Db } from '@agentdesk/db';
+import { createDb, webhookTargets, withOrg, connections, projects, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -106,11 +106,17 @@ async function seedConnection(
   orgId: string,
   o: { provider?: string; method?: string; webhookReason?: string } = {},
 ): Promise<string> {
-  const [row] = await withOrg(db, orgId, (tx) =>
-    tx
+  // Owned by a project with no sides of its own (a null side is skipped by the webhook check).
+  const [row] = await withOrg(db, orgId, async (tx) => {
+    const [owning] = await tx
+      .insert(projects)
+      .values({ orgId, name: `owner-${randomUUID()}`, repoPath: '' })
+      .returning({ id: projects.id });
+    return tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: owning?.id,
         provider: o.provider ?? 'alpha',
         externalId: `ext-${randomUUID()}`,
         accountName: 'acme',
@@ -118,8 +124,8 @@ async function seedConnection(
         config: { method: o.method ?? 'token' },
         ...(o.webhookReason ? { webhookReason: o.webhookReason } : {}),
       })
-      .returning({ id: connections.id }),
-  );
+      .returning({ id: connections.id });
+  });
   if (!row) throw new Error('seed failed');
   await host().saveCredential(orgId, row.id, { token: 't' }, SECRET);
   return row.id;
@@ -127,7 +133,14 @@ async function seedConnection(
 
 async function seedProject(
   orgId: string,
-  p: { repo: string; board: string; code: string; boardPath: string; boardMode: string; codeMode: string },
+  p: {
+    repo: string;
+    board: string | null;
+    code: string | null;
+    boardPath: string;
+    boardMode: string;
+    codeMode: string;
+  },
 ): Promise<void> {
   await asOwner(orgId, (c) =>
     c.query(
@@ -329,6 +342,32 @@ describe('webhook check activities', () => {
       c.query(`update webhook_targets set reason = 'unavailable' where connection_id = $1`, [conn]),
     );
     expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: conn })).toEqual([]);
+  });
+
+  it('a project with a side not set asks only for the side that is set', async () => {
+    const org = randomUUID();
+    const conn = await seedConnection(org);
+    await seedProject(org, {
+      repo: 'dev/solo',
+      code: conn,
+      board: null,
+      boardPath: '',
+      codeMode: 'webhook',
+      boardMode: 'webhook',
+    });
+    await seedProject(org, {
+      repo: '',
+      code: null,
+      board: conn,
+      boardPath: 'board-solo',
+      codeMode: 'webhook',
+      boardMode: 'webhook',
+    });
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: conn })).toEqual([
+      'board-solo',
+      'dev/solo',
+    ]);
+    expect(await listConnectionsNeedingCheck(lister(), { orgId: org })).toEqual([conn]);
   });
 
   it('a connection that is not in the org is a non-retryable failure', async () => {

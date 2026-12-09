@@ -44,25 +44,31 @@ async function makeUser(handle: string): Promise<string> {
 
 async function makeProject(orgId: string): Promise<string> {
   return withOrg(db, orgId, async (tx) => {
+    const [owned] = await tx
+      .insert(projects)
+      .values({ orgId, name: 'app', repoPath: '' })
+      .returning({ id: projects.id });
     const [conn] = await tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: owned!.id,
         provider: 'fake',
         externalId: `fake-${orgId}`,
         accountName: 'acme',
         capabilities: { code: true, board: true },
       })
       .returning({ id: connections.id });
+    const repoPath = `acme/${randomUUID()}`;
     const [p] = await tx
-      .insert(projects)
-      .values({
-        orgId,
-        name: 'app',
-        repoPath: `acme/${randomUUID()}`,
+      .update(projects)
+      .set({
+        repoPath,
+        boardPath: repoPath,
         codeConnectionId: conn!.id,
         boardConnectionId: conn!.id,
       })
+      .where(eq(projects.id, owned!.id))
       .returning({ id: projects.id });
     return p!.id;
   });

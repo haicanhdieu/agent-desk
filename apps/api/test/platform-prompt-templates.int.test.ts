@@ -72,6 +72,8 @@ const pointers = (res: { json: () => unknown }): string[] =>
 
 async function seedProject(orgId: string, name: string): Promise<string> {
   return withOrg(t.db, orgId, async (tx) => {
+    const [project] = await tx.insert(projects).values({ orgId, name, repoPath: '' }).returning({ id: projects.id });
+    const projectId = project?.id ?? '';
     const [conn] = await tx
       .insert(connections)
       .values({
@@ -80,19 +82,19 @@ async function seedProject(orgId: string, name: string): Promise<string> {
         capabilities: { code: true, board: true },
         externalId: randomUUID(),
         accountName: 'dev',
+        ownerProjectId: projectId,
       })
       .returning({ id: connections.id });
-    const [project] = await tx
-      .insert(projects)
-      .values({
-        orgId,
-        name,
+    await tx
+      .update(projects)
+      .set({
         repoPath: `dev/${name.toLowerCase()}`,
-        codeConnectionId: conn?.id ?? '',
-        boardConnectionId: conn?.id ?? '',
+        boardPath: `dev/${name.toLowerCase()}`,
+        codeConnectionId: conn?.id ?? null,
+        boardConnectionId: conn?.id ?? null,
       })
-      .returning({ id: projects.id });
-    return project?.id ?? '';
+      .where(eq(projects.id, projectId));
+    return projectId;
   });
 }
 

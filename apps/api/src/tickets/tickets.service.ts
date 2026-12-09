@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { inboundEvents, projects, runs, withOrg, type Db } from '@agentdesk/db';
@@ -126,9 +126,11 @@ export class TicketsService {
 
   private async lookup(
     orgId: string,
-    row: { repoPath: string; codeConnectionId: string },
+    row: { repoPath: string; codeConnectionId: string | null },
     refs: string[],
   ): Promise<{ states: Record<string, PrState>; unresolved: string[] }> {
+    // Placeholder until ticket reads go through the project's own connection (Task 9).
+    if (row.codeConnectionId === null) throw new ConflictException('no repository connected');
     const bound = await this.host.load(orgId, row.codeConnectionId);
     if (!bound) throw new ConnectionUnavailableError();
     return bound.code().changeRequestStates({ repoPath: row.repoPath, refs });

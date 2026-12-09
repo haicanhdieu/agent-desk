@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { connections, createDb, withOrg, type Db } from '@agentdesk/db';
+import { connections, createDb, projects, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { PluginError, type CodePart, type Credential } from '@agentdesk/plugin-sdk';
 import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
@@ -28,18 +28,23 @@ const NOW = new Date('2026-01-01T00:00:30Z');
 
 async function seedConnection(): Promise<HostConnectionRow> {
   const orgId = randomUUID();
-  const [inserted] = await withOrg(db, orgId, (tx) =>
-    tx
+  const [inserted] = await withOrg(db, orgId, async (tx) => {
+    const [owner] = await tx
+      .insert(projects)
+      .values({ orgId, name: 'owner', repoPath: '' })
+      .returning({ id: projects.id });
+    return tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: owner!.id,
         provider: 'alpha',
         externalId: `ext-${orgId}`,
         accountName: 'acme',
         capabilities: { code: true, board: false },
       })
-      .returning(),
-  );
+      .returning();
+  });
   if (!inserted) throw new Error('seed failed');
   return {
     id: inserted.id,

@@ -314,7 +314,9 @@ export class ProjectsService {
   /** Browser URL and provider of each project's repo, read from the code connection (RLS-scoped) and its adapter. */
   /** Both connections of every project, read in the caller's transaction (RLS-scoped). */
   private async connectionsOf(tx: Tx, rows: ProjectRow[]): Promise<Map<string, ConnectionRow>> {
-    const ids = [...new Set(rows.flatMap((r) => [r.codeConnectionId, r.boardConnectionId]))];
+    const ids = [
+      ...new Set(rows.flatMap((r) => [r.codeConnectionId, r.boardConnectionId]).filter((id) => id !== null)),
+    ];
     const found = ids.length === 0 ? [] : await tx.select().from(connections).where(inArray(connections.id, ids));
     return new Map(found.map((c) => [c.id, c]));
   }
@@ -338,7 +340,7 @@ export class ProjectsService {
     const links = new Map<string, RepoLink>();
     for (const row of rows) {
       const none: RepoLink = { repoUrl: null, skillFileBaseUrl: null };
-      const conn = conns.get(row.codeConnectionId);
+      const conn = row.codeConnectionId === null ? undefined : conns.get(row.codeConnectionId);
       const code = conn ? await boundOf(conn) : null;
       if (!code) {
         links.set(row.id, none);
@@ -446,8 +448,8 @@ export class ProjectsService {
 
   private toDto(row: ProjectRow, ctx: DtoContext, repo: RepoLink): ProjectDto {
     const counts = ctx.counts.get(row.id);
-    const code = ctx.conns.get(row.codeConnectionId);
-    const board = ctx.conns.get(row.boardConnectionId);
+    const code = row.codeConnectionId === null ? undefined : ctx.conns.get(row.codeConnectionId);
+    const board = row.boardConnectionId === null ? undefined : ctx.conns.get(row.boardConnectionId);
     const health = (c: ConnectionRow | undefined): ConnectionHealth =>
       c ? connectionHealth(c, this.host.registry) : 'unavailable';
     return {
@@ -458,8 +460,9 @@ export class ProjectsService {
       skillFileBaseUrl: repo.skillFileBaseUrl,
       defaultBranch: row.defaultBranch,
       codeProvider: code?.provider ?? null,
-      codeConnectionId: row.codeConnectionId,
-      boardConnectionId: row.boardConnectionId,
+      // Placeholder until the project DTO carries nullable sides (Task 4): a null side maps to ''.
+      codeConnectionId: row.codeConnectionId ?? '',
+      boardConnectionId: row.boardConnectionId ?? '',
       boardProvider: board?.provider ?? null,
       boardPath: row.boardPath,
       codeHealth: health(code),
@@ -655,11 +658,13 @@ export class ProjectsService {
     if (!boardSaved && !codeSaved) return;
     const toRegister: WebhookTarget[] = [];
     if (boardSaved) {
+      if (row.boardConnectionId === null) throw new NotFoundException('Connection not found');
       const bound = await this.host.load(orgId, row.boardConnectionId);
       if (!bound) throw new NotFoundException('Connection not found');
       toRegister.push({ side: 'board', bound, path: row.boardPath || row.repoPath });
     }
     if (codeSaved) {
+      if (row.codeConnectionId === null) throw new NotFoundException('Connection not found');
       const bound = await this.host.load(orgId, row.codeConnectionId);
       if (!bound) throw new NotFoundException('Connection not found');
       toRegister.push({ side: 'code', bound, path: row.repoPath });
@@ -980,6 +985,8 @@ export class ProjectsService {
   private async sideHealth(tx: Tx, row: ProjectRow, side: TicketSide, oneConnection: boolean): Promise<TriggerSideDto> {
     const setting = sidesOf(row)[side];
     const connectionId = side === 'board' ? row.boardConnectionId : row.codeConnectionId;
+    // Placeholder until the trigger status handles a missing side (Task 4).
+    if (connectionId === null) throw new NotFoundException('Connection not found');
     const path = side === 'board' ? row.boardPath || row.repoPath : row.repoPath;
     const [conn] = await tx.select().from(connections).where(eq(connections.id, connectionId)).limit(1);
     const provider = conn ? this.host.registry.get(conn.provider) : undefined;

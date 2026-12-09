@@ -109,7 +109,9 @@ async function uncheckedPaths(
       .map((c) => c.id),
   );
   const wanted = new Map<string, Set<string>>();
-  const want = (connectionId: string, path: string): void => {
+  const want = (connectionId: string | null, path: string): void => {
+    // A side that is not set (no connection) has no hook to check.
+    if (connectionId === null) return;
     if (onlyConnectionId && connectionId !== onlyConnectionId) return;
     if (!checkable.has(connectionId)) return;
     wanted.set(connectionId, (wanted.get(connectionId) ?? new Set()).add(path));

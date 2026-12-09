@@ -287,8 +287,10 @@ interface RunDetails {
   runnerSize: ResourceVector | null;
   orgSlug: string | null;
   /** The project's connections: the plugins behind them do the provider work. */
-  codeConnectionId: string;
-  boardConnectionId: string;
+  /** Null when the project has no repository connected. */
+  codeConnectionId: string | null;
+  /** Null when the project has no board connected. */
+  boardConnectionId: string | null;
   /** Where tickets live on the board connection. */
   boardPath: string;
   /** Which connection the ticket came from: results and status comments go there. */
@@ -422,8 +424,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
       })
       .from(runs)
       .innerJoin(projects, eq(projects.id, runs.projectId))
-      .innerJoin(code, eq(code.id, projects.codeConnectionId))
-      .innerJoin(board, eq(board.id, projects.boardConnectionId))
+      // A project may have no repository or no board: its run still loads, and what needs the missing side refuses.
+      .leftJoin(code, eq(code.id, projects.codeConnectionId))
+      .leftJoin(board, eq(board.id, projects.boardConnectionId))
       .leftJoin(agents, eq(agents.id, runs.agentId))
       .where(eq(runs.id, runId));
     if (!r) return null;
@@ -493,6 +496,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   };
 
   const codeOf = async (orgId: string, d: RunDetails): Promise<BoundCode> => {
+    if (d.codeConnectionId === null) throw ApplicationFailure.nonRetryable('no repository connected');
     const connection = await deps.host.load(orgId, d.codeConnectionId);
     if (!connection) throw ApplicationFailure.nonRetryable('the code connection of the project was not found');
     return connection.code();
@@ -701,6 +705,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
     if (!resume && d.orgStatus === 'suspended') {
       throw ApplicationFailure.nonRetryable('the organization is suspended', 'OrgSuspended');
     }
+    // A run starts and resumes on a repository: a project whose repository was removed refuses both.
+    if (d.codeConnectionId === null) throw ApplicationFailure.nonRetryable('no repository connected');
     // The first start renders the ticket prompt, which needs the ticket URL and the repository. A resume builds no
     // prompt (the pod resumes its session), so an older run without a URL still resumes.
     if (!resume && (!d.ticketUrl || !d.repoPath)) {
@@ -1001,6 +1007,9 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         const code = await codeOf(ctx.orgId, d);
         ({ commentId } = await code.commentOnChangeRequest({ repoPath: d.repoPath, ref: d.ticketRef, text }));
       } else {
+        if (d.boardConnectionId === null) {
+          throw ApplicationFailure.nonRetryable('the board connection of the project was not found');
+        }
         const connection = await deps.host.load(ctx.orgId, d.boardConnectionId);
         if (!connection) throw ApplicationFailure.nonRetryable('the board connection of the project was not found');
         ({ commentId } = await connection.board().comment({ boardPath: d.boardPath, ref: d.ticketRef, text }));

@@ -345,6 +345,7 @@ describe('run reads', () => {
         .from(projects)
         .where(eq(projects.id, projectId));
       if (!p) throw new Error('no project');
+      if (p.id === null || p.code === null) throw new Error('project has no connections');
       const [board] = await tx
         .select({ provider: connections.provider })
         .from(connections)
