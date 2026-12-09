@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ScheduleNotFoundError, WorkflowNotFoundError, type Client } from '@temporalio/client';
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
@@ -37,7 +37,6 @@ import {
   type UpdateProjectRequest,
 } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
-import { isUniqueViolation } from '../common/pg-errors';
 import {
   SIGNAL,
   browserRepoUrl,
@@ -106,6 +105,8 @@ interface SideBody {
 }
 
 const DEFAULT_POLL_SECONDS = 600;
+/** The name of a project created without one (Agent call: it has no repository path to borrow a name from). */
+const DEFAULT_PROJECT_NAME = 'New project';
 
 /** The project's two sides as stored. */
 function sidesOf(row: ProjectRow): { board: SideSetting; code: SideSetting } {
@@ -177,10 +178,6 @@ function webhookProblem(side: TicketSide, detail: string, reason: WebhookReason 
 }
 
 /** Whether the connection offers the capability and the installed plugin serves it. */
-function offers(bound: BoundConnection, part: 'code' | 'board'): boolean {
-  return bound.row.capabilities[part] && (bound.provider?.capabilities[part] ?? false);
-}
-
 /** Strict `owner/name`: two segments of [A-Za-z0-9._-], none of them '.' or '..'. */
 export function assertRepoPathShape(repoPath: string): void {
   const parts = repoPath.split('/');
@@ -455,16 +452,16 @@ export class ProjectsService {
     return {
       id: row.id,
       name: row.name,
-      repoPath: row.repoPath,
+      // The db keeps '' for a missing side; the DTO says null.
+      repoPath: row.repoPath === '' ? null : row.repoPath,
       repoUrl: repo.repoUrl,
       skillFileBaseUrl: repo.skillFileBaseUrl,
       defaultBranch: row.defaultBranch,
       codeProvider: code?.provider ?? null,
-      // Placeholder until the project DTO carries nullable sides (Task 4): a null side maps to ''.
-      codeConnectionId: row.codeConnectionId ?? '',
-      boardConnectionId: row.boardConnectionId ?? '',
+      codeConnectionId: row.codeConnectionId,
+      boardConnectionId: row.boardConnectionId,
       boardProvider: board?.provider ?? null,
-      boardPath: row.boardPath,
+      boardPath: row.boardPath === '' ? null : row.boardPath,
       codeHealth: health(code),
       boardHealth: health(board),
       boardAccountName: board?.accountName ?? null,
@@ -485,9 +482,9 @@ export class ProjectsService {
       createdAt: row.createdAt.toISOString(),
       counts: { needsYou: counts?.needsYou ?? 0, running: counts?.running ?? 0, queued: counts?.queued ?? 0 },
       lastRunAt: counts?.lastRunAt?.toISOString() ?? null,
-      // A connection that migration 0063 deleted leaves no row to load.
-      boardConnectionMissing: board === undefined,
-      codeConnectionMissing: code === undefined,
+      // A connection that migration 0063 deleted leaves no row to load; a null side is not missing.
+      boardConnectionMissing: row.boardConnectionId !== null && board === undefined,
+      codeConnectionMissing: row.codeConnectionId !== null && code === undefined,
     };
   }
 
@@ -673,105 +670,51 @@ export class ProjectsService {
   }
 
   async create(org: OrgContext, body: CreateProjectRequest): Promise<ProjectDto> {
-    assertRepoPathShape(body.repoPath);
-    // The schema guarantees exactly one of the two; `connectionId` is the deprecated alias.
-    const codeConnectionId = body.codeConnectionId ?? body.connectionId;
-    if (codeConnectionId === undefined) throw new NotFoundException('Connection not found');
-    // Without a board connection the board is the code connection's own, at the repository's path (BR-28).
-    const boardConnectionId = body.boardConnectionId ?? codeConnectionId;
-    const boardPath = body.boardPath ?? body.repoPath;
-    // Both connections must be in the session org before anything else is said about them (404, never 403).
-    const code = await this.host.load(org.orgId, codeConnectionId);
-    const board = boardConnectionId === codeConnectionId ? code : await this.host.load(org.orgId, boardConnectionId);
-    if (!code || !board) throw new NotFoundException('Connection not found');
-    if (!offers(code, 'code'))
-      throw connectionProblem('codeConnectionId', 'this connection does not offer repositories');
-    if (!offers(board, 'board')) throw connectionProblem('boardConnectionId', 'this connection does not offer a board');
-    // An omitted mode is Polling; with one connection the board value sets both sides.
-    const sameConnection = boardConnectionId === codeConnectionId;
-    const sides = resolveSides(sameConnection, null, body);
-    if (!board.provider?.manifest.intake.some((mode) => mode === sides.board.mode)) {
-      throw connectionProblem('triggerMode', 'the board does not support this trigger mode');
-    }
-    if (!sameConnection && !code.provider?.manifest.intake.some((mode) => mode === sides.code.mode)) {
-      throw connectionProblem('codeTriggerMode', 'the code connection does not support this trigger mode');
-    }
-    // Provider calls happen outside any transaction.
-    const accessible = await this.fromProvider(() => code.code().listRepos());
-    const repo = accessible.find((r) => r.repoPath === body.repoPath);
-    if (!repo) throw repoPathProblem('repository is not accessible through this connection');
-    if (body.boardConnectionId !== undefined) {
-      const boards = await this.fromProvider(() => board.board().listBoards());
-      if (!boards.some((b) => b.path === boardPath)) {
-        throw connectionProblem('boardPath', 'board is not accessible through this connection');
-      }
-    }
-    // Each side saved as Webhook gets its hook now, before anything is written.
-    const toRegister: WebhookTarget[] = [];
-    if (sides.board.mode === 'webhook') toRegister.push({ side: 'board', bound: board, path: boardPath });
-    if (sides.code.mode === 'webhook') toRegister.push({ side: 'code', bound: code, path: body.repoPath });
-    await this.registerWebhooks(org.orgId, toRegister);
-    let created: { row: ProjectRow; ctx: DtoContext };
-    try {
-      created = await withOrg(this.db, org.orgId, async (tx) => {
-        const [row] = await tx
-          .insert(projects)
-          .values({
-            orgId: org.orgId,
-            name: body.name ?? body.repoPath,
-            repoPath: body.repoPath,
-            defaultBranch: repo.defaultBranch,
-            codeConnectionId,
-            boardConnectionId,
-            boardPath,
-            triggerMode: sides.board.mode,
-            pollIntervalSeconds: sides.board.interval,
-            codeTriggerMode: sides.code.mode,
-            codePollIntervalSeconds: sides.code.interval,
-            setupStep: 'agent',
-            createdBy: org.userId,
-          })
-          .returning();
-        if (!row) throw new Error('project insert returned no row');
-        // The placeholder default agent (no credential): the project's setup starts at the agent step.
-        await tx.insert(agents).values({
+    // Placeholder until Task 8: a project starts with no repository and no board (both sides null), so there is
+    // nothing to register or poll yet. An omitted mode is Polling.
+    const sides = resolveSides(false, null, body);
+    const created = await withOrg(this.db, org.orgId, async (tx) => {
+      const [row] = await tx
+        .insert(projects)
+        .values({
           orgId: org.orgId,
-          projectId: row.id,
-          provider: 'claude',
-          name: 'Claude',
-          model: 'sonnet',
-          maxTurns: 50,
-          isDefault: true,
-        });
-        // A cursor for each side that polls; a project on one connection has only the board's.
-        const polling: TicketSide[] = [];
-        if (sides.board.mode === 'polling') polling.push('board');
-        if (!sameConnection && sides.code.mode === 'polling') polling.push('code');
-        for (const side of polling) {
-          await tx.insert(pollCursors).values({ projectId: row.id, side, orgId: org.orgId, since: new Date() });
-        }
-        return { row, ctx: await this.contextOf(tx, [row]) };
+          name: body.name ?? DEFAULT_PROJECT_NAME,
+          repoPath: '',
+          codeConnectionId: null,
+          boardConnectionId: null,
+          boardPath: '',
+          triggerMode: sides.board.mode,
+          pollIntervalSeconds: sides.board.interval,
+          codeTriggerMode: sides.code.mode,
+          codePollIntervalSeconds: sides.code.interval,
+          setupStep: 'agent',
+          createdBy: org.userId,
+        })
+        .returning();
+      if (!row) throw new Error('project insert returned no row');
+      // The placeholder default agent (no credential): the project's setup starts at the agent step.
+      await tx.insert(agents).values({
+        orgId: org.orgId,
+        projectId: row.id,
+        provider: 'claude',
+        name: 'Claude',
+        model: 'sonnet',
+        maxTurns: 50,
+        isDefault: true,
       });
-    } catch (err) {
-      if (isUniqueViolation(err)) throw new ConflictException('This repository is already a project');
-      throw err;
-    }
+      return { row, ctx: await this.contextOf(tx, [row]) };
+    });
     const dto = await this.dtoOf(created.row, created.ctx);
     await this.bestEffort('create schedule', () => this.schedules.sync(org.orgId, dto), dto.id);
     return dto;
   }
 
   /** A provider call whose plugin is gone answers 409; every other failure is the host's own mapped error. */
-  private async fromProvider<T>(call: () => Promise<T>): Promise<T> {
-    try {
-      return await call();
-    } catch (err) {
-      if (err instanceof ConnectionUnavailableError) throw new ConflictException('This provider is not available');
-      throw err;
-    }
-  }
-
   async update(org: OrgContext, projectId: string, body: UpdateProjectRequest): Promise<ProjectDto> {
+    // Placeholder until Task 8 sets, switches and clears the sides.
+    if (body.repository !== undefined || body.board !== undefined) {
+      throw new BadRequestException('Changing the repository or the board is not implemented yet');
+    }
     const touchesTrigger =
       body.triggerMode !== undefined ||
       body.pollIntervalSeconds !== undefined ||

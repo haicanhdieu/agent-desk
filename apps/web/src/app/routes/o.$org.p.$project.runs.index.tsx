@@ -143,7 +143,7 @@ function IgnoredView({ org, projectId, q, now }: { org: string; projectId: strin
     busy,
     go,
   });
-  const repoUrl = repoUrlOf(page.dto.repoPath);
+  const repoUrl = repoUrlOf(page.dto.repoPath ?? '');
   const ignored = ignoredPage.items.map((i) => toIgnored(i, repoUrl));
   // Real rows have kind issue and send nothing; a row that is already a PR gets its state.
   const prStates = usePrStates(org, projectId, prRefsOf(ignored.map((i) => i.ticket)));

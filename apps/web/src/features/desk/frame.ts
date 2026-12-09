@@ -65,7 +65,7 @@ export function useDeskFrame(org: string, projectId: string, now: Date): DeskFra
   const connection = toConnectionStatus(connectionDto, dto, now);
   const project = toProject(dto, connection, org, now);
   // The Desk repository line shows the repository owner where the prototype shows "org".
-  const owner = dto.repoPath.split('/')[0] ?? '';
+  const owner = (dto.repoPath ?? '').split('/')[0] ?? '';
   const paths = projectPaths(org, projectId);
   const rights = useDeskRights(org, projectId);
   const warning = useSetupWarning(org, projectId, rights.setup);

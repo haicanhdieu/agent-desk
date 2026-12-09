@@ -148,13 +148,14 @@ function targetOf(input: ShellInput): Target {
 }
 
 function repoOf(dto: ProjectSides, status: RepoBlockProps['status'], board: RepoBlockProps['board']): RepoBlockProps {
-  const [owner = '', ...rest] = dto.repoPath.split('/');
+  const repoPath = dto.repoPath ?? '';
+  const [owner = '', ...rest] = repoPath.split('/');
   const shown = repoSideStatus(dto.codeHealth, status);
   return {
     owner,
     name: rest.join('/'),
     branch: dto.defaultBranch ?? null,
-    repoUrl: repoUrlOf(dto.repoPath),
+    repoUrl: repoUrlOf(repoPath),
     ...(shown !== undefined && { status: shown }),
     ...(board !== undefined && { board }),
   };

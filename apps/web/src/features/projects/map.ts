@@ -140,7 +140,7 @@ export function toProject(dto: ProjectDto, connection: ConnectionStatus, org: st
     id: dto.id,
     org,
     name: dto.name,
-    repo: dto.repoPath,
+    repo: dto.repoPath ?? '',
     connection,
     needsYou: dto.counts.needsYou,
     // counts.running includes idle runs (needsYou); the projects list shows them once, under needs you.
@@ -217,7 +217,7 @@ export function boardLineOf(dto: ProjectSides, providers: readonly ProviderDto[]
   return {
     provider: providerDisplayName(dto.boardProvider, providers),
     account: dto.boardAccountName ?? '—',
-    name: dto.boardPath,
+    name: dto.boardPath ?? '',
     health: dto.boardHealth,
   };
 }
@@ -257,7 +257,7 @@ export function connectionPanelOf(
     repository: {
       connection: connectionName(dto.codeProvider, dto.codeAccountName, providers),
       health: dto.codeHealth,
-      repo: dto.repoPath,
+      repo: dto.repoPath ?? '',
       defaultBranch: dto.defaultBranch ?? '—',
       ...(codeTrigger && { trigger: codeTrigger }),
       ...missing(removed.codeConnectionMissing),
@@ -265,7 +265,7 @@ export function connectionPanelOf(
     board: {
       connection: connectionName(dto.boardProvider, dto.boardAccountName, providers),
       health: dto.boardHealth,
-      name: dto.boardPath,
+      name: dto.boardPath ?? '',
       ...(lastEvent !== undefined && { lastEvent }),
       ...(boardTrigger && { trigger: boardTrigger }),
       ...missing(removed.boardConnectionMissing),

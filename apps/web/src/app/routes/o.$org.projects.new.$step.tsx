@@ -225,11 +225,11 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
 
   // Revisited: the connections, repository and board are fixed once the project exists.
   const codeConnections = project
-    ? connections.filter((c) => c.id === project.codeConnectionId)
+    ? connections.filter((c) => c.id === (project.codeConnectionId ?? ''))
     : codeConnectionsOf(connections);
   const codeConnectionId = project?.codeConnectionId ?? codePick ?? codeConnections[0]?.id ?? '';
   const boardConnections = project
-    ? connections.filter((c) => c.id === project.boardConnectionId)
+    ? connections.filter((c) => c.id === (project.boardConnectionId ?? ''))
     : boardConnectionsOf(connections);
   const boardConnectionId =
     project?.boardConnectionId ?? boardPick ?? defaultBoardConnectionId(codeConnectionId, connections);
@@ -249,9 +249,9 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
   });
   const repos = pickList(
     repoQuery,
-    project && ((r) => r.repoPath === project.repoPath),
+    project && ((r) => r.repoPath === (project.repoPath ?? '')),
     project && {
-      repoPath: project.repoPath,
+      repoPath: project.repoPath ?? '',
       private: true,
       defaultBranch: project.defaultBranch ?? 'main',
       triggerModes: ['polling'],
@@ -260,10 +260,10 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
   );
   const boards = pickList(
     boardQuery,
-    project && ((b) => b.path === project.boardPath),
+    project && ((b) => b.path === (project.boardPath ?? '')),
     project && {
-      path: project.boardPath,
-      name: project.boardPath,
+      path: project.boardPath ?? '',
+      name: project.boardPath ?? '',
       openTickets: null,
       triggerModes: ['polling'],
       webhookReason: null,
@@ -341,13 +341,8 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
         }
         saved = await save.mutateAsync({
           kind: 'create',
-          body: {
-            ...settings,
-            codeConnectionId: d.codeConnectionId,
-            repoPath: d.repoPath,
-            boardConnectionId: d.boardConnectionId,
-            boardPath: d.boardPath,
-          },
+          // Placeholder until Task 19: a project is created without sides; the repository step is kept but unused.
+          body: settings,
         });
         // The history entry of this step now names the project, so Back from `agent` updates it instead of
         // creating the same repo again (409).
@@ -391,8 +386,8 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
       boardConnectionId={boardConnectionId}
       repos={repos}
       boards={boards}
-      selectedRepo={project?.repoPath}
-      selectedBoard={project?.boardPath}
+      selectedRepo={project?.repoPath ?? undefined}
+      selectedBoard={project?.boardPath ?? undefined}
       triggerModes={triggerModesFor(providers, boardConnection)}
       modeGroups={groups}
       webhookStatus={after?.status}
@@ -562,7 +557,7 @@ function AgentStep({ org, projectId }: { org: string; projectId: string }) {
     <Setup2
       exitHref={`/o/${encodeURIComponent(org)}/projects`}
       projectName={project.name}
-      repo={project.repoPath}
+      repo={project.repoPath ?? ''}
       kinds={AGENT_KIND_VIEWS}
       providers={agentProviders(agent.provider, mayChangeAgents)}
       savedProvider={agent.credential.set || resumed ? agent.provider : undefined}
@@ -642,7 +637,7 @@ function SkillsStep({ org, projectId }: { org: string; projectId: string }) {
     <Setup3
       exitHref={`/o/${encodeURIComponent(org)}/projects`}
       projectName={project.name}
-      repo={project.repoPath}
+      repo={project.repoPath ?? ''}
       branch="main"
       templates={templates}
       selected={names}
@@ -751,7 +746,7 @@ function RulesStep({ org, projectId }: { org: string; projectId: string }) {
     <Setup4
       exitHref={`/o/${encodeURIComponent(org)}/projects`}
       projectName={project.name}
-      repo={project.repoPath}
+      repo={project.repoPath ?? ''}
       rule={rule}
       defaultAgentName={agent.name}
       skills={skillNames}
@@ -811,7 +806,7 @@ function ReadyStep({ org, projectId }: { org: string; projectId: string }) {
     <SetupReady
       exitHref={`/o/${encodeURIComponent(org)}/projects`}
       projectName={project.name}
-      repo={project.repoPath}
+      repo={project.repoPath ?? ''}
       label={label ? { name: label } : undefined}
       command={first ? `/${first.command}` : undefined}
       summary={summary}

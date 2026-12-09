@@ -153,7 +153,8 @@ function DeskAgentPage() {
   // promise; only the latest pick's outcome is shown, so an older save failing late never hides a newer pick.
   const providerList = useQuery(providersQuery(org));
   const saveTrigger = useSaveTrigger(org, projectId);
-  const sameConnection = project.codeConnectionId === project.boardConnectionId;
+  // Placeholder until Task 18: a project with no code connection has no shared connection.
+  const sameConnection = project.codeConnectionId !== null && project.codeConnectionId === project.boardConnectionId;
   const triggerSeq = useRef<Record<TriggerSide, number>>({ board: 0, code: 0 });
   const [sideUi, setSideUi] = useState<Partial<Record<TriggerSide, SideUiState>>>({});
   const focusSide = useRef<TriggerSide | undefined>(undefined);

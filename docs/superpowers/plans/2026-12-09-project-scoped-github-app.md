@@ -301,11 +301,11 @@ graph LR
 - Produces (`schemas/projects.ts`): `ProjectDto.codeConnectionId: Id.nullable()`, `.repoPath: z.string().nullable()`, `.boardConnectionId: Id.nullable()`, `.boardPath: z.string().nullable()` (`null` = none; the api maps db `''` to `null`). `SideTarget = z.object({ connectionId: Id, path: z.string().min(1) })`; `UpdateProjectRequest` gains `repository: SideTarget.nullable().optional()`, `board: SideTarget.nullable().optional()`. `CreateProjectRequest = z.object({ name?, triggerMode?, pollIntervalSeconds?, codeTriggerMode?, codePollIntervalSeconds? })` (unknown keys stripped, both refines removed).
 - Placeholders (named, replaced later): api `create()` inserts both sides null (real for Task 8 to extend); `update()` answers 400 "not implemented" when `repository` or `board` is present (replaced by Task 8). Web: every reader of the four fields uses `?? ''`/`null` checks with no new UI; the wizard sends only `name` and trigger fields and keeps its repo step visible but unused (replaced by Task 19); `desk.agent.tsx` keeps today's panel with null-safe props (replaced by Task 18).
 
-- [ ] **Step 1: Write failing tests.** `projects.test.ts`: `ProjectDto parses with all four side fields null`; `CreateProjectRequest strips codeConnectionId, connectionId, repoPath, boardConnectionId, boardPath`; `UpdateProjectRequest accepts repository null, refuses repository with path ""`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test -- projects`; expect FAIL.
-- [ ] **Step 3: Implement** the schema, `toDto` null mapping, the create insert with null sides and the named placeholders.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/contracts test`, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/api test:integration -- projects`, `pnpm --filter @agentdesk/web typecheck`, `pnpm --filter @agentdesk/web test -- contract`; expect PASS.
-- [ ] **Step 5: Commit** `feat(contracts): nullable project sides and project create without connections`.
+- [x] **Step 1: Write failing tests.** `projects.test.ts`: `ProjectDto parses with all four side fields null`; `CreateProjectRequest strips codeConnectionId, connectionId, repoPath, boardConnectionId, boardPath`; `UpdateProjectRequest accepts repository null, refuses repository with path ""`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test -- projects`; expect FAIL.
+- [x] **Step 3: Implement** the schema, `toDto` null mapping, the create insert with null sides and the named placeholders.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/contracts test`, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/api test:integration -- projects`, `pnpm --filter @agentdesk/web typecheck`, `pnpm --filter @agentdesk/web test -- contract`; expect PASS.
+- [x] **Step 5: Commit** `feat(contracts): nullable project sides and project create without connections`.
 
 ### Task 5: Core: pending setup Secret, connection Secret removal, display values, App keys removed
 
