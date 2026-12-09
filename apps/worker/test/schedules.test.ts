@@ -113,6 +113,7 @@ async function runBundle(taskQueue: string): Promise<{ calls: string[]; result: 
       reconcile: async () => {
         calls.push('reconcile');
       },
+      startLostWebhookChecks: async () => 0,
     },
   });
   const result = await worker.runUntil(async () => {
