@@ -1219,14 +1219,16 @@ describe('ignored list', () => {
         { ...base, projectId: projectId, deliveryId: `d-${randomUUID()}`, outcome: 'ignored_no_rule' },
       ]);
     });
-    const items = (
-      expectContract('projects.ignored', await get(`/api/projects/${pid}/ignored`)) as Page<IgnoredEventDto>
-    ).items;
+    const res = await get(`/api/projects/${pid}/ignored`);
+    const items = (expectContract('projects.ignored', res) as Page<IgnoredEventDto>).items;
     expect(items.map((i) => i.outcome)).toEqual(['ignored_unauthorized', 'ignored_no_command']);
     expect(items[0]).toMatchObject({ ticketRef: '10', author: 'mallory', command: 'fix', detail: 'not allowed' });
     // Who a provider account maps to is org-level mapping data (connection-user-mapping:read), not for project:read.
-    expect(items[0]).not.toHaveProperty('mappedUserId');
-    expect(items[0]).not.toHaveProperty('authorExternalId');
+    // Assert on the raw body: expectContract returns the Zod-parsed value, which strips unknown keys.
+    expect(res.body).not.toContain('mappedUserId');
+    expect(res.body).not.toContain('authorExternalId');
+    expect(res.body).not.toContain('user-77');
+    expect(res.body).not.toContain('gh-77');
     expect(items[0]?.ticketKind).toBeNull();
   });
 
@@ -1250,8 +1252,8 @@ describe('ignored list', () => {
     expect(res.statusCode).toBe(200);
     const [item] = (expectContract('projects.ignored', res) as Page<IgnoredEventDto>).items;
     expect(item).toMatchObject({ author: 'mallory', outcome: 'ignored_unauthorized' });
-    expect(JSON.stringify(item)).not.toContain('user-88');
-    expect(JSON.stringify(item)).not.toContain('gh-88');
+    expect(res.body).not.toContain('user-88');
+    expect(res.body).not.toContain('gh-88');
   });
 
   async function seedIgnored(count: number): Promise<string> {
