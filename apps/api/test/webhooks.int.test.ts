@@ -22,6 +22,25 @@ let stateDir: string;
 let connectionId: string;
 
 /** The external id the plugin gave the connection at install; webhook events must carry it. */
+/** A comment has an owner only as a provider user an admin mapped to a person: this maps `pu-<login>` on a connection. */
+async function mapAuthor(cookie: string, connection: string, login: string, userId: string): Promise<void> {
+  const roster = new FakeStore(stateDir);
+  const members = await roster.listMembers();
+  if (!members.some((m) => m.providerUserId === `pu-${login}`)) {
+    await roster.setMembers([
+      ...members,
+      { providerUserId: `pu-${login}`, login, displayName: login, kind: 'user' as const },
+    ]);
+  }
+  const mapped = await t.app.inject({
+    method: 'POST',
+    url: `/api/connections/${connection}/user-mappings`,
+    headers: { cookie },
+    payload: { providerUserId: `pu-${login}`, userId },
+  });
+  if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
+}
+
 async function externalIdOf(id: string): Promise<string> {
   const r = await admin.query<{ external_id: string }>('select external_id from connections where id = $1', [id]);
   return r.rows[0]?.external_id ?? '';
@@ -41,6 +60,7 @@ beforeAll(async () => {
   orgId = (await createOrg(t, 'Alice', 'alice')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
   connectionId = await installFake(t, alice);
+  await mapAuthor(alice, connectionId, 'alice', await userIdOf(t, 'alice'));
   ({ projectId, repoPath } = await makeProject(t, alice, connectionId));
   externalId = await externalIdOf(connectionId);
   await t.app.inject({
@@ -73,6 +93,7 @@ const TRUSTED_ASSOCIATIONS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 function webhook(over: Record<string, unknown> = {}, signWith = t.config.FAKE_WEBHOOK_SECRET) {
   seq += 1;
   const { authorAssociation = 'OWNER', ...rest } = over;
+  const author = typeof over.author === 'string' ? over.author : 'alice';
   const raw = JSON.stringify({
     deliveryId: `wh-${seq}-${Date.now()}`,
     commentId: `wc-${seq}-${Date.now()}`,
@@ -80,7 +101,8 @@ function webhook(over: Record<string, unknown> = {}, signWith = t.config.FAKE_WE
     ticketRef: '#7',
     ticketKind: 'issue',
     body: '/fix now',
-    author: 'alice',
+    author,
+    authorId: `pu-${author}`,
     authorTrusted: TRUSTED_ASSOCIATIONS.includes(String(authorAssociation)),
     externalId,
     ...rest,
@@ -225,6 +247,7 @@ describe('POST /webhooks/:provider', () => {
     await inviteAndLogin(t, orgB, 'alice', 'member', { type: 'org' });
     const aliceB = await inviteAndLogin(t, orgB, 'carol', 'owner', { type: 'org' });
     const connB = await installFake(t, aliceB);
+    await mapAuthor(aliceB, connB, 'alice', await userIdOf(t, 'alice'));
     const projectB = await makeProject(t, aliceB, connB);
     // Org B links the same installation and the same repo as org A (ADR-0039).
     await admin.query('update connections set external_id = $1 where id = $2', [externalId, connB]);
@@ -284,6 +307,7 @@ describe('POST /webhooks/:provider', () => {
   it('a linked viewer is 200 ignored_owner_not_permitted and starts nothing', async () => {
     t.temporal.reset();
     await inviteAndLogin(t, orgId, 'vera', 'viewer', { type: 'org' });
+    await mapAuthor(alice, connectionId, 'vera', await userIdOf(t, 'vera'));
     const res = await webhook({ author: 'vera', authorAssociation: 'MEMBER', ticketRef: '#32' }).send();
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ outcome: 'ignored_owner_not_permitted' });
@@ -521,6 +545,7 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
       ticketKind: 'issue',
       body: '/fix now',
       author: 'alice',
+      authorId: 'pu-alice',
       externalId,
       ...over,
     });
@@ -672,6 +697,7 @@ describe('dev fake routes', () => {
       ticketNumber: 21,
       body: '/fix please',
       author: 'alice',
+      authorId: 'pu-alice',
       deliver: 'webhook',
       projectId,
     });
