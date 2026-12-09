@@ -794,6 +794,8 @@ describe('runs route', () => {
         ticketKind: null,
         command: 'code-build',
         author: 'mallory',
+        authorExternalId: null,
+        mappedUserId: null,
         outcome: 'ignored_unauthorized',
         detail: 'not allowed',
       }));

@@ -1198,6 +1198,8 @@ describe('ignored list', () => {
           ticketRef: '10',
           author: 'mallory',
           command: 'fix',
+          authorExternalId: 'gh-77',
+          mappedUserId: 'user-77',
           detail: 'not allowed',
           receivedAt: new Date('2026-01-02T00:00:00Z'),
         },
@@ -1222,6 +1224,8 @@ describe('ignored list', () => {
     ).items;
     expect(items.map((i) => i.outcome)).toEqual(['ignored_unauthorized', 'ignored_no_command']);
     expect(items[0]).toMatchObject({ ticketRef: '10', author: 'mallory', command: 'fix', detail: 'not allowed' });
+    expect(items[0]).toMatchObject({ authorExternalId: 'gh-77', mappedUserId: 'user-77' });
+    expect(items[1]).toMatchObject({ authorExternalId: null, mappedUserId: null });
     expect(items[0]?.ticketKind).toBeNull();
   });
 

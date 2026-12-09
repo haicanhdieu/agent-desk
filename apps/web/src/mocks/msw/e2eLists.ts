@@ -216,6 +216,8 @@ function generateIgnored(total: number): IgnoredEventDto[] {
       ticketKind: n % 2 === 0 ? 'pr' : 'issue',
       command: 'code-build',
       author: 'octo-visitor',
+      authorExternalId: null,
+      mappedUserId: null,
       outcome: 'ignored_unauthorized',
       detail: 'octo-visitor is not a collaborator on the repo.',
     };

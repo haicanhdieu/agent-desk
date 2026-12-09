@@ -723,6 +723,8 @@ export class RunsService {
         ticketKind: null,
         command: r.command,
         author: r.author,
+        authorExternalId: r.authorExternalId,
+        mappedUserId: r.mappedUserId,
         outcome: r.outcome,
         detail: r.detail,
       }));
