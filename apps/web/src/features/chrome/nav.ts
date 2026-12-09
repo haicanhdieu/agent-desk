@@ -1,4 +1,4 @@
-import { can, type Access } from '@agentdesk/contracts';
+import { type Access } from '@agentdesk/contracts';
 import type { RepoBlockProps, SubNavGroup, SubNavItem } from '@/components';
 import { projectPaths, deskRightsOf } from '../desk/frame';
 import { ORG_SETTINGS_ORDER, orgSettingsTabs } from './appBar';
@@ -103,9 +103,7 @@ export function projectMenuModel(i: {
       rights.setup && item('setup', current, 'Workspace setup', paths.setup, 'terminal'),
       rights.agent && item('agent', current, 'Agents', paths.agent, 'bot'),
       rights.agent && item('agentGithub', current, 'Repository and board', `${paths.agent}?tab=github`, 'branch'),
-      // Limits also opens for a member or viewer: read-only usage with project read access (BR-5).
-      (rights.agent || (i.access !== undefined && can(i.access, 'project:read', { projectId: i.projectId }))) &&
-        item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),
+      rights.agent && item('agentLimits', current, 'Limits', `${paths.agent}?tab=limits`, 'sliders'),
     ].filter((x): x is SubNavItem => x !== false);
     const access = [
       rights.members && item('projectMembers', current, 'Members', paths.members, 'users'),

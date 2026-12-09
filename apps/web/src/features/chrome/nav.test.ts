@@ -259,16 +259,16 @@ describe('projectMenuModel', () => {
   });
 
   it.each(['member', 'viewer'] as const)(
-    'gives a %s Runs and the read-only Limits page, nothing else (BR-5)',
+    'gives a %s Runs and nothing else (#444: Limits is for admins and owners)',
     (role) => {
       const m = menu(tenantAccessFixtures[role]);
-      expect(linksOf(m)).toEqual({ Runs: allLinks.Runs, Limits: projectLinks.Limits });
-      expect(headings(m.groups)).toEqual([undefined, 'Configure']);
+      expect(linksOf(m)).toEqual({ Runs: allLinks.Runs });
+      expect(headings(m.groups)).toEqual([undefined]);
     },
   );
 
-  it('gives a P1 project:read grant alone Limits on P1 and nothing on P2', () => {
-    expect(labels(menu(onP1('project:read')).groups)).toEqual(['Runs', 'Limits']);
+  it('gives a P1 project:read grant alone no Limits on P1 or P2', () => {
+    expect(labels(menu(onP1('project:read')).groups)).toEqual(['Runs']);
     expect(labels(menu(onP1('project:read'), P2).groups)).toEqual(['Runs']);
   });
 
@@ -326,8 +326,8 @@ describe('projectMenuModel', () => {
     const admin = tenantAccessFixtures.projectAdmin;
     const dto: AccessDto = { ...viewer, assignments: [...viewer.assignments, ...admin.assignments] };
     expect(linksOf(menu(dto, P1))).toEqual(projectLinks);
-    // The org viewer reads P2 too, so P2 gets the read-only Limits page and nothing else gated.
-    expect(Object.keys(linksOf(menu(dto, P2)))).toEqual(['Runs', 'Limits']);
+    // The org viewer reads P2 too, but P2 gets Runs and nothing else gated.
+    expect(Object.keys(linksOf(menu(dto, P2)))).toEqual(['Runs']);
   });
 
   it('shows the badge only above zero', () => {

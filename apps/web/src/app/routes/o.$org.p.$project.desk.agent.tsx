@@ -49,15 +49,10 @@ const AgentSearch = PageSearch.extend({
 export const Route = createFileRoute('/o/$org/p/$project/desk/agent')({
   staticData: { chrome: { mode: 'standard', scope: 'project', item: 'agent', crumb: 'Agents', fill: true } },
   validateSearch: (search) => AgentSearch.parse(search),
-  // Desk config is for roles that hold `agent:read` on this project; the guard runs before any loader. The Limits tab
-  // alone opens with `project:read`, so a member or viewer sees the usage there (BR-5); the API stays the authority.
-  beforeLoad: ({ context: { queryClient }, params, search }) =>
-    requireProjectPermission(
-      queryClient,
-      params.org,
-      search.tab === 'limits' ? 'project:read' : 'agent:read',
-      params.project,
-    ),
+  // Desk config, Limits included, is for roles that hold `agent:read` on this project (owner and admin); the guard runs
+  // before any loader. The API stays the authority.
+  beforeLoad: ({ context: { queryClient }, params }) =>
+    requireProjectPermission(queryClient, params.org, 'agent:read', params.project),
   component: DeskAgentPage,
 });
 

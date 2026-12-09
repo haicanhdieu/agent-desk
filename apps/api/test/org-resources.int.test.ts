@@ -250,10 +250,15 @@ describe('access (BR-2, BR-5, BR-19, BR-20)', () => {
     expect((await get(undefined, `/api/projects/${w.p1}/resources`)).statusCode).toBe(401);
   });
 
-  it('lets any role with project access read the project figures, and gives a project admin of P1 a 404 for P2 (BR-20)', async () => {
+  it('lets owner and admin read the project figures, refuses a member and a viewer, and gives a project admin of P1 a 404 for P2 (BR-20, #444)', async () => {
     const w = await world('proj');
-    for (const cookie of [w.owner, w.admin, w.member, w.viewer, w.adminOnP1]) {
+    for (const cookie of [w.owner, w.admin, w.adminOnP1]) {
       expectContract('resources.projectResources', await get(cookie, `/api/projects/${w.p1}/resources`));
+    }
+    for (const cookie of [w.member, w.viewer]) {
+      const denied = await get(cookie, `/api/projects/${w.p1}/resources`);
+      expect(denied.statusCode).toBe(403);
+      expect(denied.body).not.toContain('guaranteed');
     }
     const other = await get(w.adminOnP1, `/api/projects/${w.p2}/resources`);
     expect(other.statusCode).toBe(404);
@@ -540,7 +545,7 @@ describe('GET /api/projects/:projectId/resources (BR-27, BR-20)', () => {
     const w = await world('prset');
     const res = expectContract(
       'resources.projectResources',
-      await get(w.viewer, `/api/projects/${w.p1}/resources`),
+      await get(w.admin, `/api/projects/${w.p1}/resources`),
     ) as ProjectResources;
     expect(res.platformUnset).toBe(false);
     expect(Object.keys(res).sort()).toEqual(['cpu', 'memory', 'platformUnset']);
@@ -565,7 +570,7 @@ describe('GET /api/projects/:projectId/resources (BR-27, BR-20)', () => {
     await setOrgLimits(w.orgId, limits(2000, 8000, 2000, 6000));
     const res = expectContract(
       'resources.projectResources',
-      await get(w.viewer, `/api/projects/${w.p2}/resources`),
+      await get(w.admin, `/api/projects/${w.p2}/resources`),
     ) as ProjectResources;
     expect(res.cpu).toMatchObject({ guaranteed: 0, maximum: 8000, reserved: 0, borrowed: 0, available: 8000 });
     expect(res.memory).toMatchObject({ guaranteed: 0, maximum: 6000, reserved: 0, borrowed: 0, available: 6000 });

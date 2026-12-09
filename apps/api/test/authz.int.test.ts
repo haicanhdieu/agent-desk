@@ -864,11 +864,11 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'platformPromptTemplates.remove': platformRoute(204),
   'platformPromptTemplates.create': platformRoute(201),
   'platformPromptPreviews.create': platformRoute(200),
-  // org-level resource-allocation:read and :update are held by owner and admin only; project usage is a project read
+  // org-level resource-allocation:read and :update are held by owner and admin only; project usage needs project:update (owner and admin)
   'resources.orgResources': tenant(403),
   'resources.orgResourceAllocationsList': tenant(403),
   'resources.orgResourceAllocationsUpdate': tenant(403),
-  'resources.projectResources': tenant(200),
+  'resources.projectResources': tenant(403),
 };
 
 const isPlatformKey = (key: string): boolean =>

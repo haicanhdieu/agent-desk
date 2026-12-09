@@ -110,18 +110,20 @@ test.describe('BR-4: a setter writes only the level below it', () => {
 });
 
 test.describe('BR-5 and BR-29: a member or viewer sees usage only', () => {
-  test('TC-5.4: a member sees the project usage with no edit control, and the org figures answer 403', async () => {
+  test('TC-5.4: a member gets no access to the Limits page, and the project and org figures answer 403', async () => {
     const page = await cast.b.ctx.newPage();
     try {
       await page.goto(`${deskAgentUrl(cast.slug, cast.p1)}?tab=limits`);
-      await expect(page.getByRole('heading', { level: 1, name: 'Limits', exact: true })).toBeVisible();
-      await expect(page.getByRole('meter').first()).toBeVisible();
-      await expect(page.getByLabel('CPU (cores)', { exact: true })).toHaveAttribute('readonly', '');
-      await expect(page.getByLabel('Memory (GB)', { exact: true })).toHaveAttribute('readonly', '');
-      await expect(page.getByRole('button', { name: 'Save limits', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
+      await expect(page.getByRole('meter')).toHaveCount(0);
     } finally {
       await page.close();
     }
+    await expectStatus(
+      await cast.b.api.get(`/api/projects/${cast.p1}/resources`),
+      403,
+      'GET /api/projects/:projectId/resources',
+    );
     await expectStatus(
       await cast.b.api.get(`/api/orgs/${cast.orgId}/resources`),
       403,
