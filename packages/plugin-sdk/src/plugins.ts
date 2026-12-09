@@ -40,7 +40,8 @@ export interface ConnectPart {
   checkConnection(ctx: ConnectionContext): Promise<'ok' | 'reauth' | 'unavailable'>;
   /**
    * Whether the connection's stored credential really is the connect method `methodId`. Used to repair a connection saved
-   * before its method was recorded. MUST verify the credential, never trust the caller; false when it cannot be confirmed.
+   * before its method was recorded. The host calls it only for redirect-style methods, so a token or form method
+   * implementation is not reached through the API. MUST verify the credential, never trust the caller; false when it cannot be confirmed.
    */
   confirmMethod?(ctx: ConnectionContext, methodId: string): Promise<boolean>;
   refreshCredential?(ctx: ConnectionContext): Promise<{ credential: Credential; expiresAt: string | null }>;

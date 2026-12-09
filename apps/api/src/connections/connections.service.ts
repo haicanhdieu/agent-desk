@@ -372,10 +372,10 @@ export class ConnectionsService {
    * A connection saved before methods were stored has no `config.method`, so its webhooks show as off and a redirect
    * cannot repair an app that is already installed. When the plugin confirms the stored credential really is the
    * requested method, the method is stored and the webhooks are checked again; nothing else changes. Any other case
-   * (a stored method, no requested method, a plugin that says no) returns false and the reconnect goes on as usual.
+   * (a stored method, no requested method, a row that is not active, a plugin that says no, a method saved meanwhile) returns false and the reconnect goes on as usual.
    */
   private async repairedInPlace(orgId: string, row: ConnectionRow, methodId: string | undefined): Promise<boolean> {
-    if (!methodId || configString(row.config, 'method')) return false;
+    if (!methodId || row.status !== 'active' || configString(row.config, 'method')) return false;
     try {
       const bound = await this.host.load(orgId, row.id);
       if (!bound || !(await bound.confirmMethod(methodId))) return false;
@@ -394,7 +394,8 @@ export class ConnectionsService {
         .where(and(eq(connections.id, row.id), sql`${connections.config}->>'method' is null`))
         .returning({ id: connections.id }),
     );
-    if (updated.length > 0) await this.recheckWebhooks(orgId, row.id);
+    if (updated.length === 0) return false;
+    await this.recheckWebhooks(orgId, row.id);
     return true;
   }
 

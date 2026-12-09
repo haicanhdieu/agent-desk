@@ -376,6 +376,17 @@ describe('reconnect repairs a legacy connection in place', () => {
     ).toHaveLength(1);
   });
 
+  it.each(['revoked', 'suspended'])('a %s legacy connection gets a redirect and is left alone', async (status) => {
+    const conn = await connectRedirect(admin, 'fake', 'app', `46${status.length}`);
+    await dropMethod(conn.id);
+    await sql('update connections set status = $2 where id = $1', [conn.id, status]);
+    const before = await rowOf(conn.id);
+    const res = await reconnect(conn.id, { method: 'app' });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+    expect(await rowOf(conn.id)).toEqual(before);
+  });
+
   it('a connection with a stored method still gets a redirect', async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '42');
     const res = await reconnect(conn.id, { method: 'app' });
@@ -419,7 +430,7 @@ describe('reconnect repairs a legacy connection in place', () => {
     }
   });
 
-  it('a row that got a method while the plugin was asked is not overwritten and no check starts', async () => {
+  it('a row that got a method while the plugin was asked is not overwritten, gets a redirect and no check starts', async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '44');
     await dropMethod(conn.id);
     const connect = host.registry.get('fake')?.runtime().connect;
@@ -432,7 +443,7 @@ describe('reconnect repairs a legacy connection in place', () => {
     try {
       const res = await reconnect(conn.id, { method: 'app' });
       expect(res.statusCode, res.body).toBeLessThan(300);
-      expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'connected' });
+      expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
       expect((await rowOf(conn.id))?.config['method']).toBe('token');
       expect(t.temporal.callsOfKind('start').filter((c) => c.workflowId === webhookCheckWorkflowId(conn.id))).toEqual(
         [],
