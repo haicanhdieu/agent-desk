@@ -1,7 +1,7 @@
 # 0034. A bot trigger on a PR takes its owner from the PR's linked issue
 
 - Status: Proposed
-- Amended by [0050](0050-provider-user-mapping-replaces-account-linking.md) (the owner of a human trigger comes from a provider-user mapping; commit authorship follows the run owner)
+- Amended by [0051](0051-provider-user-mapping-replaces-account-linking.md) (the owner of a human trigger comes from a provider-user mapping; commit authorship follows the run owner)
 - Date: 2026-11-21
 - Source: PRs #209 and #210 (a bot `/dev-review` comment started nothing)
 - Amends: [0031](0031-scoped-rbac-roles-assignments.md)

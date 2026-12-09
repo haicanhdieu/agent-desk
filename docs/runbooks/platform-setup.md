@@ -59,7 +59,7 @@ Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `
 
 ### Map provider users (after a connection exists)
 
-A comment starts a run only when its author is mapped to an Agent Desk user. After connecting GitHub, GitLab, Jira or Trello, an org admin opens Settings > Connections, chooses **Provider users** in the connection's menu, and adds a mapping for each person (provider user, then Agent Desk org member). No OAuth application or per-person linking is needed ([ADR-0050](../adr/0050-provider-user-mapping-replaces-account-linking.md)). The env vars `GITLAB_CLIENT_ID/SECRET` and `JIRA_CLIENT_ID/SECRET` no longer exist; `TRELLO_API_KEY` and `TRELLO_API_SECRET` stay for webhook signing.
+A comment starts a run only when its author is mapped to an Agent Desk user. After connecting GitHub, GitLab, Jira or Trello, an org admin opens Settings > Connections, chooses **Provider users** in the connection's menu, and adds a mapping for each person (provider user, then Agent Desk org member). No OAuth application or per-person linking is needed ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)). The env vars `GITLAB_CLIENT_ID/SECRET` and `JIRA_CLIENT_ID/SECRET` no longer exist; `TRELLO_API_KEY` and `TRELLO_API_SECRET` stay for webhook signing.
 
 ## 3. Create the database roles and migrate
 

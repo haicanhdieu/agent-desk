@@ -13,7 +13,7 @@
 
 ## Global Constraints
 
-- New permissions `connection-user-mapping:read`, `:create`, `:delete`: org level, `any`, held by org owner and admin only, never from a project grant. Changed only in `packages/contracts/src/access.ts` plus migration 0060 plus the role-matrix test.
+- New permissions `connection-user-mapping:read`, `:create`, `:delete`: org level, `any`, held by org owner and admin only, never from a project grant. Changed only in `packages/contracts/src/access.ts` plus migration 0062 plus the role-matrix test.
 - Routes exactly: `GET|POST /api/connections/:connectionId/user-mappings`, `DELETE /api/connections/:connectionId/user-mappings/:mappingId`, `GET /api/connections/:connectionId/provider-users`. Guard order (ADR-0036): org membership, permission (403 before any id lookup), connection scope (404), then `any`. Another org's connection or mapping is 404.
 - `provider_user_mappings`: UNIQUE `(connection_id, provider_user_id)`; `provider_user_id` non-empty, at most 255 chars; `label` set server-side from the plugin `lookupUser` login, never from the request; grants SELECT, INSERT, DELETE only; `org_isolation` policy plus FORCE.
 - `CreateUserMappingRequest = {providerUserId, userId}`. Create errors: 403; 404; 422 `/userId` `user_not_member`; 409 `/providerUserId` `already_mapped`; 422 `/providerUserId` `provider_user_unmappable`; 422 `/providerUserId` `provider_user_not_found`; 409 `provider-reauthorization-required`; 503 or 429 `provider-unavailable`; 400 Zod. Machine codes go in `errors[].detail`.
@@ -21,14 +21,14 @@
 - Intake: the desk's own bot (login equals configured bot login) is matched first, before any `authorId` use or mapping lookup. Human branch: no `authorId` or no mapping gives `ignored_owner_unlinked`; then `run:create` gives `ignored_owner_not_permitted`. Both outcome names stay. The refusal reply is the same fixed text or nothing for every refusal cause. Signature verification stays before any mapping lookup.
 - Plugins MUST omit `TicketEvent.authorId` for deleted or ghost users, bots and app accounts (GitHub `user.type != 'User'` or ghost id; GitLab ghost or bot; Jira `accountType != 'atlassian'`; Trello missing member). `DirectoryPart { listUsers(ctx,{scope,search?,limit}): ProviderUser[]; lookupUser(ctx,{ref}): ProviderUser|null }`, `ProviderUser = {providerUserId, login, displayName}`. Core never names a provider.
 - Commit author, from the run owner only: (1) the owner's oldest mapping on the run's code connection (`created_at` asc, then `id` asc) through `commitIdentity`; (2) else the owner's Agent Desk name and email; (3) else the bot. `isSafeName`: control characters removed, whitespace collapsed, no leading dash, 1 to 100 chars. Email: no whitespace, one `@`, at most 254 chars, no leading dash. Provider-derived values keep `isSafeValue`. A trigger comment's author never chooses the identity. The runner (`images/runner/entrypoint.sh`) takes `RUN_AUTHOR_NAME`/`RUN_AUTHOR_EMAIL` as plain env values and passes them as quoted argv, so it needs no change (verified in planning).
-- Migrations: 0060 (table, `inbound_events.author_external_id` and `mapped_user_id`, permission seed for owner and admin template and every org copy, pattern of `0036_seed_project_audit_read.sql`), 0061 (delete projects then connections with `config->>'method' = 'person'`), 0062 (drop `linked_accounts`, last). Never edit an applied migration; update `packages/db/test/applied-migrations.sha256`.
-- `ProjectDto`: `boardConnectionMissing`, `codeConnectionMissing` (booleans, true when that side's connection was deleted by 0061) replace `boardLinkRequired`/`codeLinkRequired`. `ProviderDto.capabilities.identity` becomes `directory`. `CONTRACT_VERSION` 1.0.0 to 2.0.0.
+- Migrations: 0062 (table, `inbound_events.author_external_id` and `mapped_user_id`, permission seed for owner and admin template and every org copy, pattern of `0036_seed_project_audit_read.sql`), 0063 (delete projects then connections with `config->>'method' = 'person'`), 0064 (drop `linked_accounts`, last). Never edit an applied migration; update `packages/db/test/applied-migrations.sha256`.
+- `ProjectDto`: `boardConnectionMissing`, `codeConnectionMissing` (booleans, true when that side's connection was deleted by 0063) replace `boardLinkRequired`/`codeLinkRequired`. `ProviderDto.capabilities.identity` becomes `directory`. `CONTRACT_VERSION` 1.0.0 to 2.0.0.
 - Removed routes answer 404: `/api/me/linked-accounts` (list, start, callback, delete), `POST connections.complete`. Better-auth `/link-social`, `/unlink-account` and sign-in are untouched. Env vars removed: `GITHUB_CLIENT_ID/SECRET`, `GITLAB_CLIENT_ID/SECRET`, `JIRA_CLIENT_ID/SECRET`; `TRELLO_API_KEY/SECRET` stay (webhooks).
 - Secrets never in mapping rows, audit, events or logs; `search` and logins are untrusted text: encoded in the plugin URL, never put in shell or SQL (parameters only).
 - No new dependency, no new env var, no feature flag. No new workflow.
 - UI copy verbatim from the spec "UI and Storybook" (title "Provider users", "Add mapping", "Map a <Provider> user", "Enter a login or id", the error and field texts); design tokens only; every shared component has a story and loading, empty and error states. Hiding UI is cosmetic; the API authorises.
 - Storybook first is a blocker from the spec, not an ordering preference: Tasks 17 and 18 (and the mock e2e Tasks 19 and 20) depend on Tasks 15 and 16.
-- Sensitive paths (`review:sensitive`): migrations 0060 to 0062, RLS and `withOrg`, auth (link routes removed), webhooks and intake, run Job (commit author), secrets (plugin connect code).
+- Sensitive paths (`review:sensitive`): migrations 0062 to 0064, RLS and `withOrg`, auth (link routes removed), webhooks and intake, run Job (commit author), secrets (plugin connect code).
 - Coverage floors are never lowered; tests of removed code are removed only together with that code. Access tests are never mocked or weakened.
 - Every task ends with `devbox run fix` clean before its commit. Commit scope is the package (`feat(core): ...`).
 
@@ -53,7 +53,7 @@ Tasks in the same wave touch no common file and can be built in parallel; a task
 | 1 | Task 1: Contracts for user mappings (additive) | none |
 | 1 | Task 2: Database table, columns, seed and OAuth-connection delete | none |
 | 1 | Task 3: Plugin SDK DirectoryPart (additive) | none |
-| 1 | Task 26: ADR 0050, runbooks and env docs | none |
+| 1 | Task 26: ADR 0051, runbooks and env docs | none |
 | 2 | Task 4: Core mapping lookups | Task 2 |
 | 2 | Task 7: Core provider host exposes the directory | Task 3 |
 | 2 | Task 8: GitHub plugin directory | Task 3 |
@@ -104,7 +104,7 @@ graph LR
   T23["23: Local e2e for mapping management and the follow-up scenario"]
   T24["24: Drop linked_accounts"]
   T25["25: Remove old contracts and IdentityPart, contract 2.0.0"]
-  T26["26: ADR 0050, runbooks and env docs"]
+  T26["26: ADR 0051, runbooks and env docs"]
   T2 --> T4
   T4 --> T5
   T4 --> T6
@@ -194,8 +194,8 @@ graph LR
 
 **Files:**
 
-- Create: `packages/db/migrations/0060_provider_user_mappings.sql`
-- Create: `packages/db/migrations/0061_delete_oauth_connections.sql`
+- Create: `packages/db/migrations/0062_provider_user_mappings.sql`
+- Create: `packages/db/migrations/0063_delete_oauth_connections.sql`
 - Modify: `packages/db/migrations/meta/_journal.json`
 - Modify: `packages/db/src/schema/app.ts`
 - Modify: `packages/db/src/testing.ts`
@@ -209,9 +209,9 @@ graph LR
 - Consumes: none.
 - Produces: Drizzle `providerUserMappings` table export from `packages/db/src/schema/app.ts` (columns exactly as the spec table: `id, orgId, connectionId, providerUserId, label, userId, createdBy, createdAt`); `inboundEvents.authorExternalId` and `.mappedUserId` (nullable text); test factory `makeProviderUserMapping(db, orgId, {connectionId, providerUserId, userId, label?, createdBy?, createdAt?}): Promise<MappingRow>` in `packages/db/src/testing.ts`, writing through `withOrg`.
 
-- [x] **Step 1: Write failing tests.** `provider-user-mappings.int.test.ts` as `agentdesk_app`: org B cannot read or delete org A's row (RLS leak test); duplicate `(connection_id, provider_user_id)` fails; empty and 256-char ids fail the check; UPDATE is denied (no grant); deleting the connection and deleting the user cascade the row. `migrate.int.test.ts`: 0060 adds the three permissions to owner and admin template and every existing org's owner and admin copies and to no other role; 0061 deletes a project whose board or code connection has `config.method = 'person'` (and its runs) and that connection, and keeps token and app connections and their projects.
+- [x] **Step 1: Write failing tests.** `provider-user-mappings.int.test.ts` as `agentdesk_app`: org B cannot read or delete org A's row (RLS leak test); duplicate `(connection_id, provider_user_id)` fails; empty and 256-char ids fail the check; UPDATE is denied (no grant); deleting the connection and deleting the user cascade the row. `migrate.int.test.ts`: 0062 adds the three permissions to owner and admin template and every existing org's owner and admin copies and to no other role; 0063 deletes a project whose board or code connection has `config.method = 'person'` (and its runs) and that connection, and keeps token and app connections and their projects.
 - [x] **Step 2: Run** `pnpm --filter @agentdesk/db test` (integration; needs Postgres per `docs/runbooks/tests-and-e2e.md`) and confirm FAIL.
-- [x] **Step 3: Implement** 0060 and 0061 as specified, update the journal, `app.ts`, the sha256 file and the factory. The 0061 delete is a plain SQL statement with no interpolation.
+- [x] **Step 3: Implement** 0062 and 0063 as specified, update the journal, `app.ts`, the sha256 file and the factory. The 0063 delete is a plain SQL statement with no interpolation.
 - [x] **Step 4: Run** the db tests; expected PASS. Run `pnpm --filter @agentdesk/db typecheck`.
 - [x] **Step 5: Commit** `feat(db): add provider user mappings and delete OAuth connections`.
 
@@ -585,9 +585,9 @@ graph LR
 **Interfaces:**
 
 - Consumes: `ProjectDto.boardConnectionMissing`/`codeConnectionMissing` (Task 1); the `user-mappings` module (Task 13) for shared `app.module.ts` and `route-entry.ts` edits.
-- Produces: `ProjectDto` sets `boardConnectionMissing`/`codeConnectionMissing` true when that side's connection id is null because 0061 deleted it (and the legacy link flags are no longer computed); the link and `connections.complete` routes and the `person` connect branch no longer exist.
+- Produces: `ProjectDto` sets `boardConnectionMissing`/`codeConnectionMissing` true when that side's connection id is null because 0063 deleted it (and the legacy link flags are no longer computed); the link and `connections.complete` routes and the `person` connect branch no longer exist.
 
-- [x] **Step 1: Write failing tests.** `user-mappings.int.test.ts` (BR-24): `GET /api/me/linked-accounts`, `POST .../:provider/start`, `GET` and `POST .../callback`, `DELETE .../:linkedAccountId` and `POST` of `connections.complete` all answer 404. `projects.int.test.ts` (BR-27): a project whose connection was deleted by 0061 returns `boardConnectionMissing: true` (or code side) and the other side false; a token-connection project returns both false.
+- [x] **Step 1: Write failing tests.** `user-mappings.int.test.ts` (BR-24): `GET /api/me/linked-accounts`, `POST .../:provider/start`, `GET` and `POST .../callback`, `DELETE .../:linkedAccountId` and `POST` of `connections.complete` all answer 404. `projects.int.test.ts` (BR-27): a project whose connection was deleted by 0063 returns `boardConnectionMissing: true` (or code side) and the other side false; a token-connection project returns both false.
 - [x] **Step 2: Run** `pnpm --filter @agentdesk/api exec vitest run test/user-mappings.int.test.ts test/projects.int.test.ts`; expected FAIL.
 - [x] **Step 3: Implement** the removals and the flags; confirm Better-auth `/link-social` and `/unlink-account` and the `auth/allowed-paths` file are untouched (edit it only if it lists link routes).
 - [x] **Step 4: Run** `pnpm --filter @agentdesk/api test` and typecheck; expected PASS.
@@ -847,7 +847,7 @@ graph LR
 
 **Files:**
 
-- Create: `packages/db/migrations/0062_drop_linked_accounts.sql`
+- Create: `packages/db/migrations/0064_drop_linked_accounts.sql`
 - Modify: `packages/db/migrations/meta/_journal.json`
 - Modify: `packages/db/src/schema/auth.ts`
 - Modify: `packages/db/test/applied-migrations.sha256`
@@ -861,9 +861,9 @@ graph LR
 - Consumes: no remaining reader of `linkedAccounts` (Tasks 5, 6, 14, 21).
 - Produces: `linked_accounts` no longer exists; `agentdesk_app` has no grant on it; the `linkedAccounts` Drizzle export is gone.
 
-- [x] **Step 1: Write failing tests** in `migrate.int.test.ts` (BR-26): with seeded `linked_accounts` rows, 0062 drops the table, copies nothing into `provider_user_mappings`, and keeps earlier runs and their owners; `rls.int.test.ts` and `functions.int.test.ts` no longer reference the table and assert the app role cannot select it.
+- [x] **Step 1: Write failing tests** in `migrate.int.test.ts` (BR-26): with seeded `linked_accounts` rows, 0064 drops the table, copies nothing into `provider_user_mappings`, and keeps earlier runs and their owners; `rls.int.test.ts` and `functions.int.test.ts` no longer reference the table and assert the app role cannot select it.
 - [x] **Step 2: Run** `pnpm --filter @agentdesk/db test`; expected FAIL.
-- [x] **Step 3: Implement** 0062, schema removal, journal and sha256; confirm `pnpm typecheck` repo-wide has no `linkedAccounts` reference left.
+- [x] **Step 3: Implement** 0064, schema removal, journal and sha256; confirm `pnpm typecheck` repo-wide has no `linkedAccounts` reference left.
 - [x] **Step 4: Run** `pnpm --filter @agentdesk/db test` and `pnpm typecheck`; expected PASS.
 - [x] **Step 5: Commit** `feat(db): drop linked_accounts`.
 
@@ -909,13 +909,13 @@ graph LR
 
 ---
 
-### Task 26: ADR 0050, runbooks and env docs
+### Task 26: ADR 0051, runbooks and env docs
 
 **Depends on:** none
 
 **Files:**
 
-- Create: `docs/adr/0050-provider-user-mapping-replaces-account-linking.md`
+- Create: `docs/adr/0051-provider-user-mapping-replaces-account-linking.md`
 - Modify: `docs/adr/0034-bot-trigger-owner-from-linked-issue.md`
 - Modify: `docs/adr/0047-multi-provider-projects-and-linked-accounts.md`
 - Modify: `docs/adr/0045-plugin-sdk-contract.md`
@@ -932,9 +932,9 @@ graph LR
 **Interfaces:**
 
 - Consumes: none (text only).
-- Produces: ADR 0050 amending 0034 (the header note text given in the spec "Other decisions"), 0047 (linked-account bullets and the `linked_accounts` exception) and 0045 (IdentityPart to DirectoryPart, contract 2.0.0), with the privacy note that the owner's email appears in a commit and the residual ADR-0034 limits; the superseded lines in the 2026-12-04 spec (BR-13, BR-14, BR-18 to BR-22, BR-24, BR-36, BR-43, BR-44) marked superseded by 0050; `database.md` §2 sentence about `linked_accounts` removed; runbooks and `.env.example` drop the GitHub, GitLab and Jira client id and secret and keep `TRELLO_API_KEY` and `TRELLO_API_SECRET`, with the "map provider users" admin step added.
+- Produces: ADR 0051 amending 0034 (the header note text given in the spec "Other decisions"), 0047 (linked-account bullets and the `linked_accounts` exception) and 0045 (IdentityPart to DirectoryPart, contract 2.0.0), with the privacy note that the owner's email appears in a commit and the residual ADR-0034 limits; the superseded lines in the 2026-12-04 spec (BR-13, BR-14, BR-18 to BR-22, BR-24, BR-36, BR-43, BR-44) marked superseded by 0050; `database.md` §2 sentence about `linked_accounts` removed; runbooks and `.env.example` drop the GitHub, GitLab and Jira client id and secret and keep `TRELLO_API_KEY` and `TRELLO_API_SECRET`, with the "map provider users" admin step added.
 
-- [x] **Step 1: Write ADR 0050** and edit the three ADR headers and the README index.
+- [x] **Step 1: Write ADR 0051** and edit the three ADR headers and the README index.
 - [x] **Step 2: Edit** the stale spec lines, `database.md` §2, the five runbooks and `.env.example`.
 - [x] **Step 3: Run** `devbox run fix` and the docs link check if the repo has one (`pnpm lint`); expected clean.
-- [x] **Step 4: Commit** `docs: ADR 0050 provider user mapping replaces account linking`.
+- [x] **Step 4: Commit** `docs: ADR 0051 provider user mapping replaces account linking`.

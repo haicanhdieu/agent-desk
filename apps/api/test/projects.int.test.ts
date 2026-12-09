@@ -89,7 +89,7 @@ function widenFakeRepos(host: PluginHost): void {
 }
 
 describe('project connection flags (BR-27)', () => {
-  /** Replays what migration 0061 did to a person connection: the row is gone, with no foreign key check (owner role). */
+  /** Replays what migration 0063 did to a person connection: the row is gone, with no foreign key check (owner role). */
   async function dropConnection(id: string): Promise<void> {
     const url = new URL(t.pg.adminUrl);
     url.pathname = '/agentdesk';

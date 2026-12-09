@@ -6,7 +6,6 @@ import {
   ProviderManifestSchema,
   ProviderUserSchema,
   TicketEventSchema,
-  CONTRACT_VERSION,
   WebhookTargetResultSchema,
   capabilityPluginIds,
   notImplementedPackage,

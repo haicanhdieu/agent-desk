@@ -318,6 +318,7 @@ describe('project health from its two connections', () => {
       sides(),
       providerFixtures,
       undefined,
+      undefined,
       removed,
       '/o/harbor-labs/settings/connections',
     );
@@ -326,7 +327,7 @@ describe('project health from its two connections', () => {
     expect(withLink.repository.missing).toBeUndefined();
     expect(withLink.repository.connectHref).toBeUndefined();
 
-    const noLink = connectionPanelOf(sides(), providerFixtures, undefined, removed);
+    const noLink = connectionPanelOf(sides(), providerFixtures, undefined, undefined, removed);
     expect(noLink.board.missing).toBe(true);
     expect(noLink.board.connectHref).toBeUndefined();
   });

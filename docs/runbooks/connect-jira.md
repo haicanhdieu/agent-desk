@@ -6,7 +6,7 @@ Prepare a test Jira site and connect it to a deployed Agent Desk with an Atlassi
 
 Jira is a **board only**: it has no code host, and a project can pair a Jira board with a repo from another provider. Jira is not a way to sign in to Agent Desk.
 
-There is no Atlassian OAuth app and no `JIRA_CLIENT_ID` or `JIRA_CLIENT_SECRET` setting ([ADR-0050](../adr/0050-provider-user-mapping-replaces-account-linking.md)). The token way needs no deployment setting. To start a run from a Jira comment, an admin maps the commenter's Atlassian account to an Agent Desk user (see "Map provider users").
+There is no Atlassian OAuth app and no `JIRA_CLIENT_ID` or `JIRA_CLIENT_SECRET` setting ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)). The token way needs no deployment setting. To start a run from a Jira comment, an admin maps the commenter's Atlassian account to an Agent Desk user (see "Map provider users").
 
 ## 1. What you need first
 
@@ -53,15 +53,15 @@ A comment starts a run only when its author is mapped to an Agent Desk user.
 
 ## Troubleshooting
 
-| Symptom                                              | Cause and fix                                                                                                                    |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| No **Jira** card                                     | `jira-board` missing in `PROVIDER_PLUGINS`, or api not restarted                                                                 |
-| Connect fails with "not found"                       | The site must be like `https://your-team.atlassian.net`, no path, Atlassian Cloud only                                           |
-| Connection shows needs reconnect                     | Token refused (401/403). Create a new API token and connect again                                                                |
-| Comments are not seen quickly                        | Set the project to **Polling** and wait for the next poll                                                                        |
+| Symptom                                                | Cause and fix                                                                                                                    |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| No **Jira** card                                       | `jira-board` missing in `PROVIDER_PLUGINS`, or api not restarted                                                                 |
+| Connect fails with "not found"                         | The site must be like `https://your-team.atlassian.net`, no path, Atlassian Cloud only                                           |
+| Connection shows needs reconnect                       | Token refused (401/403). Create a new API token and connect again                                                                |
+| Comments are not seen quickly                          | Set the project to **Polling** and wait for the next poll                                                                        |
 | Api log: `webhook registration` with a failed `status` | Site refused the webhook call (admin right needed); polling still works                                                          |
-| A Jira comment starts no run                         | The commenter's Atlassian account is not mapped (see "Map provider users"), or the mapped user lacks `run:create` on the project |
-| Provider users list is empty or errors               | The token's account lacks "Browse users and groups"; enter the account id by hand                                                |
+| A Jira comment starts no run                           | The commenter's Atlassian account is not mapped (see "Map provider users"), or the mapped user lacks `run:create` on the project |
+| Provider users list is empty or errors                 | The token's account lacks "Browse users and groups"; enter the account id by hand                                                |
 
 ## Sources
 

@@ -482,7 +482,7 @@ export class ProjectsService {
       createdAt: row.createdAt.toISOString(),
       counts: { needsYou: counts?.needsYou ?? 0, running: counts?.running ?? 0, queued: counts?.queued ?? 0 },
       lastRunAt: counts?.lastRunAt?.toISOString() ?? null,
-      // A connection that migration 0061 deleted leaves no row to load.
+      // A connection that migration 0063 deleted leaves no row to load.
       boardConnectionMissing: board === undefined,
       codeConnectionMissing: code === undefined,
     };

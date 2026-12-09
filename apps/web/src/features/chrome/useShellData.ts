@@ -21,14 +21,7 @@ import { toOrgSwitch, toOrgSwitchList } from '../orgs/orgSwitch';
 import { platformCrumbs, type PlatformOrgCrumb } from '../platform/crumbs';
 import { platformOrgQuery } from '../platform/queries';
 import { connectionsQuery, providersQuery } from '../connections/queries';
-import {
-  boardLineOf,
-  repoSideStatus,
-  toConnectionStatus,
-  toProjectMenuItems,
-  worseSideStatus,
-  type ProjectSides,
-} from '../projects/map';
+import { boardLineOf, repoSideStatus, toProjectMenuItems, worseSideStatus, type ProjectSides } from '../projects/map';
 import { projectsQueries } from '../projects/queries';
 import { switchTargetHref } from '../projects/switchTarget';
 import { repoUrlOf } from '../runs/map';
