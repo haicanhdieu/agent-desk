@@ -6,6 +6,7 @@ import type { PrStatesScenario } from './prStates';
 import {
   applyBoardSetupScenario,
   boardSetupOverrides,
+  seedLegacyReconnect,
   seedUninstalledProvider,
   uninstalledProviderOverrides,
   type BoardSetupScenario,
@@ -72,6 +73,10 @@ export const scenarios = {
   connectionsUninstalledProvider(): void {
     seedUninstalledProvider();
     for (const handler of uninstalledProviderOverrides()) override(handler);
+  },
+  /** `connections-legacy-reconnect`: the org's GitHub connections have no saved method and need a reconnect. */
+  connectionsLegacyReconnect(): void {
+    seedLegacyReconnect();
   },
   /**
    * The project setup step's repository and board pickers (`setup-split-connections`, `board-polling-only`,

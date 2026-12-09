@@ -45,6 +45,8 @@ GITHUB_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE K
 
 With `KUBE_MODE=fake`, the "agent" is still the scripted fake. For real Claude Code, see section 4.
 
+If an older connection shows "Webhooks off: this connection cannot receive them", use **Reconnect** and pick the method the connection was made with. It is repaired in place when the stored credential matches that method.
+
 ## 4. Real Claude runs (local k3s)
 
 1. **Rootful Podman.** k3s needs cpuset cgroups, so a rootless Podman machine fails with `failed to find cpuset cgroup (v2)`. Run `podman machine stop && podman machine set --rootful && podman machine start`. The rootful store has its own images and volumes; switching back restores the old ones.

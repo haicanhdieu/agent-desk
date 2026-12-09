@@ -8,7 +8,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import {
   connections,
   organization,
@@ -352,6 +352,9 @@ export class ConnectionsService {
     if (!provider) throw new ConflictException('This provider is not installed on this deployment');
     const method = this.method(provider, body.method ?? configString(row.config, 'method'));
     if (method.kind === 'redirect') {
+      if (await this.repairedInPlace(orgId, row, body.method)) {
+        return { kind: 'connected', connection: await this.dtoOf(orgId, row.id) };
+      }
       const { url } = await this.start({ orgId, userId, provider, method, connectionId });
       return { kind: 'redirect', url };
     }
@@ -363,6 +366,37 @@ export class ConnectionsService {
       if (e instanceof ConnectRefused) throw new ConflictException('The details belong to a different account');
       throw e;
     }
+  }
+
+  /**
+   * A connection saved before methods were stored has no `config.method`, so its webhooks show as off and a redirect
+   * cannot repair an app that is already installed. When the plugin confirms the stored credential really is the
+   * requested method, the method is stored and the webhooks are checked again; nothing else changes. Any other case
+   * (a stored method, no requested method, a row that is not active, a plugin that says no, a method saved meanwhile) returns false and the reconnect goes on as usual.
+   */
+  private async repairedInPlace(orgId: string, row: ConnectionRow, methodId: string | undefined): Promise<boolean> {
+    if (!methodId || row.status !== 'active' || configString(row.config, 'method')) return false;
+    try {
+      const bound = await this.host.load(orgId, row.id);
+      if (!bound || !(await bound.confirmMethod(methodId))) return false;
+    } catch (e) {
+      // A credential or plugin failure must not turn today's redirect into an error; log the name only, never the message.
+      this.logger.warn(
+        `method confirmation failed connectionId=${row.id} error=${e instanceof Error ? e.name : 'error'}`,
+      );
+      return false;
+    }
+    // Only the method key is merged, and only while it is still unset: a method saved meanwhile is not overwritten.
+    const updated = await withOrg(this.db, orgId, (tx) =>
+      tx
+        .update(connections)
+        .set({ config: sql`${connections.config} || ${JSON.stringify({ method: methodId })}::jsonb` })
+        .where(and(eq(connections.id, row.id), sql`${connections.config}->>'method' is null`))
+        .returning({ id: connections.id }),
+    );
+    if (updated.length === 0) return false;
+    await this.recheckWebhooks(orgId, row.id);
+    return true;
   }
 
   private async completeForm(

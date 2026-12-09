@@ -60,6 +60,15 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
       });
     },
     checkConnection: checkConnection(store),
+    /** `app` when the credential is the one `completeConnect` gives account `fake-N`; `token` when the id is the hash of the stored token. */
+    confirmMethod(ctx, methodId) {
+      const token = ctx.credential.token;
+      if (!token) return Promise.resolve(false);
+      if (methodId === 'app')
+        return Promise.resolve(token === `fake-secret-app${ctx.externalId.replace(/^fake-/, '')}`);
+      if (methodId === 'token') return Promise.resolve(ctx.externalId === `fake-token-${sha1(token).slice(0, 8)}`);
+      return Promise.resolve(false);
+    },
     /** Does what the scripted outcome for the connection and path says (default: records one hook). */
     registerWebhookTarget: scriptedRegisterWebhookTarget(store, deps),
   };

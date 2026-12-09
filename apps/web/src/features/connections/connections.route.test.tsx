@@ -267,6 +267,43 @@ describe('org Connections page', () => {
     );
   });
 
+  it('Reconnect on a legacy connection closes the dialog and confirms when the API repairs it in place', async () => {
+    const to = vi.spyOn(redirects, 'to').mockImplementation(() => undefined);
+    server.use(
+      http.post('*/api/connections/:connectionId/reconnect', ({ params }) => {
+        const row = mockDb.state.connections.find((c) => c.id === params['connectionId']);
+        if (!row) return new HttpResponse(null, { status: 404 });
+        row.method = { id: 'app', label: 'GitHub App install' };
+        row.webhook = { delivery: 'app_level', available: true, reason: null };
+        return HttpResponse.json({ kind: 'connected', connection: row });
+      }),
+    );
+    const seed = () =>
+      mockDb.state.connections.push({
+        ...connectionShowcase.githubWorking,
+        health: 'working',
+        method: null,
+        webhook: { delivery: 'none', available: false, reason: null },
+        orgId: ids.org.acme,
+      });
+    const { user } = await open('owner', PATH, seed);
+    await heading();
+    const off = 'Webhooks off: this connection cannot receive them';
+    const row = (await screen.findAllByRole('listitem', { name: 'GitHub connection' })).find((li) =>
+      within(li).queryByText(off),
+    );
+    if (!row) throw new Error('no GitHub connection shows Webhooks off');
+    const offBefore = screen.getAllByText(off).length;
+    await user.click(within(row).getByRole('button', { name: 'Actions for GitHub connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect GitHub' });
+    await user.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByText('Connected GitHub.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryAllByText(off)).toHaveLength(offBefore - 1));
+    expect(to).not.toHaveBeenCalled();
+  });
+
   it('returning from the provider focuses the heading and announces it in a live banner', async () => {
     await open('owner', `${PATH}?connected=github`);
     const h1 = await heading();

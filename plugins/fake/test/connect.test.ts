@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { PluginError, type PluginDeps, type ProviderRuntime } from '@agentdesk/plugin-sdk';
+import { PluginError, type ConnectionContext, type PluginDeps, type ProviderRuntime } from '@agentdesk/plugin-sdk';
 import { createBoardConnectPart } from '../src/connect';
 import { fakeDevControls } from '../src/dev';
 import { fakeProvider } from '../src/index';
@@ -189,6 +189,30 @@ describe('fake board registerWebhookTarget', () => {
   it('rate_limited:60 throws rate_limited with its reset time', async () => {
     await store().setWebhookOutcome('fake-board-1', { outcome: 'rate_limited:60' });
     await expect(register()).rejects.toMatchObject({ code: 'rate_limited', retryAfter: '2026-11-12T10:01:00.000Z' });
+  });
+});
+
+describe('fake confirmMethod', () => {
+  const ctx = (externalId: string, token?: string): ConnectionContext => ({
+    connectionId: 'c1',
+    externalId,
+    config: {},
+    credential: token === undefined ? {} : { token },
+  });
+
+  it('confirms app for the stored app credential and token for the stored pasted token', async () => {
+    const app = await rt.connect.completeConnect({ methodId: 'app', params: { account: '2' }, redirectUri: 'x' });
+    const tok = await rt.connect.completeConnect({ methodId: 'token', fields: { token: 'abc' }, redirectUri: 'x' });
+    expect(await rt.connect.confirmMethod?.(ctx(app.externalId, app.credential.token), 'app')).toBe(true);
+    expect(await rt.connect.confirmMethod?.(ctx(tok.externalId, tok.credential.token), 'token')).toBe(true);
+  });
+
+  it('refuses a method the stored credential does not match', async () => {
+    const app = await rt.connect.completeConnect({ methodId: 'app', redirectUri: 'x' });
+    expect(await rt.connect.confirmMethod?.(ctx(app.externalId, app.credential.token), 'token')).toBe(false);
+    expect(await rt.connect.confirmMethod?.(ctx('fake-1', 'other'), 'app')).toBe(false);
+    expect(await rt.connect.confirmMethod?.(ctx('fake-token-00000000', 'abc'), 'token')).toBe(false);
+    expect(await rt.connect.confirmMethod?.(ctx('fake-1', 'fake-secret-app1'), 'nope')).toBe(false);
   });
 });
 

@@ -121,8 +121,18 @@ function ConnectionsRoute() {
     if (target === null || saving) return;
     const { provider, connection } = target;
     setFormError(null);
-    if (connection) reconnect.mutate({ connectionId: connection.id, body: { method } }, { onError: failure });
-    else startConnect.mutate({ provider: provider.id, method }, { onError: failure });
+    if (connection) {
+      // A legacy connection can be repaired in place: the API answers `connected` instead of a redirect.
+      reconnect.mutate(
+        { connectionId: connection.id, body: { method } },
+        {
+          onSuccess: (res) => {
+            if (res.kind === 'connected') connected(provider);
+          },
+          onError: failure,
+        },
+      );
+    } else startConnect.mutate({ provider: provider.id, method }, { onError: failure });
   };
 
   const initialMethod =

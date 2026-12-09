@@ -332,6 +332,158 @@ describe('reconnect re-checks webhook targets (BR-5, BR-7)', () => {
   });
 });
 
+describe('reconnect repairs a legacy connection in place', () => {
+  const rowOf = async (id: string) =>
+    (
+      await sql<{ config: Record<string, unknown>; external_id: string; account_name: string; status: string }>(
+        'select config, external_id, account_name, status from connections where id = $1',
+        [id],
+      )
+    )[0];
+  const dropMethod = (id: string) =>
+    sql(`update connections set config = (config - 'method') || '{"keep":"me"}' where id = $1`, [id]);
+  const reconnect = (id: string, body: unknown, cookie = admin) =>
+    inject('POST', `/api/connections/${id}/reconnect`, cookie, body);
+
+  it('stores the confirmed method, keeps the rest, rechecks webhooks and answers connected', async () => {
+    const conn = await connectRedirect(admin, 'fake', 'app', '41');
+    await dropMethod(conn.id);
+    await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
+    const before = await rowOf(conn.id);
+    const secret = await host.webhookSecret(orgId, conn.id);
+    const legacy = (await list(admin)).find((c) => c.id === conn.id);
+    expect(legacy?.method).toBeNull();
+    expect(legacy?.webhook).toMatchObject({ available: false });
+    t.temporal.reset();
+
+    const res = await reconnect(conn.id, { method: 'app' });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    const body = expectContract('connections.reconnect', res) as { kind: string; connection: ConnectionDto };
+    expect(body.kind).toBe('connected');
+    expect(body.connection.id).toBe(conn.id);
+    expect(body.connection.method?.id).toBe('app');
+    expect(body.connection.webhook).toEqual({ delivery: 'app_level', available: true, reason: null });
+
+    const after = await rowOf(conn.id);
+    expect(after?.config).toEqual({ ...before?.config, method: 'app' });
+    expect(after?.config['keep']).toBe('me');
+    expect(after?.external_id).toBe(before?.external_id);
+    expect(after?.account_name).toBe(before?.account_name);
+    expect(after?.status).toBe(before?.status);
+    expect(await host.webhookSecret(orgId, conn.id)).toBe(secret);
+    expect(
+      t.temporal.callsOfKind('start').filter((c) => c.workflowId === webhookCheckWorkflowId(conn.id)),
+    ).toHaveLength(1);
+  });
+
+  it.each(['revoked', 'suspended'])('a %s legacy connection gets a redirect and is left alone', async (status) => {
+    const conn = await connectRedirect(admin, 'fake', 'app', `46${status.length}`);
+    await dropMethod(conn.id);
+    await sql('update connections set status = $2 where id = $1', [conn.id, status]);
+    const before = await rowOf(conn.id);
+    const res = await reconnect(conn.id, { method: 'app' });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+    expect(await rowOf(conn.id)).toEqual(before);
+  });
+
+  it('a connection with a stored method still gets a redirect', async () => {
+    const conn = await connectRedirect(admin, 'fake', 'app', '42');
+    const res = await reconnect(conn.id, { method: 'app' });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+  });
+
+  it('a legacy connection whose plugin refuses the method still gets a redirect and is left alone', async () => {
+    const conn = await installFakeToken(t, admin, 'recon-legacy1');
+    await dropMethod(conn.id);
+    const before = await rowOf(conn.id);
+    const res = await reconnect(conn.id, { method: 'app' });
+    expect(res.statusCode, res.body).toBeLessThan(300);
+    expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+    expect(await rowOf(conn.id)).toEqual(before);
+  });
+
+  it('a form reconnect of a legacy token connection still completes the new token and refuses another account', async () => {
+    const conn = await installFakeToken(t, admin, 'recon-legacy2');
+    await dropMethod(conn.id);
+    const connect = host.registry.get('fake')?.runtime().connect;
+    if (!connect) throw new Error('fake plugin is not installed');
+    const confirm = vi.spyOn(connect, 'confirmMethod');
+    const complete = vi.spyOn(connect, 'completeConnect');
+    try {
+      const same = await reconnect(conn.id, { method: 'token', fields: { token: 'fake-secret-recon-legacy2' } });
+      expect(same.statusCode, same.body).toBeLessThan(300);
+      expect(expectContract('connections.reconnect', same)).toMatchObject({ kind: 'connected' });
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(confirm).not.toHaveBeenCalled();
+      expect((await rowOf(conn.id))?.config['method']).toBe('token');
+
+      await dropMethod(conn.id);
+      const other = await reconnect(conn.id, { method: 'token', fields: { token: 'fake-secret-someone-else' } });
+      expect(other.statusCode, other.body).toBe(409);
+      expect(other.body).toContain('The details belong to a different account');
+      expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
+    } finally {
+      confirm.mockRestore();
+      complete.mockRestore();
+    }
+  });
+
+  it('a row that got a method while the plugin was asked is not overwritten, gets a redirect and no check starts', async () => {
+    const conn = await connectRedirect(admin, 'fake', 'app', '44');
+    await dropMethod(conn.id);
+    const connect = host.registry.get('fake')?.runtime().connect;
+    if (!connect) throw new Error('fake plugin is not installed');
+    const confirm = vi.spyOn(connect, 'confirmMethod').mockImplementation(async () => {
+      await sql(`update connections set config = config || '{"method":"token"}' where id = $1`, [conn.id]);
+      return true;
+    });
+    t.temporal.reset();
+    try {
+      const res = await reconnect(conn.id, { method: 'app' });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+      expect((await rowOf(conn.id))?.config['method']).toBe('token');
+      expect(t.temporal.callsOfKind('start').filter((c) => c.workflowId === webhookCheckWorkflowId(conn.id))).toEqual(
+        [],
+      );
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('a credential read that throws does not turn the redirect into a 500 and logs only the name and id', async () => {
+    const conn = await connectRedirect(admin, 'fake', 'app', '45');
+    await dropMethod(conn.id);
+    const connect = host.registry.get('fake')?.runtime().connect;
+    if (!connect) throw new Error('fake plugin is not installed');
+    const confirm = vi.spyOn(connect, 'confirmMethod').mockRejectedValue(new Error('decrypt failed s3cret'));
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const res = await reconnect(conn.id, { method: 'app' });
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+      const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(logged).toContain(conn.id);
+      expect(logged).not.toContain('s3cret');
+      expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
+    } finally {
+      confirm.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  it("another org's admin gets 404 and the row is not repaired", async () => {
+    const conn = await connectRedirect(admin, 'fake', 'app', '43');
+    await dropMethod(conn.id);
+    const otherOrg = (await createOrg(t, 'Prov Legacy', 'prov-legacy')).id;
+    const other = await inviteAndLogin(t, otherOrg, 'prov-legacy-admin', 'admin', { type: 'org' });
+    expect((await reconnect(conn.id, { method: 'app' }, other)).statusCode).toBe(404);
+    expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
+  });
+});
+
 describe('webhook availability on connection DTOs (BR-29, BR-30)', () => {
   const webhookOf = async (id: string) => (await list(admin)).find((c) => c.id === id)?.webhook;
 
