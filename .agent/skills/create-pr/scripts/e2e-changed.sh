@@ -9,22 +9,32 @@ set -u
 wt=${1:?worktree}; base=${2:?base}; runner_pod=${3:-no}
 cd "$wt" || exit 2
 
-# The spec list is the picker's (branch scope), so the gate and the preflight can never disagree. A case pick runs its
-# whole spec file.
-picked=$(node "$(dirname "${BASH_SOURCE[0]}")/../../dev-build/scripts/select-tests.mjs" . "$base" --format jobs | grep -E '^e2e:' || true)
-specs=$(printf '%s\n' "$picked" | cut -d'|' -f3 | sed 's/::.*//' | tr ' ' '\n' | sed '/^$/d' | sort -u)
-mock=$(printf '%s\n' "$specs" | sed -n 's#^apps/web/\(e2e/mock/.*\)#\1#p' | tr '\n' ' ')
-local_specs=$(printf '%s\n' "$specs" | sed -n 's#^apps/web/\(e2e/local/.*\)#\1#p' | tr '\n' ' ')
-[ -n "$mock$local_specs" ] || { echo "e2e: no changed spec"; exit 0; }
+# The case list is the picker's (branch scope), so the gate and the preflight can never disagree. The picker names cases
+# only, one `e2e:<target>|<pkg>|<spec>::<title>` line per case; a case runs with -g, never as a whole spec file.
+picked=$(node "$(dirname "${BASH_SOURCE[0]}")/../../dev-build/scripts/select-tests.mjs" . "$base" --format jobs | grep -E '^e2e:.*::' || true)
+mock=$(printf '%s\n' "$picked" | grep -E '^e2e:mock\|' || true)
+local_cases=$(printf '%s\n' "$picked" | grep -E '^e2e:local\|' || true)
+[ -n "$mock$local_cases" ] || { echo "e2e: no changed case"; exit 0; }
 rc=0
 
+# run_cases <mock|local> <lines>: one playwright run per case (-g takes a regex, so the exact title is escaped).
+run_cases() {
+  target=$1
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    spec=${line#*|}; spec=${spec#*|}; title=${spec#*::}; spec=${spec%%::*}
+    spec=${spec#apps/web/}
+    grep_re=$(printf '%s' "$title" | sed 's/[][\\.*^$+?(){}|\/]/\\&/g')
+    E2E_TARGET=$target pnpm --filter @agentdesk/web exec playwright test "$spec" -g "$grep_re" || rc=1
+  done < <(printf '%s\n' "$2")
+}
+
 if [ -n "$mock" ]; then
-  # shellcheck disable=SC2086 # spec paths hold no spaces
-  { pnpm --filter @agentdesk/web exec vite build --mode mock &&
-    E2E_TARGET=mock pnpm --filter @agentdesk/web exec playwright test $mock; } || rc=1
+  pnpm --filter @agentdesk/web exec vite build --mode mock || rc=1
+  run_cases mock "$mock"
 fi
 
-[ -n "$local_specs" ] || exit $rc
+[ -n "$local_cases" ] || exit $rc
 stack_up() { curl -fsS -o /dev/null http://localhost:3000/healthz 2>/dev/null && curl -fsS -o /dev/null http://localhost:5173 2>/dev/null; }
 started=''
 stop_stack() {
@@ -53,10 +63,9 @@ elif docker ps >/dev/null 2>&1; then
   done
 else
   # AGENTS.md "E2E for every implementation": the one case where a spec may stay unrun. The PR must list it.
-  echo "E2E NOT RUN (no container engine), list in the PR as written, not run: $local_specs"
+  echo "E2E NOT RUN (no container engine), list in the PR as written, not run: $local_cases"
   exit $rc
 fi
 
-# shellcheck disable=SC2086
-E2E_TARGET=local pnpm --filter @agentdesk/web exec playwright test $local_specs || rc=1
+run_cases local "$local_cases"
 exit $rc

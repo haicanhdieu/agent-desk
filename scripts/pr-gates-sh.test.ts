@@ -201,15 +201,21 @@ describe('pr-gates.sh', () => {
   });
 
   it('runs e2e only with --e2e, and only the changed specs', async () => {
-    commit({ 'apps/web/e2e/mock/run.spec.ts': 'export {};\n' });
+    commit({
+      // a spec the picker can map to a case (it selects cases only, never a whole file)
+      'apps/web/e2e/mock/run.spec.ts': "test('TC-1.1: runs', async () => {\n  await run();\n});\n",
+    });
     expect((await calls()).log).not.toContain('playwright');
     const { log } = await calls(['--e2e']);
-    expect(log).toContain('exec playwright test e2e/mock/run.spec.ts');
+    expect(log).toContain('exec playwright test e2e/mock/run.spec.ts -g TC-1\\.1: runs');
     expect(log).not.toContain('e2e/local');
   });
 
   it('refuses to test local specs against a stack it did not start', async () => {
-    commit({ 'apps/web/e2e/local/run.spec.ts': 'export {};\n' });
+    commit({
+      // a spec the picker can map to a case (it selects cases only, never a whole file)
+      'apps/web/e2e/local/run.spec.ts': "test('TC-1.1: runs', async () => {\n  await run();\n});\n",
+    });
     await calls(); // writes the stubs
     writeFileSync(join(bin, 'curl'), '#!/bin/sh\nexit 0\n');
     const code = await new Promise<number | null>((done) => {
