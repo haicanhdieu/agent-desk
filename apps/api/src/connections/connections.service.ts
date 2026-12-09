@@ -350,6 +350,9 @@ export class ConnectionsService {
     const row = await this.rowOf(orgId, connectionId);
     const provider = this.host.registry.get(row.provider);
     if (!provider) throw new ConflictException('This provider is not installed on this deployment');
+    if (await this.repairedInPlace(orgId, row, body.method)) {
+      return { kind: 'connected', connection: await this.dtoOf(orgId, row.id) };
+    }
     const method = this.method(provider, body.method ?? configString(row.config, 'method'));
     if (method.kind === 'redirect') {
       const { url } = await this.start({ orgId, userId, provider, method, connectionId });
@@ -363,6 +366,26 @@ export class ConnectionsService {
       if (e instanceof ConnectRefused) throw new ConflictException('The details belong to a different account');
       throw e;
     }
+  }
+
+  /**
+   * A connection saved before methods were stored has no `config.method`, so its webhooks show as off and a redirect
+   * cannot repair an app that is already installed. When the plugin confirms the stored credential really is the
+   * requested method, the method is stored and the webhooks are checked again; nothing else changes. Any other case
+   * (a stored method, no requested method, a plugin that says no) returns false and the reconnect goes on as usual.
+   */
+  private async repairedInPlace(orgId: string, row: ConnectionRow, methodId: string | undefined): Promise<boolean> {
+    if (!methodId || configString(row.config, 'method')) return false;
+    const bound = await this.host.load(orgId, row.id);
+    if (!bound || !(await bound.confirmMethod(methodId))) return false;
+    await withOrg(this.db, orgId, (tx) =>
+      tx
+        .update(connections)
+        .set({ config: { ...row.config, method: methodId } })
+        .where(eq(connections.id, row.id)),
+    );
+    await this.recheckWebhooks(orgId, row.id);
+    return true;
   }
 
   private async completeForm(
