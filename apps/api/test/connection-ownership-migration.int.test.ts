@@ -468,6 +468,43 @@ describe('connection ownership copy step', () => {
   });
 });
 
+describe('run repository stamp', () => {
+  it('M12: a run stamped with the source connection follows its project to the copy; unstamped runs stay unstamped', async () => {
+    const orgId = await seedOrg();
+    const secrets = new MemorySecretStore();
+    const c = await seedConn(orgId, secrets);
+    const p1 = await seedProject(orgId, 'p1', { code: c }, at(1));
+    const p2 = await seedProject(orgId, 'p2', { code: c }, at(2));
+    const base = {
+      orgId,
+      command: '/run',
+      ticketRef: '#1',
+      ticketKind: 'issue',
+      checkoutRef: 'main',
+      triggerSource: 'manual',
+    };
+    const [stamped1, unstamped1, stamped2] = await withOrg(db, orgId, (tx) =>
+      tx
+        .insert(runs)
+        .values([
+          { ...base, projectId: p1, codeConnectionId: c, repoPath: 'org/one' },
+          { ...base, projectId: p1 },
+          { ...base, projectId: p2, codeConnectionId: c, repoPath: 'org/two' },
+        ])
+        .returning({ id: runs.id }),
+    );
+    if (!stamped1 || !unstamped1 || !stamped2) throw new Error('no rows');
+
+    await runConnectionOwnershipMigration(deps(secrets));
+
+    const rows = await withOrg(db, orgId, (tx) => tx.select().from(runs));
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect(byId.get(stamped1.id)).toMatchObject({ codeConnectionId: copyConnectionId(c, p1), repoPath: 'org/one' });
+    expect(byId.get(stamped2.id)).toMatchObject({ codeConnectionId: copyConnectionId(c, p2), repoPath: 'org/two' });
+    expect(byId.get(unstamped1.id)).toMatchObject({ codeConnectionId: null, repoPath: null });
+  });
+});
+
 describe('createApp boot order', () => {
   it('M12: the app is not handed back until the step ends, and a throwing step fails the boot', async () => {
     const stubDb = {} as Db;

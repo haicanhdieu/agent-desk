@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import { connectionSecretName, connectionWebhookSecretName, type SecretStore } from '@agentdesk/core';
-import { connections, organization, projects, providerUserMappings, withOrg, type Db } from '@agentdesk/db';
+import { connections, organization, projects, providerUserMappings, runs, withOrg, type Db } from '@agentdesk/db';
 import { and, asc, eq, isNull, or } from 'drizzle-orm';
 
 /** Fixed key of the Postgres advisory lock that makes two replicas starting together run the step once. */
@@ -178,6 +178,11 @@ async function copyForProject(d: Deps, orgId: string, sourceId: string, projectI
       .update(projects)
       .set({ codeConnectionId: copyId })
       .where(and(eq(projects.id, projectId), eq(projects.codeConnectionId, sourceId)));
+    // A run's stored repository follows the project's code side to the copy, so resume still matches (BR-10).
+    await tx
+      .update(runs)
+      .set({ codeConnectionId: copyId })
+      .where(and(eq(runs.projectId, projectId), eq(runs.codeConnectionId, sourceId)));
     await tx
       .update(projects)
       .set({ boardConnectionId: copyId })
