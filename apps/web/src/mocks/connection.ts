@@ -81,6 +81,7 @@ export const connectionCopy = {
   triggerModeHelp: 'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.',
   lastEventTerm: 'Last event',
   lastCheckedTerm: 'Last checked',
+  nextCheckTerm: 'Next check',
 
   // Actions.
   switchToPolling: 'Switch to polling',

@@ -198,6 +198,8 @@ export interface SideTriggerView {
   lastEvent?: string;
   /** The last poll, worded ("20s ago, no new comments (polling)"). */
   lastChecked?: string;
+  /** The next scheduled poll, worded ("in 5 min"); absent when polling is paused or nothing is scheduled. */
+  nextCheck?: string;
   /** The plugin's `webhookTip`, plain text. */
   tip?: string;
   /** The plugin's `docsUrl`, for the "Setup guide" link. */
@@ -275,6 +277,9 @@ function sideRows(
             ),
           },
         ]
+      : []),
+    ...(view.mode === 'polling' && view.nextCheck !== undefined
+      ? [{ term: c.nextCheckTerm, value: <span className="muted">{view.nextCheck}</span> }]
       : []),
   ];
   return { items };

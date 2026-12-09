@@ -11,7 +11,7 @@ import type { ProjectMenuProps, RepoBlockProps } from '@/components';
 import { triggerSideCopy, webhookReasonCopy, type SideNoun } from '@/mocks/connection';
 import type { ConnectionStatus, PollInterval, Project, TriggerMode } from '@/mocks/types';
 import type { ConnectionPanelProps, SideTriggerView } from '@/screens/DeskAgentPanels';
-import { relativeTime } from '../relativeTime';
+import { relativeTime, timeLeft } from '../relativeTime';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A webhook project that has heard nothing for this long is probably misconfigured. */
@@ -289,6 +289,7 @@ function sideTriggerOf(
   const tip = provider?.webhookTip ?? undefined;
   const lastEventAt = sideDto.webhook?.lastEventAt;
   const lastCheckedAt = sideDto.polling?.lastCheckedAt;
+  const nextPollAt = sideDto.polling?.nextPollAt;
   return {
     mode,
     interval: ui?.pick?.interval ?? pollIntervalLabel(intervalSeconds),
@@ -306,6 +307,7 @@ function sideTriggerOf(
       lastEvent: `${sideDto.webhook?.lastEventAction ?? 'event'}, ${relativeTime(lastEventAt, now)} (webhook)`,
     }),
     ...(lastCheckedAt && { lastChecked: `${relativeTime(lastCheckedAt, now)} (polling)` }),
+    ...(nextPollAt && !sideDto.polling?.pausedReason && { nextCheck: `in ${timeLeft(nextPollAt, now)}` }),
     ...(tip && { tip }),
     ...(provider?.docsUrl && { docsUrl: provider.docsUrl }),
     readOnly: !input.canEdit,
