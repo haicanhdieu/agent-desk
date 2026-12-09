@@ -445,7 +445,7 @@ test.describe('Shared fake skills repo: paging and setup writes one after anothe
         buildWasMissing = await ensureSkill(page, projectId, 'code-build');
         await ok(
           await page.request.delete(`/api/projects/${projectId}/skills/code-build?message=remove`),
-          204,
+          200,
           'remove skill',
         );
 
