@@ -109,7 +109,7 @@ test.describe('BR-4: a setter writes only the level below it', () => {
   });
 });
 
-test.describe('BR-5 and BR-29: a member or viewer sees usage only', () => {
+test.describe('BR-5 and BR-29: a member or viewer has no access to Limits or the org figures', () => {
   test('TC-5.4: a member gets no access to the Limits page, and the project and org figures answer 403', async () => {
     const page = await cast.b.ctx.newPage();
     try {
