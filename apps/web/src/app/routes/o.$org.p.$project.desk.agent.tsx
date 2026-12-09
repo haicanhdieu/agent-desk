@@ -78,10 +78,14 @@ function DeskAgentPage() {
     ...projectsQueries.connection(org, projectId),
     // Override of the global defaults (frontend.md §3): a Webhook side is registering with its provider (`pending`),
     // so the page asks again every 5 s until no side is pending; otherwise it does not poll.
-    refetchInterval: (query) =>
-      query.state.data?.registration.status === 'pending' || query.state.data?.code?.registration.status === 'pending'
-        ? 5000
-        : false,
+    refetchInterval: (query) => {
+      const d = query.state.data;
+      // Only a Webhook side can be registering; a Polling side never waits on its provider.
+      const registering =
+        (d?.mode === 'webhook' && d.registration.status === 'pending') ||
+        (d?.code?.mode === 'webhook' && d.code.registration.status === 'pending');
+      return registering ? 5000 : false;
+    },
   });
   const mayUpdateAgents = useCan(org, 'agent:update', { projectId });
 

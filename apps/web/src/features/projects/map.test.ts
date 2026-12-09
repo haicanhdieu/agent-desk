@@ -382,6 +382,31 @@ describe('per-side trigger views in the Repository and board panel', () => {
     expect(view?.registration.reason).toBe('the account cannot add webhooks to this board');
   });
 
+  it('Webhook side on an app-level connection not ready: a warning, not Connected', () => {
+    const p = panel(
+      same,
+      conn({ registration: { status: 'not_applicable', reason: 'deployment_not_ready', checkedAt: null } }),
+    );
+    expect(p.board.trigger?.warning?.title).toBe('No webhook on GitHub');
+    expect(
+      toConnectionStatus(
+        {
+          ...webhook(ago(1000)),
+          registration: { status: 'not_applicable', reason: 'deployment_not_ready', checkedAt: null },
+        },
+        project,
+        now,
+        'board',
+        'GitHub',
+      ),
+    ).toEqual({ mode: 'webhook', tone: 'warn', text: 'No webhook on GitHub' });
+  });
+
+  it('Webhook side not_applicable with no reason (app ready): no warning', () => {
+    const p = panel(same, conn({ registration: { status: 'not_applicable', reason: null, checkedAt: null } }));
+    expect(p.board.trigger?.warning).toBeUndefined();
+  });
+
   // TC-10.1: the warning body carries the reason and the fix.
   it('the warning body shows the fix after the reason', () => {
     const p = panel(same, conn({ registration: { status: 'skipped', reason: 'no_permission', checkedAt: ago(1000) } }));

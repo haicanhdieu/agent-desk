@@ -309,6 +309,25 @@ describe('Repository and board destination, trigger mode per side', () => {
       vi.useRealTimers();
     }
   });
+
+  it('never refetches for a Polling side, even if its registration reads pending', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const calls = serveConnection(() => ({
+        ...pollingSide({ registration: { status: 'pending', reason: null, checkedAt: null } }),
+        code: null,
+      }));
+      await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+      await screen.findAllByText(/Polling every/);
+      const settled = calls.n;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+      });
+      expect(calls.n).toBe(settled);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('Agent & settings destinations, fallbacks (BR-57)', () => {

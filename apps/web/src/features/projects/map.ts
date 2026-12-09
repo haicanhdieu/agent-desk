@@ -42,6 +42,19 @@ export interface ConnectionProject {
 
 export type TriggerSide = 'board' | 'code';
 
+/**
+ * A saved Webhook side has no working hook when registration failed or was skipped, or when an app-level
+ * connection's deployment is not ready (the API answers `not_applicable` with that reason). Same rule as the
+ * core `sideNeedsWarning`; web may not import core, so the two stay in step by their tests.
+ */
+function webhookSideNeedsWarning(r: { status: string; reason?: string | null }): boolean {
+  return (
+    r.status === 'failed' ||
+    r.status === 'skipped' ||
+    (r.status === 'not_applicable' && r.reason === 'deployment_not_ready')
+  );
+}
+
 export function toConnectionStatus(
   full: ProjectConnectionDto,
   project: ConnectionProject,
@@ -84,7 +97,7 @@ export function toConnectionStatus(
     };
   }
   // A Webhook side whose registration failed or was skipped has no hook: that is known at once, not after two silent days.
-  if (dto.registration.status === 'failed' || dto.registration.status === 'skipped') {
+  if (webhookSideNeedsWarning(dto.registration)) {
     return { mode: 'webhook', tone: 'warn', text: `No webhook on ${providerName ?? 'the provider'}` };
   }
   // With no event yet, the project's age stands in for "time since the last event".
@@ -296,7 +309,7 @@ function sideTriggerOf(
     modes: sideDto.modes,
     registration: { status, reason: copy?.reason ?? null, ...(copy && { fix: copy.fix }) },
     ...(sideDto.mode === 'webhook' &&
-      (status === 'failed' || status === 'skipped') &&
+      webhookSideNeedsWarning(sideDto.registration) &&
       copy && {
         warning: {
           title: triggerSideCopy.warningTitle(providerName),
