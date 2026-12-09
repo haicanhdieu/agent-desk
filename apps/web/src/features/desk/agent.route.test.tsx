@@ -579,10 +579,9 @@ describe('desk agent route: Check now', () => {
   });
 
   it('TC-11.1: shows no Next check row when no poll is scheduled', async () => {
-    // A healthy side's next check is one interval after the last, so "none scheduled" means never checked.
-    pollingProject({ nextPollAt: null, lastCheckedAt: null });
+    pollingProject({ nextPollAt: null });
     await openPage('Repository and board');
-    expect(screen.queryByText('Last checked')).not.toBeInTheDocument();
+    expect(screen.getByText('Last checked')).toBeInTheDocument();
     expect(screen.queryByText('Next check')).not.toBeInTheDocument();
   });
 
