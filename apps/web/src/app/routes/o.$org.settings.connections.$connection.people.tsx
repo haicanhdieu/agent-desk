@@ -332,13 +332,13 @@ function AddMapping({
       const result = await queryClient.fetchQuery(providerUsersQuery(org, connection, wanted));
       const lower = wanted.toLowerCase();
       const hit = result.items.find((u) => u.providerUserId === wanted || u.login.toLowerCase() === lower);
-      if (hit === undefined) {
-        fieldError('providerUser', notFound);
-      } else {
-        setProviderPicked(optionOf(hit));
-        setTypedActive(false);
-        setProviderText('');
-      }
+      // A value the directory search cannot find may still be an id (the search is by text): the typed value
+      // stands, and the save asks the provider.
+      setProviderPicked(
+        hit === undefined ? { providerUserId: wanted, login: wanted, displayName: wanted } : optionOf(hit),
+      );
+      setTypedActive(false);
+      if (hit !== undefined) setProviderText('');
     } catch (e) {
       if (isReauth(e)) setSavedRefusal(true);
       else {

@@ -55,14 +55,14 @@ With `AUTH_DEV_LOGIN=true` (the default in `.env.example`):
 
 1. Open `http://localhost:5173/auth/dev-login?handle=admin&redirect=/` (the web app proxies `/api` and `/auth` to the API; on `:3000` the redirect to `/` would 404 because the API has no root route). Dev login signs in only a handle whose `<handle>@dev.local` address has a `platform_admins` entry or a pending invitation. The local stack seeds `admin@dev.local` itself on every start when dev login is on (hence `handle=admin` here; how the seed works: [platform-setup.md](platform-setup.md) step 5); any other handle is redirected to `/sign-in?error=no_invitation` and no user is created. As `admin`, create an org and invite your handle through `POST /api/platform/orgs` and the platform invitation routes, then sign in as that handle (the examples below use `me`). It exists only when `NODE_ENV` is not `production`.
 2. In the setup flow, choose the **fake** connection and the repo `dev/demo`. Add any string as the agent credential, add the `code-review` skill, and create a rule `code-review`.
-3. Map the commenter. A comment starts a run only when its author is mapped to an Agent Desk user: open Settings > Connections, choose **Provider users** in the fake connection's menu, and add a mapping from the fake provider user you comment as to yourself ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)). An unmapped comment is ignored as `ignored_owner_unlinked`.
+3. Map the commenter. A comment starts a run only when its author is mapped to an Agent Desk user: open Settings > Connections, choose **Provider users** in the fake connection's menu, and add a mapping from the fake provider user `e2e-1` (id `fake-user-1`, the user the curl below comments as) to yourself ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)). An unmapped comment is ignored as `ignored_owner_unlinked`.
 4. Post a comment as if it came from the provider:
 
 ```sh
 curl -s -X POST http://localhost:3000/dev/fake/comments \
   -H 'content-type: application/json' \
   -b cookies.txt \
-  -d '{"repoPath":"dev/demo","ticketNumber":1,"body":"/code-review please","deliver":"webhook"}'
+  -d '{"repoPath":"dev/demo","ticketNumber":1,"body":"/code-review please","author":"e2e-1","authorId":"fake-user-1","deliver":"webhook"}'
 ```
 
 `/dev/*` needs your session cookie: `curl -c cookies.txt -o /dev/null 'http://localhost:3000/auth/dev-login?handle=me&redirect=/'`. Create the ticket first with `POST /dev/fake/tickets` (`{"repoPath":"dev/demo","number":1,"kind":"issue","title":"Try Agent Desk"}`). Use `"deliver":"poll"` to leave the comment for the project's poller, and add `"projectId":"<uuid>"` to pick a project (the default is your newest project on that repo).

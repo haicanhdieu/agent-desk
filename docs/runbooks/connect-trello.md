@@ -187,4 +187,4 @@ Code and specs in this repo:
 - `packages/core/src/config.ts:82,140-151`: `PUBLIC_ORIGIN`, `PROVIDER_PLUGINS`.
 - `.env.example:49-56`, `docs/runbooks/platform-setup.md:44-59`.
 - `docs/superpowers/specs/2026-12-04-multi-provider-projects-design.md:54,355`, `docs/adr/0045-provider-plugin-sdk-and-independent-plugin-packages.md:19,41,58`.
-- UI labels: `apps/web/src/screens/OrgConnections.tsx:143-156`, `apps/web/src/components/ConnectDialog.tsx:95,129`, `apps/web/src/components/ConnectionRow.tsx:18-20,77`, `apps/web/src/screens/Setup1.tsx:847-868`, `apps/web/src/mocks/connection.ts:35-55`, `apps/web/src/screens/Profile.tsx:115`, `apps/web/src/components/LinkedAccountGroup.tsx:98`.
+- UI labels: `apps/web/src/screens/OrgConnections.tsx:143-156`, `apps/web/src/components/ConnectDialog.tsx:95,129`, `apps/web/src/components/ConnectionRow.tsx:18-20,77`, `apps/web/src/screens/Setup1.tsx:847-868`, `apps/web/src/mocks/connection.ts:35-55`, `apps/web/src/screens/Profile.tsx:115`.

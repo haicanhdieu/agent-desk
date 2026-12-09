@@ -169,6 +169,18 @@ describe('Provider users page: add a mapping (BR-1)', () => {
     expect(seen).toContain(`POST /api/connections/${harbor}/user-mappings`);
   });
 
+  it('keeps a typed value the directory search cannot find (an id), with no not-found message', async () => {
+    const { user } = await open();
+    await heading();
+    await user.click(await screen.findByRole('button', { name: 'Add mapping' }));
+    await screen.findByRole('dialog', { name: 'Map a GitHub user' });
+    await user.click(within(dialog()).getByRole('button', { name: 'Enter a login or id' }));
+    await user.type(within(dialog()).getByRole('textbox', { name: /GitHub login or id/ }), '99887766');
+    await user.click(within(dialog()).getByRole('button', { name: 'Look up' }));
+    expect(within(dialog()).queryByText('No GitHub user with that login or id.')).not.toBeInTheDocument();
+    expect(await within(dialog()).findByRole('combobox', { name: /GitHub user/ })).toHaveValue('@99887766');
+  });
+
   it('says that the provider user is already mapped, naming the person from the list', async () => {
     const { user } = await open();
     await heading();
