@@ -299,7 +299,7 @@ function sideTriggerOf(
       copy && {
         warning: {
           title: triggerSideCopy.warningTitle(providerName),
-          body: triggerSideCopy.warningBody(noun, copy.reason, tip),
+          body: triggerSideCopy.warningBody(noun, copy.reason, copy.fix, tip),
         },
       }),
     ...(lastEventAt && {

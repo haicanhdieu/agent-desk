@@ -1021,7 +1021,7 @@ export const DeskAgentConnectionWebhookMissing: Story = sideBoard('Repository an
     docsUrl: GUIDE,
     warning: {
       title: triggerSideCopy.warningTitle('Jira'),
-      body: triggerSideCopy.warningBody('board', denied.reason, TIP),
+      body: triggerSideCopy.warningBody('board', denied.reason, denied.fix, TIP),
     },
   }),
 });

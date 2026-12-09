@@ -382,6 +382,14 @@ describe('per-side trigger views in the Repository and board panel', () => {
     expect(view?.registration.reason).toBe('the account cannot add webhooks to this board');
   });
 
+  // TC-10.1: the warning body carries the reason and the fix.
+  it('the warning body shows the fix after the reason', () => {
+    const p = panel(same, conn({ registration: { status: 'skipped', reason: 'no_permission', checkedAt: ago(1000) } }));
+    expect(p.board.trigger?.warning?.body).toContain(
+      'The account cannot add webhooks to this board. Reconnect with an account that can, or use Polling.',
+    );
+  });
+
   it('a Polling side with a failed registration keeps the reason for the last-failure line, with no warning', () => {
     const p = panel(
       boardPolling,

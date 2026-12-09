@@ -159,8 +159,8 @@ export const triggerSideCopy = {
   checking: 'Checking the webhook…',
   appLevel: (noun: SideNoun) => `Delivered by the app; this ${noun} needs no webhook of its own.`,
   warningTitle: (provider: string) => `No webhook on ${provider}`,
-  warningBody: (noun: SideNoun, reason: string, tip?: string) =>
-    [`Comments on this ${noun} do not start runs.`, `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`, tip]
+  warningBody: (noun: SideNoun, reason: string, fix: string, tip?: string) =>
+    [`Comments on this ${noun} do not start runs.`, `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`, fix, tip]
       .filter(Boolean)
       .join(' '),
   setupGuide: 'Setup guide',
