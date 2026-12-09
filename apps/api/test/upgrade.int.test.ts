@@ -103,8 +103,8 @@ async function seedOldInstall(): Promise<void> {
     );
     await client.query("select set_config('app.org_id', $1, true)", [orgId]);
     const conn = await client.query<{ id: string }>(
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'fake', '{"code":true,"board":true}', 'ext-alice', 'demo') returning id`,
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, config)
+       values ($1, 'fake', '{"code":true,"board":true}', 'ext-alice', 'demo', '{"method":"token"}') returning id`,
       [orgId],
     );
     const proj = await client.query<{ id: string }>(
