@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Banner, Button, Icon, InlineStatus, LabelChip, StatusIcon } from '@/ds';
 import { CodeBlock, KeyValue, SetupLayout } from '@/components';
-import { connectionCopy as c, DEFAULT_PROVIDER_NAME } from '@/mocks/connection';
+import { connectionCopy as c, DEFAULT_PROVIDER_NAME, triggerSideCopy as t } from '@/mocks/connection';
 import type { TriggerMode } from '@/mocks/types';
 import { DEFAULT_CREDENTIAL_DETAIL, setupSteps } from './setupSteps';
 import styles from './Screens.module.css';
@@ -16,8 +16,16 @@ export interface SetupReadyProps {
   /** The comment that triggers the first rule. Absent when setup finished without a rule. */
   command?: string;
   summary: { term: string; value: ReactNode }[];
-  /** What was heard last: a webhook delivery, or the last polling check. */
-  lastEvent: { mode: TriggerMode; at: string };
+  /**
+   * One row per side, in place of the "Trigger" row of `summary` (appended when `summary` has none): "Trigger" when
+   * one connection serves both, else "Repository trigger" and "Board trigger".
+   */
+  triggers?: { label: 'Trigger' | 'Repository trigger' | 'Board trigger'; value: string }[];
+  /**
+   * What was heard last: a webhook delivery, or the last polling check. With `sides`, one line part per side
+   * ("Board: Webhook set up, no comment yet.").
+   */
+  lastEvent: { mode: TriggerMode; at: string } | { sides: { label: string; text: string }[] };
   skills?: string;
   credentialDetail?: string;
   issuesHref?: string;
@@ -48,7 +56,14 @@ export function SetupReady({
   canAddRule = true,
   warning,
   providerName = DEFAULT_PROVIDER_NAME,
+  triggers,
 }: SetupReadyProps) {
+  const triggerRows = triggers?.map((r) => ({ term: r.label, value: r.value }));
+  const rows = triggerRows
+    ? summary.some((r) => r.term === c.triggerTerm)
+      ? summary.flatMap((r) => (r.term === c.triggerTerm ? triggerRows : [r]))
+      : [...summary, ...triggerRows]
+    : summary;
   return (
     <SetupLayout
       projectName={projectName}
@@ -134,11 +149,13 @@ export function SetupReady({
       </div>
       <Banner tone="off" icon={<StatusIcon status="starting" size={16} />} iconColor="var(--run)">
         <b className={styles.semi}>{c.listeningTitle}</b> {c.listeningBody}{' '}
-        {lastEvent.mode === 'webhook' ? c.lastEvent(lastEvent.at) : c.lastChecked(lastEvent.at)}.
+        {'sides' in lastEvent
+          ? lastEvent.sides.map((s) => t.sideListening(s.label, s.text)).join(' ')
+          : `${lastEvent.mode === 'webhook' ? c.lastEvent(lastEvent.at) : c.lastChecked(lastEvent.at)}.`}
       </Banner>
       <div className={styles.summaryBlock}>
         <h2 className="h3">What you set up</h2>
-        <KeyValue items={summary} termWidth={120} />
+        <KeyValue items={rows} termWidth={120} />
       </div>
     </SetupLayout>
   );

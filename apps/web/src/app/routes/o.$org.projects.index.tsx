@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, useSuspenseQueries, useSuspenseQuery } from '@tanstack/react-query';
 import { can } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useRef } from 'react';
@@ -23,8 +23,11 @@ import { orgAccessQuery, toAccess } from '@/features/access/queries';
 import { orgsQuery } from '@/features/auth/session';
 import { myInvitationsQuery } from '@/features/invitations/queries';
 import { checklistKey, checklistQuery, toChecklistSteps } from '@/features/onboarding/checklist';
-import { toConnectionStatus, toProject } from '@/features/projects/map';
-import { projectsQueries } from '@/features/projects/queries';
+import { api } from '@/features/api';
+import { providersQuery } from '@/features/connections/queries';
+import { triggerBodyOf } from '@/features/desk/mutations';
+import { pollIntervalLabel, toProject, worseSideStatus, type TriggerSide } from '@/features/projects/map';
+import { projectsListKey, projectsQueries } from '@/features/projects/queries';
 import { Projects } from '@/screens';
 
 export const Route = createFileRoute('/o/$org/projects/')({
@@ -105,10 +108,36 @@ function ProjectsPage() {
   const connections = useSuspenseQueries({
     queries: dtos.map((d) => projectsQueries.connection(org, d.id)),
   });
+  // The provider names in a "no webhook" status; the page does not wait for the catalog (a missing name shows its id).
+  const { data: providers } = useQuery(providersQuery(org));
+  // The side each row's status names: "Switch to polling" switches that one.
+  const failingSides = new Map<string, TriggerSide>();
   const projects = dtos.map((dto, i) => {
     const connection = connections[i];
     if (!connection) throw new Error(`Missing connection query for project ${dto.id}`);
-    return toProject(dto, toConnectionStatus(connection.data, dto, now), org, now);
+    const status = worseSideStatus(connection.data, dto, now, providers ?? []);
+    failingSides.set(dto.id, status.side ?? 'board');
+    return toProject(dto, status, org, now);
+  });
+  const switchToPolling = useMutation({
+    mutationFn: (v: { id: string; side: TriggerSide; sameConnection: boolean }) =>
+      api.projects.update({
+        params: { projectId: v.id },
+        body: triggerBodyOf({
+          side: v.side,
+          mode: 'polling',
+          interval: pollIntervalLabel(600),
+          sameConnection: v.sameConnection,
+        }),
+      }),
+    onSuccess: async (saved, v) => {
+      qc.setQueryData(projectsQueries.detail(org, v.id).queryKey, saved);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: projectsQueries.connection(org, v.id).queryKey }),
+        qc.invalidateQueries({ queryKey: projectsListKey(org) }),
+      ]);
+    },
+    onError: (e) => toast.show(toastFromError(e)),
   });
   const go = (p: number, replace = false) =>
     void navigate({ search: (prev) => ({ ...prev, page: pageToSearch(p) }), replace });
@@ -133,9 +162,16 @@ function ProjectsPage() {
       // Project settings is the Desk agent page: only for roles that may read it on that project.
       settingsHref={(p) => settingsHref(p.id)}
       resumeHref={(p) => resumeHref(p.id)}
-      switchToPollingHref={(p) => {
-        const href = settingsHref(p.id);
-        return href === undefined ? undefined : `${href}?tab=github`;
+      // Switching saves the project's trigger mode: only for roles that hold `project:update` on it (the API decides).
+      onSwitchToPolling={(p) => {
+        const dto = dtos.find((d) => d.id === p.id);
+        if (dto === undefined || !can(access, 'project:update', { projectId: p.id })) return undefined;
+        return () =>
+          switchToPolling.mutate({
+            id: p.id,
+            side: failingSides.get(p.id) ?? 'board',
+            sameConnection: dto.codeConnectionId === dto.boardConnectionId,
+          });
       }}
       pagination={pagination}
       {...(pending > 0 && { invitationsBanner: { count: pending, href: '/invitations' } })}

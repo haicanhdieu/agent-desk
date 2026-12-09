@@ -218,44 +218,95 @@ describe('refreshCredential', () => {
   });
 });
 
-describe('registerWebhook', () => {
-  it('registerWebhook posts the hook with the secret', async () => {
-    const { part, sent } = connectOf([
-      projects([{ id: 3, path_with_namespace: 'acme/widgets' }]),
-      { method: 'GET', url: `${API}/projects/3/hooks`, status: 200, body: [] },
-      { method: 'POST', url: `${API}/projects/3/hooks`, status: 201, body: { id: 9 } },
+describe('registerWebhookTarget', () => {
+  const url = 'https://desk.test/webhooks/gitlab/o/c1';
+  const projectUrl = `${API}/projects/acme%2Fwidgets`;
+  const project = (level: number | null, group: number | null = null): RecordedExchange => ({
+    method: 'GET',
+    url: projectUrl,
+    status: 200,
+    body: {
+      id: 3,
+      permissions: {
+        project_access: level === null ? null : { access_level: level },
+        group_access: group === null ? null : { access_level: group },
+      },
+    },
+  });
+  const hooks = (body: unknown): RecordedExchange => ({
+    method: 'GET',
+    url: `${projectUrl}/hooks`,
+    status: 200,
+    body,
+  });
+  const create: RecordedExchange = { method: 'POST', url: `${projectUrl}/hooks`, status: 201, body: { id: 9 } };
+
+  it('gitlab: no hook -> one POST with the url and token, registered/target', async () => {
+    const { part, sent } = connectOf([project(40), hooks([{ id: 1, url: 'https://other.test/h' }]), create]);
+    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's3cret', path: 'acme/widgets' });
+    expect(out).toEqual({ status: 'registered', scope: 'target' });
+    expect(sent.filter((s) => s.method === 'POST').map((s) => s.body)).toEqual([
+      { url, token: 's3cret', note_events: true, enable_ssl_verification: true },
     ]);
-    await part.registerWebhook?.(ctx, { url: 'https://desk.test/webhooks/gitlab/o/c1', secret: 's3cret' });
-    const post = sent.find((s) => s.method === 'POST');
-    expect(post?.body).toEqual({
-      url: 'https://desk.test/webhooks/gitlab/o/c1',
-      token: 's3cret',
-      note_events: true,
-      enable_ssl_verification: true,
+  });
+
+  it('gitlab: existing hook for the url is reused, no POST', async () => {
+    const { part, sent } = connectOf([project(50), hooks([{ id: 1, url }])]);
+    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
+    expect(out).toEqual({ status: 'registered', scope: 'target' });
+    expect(sent.filter((s) => s.method === 'POST')).toEqual([]);
+  });
+
+  it('gitlab: access_level 30 -> skipped no_permission, nothing listed or created', async () => {
+    const { part, sent } = connectOf([project(30)]);
+    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
+    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
+    expect(sent.map((s) => s.url)).toEqual([projectUrl]);
+  });
+
+  it('gitlab: the higher of project and group access counts', async () => {
+    const { part } = connectOf([project(30, 40), hooks([]), create]);
+    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
+    expect(out).toEqual({ status: 'registered', scope: 'target' });
+  });
+
+  it('gitlab: no access at all -> skipped no_permission', async () => {
+    const { part } = connectOf([project(null)]);
+    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
+    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
+  });
+
+  it('gitlab: 404 on the project -> skipped no_permission', async () => {
+    const { part } = connectOf([{ method: 'GET', url: projectUrl, status: 404, body: { message: '404 Not found' } }]);
+    const out = await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
+    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
+  });
+
+  it('gitlab: 429 -> throws PluginError rate_limited', async () => {
+    const { part } = connectOf([
+      { method: 'GET', url: projectUrl, status: 429, body: {}, headers: { 'retry-after': '30' } },
+    ]);
+    await expect(part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' })).rejects.toMatchObject({
+      code: 'rate_limited',
     });
-    expect(sent[0]?.url).toContain('min_access_level=40');
   });
 
-  it('does not add a second hook for a URL the project already has (a reconnect)', async () => {
-    const url = 'https://desk.test/webhooks/gitlab/o/c1';
-    const { part, sent } = connectOf([
-      projects([
-        { id: 3, path_with_namespace: 'acme/widgets' },
-        { id: 4, path_with_namespace: 'acme/gadgets' },
-      ]),
-      { method: 'GET', url: `${API}/projects/3/hooks`, status: 200, body: [{ id: 1, url }] },
-      { method: 'GET', url: `${API}/projects/4/hooks`, status: 200, body: [{ id: 2, url: 'https://other.test/h' }] },
-      { method: 'POST', url: `${API}/projects/4/hooks`, status: 201, body: { id: 9 } },
-    ]);
-    await part.registerWebhook?.(ctx, { url, secret: 's3cret' });
-    expect(sent.filter((s) => s.method === 'POST').map((s) => s.url)).toEqual([`${API}/projects/4/hooks`]);
+  it('gitlab: one call never lists other projects (no cap)', async () => {
+    const { part, sent } = connectOf([project(40), hooks([{ id: 1, url }])]);
+    await part.registerWebhookTarget?.(ctx, { url, secret: 's', path: 'acme/widgets' });
+    expect(sent.map((s) => s.url)).toEqual([projectUrl, `${projectUrl}/hooks`]);
   });
 
-  it('has nothing to register on when the credential reaches no project it maintains', async () => {
-    const { part } = connectOf([projects([])]);
-    await expect(part.registerWebhook?.(ctx, { url: 'https://desk.test/h', secret: 's' })).rejects.toMatchObject({
+  it('gitlab: a malformed project path is not_found and sends nothing', async () => {
+    const { part, sent } = connectOf([]);
+    await expect(part.registerWebhookTarget?.(ctx, { url, secret: 's', path: '../x' })).rejects.toMatchObject({
       code: 'not_found',
     });
+    expect(sent).toEqual([]);
+  });
+
+  it('gitlab: the bulk registerWebhook is gone', () => {
+    expect(connectOf([]).part.registerWebhook).toBeUndefined();
   });
 });
 

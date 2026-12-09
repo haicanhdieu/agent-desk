@@ -307,7 +307,7 @@ erDiagram
 | code_trigger_mode | text | no | 'polling' | CHECK in ('webhook','polling') | added | Code side mode; backfilled per org from `trigger_mode` (FORCE RLS loop, as in 0055). |
 | code_poll_interval_seconds | integer | no | none (backfilled) | CHECK in (300,600,900,1800) | added | Code side interval; backfilled per org from `poll_interval_seconds`. |
 | trigger_mode | text | no | 'polling' | existing CHECK | changed (default from 'webhook') | Board side; for one connection, the project. |
-| (constraint) projects_one_trigger_per_connection_check | | | | CHECK | added | `code_connection_id <> board_connection_id OR (code_trigger_mode = trigger_mode AND code_poll_interval_seconds = poll_interval_seconds)`. |
+| (constraint) projects_one_trigger_per_connection_check | | | | CHECK | added | `code_connection_id <> board_connection_id OR code_trigger_mode = trigger_mode`. Agent call: the database enforces the mode only; the interval match for one connection is held by the api and the contracts schema (BR-8). |
 
 RLS: unchanged.
 
@@ -328,7 +328,7 @@ RLS: unchanged.
 | path | text | no | | PK part | added | Repository or board path; `''` = account-wide. Parameterised in SQL. |
 | status | text | no | | CHECK in ('registered','failed','skipped') | added | |
 | reason | text | yes | null | | added | `WebhookReason` code only, never provider text. |
-| checked_at | timestamptz | no | | | added | |
+| checked_at | timestamptz | yes | | | added | |
 
 PK (connection_id, path). One row per repository or board we tried, so a second project on the same path reuses it.
 RLS: `org_isolation` policy; ENABLE + FORCE RLS; app grants. All access through `withOrg` (rule 4). RLS leak test.
@@ -454,7 +454,7 @@ packages/db/
 └── test/
     ├── migrate.int.test.ts               # M  from 0059: backfill per side, checks, polling defaults
     ├── rls.int.test.ts                   # M  webhook_targets leak test
-    └── applied-migrations.sha256         # M  hash of 0060
+    └── applied-migrations.sha256         # not touched: pinned at 47 entries, unmaintained since 0046
 
 packages/core/
 ├── src/
@@ -589,7 +589,7 @@ design/prototype/project/
 
 docs/
 ├── adr/
-│   ├── 0049-trigger-mode-per-side-and-on-demand-webhooks.md # A  new ADR
+│   ├── 0050-trigger-mode-per-side-and-on-demand-webhooks.md # A  new ADR
 │   ├── 0013-webhook-and-polling-intake.md # M  amended-by line
 │   ├── 0045-provider-plugin-sdk-and-independent-plugin-packages.md # M  amended-by line
 │   └── README.md                         # M  index
@@ -632,7 +632,7 @@ No config change. Uses `PUBLIC_ORIGIN`, `GITHUB_WEBHOOK_SECRET`, `TRELLO_API_KEY
 - **Secrets**: no new secret; only codes are stored or logged.
 - **Unused hooks are never removed** (human).
 - **Sensitive paths**: migrations, webhooks (intake gate, registration), secrets/tokens, worker poll, RLS (new table). Label `review:sensitive`.
-- **ADR**: new ADR-0049 (`docs/adr/0049-trigger-mode-per-side-and-on-demand-webhooks.md`), "Trigger mode per side, exclusive, Polling by default; webhooks registered on demand per target". It amends ADR-0013 (one mode, Webhook default) and ADR-0045 (SDK 1.1).
+- **ADR**: new ADR-0050 (`docs/adr/0050-trigger-mode-per-side-and-on-demand-webhooks.md`), "Trigger mode per side, exclusive, Polling by default; webhooks registered on demand per target". It amends ADR-0013 (one mode, Webhook default) and ADR-0045 (SDK 1.1).
 
 ## UI and Storybook
 

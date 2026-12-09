@@ -12,6 +12,8 @@ export function toProviderDto(p: InstalledProvider): ProviderDto {
     capabilities: { ...p.capabilities },
     connect: m.connect.map((c) => (c.kind === 'form' ? { ...c, fields: c.fields.map((f) => ({ ...f })) } : { ...c })),
     intake: [...m.intake],
+    webhookTip: m.webhookTip ?? null,
+    docsUrl: m.docsUrl ?? null,
   };
 }
 

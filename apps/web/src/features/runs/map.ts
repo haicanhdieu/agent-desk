@@ -4,10 +4,12 @@ import {
   type LinkedTicketDto,
   type PrState,
   type ProjectConnectionDto,
+  type ProjectDto,
   type ProviderDto,
   type RunListItem,
   type RunStatsDto,
 } from '@agentdesk/contracts';
+import { providerDisplayName } from '../projects/map';
 import type { TicketKind, TicketRefProviderInfo } from '@/ds/TicketRef';
 import type { RunRowRefs } from '@/components/RunRow';
 import { waitNote } from '@/screens/RunDetail';
@@ -441,22 +443,33 @@ const since = (iso: string, now: Date) => (sameLocalDay(new Date(iso), now) ? cl
  * there are left out.
  */
 export function toConnectionWarning(
-  status: ConnectionStatus,
+  status: ConnectionStatus & { side?: 'board' | 'code' | null },
   dto: ProjectConnectionDto,
   agentHref: string | undefined,
   now: Date,
+  providers: readonly ProviderDto[] = [],
+  project?: Pick<ProjectDto, 'codeProvider' | 'boardProvider'>,
 ): ConnectionWarning | undefined {
   if (status.tone === 'ok') return undefined;
   const details = agentHref
     ? [{ label: connectionCopy.connectionDetails, href: `${agentHref}?tab=github`, variant: 'ghost' as const }]
     : [];
+  // The side that is failing: the code side only when the status names it and the project has one.
+  const codeSide = status.side === 'code' && dto.code !== null;
+  const sideDto = codeSide && dto.code ? dto.code : dto;
+  const providerId = codeSide ? project?.codeProvider : project?.boardProvider;
+  const provider = providerId ? providers.find((p) => p.id === providerId) : undefined;
+  const providerName = providerId ? providerDisplayName(providerId, providers) : 'the provider';
   if (status.mode === 'webhook') {
-    const last = dto.webhook?.lastEventAt;
+    const last = sideDto.webhook?.lastEventAt;
+    const tip = provider?.webhookTip ? `${provider.webhookTip} ` : '';
     return {
       tone: 'err',
       icon: 'warning',
-      title: last ? `No webhooks from GitHub since ${since(last, now)}` : 'No webhooks from GitHub yet',
-      body: 'Comments posted since then have not started runs. Start the webhook relay and redeliver missed events from the app settings in GitHub, or switch this project to polling, which needs no public URL.',
+      title: last
+        ? `No webhooks from ${providerName} since ${since(last, now)}`
+        : `No webhooks from ${providerName} yet`,
+      body: `Comments posted since then have not started runs. ${tip}Or switch this ${codeSide ? 'repository' : 'board'} to polling, which needs no public URL.`,
       actions: [
         ...(agentHref
           ? [{ label: connectionCopy.switchToPolling, href: `${agentHref}?tab=github`, variant: 'primary' as const }]
@@ -466,8 +479,8 @@ export function toConnectionWarning(
       ],
     };
   }
-  const lastChecked = dto.polling?.lastCheckedAt;
-  const revoked = dto.polling?.pausedReason === 'token_revoked';
+  const lastChecked = sideDto.polling?.lastCheckedAt;
+  const revoked = sideDto.polling?.pausedReason === 'token_revoked';
   return {
     tone: 'err',
     icon: 'warning',
@@ -475,7 +488,7 @@ export function toConnectionWarning(
     body: [
       lastChecked ? `The last good check was at ${since(lastChecked, now)}.` : '',
       connectionCopy.pollingFailedBody,
-      revoked ? 'Reinstall the GitHub App or give it access to this repository again.' : '',
+      revoked ? `Reconnect ${providerName} or give it access to this ${codeSide ? 'repository' : 'board'} again.` : '',
     ]
       .filter(Boolean)
       .join(' '),

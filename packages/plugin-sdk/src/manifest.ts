@@ -55,6 +55,19 @@ export const ProviderManifestSchema = z.object({
   returnsInFragment: z.boolean().optional(),
   /** RegExp sources for redaction of this provider's tokens. */
   secretShapes: z.array(z.string().refine(isRegExpSource, 'not a valid regular expression')),
+  /** A short plain-text hint shown next to the webhook choice (no markup). */
+  webhookTip: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^<>]*$/)
+    .optional(),
+  /** Where the provider's webhook setup is documented; https only. */
+  docsUrl: z
+    .string()
+    .url()
+    .refine((u) => u.startsWith('https://'), 'must be https')
+    .optional(),
 });
 export type ProviderManifest = z.infer<typeof ProviderManifestSchema>;
 

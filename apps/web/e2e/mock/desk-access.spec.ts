@@ -1,15 +1,19 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { ProjectConnectionDto } from '@agentdesk/contracts';
 import { ids } from '../../src/mocks/dto/ids';
+import { triggerSideFixtures } from '../../src/mocks/dto/projects';
 import type { OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios';
 import {
   AGENT_DESTINATIONS,
   INVOICER_API,
   ORG,
   agentLink,
+  answerJson,
   openAgentDestination,
   projectNav,
   seedOnboarding,
   seedProjectSpace,
+  seedShell,
 } from './mock';
 
 /*
@@ -39,6 +43,79 @@ function watchRequests(page: Page): string[] {
   });
   return seen;
 }
+
+/*
+ * Trigger mode per side, BR-13: a role that reads the agent but cannot update the project sees the modes as text and
+ * has no Switch to polling. No built-in role is in that state, so the session's access answer is replaced by a role
+ * that holds the read permissions (plus `project:update` for the contrast case).
+ */
+const CONNECTION_TAB = `/o/${ORG}/p/${P1}/desk/agent?tab=github`;
+const READ_PERMISSIONS = ['project:read', 'run:read', 'agent:read', 'connection:read', 'setup:read'] as const;
+
+async function signInWith(page: Page, extra: readonly string[]): Promise<void> {
+  await answerJson(page, [
+    {
+      path: '/me/access$',
+      body: {
+        userId: ids.user.alice,
+        platformAdmin: false,
+        assignments: [
+          {
+            roleKey: 'agent-reader',
+            scope: { type: 'org' },
+            permissions: [...READ_PERMISSIONS, ...extra].map((permission) => ({ permission, condition: 'any' })),
+          },
+        ],
+      },
+    },
+  ]);
+}
+
+const connectionTab = (page: Page) => page.getByRole('region', { name: 'Repository and board' });
+
+/** The connection answer of a project whose sides can use both modes (the stock mock lists only the saved mode). */
+async function answerSides(page: Page, fixture: 'mixed' | 'webhookMissing'): Promise<void> {
+  const body: ProjectConnectionDto | undefined = triggerSideFixtures[fixture];
+  if (!body) throw new Error(`no per-side fixture named ${fixture}`);
+  await answerJson(page, [{ path: '^/api/projects/[^/]+/connection$', body }]);
+}
+
+test.describe('BR-13: read-only for a reader without project:update', () => {
+  test('TC-13.1: the modes show as text and there is no mode control', async ({ page }) => {
+    await seedShell(page, 'webhookMixed');
+    await answerSides(page, 'mixed');
+    await signInWith(page, []);
+    await page.goto(CONNECTION_TAB);
+
+    await expect(connectionTab(page).getByText('Polling · check every 10 min')).toBeVisible();
+    await expect(connectionTab(page).getByText('Webhook', { exact: true })).toBeVisible();
+    await expect(connectionTab(page).getByRole('radiogroup')).toHaveCount(0);
+    await expect(connectionTab(page).getByRole('radio')).toHaveCount(0);
+  });
+
+  test('TC-13.2: a Webhook side with the warning reads Webhook, shows the warning and has no Switch to polling', async ({
+    page,
+  }) => {
+    await seedShell(page, 'webhookMissing');
+    await answerSides(page, 'webhookMissing');
+    await signInWith(page, []);
+    await page.goto(CONNECTION_TAB);
+
+    await expect(connectionTab(page).getByText('Webhook', { exact: true })).toBeVisible();
+    await expect(connectionTab(page).getByText(/^No webhook on /)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
+  });
+
+  test('TC-13.3: a role with project:update has the mode controls and Switch to polling', async ({ page }) => {
+    await seedShell(page, 'webhookMissing');
+    await answerSides(page, 'webhookMissing');
+    await signInWith(page, ['project:update']);
+    await page.goto(CONNECTION_TAB);
+
+    await expect(connectionTab(page).getByRole('radiogroup', { name: 'Board trigger mode' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Switch to polling' })).toBeVisible();
+  });
+});
 
 const forbidden = (page: Page) => page.getByRole('heading', { name: "You don't have access" });
 /** The project row's action menu: the top bar's own Settings tab is outside it. */

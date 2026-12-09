@@ -1,4 +1,5 @@
 import type { ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
+import { ApiError } from '@agentdesk/contracts/client';
 import { describe, expect, it } from 'vitest';
 import { providerFixtures } from '@/mocks/dto/providers';
 import {
@@ -6,9 +7,11 @@ import {
   connectionPanelOf,
   pollIntervalLabel,
   projectNoticesOf,
+  refusedReasonOf,
   toConnectionStatus,
   toProject,
   toProjectMenuItems,
+  worseSideStatus,
 } from './map';
 
 const now = new Date('2026-11-12T12:00:00.000Z');
@@ -22,6 +25,9 @@ const project = {
 } as const;
 const polling = (over: Partial<NonNullable<ProjectConnectionDto['polling']>> = {}): ProjectConnectionDto => ({
   mode: 'polling',
+  modes: ['polling'],
+  registration: { status: 'not_applicable', reason: null, checkedAt: null },
+  code: null,
   webhook: null,
   polling: {
     intervalSeconds: 300,
@@ -34,6 +40,9 @@ const polling = (over: Partial<NonNullable<ProjectConnectionDto['polling']>> = {
 });
 const webhook = (lastEventAt: string | null): ProjectConnectionDto => ({
   mode: 'webhook',
+  modes: ['webhook'],
+  registration: { status: 'not_applicable', reason: null, checkedAt: null },
+  code: null,
   webhook: {
     lastEventAt,
     lastEventAction: lastEventAt ? 'issue_comment' : null,
@@ -114,6 +123,8 @@ describe('toProject', () => {
     boardLinkRequired: false,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
+    codeTriggerMode: 'webhook',
+    codePollIntervalSeconds: 300,
     maxConcurrentRuns: 2,
     runnerSize: null,
     maxRunsPerTicket: 10,
@@ -163,6 +174,8 @@ describe('toProjectMenuItems', () => {
     boardLinkRequired: false,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
+    codeTriggerMode: 'webhook',
+    codePollIntervalSeconds: 300,
     maxConcurrentRuns: 2,
     runnerSize: null,
     maxRunsPerTicket: 10,
@@ -277,5 +290,284 @@ describe('project health from its two connections', () => {
       name: 'OPS',
       lastEvent: 'issue_comment, 14:12',
     });
+  });
+});
+
+describe('per-side trigger views in the Repository and board panel', () => {
+  const sides = {
+    codeProvider: 'github',
+    boardProvider: 'github',
+    codeHealth: 'working',
+    boardHealth: 'working',
+    boardPath: 'OPS',
+    boardAccountName: 'harbor-labs',
+    codeAccountName: 'harbor-labs',
+    repoPath: 'harbor-labs/invoicer-api',
+    defaultBranch: 'main',
+  } as const;
+  const same = {
+    codeConnectionId: '00000000-0000-4000-8000-000000000001',
+    boardConnectionId: '00000000-0000-4000-8000-000000000001',
+    triggerMode: 'webhook',
+    pollIntervalSeconds: 300,
+    codeTriggerMode: 'webhook',
+    codePollIntervalSeconds: 300,
+  } as const;
+  const mixedProject = {
+    ...same,
+    boardConnectionId: '00000000-0000-4000-8000-000000000002',
+    codeTriggerMode: 'polling',
+    codePollIntervalSeconds: 900,
+  } as const;
+  const boardPolling = { ...same, triggerMode: 'polling' } as const;
+  const side = (over: Partial<NonNullable<ProjectConnectionDto['code']>> = {}) => ({
+    mode: 'webhook' as const,
+    modes: ['webhook', 'polling'] as ('webhook' | 'polling')[],
+    registration: { status: 'registered' as const, reason: null, checkedAt: null },
+    webhook: { lastEventAt: ago(2 * 60_000), lastEventAction: 'comment' },
+    polling: null,
+    ...over,
+  });
+  const conn = (over: Partial<ProjectConnectionDto> = {}): ProjectConnectionDto => ({ ...side(), code: null, ...over });
+  const panel = (
+    project: typeof same | typeof mixedProject | typeof boardPolling,
+    connection: ProjectConnectionDto,
+    canEdit = true,
+  ) => connectionPanelOf(sides, providerFixtures, undefined, { project, connection, canEdit, now });
+
+  it('same connection: one trigger row on the board side', () => {
+    const p = panel(same, conn());
+    expect(p.sameConnection).toBe(true);
+    expect(p.repository.trigger).toBeUndefined();
+    expect(p.board.trigger).toMatchObject({ mode: 'webhook', interval: '5 min', readOnly: false });
+  });
+
+  it('mixed: a trigger view on each side, from its own mode and interval', () => {
+    const code = side({
+      mode: 'polling',
+      webhook: null,
+      polling: {
+        intervalSeconds: 900,
+        lastCheckedAt: ago(20_000),
+        lastError: null,
+        pausedReason: null,
+        nextPollAt: null,
+      },
+    });
+    const p = panel(mixedProject, conn({ code }));
+    expect(p.sameConnection).toBe(false);
+    expect(p.repository.trigger).toMatchObject({
+      mode: 'polling',
+      interval: '15 min',
+      lastChecked: 'just now (polling)',
+    });
+    expect(p.board.trigger).toMatchObject({
+      mode: 'webhook',
+      interval: '5 min',
+      lastEvent: 'comment, 2 min ago (webhook)',
+    });
+  });
+
+  it('Webhook side pending: checking, no warning', () => {
+    const p = panel(same, conn({ registration: { status: 'pending', reason: null, checkedAt: null } }));
+    expect(p.board.trigger?.registration.status).toBe('pending');
+    expect(p.board.trigger?.warning).toBeUndefined();
+  });
+
+  it('Webhook side skipped no_permission: a warning titled for the provider, with the reason copy', () => {
+    const p = panel(same, conn({ registration: { status: 'skipped', reason: 'no_permission', checkedAt: ago(1000) } }));
+    const view = p.board.trigger;
+    expect(view?.warning?.title).toBe('No webhook on GitHub');
+    expect(view?.warning?.body).toContain('The account cannot add webhooks to this board.');
+    expect(view?.registration.reason).toBe('the account cannot add webhooks to this board');
+  });
+
+  it('Webhook side on an app-level connection not ready: a warning, not Connected', () => {
+    const p = panel(
+      same,
+      conn({ registration: { status: 'not_applicable', reason: 'deployment_not_ready', checkedAt: null } }),
+    );
+    expect(p.board.trigger?.warning?.title).toBe('No webhook on GitHub');
+    expect(
+      toConnectionStatus(
+        {
+          ...webhook(ago(1000)),
+          registration: { status: 'not_applicable', reason: 'deployment_not_ready', checkedAt: null },
+        },
+        project,
+        now,
+        'board',
+        'GitHub',
+      ),
+    ).toEqual({ mode: 'webhook', tone: 'warn', text: 'No webhook on GitHub' });
+  });
+
+  it('Webhook side not_applicable with no reason (app ready): no warning', () => {
+    const p = panel(same, conn({ registration: { status: 'not_applicable', reason: null, checkedAt: null } }));
+    expect(p.board.trigger?.warning).toBeUndefined();
+  });
+
+  // TC-10.1: the warning body carries the reason and the fix.
+  it('the warning body shows the fix after the reason', () => {
+    const p = panel(same, conn({ registration: { status: 'skipped', reason: 'no_permission', checkedAt: ago(1000) } }));
+    expect(p.board.trigger?.warning?.body).toContain(
+      'The account cannot add webhooks to this board. Reconnect with an account that can, or use Polling.',
+    );
+  });
+
+  it('a Polling side with a failed registration keeps the reason for the last-failure line, with no warning', () => {
+    const p = panel(
+      boardPolling,
+      conn({
+        mode: 'polling',
+        webhook: null,
+        registration: { status: 'failed', reason: 'rate_limited', checkedAt: ago(1000) },
+      }),
+    );
+    expect(p.board.trigger?.warning).toBeUndefined();
+    expect(p.board.trigger?.registration.reason).toBe('GitHub is limiting requests');
+  });
+
+  it('tip and docsUrl come from the provider', () => {
+    const providers = providerFixtures.map((x) =>
+      x.id === 'github' ? { ...x, webhookTip: 'Needs admin rights.', docsUrl: 'https://docs.example.com/hooks' } : x,
+    );
+    const p = connectionPanelOf(sides, providers, undefined, { project: same, connection: conn(), canEdit: true, now });
+    expect(p.board.trigger).toMatchObject({ tip: 'Needs admin rights.', docsUrl: 'https://docs.example.com/hooks' });
+  });
+
+  it('a viewer without project:update gets read-only views', () => {
+    expect(panel(same, conn(), false).board.trigger?.readOnly).toBe(true);
+  });
+
+  it('shows the pick, the saving state and the error of a side', () => {
+    const p = connectionPanelOf(sides, providerFixtures, undefined, {
+      project: same,
+      connection: conn(),
+      canEdit: true,
+      now,
+      sides: { board: { pick: { mode: 'polling', interval: '10 min' }, saving: true, error: 'Nope' } },
+    });
+    expect(p.board.trigger).toMatchObject({ mode: 'polling', interval: '10 min', saving: true, error: 'Nope' });
+  });
+});
+
+describe('worseSideStatus', () => {
+  const projectFields = { ...project, codeTriggerMode: 'polling', codePollIntervalSeconds: 900 } as const;
+  const failingCode = {
+    ...webhook(ago(1000)),
+    code: {
+      mode: 'polling' as const,
+      modes: ['polling' as const],
+      registration: { status: 'not_applicable' as const, reason: null, checkedAt: null },
+      webhook: null,
+      polling: {
+        intervalSeconds: 900 as const,
+        lastCheckedAt: null,
+        lastError: 'boom',
+        pausedReason: null,
+        nextPollAt: null,
+      },
+    },
+  };
+
+  it('prefixes the failing side in a mixed project', () => {
+    expect(worseSideStatus(failingCode, projectFields, now)).toMatchObject({
+      side: 'code',
+      tone: 'err',
+      text: 'Repository: Polling failed: boom',
+    });
+  });
+
+  it('keeps the board status, with no prefix, when every side is fine', () => {
+    const ok = {
+      ...failingCode,
+      code: { ...failingCode.code, polling: { ...failingCode.code.polling, lastError: null } },
+    };
+    expect(worseSideStatus(ok, projectFields, now)).toMatchObject({ side: null, tone: 'ok', text: 'Connected' });
+  });
+
+  it('prefixes the board when the board is the failing one', () => {
+    const s = worseSideStatus(
+      {
+        ...failingCode,
+        webhook: { lastEventAt: ago(3 * DAY), lastEventAction: 'x' },
+        code: { ...failingCode.code, polling: { ...failingCode.code.polling, lastError: null } },
+      },
+      projectFields,
+      now,
+    );
+    expect(s).toMatchObject({ side: 'board', tone: 'warn', text: 'Board: No webhooks for 2 days' });
+  });
+
+  it('has no prefix on a project with one side', () => {
+    expect(worseSideStatus(polling({ lastError: 'x' }), { ...project, triggerMode: 'polling' }, now)).toMatchObject({
+      side: null,
+      text: 'Polling failed: x',
+    });
+  });
+});
+
+describe('a Webhook side without a hook', () => {
+  const noHook = (status: 'failed' | 'skipped'): ProjectConnectionDto => ({
+    ...webhook(ago(1000)),
+    registration: { status, reason: 'no_permission', checkedAt: ago(1000) },
+  });
+
+  it.each(['failed', 'skipped'] as const)('says "No webhook on {Provider}" when the registration %s', (status) => {
+    expect(toConnectionStatus(noHook(status), project, now, 'board', 'GitHub')).toEqual({
+      mode: 'webhook',
+      tone: 'warn',
+      text: 'No webhook on GitHub',
+    });
+  });
+
+  it('names the provider in the compact status of a mixed project, with the "Board: " prefix', () => {
+    const mixed = {
+      ...noHook('failed'),
+      code: {
+        mode: 'polling' as const,
+        modes: ['polling' as const],
+        registration: { status: 'not_applicable' as const, reason: null, checkedAt: null },
+        webhook: null,
+        polling: {
+          intervalSeconds: 900 as const,
+          lastCheckedAt: null,
+          lastError: null,
+          pausedReason: null,
+          nextPollAt: null,
+        },
+      },
+    };
+    expect(
+      worseSideStatus(
+        mixed,
+        { ...project, codePollIntervalSeconds: 900, boardProvider: 'jira' },
+        now,
+        providerFixtures,
+      ),
+    ).toMatchObject({ side: 'board', tone: 'warn', text: 'Board: No webhook on Jira' });
+  });
+});
+
+describe('refusedReasonOf', () => {
+  const refused = (errors: ConstructorParameters<typeof ApiError>[0]['errors']) =>
+    new ApiError({ status: 400, type: 'about:blank', title: 'Bad request', errors });
+
+  it('reads the reason first', () => {
+    // The wire issue carries a reason beside the typed pointer and detail; a variable is not an excess-checked literal.
+    const issue = { pointer: '/boardTriggerMode', detail: 'd', reason: 'no_permission' };
+    expect(refusedReasonOf(refused([issue]), '/boardTriggerMode')).toBe('no_permission');
+  });
+
+  it('falls back to the detail when there is no reason', () => {
+    expect(
+      refusedReasonOf(refused([{ pointer: '/boardTriggerMode', detail: 'secret_missing' }]), '/boardTriggerMode'),
+    ).toBe('secret_missing');
+  });
+
+  it('is undefined for another pointer or no errors', () => {
+    expect(refusedReasonOf(refused([{ pointer: '/other', detail: 'x' }]), '/boardTriggerMode')).toBeUndefined();
+    expect(refusedReasonOf(refused(undefined), '/boardTriggerMode')).toBeUndefined();
   });
 });

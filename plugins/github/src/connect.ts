@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { PluginError, type CompletedConnection, type ConnectPart, type Credential } from '@agentdesk/plugin-sdk';
-import type { GithubClient } from './client';
+import { splitRepoPath, type GithubClient } from './client';
 
 const UserInstallations = z.object({
   installations: z.array(
@@ -11,16 +11,8 @@ const UserInstallations = z.object({
   ),
 });
 
-const AdminRepos = z.array(
-  z.object({
-    full_name: z.string().regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/),
-    permissions: z.object({ admin: z.boolean() }).optional(),
-  }),
-);
 const RepoHooks = z.array(z.object({ config: z.object({ url: z.string().optional() }).optional() }));
-/** Hooks need repository admin; a token or person connection registers on the most recently pushed ones at most. */
-const MAX_HOOKS = 20;
-
+/** Hooks need repository admin; a token or person connection registers one on each repository a project side saves as Webhook. */
 const DIGITS = /^[1-9]\d{0,17}$/;
 
 function manageUrl(login: string, type: string | undefined, id: string): string {
@@ -154,34 +146,40 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     },
 
     /**
-     * One `issue_comment` hook, signed with the secret, on each repository the credential administers. A repository that
-     * already has a hook for this URL is left alone: the URL names the connection and a reconnect keeps its secret.
+     * One `issue_comment` hook, signed with the secret, on the one repository named by `path`. A repository that already
+     * has a hook for this URL is left alone: the URL names the connection and a reconnect keeps its secret. A credential
+     * without admin rights on the repository is refused with 403 or 404: that is a skip, not a failure.
      */
-    async registerWebhook(ctx, { url, secret }) {
+    async registerWebhookTarget(ctx, { url, secret, path }) {
+      const { owner, repo } = splitRepoPath(path);
       const auth = client.authFor(ctx);
-      if (auth.kind !== 'bearer') throw new PluginError('not_found');
-      const res = await client.request(auth, 'GET', '/user/repos', {
-        query: { per_page: 100, sort: 'pushed', affiliation: 'owner,organization_member' },
-      });
-      const targets = client
-        .parse(AdminRepos, res.data)
-        .filter((r) => r.permissions?.admin === true)
-        .slice(0, MAX_HOOKS);
-      if (targets.length === 0) throw new PluginError('not_found');
-      for (const target of targets) {
+      const hooksPath = `/repos/${owner}/${repo}/hooks`;
+      const skipped = { status: 'skipped', reason: 'no_permission', scope: 'target' } as const;
+      try {
         const hooks = client.parse(
           RepoHooks,
-          (await client.request(auth, 'GET', `/repos/${target.full_name}/hooks`, { query: { per_page: 100 } })).data,
+          (await client.request(auth, 'GET', hooksPath, { query: { per_page: 100 } })).data,
         );
-        if (hooks.some((h) => h.config?.url === url)) continue;
-        await client.request(auth, 'POST', `/repos/${target.full_name}/hooks`, {
-          body: {
-            name: 'web',
-            active: true,
-            events: ['issue_comment'],
-            config: { url, content_type: 'json', secret, insecure_ssl: '0' },
-          },
-        });
+        if (!hooks.some((h) => h.config?.url === url)) {
+          await client.request(auth, 'POST', hooksPath, {
+            body: {
+              name: 'web',
+              active: true,
+              events: ['issue_comment'],
+              config: { url, content_type: 'json', secret, insecure_ssl: '0' },
+            },
+          });
+        }
+        return { status: 'registered', scope: 'target' };
+      } catch (e) {
+        if (
+          e instanceof PluginError &&
+          (e.upstreamStatus === 403 || e.upstreamStatus === 404) &&
+          e.code !== 'rate_limited'
+        ) {
+          return skipped;
+        }
+        throw e;
       }
     },
   };

@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { CreateProjectRequest } from '@agentdesk/contracts';
 import type { BoundConnection, PluginHost } from '@agentdesk/core';
+import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake/dev';
 import type { TestApp } from './app';
 
 /** Listed by the wide fake repo set with default branch `develop` (every other repo uses `main`). */
@@ -81,6 +84,55 @@ export async function makeProject(
   });
   if (res.statusCode !== 201) throw new Error(`project create failed: ${res.body}`);
   return { projectId: (res.json() as { id: string }).id, repoPath };
+}
+
+/**
+ * The create body of a project that saves Webhook on the board side (the fake plugin registers a hook by default), or
+ * with any other mode the caller names. The caller adds the connection ids and the repository.
+ */
+export function projectBody(overrides: Partial<CreateProjectRequest> = {}): Partial<CreateProjectRequest> {
+  return { triggerMode: 'webhook', ...overrides };
+}
+
+/** The fake plugin's dev controls over this test app's fake state folder. */
+function fakeControls(t: TestApp) {
+  return fakeDevControls(new FakeStore(t.config.FAKE_STATE_DIR, () => new Date()));
+}
+
+/** Connects the fake plugin with a pasted token (the per-target hook method) and returns its ids. */
+export async function installFakeToken(
+  t: TestApp,
+  cookie: string,
+  label: string,
+): Promise<{ id: string; externalId: string }> {
+  const token = `fake-secret-${label}`;
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/api/connections/fake',
+    headers: { cookie },
+    payload: { method: 'token', fields: { token } },
+  });
+  if (res.statusCode !== 201) throw new Error(`fake token connect answered ${res.statusCode}`);
+  const externalId = `fake-token-${createHash('sha1').update(token).digest('hex').slice(0, 8)}`;
+  return { id: (res.json() as { id: string }).id, externalId };
+}
+
+/** Scripts what registering a webhook does for a fake connection (all its paths, or one). */
+export function setFakeOutcome(t: TestApp, externalId: string, outcome: string, path?: string): Promise<void> {
+  return fakeControls(t).setWebhookOutcome(externalId, { outcome, ...(path === undefined ? {} : { path }) });
+}
+
+/** The hooks the fake provider recorded for a connection, oldest first. */
+export function fakeHooks(t: TestApp, externalId: string): Promise<{ path: string; url: string }[]> {
+  return fakeControls(t).hooks(externalId);
+}
+
+/** Records `n` hooks on other paths of a fake connection, as if that many paths had been hooked already. */
+export async function seedFakeHooks(t: TestApp, externalId: string, n: number): Promise<void> {
+  const store = new FakeStore(t.config.FAKE_STATE_DIR, () => new Date());
+  for (let i = 0; i < n; i += 1) {
+    await store.recordHook({ externalId, path: `seeded/path-${i}`, url: `http://localhost/seeded/${i}` });
+  }
 }
 
 /** Fresh fake-provider state dir, so skill files never leak between test files or runs. */

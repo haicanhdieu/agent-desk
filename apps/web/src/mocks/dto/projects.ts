@@ -42,6 +42,8 @@ export const projectFixtures: ProjectDto[] = [
     boardConnectionId: ids.connection.harbor,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
+    codeTriggerMode: 'webhook',
+    codePollIntervalSeconds: 300,
     createdAt: '2026-09-02T09:20:00.000Z',
     // Run 62 is idle, run 64 is paused: both need a person; only run 62 holds a pod.
     counts: { needsYou: 2, running: 2, queued: 1 },
@@ -61,6 +63,8 @@ export const projectFixtures: ProjectDto[] = [
     boardConnectionId: ids.connection.harbor,
     triggerMode: 'polling',
     pollIntervalSeconds: 300,
+    codeTriggerMode: 'polling',
+    codePollIntervalSeconds: 300,
     createdAt: '2026-09-10T09:00:00.000Z',
     counts: { needsYou: 0, running: 0, queued: 0 },
     lastRunAt: '2026-11-11T16:30:00.000Z',
@@ -79,6 +83,8 @@ export const projectFixtures: ProjectDto[] = [
     boardConnectionId: ids.connection.kim,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
+    codeTriggerMode: 'webhook',
+    codePollIntervalSeconds: 300,
     createdAt: '2026-10-01T08:10:00.000Z',
     counts: { needsYou: 0, running: 0, queued: 0 },
     lastRunAt: '2026-10-12T10:00:00.000Z',
@@ -97,6 +103,8 @@ export const projectFixtures: ProjectDto[] = [
     boardConnectionId: ids.connection.harbor,
     triggerMode: 'polling',
     pollIntervalSeconds: 300,
+    codeTriggerMode: 'polling',
+    codePollIntervalSeconds: 300,
     createdAt: '2026-09-20T09:00:00.000Z',
     counts: { needsYou: 0, running: 0, queued: 0 },
     lastRunAt: '2026-11-12T11:14:00.000Z',
@@ -115,6 +123,8 @@ export const projectFixtures: ProjectDto[] = [
     boardConnectionId: ids.connection.acme,
     triggerMode: 'webhook',
     pollIntervalSeconds: 300,
+    codeTriggerMode: 'webhook',
+    codePollIntervalSeconds: 300,
     createdAt: '2026-10-20T10:05:00.000Z',
     counts: { needsYou: 0, running: 0, queued: 0 },
     lastRunAt: null,
@@ -133,11 +143,17 @@ export const projectOrg: Record<string, string> = {
 export const projectConnectionFixtures: Record<string, ProjectConnectionDto> = {
   [ids.project.invoicerApi]: {
     mode: 'webhook',
+    modes: ['webhook'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    code: null,
     webhook: { lastEventAt: '2026-11-12T14:12:00.000Z', lastEventAction: 'issue_comment.created' },
     polling: null,
   },
   [ids.project.invoicerWeb]: {
     mode: 'polling',
+    modes: ['polling'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    code: null,
     webhook: null,
     polling: {
       intervalSeconds: 300,
@@ -149,11 +165,17 @@ export const projectConnectionFixtures: Record<string, ProjectConnectionDto> = {
   },
   [ids.project.docsSite]: {
     mode: 'webhook',
+    modes: ['webhook'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    code: null,
     webhook: { lastEventAt: '2026-11-10T11:42:00.000Z', lastEventAction: 'issue_comment.created' },
     polling: null,
   },
   [ids.project.billingJobs]: {
     mode: 'polling',
+    modes: ['polling'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    code: null,
     webhook: null,
     polling: {
       intervalSeconds: 300,
@@ -163,7 +185,87 @@ export const projectConnectionFixtures: Record<string, ProjectConnectionDto> = {
       nextPollAt: '2026-11-12T14:19:00.000Z',
     },
   },
-  [ids.project.storefront]: { mode: 'webhook', webhook: { lastEventAt: null, lastEventAction: null }, polling: null },
+  [ids.project.storefront]: {
+    mode: 'webhook',
+    modes: ['webhook'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    code: null,
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+  },
+};
+
+const hooked = { status: 'registered', reason: null, checkedAt: '2026-11-12T14:00:00.000Z' } as const;
+const noHook = { status: 'not_applicable', reason: null, checkedAt: null } as const;
+const polling = (intervalSeconds: 300 | 600 | 900 | 1800, lastError: string | null = null) => ({
+  intervalSeconds,
+  lastCheckedAt: '2026-11-12T14:11:40.000Z',
+  lastError,
+  pausedReason: null,
+  nextPollAt: '2026-11-12T14:21:40.000Z',
+});
+const heard = { lastEventAt: '2026-11-12T14:10:00.000Z', lastEventAction: 'issue_comment.created' };
+
+/**
+ * The sides of a project as `ProjectConnectionDto` reads them for trigger mode per side (#434): a mixed project, a
+ * Webhook side whose hook is gone, a hook still being checked, a Polling side whose last setup failed, a side that can
+ * only poll, and an app-level side.
+ */
+export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
+  mixed: {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: hooked,
+    webhook: heard,
+    polling: null,
+    code: {
+      mode: 'polling',
+      modes: ['webhook', 'polling'],
+      registration: noHook,
+      webhook: null,
+      polling: polling(600),
+    },
+  },
+  webhookMissing: {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: { status: 'failed', reason: 'no_permission', checkedAt: '2026-11-12T14:00:00.000Z' },
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+    code: null,
+  },
+  checking: {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: { status: 'pending', reason: null, checkedAt: null },
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+    code: null,
+  },
+  lastFailure: {
+    mode: 'polling',
+    modes: ['webhook', 'polling'],
+    registration: { status: 'failed', reason: 'rate_limited', checkedAt: '2026-11-12T14:00:00.000Z' },
+    webhook: null,
+    polling: polling(300),
+    code: null,
+  },
+  pollingOnly: {
+    mode: 'polling',
+    modes: ['polling'],
+    registration: { status: 'skipped', reason: 'secret_missing', checkedAt: '2026-11-12T14:00:00.000Z' },
+    webhook: null,
+    polling: polling(900),
+    code: null,
+  },
+  appLevel: {
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: noHook,
+    webhook: heard,
+    polling: null,
+    code: null,
+  },
 };
 
 // Mirrors mocks/ignored.ts (RunsProblems "Ignored commands"). `outcome` is the router's `ignored_*` value the mapper words.

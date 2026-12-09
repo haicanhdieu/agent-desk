@@ -103,6 +103,72 @@ describe('revoked connections', () => {
   });
 });
 
+describe('webhook hooks and scripted outcomes', () => {
+  it('recordHook twice for one url and path keeps one hook', async () => {
+    const store = new FakeStore(dir, now);
+    const hook = { externalId: 'fake-1', path: 'dev/demo', url: 'https://desk.test/w/1' };
+    expect(await store.recordHook(hook)).toBe('created');
+    expect(await store.recordHook(hook)).toBe('exists');
+    expect(await store.hooks('fake-1')).toEqual([{ path: 'dev/demo', url: 'https://desk.test/w/1' }]);
+    expect(await store.hooks('fake-2')).toEqual([]);
+  });
+
+  it('concurrent recordHook calls for one url and path keep one hook', async () => {
+    const store = new FakeStore(dir, now);
+    const hook = { externalId: 'fake-1', path: 'dev/demo', url: 'https://desk.test/w/1' };
+    const results = await Promise.all([store.recordHook(hook), store.recordHook(hook), store.recordHook(hook)]);
+    expect(results.filter((r) => r === 'created')).toHaveLength(1);
+    expect(await store.hooks('fake-1')).toEqual([{ path: 'dev/demo', url: 'https://desk.test/w/1' }]);
+  });
+
+  it('the same url on another path is another hook', async () => {
+    const store = new FakeStore(dir, now);
+    await store.recordHook({ externalId: 'fake-1', path: 'dev/demo', url: 'https://desk.test/w/1' });
+    await store.recordHook({ externalId: 'fake-1', path: 'dev/demo-2', url: 'https://desk.test/w/1' });
+    expect(await store.hooks('fake-1')).toHaveLength(2);
+  });
+
+  it.each([
+    ['registered', { kind: 'registered' }],
+    ['failed:unavailable', { kind: 'failed', code: 'unavailable' }],
+    ['failed:reauth', { kind: 'failed', code: 'reauth' }],
+    ['skipped:no_permission', { kind: 'skipped', reason: 'no_permission', scope: 'target' }],
+    ['skipped:secret_missing:connection', { kind: 'skipped', reason: 'secret_missing', scope: 'connection' }],
+    ['rate_limited:60', { kind: 'rate_limited', seconds: 60 }],
+  ])('outcome marker %s is parsed', async (marker, expected) => {
+    const store = new FakeStore(dir, now);
+    await store.setWebhookOutcome('fake-1', { outcome: marker });
+    expect(await store.webhookOutcome('fake-1', 'dev/demo')).toEqual(expected);
+  });
+
+  it('the default outcome is registered', async () => {
+    expect(await new FakeStore(dir, now).webhookOutcome('fake-1', 'dev/demo')).toEqual({ kind: 'registered' });
+  });
+
+  it.each([
+    '',
+    'nope',
+    'failed:teapot',
+    'skipped:bogus',
+    'skipped:no_permission:account',
+    'rate_limited:x',
+    'rate_limited:0',
+  ])('a bad outcome %j throws and is not stored', async (bad) => {
+    const store = new FakeStore(dir, now);
+    await expect(store.setWebhookOutcome('fake-1', { outcome: bad })).rejects.toThrow();
+    expect(await store.webhookOutcome('fake-1', 'dev/demo')).toEqual({ kind: 'registered' });
+  });
+
+  it('a path marker wins over the connection marker', async () => {
+    const store = new FakeStore(dir, now);
+    await store.setWebhookOutcome('fake-1', { outcome: 'failed:unavailable' });
+    await store.setWebhookOutcome('fake-1', { path: 'dev/demo', outcome: 'registered' });
+    expect(await store.webhookOutcome('fake-1', 'dev/demo')).toEqual({ kind: 'registered' });
+    expect(await store.webhookOutcome('fake-1', 'dev/demo-2')).toEqual({ kind: 'failed', code: 'unavailable' });
+    expect(await store.webhookOutcome('fake-2', 'dev/demo-2')).toEqual({ kind: 'registered' });
+  });
+});
+
 describe('change requests', () => {
   it('finds the change request opened for a branch, and null for another branch or repo', async () => {
     const store = new FakeStore(dir, now);

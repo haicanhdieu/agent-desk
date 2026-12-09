@@ -102,6 +102,13 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
     ).toBe(0);
   });
 
+  it('connecting registers no webhook at the provider (BR-4)', async () => {
+    const o = await owner();
+    const cb = await connectApp(o.cookie, '12');
+    expect(cb.statusCode, cb.body).toBe(302);
+    expect(stub.seen.filter((s) => /\/hooks/.test(new URL(s.url).pathname))).toEqual([]);
+  });
+
   it("never reads the user's sign-in token, even when they have one", async () => {
     const o = await owner();
     await t.db.pool.query(

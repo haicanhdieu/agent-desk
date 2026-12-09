@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ORG, startSignedOut } from './mock';
+import { ids } from '../../src/mocks/dto/ids';
+import { ORG, seedShell, startSignedOut } from './mock';
 
 // Step 1 picks from the org's default GitHub connection (harbor-labs): a repository no seeded project uses, and a board.
 const REPO = 'harbor-labs/payments-ledger';
@@ -120,6 +121,28 @@ test('skipping the workspace, skills and first rule steps still finishes setup',
   await expect(page.getByRole('link', { name: 'Add a rule' })).toBeVisible();
   await page.getByRole('link', { name: 'Go to runs' }).click();
   await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/[0-9a-f-]+/runs$`));
+});
+
+test('the Ready step of a mixed project shows a trigger row per side and a listening line naming each side', async ({
+  page,
+}) => {
+  // invoicer-api: the board on Webhook (hook registered), the repository on another connection, Polling every 10 min.
+  await seedShell(page, 'webhookMixed');
+  await page.goto(`/o/${ORG}/projects/new/ready?project=${ids.project.invoicerApi}`);
+
+  await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();
+  const repository = page.getByText('Repository trigger', { exact: true });
+  const board = page.getByText('Board trigger', { exact: true });
+  await expect(repository).toBeVisible();
+  await expect(board).toBeVisible();
+  await expect(repository.locator('xpath=following::*[1]')).toContainText('Polling');
+  await expect(repository.locator('xpath=following::*[1]')).toContainText('10 min');
+  await expect(board.locator('xpath=following::*[1]')).toContainText('Webhook');
+
+  const listening = page.getByText('Listening for your first command').locator('xpath=ancestor::*[1]');
+  await expect(listening).toContainText('Board: Webhook set up, no comment yet.');
+  await expect(listening).toContainText('Repository: last checked');
+  await expect(listening).toContainText('(polling)');
 });
 
 const collapseMenu = (page: Page) => page.getByRole('button', { name: 'Collapse menu' });

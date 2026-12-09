@@ -1,3 +1,5 @@
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import { eq } from 'drizzle-orm';
@@ -61,6 +63,7 @@ beforeAll(async () => {
     boardConnectionId,
     boardPath: 'dev/demo',
     triggerMode: 'webhook',
+    codeTriggerMode: 'webhook',
   });
   if (project.statusCode !== 201) throw new Error(`project create failed: ${project.body}`);
   projectId = (project.json() as { id: string }).id;
@@ -246,6 +249,57 @@ describe('dev fake routes on the fake plugin package', () => {
   it('revoke refuses an external id that is no connection of the session org', async () => {
     expect((await post('/dev/fake/connections/fake-nobody/revoke')).statusCode).toBe(404);
     expect((await post('/dev/fake/connections/a%2Fb/revoke')).statusCode).toBe(400);
+  });
+
+  it('webhook-outcome scripts the outcome for the whole connection and for one path', async () => {
+    const externalId = await externalIdOf(codeConnectionId);
+    const url = `/dev/fake/connections/${externalId}/webhook-outcome`;
+    const store = new FakeStore(stateDir);
+
+    expect((await post(url, { outcome: 'rate_limited:30' })).statusCode).toBe(204);
+    expect(await store.webhookOutcome(externalId, 'dev/other')).toEqual({ kind: 'rate_limited', seconds: 30 });
+
+    expect((await post(url, { path: 'dev/demo', outcome: 'registered' })).statusCode).toBe(204);
+    expect(await store.webhookOutcome(externalId, 'dev/demo')).toEqual({ kind: 'registered' });
+    expect(await store.webhookOutcome(externalId, 'dev/other')).toEqual({ kind: 'rate_limited', seconds: 30 });
+    await post(url, { outcome: 'registered' });
+  });
+
+  it('webhook-outcome refuses an unknown outcome, a bad body and a connection of no org', async () => {
+    const externalId = await externalIdOf(codeConnectionId);
+    const url = `/dev/fake/connections/${externalId}/webhook-outcome`;
+    expect((await post(url, { outcome: 'exploded' })).statusCode).toBe(400);
+    expect((await post(url, {})).statusCode).toBe(400);
+    expect((await post(url, { outcome: 'registered', path: '' })).statusCode).toBe(400);
+    const nobody = await post('/dev/fake/connections/fake-nobody/webhook-outcome', { outcome: 'registered' });
+    expect(nobody.statusCode).toBe(404);
+  });
+
+  it('webhook-outcome lets a store write failure surface instead of calling it a bad outcome', async () => {
+    const externalId = await externalIdOf(codeConnectionId);
+    // A folder where the outcome file belongs makes the write fail, though the outcome itself is valid.
+    await rm(join(stateDir, 'webhook-outcome', externalId, 'all'), { force: true });
+    await mkdir(join(stateDir, 'webhook-outcome', externalId, 'all'), { recursive: true });
+    const res = await post(`/dev/fake/connections/${externalId}/webhook-outcome`, { outcome: 'registered' });
+    expect(res.statusCode).toBe(500);
+    await rm(join(stateDir, 'webhook-outcome', externalId), { recursive: true, force: true });
+  });
+
+  it('hooks lists the hooks registered for a connection, and refuses a connection of no org', async () => {
+    const externalId = await externalIdOf(codeConnectionId);
+    const before = await get(`/dev/fake/hooks?externalId=${externalId}`);
+    expect(before.statusCode).toBe(200);
+    const existing = (before.json() as { hooks: { path: string; url: string }[] }).hooks;
+
+    await new FakeStore(stateDir).recordHook({ externalId, path: 'dev/hooked', url: 'https://hooks.example.test/h1' });
+    const after = await get(`/dev/fake/hooks?externalId=${externalId}`);
+    expect((after.json() as { hooks: unknown[] }).hooks).toEqual([
+      ...existing,
+      { path: 'dev/hooked', url: 'https://hooks.example.test/h1' },
+    ]);
+
+    expect((await get('/dev/fake/hooks?externalId=fake-nobody')).statusCode).toBe(404);
+    expect((await get('/dev/fake/hooks')).statusCode).toBe(400);
   });
 
   it('authorize redirects to the callback with the state unchanged and account n', async () => {

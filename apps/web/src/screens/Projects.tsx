@@ -27,6 +27,8 @@ export interface ProjectsProps {
   resumeHref?: (project: Project) => string | undefined;
   /** Where a row's "Switch to polling" goes (the project's settings); a row without an href has no such button. */
   switchToPollingHref?: (project: Project) => string | undefined;
+  /** Switches a row's failing side to Polling in place; wins over `switchToPollingHref`. A row without it has no such action. */
+  onSwitchToPolling?: (project: Project) => (() => void) | undefined;
   /** The paging control under the table; its `busy` marks the table aria-busy. */
   pagination?: PaginationProps;
   /** The first-run checklist card between the page head and the table. */
@@ -60,6 +62,7 @@ export function Projects({
   settingsHref,
   resumeHref,
   switchToPollingHref,
+  onSwitchToPolling,
   pagination,
   checklist,
   invitationsBanner,
@@ -102,6 +105,7 @@ export function Projects({
               settingsHref={settingsHref?.(p)}
               resumeHref={resumeHref?.(p)}
               switchToPollingHref={switchToPollingHref?.(p)}
+              onSwitchToPolling={onSwitchToPolling?.(p)}
               {...(onDeleteProject && { onDelete: () => setConfirming(p) })}
             />
           ))}

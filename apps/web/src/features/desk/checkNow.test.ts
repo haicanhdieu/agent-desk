@@ -4,8 +4,11 @@ import { CheckNowTimeout, waitForPoll } from './checkNow';
 
 const polling = (lastCheckedAt: string | null): ProjectConnectionDto => ({
   mode: 'polling',
+  modes: ['polling'],
+  registration: { status: 'not_applicable', reason: null, checkedAt: null },
   webhook: null,
   polling: { intervalSeconds: 300, lastCheckedAt, lastError: null, pausedReason: null, nextPollAt: null },
+  code: null,
 });
 const timing = { intervalMs: 1000, timeoutMs: 20_000 };
 

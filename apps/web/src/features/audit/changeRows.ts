@@ -32,6 +32,16 @@ const LABELS: Record<string, string> = {
   memoryMaximum: 'Memory maximum (MiB)',
 };
 
+const CODE_LABELS: Record<string, string> = {
+  codeTriggerMode: 'Repository trigger mode',
+  codePollIntervalSeconds: 'Repository check interval',
+};
+
+const BOARD_LABELS: Record<string, string> = {
+  triggerMode: 'Board trigger mode',
+  pollIntervalSeconds: 'Board check interval',
+};
+
 /**
  * Only these events change a value, so only they get an old/new table: grants, invitations, creations, removals and
  * lifecycle events (resume, finish, platform admin changes) never do, whatever the API sent.
@@ -63,5 +73,12 @@ function spelled(field: string): string {
  */
 export function changeRowsOf(action: string, changes: AuditChange[]): AuditChangeRow[] {
   if (!isValueChange(action)) return [];
-  return changes.map((c) => ({ label: LABELS[c.field] ?? spelled(c.field), from: c.from, to: c.to }));
+  // An entry that names a code field is per side: the board's own fields are then labelled as the board's.
+  const perSide = changes.some((c) => c.field in CODE_LABELS);
+  return changes.map((c) => ({
+    label:
+      (perSide ? (CODE_LABELS[c.field] ?? BOARD_LABELS[c.field]) : undefined) ?? LABELS[c.field] ?? spelled(c.field),
+    from: c.from,
+    to: c.to,
+  }));
 }

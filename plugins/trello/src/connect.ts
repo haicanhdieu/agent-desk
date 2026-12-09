@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { PluginError, type CompletedConnection, type ConnectPart } from '@agentdesk/plugin-sdk';
-import { BoardList } from './board';
 import type { TrelloClient } from './client';
 
-const MAX_HOOKS = 20;
 const ExistingHooks = z.array(z.object({ callbackURL: z.string(), idModel: z.string() }));
 const MANAGE_URL = 'https://trello.com/my/account';
 
@@ -68,35 +66,27 @@ export function createConnectPart(client: TrelloClient): ConnectPart {
     },
 
     /**
-     * Only for a connection made with the deployment's own key (the app secret signs the deliveries); others poll.
-     * One webhook per open board, signed by Trello with the app secret (the per-connection secret is not used). A board
-     * that already has a webhook for this URL is left alone: a second one would only deliver every event twice. At most
-     * MAX_HOOKS boards get one; with more open boards it fails with `unavailable` after registering those.
+     * One webhook for one board (`path` is the board id), signed by Trello with the app secret (the per-connection
+     * secret is not used). Only a connection made with the deployment's own key can verify those deliveries, so a
+     * missing app secret or a pasted key skips the whole connection. A board that already has a webhook for this URL
+     * is left alone: a second one would only deliver every event twice. No other board is listed or touched.
      */
-    async registerWebhook(ctx, { url }) {
+    async registerWebhookTarget(ctx, { url, path: boardId }) {
       const auth = client.authFor(ctx);
-      // Trello signs with the secret of the app that owns the key. A pasted key is another app's, so its deliveries could
-      // never verify (401): leave that connection to polling instead of registering hooks that only fail.
-      if (!client.config.apiSecret || auth.apiKey !== client.config.apiKey) return;
-      const res = await client.request(auth, 'GET', '/members/me/boards', {
-        query: { filter: 'open', fields: 'id,name' },
-      });
-      const boards = client.parse(BoardList, res.data);
-      const targets = boards.slice(0, MAX_HOOKS);
-      if (targets.length === 0) throw new PluginError('not_found');
+      if (!client.config.apiSecret) return { status: 'skipped', reason: 'secret_missing', scope: 'connection' };
+      if (auth.apiKey !== client.config.apiKey) {
+        return { status: 'skipped', reason: 'key_not_deployment', scope: 'connection' };
+      }
       const existing = client.parse(
         ExistingHooks,
         (await client.request(auth, 'GET', `/tokens/${encodeURIComponent(auth.token)}/webhooks`)).data,
       );
-      for (const board of targets) {
-        if (existing.some((h) => h.callbackURL === url && h.idModel === board.id)) continue;
+      if (!existing.some((h) => h.callbackURL === url && h.idModel === boardId)) {
         await client.request(auth, 'POST', '/webhooks', {
-          body: { callbackURL: url, idModel: board.id, description: 'Agent Desk' },
+          body: { callbackURL: url, idModel: boardId, description: 'Agent Desk' },
         });
       }
-      // The first MAX_HOOKS boards are covered. The caller logs this error (it never fails the connect), so the boards
-      // past the limit, which have no webhook and rely on polling, are logged instead of being dropped silently.
-      if (boards.length > MAX_HOOKS) throw new PluginError('unavailable');
+      return { status: 'registered', scope: 'target' };
     },
   };
 }

@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
-import { connectionSecretName, type InstalledProvider, type PluginHost } from '@agentdesk/core';
-import type { ConnectionDto, ProviderDto } from '@agentdesk/contracts';
+import { connectionSecretName, webhookCheckWorkflowId, type InstalledProvider, type PluginHost } from '@agentdesk/core';
+import type { BoardDto, ConnectionDto, ProviderDto, RepoDto } from '@agentdesk/contracts';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
+import { ProjectSchedules } from '../src/projects/project-schedules';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, makeProject } from './helpers/fixtures';
+import { fakeHooks, freshStateDir, installFakeToken, makeProject } from './helpers/fixtures';
 
 const PLUGINS = 'github-code,github-board,fake-code,fake-board,fake-board-board';
 type InstalledConnect = ReturnType<InstalledProvider['runtime']>['connect'];
@@ -214,54 +215,215 @@ describe('form connect', () => {
   });
 });
 
-describe('webhook registration on connect', () => {
-  it('registers the per-connection url with a fresh secret for a form connection, and an App-style redirect does not', async () => {
+describe('connecting registers no hook (BR-4)', () => {
+  it('a token connect and an App-style redirect call neither registration method and record no hook', async () => {
     const connect = host.registry.get('fake')?.runtime().connect;
     if (!connect) throw new Error('fake plugin is not installed');
-    const register = vi.fn<NonNullable<InstalledConnect['registerWebhook']>>().mockResolvedValue(undefined);
-    connect.registerWebhook = register;
+    const legacy = vi.fn<NonNullable<InstalledConnect['registerWebhook']>>().mockResolvedValue(undefined);
+    connect.registerWebhook = legacy;
+    const target = vi.spyOn(connect, 'registerWebhookTarget');
     try {
-      const res = await inject('POST', '/api/connections/fake', admin, {
-        method: 'token',
-        fields: { token: 'fake-secret-tok1' },
-      });
-      expect(res.statusCode, res.body).toBe(201);
-      const dto = res.json() as ConnectionDto;
-      expect(register).toHaveBeenCalledTimes(1);
-      const [ctx, input] = register.mock.calls[0] ?? [];
-      expect(input?.url).toBe(`${t.config.PUBLIC_ORIGIN}/webhooks/fake/${orgId}/${dto.id}`);
-      expect(input?.secret).toBe(await host.webhookSecret(orgId, dto.id));
-      expect(ctx?.connectionId).toBe(dto.id);
-
+      const token = await installFakeToken(t, admin, 'nohook1');
       await connectRedirect(admin, 'fake', 'app', '7');
-      expect(register).toHaveBeenCalledTimes(1);
+      expect(legacy).not.toHaveBeenCalled();
+      expect(target).not.toHaveBeenCalled();
+      expect(await fakeHooks(t, token.externalId)).toEqual([]);
+      expect(await host.webhookSecret(orgId, token.id)).toMatch(/^[0-9a-f]{64}$/);
     } finally {
+      target.mockRestore();
       delete connect.registerWebhook;
     }
   });
+});
 
-  it('a registration failure is logged by code and the connection still works', async () => {
+describe('reconnect re-checks webhook targets (BR-5, BR-7)', () => {
+  const targetsOf = async (connectionId: string) =>
+    sql('select path, status from webhook_targets where connection_id = $1 order by path', [connectionId]);
+  const reasonOf = async (connectionId: string) =>
+    (await sql('select webhook_reason from connections where id = $1', [connectionId]))[0]?.['webhook_reason'] ?? null;
+  const seedTargets = async (connectionId: string) => {
+    for (const path of ['dev/a', 'dev/b']) {
+      await sql(
+        "insert into webhook_targets (org_id, connection_id, path, status, reason) values ($1, $2, $3, 'failed', 'no_permission')",
+        [orgId, connectionId, path],
+      );
+    }
+    await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [connectionId]);
+  };
+  const reconnectToken = (id: string, label: string) =>
+    inject('POST', `/api/connections/${id}/reconnect`, admin, {
+      method: 'token',
+      fields: { token: `fake-secret-${label}` },
+    });
+
+  it('deletes the connection targets and its reason, then starts the webhook-check workflow and registers nothing inline', async () => {
+    const conn = await installFakeToken(t, admin, 'recon-wh1');
+    await seedTargets(conn.id);
     const connect = host.registry.get('fake')?.runtime().connect;
     if (!connect) throw new Error('fake plugin is not installed');
-    connect.registerWebhook = vi
-      .fn()
-      .mockRejectedValue(Object.assign(new Error('unavailable'), { code: 'unavailable' }));
+    const target = vi.spyOn(connect, 'registerWebhookTarget');
+    t.temporal.reset();
+    try {
+      const res = await reconnectToken(conn.id, 'recon-wh1');
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      expect(await targetsOf(conn.id)).toEqual([]);
+      expect(await reasonOf(conn.id)).toBeNull();
+      const starts = t.temporal.callsOfKind('start').filter((c) => c.workflowId === webhookCheckWorkflowId(conn.id));
+      expect(starts).toHaveLength(1);
+      expect(starts[0]?.args[1]).toMatchObject({ args: [{ orgId, connectionId: conn.id }] });
+      expect(target).not.toHaveBeenCalled();
+      expect(await fakeHooks(t, conn.externalId)).toEqual([]);
+    } finally {
+      target.mockRestore();
+    }
+  });
+
+  it('a second reconnect starts the same workflow id again, so a running check is replaced', async () => {
+    const conn = await installFakeToken(t, admin, 'recon-wh2');
+    const schedules = t.app.get(ProjectSchedules);
+    const start = vi.spyOn(schedules, 'startWebhookCheck');
+    try {
+      await reconnectToken(conn.id, 'recon-wh2');
+      await reconnectToken(conn.id, 'recon-wh2');
+      expect(start.mock.calls).toEqual([
+        [orgId, conn.id],
+        [orgId, conn.id],
+      ]);
+    } finally {
+      start.mockRestore();
+    }
+  });
+
+  it('a first connect starts no webhook check', async () => {
+    t.temporal.reset();
+    await installFakeToken(t, admin, 'recon-wh3');
+    expect(t.temporal.callsOfKind('start').filter((c) => c.workflowId?.startsWith('webhook-check-'))).toEqual([]);
+  });
+
+  it('a reconnect clears the connection-wide skip, so Webhook is offered again', async () => {
+    const conn = await installFakeToken(t, admin, 'recon-wh4');
+    await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
+    expect((await list(admin)).find((c) => c.id === conn.id)?.webhook).toEqual({
+      delivery: 'per_target',
+      available: false,
+      reason: 'secret_missing',
+    });
+    await reconnectToken(conn.id, 'recon-wh4');
+    expect((await list(admin)).find((c) => c.id === conn.id)?.webhook).toEqual({
+      delivery: 'per_target',
+      available: true,
+      reason: null,
+    });
+  });
+
+  it('a failed check start is logged by name and the reconnect still succeeds', async () => {
+    const conn = await installFakeToken(t, admin, 'recon-wh5');
+    const schedules = t.app.get(ProjectSchedules);
+    const start = vi.spyOn(schedules, 'startWebhookCheck').mockRejectedValue(new Error('temporal down'));
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     try {
-      const res = await inject('POST', '/api/connections/fake', admin, {
-        method: 'token',
-        fields: { token: 'fake-secret-tok2' },
-      });
-      expect(res.statusCode, res.body).toBe(201);
-      expect((res.json() as ConnectionDto).health).toBe('working');
-      const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
-      expect(logged).toContain('webhook registration failed');
-      expect(logged).toContain('code=unavailable');
-      expect(logged).not.toContain('fake-secret-tok2');
+      const res = await reconnectToken(conn.id, 'recon-wh5');
+      expect(res.statusCode, res.body).toBeLessThan(300);
+      expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toContain('webhook check start failed');
     } finally {
+      start.mockRestore();
       warn.mockRestore();
-      delete connect.registerWebhook;
     }
+  });
+});
+
+describe('webhook availability on connection DTOs (BR-29, BR-30)', () => {
+  const webhookOf = async (id: string) => (await list(admin)).find((c) => c.id === id)?.webhook;
+
+  it('an App-style connection is app_level and available when the deployment is ready', async () => {
+    const app = await connectRedirect(admin, 'fake', 'app', '31');
+    expect(await webhookOf(app.id)).toEqual({ delivery: 'app_level', available: true, reason: null });
+  });
+
+  it('a token connection is per_target; a connection reason makes it unavailable with that reason', async () => {
+    const conn = await installFakeToken(t, admin, 'avail1');
+    expect(await webhookOf(conn.id)).toEqual({ delivery: 'per_target', available: true, reason: null });
+    await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
+    expect(await webhookOf(conn.id)).toEqual({ delivery: 'per_target', available: false, reason: 'secret_missing' });
+  });
+
+  it('a connection that cannot deliver webhooks says none', async () => {
+    // The fake board now carries webhook targets, so a connection with no known connect method stands for "cannot".
+    const id = (
+      await sql<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name)
+         values ($1, 'github', '{"code":true,"board":true}', 'no-hook-1', 'no-hook') returning id`,
+        [orgId],
+      )
+    )[0]?.id;
+    expect(await webhookOf(id ?? '')).toEqual({ delivery: 'none', available: false, reason: null });
+  });
+
+  it('/repos: a failed target keeps Webhook in triggerModes with its reason; other repositories have none', async () => {
+    const conn = await installFakeToken(t, admin, 'avail2');
+    const before = expectContract(
+      'connections.repos',
+      await inject('GET', `/api/connections/${conn.id}/repos`, admin),
+    ) as RepoDto[];
+    const failed = before[0]?.repoPath ?? '';
+    await sql(
+      "insert into webhook_targets (org_id, connection_id, path, status, reason) values ($1, $2, $3, 'failed', 'no_permission')",
+      [orgId, conn.id, failed],
+    );
+    const repos = expectContract(
+      'connections.repos',
+      await inject('GET', `/api/connections/${conn.id}/repos`, admin),
+    ) as RepoDto[];
+    expect(repos.find((r) => r.repoPath === failed)).toMatchObject({
+      triggerModes: ['webhook', 'polling'],
+      webhookReason: 'no_permission',
+    });
+    for (const r of repos.filter((x) => x.repoPath !== failed)) {
+      expect(r).toMatchObject({ triggerModes: ['webhook', 'polling'], webhookReason: null });
+    }
+  });
+
+  it('/repos: a connection reason leaves only Polling for every repository', async () => {
+    const conn = await installFakeToken(t, admin, 'avail3');
+    await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
+    const repos = expectContract(
+      'connections.repos',
+      await inject('GET', `/api/connections/${conn.id}/repos`, admin),
+    ) as RepoDto[];
+    expect(repos.length).toBeGreaterThan(0);
+    for (const r of repos) expect(r).toMatchObject({ triggerModes: ['polling'], webhookReason: 'secret_missing' });
+  });
+
+  it('/boards: a connection reason secret_missing leaves only Polling with that reason', async () => {
+    const conn = await installFakeToken(t, admin, 'avail4');
+    await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
+    const boards = expectContract(
+      'connections.boards',
+      await inject('GET', `/api/connections/${conn.id}/boards`, admin),
+    ) as BoardDto[];
+    expect(boards.length).toBeGreaterThan(0);
+    for (const b of boards) expect(b).toMatchObject({ triggerModes: ['polling'], webhookReason: 'secret_missing' });
+  });
+
+  it("another org's admin cannot read this connection's modes (404)", async () => {
+    const conn = await installFakeToken(t, admin, 'avail5');
+    const otherOrg = (await createOrg(t, 'Prov C', 'prov-c')).id;
+    const other = await inviteAndLogin(t, otherOrg, 'prov-c-admin', 'admin', { type: 'org' });
+    expect((await inject('GET', `/api/connections/${conn.id}/repos`, other)).statusCode).toBe(404);
+    expect((await inject('GET', `/api/connections/${conn.id}/boards`, other)).statusCode).toBe(404);
+  });
+});
+
+describe('GET /api/providers tips (BR-30)', () => {
+  it("returns each installed plugin's webhookTip and docsUrl", async () => {
+    const res = await inject('GET', '/api/providers', admin);
+    const providers = expectContract('providers.list', res) as ProviderDto[];
+    const fake = providers.find((p) => p.id === 'fake');
+    expect(fake?.webhookTip).toBe(host.registry.get('fake')?.manifest.webhookTip);
+    expect(fake?.docsUrl).toBe(host.registry.get('fake')?.manifest.docsUrl);
+    const github = providers.find((p) => p.id === 'github');
+    expect(github?.webhookTip).toBe(host.registry.get('github')?.manifest.webhookTip);
+    expect(github?.docsUrl).toMatch(/^https:\/\//);
   });
 });
 

@@ -5,3 +5,4 @@ export { RunWorkflow } from './run.workflow';
 export { PollOnceWorkflow, resumePollWorkflow } from './poll.workflow';
 export { SetupTestWorkflow } from './setup-test.workflow';
 export { PriceSyncWorkflow } from './price-sync.workflow';
+export { WebhookCheckWorkflow } from './webhook-check.workflow';

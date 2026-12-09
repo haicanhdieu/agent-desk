@@ -1,6 +1,6 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ScheduleNotFoundError, WorkflowNotFoundError, type Client } from '@temporalio/client';
-import { and, asc, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
   agents,
   connections,
@@ -12,6 +12,7 @@ import {
   resourceAllocations,
   linkedAccounts,
   runs,
+  webhookTargets,
   withOrg,
   type Db,
   type Tx,
@@ -22,6 +23,7 @@ import {
   pageWindow,
   toPage,
   TriggerMode,
+  WebhookReason,
   can,
   visibleProjects,
   type Access,
@@ -33,6 +35,8 @@ import {
   type ProjectConnectionDto,
   type ProjectDto,
   type RunnerSize,
+  type TicketSide,
+  type TriggerSideDto,
   type UpdateProjectRequest,
 } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
@@ -52,13 +56,22 @@ import {
   loadAccess,
   connectionHealth,
   ConnectionUnavailableError,
+  registerWebhookPath,
+  sideRegistrationOf,
+  systemClock,
+  targetOutcomeOf,
+  triggerModesOf,
+  webhookDeliveryOf,
+  webhookFactsOf,
+  webhookReasonOf,
   type BoundConnection,
+  type WebhookRegistrationOutcome,
   type PluginHost,
   type SecretStore,
 } from '@agentdesk/core';
 import { recordAuditChange } from '../audit/audit-changes';
 import { writeAuditEntry } from '../audit/audit-entry';
-import { ValidationProblemException } from '../common/zod-validation';
+import { ValidationProblemException, type ValidationIssue } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
@@ -80,6 +93,91 @@ function repoPathProblem(detail: string): ValidationProblemException {
 
 function connectionProblem(field: string, detail: string): ValidationProblemException {
   return new ValidationProblemException([{ pointer: `/${field}`, detail }]);
+}
+
+/** One side of a project: how its tickets arrive and how often a polling side is checked. */
+interface SideSetting {
+  mode: TriggerMode;
+  interval: number;
+}
+
+/** The trigger fields of a create or update body. */
+interface SideBody {
+  triggerMode?: TriggerMode | undefined;
+  pollIntervalSeconds?: number | undefined;
+  codeTriggerMode?: TriggerMode | undefined;
+  codePollIntervalSeconds?: number | undefined;
+}
+
+const DEFAULT_POLL_SECONDS = 600;
+
+/** The project's two sides as stored. */
+function sidesOf(row: ProjectRow): { board: SideSetting; code: SideSetting } {
+  return {
+    board: { mode: TriggerMode.parse(row.triggerMode), interval: row.pollIntervalSeconds },
+    code: { mode: TriggerMode.parse(row.codeTriggerMode), interval: row.codePollIntervalSeconds },
+  };
+}
+
+/**
+ * Each side's effective mode and interval: what the body says, else the project's current value (a create has none, so
+ * Polling at the default interval). One connection for both sides means the board value sets both, and a different
+ * code value is refused.
+ */
+function resolveSides(
+  sameConnection: boolean,
+  current: { board: SideSetting; code: SideSetting } | null,
+  body: SideBody,
+): { board: SideSetting; code: SideSetting } {
+  const board: SideSetting = {
+    mode: body.triggerMode ?? current?.board.mode ?? 'polling',
+    interval: body.pollIntervalSeconds ?? current?.board.interval ?? DEFAULT_POLL_SECONDS,
+  };
+  if (sameConnection) {
+    if (body.codeTriggerMode !== undefined && body.codeTriggerMode !== board.mode) {
+      throw connectionProblem(
+        'codeTriggerMode',
+        'must equal triggerMode when the code and the board share a connection',
+      );
+    }
+    if (body.codePollIntervalSeconds !== undefined && body.codePollIntervalSeconds !== board.interval) {
+      throw connectionProblem(
+        'codePollIntervalSeconds',
+        'must equal pollIntervalSeconds when the code and the board share a connection',
+      );
+    }
+    return { board, code: board };
+  }
+  return {
+    board,
+    code: {
+      mode: body.codeTriggerMode ?? current?.code.mode ?? 'polling',
+      interval: body.codePollIntervalSeconds ?? current?.code.interval ?? DEFAULT_POLL_SECONDS,
+    },
+  };
+}
+
+/** A side saved as Webhook: where its hook goes. */
+interface WebhookTarget {
+  side: TicketSide;
+  bound: BoundConnection;
+  path: string;
+}
+
+/** A save-time problem entry: the side's pointer and the reason code, never provider text. */
+interface WebhookIssue extends ValidationIssue {
+  reason?: WebhookReason;
+  retryAfterSeconds?: number;
+}
+
+function webhookProblem(side: TicketSide, detail: string, reason: WebhookReason | null, retryAfter?: number) {
+  const issue: WebhookIssue = {
+    pointer: side === 'board' ? '/triggerMode' : '/codeTriggerMode',
+    detail,
+    ...(reason ? { reason } : {}),
+    ...(retryAfter === undefined ? {} : { retryAfterSeconds: retryAfter }),
+  };
+  return new ValidationProblemException([issue]);
 }
 
 /** Whether the connection offers the capability and the installed plugin serves it. */
@@ -136,8 +234,8 @@ function pollRefusal(
 }
 
 /** The board cursor of a project: a mixed project has a second one for its code side, which the status never shows. */
-function boardCursor(projectId: string): SQL {
-  return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, 'board')) ?? sql`false`;
+function sideCursor(projectId: string, side: TicketSide): SQL {
+  return and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, side)) ?? sql`false`;
 }
 
 /** The project's runner size; null means the platform default (the RUN_POD_* limits). */
@@ -376,6 +474,8 @@ export class ProjectsService {
       codeAccountName: code?.accountName ?? null,
       triggerMode: TriggerMode.parse(row.triggerMode),
       pollIntervalSeconds: PollInterval.parse(row.pollIntervalSeconds),
+      codeTriggerMode: TriggerMode.parse(row.codeTriggerMode),
+      codePollIntervalSeconds: PollInterval.parse(row.codePollIntervalSeconds),
       runnerSize: runnerSizeOf(row),
       maxConcurrentRuns: ctx.derived.get(row.id) ?? null,
       maxRunsPerTicket: row.maxRunsPerTicket,
@@ -483,6 +583,107 @@ export class ProjectsService {
     return this.dtoOf(row, ctx);
   }
 
+  /**
+   * Checks that Webhook can be saved for this path, from the connection's delivery method, the deployment and what was
+   * last recorded for the path. Answers 400 (pointer and reason) when it cannot, before any plugin call. True when the
+   * plugin must register a hook for the path; false for an app-level connection, which needs none.
+   */
+  private async assertWebhookOffered(orgId: string, target: WebhookTarget): Promise<boolean> {
+    const { bound, path, side } = target;
+    const provider = bound.provider;
+    if (!provider) throw webhookProblem(side, 'Webhook is not available on this connection', null);
+    const methodId: unknown = bound.row.config['method'];
+    const method = provider.manifest.connect.find((m) => m.id === methodId);
+    const delivery = webhookDeliveryOf(
+      provider,
+      method ? { kind: method.kind, actsAsPerson: method.actsAsPerson } : null,
+    );
+    const known = await withOrg(this.db, orgId, async (tx) => {
+      const [conn] = await tx
+        .select({ reason: connections.webhookReason })
+        .from(connections)
+        .where(and(eq(connections.id, bound.row.id), eq(connections.orgId, orgId)))
+        .limit(1);
+      const rows = await tx
+        .select()
+        .from(webhookTargets)
+        .where(and(eq(webhookTargets.connectionId, bound.row.id), inArray(webhookTargets.path, [path, ''])));
+      return { connectionReason: conn?.reason ?? null, stored: rows.find((r) => r.path === path) ?? rows[0] ?? null };
+    });
+    const { modes, webhookReason } = triggerModesOf({
+      intake: provider.manifest.intake,
+      delivery,
+      deploymentReady: provider.runtime().webhook?.deploymentReady?.() ?? false,
+      connectionReason: webhookReasonOf(known.connectionReason),
+      target: known.stored ? targetOutcomeOf(known.stored) : null,
+    });
+    if (!modes.includes('webhook')) throw webhookProblem(side, 'Webhook is not available here', webhookReason);
+    return delivery === 'per_target';
+  }
+
+  /**
+   * Makes every side saved as Webhook ready to receive: refuses (400) any that cannot offer it, then registers a hook
+   * for each path on a per-target connection, outside any transaction and before anything is written. Account-scope
+   * registration covers every path of its connection, so it is made once. The first failing reason answers.
+   */
+  private async registerWebhooks(orgId: string, targets: WebhookTarget[]): Promise<void> {
+    const distinct = targets.filter(
+      (t, i) => targets.findIndex((o) => o.bound.row.id === t.bound.row.id && o.path === t.path) === i,
+    );
+    const needsHook: WebhookTarget[] = [];
+    for (const target of distinct) {
+      if (await this.assertWebhookOffered(orgId, target)) needsHook.push(target);
+    }
+    const covered = new Set<string>();
+    for (const target of needsHook) {
+      const connectionId = target.bound.row.id;
+      if (covered.has(connectionId)) continue;
+      let outcome: WebhookRegistrationOutcome;
+      try {
+        outcome = await registerWebhookPath(
+          {
+            db: this.db,
+            host: this.host,
+            publicOrigin: this.config.PUBLIC_ORIGIN,
+            clock: systemClock,
+            log: { info: (fields, message) => this.logger.log(`${message} ${JSON.stringify(fields)}`) },
+          },
+          { orgId, connectionId, path: target.path },
+        );
+      } catch (err) {
+        if (err instanceof ConnectionUnavailableError) throw new NotFoundException('Connection not found');
+        throw err;
+      }
+      if (outcome.status !== 'registered') {
+        throw webhookProblem(target.side, 'Webhook could not be registered', outcome.reason, outcome.retryAfterSeconds);
+      }
+      if (outcome.scope === 'account') covered.add(connectionId);
+    }
+  }
+
+  /** The Webhook part of an update: the sides the body saves as Webhook, on the project's own connections and paths. */
+  private async registerForUpdate(orgId: string, projectId: string, body: UpdateProjectRequest): Promise<void> {
+    const row = await withOrg(this.db, orgId, (tx) => this.load(tx, projectId));
+    const sameConnection = row.codeConnectionId === row.boardConnectionId;
+    // Refuses a code value that differs from the board's on one connection, before any plugin call.
+    resolveSides(sameConnection, sidesOf(row), body);
+    const boardSaved = body.triggerMode === 'webhook';
+    const codeSaved = sameConnection ? boardSaved : body.codeTriggerMode === 'webhook';
+    if (!boardSaved && !codeSaved) return;
+    const toRegister: WebhookTarget[] = [];
+    if (boardSaved) {
+      const bound = await this.host.load(orgId, row.boardConnectionId);
+      if (!bound) throw new NotFoundException('Connection not found');
+      toRegister.push({ side: 'board', bound, path: row.boardPath || row.repoPath });
+    }
+    if (codeSaved) {
+      const bound = await this.host.load(orgId, row.codeConnectionId);
+      if (!bound) throw new NotFoundException('Connection not found');
+      toRegister.push({ side: 'code', bound, path: row.repoPath });
+    }
+    await this.registerWebhooks(orgId, toRegister);
+  }
+
   async create(org: OrgContext, body: CreateProjectRequest): Promise<ProjectDto> {
     assertRepoPathShape(body.repoPath);
     // The schema guarantees exactly one of the two; `connectionId` is the deprecated alias.
@@ -498,8 +699,14 @@ export class ProjectsService {
     if (!offers(code, 'code'))
       throw connectionProblem('codeConnectionId', 'this connection does not offer repositories');
     if (!offers(board, 'board')) throw connectionProblem('boardConnectionId', 'this connection does not offer a board');
-    if (!board.provider?.manifest.intake.some((mode) => mode === body.triggerMode)) {
+    // An omitted mode is Polling; with one connection the board value sets both sides.
+    const sameConnection = boardConnectionId === codeConnectionId;
+    const sides = resolveSides(sameConnection, null, body);
+    if (!board.provider?.manifest.intake.some((mode) => mode === sides.board.mode)) {
       throw connectionProblem('triggerMode', 'the board does not support this trigger mode');
+    }
+    if (!sameConnection && !code.provider?.manifest.intake.some((mode) => mode === sides.code.mode)) {
+      throw connectionProblem('codeTriggerMode', 'the code connection does not support this trigger mode');
     }
     // Provider calls happen outside any transaction.
     const accessible = await this.fromProvider(() => code.code().listRepos());
@@ -511,6 +718,11 @@ export class ProjectsService {
         throw connectionProblem('boardPath', 'board is not accessible through this connection');
       }
     }
+    // Each side saved as Webhook gets its hook now, before anything is written.
+    const toRegister: WebhookTarget[] = [];
+    if (sides.board.mode === 'webhook') toRegister.push({ side: 'board', bound: board, path: boardPath });
+    if (sides.code.mode === 'webhook') toRegister.push({ side: 'code', bound: code, path: body.repoPath });
+    await this.registerWebhooks(org.orgId, toRegister);
     let created: { row: ProjectRow; ctx: DtoContext };
     try {
       created = await withOrg(this.db, org.orgId, async (tx) => {
@@ -524,8 +736,10 @@ export class ProjectsService {
             codeConnectionId,
             boardConnectionId,
             boardPath,
-            triggerMode: body.triggerMode,
-            ...(body.pollIntervalSeconds === undefined ? {} : { pollIntervalSeconds: body.pollIntervalSeconds }),
+            triggerMode: sides.board.mode,
+            pollIntervalSeconds: sides.board.interval,
+            codeTriggerMode: sides.code.mode,
+            codePollIntervalSeconds: sides.code.interval,
             setupStep: 'agent',
             createdBy: org.userId,
           })
@@ -541,8 +755,12 @@ export class ProjectsService {
           maxTurns: 50,
           isDefault: true,
         });
-        if (row.triggerMode === 'polling') {
-          await tx.insert(pollCursors).values({ projectId: row.id, orgId: org.orgId, since: new Date() });
+        // A cursor for each side that polls; a project on one connection has only the board's.
+        const polling: TicketSide[] = [];
+        if (sides.board.mode === 'polling') polling.push('board');
+        if (!sameConnection && sides.code.mode === 'polling') polling.push('code');
+        for (const side of polling) {
+          await tx.insert(pollCursors).values({ projectId: row.id, side, orgId: org.orgId, since: new Date() });
         }
         return { row, ctx: await this.contextOf(tx, [row], org.userId) };
       });
@@ -566,13 +784,29 @@ export class ProjectsService {
   }
 
   async update(org: OrgContext, projectId: string, body: UpdateProjectRequest): Promise<ProjectDto> {
+    const touchesTrigger =
+      body.triggerMode !== undefined ||
+      body.pollIntervalSeconds !== undefined ||
+      body.codeTriggerMode !== undefined ||
+      body.codePollIntervalSeconds !== undefined;
+    // A side saved as Webhook gets its hook first, outside any transaction; a refusal writes nothing.
+    if (touchesTrigger) await this.registerForUpdate(org.orgId, projectId, body);
     const { before, after, ctx } = await withOrg(this.db, org.orgId, async (tx) => {
       // FOR UPDATE: the forward-only setupStep check below must not race a concurrent PATCH.
       const before = await this.load(tx, projectId, true);
       const set: Partial<typeof projects.$inferInsert> = {};
       if (body.name !== undefined) set.name = body.name;
-      if (body.triggerMode !== undefined) set.triggerMode = body.triggerMode;
-      if (body.pollIntervalSeconds !== undefined) set.pollIntervalSeconds = body.pollIntervalSeconds;
+      if (touchesTrigger) {
+        const sameConnection = before.codeConnectionId === before.boardConnectionId;
+        const sides = resolveSides(sameConnection, sidesOf(before), body);
+        if (body.triggerMode !== undefined) set.triggerMode = sides.board.mode;
+        if (body.pollIntervalSeconds !== undefined) set.pollIntervalSeconds = sides.board.interval;
+        // One connection: the board value sets both sides. Two: each side takes its own.
+        if (sameConnection || body.codeTriggerMode !== undefined) set.codeTriggerMode = sides.code.mode;
+        if (sameConnection || body.codePollIntervalSeconds !== undefined) {
+          set.codePollIntervalSeconds = sides.code.interval;
+        }
+      }
       if (body.runnerSize !== undefined) {
         await this.assertRunnerSizeFits(tx, before, body.runnerSize);
         set.runnerCpuMillicores = body.runnerSize.cpuMillicores;
@@ -614,30 +848,57 @@ export class ProjectsService {
           projectIds: [projectId],
         });
       }
-      if (after.triggerMode === 'polling' && before.triggerMode !== 'polling') {
-        // Switching to polling: the cursor starts at the switch time.
+      // A side that moves to Polling restarts only its own cursor at the switch time: an older `since`, failure count or
+      // pause would otherwise carry over.
+      const mixed = after.codeConnectionId !== after.boardConnectionId;
+      const startedPolling: TicketSide[] = [];
+      if (after.triggerMode === 'polling' && before.triggerMode !== 'polling') startedPolling.push('board');
+      if (mixed && after.codeTriggerMode === 'polling' && before.codeTriggerMode !== 'polling') {
+        startedPolling.push('code');
+      }
+      for (const side of startedPolling) {
+        const restart = {
+          since: new Date(),
+          etag: null,
+          lastError: null,
+          failures: 0,
+          nextPollAt: null,
+          pausedReason: null,
+        };
         await tx
           .insert(pollCursors)
-          .values({ projectId, side: 'board', orgId: org.orgId, since: new Date() })
-          .onConflictDoUpdate({
-            target: [pollCursors.projectId, pollCursors.side],
-            set: { since: new Date(), etag: null, lastError: null, failures: 0, nextPollAt: null, pausedReason: null },
-          });
-        // A mixed project's code cursor restarts too: an older `since`, failure count or pause would otherwise carry over.
-        await tx
-          .update(pollCursors)
-          .set({ since: new Date(), etag: null, lastError: null, failures: 0, nextPollAt: null, pausedReason: null })
-          .where(and(eq(pollCursors.projectId, projectId), eq(pollCursors.side, 'code')));
+          .values({ projectId, side, orgId: org.orgId, ...restart })
+          .onConflictDoUpdate({ target: [pollCursors.projectId, pollCursors.side], set: restart });
       }
       return { before, after, ctx: await this.contextOf(tx, [after], org.userId) };
     });
     const dto = await this.dtoOf(after, ctx);
 
+    // A side that left Polling is polled once more, so nothing that arrived since its last poll is lost. A failed start
+    // is logged and the save stands. With one connection the board poll covers both sides.
+    const left: TicketSide[] = [];
+    if (before.triggerMode === 'polling' && after.triggerMode !== 'polling') left.push('board');
+    if (
+      after.codeConnectionId !== after.boardConnectionId &&
+      before.codeTriggerMode === 'polling' &&
+      after.codeTriggerMode !== 'polling'
+    ) {
+      left.push('code');
+    }
+    for (const side of left) {
+      await this.bestEffort(
+        'start final poll',
+        () => this.schedules.startFinalPoll(org.orgId, projectId, side),
+        projectId,
+      );
+    }
+
     // Any explicit trigger setting re-syncs (idempotent), which also re-creates a missing schedule.
-    if (body.triggerMode !== undefined || body.pollIntervalSeconds !== undefined) {
+    if (touchesTrigger) {
+      const polledBefore = before.triggerMode === 'polling' || before.codeTriggerMode === 'polling';
       await this.bestEffort(
         'sync schedule',
-        () => this.schedules.sync(org.orgId, dto, { exists: before.triggerMode === 'polling' }),
+        () => this.schedules.sync(org.orgId, dto, { exists: polledBefore }),
         projectId,
       );
     }
@@ -722,33 +983,67 @@ export class ProjectsService {
   async connection(org: OrgContext, projectId: string): Promise<ProjectConnectionDto> {
     return withOrg(this.db, org.orgId, async (tx) => {
       const row = await this.load(tx, projectId);
-      const mode = TriggerMode.parse(row.triggerMode);
-      if (mode === 'webhook') {
-        const last = await tx
-          .select({ at: inboundEvents.receivedAt, action: inboundEvents.action })
-          .from(inboundEvents)
-          .where(and(eq(inboundEvents.projectId, projectId), eq(inboundEvents.channel, 'webhook')))
-          .orderBy(sql`${inboundEvents.receivedAt} desc`)
-          .limit(1);
-        return {
-          mode,
-          webhook: { lastEventAt: last[0]?.at.toISOString() ?? null, lastEventAction: last[0]?.action ?? null },
-          polling: null,
-        };
-      }
-      const cur = (await tx.select().from(pollCursors).where(boardCursor(projectId)).limit(1))[0];
-      return {
-        mode,
-        webhook: null,
-        polling: {
-          intervalSeconds: PollInterval.parse(row.pollIntervalSeconds),
-          lastCheckedAt: cur?.lastPolledAt?.toISOString() ?? null,
-          lastError: cur?.lastError ?? null,
-          pausedReason: cur?.pausedReason ?? null,
-          nextPollAt: cur?.nextPollAt?.toISOString() ?? null,
-        },
-      };
+      const oneConnection = row.codeConnectionId === row.boardConnectionId;
+      const board = await this.sideHealth(tx, row, 'board', oneConnection);
+      // One connection has one mode and one set of counters for both sides, so there is no separate code block.
+      return { ...board, code: oneConnection ? null : await this.sideHealth(tx, row, 'code', false) };
     });
+  }
+
+  /** One side's mode, availability, registration and health, from its own connection, target and cursor. */
+  private async sideHealth(tx: Tx, row: ProjectRow, side: TicketSide, oneConnection: boolean): Promise<TriggerSideDto> {
+    const setting = sidesOf(row)[side];
+    const connectionId = side === 'board' ? row.boardConnectionId : row.codeConnectionId;
+    const path = side === 'board' ? row.boardPath || row.repoPath : row.repoPath;
+    const [conn] = await tx.select().from(connections).where(eq(connections.id, connectionId)).limit(1);
+    const provider = conn ? this.host.registry.get(conn.provider) : undefined;
+    const facts = webhookFactsOf(conn, provider);
+    const targets = await tx
+      .select()
+      .from(webhookTargets)
+      .where(and(eq(webhookTargets.connectionId, connectionId), inArray(webhookTargets.path, [path, ''])));
+    const target = targets.find((r) => r.path === path) ?? targets[0] ?? null;
+    const { modes } = triggerModesOf({
+      intake: provider?.manifest.intake ?? [],
+      ...facts,
+      target: target ? targetOutcomeOf(target) : null,
+    });
+    const registration = sideRegistrationOf({ mode: setting.mode, ...facts, target });
+    if (setting.mode === 'webhook') {
+      // Events from before the side was recorded have no side: they count for the board.
+      const sideFilter = oneConnection
+        ? undefined
+        : side === 'code'
+          ? eq(inboundEvents.side, 'code')
+          : or(isNull(inboundEvents.side), eq(inboundEvents.side, 'board'));
+      const [last] = await tx
+        .select({ at: inboundEvents.receivedAt, action: inboundEvents.action })
+        .from(inboundEvents)
+        .where(and(eq(inboundEvents.projectId, row.id), eq(inboundEvents.channel, 'webhook'), sideFilter))
+        .orderBy(sql`${inboundEvents.receivedAt} desc`)
+        .limit(1);
+      return {
+        mode: setting.mode,
+        modes,
+        registration,
+        webhook: { lastEventAt: last?.at.toISOString() ?? null, lastEventAction: last?.action ?? null },
+        polling: null,
+      };
+    }
+    const [cur] = await tx.select().from(pollCursors).where(sideCursor(row.id, side)).limit(1);
+    return {
+      mode: setting.mode,
+      modes,
+      registration,
+      webhook: null,
+      polling: {
+        intervalSeconds: PollInterval.parse(setting.interval),
+        lastCheckedAt: cur?.lastPolledAt?.toISOString() ?? null,
+        lastError: cur?.lastError ?? null,
+        pausedReason: cur?.pausedReason ?? null,
+        nextPollAt: cur?.nextPollAt?.toISOString() ?? null,
+      },
+    };
   }
 
   /**
@@ -760,8 +1055,20 @@ export class ProjectsService {
     const refusal = await withOrg(this.db, org.orgId, async (tx) => {
       await assertProjectVisible(tx, projectId);
       const row = await this.load(tx, projectId);
-      const cursor = (await tx.select().from(pollCursors).where(boardCursor(projectId)).limit(1))[0];
-      return pollRefusal(row.triggerMode, cursor, new Date());
+      const settings = sidesOf(row);
+      const sides: TicketSide[] = row.codeConnectionId === row.boardConnectionId ? ['board'] : ['board', 'code'];
+      const polling = sides.filter((s) => settings[s].mode === 'polling');
+      // No Polling side: nothing to check on demand.
+      if (polling.length === 0) return pollRefusal('webhook', undefined, new Date());
+      const refusals: string[] = [];
+      for (const side of polling) {
+        const [cursor] = await tx.select().from(pollCursors).where(sideCursor(projectId, side)).limit(1);
+        const refused = pollRefusal('polling', cursor, new Date());
+        // One side that a poll would not skip is enough: the poll runs both sides that are due.
+        if (!refused) return undefined;
+        refusals.push(refused);
+      }
+      return refusals[0];
     });
     if (refusal) throw new ConflictException(refusal);
     try {

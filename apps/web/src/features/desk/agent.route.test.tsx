@@ -547,6 +547,30 @@ describe('desk agent route: Check now', () => {
     expect(checkNow()).toBeEnabled();
   });
 
+  const minutesAhead = (m: number) => new Date(Date.now() + m * 60_000 + 5_000).toISOString();
+
+  it('TC-11.1: shows the Next check row beside Last checked on a polling side', async () => {
+    pollingProject({ nextPollAt: minutesAhead(5) });
+    await openPage('Repository and board');
+    expect(screen.getByText('Last checked')).toBeInTheDocument();
+    expect(screen.getByText('Next check')).toBeInTheDocument();
+    expect(screen.getByText('in 5 min')).toBeInTheDocument();
+  });
+
+  it('TC-11.1: shows no Next check row while polling is paused', async () => {
+    pollingProject({ nextPollAt: minutesAhead(5), pausedReason: 'token_revoked', lastError: 'rejected' });
+    await openPage('Repository and board');
+    expect(screen.getByText('Last checked')).toBeInTheDocument();
+    expect(screen.queryByText('Next check')).not.toBeInTheDocument();
+  });
+
+  it('TC-11.1: shows no Next check row when no poll is scheduled', async () => {
+    pollingProject({ nextPollAt: null });
+    await openPage('Repository and board');
+    expect(screen.getByText('Last checked')).toBeInTheDocument();
+    expect(screen.queryByText('Next check')).not.toBeInTheDocument();
+  });
+
   it('a server error shows a message and the button is usable again', async () => {
     pollingProject();
     const { user } = await openPage('Repository and board');

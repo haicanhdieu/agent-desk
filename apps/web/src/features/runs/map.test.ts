@@ -809,18 +809,69 @@ describe('toConnectionWarning links (BR-60)', () => {
   const silent: ConnectionStatus = { mode: 'webhook', tone: 'err', text: 'No webhooks' };
   const silentDto: ProjectConnectionDto = {
     mode: 'webhook',
+    modes: ['webhook'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    code: null,
     webhook: { lastEventAt: null, lastEventAction: null },
     polling: null,
   };
   const failing: ConnectionStatus = { mode: 'polling', tone: 'err', text: 'Polling failed' };
   const failingDto: ProjectConnectionDto = {
     mode: 'polling',
+    modes: ['polling'],
+    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    code: null,
     webhook: null,
     polling: { intervalSeconds: 300, lastCheckedAt: null, lastError: 'x', pausedReason: null, nextPollAt: null },
   };
 
+  const jiraProviders = providerFixtures.map((p) =>
+    p.id === 'jira' ? { ...p, webhookTip: 'Needs a site admin to allow webhooks.' } : p,
+  );
+  const sides = { codeProvider: 'github', boardProvider: 'jira' } as const;
+
+  it('silent webhook banner names the provider from the catalog and uses its tip', () => {
+    const w = toConnectionWarning(silent, silentDto, agentHref, now, jiraProviders, sides);
+    const jira = jiraProviders.find((p) => p.id === 'jira')?.displayName ?? '';
+    expect(w?.title).toBe(`No webhooks from ${jira} yet`);
+    expect(w?.body).toBe(
+      'Comments posted since then have not started runs. Needs a site admin to allow webhooks. Or switch this board to polling, which needs no public URL.',
+    );
+  });
+
+  it('no tip: the tip sentence is left out', () => {
+    const w = toConnectionWarning(silent, silentDto, agentHref, now, providerFixtures, sides);
+    expect(w?.body).toBe(
+      'Comments posted since then have not started runs. Or switch this board to polling, which needs no public URL.',
+    );
+  });
+
+  it('names no GitHub and no relay in a Jira banner', () => {
+    const texts = [silent, failing].map((s, i) => {
+      const w = toConnectionWarning(s, i === 0 ? silentDto : failingDto, agentHref, now, jiraProviders, sides);
+      return `${w?.title} ${w?.body}`;
+    });
+    for (const t of texts) expect(t).not.toMatch(/github|relay/i);
+  });
+
+  it('mixed project: the banner is for the failing code side', () => {
+    const mixedDto: ProjectConnectionDto = {
+      ...failingDto,
+      code: {
+        mode: 'webhook',
+        modes: ['webhook'],
+        registration: { status: 'not_applicable', reason: null, checkedAt: null },
+        webhook: { lastEventAt: null, lastEventAction: null },
+        polling: null,
+      },
+    };
+    const w = toConnectionWarning({ ...silent, side: 'code' }, mixedDto, agentHref, now, providerFixtures, sides);
+    expect(w?.title).toBe('No webhooks from GitHub yet');
+    expect(w?.body).toContain('switch this repository to polling');
+  });
+
   it('a silent webhook: Switch to polling and Connection details open the GitHub connection tab', () => {
-    const w = toConnectionWarning(silent, silentDto, agentHref, now);
+    const w = toConnectionWarning(silent, silentDto, agentHref, now, providerFixtures, sides);
     expect(w?.actions.filter((a) => a.href).map((a) => [a.label, a.href])).toEqual([
       ['Switch to polling', `${agentHref}?tab=github`],
       ['Connection details', `${agentHref}?tab=github`],
@@ -828,14 +879,16 @@ describe('toConnectionWarning links (BR-60)', () => {
   });
 
   it('failing polling: Connection details opens the GitHub connection tab', () => {
-    const w = toConnectionWarning(failing, failingDto, agentHref, now);
+    const w = toConnectionWarning(failing, failingDto, agentHref, now, providerFixtures, sides);
     expect(w?.actions.filter((a) => a.href).map((a) => [a.label, a.href])).toEqual([
       ['Connection details', `${agentHref}?tab=github`],
     ]);
   });
 
   it('without the Desk page, no action links there', () => {
-    expect(toConnectionWarning(silent, silentDto, undefined, now)?.actions.some((a) => a.href)).toBe(false);
+    expect(
+      toConnectionWarning(silent, silentDto, undefined, now, providerFixtures, sides)?.actions.some((a) => a.href),
+    ).toBe(false);
   });
 });
 

@@ -135,17 +135,21 @@ export function createConnectPart(client: JiraClient): ConnectPart {
     },
 
     /**
-     * One comment_created webhook carrying the secret, so each delivery is signed (`X-Hub-Signature`). A webhook that
-     * already points at this URL is left alone: the URL names the connection and a reconnect keeps its secret.
+     * One comment_created webhook for the whole site, carrying the secret, so each delivery is signed
+     * (`X-Hub-Signature`). `path` (a project key or empty) is ignored: the site hook covers every board, so a second
+     * board adds no hook. A webhook that already points at this URL is left alone: the URL names the connection and a
+     * reconnect keeps its secret.
      */
-    async registerWebhook(ctx, { url, secret }) {
+    async registerWebhookTarget(ctx, { url, secret }) {
       const { target } = client.targetFor(ctx);
       const path = '/rest/webhooks/1.0/webhook';
       const existing = client.parse(ExistingHooks, (await client.request(target, 'GET', path)).data);
-      if (existing.some((h) => h.url === url)) return;
-      await client.request(target, 'POST', path, {
-        body: { name: 'Agent Desk', url, events: ['comment_created'], excludeBody: false, secret },
-      });
+      if (!existing.some((h) => h.url === url)) {
+        await client.request(target, 'POST', path, {
+          body: { name: 'Agent Desk', url, events: ['comment_created'], excludeBody: false, secret },
+        });
+      }
+      return { status: 'registered', scope: 'account' };
     },
   };
 }

@@ -85,6 +85,9 @@ export function parseIssueComment(
 
 export function createWebhookPart(fallbackSecret: string | undefined): WebhookPart {
   return {
+    deploymentReady() {
+      return Boolean(fallbackSecret);
+    },
     verifyWebhook({ headers, rawBody, secret }) {
       const key = secret ?? fallbackSecret;
       const sig = headerValue(headers, 'x-hub-signature-256');

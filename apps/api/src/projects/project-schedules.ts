@@ -3,17 +3,28 @@ import {
   ScheduleAlreadyRunning,
   ScheduleNotFoundError,
   ScheduleOverlapPolicy,
+  WorkflowIdConflictPolicy,
   WorkflowNotFoundError,
   type Client,
   type ScheduleOptions,
 } from '@temporalio/client';
-import { TASK_QUEUE, WORKFLOW, gateWorkflowId, pollScheduleId } from '@agentdesk/core';
+import type { TicketSide } from '@agentdesk/contracts';
+import {
+  TASK_QUEUE,
+  WORKFLOW,
+  gateWorkflowId,
+  pollFinalWorkflowId,
+  pollScheduleId,
+  webhookCheckWorkflowId,
+} from '@agentdesk/core';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 
 export interface ScheduledProject {
   id: string;
   triggerMode: string;
   pollIntervalSeconds: number;
+  codeTriggerMode: string;
+  codePollIntervalSeconds: number;
 }
 
 @Injectable()
@@ -21,16 +32,21 @@ export class ProjectSchedules {
   constructor(@Inject(TEMPORAL_CLIENT) private readonly client: Client) {}
 
   /**
-   * Makes the Temporal Schedule `poll-{projectId}` match the project: present at its interval in polling mode,
-   * absent in webhook mode. `exists` (when known) picks update over create; otherwise create falls back to update.
+   * Makes the Temporal Schedule `poll-{projectId}` match the project: present while any side polls, at the smallest
+   * interval among the polling sides (a poll runs only the sides that are due), absent when none polls. `exists` (when
+   * known) picks update over create; otherwise create falls back to update.
    */
   async sync(orgId: string, project: ScheduledProject, opts: { exists?: boolean } = {}): Promise<void> {
     const scheduleId = pollScheduleId(project.id);
-    if (project.triggerMode !== 'polling') {
+    const intervals = [
+      ...(project.triggerMode === 'polling' ? [project.pollIntervalSeconds] : []),
+      ...(project.codeTriggerMode === 'polling' ? [project.codePollIntervalSeconds] : []),
+    ];
+    if (intervals.length === 0) {
       await this.remove(project.id);
       return;
     }
-    const every = project.pollIntervalSeconds * 1000;
+    const every = Math.min(...intervals) * 1000;
     const options: ScheduleOptions = {
       scheduleId,
       spec: { intervals: [{ every }] },
@@ -61,6 +77,28 @@ export class ProjectSchedules {
       if (!(err instanceof ScheduleAlreadyRunning)) throw err;
       await update();
     }
+  }
+
+  /**
+   * The one-off poll of a side that has just left Polling, so tickets that arrived since its last poll are not lost.
+   * The caller treats a failure as non-fatal.
+   */
+  async startFinalPoll(orgId: string, projectId: string, side: TicketSide): Promise<void> {
+    await this.client.workflow.start(WORKFLOW.pollOnce, {
+      workflowId: pollFinalWorkflowId(projectId, side),
+      taskQueue: TASK_QUEUE,
+      args: [{ orgId, projectId, finalSides: [side] }],
+    });
+  }
+
+  /** Starts the check of a connection's webhook paths; a check already running for it is replaced. */
+  async startWebhookCheck(orgId: string, connectionId: string): Promise<void> {
+    await this.client.workflow.start(WORKFLOW.webhookCheck, {
+      workflowId: webhookCheckWorkflowId(connectionId),
+      workflowIdConflictPolicy: WorkflowIdConflictPolicy.TERMINATE_EXISTING,
+      taskQueue: TASK_QUEUE,
+      args: [{ orgId, connectionId }],
+    });
   }
 
   /** Deletes the project's poll schedule; a missing schedule is fine. */

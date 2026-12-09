@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import type { PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, runContractChecks } from '@agentdesk/plugin-sdk/testkit';
 import { describe, expect, it } from 'vitest';
-import { githubProvider } from '../src/index';
+import { z } from 'zod';
+import { githubManifest, githubProvider } from '../src/index';
 
 const API = 'https://api.github.com';
 const SECRET = 'whsec-contract';
@@ -42,9 +43,24 @@ describe('GitHub provider contract', () => {
       },
       { method: 'GET', url: `${API}/repos/acme/widgets/issues/5`, status: 200, body: json('issue.json') },
     ]);
+    // A stateful stand-in for the repository's hooks: a POST adds one, a GET lists what was added.
+    const posted: { config: { url: string } }[] = [];
+    const hooksFetch: typeof fetch = (input, init) => {
+      const target = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (target.startsWith(`${API}/repos/acme/widgets/hooks`)) {
+        if (method === 'POST') {
+          const sent = z.object({ config: z.object({ url: z.string() }) }).parse(JSON.parse(String(init?.body)));
+          posted.push(sent);
+          return Promise.resolve(new Response(JSON.stringify({ id: posted.length }), { status: 201 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify(posted), { status: 200 }));
+      }
+      return t.fetch(input, init);
+    };
     const deps: PluginDeps = {
       config: { GITHUB_WEBHOOK_SECRET: SECRET, GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' },
-      fetch: t.fetch,
+      fetch: hooksFetch,
       now: () => new Date('2026-11-12T10:00:00Z'),
       publicOrigin: 'https://desk.test',
       log: { warn: () => undefined },
@@ -74,6 +90,12 @@ describe('GitHub provider contract', () => {
           expectSide: 'board',
           badHeaders: { ...headers, 'x-hub-signature-256': `sha256=${'0'.repeat(64)}` },
         },
+        webhookTarget: {
+          path: 'acme/widgets',
+          url: 'https://desk.test/webhooks/github/o/c1',
+          secret: 's3cret',
+          countHooks: () => Promise.resolve(posted.length),
+        },
         boardPath: 'acme/widgets',
         repoPath: 'acme/widgets',
         branch: 'agent/fix-5',
@@ -84,5 +106,15 @@ describe('GitHub provider contract', () => {
 
     expect(report.failures).toEqual([]);
     expect(report.checks.length).toBeGreaterThan(10);
+    expect(report.checks.map((c) => c.name)).toContain('registering twice creates one hook');
+  });
+
+  it('manifest carries a short webhookTip and an https docsUrl', () => {
+    expect(githubManifest.webhookTip?.length).toBeLessThanOrEqual(200);
+    expect(githubManifest.webhookTip).toBe(
+      "Webhooks need admin rights on the repository. With the GitHub App, the deployment's GITHUB_WEBHOOK_SECRET must be set.",
+    );
+    expect(githubManifest.docsUrl?.startsWith('https://')).toBe(true);
+    expect(githubManifest.docsUrl).toMatch(/docs\/runbooks\/connect-github-app-local\.md$/);
   });
 });

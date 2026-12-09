@@ -12,18 +12,27 @@ import type { Db } from '@agentdesk/db';
 import { restoreGate } from './gate-restore.activity';
 import { pausePollSchedule, pollOnce, resumePollSchedule, type PollDeps, type PollScheduleOps } from './poll.activity';
 import { syncModelPrices } from './price-sync.activity';
-import { reconcile, type ReconcileLogger, type ReconcileTemporal } from './reconcile.activity';
+import { reconcile, startLostWebhookChecks, type ReconcileLogger, type ReconcileTemporal } from './reconcile.activity';
 import { setRunStatus, type SetRunStatusInput } from './run-status.activity';
 import { createRunActivities, type RunActivityDeps } from './run.activities.impl';
 import type { ProjectSlotInput, RequestSlotInput } from './run.activities';
 import { createSetupTestActivities } from './setup-test.activities.impl';
 import { requestProjectSlot, requestSlot, type GateSignaller } from './slot.activity';
 import type { Activities } from './types';
+import {
+  dbWebhookCheckSources,
+  listConnectionsNeedingCheck,
+  listUncheckedWebhookPaths,
+  registerWebhookPathActivity,
+  type WebhookCheckDeps,
+  type WebhookCheckLists,
+  type WebhookCheckStarter,
+} from './webhook-check.activity';
 
 export interface ActivityDeps extends Omit<RunActivityDeps, 'db' | 'config'> {
-  config: RunActivityDeps['config'] & Pick<Config, 'POLL_MAX_BACKOFF_SECONDS'>;
+  config: RunActivityDeps['config'] & Pick<Config, 'POLL_MAX_BACKOFF_SECONDS' | 'PUBLIC_ORIGIN'>;
   db: Db;
-  starter: WorkflowStarter & ReplyUpdater;
+  starter: WorkflowStarter & ReplyUpdater & WebhookCheckStarter;
   gate: GateSignaller;
   temporal: ReconcileTemporal;
   pollSchedules: PollScheduleOps;
@@ -44,6 +53,15 @@ export function createActivities(deps: ActivityDeps): Activities {
     schedules: deps.pollSchedules,
     ...(deps.log ? { log: deps.log } : {}),
   };
+  const webhookCheckDeps: WebhookCheckDeps = {
+    db: deps.db,
+    host: deps.host,
+    publicOrigin: deps.config.PUBLIC_ORIGIN,
+    clock: deps.clock,
+    // Reason codes only; the registration never hands over text from the provider.
+    log: { info: (fields, msg) => deps.log?.info?.(msg, { ...fields }) },
+  };
+  const webhookCheckLists: WebhookCheckLists = { db: deps.db, registry: deps.host.registry };
   return {
     ...createRunActivities(deps),
     ...createSetupTestActivities({
@@ -63,6 +81,15 @@ export function createActivities(deps: ActivityDeps): Activities {
     pollOnce: (input) => pollOnce(pollDeps, input),
     pausePollSchedule: (input) => pausePollSchedule(pollDeps, input),
     resumePollSchedule: (input) => resumePollSchedule(pollDeps, input),
+    listUncheckedWebhookPaths: (input) => listUncheckedWebhookPaths(webhookCheckLists, input),
+    registerWebhookPathActivity: (input) => registerWebhookPathActivity(webhookCheckDeps, input),
+    listConnectionsNeedingCheck: (input) => listConnectionsNeedingCheck(webhookCheckLists, input),
+    startLostWebhookChecks: () =>
+      startLostWebhookChecks({
+        db: deps.db,
+        starter: deps.starter,
+        sources: dbWebhookCheckSources(deps.host.registry),
+      }),
     sweepOutbox: () => sweepOutbox({ db: deps.db, starter: deps.starter }),
     syncModelPrices: () =>
       syncModelPrices({

@@ -24,9 +24,15 @@ import { forgetProject, useCheckNow, useDeleteProject, useSaveTrigger } from '@/
 import { toAgentRowView } from '@/features/desk/agents.map';
 import { deskQueries, projectResourcesQuery } from '@/features/desk/queries';
 import { providersQuery } from '@/features/connections/queries';
-import { connectionPanelOf, pollIntervalLabel } from '@/features/projects/map';
+import {
+  connectionPanelOf,
+  pollIntervalLabel,
+  triggerSaveFailureOf,
+  type SideUiState,
+  type TriggerSide,
+} from '@/features/projects/map';
 import { projectsQueries } from '@/features/projects/queries';
-import { lastEvent, pollSeconds } from '@/features/setup/map';
+import { triggerSideCopy } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import { DeskAgent, type DeskAgentTab } from '@/screens';
 
@@ -68,7 +74,19 @@ function DeskAgentPage() {
   // Delete project is an org-level permission: a project admin never sees it (the API refuses it anyway).
   const mayDelete = useCan(org, 'project:delete');
   const { data: project } = useSuspenseQuery(projectsQueries.detail(org, projectId));
-  const { data: connection } = useSuspenseQuery(projectsQueries.connection(org, projectId));
+  const { data: connection } = useSuspenseQuery({
+    ...projectsQueries.connection(org, projectId),
+    // Override of the global defaults (frontend.md §3): a Webhook side is registering with its provider (`pending`),
+    // so the page asks again every 5 s until no side is pending; otherwise it does not poll.
+    refetchInterval: (query) => {
+      const d = query.state.data;
+      // Only a Webhook side can be registering; a Polling side never waits on its provider.
+      const registering =
+        (d?.mode === 'webhook' && d.registration.status === 'pending') ||
+        (d?.code?.mode === 'webhook' && d.code.registration.status === 'pending');
+      return registering ? 5000 : false;
+    },
+  });
   const mayUpdateAgents = useCan(org, 'agent:update', { projectId });
 
   // Each tab loads its own data: the agent list only while Agents is open, so one tab failing never blanks the page.
@@ -135,29 +153,46 @@ function DeskAgentPage() {
     onRetry: () => void resources.refetch(),
   });
 
-  // Trigger mode: the pick shows at once and is saved; while saves are in flight the latest pick shows, after a
-  // failure the saved mode shows again with the problem title (spec §6). Every save settles through its own promise;
-  // only the latest pick's outcome is shown, so an older save failing late never hides a newer pick.
+  // Trigger mode per side: the pick shows at once and is saved; while saves are in flight the latest pick shows, after a
+  // failure the saved mode shows again with the reason or problem title (spec §6). Every save settles through its own
+  // promise; only the latest pick's outcome is shown, so an older save failing late never hides a newer pick.
+  const providerList = useQuery(providersQuery(org));
   const saveTrigger = useSaveTrigger(org, projectId);
-  const triggerSeq = useRef(0);
-  const [picked, setPicked] = useState<Trigger>();
-  const [triggerError, setTriggerError] = useState<string>();
-  const onTriggerChange = (next: Trigger) => {
-    const n = ++triggerSeq.current;
-    setPicked(next);
-    setTriggerError(undefined);
+  const sameConnection = project.codeConnectionId === project.boardConnectionId;
+  const triggerSeq = useRef<Record<TriggerSide, number>>({ board: 0, code: 0 });
+  const [sideUi, setSideUi] = useState<Partial<Record<TriggerSide, SideUiState>>>({});
+  const focusSide = useRef<TriggerSide | undefined>(undefined);
+  const saveSide = (side: TriggerSide, next: Trigger, focusAfter = false) => {
+    const n = ++triggerSeq.current[side];
+    // Webhook may need a call to the provider: its pick shows "Setting up the webhook…" until the save answers.
+    setSideUi((prev) => ({ ...prev, [side]: { pick: next, ...(next.mode === 'webhook' && { saving: true }) } }));
     const settle = (e?: unknown) => {
-      if (n !== triggerSeq.current) return;
-      setPicked(undefined);
-      if (e !== undefined) setTriggerError(e instanceof ApiError ? e.title : 'Something went wrong. Try again.');
+      if (n !== triggerSeq.current[side]) return;
+      if (e === undefined && focusAfter) focusSide.current = side;
+      const failure = e === undefined ? undefined : triggerSaveFailureOf(e, side, project, providerList.data ?? []);
+      setSideUi((prev) => ({ ...prev, [side]: failure }));
     };
     void saveTrigger
-      .mutateAsync({
-        triggerMode: next.mode,
-        ...(next.mode === 'polling' && { pollIntervalSeconds: pollSeconds(next.interval) }),
-      })
+      .mutateAsync({ side, mode: next.mode, interval: next.interval, sameConnection })
       .then(() => settle(), settle);
   };
+  // "Switch to polling" saves Polling at once; its button is gone after the save, so focus moves to the side's mode control.
+  const onSwitchToPolling = (side: TriggerSide) =>
+    saveSide(side, { mode: 'polling', interval: pollIntervalLabel(600) }, true);
+  useEffect(() => {
+    const side = focusSide.current;
+    if (side === undefined) return;
+    // The side's own mode control, by its accessible name ("Board trigger mode"), never by its place on the page.
+    const name = side === 'code' ? triggerSideCopy.repositoryLabel : triggerSideCopy.boardLabel;
+    const group = Array.from(document.querySelectorAll<HTMLElement>('[role="radiogroup"]')).find(
+      (g) => g.getAttribute('aria-label') === name,
+    );
+    const radio =
+      group?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
+      group?.querySelector<HTMLElement>('[role="radio"]');
+    radio?.focus();
+    focusSide.current = undefined;
+  });
 
   // Check now: one check at a time (the ref covers a second click before the pending state renders).
   const check = useCheckNow(org, projectId);
@@ -193,11 +228,19 @@ function DeskAgentPage() {
     });
   };
 
-  const heard = lastEvent(connection, now);
-  const saved: Trigger = { mode: project.triggerMode, interval: pollIntervalLabel(project.pollIntervalSeconds) };
   // The Repository and board panel names each side's provider from the catalog; its own state is the catalog's.
-  const providers = useQuery(providersQuery(org));
-  const connectionPanel = connectionPanelOf(project, providers.data ?? [], `${heard.at} (${heard.mode})`);
+  const providers = providerList;
+  const connectionPanel = {
+    ...connectionPanelOf(project, providers.data ?? [], undefined, {
+      project,
+      connection,
+      canEdit: mayUpdateProject,
+      now,
+      sides: sideUi,
+    }),
+    onSave: (side: TriggerSide, next: Trigger) => saveSide(side, next),
+    onSwitchToPolling,
+  };
   const githubState = providers.isPending ? 'loading' : providers.isError ? 'error' : 'ready';
 
   return (
@@ -230,10 +273,6 @@ function DeskAgentPage() {
           : undefined
       }
       onRetryGithub={() => void providers.refetch()}
-      trigger={picked ?? saved}
-      pollInterval={saved.interval}
-      onTriggerChange={onTriggerChange}
-      triggerError={triggerError}
       onCheckNow={onCheckNow}
       checkingNow={check.isPending}
       checkNowError={checkNowError}

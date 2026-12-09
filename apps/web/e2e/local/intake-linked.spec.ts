@@ -148,7 +148,11 @@ async function makeProject(
     code: opts.code,
     repo: opts.repo,
     ...(opts.board && opts.boardPath ? { board: opts.board, boardPath: opts.boardPath } : {}),
-    ...(opts.polling ? { triggerMode: 'polling' as const } : {}),
+    // Each side is saved explicitly: Webhook for webhook deliveries, Polling for the poller cases.
+    triggerMode: opts.polling ? ('polling' as const) : ('webhook' as const),
+    ...(opts.board && opts.boardPath
+      ? { codeTriggerMode: opts.polling ? ('polling' as const) : ('webhook' as const) }
+      : {}),
   });
   await setRunnerSize(api, projectId, RUNNER);
   await seedProjectLimits(api, orgId, projectId, AMPLE_LIMITS);

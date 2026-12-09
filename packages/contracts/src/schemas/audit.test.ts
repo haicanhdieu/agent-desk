@@ -50,6 +50,12 @@ describe('AuditChange', () => {
   it.each(AUDIT_CHANGE_FIELDS)('accepts the allowlisted field %s', (field) => {
     expect(AuditChange.safeParse({ field, from: 'a', to: 'b' }).success).toBe(true);
   });
+  it('project audit fields include codeTriggerMode and codePollIntervalSeconds', () => {
+    for (const field of ['codeTriggerMode', 'codePollIntervalSeconds']) {
+      expect(AUDIT_CHANGE_FIELDS).toContain(field);
+      expect(AuditChange.safeParse({ field, from: 'a', to: 'b' }).success).toBe(true);
+    }
+  });
   it('covers the project, rule, agent, runner size and allocation fields', () => {
     for (const field of ['timeoutSeconds', 'skillName', 'maxTurns', 'cpuMillicores', 'memoryMaximum']) {
       expect(AUDIT_CHANGE_FIELDS).toContain(field);

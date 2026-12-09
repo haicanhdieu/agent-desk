@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { ConnectionHealth, PollInterval, Provider, SetupStep, TicketKind, TriggerMode } from '../enums';
+import {
+  ConnectionHealth,
+  PollInterval,
+  Provider,
+  SetupStep,
+  TicketKind,
+  TriggerMode,
+  WebhookReason,
+  WebhookRegistrationStatus,
+} from '../enums';
 import {
   AGENT_AUTO_RESUME_MAX_MAX,
   AGENT_AUTO_RESUME_MAX_MIN,
@@ -39,8 +48,12 @@ export const ProjectDto = z.object({
   boardAccountName: z.string().nullable(),
   /** Account name of the code connection; null when unknown. */
   codeAccountName: z.string().nullable(),
+  /** Trigger mode of the board side. */
   triggerMode: TriggerMode,
   pollIntervalSeconds: PollInterval,
+  /** Trigger mode of the code side. */
+  codeTriggerMode: TriggerMode,
+  codePollIntervalSeconds: PollInterval,
   /** Derived from the runner size and the effective maximum; null when no effective maximum is unlimited. */
   maxConcurrentRuns: z.number().int().nullable(),
   /** What one run reserves; null means the platform default. */
@@ -71,8 +84,10 @@ export const CreateProjectRequest = z
     repoPath: z.string().min(1),
     boardConnectionId: Id.optional(),
     boardPath: z.string().min(1).optional(),
-    triggerMode: TriggerMode,
+    triggerMode: TriggerMode.optional(),
     pollIntervalSeconds: PollInterval.optional(),
+    codeTriggerMode: TriggerMode.optional(),
+    codePollIntervalSeconds: PollInterval.optional(),
   })
   .refine((v) => (v.codeConnectionId === undefined) !== (v.connectionId === undefined), {
     message: 'Send exactly one of codeConnectionId and connectionId',
@@ -90,6 +105,8 @@ export const UpdateProjectRequest = z.object({
   name: z.string().min(1).optional(),
   triggerMode: TriggerMode.optional(),
   pollIntervalSeconds: PollInterval.optional(),
+  codeTriggerMode: TriggerMode.optional(),
+  codePollIntervalSeconds: PollInterval.optional(),
   runnerSize: RunnerSizeSchema.optional(),
   maxRunsPerTicket: z
     .number()
@@ -131,18 +148,39 @@ export const UpdateProjectRequest = z.object({
 });
 export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequest>;
 
+export const RegistrationDto = z.object({
+  status: WebhookRegistrationStatus,
+  reason: WebhookReason.nullable(),
+  checkedAt: Timestamp.nullable(),
+});
+export type RegistrationDto = z.infer<typeof RegistrationDto>;
+
+const SideWebhookDto = z.object({ lastEventAt: Timestamp.nullable(), lastEventAction: z.string().nullable() });
+const SidePollingDto = z.object({
+  intervalSeconds: PollInterval,
+  lastCheckedAt: Timestamp.nullable(),
+  lastError: z.string().nullable(),
+  pausedReason: z.string().nullable(),
+  nextPollAt: Timestamp.nullable(),
+});
+
+export const TriggerSideDto = z.object({
+  mode: TriggerMode,
+  modes: z.array(TriggerMode).min(1),
+  registration: RegistrationDto,
+  webhook: SideWebhookDto.nullable(),
+  polling: SidePollingDto.nullable(),
+});
+export type TriggerSideDto = z.infer<typeof TriggerSideDto>;
+
 export const ProjectConnectionDto = z.object({
   mode: TriggerMode,
-  webhook: z.object({ lastEventAt: Timestamp.nullable(), lastEventAction: z.string().nullable() }).nullable(),
-  polling: z
-    .object({
-      intervalSeconds: PollInterval,
-      lastCheckedAt: Timestamp.nullable(),
-      lastError: z.string().nullable(),
-      pausedReason: z.string().nullable(),
-      nextPollAt: Timestamp.nullable(),
-    })
-    .nullable(),
+  modes: z.array(TriggerMode).min(1),
+  registration: RegistrationDto,
+  webhook: SideWebhookDto.nullable(),
+  polling: SidePollingDto.nullable(),
+  /** The code side when it differs from the board side (own mode, health and counters); null when one side covers both. */
+  code: TriggerSideDto.nullable(),
 });
 export type ProjectConnectionDto = z.infer<typeof ProjectConnectionDto>;
 

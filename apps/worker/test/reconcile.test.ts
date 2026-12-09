@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { KubeGateway } from '@agentdesk/core';
 import { createDb } from '@agentdesk/db';
-import { reconcile, type ReconcileTemporal } from '../src/activities/reconcile.activity';
+import { reconcile, startLostWebhookChecks, type ReconcileTemporal } from '../src/activities/reconcile.activity';
 
 // Objects whose labels are not UUIDs belong to no run or setup test, so reconcile never reads the database for them.
 // The pool is lazy: a query would fail to connect, so a passing test proves none was made.
@@ -183,5 +183,26 @@ describe('reconcile failure handling', () => {
       }),
     });
     expect(warnings).toEqual([{ job: 'run-job', error: 'unknown' }]);
+  });
+});
+
+describe('reconcile of lost webhook checks', () => {
+  it('reconcile starts lost checks and counts the ones it started', async () => {
+    const starts: string[] = [];
+    const count = await startLostWebhookChecks({
+      db,
+      starter: {
+        start: async (_type, o) => {
+          starts.push(o.workflowId);
+          return {};
+        },
+      },
+      sources: {
+        orgIds: async () => ['o1', 'o2'],
+        connectionsNeedingCheck: async (_db, orgId) => (orgId === 'o1' ? ['c1', 'c2'] : []),
+      },
+    });
+    expect(count).toBe(2);
+    expect(starts).toEqual(['webhook-check-c1', 'webhook-check-c2']);
   });
 });

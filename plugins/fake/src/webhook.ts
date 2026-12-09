@@ -40,6 +40,8 @@ function signatureMatches(rawBody: string, provided: string, secret: string): bo
 /** `defaultSecret` signs deliveries that have no per-connection secret. */
 export function createWebhookPart(defaultSecret: string, now: () => Date): WebhookPart {
   return {
+    /** The deployment can receive fake webhooks when FAKE_WEBHOOK_SECRET is set. */
+    deploymentReady: () => defaultSecret !== '',
     verifyWebhook({ headers, rawBody, secret }) {
       const sig = headerValue(headers, FAKE_SIGNATURE_HEADER);
       return Promise.resolve(sig && signatureMatches(rawBody, sig, secret ?? defaultSecret) ? 'ok' : 'bad_signature');

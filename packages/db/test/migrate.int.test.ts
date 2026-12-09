@@ -28,6 +28,7 @@ const APP_TABLES = [
   'project_env_vars',
   'run_usage_entries',
   'resource_allocations',
+  'webhook_targets',
 ];
 
 let env: TestPg;
@@ -41,6 +42,172 @@ async function query<T extends pg.QueryResultRow>(url: string, sql: string, para
     await client.end();
   }
 }
+
+describe('migration 0060: trigger mode per side and webhook targets', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgA = randomUUID();
+  const orgB = randomUUID();
+  const ids = { a: '', b: '', mixed: '', connA: '', connA2: '' };
+  const owner = async <T extends pg.QueryResultRow>(org: string, sql: string, params: unknown[] = []): Promise<T[]> => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [org]);
+      const r = await client.query<T>(sql, params);
+      await client.query('commit');
+      return r.rows;
+    } finally {
+      await client.end();
+    }
+  };
+  const code = (p: Promise<unknown>) =>
+    p.then(
+      () => undefined,
+      (e: { code?: string }) => e.code,
+    );
+  const conn = async (org: string, externalId: string) =>
+    (
+      await owner<{ id: string }>(
+        org,
+        `insert into connections (org_id, provider, capabilities, external_id, account_name)
+         values ($1, 'fake', '{"code":true,"board":true}', $2, 'acct') returning id`,
+        [org, externalId],
+      )
+    )[0]?.id ?? '';
+  const project = async (org: string, name: string, codeConn: string, boardConn: string, mode: string, poll: number) =>
+    (
+      await owner<{ id: string }>(
+        org,
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, trigger_mode, poll_interval_seconds)
+         values ($1, $2, $2, $3, $4, $5, $6) returning id`,
+        [org, name, codeConn, boardConn, mode, poll],
+      )
+    )[0]?.id ?? '';
+
+  beforeAll(async () => {
+    old = await startPgAt('0059_poll_cursor_side');
+    for (const id of [orgA, orgB]) {
+      await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+        id,
+      ]);
+    }
+    ids.connA = await conn(orgA, 'a1');
+    ids.connA2 = await conn(orgA, 'a2');
+    const connB = await conn(orgB, 'b1');
+    ids.a = await project(orgA, 'a', ids.connA, ids.connA, 'webhook', 600);
+    ids.mixed = await project(orgA, 'mixed', ids.connA, ids.connA2, 'webhook', 300);
+    ids.b = await project(orgB, 'b', connB, connB, 'polling', 900);
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('0060 copies trigger_mode and poll_interval_seconds to the code side per org', async () => {
+    const a = await owner<{ code_trigger_mode: string; code_poll_interval_seconds: number }>(
+      orgA,
+      'select code_trigger_mode, code_poll_interval_seconds from projects where id = $1',
+      [ids.a],
+    );
+    expect(a).toEqual([{ code_trigger_mode: 'webhook', code_poll_interval_seconds: 600 }]);
+    const mixed = await owner<{ code_trigger_mode: string; code_poll_interval_seconds: number }>(
+      orgA,
+      'select code_trigger_mode, code_poll_interval_seconds from projects where id = $1',
+      [ids.mixed],
+    );
+    expect(mixed).toEqual([{ code_trigger_mode: 'webhook', code_poll_interval_seconds: 300 }]);
+    const b = await owner<{ code_trigger_mode: string; code_poll_interval_seconds: number }>(
+      orgB,
+      'select code_trigger_mode, code_poll_interval_seconds from projects where id = $1',
+      [ids.b],
+    );
+    expect(b).toEqual([{ code_trigger_mode: 'polling', code_poll_interval_seconds: 900 }]);
+  });
+
+  it('new projects default to polling on both sides', async () => {
+    const c = await conn(orgA, 'a3');
+    const rows = await owner<{ trigger_mode: string; code_trigger_mode: string }>(
+      orgA,
+      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+       values ($1, 'dflt', 'dflt', $2, $2) returning trigger_mode, code_trigger_mode`,
+      [orgA, c],
+    );
+    expect(rows).toEqual([{ trigger_mode: 'polling', code_trigger_mode: 'polling' }]);
+  });
+
+  it('same-connection project with different code mode violates projects_one_trigger_per_connection_check', async () => {
+    const err = await owner<{ conname: string }>(
+      orgA,
+      `select conname from pg_constraint where conname = 'projects_one_trigger_per_connection_check'`,
+    );
+    expect(err).toHaveLength(1);
+    const c = await conn(orgA, 'a4');
+    const failed = await code(
+      owner(
+        orgA,
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, trigger_mode, code_trigger_mode)
+         values ($1, 'same', 'same', $2, $2, 'webhook', 'polling')`,
+        [orgA, c],
+      ),
+    );
+    expect(failed).toBe('23514');
+  });
+
+  it('mixed project accepts different modes', async () => {
+    const a = await conn(orgA, 'a5');
+    const b = await conn(orgA, 'a6');
+    const rows = await owner<{ trigger_mode: string; code_trigger_mode: string }>(
+      orgA,
+      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, trigger_mode, code_trigger_mode)
+       values ($1, 'mix2', 'mix2', $2, $3, 'webhook', 'polling') returning trigger_mode, code_trigger_mode`,
+      [orgA, a, b],
+    );
+    expect(rows).toEqual([{ trigger_mode: 'webhook', code_trigger_mode: 'polling' }]);
+  });
+
+  it('code_poll_interval_seconds refuses 120', async () => {
+    const failed = await code(
+      owner(orgA, 'update projects set code_poll_interval_seconds = 120 where id = $1', [ids.a]),
+    );
+    expect(failed).toBe('23514');
+  });
+
+  it('inbound_events.side refuses "repo"', async () => {
+    const ok = await owner<{ side: string | null }>(
+      orgA,
+      `insert into inbound_events (provider, channel, delivery_id, org_id, outcome, side)
+       values ('fake', 'webhook', $1, $2, 'accepted', 'code') returning side`,
+      [randomUUID(), orgA],
+    );
+    expect(ok).toEqual([{ side: 'code' }]);
+    const failed = await code(
+      owner(
+        orgA,
+        `insert into inbound_events (provider, channel, delivery_id, org_id, outcome, side)
+         values ('fake', 'webhook', $1, $2, 'accepted', 'repo')`,
+        [randomUUID(), orgA],
+      ),
+    );
+    expect(failed).toBe('23514');
+  });
+
+  it('webhook_targets has FORCE RLS', async () => {
+    const rows = await query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+      old.ownerUrl,
+      `select relrowsecurity, relforcerowsecurity from pg_class where relname = 'webhook_targets'`,
+    );
+    expect(rows).toEqual([{ relrowsecurity: true, relforcerowsecurity: true }]);
+  });
+
+  it('migration creates no webhook_targets rows', async () => {
+    for (const org of [orgA, orgB]) {
+      const rows = await owner<{ n: string }>(org, 'select count(*)::text as n from webhook_targets');
+      expect(rows).toEqual([{ n: '0' }]);
+    }
+  });
+});
 
 describe('migration 0059: poll_cursors keyed by (project_id, side)', () => {
   let old: Awaited<ReturnType<typeof startPgAt>>;
@@ -1291,7 +1458,13 @@ describe('role templates and run owner backfill on an upgraded database', () => 
                 poll_interval_seconds, max_concurrent_runs, max_runs_per_ticket, setup_step, created_by, created_at
          from projects order by id`,
       ),
-      connections: await query(adminDbUrl, 'select * from connections order by id'),
+      // The columns that existed before 0060 (later migrations add connection columns with defaults).
+      connections: await query(
+        adminDbUrl,
+        `select id, org_id, provider, capabilities, external_id, account_name, config, status, linked_by_user_id,
+                created_at
+         from connections order by id`,
+      ),
     };
   }
 

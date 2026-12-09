@@ -35,10 +35,13 @@ describe('projects route', () => {
     expect(screen.getByRole('link', { name: /New project/ })).toHaveAttribute('href', '/o/alice/projects/new/repo');
   });
 
-  it('TC-60.3: "Switch to polling" on a silent webhook project links to the GitHub connection tab', async () => {
+  it('TC-11.2: "Switch to polling" in a silent webhook project row saves Polling and the warning goes', async () => {
     await renderRoute('/o/alice/projects');
-    const link = await screen.findByRole('link', { name: 'Switch to polling for docs-site' });
-    expect(link).toHaveAttribute('href', `/o/alice/p/${ids.project.docsSite}/desk/agent?tab=github`);
+    const button = await screen.findByRole('button', { name: 'Switch to polling for docs-site' });
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Switch to polling for docs-site' })).not.toBeInTheDocument(),
+    );
   });
 
   it('BR-75: the intro reads the new sentence and does not mention the last used project', async () => {

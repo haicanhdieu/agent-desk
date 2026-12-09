@@ -5,6 +5,7 @@ import {
   type CreateRuleRequest,
   type ProjectDto,
   type RunnerSize,
+  WebhookReason,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
@@ -15,7 +16,7 @@ import { relativeTime } from '@/features/relativeTime';
 import { agentStatusText, type ProviderPickerOption, type RuleDraft } from '@/components';
 import { toModelList, type ModelList } from '@/components/ModelPicker';
 import { CommandChip } from '@/ds';
-import { pollIntervalLabel } from '@/features/projects/map';
+import { pollIntervalLabel, refusedReasonOf } from '@/features/projects/map';
 import { orgsQuery } from '@/features/auth/session';
 import { providersQuery } from '@/features/connections/queries';
 import { projectsQueries } from '@/features/projects/queries';
@@ -34,15 +35,19 @@ import {
   credentialDetail,
   defaultBoardConnectionId,
   lastEvent,
-  pollSeconds,
+  modeGroupsOf,
+  modeProblemOf,
   ruleWhere,
   triggerModesFor,
   triggerProgress,
+  webhookStatusOf,
+  type ModePick,
 } from '@/features/setup/map';
 import {
   CredentialRefreshError,
   RuleSaveError,
   stepErrors,
+  triggerSettingsOf,
   useSaveAgentStep,
   useSaveRepoStep,
   useSaveRulesStep,
@@ -54,9 +59,10 @@ import { setupQueries } from '@/features/setup/queries';
 import { resolveStep } from '@/features/setup/resume';
 import { SetupSearch, SetupStepParam, stepIndex } from '@/features/setup/steps';
 import { SKILL_TEMPLATES } from '@/features/setup/templates';
-import { connectionCopy } from '@/mocks/connection';
+import { connectionCopy, DEFAULT_POLL_INTERVAL } from '@/mocks/connection';
 import type { AgentKindView } from '@/mocks/types';
 import { Setup1, Setup2, Setup3, Setup4, SetupReady, type Setup1Props, type Setup2Draft } from '@/screens';
+import type { ModeSide } from '@/screens/Setup1';
 
 // Setup (spec §4.5): one route per step, each saving on Continue. Which step shows comes only from the server's
 // `project.setupStep` (via `?project=`): asking for a later step than the project has reached redirects there.
@@ -188,6 +194,8 @@ const REPO_POINTERS = {
   '/boardPath': 'board',
   '/triggerMode': 'mode',
   '/pollIntervalSeconds': 'mode',
+  '/codeTriggerMode': 'codeMode',
+  '/codePollIntervalSeconds': 'codeMode',
 } as const;
 
 function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
@@ -204,7 +212,12 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
   const { data: orgs } = useSuspenseQuery(orgsQuery);
   const canConnect = useCan(org, 'connection:create');
   const save = useSaveRepoStep(org);
-  const [errors, setErrors] = useState<StepErrors<'name' | 'repo' | 'board' | 'mode'>>(noErrors);
+  const [errors, setErrors] = useState<StepErrors<'name' | 'repo' | 'board' | 'mode' | 'codeMode'>>(noErrors);
+  // What was picked in the lists and the mode groups, and why a Webhook save was refused, per side.
+  const [repoPicked, setRepoPicked] = useState('');
+  const [boardPicked, setBoardPicked] = useState('');
+  const [modePicks, setModePicks] = useState<Partial<Record<ModeSide, ModePick>>>({});
+  const [saveReasons, setSaveReasons] = useState<Partial<Record<'code' | 'board', WebhookReason>>>({});
   // What the person picked; until then the first code connection, and the board of the same connection when it has one.
   const [codePick, setCodePick] = useState<string | undefined>();
   const [boardPick, setBoardPick] = useState<string | undefined>();
@@ -236,24 +249,82 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
   const repos = pickList(
     repoQuery,
     project && ((r) => r.repoPath === project.repoPath),
-    project && { repoPath: project.repoPath, private: true, defaultBranch: project.defaultBranch ?? 'main' },
+    project && {
+      repoPath: project.repoPath,
+      private: true,
+      defaultBranch: project.defaultBranch ?? 'main',
+      triggerModes: ['polling'],
+      webhookReason: null,
+    },
   );
   const boards = pickList(
     boardQuery,
     project && ((b) => b.path === project.boardPath),
-    project && { path: project.boardPath, name: project.boardPath, openTickets: null },
+    project && {
+      path: project.boardPath,
+      name: project.boardPath,
+      openTickets: null,
+      triggerModes: ['polling'],
+      webhookReason: null,
+    },
   );
 
   const boardConnection = boardConnections.find((c) => c.id === boardConnectionId);
   const orgName = orgs.find((o) => o.slug === org)?.name ?? org;
+  const codeConnection = codeConnections.find((c) => c.id === codeConnectionId) ?? null;
   const heard = progress ? triggerProgress(progress, now) : {};
+  const after = projectId && progress ? webhookStatusOf(progress) : null;
+
+  // Once the project exists its saved modes seed the groups; before that every group starts on Polling.
+  const interval = progress?.polling ? pollIntervalLabel(progress.polling.intervalSeconds) : DEFAULT_POLL_INTERVAL;
+  const codeSide = progress?.code ?? null;
+  const saved: Partial<Record<ModeSide, ModePick>> = progress
+    ? {
+        both: { mode: progress.mode, interval },
+        board: { mode: progress.mode, interval },
+        ...(codeSide && {
+          code: {
+            mode: codeSide.mode,
+            interval: codeSide.polling ? pollIntervalLabel(codeSide.polling.intervalSeconds) : DEFAULT_POLL_INTERVAL,
+          },
+        }),
+      }
+    : {};
+  const repoPath = project?.repoPath ?? repoPicked;
+  const boardPath = project?.boardPath ?? boardPicked;
+  const found = {
+    repo: repos.state === 'ready' ? (repos.items.find((r) => r.repoPath === repoPath) ?? null) : null,
+    board: boards.state === 'ready' ? (boards.items.find((b) => b.path === boardPath) ?? null) : null,
+  };
+  // A saved project offers the modes its sides were saved with.
+  const repoItem = found.repo && progress ? { ...found.repo, triggerModes: (codeSide ?? progress).modes } : found.repo;
+  const boardItem = found.board && progress ? { ...found.board, triggerModes: progress.modes } : found.board;
+  const reasons = { ...after?.reasons, ...saveReasons };
+  const problem = (side: 'code' | 'board') => {
+    const reason = reasons[side];
+    const connection = side === 'code' ? codeConnection : (boardConnection ?? null);
+    return reason && connection ? modeProblemOf(reason, side, connection, providers) : undefined;
+  };
+  const sideProblems = { code: problem('code'), board: problem('board') };
+  const groups = modeGroupsOf({
+    code: codeConnection,
+    board: boardConnection ?? null,
+    repo: repoItem,
+    boardPick: boardItem,
+    providers,
+    picks: { ...saved, ...modePicks },
+    errors: {
+      ...(sideProblems.board && { both: sideProblems.board, board: sideProblems.board }),
+      ...(sideProblems.code && { code: sideProblems.code }),
+    },
+  });
 
   const onContinue = async (d: Setup1ConnectionsDraft) => {
     setErrors(noErrors);
+    setSaveReasons({});
     const settings = {
       ...(d.name.trim() !== '' && { name: d.name.trim() }),
-      triggerMode: d.mode,
-      ...(d.mode === 'polling' && { pollIntervalSeconds: pollSeconds(d.interval) }),
+      ...triggerSettingsOf(d.modeGroups ?? [{ side: 'both', mode: d.mode, interval: d.interval }]),
     };
     try {
       let saved: ProjectDto;
@@ -288,7 +359,21 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
       }
       await goTo('agent', saved);
     } catch (e) {
-      setErrors(stepErrors(e, REPO_POINTERS));
+      const all = stepErrors(e, REPO_POINTERS);
+      // A refused Webhook names its reason: it shows under its group, and every pick stays.
+      const refused: Partial<Record<'code' | 'board', WebhookReason>> = {};
+      const fields = { ...all.fields };
+      for (const [key, side, pointer] of [
+        ['mode', 'board', '/triggerMode'],
+        ['codeMode', 'code', '/codeTriggerMode'],
+      ] as const) {
+        const reason = WebhookReason.safeParse(e instanceof ApiError ? refusedReasonOf(e, pointer) : fields[key]);
+        if (!reason.success) continue;
+        refused[side] = reason.data;
+        delete fields[key];
+      }
+      setSaveReasons(refused);
+      setErrors({ ...all, fields });
     }
   };
 
@@ -308,17 +393,27 @@ function RepoStep({ org, projectId }: { org: string; projectId?: string }) {
       selectedRepo={project?.repoPath}
       selectedBoard={project?.boardPath}
       triggerModes={triggerModesFor(providers, boardConnection)}
+      modeGroups={groups}
+      webhookStatus={after?.status}
+      onGroupModeChange={(side, next) => setModePicks((p) => ({ ...p, [side]: next }))}
       mode={project?.triggerMode}
       pollInterval={project ? pollIntervalLabel(project.pollIntervalSeconds) : undefined}
-      pingAt={heard.pingAt}
       polling={heard.polling}
       fieldErrors={errors.fields}
       errors={errors.fields}
       formError={errors.form}
       canConnect={canConnect}
       connectionsHref={`/o/${encodeURIComponent(org)}/settings/connections`}
-      onCodeConnectionChange={setCodePick}
-      onBoardConnectionChange={setBoardPick}
+      onCodeConnectionChange={(id) => {
+        setCodePick(id);
+        setRepoPicked('');
+      }}
+      onBoardConnectionChange={(id) => {
+        setBoardPick(id);
+        setBoardPicked('');
+      }}
+      onRepoChange={setRepoPicked}
+      onBoardChange={setBoardPicked}
       onRetryRepos={() => void repoQuery.refetch()}
       onRetryBoards={() => void boardQuery.refetch()}
       onCheckAgain={projectId ? () => void refetchProgress() : undefined}

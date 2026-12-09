@@ -27,6 +27,8 @@ const github: ProviderDto = {
     },
   ],
   intake: ['webhook', 'polling'],
+  webhookTip: null,
+  docsUrl: null,
 };
 
 const gitlab: ProviderDto = {
@@ -49,6 +51,8 @@ const gitlab: ProviderDto = {
     },
   ],
   intake: ['webhook', 'polling'],
+  webhookTip: null,
+  docsUrl: null,
 };
 
 const jira: ProviderDto = {
@@ -72,6 +76,8 @@ const jira: ProviderDto = {
     },
   ],
   intake: ['polling'],
+  webhookTip: null,
+  docsUrl: null,
 };
 
 const trello: ProviderDto = {
@@ -94,6 +100,8 @@ const trello: ProviderDto = {
     },
   ],
   intake: ['webhook', 'polling'],
+  webhookTip: null,
+  docsUrl: null,
 };
 
 const fake: ProviderDto = {
@@ -112,6 +120,8 @@ const fake: ProviderDto = {
     },
   ],
   intake: ['webhook', 'polling'],
+  webhookTip: null,
+  docsUrl: null,
 };
 
 const fakeBoard: ProviderDto = {
@@ -131,6 +141,8 @@ const fakeBoard: ProviderDto = {
     },
   ],
   intake: ['polling'],
+  webhookTip: null,
+  docsUrl: null,
 };
 
 /** Every provider the mock deployment has installed, in the order the Connections page lists them. */

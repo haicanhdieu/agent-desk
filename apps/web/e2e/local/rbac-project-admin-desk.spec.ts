@@ -1,8 +1,25 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { expect, test, type Page, type Response } from '@playwright/test';
-import { ProjectDto } from '@agentdesk/contracts';
-import { API, deskAgentUrl, ok, openAgent, openAgentPane, readAgent } from './helpers';
-import { buildCast, disposeCast, type Cast } from './rbac-cast';
+import { z } from 'zod';
+import { ConnectionDto, ProjectDto } from '@agentdesk/contracts';
+import {
+  API,
+  FAKE_BOARD_SITE,
+  connectFake,
+  connectFakeBoard,
+  createProjectWith,
+  deskAgentUrl,
+  fakeBoardExternalId,
+  grant,
+  ok,
+  openAgent,
+  openAgentPane,
+  providerNameOf,
+  readAgent,
+  scriptWebhookOutcome,
+  waitForSideRegistration,
+} from './helpers';
+import { REPO_NEW, buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
  * Local end-to-end for the project admin's Desk (spec "E2E requirements": BR-21, BR-22). A is the admin of P1 only
@@ -229,4 +246,131 @@ test('TC-22.7 A changes the agent of P1, saves it, and the change shows after a 
 
   await openAgentPane(a.page, slug, p1, agentId);
   await expect(a.page.getByRole('combobox', { name: 'Default model' })).toHaveValue(next);
+});
+
+// ---- Trigger mode per side: who may change it, and where (spec BR-12, BR-14) ----
+
+const HookList = z.object({ hooks: z.array(z.object({ path: z.string(), url: z.string() })) });
+const WEBHOOK = { triggerMode: 'webhook', codeTriggerMode: 'webhook' } as const;
+
+/** The paths the fake provider holds a hook for on one connection (the dev route answers `{ hooks: [...] }`). */
+async function hookPaths(who: Actor, externalId: string): Promise<string[]> {
+  const res = await who.api.get(`/dev/fake/hooks?externalId=${encodeURIComponent(externalId)}`);
+  return HookList.parse(await ok(res, 200, 'fake hooks'))
+    .hooks.map((h) => h.path)
+    .sort();
+}
+
+/**
+ * A project on Polling in the cast's org, made by the owner on a connection of its own (a random fake account), so the
+ * hooks the fake provider holds for it are this project's alone.
+ */
+async function pollingProject(c: Cast): Promise<{ id: string; externalId: string }> {
+  const account = randomInt(100_000, 999_999);
+  const code = await connectFake(c.o.page, 'person', account);
+  const { projectId } = await createProjectWith(c.o.page, { code, repo: REPO_NEW });
+  return { id: projectId, externalId: `fake-${account}` };
+}
+
+async function expectUntouched(c: Cast, p: { id: string; externalId: string }): Promise<void> {
+  const project = ProjectDto.parse(await ok(await c.o.api.get(`/api/projects/${p.id}`), 200, 'project'));
+  expect(project.triggerMode, 'the board side is still Polling').toBe('polling');
+  expect(project.codeTriggerMode, 'the repository side is still Polling').toBe('polling');
+  expect(await hookPaths(c.o, p.externalId), 'no hook was added').toEqual([]);
+}
+
+for (const [tc, name, pick] of [
+  ['TC-12.1', 'a member', (c: Cast): Actor => c.b],
+  ['TC-12.2', 'a viewer', (c: Cast): Actor => c.v],
+] as const) {
+  test(`${tc} ${name} sends PATCH triggerMode webhook and gets 403, nothing is saved and no hook is added`, async () => {
+    const p = await pollingProject(cast);
+
+    const res = await pick(cast).api.patch(`/api/projects/${p.id}`, { data: WEBHOOK });
+    expect(res.status(), await res.text()).toBe(403);
+
+    await expectUntouched(cast, p);
+  });
+}
+
+test('TC-12.3 a member opens the Desk agent tab of P1 and it is not reachable', async () => {
+  const { b, slug, p1 } = cast;
+  await b.page.goto(deskAgentUrl(slug, p1));
+  await expect(b.page.getByText("You don't have access")).toBeVisible({ timeout: 30_000 });
+  await expect(b.page.getByRole('radiogroup', { name: /trigger mode$/i })).toHaveCount(0);
+});
+
+test('TC-12.4 a member sees the no-webhook warning on the Projects list and no Switch to polling link', async () => {
+  const { o, b, pa, orgId, slug } = cast;
+  const email = `rbac-board-${randomBytes(3).toString('hex')}@board.test`;
+  const board = await connectFakeBoard(o.page, { email, apiKey: `fake-secret-${randomBytes(6).toString('hex')}` });
+  const everyConnection = z
+    .array(ConnectionDto)
+    .parse(await ok(await o.api.get('/api/connections'), 200, 'connections'));
+  const code = everyConnection.find((x) => x.id === cast.connectionId);
+  if (!code) throw new Error('the cast connection is not listed');
+  // Given: a project whose board is saved as Webhook and whose hook was found failed by a reconnect re-check.
+  const { projectId } = await createProjectWith(o.page, {
+    code,
+    repo: REPO_NEW,
+    board,
+    boardPath: 'dev/demo-2',
+    triggerMode: 'webhook',
+  });
+  await waitForSideRegistration(o.page, projectId, 'board', 'registered');
+  await scriptWebhookOutcome(o.page, fakeBoardExternalId(FAKE_BOARD_SITE, email), 'skipped:no_permission');
+  const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
+  const reconnected = await o.api.post(`/api/connections/${board.id}/reconnect`, {
+    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email, apiKey } },
+  });
+  expect([200, 201], await reconnected.text()).toContain(reconnected.status());
+  await waitForSideRegistration(o.page, projectId, 'board', 'skipped');
+  await grant(pa, orgId, b.userId, 'member', { type: 'project', projectId });
+  const project = ProjectDto.parse(await ok(await o.api.get(`/api/projects/${projectId}`), 200, 'project'));
+  const providerName = await providerNameOf(o.page, 'fake-board');
+
+  await b.page.goto(`/o/${slug}/projects`);
+  const row = b.page.getByRole('row').filter({ hasText: project.name });
+  await expect(row).toContainText(new RegExp(`Board: no webhook on ${providerName}`, 'i'));
+  await expect(row.getByRole('link', { name: /Switch to polling/ })).toHaveCount(0);
+  await expect(row.getByRole('button', { name: /Switch to polling/ })).toHaveCount(0);
+});
+
+test('TC-14.1 an admin of P1 only sends PATCH triggerMode webhook for P2 and gets 404, P2 stays Polling', async () => {
+  const p2 = await pollingProject(cast);
+
+  const res = await cast.a.api.patch(`/api/projects/${p2.id}`, { data: WEBHOOK });
+  expect(res.status(), await res.text()).toBe(404);
+
+  await expectUntouched(cast, p2);
+});
+
+test('TC-14.2 a user of another org sends the same PATCH with the id of a project of org A and gets 404', async ({
+  browser,
+}) => {
+  const p2 = await pollingProject(cast);
+  const other = await secondOrg(browser, cast.pa);
+  try {
+    const res = await other.owner.api.patch(`/api/projects/${p2.id}`, { data: WEBHOOK });
+    expect(res.status(), await res.text()).toBe(404);
+    await expectUntouched(cast, p2);
+  } finally {
+    await disposeSecondOrg(other);
+  }
+});
+
+test('TC-14.3 the same admin of P1 sends PATCH triggerMode webhook for their own project and gets 200 with its hook only', async () => {
+  const own = await pollingProject(cast);
+  await grant(cast.pa, cast.orgId, cast.a.userId, 'admin', { type: 'project', projectId: own.id });
+
+  const res = await cast.a.api.patch(`/api/projects/${own.id}`, { data: WEBHOOK });
+  expect(res.status(), await res.text()).toBe(200);
+
+  // The hook is added for this project's repository only (its own connection holds no other path).
+  await expect
+    .poll(() => hookPaths(cast.o, own.externalId), {
+      message: 'the hook of the changed project appears',
+      timeout: 30_000,
+    })
+    .toEqual([REPO_NEW]);
 });

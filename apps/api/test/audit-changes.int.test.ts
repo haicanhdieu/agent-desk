@@ -4,7 +4,7 @@ import { auditLog, runs, withOrg } from '@agentdesk/db';
 import type { AuditEntryDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
-import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
+import { freshStateDir, installFake, installFakeToken, makeProject, setFakeOutcome } from './helpers/fixtures';
 
 // Issue 397: the audit writers record the old and new value of allowlisted fields for change-bearing actions.
 
@@ -57,6 +57,40 @@ describe('recorded old and new values', () => {
         expect.objectContaining({ field: 'timeoutSeconds', to: '4000' }),
       ]),
     );
+  });
+
+  it('per-side audit shows codePollIntervalSeconds 600 → 1800 and no board entry', async () => {
+    const conn = await installFake(t, owner);
+    const created = await send('POST', '/api/projects', owner, {
+      codeConnectionId: conn,
+      boardConnectionId: (await installFakeToken(t, owner, 'auditboard')).id,
+      boardPath: 'dev/demo',
+      repoPath: 'dev/demo-3',
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = created.json<{ id: string }>().id;
+    const res = await send('PATCH', `/api/projects/${id}`, owner, { codePollIntervalSeconds: 1800 });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = (await projectEntries(id, owner)).find((e) => e.action === 'PATCH projects.update');
+    expect(row?.changes).toEqual([{ field: 'codePollIntervalSeconds', from: '600', to: '1800' }]);
+    await send('DELETE', `/api/projects/${id}`, owner);
+  });
+
+  it('a refused Webhook save writes no audit row', async () => {
+    const token = await installFakeToken(t, owner, 'auditrefuse');
+    const id = (
+      await send('POST', '/api/projects', owner, {
+        connectionId: token.id,
+        repoPath: 'dev/demo-4',
+        triggerMode: 'polling',
+      })
+    ).json<{ id: string }>().id;
+    await setFakeOutcome(t, token.externalId, 'failed:unavailable');
+    const before = (await projectEntries(id, owner)).length;
+    const res = await send('PATCH', `/api/projects/${id}`, owner, { triggerMode: 'webhook' });
+    expect(res.statusCode, res.body).toBe(400);
+    expect((await projectEntries(id, owner)).length).toBe(before);
+    await send('DELETE', `/api/projects/${id}`, owner);
   });
 
   it('PATCH agents.update records the old and new name and never a credential', async () => {

@@ -32,5 +32,18 @@ export const ProviderDto = z.object({
   capabilities: z.object({ code: z.boolean(), board: z.boolean(), identity: z.boolean() }),
   connect: z.array(ConnectMethodDto),
   intake: z.array(TriggerMode),
+  /** One short plain-text tip about this provider's webhooks; never markup. */
+  webhookTip: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^[^<>]*$/)
+    .nullable(),
+  /** Absolute https link to this provider's setup guide. */
+  docsUrl: z
+    .string()
+    .url()
+    .refine((u) => u.startsWith('https://'), { message: 'docsUrl must use https' })
+    .nullable(),
 });
 export type ProviderDto = z.infer<typeof ProviderDto>;

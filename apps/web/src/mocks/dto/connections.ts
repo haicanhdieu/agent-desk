@@ -16,6 +16,7 @@ export const connectionFixtures: ConnectionDto[] = [
     connectedBy: null,
     manageUrl: 'https://github.com/organizations/harbor-labs/settings/installations/1001',
     createdAt: '2026-09-02T09:15:00.000Z',
+    webhook: { delivery: 'none', available: false, reason: null },
   },
   {
     id: ids.connection.kim,
@@ -29,6 +30,7 @@ export const connectionFixtures: ConnectionDto[] = [
     connectedBy: null,
     manageUrl: 'https://github.com/settings/installations/1002',
     createdAt: '2026-10-01T08:00:00.000Z',
+    webhook: { delivery: 'none', available: false, reason: null },
   },
   {
     id: ids.connection.dev,
@@ -42,6 +44,7 @@ export const connectionFixtures: ConnectionDto[] = [
     connectedBy: null,
     manageUrl: null,
     createdAt: '2026-11-01T08:00:00.000Z',
+    webhook: { delivery: 'none', available: false, reason: null },
   },
   {
     id: ids.connection.acme,
@@ -55,6 +58,7 @@ export const connectionFixtures: ConnectionDto[] = [
     connectedBy: null,
     manageUrl: 'https://github.com/organizations/acme-co/settings/installations/2001',
     createdAt: '2026-10-20T10:00:00.000Z',
+    webhook: { delivery: 'none', available: false, reason: null },
   },
 ];
 
@@ -66,7 +70,13 @@ export const connectionOrg: Record<string, string> = {
   [ids.connection.acme]: ids.org.acme,
 };
 
-const repo = (repoPath: string, isPrivate = true): RepoDto => ({ repoPath, private: isPrivate, defaultBranch: 'main' });
+const repo = (repoPath: string, isPrivate = true): RepoDto => ({
+  repoPath,
+  private: isPrivate,
+  defaultBranch: 'main',
+  triggerModes: ['polling'],
+  webhookReason: null,
+});
 
 export const repoFixtures: Record<string, RepoDto[]> = {
   [ids.connection.harbor]: [
@@ -100,6 +110,7 @@ export const connectionShowcase = {
     connectedBy: 'Kim Hale',
     manageUrl: 'https://github.com/organizations/harbor-labs/settings/installations/1001',
     createdAt: '2026-09-02T09:15:00.000Z',
+    webhook: { delivery: 'none', available: false, reason: null },
   },
   jiraWorking: {
     id: showcaseId(2),
@@ -113,6 +124,7 @@ export const connectionShowcase = {
     connectedBy: 'Kim Hale',
     manageUrl: null,
     createdAt: '2026-10-05T10:00:00.000Z',
+    webhook: { delivery: 'none', available: false, reason: null },
   },
   jiraNeedsReconnect: {
     id: showcaseId(3),
@@ -126,6 +138,7 @@ export const connectionShowcase = {
     connectedBy: 'Kim Hale',
     manageUrl: null,
     createdAt: '2026-10-05T10:00:00.000Z',
+    webhook: { delivery: 'none', available: false, reason: null },
   },
   trelloUnavailable: {
     id: showcaseId(4),
@@ -139,5 +152,6 @@ export const connectionShowcase = {
     connectedBy: 'Kim Hale',
     manageUrl: null,
     createdAt: '2026-10-12T10:00:00.000Z',
+    webhook: { delivery: 'none', available: false, reason: null },
   },
 } satisfies Record<string, ConnectionDto>;

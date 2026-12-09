@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
-import { PluginError, type CodePart, type ConnectionContext, type ProviderRuntime } from '@agentdesk/plugin-sdk';
+import {
+  PluginError,
+  type CodePart,
+  type ConnectionContext,
+  type ConnectPart,
+  type ProviderRuntime,
+} from '@agentdesk/plugin-sdk';
 import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
 import {
   ConnectionUnavailableError,
@@ -144,6 +150,91 @@ describe('plugin host bind', () => {
       },
     });
     expect(await (await host.bind(row())).check()).toBe('reauth');
+  });
+
+  const connectWith = (over: Partial<ConnectPart>): ConnectPart => ({
+    startConnect: async () => ({ url: 'x' }),
+    completeConnect: async () => {
+      throw new Error('unused');
+    },
+    checkConnection: async () => 'ok',
+    ...over,
+  });
+
+  it('registerWebhookTarget calls the plugin with the bound credential and returns its result', async () => {
+    const secrets = new MemorySecretStore();
+    await secrets.put(connectionSecretName(ORG, CONN), { token: 'mine' });
+    const seen: { ctx: ConnectionContext; i: { url: string; secret: string; path: string } }[] = [];
+    const { host } = setup(
+      {
+        connect: connectWith({
+          registerWebhookTarget: async (ctx, i) => {
+            seen.push({ ctx, i });
+            return { status: 'skipped', reason: 'no_permission', scope: 'target' };
+          },
+        }),
+      },
+      secrets,
+    );
+    const bound = await host.bind(row());
+    const out = await bound.registerWebhookTarget({ url: 'https://h.test/w', secret: 's3', path: 'a/b' });
+    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
+    expect(seen[0]?.ctx.credential).toEqual({ token: 'mine' });
+    expect(seen[0]?.i).toEqual({ url: 'https://h.test/w', secret: 's3', path: 'a/b' });
+  });
+
+  it('registerWebhookTarget falls back to the deprecated registerWebhook as account scope', async () => {
+    const calls: { url: string; secret: string }[] = [];
+    const { host } = setup({
+      connect: connectWith({
+        registerWebhook: async (_ctx, i) => {
+          calls.push(i);
+        },
+      }),
+    });
+    const out = await (await host.bind(row())).registerWebhookTarget({ url: 'u', secret: 's', path: 'a/b' });
+    expect(out).toEqual({ status: 'registered', scope: 'account' });
+    expect(calls).toEqual([{ url: 'u', secret: 's' }]);
+  });
+
+  it('registerWebhookTarget on a plugin that cannot register throws ConnectionUnavailableError', async () => {
+    const { host } = setup({});
+    const bound = await host.bind(row());
+    await expect(bound.registerWebhookTarget({ url: 'u', secret: 's', path: 'a/b' })).rejects.toBeInstanceOf(
+      ConnectionUnavailableError,
+    );
+  });
+
+  it('registerWebhookTarget reauth marks the row revoked and throws ProviderReauthRequiredError', async () => {
+    const { host, updates } = setup({
+      connect: connectWith({
+        registerWebhookTarget: async () => {
+          throw new PluginError('reauth');
+        },
+      }),
+    });
+    const bound = await host.bind(row());
+    await expect(bound.registerWebhookTarget({ url: 'u', secret: 's', path: 'a/b' })).rejects.toBeInstanceOf(
+      ProviderReauthRequiredError,
+    );
+    expect(updates).toEqual([{ status: 'revoked' }]);
+  });
+
+  it('registerWebhookTarget passes a rate_limited PluginError through as ProviderUnavailableError', async () => {
+    const { host } = setup({
+      connect: connectWith({
+        registerWebhookTarget: async () => {
+          throw new PluginError('rate_limited');
+        },
+      }),
+    });
+    const err = await (
+      await host.bind(row())
+    )
+      .registerWebhookTarget({ url: 'u', secret: 's', path: 'a/b' })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProviderUnavailableError);
+    expect(err).toMatchObject({ rateLimited: true });
   });
 });
 

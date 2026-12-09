@@ -32,6 +32,7 @@ export const fakeBoardManifest: ProviderPackage['manifest'] = {
 function createBoardWebhookPart(defaultSecret: string, now: () => Date): WebhookPart {
   const inner = createWebhookPart(defaultSecret, now);
   return {
+    ...inner,
     verifyWebhook(i) {
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(i.headers)) {
@@ -54,7 +55,7 @@ export const fakeBoardProvider: ProviderPackage = {
     const config = readFakeConfig(deps.config);
     const store = new FakeStore(config.FAKE_STATE_DIR, deps.now);
     return {
-      connect: createBoardConnectPart(store),
+      connect: createBoardConnectPart(store, deps),
       webhook: createBoardWebhookPart(config.FAKE_WEBHOOK_SECRET, deps.now),
       board: createBoardPart(store),
       identity: createIdentityPart(fakeBoardManifest.id, deps),

@@ -6,7 +6,8 @@ import { AGENT_KIND_CAPABILITIES } from '@agentdesk/contracts';
 import { setupConnections, setupRepos } from '@/mocks/dto/boards';
 import { ids } from '@/mocks/dto/ids';
 import { projectFixtures } from '@/mocks/dto/projects';
-import { mockDb } from '@/mocks/msw/db';
+import { providerFixtures } from '@/mocks/dto/providers';
+import { defaultTriggerState, mockDb } from '@/mocks/msw/db';
 import { jsonResponse, problemResponse, routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
@@ -70,12 +71,31 @@ async function addressBox(user: User) {
 
 /** A repository the seeded projects do not use yet, listed by the `board-both-modes` scenario's code connection. */
 const REPO = 'harbor-labs/infra-k8s';
-const MODES = 'How Agent Desk hears about new comments on the board';
+const REPO_MODE = 'How Agent Desk hears about new comments on the repository';
+const BOARD_MODE = 'How Agent Desk hears about new comments on the board';
 
 /** Picks the repository and, from the board list, the "sprint" board. */
 async function pickRepoAndBoard(user: User) {
   await user.click(await screen.findByRole('radio', { name: REPO }));
   await user.click(await screen.findByRole('radio', { name: 'sprint' }));
+}
+
+/** Every polling group asks "Check every": picks 10 min in each. */
+async function pickEvery10Min(user: User) {
+  for (const group of screen.getAllByRole('radiogroup', { name: 'Check every' }))
+    await user.click(within(group).getByRole('radio', { name: '10 min' }));
+}
+
+/** Both the repository (`REPO`) and the `sprint` board can use Webhook. */
+function offerWebhook() {
+  const both = ['webhook', 'polling'] as const;
+  for (const [id, list] of Object.entries(mockDb.state.repos))
+    mockDb.state.repos[id] = (list ?? []).map((r) => ({ ...r, triggerModes: [...both] }));
+  server.use(
+    routeHandler('connections.boards', async () =>
+      jsonResponse([{ path: 'sprint', name: 'sprint', openTickets: 3, triggerModes: both, webhookReason: null }]),
+    ),
+  );
 }
 
 /** The bodies sent to `POST /api/projects`. */
@@ -177,11 +197,7 @@ describe('setup flow', () => {
 
     // Step repo: the repository and board picked, polling every 10 min.
     await pickRepoAndBoard(user);
-    const modes = screen.getByRole('radiogroup', { name: MODES });
-    await user.click(within(modes).getByRole('radio', { name: 'Polling' }));
-    await user.click(
-      within(screen.getByRole('radiogroup', { name: 'Check every' })).getByRole('radio', { name: '10 min' }),
-    );
+    await pickEvery10Min(user);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/agent`));
@@ -551,7 +567,8 @@ describe('setup flow fixes', () => {
     // The repository is fixed once the project exists: only it is listed, and checked.
     const repoGroup = await screen.findByRole('region', { name: 'Repository' });
     expect(await within(repoGroup).findByRole('radio', { name: REPO })).toBeChecked();
-    expect(within(repoGroup).getAllByRole('radio')).toHaveLength(1);
+    // (The repository's own mode group sits in the same region; its radios are modes and intervals, not repositories.)
+    expect(within(repoGroup).getAllByRole('radio', { name: /\// })).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/agent`));
@@ -597,20 +614,25 @@ describe('setup flow fixes', () => {
     expect(queryClient.getQueryData(['org', 'alice', 'connections', trelloWorking.id, 'boards'])).toBeDefined();
   });
 
-  it('polling-only board preselects polling and hides webhook', async () => {
+  it('a side that can only poll lists Polling and hides Webhook', async () => {
     scenarios.boardSetup('board-polling-only');
     await renderRoute(`${base}/repo`);
-    const modes = await screen.findByRole('radiogroup', { name: MODES });
-    expect(within(modes).getByRole('radio', { name: 'Polling' })).toBeChecked();
-    expect(within(modes).queryByRole('radio', { name: 'Webhook' })).toBeNull();
+    await screen.findByRole('radio', { name: REPO });
+    expect(screen.queryByRole('radiogroup', { name: BOARD_MODE })).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Webhook' })).toBeNull();
+    expect(screen.getAllByRole('radiogroup', { name: 'Check every' })).toHaveLength(2);
   });
 
-  it('a board that offers both modes preselects webhook and offers polling', async () => {
+  it('setup preselects Polling on both sides even when Webhook is offered', async () => {
     scenarios.boardSetup('board-both-modes');
-    await renderRoute(`${base}/repo`);
-    const modes = await screen.findByRole('radiogroup', { name: MODES });
-    expect(within(modes).getByRole('radio', { name: 'Webhook' })).toBeChecked();
-    expect(within(modes).getByRole('radio', { name: 'Polling' })).toBeInTheDocument();
+    offerWebhook();
+    const { user } = await renderRoute(`${base}/repo`);
+    await pickRepoAndBoard(user);
+    for (const name of [REPO_MODE, BOARD_MODE]) {
+      const group = await screen.findByRole('radiogroup', { name });
+      expect(within(group).getByRole('radio', { name: 'Polling' })).toBeChecked();
+      expect(within(group).getByRole('radio', { name: 'Webhook' })).not.toBeChecked();
+    }
   });
 
   it('Continue stays disabled when no connection offers a board', async () => {
@@ -634,14 +656,17 @@ describe('setup flow fixes', () => {
     expect(mockDb.requests('POST', '/api/projects')).toBe(0);
   });
 
-  it('create sends the four-field body', async () => {
+  it('create sends the board side as triggerMode and the code side as codeTriggerMode when they differ', async () => {
     scenarios.boardSetup('board-both-modes');
+    offerWebhook();
     const sent = captureCreate();
     const { user } = await renderRoute(`${base}/repo`);
     await pickRepoAndBoard(user);
-    await user.click(within(screen.getByRole('radiogroup', { name: MODES })).getByRole('radio', { name: 'Polling' }));
     await user.click(
-      within(screen.getByRole('radiogroup', { name: 'Check every' })).getByRole('radio', { name: '10 min' }),
+      within(await screen.findByRole('radiogroup', { name: BOARD_MODE })).getByRole('radio', { name: 'Webhook' }),
+    );
+    await user.click(
+      within(screen.getByRole('radiogroup', { name: 'Check every' })).getByRole('radio', { name: '15 min' }),
     );
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -651,9 +676,83 @@ describe('setup flow fixes', () => {
       repoPath: REPO,
       boardConnectionId: setupConnections.trelloWorking.id,
       boardPath: 'sprint',
-      triggerMode: 'polling',
-      pollIntervalSeconds: 600,
+      triggerMode: 'webhook',
+      codeTriggerMode: 'polling',
+      codePollIntervalSeconds: 900,
     });
+  });
+
+  it('create sends no code fields when one connection serves the repository and the board', async () => {
+    scenarios.boardSetup('setup-split-connections');
+    mockDb.state.connections.unshift({ ...setupConnections.githubWorking, orgId: ids.org.alice });
+    mockDb.state.repos[setupConnections.githubWorking.id] = setupRepos.harbor;
+    const sent = captureCreate();
+    const { user } = await renderRoute(`${base}/repo`);
+    // The same connection lists the repository and the board with one name: the repository list comes first.
+    await screen.findAllByRole('radio', { name: 'harbor-labs/invoicer-api' });
+    await user.click(screen.getAllByRole('radio', { name: 'harbor-labs/invoicer-api' })[0] as HTMLElement);
+    await user.click(screen.getAllByRole('radio', { name: 'harbor-labs/invoicer-web' }).at(-1) as HTMLElement);
+    await pickEvery10Min(user);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ triggerMode: 'polling', pollIntervalSeconds: 600 });
+    expect(sent[0]).not.toHaveProperty('codeTriggerMode');
+    expect(sent[0]).not.toHaveProperty('codePollIntervalSeconds');
+  });
+
+  it('Continue with Webhook answering 400 /triggerMode keeps every pick and shows the reason block', async () => {
+    scenarios.boardSetup('board-both-modes');
+    offerWebhook();
+    server.use(
+      routeHandler('projects.create', async () =>
+        problemResponse({
+          status: 400,
+          title: 'Invalid request',
+          type: 'validation',
+          errors: [{ pointer: '/triggerMode', detail: 'no_permission' }],
+        }),
+      ),
+    );
+    const { user, router } = await renderRoute(`${base}/repo`);
+    await pickRepoAndBoard(user);
+    await user.click(
+      within(await screen.findByRole('radiogroup', { name: BOARD_MODE })).getByRole('radio', { name: 'Webhook' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not set up the webhook');
+    // Every pick is kept and the person can still go on with Polling.
+    expect(screen.getByRole('radio', { name: REPO })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'sprint' })).toBeChecked();
+    expect(
+      within(screen.getByRole('radiogroup', { name: BOARD_MODE })).getByRole('radio', { name: 'Webhook' }),
+    ).toBeChecked();
+    expect(router.state.location.pathname).toBe(`${base}/repo`);
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  it('after create shows "Waiting for the first comment" and the provider\'s tip, no "webhook relay" text', async () => {
+    const id = ids.project.invoicerApi;
+    const row = projectRow(id);
+    row.triggerMode = 'webhook';
+    mockDb.state.triggers[id] = defaultTriggerState();
+    server.use(
+      routeHandler('providers.list', async () =>
+        jsonResponse(
+          providerFixtures.map((p) =>
+            p.id === 'github'
+              ? { ...p, webhookTip: 'Webhooks need admin rights.', docsUrl: 'https://docs.example.test/w' }
+              : p,
+          ),
+        ),
+      ),
+    );
+    await renderRoute(`${base}/repo?project=${id}`);
+    expect(await screen.findByText('Waiting for the first comment')).toBeInTheDocument();
+    expect(screen.getByText('Webhook set up. Waiting for the first comment.')).toBeInTheDocument();
+    expect(await screen.findByText('Setting up webhooks on GitHub')).toBeInTheDocument();
+    expect(screen.getByText('Webhooks need admin rights.')).toBeInTheDocument();
+    expect(screen.queryByText(/webhook relay|relay|Waiting for webhook ping/i)).toBeNull();
   });
 
   it('no connection shows "Open Connections" for an admin', async () => {
@@ -718,6 +817,8 @@ describe('setup flow fixes', () => {
         repoPath: 'harbor-labs/new-repo',
         private: true,
         defaultBranch: 'main',
+        triggerModes: ['webhook', 'polling'],
+        webhookReason: null,
       });
       // The cached list is past its 30 s stale time when the tab comes back.
       vi.setSystemTime(Date.now() + 60_000);

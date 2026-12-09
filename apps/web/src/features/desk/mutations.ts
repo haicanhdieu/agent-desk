@@ -6,6 +6,8 @@ import { useToast } from '@/ds';
 import { api } from '../api';
 import { checklistKey } from '../onboarding/checklist';
 import { markProjectDeleted, projectsListKey, projectsQueries, unmarkProjectDeleted } from '../projects/queries';
+import { pollSeconds } from '../setup/map';
+import type { PollInterval, TriggerMode } from '@/mocks/types';
 import { waitForPoll } from './checkNow';
 import { deskQueries, rulesKey, skillsKey } from './queries';
 
@@ -171,12 +173,30 @@ export function useDeleteRule(org: string, projectId: string) {
  * Saves the trigger mode (and poll interval). Changes run one after another (a mutation scope per project), so the
  * last pick is the last write. On success the project is written into the cache and the connection status refetches.
  */
+export interface SaveTriggerInput {
+  side: 'board' | 'code';
+  mode: TriggerMode;
+  interval: PollInterval;
+  /** One connection covers both sides: the board's fields are the whole project's. */
+  sameConnection: boolean;
+}
+
+/** The PATCH body for one side: the board's fields, or the code side's own (only when the sides differ). */
+export function triggerBodyOf(
+  input: SaveTriggerInput,
+): Pick<UpdateProjectRequest, 'triggerMode' | 'pollIntervalSeconds' | 'codeTriggerMode' | 'codePollIntervalSeconds'> {
+  const seconds = input.mode === 'polling' ? pollSeconds(input.interval) : undefined;
+  if (input.side === 'code' && !input.sameConnection) {
+    return { codeTriggerMode: input.mode, ...(seconds !== undefined && { codePollIntervalSeconds: seconds }) };
+  }
+  return { triggerMode: input.mode, ...(seconds !== undefined && { pollIntervalSeconds: seconds }) };
+}
+
 export function useSaveTrigger(org: string, projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     scope: { id: `project-trigger:${projectId}` },
-    mutationFn: (body: Pick<UpdateProjectRequest, 'triggerMode' | 'pollIntervalSeconds'>) =>
-      api.projects.update({ params: { projectId }, body }),
+    mutationFn: (input: SaveTriggerInput) => api.projects.update({ params: { projectId }, body: triggerBodyOf(input) }),
     onSuccess: async (saved) => {
       qc.setQueryData(projectsQueries.detail(org, projectId).queryKey, saved);
       await Promise.all([

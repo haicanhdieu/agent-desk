@@ -13,6 +13,7 @@ vi.mock('@temporalio/workflow', () => import('./helpers/fake-workflow-runtime'))
 import { PollOnceWorkflow, resumePollWorkflow } from '../src/workflows/poll.workflow';
 import { OutboxSweepWorkflow, ReconcileWorkflow } from '../src/workflows/schedules.workflow';
 import { SetupTestWorkflow } from '../src/workflows/setup-test.workflow';
+import { WebhookCheckWorkflow } from '../src/workflows/webhook-check.workflow';
 import { CONTINUE_AS_NEW_AFTER, ProjectGateWorkflow } from '../src/workflows/gate.workflow';
 import { endSetupTest, gateState, releaseSlot, requestSlot, setLimit, type GateState } from '../src/workflows/signals';
 import type { PollOutcome } from '../src/activities/poll.activity';
@@ -95,8 +96,54 @@ describe('schedule workflows', () => {
   it('ReconcileWorkflow runs the reconcile activity', async () => {
     const reconcile = vi.fn(() => Promise.resolve());
     runtime.activities.reconcile = reconcile;
+    runtime.activities.startLostWebhookChecks = () => Promise.resolve(0);
     await ReconcileWorkflow();
     expect(reconcile).toHaveBeenCalledOnce();
+  });
+
+  it('ReconcileWorkflow then starts the webhook checks that were lost', async () => {
+    const order: string[] = [];
+    runtime.activities.reconcile = () => Promise.resolve().then(() => void order.push('reconcile'));
+    runtime.activities.startLostWebhookChecks = () => Promise.resolve(2).then((n) => (order.push('checks'), n));
+    await ReconcileWorkflow();
+    expect(order).toEqual(['reconcile', 'checks']);
+  });
+
+  it('ReconcileWorkflow skips the webhook checks for a history that started before the patch', async () => {
+    runtime.unpatched.add('reconcile-restarts-webhook-checks');
+    const order: string[] = [];
+    runtime.activities.reconcile = () => Promise.resolve().then(() => void order.push('reconcile'));
+    runtime.activities.startLostWebhookChecks = () => Promise.resolve(2).then((n) => (order.push('checks'), n));
+    await ReconcileWorkflow();
+    expect(order).toEqual(['reconcile']);
+  });
+});
+
+describe('WebhookCheckWorkflow', () => {
+  const input = { orgId: 'o1', connectionId: 'c1' };
+
+  it('registers each unchecked path in order and counts them', async () => {
+    const seen: string[] = [];
+    runtime.activities.listUncheckedWebhookPaths = () => Promise.resolve(['acme/a', 'acme/b']);
+    runtime.activities.registerWebhookPathActivity = (i: { path: string }) => {
+      seen.push(i.path);
+      return Promise.resolve({ status: 'registered', reason: null });
+    };
+    expect(await WebhookCheckWorkflow(input)).toEqual({ checked: 2 });
+    expect(seen).toEqual(['acme/a', 'acme/b']);
+  });
+
+  it('sleeps for the provider wait time after a rate limit, then retries the path once', async () => {
+    const seen: string[] = [];
+    const answers = [{ status: 'failed', reason: 'rate_limited', retryAfterSeconds: 90 }, { status: 'registered' }];
+    runtime.activities.listUncheckedWebhookPaths = () => Promise.resolve(['acme/a']);
+    runtime.activities.registerWebhookPathActivity = (i: { path: string }) => {
+      seen.push(i.path);
+      return Promise.resolve(answers.shift());
+    };
+    expect(await WebhookCheckWorkflow(input)).toEqual({ checked: 1 });
+    expect(runtime.sleeps).toEqual([90_000]);
+    expect(seen).toEqual(['acme/a', 'acme/a']);
   });
 });
 

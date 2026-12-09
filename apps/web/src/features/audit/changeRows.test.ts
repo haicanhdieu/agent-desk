@@ -67,6 +67,28 @@ describe('changeRowsOf', () => {
     },
   );
 
+  it('code-side fields get repository labels with old and new values', () => {
+    expect(
+      changeRowsOf('PATCH projects.update', [
+        change('codeTriggerMode', 'polling', 'webhook'),
+        change('codePollIntervalSeconds', '600', '300'),
+        change('triggerMode', 'polling', 'webhook'),
+        change('pollIntervalSeconds', '600', '120'),
+      ]),
+    ).toEqual([
+      { label: 'Repository trigger mode', from: 'polling', to: 'webhook' },
+      { label: 'Repository check interval', from: '600', to: '300' },
+      { label: 'Board trigger mode', from: 'polling', to: 'webhook' },
+      { label: 'Board check interval', from: '600', to: '120' },
+    ]);
+  });
+
+  it('without a code field, the board fields keep their plain labels', () => {
+    expect(changeRowsOf('PATCH projects.update', [change('triggerMode', 'a', 'b')])).toEqual([
+      { label: 'Trigger mode', from: 'a', to: 'b' },
+    ]);
+  });
+
   it('shows no table without changes', () => {
     expect(changeRowsOf('POST runs.resume', [])).toEqual([]);
   });

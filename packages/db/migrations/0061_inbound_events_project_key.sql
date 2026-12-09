@@ -1,0 +1,2 @@
+ALTER TABLE "inbound_events" DROP CONSTRAINT "inbound_events_org_provider_delivery_key";--> statement-breakpoint
+ALTER TABLE "inbound_events" ADD CONSTRAINT "inbound_events_org_provider_delivery_project_key" UNIQUE("org_id","provider","delivery_id","project_id");

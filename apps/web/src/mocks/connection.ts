@@ -1,3 +1,4 @@
+import type { WebhookReason } from '@agentdesk/contracts';
 import type { ConnectionStatus, ConnectionWarning, PollInterval, TriggerMode } from './types';
 
 // Trigger mode (webhook or polling) and connection status. Every user-facing string for this
@@ -80,6 +81,7 @@ export const connectionCopy = {
   triggerModeHelp: 'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.',
   lastEventTerm: 'Last event',
   lastCheckedTerm: 'Last checked',
+  nextCheckTerm: 'Next check',
 
   // Actions.
   switchToPolling: 'Switch to polling',
@@ -97,6 +99,98 @@ export const connectionCopy = {
   triggerTerm: 'Trigger',
   triggerSummary: (mode: TriggerMode, interval: PollInterval = DEFAULT_POLL_INTERVAL) =>
     mode === 'webhook' ? 'Webhook' : `Polling every ${interval}`,
+} as const;
+
+/** What a webhook side is called in a sentence. */
+export type SideNoun = 'repository' | 'board';
+
+/**
+ * Why a webhook is not on a side and what to do about it, by `WebhookReason`. `reason` finishes the sentence
+ * "Webhook is not available for this connection: {reason}"; the full stop is added where it is drawn.
+ */
+export function webhookReasonCopy(
+  reason: WebhookReason,
+  noun: SideNoun,
+  provider: string,
+): { reason: string; fix: string } {
+  switch (reason) {
+    case 'no_permission':
+      return {
+        reason: `the account cannot add webhooks to this ${noun}`,
+        fix: 'Reconnect with an account that can, or use Polling.',
+      };
+    case 'key_not_deployment':
+      return {
+        reason: "the key is not this deployment's key",
+        fix: "Reconnect with the deployment's key, or use Polling.",
+      };
+    case 'secret_missing':
+    case 'deployment_not_ready':
+      return {
+        reason: 'webhooks are not set up on this deployment',
+        fix: 'Ask your operator to set them up, or use Polling.',
+      };
+    case 'reauth':
+      return { reason: 'the sign-in expired', fix: 'Reconnect, then try again.' };
+    case 'not_found':
+      return {
+        reason: `${provider} could not find this ${noun}`,
+        fix: 'Check it still exists and the account can see it, or use Polling.',
+      };
+    case 'rate_limited':
+      return { reason: `${provider} is limiting requests`, fix: 'Try again in a few minutes, or use Polling.' };
+    case 'conflict':
+    case 'unavailable':
+      return { reason: `${provider} refused to add a webhook`, fix: 'Try again later, or use Polling.' };
+  }
+}
+
+/** The per-side copy of the Repository and board tab (spec "Copy"). */
+export const triggerSideCopy = {
+  repositoryLabel: 'Repository trigger mode',
+  boardLabel: 'Board trigger mode',
+  sameConnectionHelp:
+    'Covers the repository and the board. Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.',
+  modeHelp:
+    'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later. Only the chosen mode starts runs.',
+  unavailable: (reason: string) => `Webhook is not available for this connection: ${reason}.`,
+  settingUp: 'Setting up the webhook…',
+  setupFailed: (reason: string) => `Could not set up the webhook: ${reason}.`,
+  lastFailure: (reason: string) => `Last webhook setup failed: ${reason}.`,
+  checking: 'Checking the webhook…',
+  appLevel: (noun: SideNoun) => `Delivered by the app; this ${noun} needs no webhook of its own.`,
+  warningTitle: (provider: string) => `No webhook on ${provider}`,
+  warningBody: (noun: SideNoun, reason: string, fix: string, tip?: string) =>
+    [`Comments on this ${noun} do not start runs.`, `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`, fix, tip]
+      .filter(Boolean)
+      .join(' '),
+  setupGuide: 'Setup guide',
+  checkNowCaption: 'Checks only the sides on Polling.',
+  lastEventNone: 'none yet',
+  loading: { repository: 'Loading the repository connection', board: 'Loading the board connection' },
+  loadError: 'Could not load the connection. Try again.',
+  pollingReadOnly: (interval: PollInterval) => `Polling · check every ${interval}`,
+  webhookReadOnly: 'Webhook',
+
+  // Setup step 1: a mode group per side.
+  setupModeLabel: {
+    both: connectionCopy.modeLabel,
+    code: `${connectionCopy.modeLabel} on the repository`,
+    board: `${connectionCopy.modeLabel} on the board`,
+  },
+  setupModeHelp: 'Only the modes this connection can use are listed.',
+  settingUpOn: (provider: string) => `Setting up webhooks on ${provider}`,
+  waitingForFirstComment: 'Waiting for the first comment',
+  webhookSetUp: 'Webhook set up. Waiting for the first comment.',
+  firstCommentReceived: (at: string) => `First comment received at ${at}`,
+  firstCommentReceivedBody: 'The run starts now.',
+
+  // Setup ready: a trigger row and a listening line per side.
+  repositoryTriggerTerm: 'Repository trigger',
+  boardTriggerTerm: 'Board trigger',
+  sideWebhookNoComment: 'Webhook set up, no comment yet',
+  sideLastChecked: (at: string) => `last checked ${at} (polling)`,
+  sideListening: (side: string, text: string) => `${side}: ${text}.`,
 } as const;
 
 /** Ready-made statuses for the mocks and stories. */

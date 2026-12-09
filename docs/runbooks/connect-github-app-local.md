@@ -8,16 +8,16 @@ Use a real GitHub repo instead of the fake provider while developing. Most work 
 
 GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**:
 
-| Field                     | Value                                                                                     |
-| ------------------------- | ----------------------------------------------------------------------------------------- |
-| Homepage URL              | `http://localhost:5173`                                                                   |
-| Callback URL              | `http://localhost:5173/auth/callback/github`                                              |
-| Setup URL (post-install)  | `http://localhost:5173/api/connections/github/callback`                                   |
-| Webhook                   | **Off**. GitHub can't reach localhost, so use **Polling** mode.                           |
-| Repository permissions    | Contents: read & write; Issues: read & write; Pull requests: read & write; Metadata: read |
-| Account permissions       | **Email addresses: read-only** (sign-in fails with `email_not_found` without it)          |
-| Organization permissions  | **Members: read-only** (without it, org installs are not auto-linked)                     |
-| Where can it be installed | Only on this account                                                                      |
+| Field                     | Value                                                                                                                                               |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Homepage URL              | `http://localhost:5173`                                                                                                                             |
+| Callback URL              | `http://localhost:5173/auth/callback/github`                                                                                                        |
+| Setup URL (post-install)  | `http://localhost:5173/api/connections/github/callback`                                                                                             |
+| Webhook                   | **Off**. GitHub can't reach localhost, so use **Polling** mode. Hooks are added per repository only when a project side saves Webhook, with no cap. |
+| Repository permissions    | Contents: read & write; Issues: read & write; Pull requests: read & write; Metadata: read                                                           |
+| Account permissions       | **Email addresses: read-only** (sign-in fails with `email_not_found` without it)                                                                    |
+| Organization permissions  | **Members: read-only** (without it, org installs are not auto-linked)                                                                               |
+| Where can it be installed | Only on this account                                                                                                                                |
 
 Then generate a **private key** (`.pem`) and a **client secret**.
 

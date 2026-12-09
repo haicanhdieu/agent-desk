@@ -3,7 +3,7 @@ import type { FakeStore, NewComment, PostedComment, StoredComment, StoredTicket 
 import { accountNumber } from './identity';
 
 /** The state store the controls act on: the api builds one over the same folder and clock as the plugins. */
-export { FakeStore, parseTicketNumber } from './store';
+export { FakeStore, parseTicketNumber, parseWebhookOutcome } from './store';
 export type { NewComment, PostedComment, RefStyle, StoredComment, StoredTicket } from './store';
 
 /**
@@ -17,6 +17,14 @@ export function fakeDevControls(store: FakeStore) {
     restore: (externalId: string): Promise<void> => store.setRevoked(externalId, false),
     addTicket: (t: StoredTicket): Promise<void> => store.addTicket(t),
     addComment: (c: NewComment): Promise<StoredComment> => store.addComment(c),
+    /**
+     * Scripts what registering a webhook does for a connection (`path` omitted: all its paths):
+     * `registered | failed:<code> | skipped:<reason>[:connection] | rate_limited:<seconds>`. A bad outcome throws.
+     */
+    setWebhookOutcome: (externalId: string, o: { path?: string; outcome: string }): Promise<void> =>
+      store.setWebhookOutcome(externalId, o),
+    /** The hooks registered for a connection, oldest first. */
+    hooks: (externalId: string): Promise<{ path: string; url: string }[]> => store.hooks(externalId),
     /** Comments the desk itself posted, oldest first. */
     posted: (): Promise<PostedComment[]> => store.listPosted(),
     /**

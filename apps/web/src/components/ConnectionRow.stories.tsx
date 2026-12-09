@@ -34,3 +34,13 @@ export const NeedsReconnectReadOnly: Story = {
 };
 /** Its plugin is not installed: nothing to reconnect with. */
 export const Unavailable: Story = { args: { connection: trelloUnavailable, provider: null } };
+
+/** The two connection-level webhook lines: the app delivers them, or webhooks are off with the reason. */
+export const OrgConnectionsWebhook: Story = {
+  render: (args) => (
+    <>
+      <ConnectionRow {...args} webhook={{ delivery: 'app_level', available: true, reason: null }} />
+      <ConnectionRow {...args} webhook={{ delivery: 'per_target', available: false, reason: 'secret_missing' }} />
+    </>
+  ),
+};

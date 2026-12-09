@@ -17,7 +17,7 @@ function checkConnection(store: FakeStore): ConnectPart['checkConnection'] {
 }
 
 /** Connect part of `fake`: install as an app, paste a token, or connect as a person. */
-export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publicOrigin'>): ConnectPart {
+export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publicOrigin' | 'now'>): ConnectPart {
   return {
     startConnect({ methodId, state, redirectUri }) {
       if (!REDIRECT_METHODS.has(methodId)) return Promise.reject(new PluginError('unavailable'));
@@ -53,11 +53,35 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
       });
     },
     checkConnection: checkConnection(store),
+    /** Does what the scripted outcome for the connection and path says (default: records one hook). */
+    registerWebhookTarget: scriptedRegisterWebhookTarget(store, deps),
+  };
+}
+
+function scriptedRegisterWebhookTarget(
+  store: FakeStore,
+  deps: Pick<PluginDeps, 'now'>,
+): NonNullable<ConnectPart['registerWebhookTarget']> {
+  return async (ctx, { url, path }) => {
+    const outcome = await store.webhookOutcome(ctx.externalId, path);
+    switch (outcome.kind) {
+      case 'registered':
+        await store.recordHook({ externalId: ctx.externalId, path, url });
+        return { status: 'registered', scope: 'target' };
+      case 'failed':
+        throw new PluginError(outcome.code);
+      case 'rate_limited':
+        throw new PluginError('rate_limited', {
+          retryAfter: new Date(deps.now().getTime() + outcome.seconds * 1000).toISOString(),
+        });
+      case 'skipped':
+        return { status: 'skipped', reason: outcome.reason, scope: outcome.scope };
+    }
   };
 }
 
 /** Connect part of `fake-board`: one form (`site`, `email`, `apiKey`); an `apiKey` of `refuse` is refused. */
-export function createBoardConnectPart(store: FakeStore): ConnectPart {
+export function createBoardConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'now'>): ConnectPart {
   return {
     startConnect: () => Promise.reject(new PluginError('unavailable')),
     completeConnect({ methodId, fields }): Promise<CompletedConnection> {
@@ -75,5 +99,6 @@ export function createBoardConnectPart(store: FakeStore): ConnectPart {
       });
     },
     checkConnection: checkConnection(store),
+    registerWebhookTarget: scriptedRegisterWebhookTarget(store, deps),
   };
 }

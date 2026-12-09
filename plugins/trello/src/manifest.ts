@@ -33,4 +33,7 @@ export const trelloManifest: ProviderManifest = {
   returnsInFragment: true,
   // Trello tokens are 64 hex characters, newer ones with an `ATTA` prefix.
   secretShapes: ['(?:ATTA)?[0-9a-f]{64}'],
+  webhookTip:
+    "Webhooks need the deployment's own Trello API key and secret (TRELLO_API_KEY, TRELLO_API_SECRET). A pasted key from another app can only poll.",
+  docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-trello.md',
 };

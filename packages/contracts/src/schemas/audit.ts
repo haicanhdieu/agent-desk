@@ -34,6 +34,8 @@ export const AUDIT_CHANGE_FIELDS = [
   'status',
   'triggerMode',
   'pollIntervalSeconds',
+  'codeTriggerMode',
+  'codePollIntervalSeconds',
   'maxRunsPerTicket',
   'timeoutSeconds',
   'pausedKeepSeconds',

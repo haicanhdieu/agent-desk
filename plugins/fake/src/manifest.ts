@@ -33,6 +33,8 @@ export const fakeManifest: ProviderManifest = {
   intake: ['webhook', 'polling'],
   offers: { code: true, board: true, identity: true },
   secretShapes: ['fake-secret-[A-Za-z0-9]+'],
+  webhookTip: 'Test provider: webhooks work when the deployment sets FAKE_WEBHOOK_SECRET.',
+  docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/local-dev.md',
 };
 
 export const fakeBoardManifest: ProviderManifest = {

@@ -21,6 +21,8 @@ import {
 } from '@/components';
 import { ruleAgentWarning, type RuleAgentOption } from '@/components/RuleSentence';
 import type { AgentPaneAgent, ProjectMemberRowView, Rule } from '@/mocks/types';
+import { triggerSideCopy, webhookReasonCopy } from '@/mocks/connection';
+import type { ConnectionPanelProps, SideTriggerView } from './DeskAgentPanels';
 import type { DeskFrameData } from './DeskFrame';
 import {
   agentKindViews,
@@ -906,6 +908,142 @@ export const DeskAgentConnectionUnavailable: Story = connectionBoard(
   'Repository and board, the board tool is unavailable',
   'unavailable',
 );
+
+// Trigger mode per side (#434): one row for a same-connection project, a row per side for a mixed one, and every
+// state of the hook (spec "UI and Storybook"). Reasons and fixes come from `webhookReasonCopy`.
+const sameRepository = {
+  connection: 'GitHub, harbor-labs',
+  health: 'working' as const,
+  repo: 'harbor-labs/invoicer-api',
+  defaultBranch: 'main',
+  branchNote: 'protected, bot can commit skills',
+};
+const sideTrigger = (over: Partial<SideTriggerView> = {}): SideTriggerView => ({
+  mode: 'webhook',
+  interval: '5 min',
+  modes: ['webhook', 'polling'],
+  registration: { status: 'registered', reason: null },
+  lastEvent: 'comment, 2 min ago, accepted (webhook)',
+  readOnly: false,
+  ...over,
+});
+const pollingSide = (over: Partial<SideTriggerView> = {}): SideTriggerView =>
+  sideTrigger({
+    mode: 'polling',
+    interval: '10 min',
+    registration: { status: 'not_applicable', reason: null },
+    lastEvent: undefined,
+    lastChecked: '20s ago, no new comments (polling)',
+    ...over,
+  });
+const TIP =
+  'Webhooks need admin rights on the repository. With the GitHub App, the deployment GITHUB_WEBHOOK_SECRET must be set.';
+const GUIDE = 'https://docs.example.test/webhooks';
+const denied = webhookReasonCopy('no_permission', 'board', 'Jira');
+
+const sideBoard = (
+  name: string,
+  parts: {
+    same?: boolean;
+    code?: SideTriggerView;
+    board?: SideTriggerView;
+    panel?: Partial<ConnectionPanelProps>;
+    deskProps?: Partial<DeskAgentProps>;
+  } = {},
+): Story => ({
+  name,
+  render: () => {
+    const same = parts.same ?? parts.code === undefined;
+    return (
+      <AgentShell crumb="Repository and board">
+        <DeskAgentScreen
+          frame={deskFrame}
+          limits={agentLimits}
+          agents={agentList()}
+          tab="github"
+          connectionPanel={{
+            sameConnection: same,
+            repository: {
+              ...sameRepository,
+              connection: same ? 'GitHub, harbor-labs' : sameRepository.connection,
+              trigger: same ? undefined : parts.code,
+            },
+            board: {
+              connection: same ? 'GitHub, harbor-labs' : 'Jira, harbor-labs.atlassian.net',
+              health: 'working',
+              name: same ? 'harbor-labs/invoicer-api' : 'ACME',
+              trigger: parts.board ?? sideTrigger(),
+            },
+            onSave: noop,
+            onSwitchToPolling: noop,
+            ...parts.panel,
+          }}
+          {...parts.deskProps}
+        />
+      </AgentShell>
+    );
+  },
+});
+
+export const DeskAgentConnectionSame: Story = sideBoard('Repository and board, one trigger mode for both', {});
+export const DeskAgentConnectionMixed: Story = sideBoard('Repository and board, a trigger mode per side', {
+  code: pollingSide({ nextCheck: 'in 9 min' }),
+  board: sideTrigger(),
+});
+export const DeskAgentConnectionSettingUp: Story = sideBoard('Repository and board, setting up the webhook', {
+  board: sideTrigger({ saving: true, lastEvent: undefined }),
+});
+export const DeskAgentConnectionWebhookFailed: Story = sideBoard('Repository and board, webhook setup failed', {
+  board: pollingSide({ setupFailed: { reason: denied.reason, fix: denied.fix }, tip: TIP, docsUrl: GUIDE }),
+});
+export const DeskAgentConnectionLastFailure: Story = sideBoard('Repository and board, last webhook setup failed', {
+  board: pollingSide({
+    registration: { status: 'failed', reason: denied.reason, fix: denied.fix },
+    tip: TIP,
+    docsUrl: GUIDE,
+  }),
+});
+const noSecret = webhookReasonCopy('secret_missing', 'repository', 'GitHub');
+export const DeskAgentConnectionWebhookUnavailable: Story = sideBoard('Repository and board, webhook not available', {
+  code: pollingSide({
+    modes: ['polling'],
+    registration: { status: 'skipped', reason: noSecret.reason, fix: noSecret.fix },
+    tip: TIP,
+    docsUrl: GUIDE,
+  }),
+  board: sideTrigger(),
+});
+export const DeskAgentConnectionWebhookMissing: Story = sideBoard('Repository and board, saved webhook has no hook', {
+  board: sideTrigger({
+    registration: { status: 'failed', reason: denied.reason, fix: denied.fix },
+    lastEvent: undefined,
+    tip: TIP,
+    docsUrl: GUIDE,
+    warning: {
+      title: triggerSideCopy.warningTitle('Jira'),
+      body: triggerSideCopy.warningBody('board', denied.reason, denied.fix, TIP),
+    },
+  }),
+});
+export const DeskAgentConnectionChecking: Story = sideBoard('Repository and board, checking the webhook', {
+  board: sideTrigger({ registration: { status: 'pending', reason: null }, lastEvent: undefined }),
+});
+export const DeskAgentConnectionAppLevel: Story = sideBoard('Repository and board, webhooks delivered by the app', {
+  board: sideTrigger({ appLevel: true, registration: { status: 'not_applicable', reason: null } }),
+});
+export const DeskAgentConnectionReadOnly: Story = sideBoard('Repository and board, trigger mode read-only', {
+  code: pollingSide({ readOnly: true }),
+  board: sideTrigger({ readOnly: true }),
+});
+export const DeskAgentConnectionSaveError: Story = sideBoard('Repository and board, saving the trigger mode failed', {
+  board: sideTrigger({ error: 'Internal server error' }),
+});
+export const DeskAgentConnectionLoading: Story = sideBoard('Repository and board, loading', {
+  deskProps: { githubState: 'loading' },
+});
+export const DeskAgentConnectionError: Story = sideBoard('Repository and board, could not load', {
+  deskProps: { githubState: 'error', githubError: { requestId: 'req_01JDE7Q3M9KT' } },
+});
 
 // Limits
 const limitsBoard = (name: string, props: Partial<DeskAgentProps>): Story =>

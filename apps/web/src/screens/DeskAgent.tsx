@@ -44,7 +44,10 @@ export interface DeskAgentProps {
   /** GitHub connection rows. A Trigger mode row is added after Repository. Not needed with `connectionPanel`. */
   github?: { term: string; value: ReactNode }[];
   /** The repository and board blocks. With it the destination is "Repository and board" and `github` is not drawn. */
-  connectionPanel?: Pick<ConnectionPanelProps, 'repository' | 'board'>;
+  connectionPanel?: Pick<
+    ConnectionPanelProps,
+    'repository' | 'board' | 'sameConnection' | 'onSave' | 'onSwitchToPolling'
+  >;
   /** The GitHub panel could not load, or is loading. */
   githubState?: 'ready' | 'loading' | 'error';
   githubError?: { requestId?: string };
@@ -170,8 +173,11 @@ export function DeskAgent({
               state={githubState}
               error={githubError}
               onRetry={onRetryGithub}
+              sameConnection={connectionPanel.sameConnection}
               repository={connectionPanel.repository}
               board={connectionPanel.board}
+              onSave={connectionPanel.onSave}
+              onSwitchToPolling={connectionPanel.onSwitchToPolling}
               mode={mode}
               interval={interval}
               onTriggerChange={pick}

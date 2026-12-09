@@ -8,9 +8,6 @@ const API = 'https://api.trello.com/1';
 const TOKEN = `ATTA${'a'.repeat(64)}`;
 const KEY = 'k'.repeat(32);
 const me = JSON.parse(readFileSync(new URL('./fixtures/members.me.json', import.meta.url), 'utf8')) as unknown;
-const boards = JSON.parse(
-  readFileSync(new URL('./fixtures/members.me.boards.json', import.meta.url), 'utf8'),
-) as unknown;
 
 const ctx: ConnectionContext = {
   connectionId: 'c1',
@@ -160,71 +157,91 @@ describe('checkConnection', () => {
   });
 });
 
-describe('registerWebhook', () => {
+describe('registerWebhookTarget', () => {
   // Trello signs deliveries with the deployment's app secret, so only a connection made with the deployment's key can verify.
   const deployCtx: ConnectionContext = { ...ctx, credential: { apiKey: 'deploy-key', token: TOKEN } };
-  const url = 'https://desk.test/api/webhooks/trello/c1';
+  const url = 'https://desk.test/webhooks/trello/o1/c1';
+  const boardId = '5f1a2b3c4d5e6f7a8b9c0d1e';
+  const hooks = new RegExp(`^${API}/tokens/${TOKEN}/webhooks`);
 
-  it('registers one webhook per open board that has none for the URL', async () => {
+  it('trello: without the deployment secret returns skipped secret_missing', async () => {
+    const { part, sent } = connectOf([], { TRELLO_API_KEY: 'deploy-key' });
+    await expect(part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: boardId })).resolves.toEqual({
+      status: 'skipped',
+      reason: 'secret_missing',
+      scope: 'connection',
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('trello: a pasted key that is not the deployment key returns skipped key_not_deployment with scope connection', async () => {
+    const { part, sent } = connectOf([]);
+    await expect(part.registerWebhookTarget?.(ctx, { url, secret: 'unused', path: boardId })).resolves.toEqual({
+      status: 'skipped',
+      reason: 'key_not_deployment',
+      scope: 'connection',
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('trello: existing webhook for url and board → registered, no POST', async () => {
     const { part, sent } = connectOf([
-      { method: 'GET', url: new RegExp(`^${API}/members/me/boards\\?`), status: 200, body: boards },
+      { method: 'GET', url: hooks, status: 200, body: [{ callbackURL: url, idModel: boardId }] },
+    ]);
+    await expect(part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: boardId })).resolves.toEqual({
+      status: 'registered',
+      scope: 'target',
+    });
+    expect(sent.map((s) => s.method)).toEqual(['GET']);
+  });
+
+  it('trello: new board → one POST', async () => {
+    const { part, sent } = connectOf([
+      // A hook for this url on another board, and one for this board on another url, do not count.
       {
         method: 'GET',
-        url: new RegExp(`^${API}/tokens/${TOKEN}/webhooks`),
+        url: hooks,
         status: 200,
-        body: [{ callbackURL: url, idModel: '5f1a2b3c4d5e6f7a8b9c0d1e' }],
+        body: [
+          { callbackURL: url, idModel: 'other-board' },
+          { callbackURL: 'https://other.test/x', idModel: boardId },
+        ],
       },
       { method: 'POST', url: `${API}/webhooks`, status: 200, body: { id: 'w1' } },
     ]);
-    await part.registerWebhook?.(deployCtx, { url, secret: 'unused' });
-    const posts = sent.filter((s) => s.method === 'POST');
-    expect(posts.map((p) => p.body)).toEqual([
-      { callbackURL: url, idModel: '5f1a2b3c4d5e6f7a8b9c0d1f', description: 'Agent Desk' },
+    await expect(part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: boardId })).resolves.toEqual({
+      status: 'registered',
+      scope: 'target',
+    });
+    expect(sent.filter((s) => s.method === 'POST').map((p) => p.body)).toEqual([
+      { callbackURL: url, idModel: boardId, description: 'Agent Desk' },
     ]);
     expect(sent.every((s) => !s.url.includes('callbackURL'))).toBe(true);
   });
 
-  it('registers the first 20 boards, then fails with unavailable so the boards left without a webhook are not silent', async () => {
-    const many = Array.from({ length: 21 }, (_, i) => ({
-      id: `5f1a2b3c4d5e6f7a8b9c${String(i).padStart(4, '0')}`,
-      name: `Board ${i}`,
-    }));
+  it('trello: no cap (no listing of other boards)', async () => {
     const { part, sent } = connectOf([
-      { method: 'GET', url: new RegExp(`^${API}/members/me/boards\\?`), status: 200, body: many },
-      { method: 'GET', url: new RegExp(`^${API}/tokens/${TOKEN}/webhooks`), status: 200, body: [] },
-      ...Array.from({ length: 20 }, (): RecordedExchange => ({
-        method: 'POST',
-        url: `${API}/webhooks`,
-        status: 200,
-        body: { id: 'w' },
-      })),
+      { method: 'GET', url: hooks, status: 200, body: [] },
+      { method: 'POST', url: `${API}/webhooks`, status: 200, body: { id: 'w1' } },
     ]);
-    await expect(part.registerWebhook?.(deployCtx, { url, secret: 'unused' })).rejects.toMatchObject({
-      code: 'unavailable',
-    });
-    expect(sent.filter((s) => s.method === 'POST')).toHaveLength(20);
+    await part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: boardId });
+    expect(sent.some((s) => s.url.includes('/members/me/boards'))).toBe(false);
   });
 
-  it('fails with not_found when the token reaches no board', async () => {
-    const { part } = connectOf([{ method: 'GET', url: /\/members\/me\/boards\?/, status: 200, body: [] }]);
-    await expect(part.registerWebhook?.(deployCtx, { url, secret: 'unused' })).rejects.toMatchObject({
-      code: 'not_found',
-    });
-  });
-});
-
-describe('registerWebhook with a pasted key', () => {
-  it('registers nothing when the connection uses its own key, because Trello signs with the deployment secret', async () => {
-    const { part, sent } = connectOf([]);
-    await part.registerWebhook?.(ctx, { url: 'https://desk.test/api/webhooks/trello/c1', secret: 'unused' });
-    expect(sent).toEqual([]);
+  it('trello: a board id with odd characters is sent as data, never put in a path', async () => {
+    const odd = "o'brien/%41";
+    const { part, sent } = connectOf([
+      { method: 'GET', url: hooks, status: 200, body: [] },
+      { method: 'POST', url: `${API}/webhooks`, status: 200, body: { id: 'w1' } },
+    ]);
+    await part.registerWebhookTarget?.(deployCtx, { url, secret: 'unused', path: odd });
+    expect(sent.find((s) => s.method === 'POST')?.body).toMatchObject({ idModel: odd });
+    expect(sent.every((s) => !s.url.includes('brien'))).toBe(true);
   });
 
-  it('registers nothing when the deployment has no app secret', async () => {
-    const { part, sent } = connectOf([], { TRELLO_API_KEY: 'deploy-key' });
-    const withDeployKey: ConnectionContext = { ...ctx, credential: { apiKey: 'deploy-key', token: TOKEN } };
-    await part.registerWebhook?.(withDeployKey, { url: 'https://desk.test/api/webhooks/trello/c1', secret: 'unused' });
-    expect(sent).toEqual([]);
+  it('trello: registerWebhook is gone, the host uses registerWebhookTarget', () => {
+    const { part } = connectOf([]);
+    expect(part.registerWebhook).toBeUndefined();
   });
 });
 
@@ -232,5 +249,15 @@ describe('manifest', () => {
   it('says the token comes back in the address fragment, so the host returns to its web landing page', async () => {
     const { trelloManifest } = await import('../src/manifest');
     expect(trelloManifest.returnsInFragment).toBe(true);
+  });
+
+  it('trello: tip and setup guide link', async () => {
+    const { trelloManifest } = await import('../src/manifest');
+    expect(trelloManifest.webhookTip).toBe(
+      "Webhooks need the deployment's own Trello API key and secret (TRELLO_API_KEY, TRELLO_API_SECRET). A pasted key from another app can only poll.",
+    );
+    expect(trelloManifest.docsUrl).toBe(
+      'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-trello.md',
+    );
   });
 });

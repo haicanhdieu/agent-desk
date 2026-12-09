@@ -34,4 +34,7 @@ export const githubManifest: ProviderManifest = {
   intake: ['webhook', 'polling'],
   offers: { code: true, board: true, identity: true },
   secretShapes: ['gh[pousr]_[A-Za-z0-9]{36,}', 'github_pat_[A-Za-z0-9_]{22,}'],
+  webhookTip:
+    "Webhooks need admin rights on the repository. With the GitHub App, the deployment's GITHUB_WEBHOOK_SECRET must be set.",
+  docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-github-app-local.md',
 };

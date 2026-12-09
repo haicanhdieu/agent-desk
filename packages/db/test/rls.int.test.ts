@@ -96,6 +96,42 @@ function pgCode(e: unknown): unknown {
   return undefined;
 }
 
+describe('RLS on webhook_targets', () => {
+  const put = (orgId: string, connectionId: string, path: string) =>
+    withOrg(db, orgId, (tx) =>
+      tx.execute(sql`insert into webhook_targets (org_id, connection_id, path, status)
+        values (${orgId}, ${connectionId}, ${path}, 'registered')`),
+    );
+
+  it('webhook_targets: org A cannot read or insert org B rows', async () => {
+    await put(ORG_A, a.connectionId, 'dev/demo');
+    await put(ORG_B, b.connectionId, 'dev/other');
+    const asA = await withOrg(db, ORG_A, (tx) =>
+      tx.execute<{ org_id: string; path: string }>(sql`select org_id, path from webhook_targets`),
+    );
+    expect(asA.rows).toEqual([{ org_id: ORG_A, path: 'dev/demo' }]);
+    const crossed = await withOrg(db, ORG_A, (tx) =>
+      tx.execute(sql`insert into webhook_targets (org_id, connection_id, path, status)
+        values (${ORG_B}, ${b.connectionId}, 'y', 'registered')`),
+    ).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(pgCode(crossed)).toBe('42501');
+    const raw = await db.pool.query('select 1 from webhook_targets');
+    expect(raw.rowCount).toBe(0);
+  });
+
+  it('a path with a quote round-trips', async () => {
+    const path = `o'brien/"repo"`;
+    await put(ORG_A, a.connectionId, path);
+    const rows = await withOrg(db, ORG_A, (tx) =>
+      tx.execute<{ path: string }>(sql`select path from webhook_targets where path = ${path}`),
+    );
+    expect(rows.rows.map((r) => r.path)).toEqual([path]);
+  });
+});
+
 describe.each(Object.keys(inserts))('RLS on %s', (table) => {
   it('withOrg(A) selects only org A rows', async () => {
     const rows = await withOrg(db, ORG_A, (tx) =>
