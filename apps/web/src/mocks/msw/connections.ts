@@ -101,9 +101,10 @@ export function reconnectConnection(orgId: string, connectionId: string, body: R
   const method = provider.connect.find((m) => m.id === (body.method ?? row.method?.id));
   if (!method) throw invalid('/method', `${provider.displayName} has no such way to connect.`);
   if (method.kind === 'redirect' && row.method === null && body.method !== undefined) {
-    // A connection saved before the provider-plugin change has no method: the API repairs it in place.
+    // Mirrors the API's legacy repair rule (it skips the plugin confirmation): a connection saved before the
+    // provider-plugin change gets its method and its webhooks; its health stays as it is.
     row.method = { id: method.id, label: method.label };
-    row.health = 'working';
+    row.webhook = { delivery: 'app_level', available: true, reason: null };
     return { kind: 'connected', connection: row };
   }
   if (method.kind === 'redirect') return { kind: 'redirect', url: `https://${provider.id}.invalid/reconnect` };
@@ -137,13 +138,17 @@ export const LEGACY_RECONNECT_SCENARIO_KEY = 'agentdesk.mock.legacyReconnect';
 
 /**
  * Scenario `connections-legacy-reconnect`: the org's GitHub connections were saved before the provider-plugin change,
- * so they have no method and read as needing a reconnect. Reconnect repairs them in place.
+ * so they have no method and say "Webhooks off". Reconnect repairs them in place.
  */
 export function seedLegacyReconnect(): void {
   const orgId = mockDb.auth.activeOrganizationId ?? ids.org.alice;
   for (const row of mockDb.state.connections) {
     if (row.orgId === orgId && row.provider === 'github')
-      Object.assign(row, { method: null, health: 'needs_reconnect' });
+      Object.assign(row, {
+        method: null,
+        health: 'working',
+        webhook: { delivery: 'none', available: false, reason: null },
+      });
   }
 }
 

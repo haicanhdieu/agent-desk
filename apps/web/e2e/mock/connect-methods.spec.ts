@@ -66,11 +66,15 @@ test('a legacy GitHub connection (no saved method) is repaired in place: Reconne
     .getByRole('region', { name: 'Connected' })
     .getByRole('listitem', { name: 'GitHub connection' })
     .first();
-  await row.getByRole('button', { name: 'Reconnect' }).click();
+  const off = row.getByText('Webhooks off: this connection cannot receive them');
+  await expect(off).toBeVisible();
+  await row.getByRole('button', { name: 'Actions for GitHub connection' }).click();
+  await page.getByRole('button', { name: 'Reconnect' }).click();
   const dialog = page.getByRole('dialog', { name: 'Connect GitHub' });
   await dialog.getByRole('radio', { name: /Install the GitHub App/ }).check();
   await dialog.getByRole('button', { name: 'Continue' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Connected GitHub.')).toBeVisible();
+  await expect(off).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`/o/${ORG}/settings/connections$`));
 });
