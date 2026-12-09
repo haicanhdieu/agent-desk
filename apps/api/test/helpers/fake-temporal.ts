@@ -43,7 +43,7 @@ export class FakeTemporalClient {
   /** When set, workflow start rejects with it (nothing is recorded). */
   startError?: unknown;
   /** When set, schedule describe (the Check now existence check) rejects with it (nothing is recorded). */
-  triggerError?: unknown;
+  describeError?: unknown;
   /** When set, workflow terminate rejects with it (after recording the call). */
   terminateError?: unknown;
 
@@ -99,7 +99,7 @@ export class FakeTemporalClient {
         pause: async (...args: unknown[]) => void this.record({ kind: 'schedulePause', scheduleId, args }),
         unpause: async (...args: unknown[]) => void this.record({ kind: 'scheduleUnpause', scheduleId, args }),
         describe: async () => {
-          if (this.triggerError !== undefined) throw this.triggerError;
+          if (this.describeError !== undefined) throw this.describeError;
           return { scheduleId };
         },
       }),
@@ -138,6 +138,6 @@ export class FakeTemporalClient {
     this.startHook = undefined;
     this.startError = undefined;
     this.terminateError = undefined;
-    this.triggerError = undefined;
+    this.describeError = undefined;
   }
 }

@@ -895,6 +895,24 @@ describe('pollOnce: trigger mode per side', () => {
     expect(pollCalls).toBe(1);
   });
 
+  it('a side switched to Polling (lastPolledAt equals since) is polled on the first tick, not after 0.9 of an interval', async () => {
+    reset();
+    const s = await seed({ interval: 300 });
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pollCursors)
+        .set({ since: new Date(nowMs), lastPolledAt: new Date(nowMs) })
+        .where(eq(pollCursors.projectId, s.projectId)),
+    );
+    advance(1);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollCalls).toBe(1);
+    // A real poll moves lastPolledAt past since, so the interval gate applies again.
+    advance(10);
+    expect(await pollOnce(deps(), s)).toBe('skipped');
+    expect(pollCalls).toBe(1);
+  });
+
   it('a manual check still honours a back-off window and a revoked token', async () => {
     reset();
     const s = await seed({ interval: 300 });

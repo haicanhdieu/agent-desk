@@ -840,7 +840,7 @@ export class ProjectsService {
         startedPolling.push('code');
       }
       for (const side of startedPolling) {
-        // The switch is the side's first "last check": nothing before it is polled, and the next check is due one interval on.
+        // The switch is the side's first "last check" (display only: `since` equals it, so the poll's due check treats the side as never polled and polls it on the next tick).
         const switchedAt = new Date();
         const restart = {
           since: switchedAt,
@@ -1019,7 +1019,9 @@ export class ProjectsService {
     }
     const [cur] = await tx.select().from(pollCursors).where(sideCursor(row.id, side)).limit(1);
     const intervalSeconds = PollInterval.parse(setting.interval);
-    // A back-off or rate-limit window is the stored next poll; a healthy side is next due one interval after its last check.
+    // A back-off or rate-limit window is the stored next poll; a healthy side is next due one interval after its last
+    // check. An estimate: the real tick is epoch-aligned and due at 0.9 of the interval, and it stays in the past while
+    // the worker is down.
     const scheduled = cur?.lastPolledAt ? new Date(cur.lastPolledAt.getTime() + intervalSeconds * 1000) : null;
     const window = cur?.nextPollAt ?? null;
     const nextPollAt = window && (!scheduled || window > scheduled) ? window : scheduled;
@@ -1040,7 +1042,7 @@ export class ProjectsService {
   }
 
   /**
-   * Check now: runs the project's poll schedule right away. Refused (409, with the reason) when the project is not
+   * Check now: starts one poll of the project right away (a manual poll that skips the interval gate). Refused (409, with the reason) when the project is not
    * polling, polling is paused (revoked token, rate limit) or a back-off window is open: a poll would only skip it.
    * The poll itself runs on the worker; its result shows up in `connection`. The guard has already checked `run:create` on the project.
    */

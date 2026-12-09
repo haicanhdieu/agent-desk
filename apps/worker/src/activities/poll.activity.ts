@@ -274,9 +274,14 @@ async function pollSide(
   }
 }
 
-/** Due when the side's interval, less a 10% tolerance for Schedule jitter, has passed since its last poll. */
+/**
+ * Due when the side's interval, less a 10% tolerance for Schedule jitter, has passed since its last poll. A side
+ * never really polled (switching to Polling sets `lastPolledAt` and `since` to the same instant, for the "Last
+ * checked" display; a poll moves `lastPolledAt` past `since`) is due at once.
+ */
 function isDue(cursor: PollCursorRow, intervalSeconds: number, now: Date): boolean {
   if (!cursor.lastPolledAt) return true;
+  if (cursor.since && cursor.lastPolledAt.getTime() <= cursor.since.getTime()) return true;
   return now.getTime() >= cursor.lastPolledAt.getTime() + intervalSeconds * 1000 * 0.9;
 }
 

@@ -1,7 +1,7 @@
 import pg, { type QueryResultRow } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { ScheduleNotFoundError, WorkflowNotFoundError } from '@temporalio/client';
+import { ScheduleNotFoundError, WorkflowExecutionAlreadyStartedError, WorkflowNotFoundError } from '@temporalio/client';
 import type { Page, ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import { SIGNAL, credentialSecretName, projectEnvSecretName, type PluginHost } from '@agentdesk/core';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
@@ -1031,11 +1031,20 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
 
   it('answers 409 when the schedule is missing, and 404 for another org or an unknown project', async () => {
     const id = await pollingProject();
-    t.temporal.triggerError = new ScheduleNotFoundError('gone', 'poll-x');
+    t.temporal.describeError = new ScheduleNotFoundError('gone', 'poll-x');
     expect((await checkNow(id)).statusCode).toBe(409);
     expect((await checkNow(id, bob)).statusCode).toBe(404);
     expect((await checkNow(randomUUID())).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'POST', url: `/api/projects/${id}/connection/poll` })).statusCode).toBe(401);
+  });
+
+  it('answers 202 when a Check now is already running (a second click), and surfaces any other start error', async () => {
+    const id = await pollingProject();
+    t.temporal.startError = new WorkflowExecutionAlreadyStartedError('running', `poll-now-${id}`, 'PollOnceWorkflow');
+    expect((await checkNow(id)).statusCode).toBe(202);
+    t.temporal.startError = new Error('temporal is down');
+    expect((await checkNow(id)).statusCode).toBe(500);
+    t.temporal.startError = undefined;
   });
 
   it('is 403 for a viewer, who lacks run:create on the project', async () => {

@@ -9,7 +9,7 @@ const act = proxyActivities<Activities>({
 });
 
 /**
- * Started by the project's poll Schedule on every tick. Rate limit or revoked credentials pause the Schedule (an
+ * Started by the project's poll Schedule on every tick, and by Check now (`manual`, which skips the interval gate). Rate limit or revoked credentials pause the Schedule (an
  * activity does it: schedule handles need a Temporal client). A rate limit also starts `resumePollWorkflow`.
  */
 export async function PollOnceWorkflow(input: PollInput): Promise<PollOutcome> {
