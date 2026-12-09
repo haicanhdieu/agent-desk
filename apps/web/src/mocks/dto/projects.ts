@@ -209,7 +209,7 @@ const heard = { lastEventAt: '2026-11-12T14:10:00.000Z', lastEventAction: 'issue
 /**
  * The sides of a project as `ProjectConnectionDto` reads them for trigger mode per side (#434): a mixed project, a
  * Webhook side whose hook is gone, a hook still being checked, a Polling side whose last setup failed, a side that can
- * only poll, and an app-level side.
+ * only poll, and an app-level side on Webhook and on Polling.
  */
 export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
   mixed: {
@@ -261,9 +261,20 @@ export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
   appLevel: {
     mode: 'webhook',
     modes: ['webhook', 'polling'],
+    delivery: 'app_level',
     registration: noHook,
     webhook: heard,
     polling: null,
+    code: null,
+  },
+  // The default for an app-level connection (BR-6): saved on Polling, still delivered by the app.
+  appLevelPolling: {
+    mode: 'polling',
+    modes: ['webhook', 'polling'],
+    delivery: 'app_level',
+    registration: noHook,
+    webhook: null,
+    polling: polling(300),
     code: null,
   },
 };

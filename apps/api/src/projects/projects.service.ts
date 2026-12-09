@@ -840,8 +840,11 @@ export class ProjectsService {
         startedPolling.push('code');
       }
       for (const side of startedPolling) {
+        // The switch is the side's first "last check": nothing before it is polled, and the next check is due one interval on.
+        const switchedAt = new Date();
         const restart = {
-          since: new Date(),
+          since: switchedAt,
+          lastPolledAt: switchedAt,
           etag: null,
           lastError: null,
           failures: 0,
@@ -1008,6 +1011,7 @@ export class ProjectsService {
       return {
         mode: setting.mode,
         modes,
+        delivery: facts.delivery,
         registration,
         webhook: { lastEventAt: last?.at.toISOString() ?? null, lastEventAction: last?.action ?? null },
         polling: null,
@@ -1022,6 +1026,7 @@ export class ProjectsService {
     return {
       mode: setting.mode,
       modes,
+      delivery: facts.delivery,
       registration,
       webhook: null,
       polling: {

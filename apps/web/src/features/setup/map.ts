@@ -16,7 +16,7 @@ import { DEFAULT_POLL_INTERVAL, triggerSideCopy, webhookReasonCopy, type SideNou
 import type { PollInterval } from '@/mocks/types';
 import type { ModeProblem, ModeSide, SetupModeGroup, SetupWebhookStatus } from '@/screens/Setup1';
 import { formatLimit } from '../duration';
-import { pollIntervalLabel, providerDisplayName } from '../projects/map';
+import { pollIntervalLabel, providerDisplayName, webhookSideNeedsWarning } from '../projects/map';
 import { relativeTime } from '../relativeTime';
 
 const POLL_SECONDS = {
@@ -264,9 +264,11 @@ export function readySidesOf(
       side.mode === 'webhook'
         ? side.registration.status === 'pending'
           ? 'Checking the webhook'
-          : lastEventAt
-            ? `Webhook, ${side.webhook?.lastEventAction ?? 'event'} at ${clockTime(lastEventAt)}`
-            : triggerSideCopy.sideWebhookNoComment
+          : webhookSideNeedsWarning(side.registration)
+            ? triggerSideCopy.sideNoWebhook
+            : lastEventAt
+              ? `Webhook, ${side.webhook?.lastEventAction ?? 'event'} at ${clockTime(lastEventAt)}`
+              : triggerSideCopy.sideWebhookNoComment
         : lastCheckedAt
           ? triggerSideCopy.sideLastChecked(relativeTime(lastCheckedAt, now))
           : 'not checked yet (polling)';

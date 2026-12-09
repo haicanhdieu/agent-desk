@@ -48,7 +48,7 @@ export type TriggerSide = 'board' | 'code';
  * connection's deployment is not ready (the API answers `not_applicable` with that reason). Same rule as the
  * core `sideNeedsWarning`; web may not import core, so the two stay in step by their tests.
  */
-function webhookSideNeedsWarning(r: { status: string; reason?: string | null }): boolean {
+export function webhookSideNeedsWarning(r: { status: string; reason?: string | null }): boolean {
   return (
     r.status === 'failed' ||
     r.status === 'skipped' ||
@@ -341,8 +341,8 @@ function sideTriggerOf(
     }),
     ...(lastCheckedAt && { lastChecked: `${relativeTime(lastCheckedAt, now)} (polling)` }),
     ...(nextPollAt && !sideDto.polling?.pausedReason && { nextCheck: `in ${timeLeft(nextPollAt, now)}` }),
-    // App-level delivery registers nothing: Webhook is offered and the row is `not_applicable` with no reason.
-    ...(sideDto.mode === 'webhook' &&
+    // App-level delivery registers nothing, in either mode: Webhook is offered and the row is `not_applicable` with no reason.
+    ...(sideDto.delivery === 'app_level' &&
       sideDto.registration.status === 'not_applicable' &&
       reason === null &&
       sideDto.modes.includes('webhook') && { appLevel: true }),
@@ -374,7 +374,9 @@ export function triggerSaveFailureOf(
   dto: ProjectSides,
   providers: readonly ProviderDto[],
 ): Pick<SideUiState, 'error' | 'setupFailed'> {
-  if (!(e instanceof ApiError) || e.type === 'network') return { error: SAVE_FAILED };
+  // A network or server failure reads as the generic text (TC-27.8); a 4xx keeps its problem title.
+  if (!(e instanceof ApiError) || e.type === 'network' || e.status === 0 || e.status >= 500)
+    return { error: SAVE_FAILED };
   const pointer = side === 'board' ? '/triggerMode' : '/codeTriggerMode';
   const reason = WebhookReason.safeParse(refusedReasonOf(e, pointer));
   if (!reason.success) return { error: e.title };

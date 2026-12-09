@@ -696,6 +696,7 @@ describe('projects', () => {
     expect(expectContract('projects.connection', empty)).toEqual({
       mode: 'webhook',
       modes: ['webhook', 'polling'],
+      delivery: expect.stringMatching(/^(per_target|app_level|none)$/),
       registration: { status: 'not_applicable', reason: null, checkedAt: null },
       webhook: { lastEventAt: null, lastEventAction: null },
       polling: null,
@@ -1905,6 +1906,17 @@ describe('connection health and Check now per side', () => {
     });
   });
 
+  // TC-11.1: right after Switch to polling the side shows "Last checked" and the next check, with no poll run yet.
+  it('a side just switched to Polling reads the switch as its last check and the next one an interval later', async () => {
+    const { id } = await mixed('webhook', 'webhook');
+    const before = Date.now();
+    expect((await patch(id, { triggerMode: 'polling' })).statusCode).toBe(200);
+    const polling = (await readDto(id)).polling;
+    const checked = Date.parse(polling?.lastCheckedAt ?? '');
+    expect(checked).toBeGreaterThanOrEqual(before - 1000);
+    expect(Date.parse(polling?.nextPollAt ?? '')).toBe(checked + (polling?.intervalSeconds ?? 0) * 1000);
+  });
+
   it('an old event with no side counts for the board side only', async () => {
     const { id } = await mixed('webhook', 'webhook');
     await event(id, `old-${id}`, null, '2026-01-01T00:00:00Z', 'created');
@@ -1930,6 +1942,7 @@ describe('connection health and Check now per side', () => {
     expect(dto.code).toBeNull();
     expect(dto.mode).toBe('webhook');
     expect(dto.registration.status).toBe('registered');
+    expect(dto.delivery).toBe('per_target');
   });
 
   it('a Webhook side with no row reads pending', async () => {
