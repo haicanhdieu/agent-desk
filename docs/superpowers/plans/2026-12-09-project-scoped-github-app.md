@@ -538,11 +538,11 @@ graph LR
 - Produces: `runConnectionOwnershipMigration(d: { db: Db; secrets: SecretStore; log: Logger }): Promise<{ copied: number; assigned: number; deleted: number }>`: under `pg_advisory_lock(<fixed key>)`, per org under `withOrg`, per owner-null connection C, the spec's copy rules (no refs → delete Secrets then row; one ref → set owner; several → per project in `created_at` order, `C' = uuidV5(C, P)` via `node:crypto`, Secrets written first, then one transaction inserting C', copying `provider_user_mappings` and repointing P's sides; source Secret missing → copy without Secrets, log, row reads reauth; SecretStore error → throw). `createApp()` awaits it before `listen` (non-zero exit on throw).
 - Test fake: `ThrowingSecretStore` (wraps `MemorySecretStore`, throws on the Nth `put`), local to the test file.
 
-- [ ] **Step 1: Write failing tests** (real Postgres as `agentdesk_app`, `MemorySecretStore`): M1 `a connection used as code by P1, board by P2 and both by P3, plus repo-only and board-only projects: each repointed on its own side only`; `one owned row for a project using one connection on both sides`; M2 `Secrets copied and independent`; M3 `mappings copied per project`; M4 `a single project is assigned in place`; M5 `an unlinked connection is deleted with its Secrets`; M6 `idempotent on a second run`; M7 `a Secret write failure leaves the old row and links intact; a re-run reuses the deterministic id`; M8 `other orgs untouched (RLS)`; M10 `run history unchanged`; M11 `two replicas run the step once`; M12 `createApp does not listen before the step ends`; Review Focus `a project deleted between listing and copy is skipped`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- connection-ownership-migration`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): copy shared connections to their projects at boot`.
+- [x] **Step 1: Write failing tests** (real Postgres as `agentdesk_app`, `MemorySecretStore`): M1 `a connection used as code by P1, board by P2 and both by P3, plus repo-only and board-only projects: each repointed on its own side only`; `one owned row for a project using one connection on both sides`; M2 `Secrets copied and independent`; M3 `mappings copied per project`; M4 `a single project is assigned in place`; M5 `an unlinked connection is deleted with its Secrets`; M6 `idempotent on a second run`; M7 `a Secret write failure leaves the old row and links intact; a re-run reuses the deterministic id`; M8 `other orgs untouched (RLS)`; M10 `run history unchanged`; M11 `two replicas run the step once`; M12 `createApp does not listen before the step ends`; Review Focus `a project deleted between listing and copy is skipped`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- connection-ownership-migration`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(api): copy shared connections to their projects at boot`.
 
 ### Task 13: Worker: mint per project connection, refresh failures and re-register at boot
 

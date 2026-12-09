@@ -8,7 +8,12 @@ import type { Logger } from 'pino';
 import { ProblemFilter } from './common/problem.filter';
 import { pickRequestId, requestContext } from './common/request-context';
 import { PinoNestLogger, createLogger } from './common/logger';
+import type { SecretStore } from '@agentdesk/core';
+import type { Db } from '@agentdesk/db';
 import { AppModule } from './app.module';
+import { runConnectionOwnershipMigration } from './connections/connection-ownership-migration';
+import { DB } from './db/db.module';
+import { SECRET_STORE } from './secrets/secret-store.module';
 import { captureWebhookRawBody } from './intake/raw-body';
 
 export function createAdapter(): FastifyAdapter {
@@ -50,6 +55,18 @@ function mountDocs(app: INestApplication): void {
   SwaggerModule.setup('api/docs', app, document, { jsonDocumentUrl: 'api/docs/json' });
 }
 
+/** Steps that must finish before the API serves: the Nest app resolves their dependencies by token. */
+export async function runBootSteps(
+  app: { get(token: symbol): unknown },
+  log: Logger,
+  step: (d: { db: Db; secrets: SecretStore; log: Logger }) => Promise<unknown> = runConnectionOwnershipMigration,
+): Promise<void> {
+  // Nest providers are registered under these tokens with exactly these types.
+  const db = app.get(DB) as Db;
+  const secrets = app.get(SECRET_STORE) as SecretStore;
+  await step({ db, secrets, log });
+}
+
 export async function createApp(): Promise<NestFastifyApplication> {
   const logger = createLogger();
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, createAdapter(), {
@@ -57,5 +74,11 @@ export async function createApp(): Promise<NestFastifyApplication> {
   });
   configureApp(app, logger);
   app.enableShutdownHooks();
+  try {
+    await runBootSteps(app, logger);
+  } catch (err) {
+    await app.close();
+    throw err;
+  }
   return app;
 }
