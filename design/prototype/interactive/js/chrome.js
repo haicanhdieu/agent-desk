@@ -126,7 +126,7 @@
   };
 
   /* Page crumbs per screen: [{label, href?, loading?}]. A screen may set out.crumbs itself (the platform screens do). */
-  const DESK_LABEL = { skills: 'Skills', rules: 'Routing rules', setup: 'Workspace setup', agent: 'Agent & settings', members: 'Members', audit: 'Audit log' };
+  const DESK_LABEL = { skills: 'Skills', rules: 'Routing rules', setup: 'Workspace setup', agent: 'Agent & settings', members: 'Members', audit: 'Audit log', connections: 'Connections' };
   const SETTINGS_LABEL = { general: 'General', members: 'Members', invitations: 'Invitations', audit: 'Audit log', resources: 'Resources', connections: 'Connections' };
   chrome.pageCrumbs = function (out) {
     if (out && out.crumbs) return out.crumbs;

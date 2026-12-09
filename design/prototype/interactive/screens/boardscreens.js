@@ -35,7 +35,7 @@
     };
   }
 
-  const SETUP = { 1: 'Setup1', 2: 'Setup2', 3: 'Setup3', 4: 'Setup4', ready: 'SetupReady', workspace: 'SetupWorkspace' };
+  const SETUP = { 1: 'Setup1NameOnly', 2: 'Setup2', 3: 'Setup3', 4: 'Setup4', ready: 'SetupReady', workspace: 'SetupWorkspace' };
   AD.screens.setup = {
     title: 'New project',
     snaps: () => AD.snapGroup(AD.boardNames(/^Setup/)),
@@ -87,14 +87,16 @@
       return family(null, 'project', { error: null }, { sample: true })(ctx, name);
     },
   };
-  const DESK = { skills: 'DeskSkills', rules: 'DeskRules', setup: 'DeskSetup', agent: 'DeskAgent', members: 'DeskMembers', audit: 'DeskAudit' };
-  const DESK_RE = { skills: /^DeskSkill/, rules: /^DeskRules/, setup: /^DeskSetup/, agent: /^DeskAgent/, members: /^DeskMembers/, audit: /^DeskAudit/ };
+  const DESK = { skills: 'DeskSkills', rules: 'DeskRules', setup: 'DeskSetup', agent: 'DeskAgent', members: 'DeskMembers', audit: 'DeskAudit', connections: 'ProjectConnections' };
+  const DESK_RE = { skills: /^DeskSkill/, rules: /^DeskRules/, setup: /^DeskSetup/, agent: /^DeskAgent/, members: /^DeskMembers/, audit: /^DeskAudit/, connections: /^ProjectConnections/ };
   const DESK_ALIAS = {
     skills: { empty: 'DeskSkillsEmpty' }, rules: { empty: 'DeskRulesEmpty' },
     setup: { empty: 'DeskSetupVersionsEmpty', loading: 'DeskSetupVersionsLoading', error: 'DeskSetupVersionsError' }, agent: {},
     // Project admin space (rbac-project-admin-space spec): Settings > Members and Settings > Audit log.
     members: { empty: 'DeskMembersEmpty', loading: 'DeskMembersLoading', error: 'DeskMembersError', forbidden: 'DeskMembersForbidden' },
     audit: { empty: 'DeskAuditEmpty', loading: 'DeskAuditLoading', error: 'DeskAuditError' },
+    // Project Connections (project-scoped GitHub App spec): project admins only; others get the no-access view.
+    connections: { empty: 'ProjectConnectionsEmpty', loading: 'ProjectConnectionsLoading', error: 'ProjectConnectionsError' },
   };
   // Members and Audit log need an admin role on the project (org owner, org admin or admin of this project);
   // member and viewer get the Forbidden page (assignment:read / project-audit:read).
@@ -111,6 +113,7 @@
       if ((tab === 'members' || tab === 'audit') && ctx.scen === 'live' && !projectAdminOf(ctx)) {
         return tab === 'members' ? AD.boardOut('DeskMembersForbidden') : { header: 'project', h: 900, title: 'No access', html: AD.forbiddenMain };
       }
+      if (tab === 'connections' && ctx.scen === 'live' && !projectAdminOf(ctx)) return { header: 'project', h: 900, title: 'No access', html: AD.forbiddenMain };
       // A project admin sees Agent & settings without the Danger zone.
       if (tab === 'agent' && ctx.scen === 'live' && !(ctx.perm || {}).orgAdmin && projectAdminOf(ctx)) return AD.boardOut('DeskAgentProjectAdmin', { sample: true });
       const out = family(null, 'project', DESK_ALIAS[tab], { sample: true })(ctx, name);
