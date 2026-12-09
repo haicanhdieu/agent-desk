@@ -139,6 +139,7 @@ function RunsRoute() {
 function IgnoredView({ org, projectId, q, now }: { org: string; projectId: string; q: string | undefined; now: Date }) {
   const queryClient = useQueryClient();
   const { page, common } = useRunsCommon(org, projectId, q, now);
+  const providers = useQuery(providersQuery(org));
   const navigate = useNavigate({ from: Route.fullPath });
   const current = pageOfSearch(Route.useSearch());
   const [pageSize] = usePageSize();
@@ -165,6 +166,8 @@ function IgnoredView({ org, projectId, q, now }: { org: string; projectId: strin
     page.connectionDto,
     page.desk.agent ? page.paths.agent : undefined,
     now,
+    providers.data ?? [],
+    page.dto,
   );
   const warnings: RunsProblemsWarning[] = warning
     ? [{ ...warning, actions: warning.actions.map((a) => (a.href ? a : { ...a, onClick: recheck })) }]
