@@ -24,6 +24,12 @@ async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+/**
+ * The forms a ticket number is stored under on a run or an event: the bare number, or the provider's `#<number>` ref
+ * (the web asks by number, a plugin writes its own ref style).
+ */
+const stored = (numbers: string[]): string[] => numbers.flatMap((n) => [n, `#${n}`]);
+
 @Injectable()
 export class TicketsService {
   private readonly cache: PrStateCache;
@@ -55,11 +61,12 @@ export class TicketsService {
       const fromRuns = await tx
         .select({ ref: runs.ticketRef })
         .from(runs)
-        .where(and(eq(runs.projectId, projectId), eq(runs.ticketKind, 'pr'), inArray(runs.ticketRef, refs)));
+        .where(and(eq(runs.projectId, projectId), eq(runs.ticketKind, 'pr'), inArray(runs.ticketRef, stored(refs))));
       const set = new Set<string>();
       for (const r of fromRuns) if (r.ref !== null) set.add(r.ref);
+      const isKnown = (r: string) => set.has(r) || set.has(`#${r}`);
       // Only look up refs the runs did not match; the ignored-event lookup uses inbound_events_project_ticket_ref_ignored_idx.
-      const unmatched = refs.filter((r) => !set.has(r));
+      const unmatched = refs.filter((r) => !isKnown(r));
       if (unmatched.length > 0) {
         const fromEvents = await tx
           .select({ ref: inboundEvents.ticketRef })
@@ -68,12 +75,12 @@ export class TicketsService {
             and(
               eq(inboundEvents.projectId, projectId),
               sql`starts_with(${inboundEvents.outcome}, 'ignored_')`,
-              inArray(inboundEvents.ticketRef, unmatched),
+              inArray(inboundEvents.ticketRef, stored(unmatched)),
             ),
           );
         for (const r of fromEvents) if (r.ref !== null) set.add(r.ref);
       }
-      return { row: project, known: refs.filter((r) => set.has(r)) };
+      return { row: project, known: refs.filter(isKnown) };
     });
 
     const states = new Map<string, PrState>();

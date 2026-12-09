@@ -185,6 +185,18 @@ describe('tickets.prStates', () => {
     expect(calls[0]?.refs).toEqual(['11', '12', '13', '14', '15']);
   });
 
+  it('finds a PR run and an ignored event stored under the provider ref (#<number>)', async () => {
+    const { projectId, repoPath } = await newProject();
+    await addPr(repoPath, 31, 'open');
+    await addPr(repoPath, 32, 'merged');
+    await runFor(projectId, '#31', 'pr');
+    await ignoredFor(projectId, '#32');
+    expect(statesOf(await prStates(projectId, '?ref=31&ref=32'))).toEqual([
+      ['31', 'open'],
+      ['32', 'merged'],
+    ]);
+  });
+
   it("an ignored event's ref with no run is looked up", async () => {
     const { projectId, repoPath } = await newProject();
     await addPr(repoPath, 21, 'merged');

@@ -235,6 +235,8 @@ export class FakeController {
       // The plugin cannot tell a code-host issue from a board ticket; the project's wiring can.
       { ...parsed.event, provider: body.provider, side: connection?.codeOnly ? 'code' : parsed.side },
       'webhook',
+      // Like the per-connection webhook route: the session's org is the one connection that delivers it.
+      this.orgDb.context.orgId,
     );
     return { commentId: comment.id, outcome: result.outcome, ...(result.runId ? { runId: result.runId } : {}) };
   }
