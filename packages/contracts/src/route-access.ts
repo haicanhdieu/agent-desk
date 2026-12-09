@@ -158,5 +158,5 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'resources.orgResources': org('resource-allocation:read'),
   'resources.orgResourceAllocationsList': org('resource-allocation:read'),
   'resources.orgResourceAllocationsUpdate': org('resource-allocation:update'),
-  'resources.projectResources': project('project:read'),
+  'resources.projectResources': project('project:update'),
 };

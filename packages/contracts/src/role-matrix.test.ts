@@ -204,7 +204,7 @@ const MATRIX: Record<RouteKey, Row> = {
   'resources.orgResources': ADMINS,
   'resources.orgResourceAllocationsList': ADMINS,
   'resources.orgResourceAllocationsUpdate': ADMINS,
-  'resources.projectResources': ALL,
+  'resources.projectResources': ADMINS,
 };
 
 describe('role matrix over routeAccess', () => {

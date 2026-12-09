@@ -92,16 +92,16 @@ test.describe('BR-4: a project admin cannot edit the project limits', () => {
   });
 });
 
-test.describe('BR-5: a member or viewer sees usage only', () => {
+test.describe('BR-5: Limits is for project owners and admins only (#444)', () => {
   for (const role of ['member', 'viewer'] as const) {
-    test(`TC-5.${role === 'member' ? 1 : 2}: a ${role} of the project sees its usage, every field read-only and no save control`, async ({
+    test(`TC-5.${role === 'member' ? 1 : 2}: a ${role} of the project opening the Limits address gets no access and no usage`, async ({
       page,
     }) => {
-      await open(page, role);
+      await seedProjectSpace(page, { role });
+      await page.goto(LIMITS);
 
-      await expect(page.getByRole('meter').first()).toBeVisible();
-      await expect(cpu(page)).toHaveAttribute('readonly', '');
-      await expect(memory(page)).toHaveAttribute('readonly', '');
+      await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
+      await expect(page.getByRole('meter')).toHaveCount(0);
       await expect(saveButton(page)).toHaveCount(0);
     });
   }
