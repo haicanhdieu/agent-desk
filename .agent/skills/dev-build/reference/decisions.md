@@ -10,6 +10,7 @@ The **Advisor** rules on a question that would otherwise wait for a human, from 
 - **Phase 3, Fixer can't reproduce:** what to try next (another repro route, logs, a different entry point), or whether the report is not a bug.
 - **Phase 4, self-review:** only an `E2E RULE:` finding (a rule that looks wrong or contradicts another). Never a finding you can't rule on, and never a red gate: treat the finding as real or decline it with evidence, and fix the gate. Self-review has exactly 2 rounds and gets no Advisor round.
 - **Phase 5, PR agent stopped:** a judgment call (e.g. a diff well over about 5,000 lines) or a failed preflight (it says what to fix, never to skip).
+- **Idle subagent:** the watchdog lists one: continue or kill it ([watchdog.md](watchdog.md#idle-subagent), which replaces the waiting, checking and acting rules below for this question).
 - **Stop condition:** any place this skill says stop or block (below).
 
 **Stop conditions.** Before posting "I stopped", ask the Advisor with the evidence: which condition, the verbatim last failing output, and every earlier attempt with its diff summary. The ruling must be a next action: a different approach, a split, a fresh agent told the earlier attempts "did not work", or one more attempt of the capped kind. A decided ruling on a cap grants **one** extra round or attempt of that kind; hitting the same cap again is a new Advisor question. A red check, a hit cap, a failed or blocked agent, and "the cause is outside this change" are never escalate items by themselves (main is green, so this branch owns the failure). A failing test the branch did not change, that no changed file imports and the ticket does not name is not a stop condition: it is left to CI and listed in the PR body.
@@ -56,4 +57,4 @@ If a check fails, treat it as `needs_human` and write the human question yoursel
     1. Post **Needs clarification** ("I stopped") with the `HUMAN QUESTION`, plus the branch and `Stopped at:` lines if a branch exists. Check first: one question, Problem at most 2 sentences, at most 3 one-line Solutions, one-line Suggestion, nothing secret.
     2. Push the branch if one exists.
     3. `board.sh status <n> Blocked`.
-    4. Report and **stop**.
+    4. Report, stop the watchdog ([watchdog.md](watchdog.md#stop)) and **stop**.

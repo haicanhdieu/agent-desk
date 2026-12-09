@@ -38,7 +38,11 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "A fix landed; run every gate on the whole branch diff again, to be safe": no. Pass `SINCE` and `RED`; a passed case stays passed until a fix changes it or a file it imports directly. Lint and typecheck still cover the whole branch.
 - "The gate passed on this head; run the preflight again to be sure": the script reuses its own pass. Never start it with `--force` on a head that passed.
 - "The tests run in the background; I'll reply now and report later": never. Block until every command you started has exited, then reply once, in full.
-- "The agent has been quiet for a long time; spawn a new one": first look at its log. A running test script is never cut off. Spawn again only when the job has ended with no reply.
+- "The agent has been quiet for a long time; spawn a new one": the watchdog decides who is idle, the Advisor decides continue or kill. A shell whose log grows is never cut off.
+- "It's a short run, skip the watchdog" / "I'll start it once the builders run": it starts before Triage, on every run.
+- "Nothing changed since the last tick, no summary" / "The tick can wait until this agent replies": handle every tick at once and send the summary every time.
+- "The agent looks idle, I'll just kill it" / "it is probably still thinking, leave it": both are the Advisor's call.
+- "The Advisor said kill, so `TaskStop` it" / "It has been waiting on that test run for an hour": run `watchdog.mjs check` first. An agent that waits for live work is working; never kill it.
 - "`start.sh` is just a script, I'll run it" / "The install failed, I'll rerun it": the Starter runs it; a failure is re-spawned once, then the Advisor.
 - "It's a one-line fix, faster if I do it" / "The agent failed, I'll patch it myself": the orchestrator never writes code. Spawn a `medium` Implementer or Fixer; if it fails twice, ask the Advisor.
 - "`git add -A` (or `git commit -a`, or a plain `git commit`) is quicker for this task": it takes other builders' half-written files. A task commits only through `commit-task.sh`, which commits its owned paths only.

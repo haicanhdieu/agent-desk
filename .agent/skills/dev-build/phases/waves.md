@@ -90,7 +90,7 @@ On a block (an Advisor `needs_human`; a stuck check or technical failure counts 
 2. For each unfinished task with changes: `commit-task.sh --stash <ownership.json> <t>` (exit 4: nothing to park). Note each `STASH=` name for your report.
 3. Push the branch: the committed tasks are on it. Never commit an unfinished or unchecked task to save work.
 4. Post **Needs clarification** ([templates/comments.md](../templates/comments.md), "I stopped") with `Work so far is pushed on` the branch and `Stopped at: build, wave <w>, tasks <the unfinished task numbers>` (a bug: `build (bug fix)`).
-5. `board.sh status <n> Blocked`, report (the stash names included), stop.
+5. `board.sh status <n> Blocked`, report (the stash names included), stop the watchdog ([watchdog.md](../reference/watchdog.md#stop)), stop.
 
 Unfinished work stays only in its local named stash: it is not pushed anywhere, and a resume on another machine restarts that task.
 

@@ -6,6 +6,8 @@ Ends with a `GO` verdict (continue to [phase 2](2-start.md)), or a stop or block
 
 **Ledger first** ([SKILL.md](../SKILL.md#rules-that-hold-in-every-phase)): create it (or find it from an earlier run) and add the prompt's rules, so Triage gets them.
 
+**Then the watchdog** ([reference/watchdog.md](../reference/watchdog.md#start)): `watchdog.mjs start <ledger>` and the 15-minute job. Do not spawn Triage before both are done. Every stop below also [stops it](../reference/watchdog.md#stop).
+
 Spawn **Triage**. It reads the issue, comments, board status and open PRs, and changes nothing. Act on its `VERDICT`:
 
 - **STOP:** report its `REASON` to the user. No comment, no board change. Someone else owns the ticket, or it is closed; never take over.
