@@ -331,12 +331,18 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
   const boardOutcome = loaded.board
     ? await run('board', loaded.board.cursor, loaded.board.provider, project.pollIntervalSeconds)
     : undefined;
+  // A board whose connection needs a reconnect has paused only itself: the repository side is its own connection and
+  // keeps taking pull request commands (BR-46). Any other board pause (a rate limit) holds the whole tick.
+  const boardNeedsReconnect =
+    typeof boardOutcome === 'object' && 'pause' in boardOutcome && boardOutcome.pause === 'token_revoked';
   // The code side keeps its own cursor, back-off and rate-limit window. When the board is polled too, the code outcome
   // never pauses the schedule: the board keeps ticking while the code host is limited or failing. When it is the only
   // polled side, its pause is the schedule's pause.
-  if (loaded.code && !(boardOutcome !== undefined && isPause(boardOutcome))) {
+  if (loaded.code && !(boardOutcome !== undefined && isPause(boardOutcome) && !boardNeedsReconnect)) {
+    // (`boardOutcome` is a pause here only when it needs a reconnect.)
     const codeOutcome = await run('code', loaded.code.cursor, loaded.code.provider, project.codePollIntervalSeconds);
     if (boardOutcome === undefined) return codeOutcome;
+    if (boardNeedsReconnect) return isPause(codeOutcome) ? boardOutcome : 'ok';
   }
   return boardOutcome ?? 'ok';
 }
