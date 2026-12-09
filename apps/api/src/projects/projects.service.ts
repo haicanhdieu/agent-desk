@@ -1014,17 +1014,22 @@ export class ProjectsService {
       };
     }
     const [cur] = await tx.select().from(pollCursors).where(sideCursor(row.id, side)).limit(1);
+    const intervalSeconds = PollInterval.parse(setting.interval);
+    // A back-off or rate-limit window is the stored next poll; a healthy side is next due one interval after its last check.
+    const scheduled = cur?.lastPolledAt ? new Date(cur.lastPolledAt.getTime() + intervalSeconds * 1000) : null;
+    const window = cur?.nextPollAt ?? null;
+    const nextPollAt = window && (!scheduled || window > scheduled) ? window : scheduled;
     return {
       mode: setting.mode,
       modes,
       registration,
       webhook: null,
       polling: {
-        intervalSeconds: PollInterval.parse(setting.interval),
+        intervalSeconds,
         lastCheckedAt: cur?.lastPolledAt?.toISOString() ?? null,
         lastError: cur?.lastError ?? null,
         pausedReason: cur?.pausedReason ?? null,
-        nextPollAt: cur?.nextPollAt?.toISOString() ?? null,
+        nextPollAt: nextPollAt?.toISOString() ?? null,
       },
     };
   }

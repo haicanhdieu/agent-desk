@@ -1090,6 +1090,26 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
     expect(polling?.nextPollAt).toBeNull();
   });
 
+  it('a healthy polling side with a last check reports the next check as that check plus its interval', async () => {
+    const id = await mixedPollingProject();
+    await asOrg(
+      aliceOrg,
+      "update poll_cursors set last_polled_at = now() - interval '2 minutes' where project_id = $1 and side = 'board'",
+      [id],
+    );
+    const res = await t.app.inject({
+      method: 'GET',
+      url: `/api/projects/${id}/connection`,
+      headers: { cookie: alice },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const polling = (res.json() as ProjectConnectionDto).polling;
+    expect(polling?.lastCheckedAt).not.toBeNull();
+    const next = Date.parse(polling?.nextPollAt ?? '');
+    const expected = Date.parse(polling?.lastCheckedAt ?? '') + (polling?.intervalSeconds ?? 0) * 1000;
+    expect(next).toBe(expected);
+  });
+
   it('switching the code side back to polling resets only the code cursor: no stale since, failures or pause', async () => {
     const id = await mixedPollingProject();
     await asOrg(
