@@ -1898,6 +1898,12 @@ describe('connection health and Check now per side', () => {
     });
   });
 
+  it('a Polling side keeps the connection-wide skip reason, so the screen can say why Webhook is unavailable', async () => {
+    const { id, conn } = await single('polling');
+    await asOrg(aliceOrg, "update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
+    expect((await readDto(id)).registration).toEqual({ status: 'skipped', reason: 'secret_missing', checkedAt: null });
+  });
+
   it('a skipped row reads skipped with its reason', async () => {
     const { id, conn } = await single('webhook');
     await asOrg(

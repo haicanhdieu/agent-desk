@@ -108,6 +108,15 @@ describe('schedule workflows', () => {
     await ReconcileWorkflow();
     expect(order).toEqual(['reconcile', 'checks']);
   });
+
+  it('ReconcileWorkflow skips the webhook checks for a history that started before the patch', async () => {
+    runtime.unpatched.add('reconcile-restarts-webhook-checks');
+    const order: string[] = [];
+    runtime.activities.reconcile = () => Promise.resolve().then(() => void order.push('reconcile'));
+    runtime.activities.startLostWebhookChecks = () => Promise.resolve(2).then((n) => (order.push('checks'), n));
+    await ReconcileWorkflow();
+    expect(order).toEqual(['reconcile']);
+  });
 });
 
 describe('WebhookCheckWorkflow', () => {

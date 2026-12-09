@@ -221,9 +221,14 @@ describe('sideRegistrationOf', () => {
       reason: null,
       checkedAt: null,
     });
-    expect(
-      sideRegistrationOf({ ...base, mode: 'polling', connectionReason: 'secret_missing', target: null }).status,
-    ).toBe('not_applicable');
+  });
+
+  it('a Polling side keeps the connection-wide reason so the screen can say why Webhook is unavailable', () => {
+    expect(sideRegistrationOf({ ...base, mode: 'polling', connectionReason: 'secret_missing', target: null })).toEqual({
+      status: 'skipped',
+      reason: 'secret_missing',
+      checkedAt: null,
+    });
   });
 
   it('a Webhook side on a connection that cannot deliver webhooks is skipped with a reason', () => {
