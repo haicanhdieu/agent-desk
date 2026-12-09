@@ -36,6 +36,33 @@ describe('TriggerModeSetting', () => {
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
   });
 
+  it('BR-9: a healthy side shows its provider tip and a Setup guide link that opens in a new tab', () => {
+    render(<TriggerModeSetting {...base} guide={{ tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }} />);
+    expect(screen.getByText('Allow webhooks.')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Setup guide' });
+    expect(link).toHaveAttribute('href', 'https://docs.example.test/x');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('BR-9: a provider with a tip and no guide shows the tip and no link', () => {
+    render(<TriggerModeSetting {...base} guide={{ tip: 'Allow webhooks.' }} />);
+    expect(screen.getByText('Allow webhooks.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Setup guide' })).toBeNull();
+  });
+
+  it('BR-9: the tip is not shown twice when a problem line already carries it', () => {
+    render(
+      <TriggerModeSetting
+        {...base}
+        lastFailure={{ reason: 'r', fix: 'f', tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }}
+        guide={{ tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }}
+      />,
+    );
+    expect(screen.getAllByText('Allow webhooks.', { exact: false })).toHaveLength(1);
+    expect(screen.getAllByRole('link', { name: 'Setup guide' })).toHaveLength(1);
+  });
+
   it('setupFailed is role=alert with reason, fix and tip', () => {
     render(
       <TriggerModeSetting

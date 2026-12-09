@@ -248,6 +248,7 @@ function sideRows(
       lastFailure={hasWebhook && failedBefore && problem ? { ...problem, fix: problem.fix ?? '' } : undefined}
       setupFailed={view.setupFailed ? { ...view.setupFailed, tip: view.tip, href: view.docsUrl } : undefined}
       appLevelNote={view.appLevel ? t.appLevel(noun) : undefined}
+      {...((view.tip || view.docsUrl) && { guide: { tip: view.tip, href: view.docsUrl } })}
       help={same ? t.sameConnectionHelp : t.modeHelp}
       error={view.error}
     />

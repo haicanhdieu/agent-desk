@@ -20,6 +20,7 @@ import {
   codeConnectionsOf,
   credentialDetail,
   defaultBoardConnectionId,
+  readySidesOf,
   modeGroupsOf,
   triggerModesFor,
   webhookStatusOf,
@@ -140,6 +141,28 @@ describe('modeGroupsOf', () => {
       { mode: 'polling', interval: DEFAULT_POLL_INTERVAL },
     ]);
     expect(groups.every((g) => g.modes.includes('webhook'))).toBe(true);
+  });
+
+  it('BR-9: each group carries its own provider tip and guide, whatever its state', () => {
+    const providers = providerFixtures.map((p) => ({
+      ...p,
+      webhookTip: `Tip of ${p.id}.`,
+      docsUrl: `https://docs.example.test/${p.id}`,
+    }));
+    const groups = modeGroupsOf(input({ providers }));
+    expect(groups.find((g) => g.side === 'code')?.guide).toEqual({
+      tip: 'Tip of github.',
+      href: 'https://docs.example.test/github',
+    });
+    expect(groups.find((g) => g.side === 'board')?.guide).toEqual({
+      tip: 'Tip of trello.',
+      href: 'https://docs.example.test/trello',
+    });
+  });
+
+  it('BR-9: a provider with no tip and no guide gives the group no guide', () => {
+    const providers = providerFixtures.map((p) => ({ ...p, webhookTip: null, docsUrl: null }));
+    expect(modeGroupsOf(input({ providers })).every((g) => g.guide === undefined)).toBe(true);
   });
 
   it('keeps a Webhook pick the person made', () => {
@@ -266,5 +289,50 @@ describe('webhookStatusOf', () => {
     const heard = side({ webhook: { lastEventAt: '2026-12-08T14:01:37.000Z', lastEventAction: 'comment' } });
     expect(webhookStatusOf(conn({ ...heard, code: side({}) }))?.status).toEqual({ state: 'waiting' });
     expect(webhookStatusOf(conn({ ...heard, code: null }))?.status).toEqual({ state: 'received', at: '14:01:37' });
+  });
+});
+
+describe('readySidesOf', () => {
+  const now = new Date('2026-12-08T14:02:00.000Z');
+  const side = (over: Partial<TriggerSideDto>): TriggerSideDto => ({
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    registration: { status: 'registered', reason: null, checkedAt: null },
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+    ...over,
+  });
+  const intervals = { pollIntervalSeconds: 300, codePollIntervalSeconds: 600 } as const;
+
+  it('is null when one connection serves both sides', () => {
+    expect(readySidesOf(intervals, { ...side({}), code: null }, now)).toBeNull();
+  });
+
+  it('gives a trigger row and a listening part per side when the sides differ', () => {
+    const connection: ProjectConnectionDto = {
+      ...side({}),
+      code: side({
+        mode: 'polling',
+        webhook: null,
+        polling: {
+          intervalSeconds: 600,
+          lastCheckedAt: '2026-12-08T14:01:40.000Z',
+          lastError: null,
+          pausedReason: null,
+          nextPollAt: null,
+        },
+      }),
+    };
+    const out = readySidesOf(intervals, connection, now);
+    expect(out?.triggers).toEqual([
+      { label: 'Repository trigger', value: 'Polling every 10 min' },
+      { label: 'Board trigger', value: 'Webhook' },
+    ]);
+    expect(out?.lastEvent).toEqual({
+      sides: [
+        { label: 'Board', text: 'Webhook set up, no comment yet' },
+        { label: 'Repository', text: 'last checked just now (polling)' },
+      ],
+    });
   });
 });
