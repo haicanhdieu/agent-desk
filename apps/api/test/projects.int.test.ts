@@ -1,7 +1,7 @@
 import pg, { type QueryResultRow } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { ScheduleNotFoundError, WorkflowNotFoundError } from '@temporalio/client';
+import { ScheduleNotFoundError, WorkflowExecutionAlreadyStartedError, WorkflowNotFoundError } from '@temporalio/client';
 import type { Page, ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import { SIGNAL, credentialSecretName, projectEnvSecretName, type PluginHost } from '@agentdesk/core';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
@@ -696,6 +696,7 @@ describe('projects', () => {
     expect(expectContract('projects.connection', empty)).toEqual({
       mode: 'webhook',
       modes: ['webhook', 'polling'],
+      delivery: expect.stringMatching(/^(per_target|app_level|none)$/),
       registration: { status: 'not_applicable', reason: null, checkedAt: null },
       webhook: { lastEventAt: null, lastEventAction: null },
       polling: null,
@@ -986,7 +987,19 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     const res = await checkNow(id);
     expect(res.statusCode).toBe(202);
     expectContract('projects.pollNow', res);
-    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${id}`]);
+  });
+
+  it('starts a manual poll that bypasses the interval gate, also right after a switch to Polling', async () => {
+    const p = (await createProject({})).json() as ProjectDto;
+    expect((await patch(p.id, { triggerMode: 'polling' })).statusCode).toBe(200);
+    t.temporal.reset();
+    expect((await checkNow(p.id)).statusCode).toBe(202);
+    const [start] = t.temporal.callsOfKind('start');
+    expect(start?.workflowId).toBe(`poll-now-${p.id}`);
+    expect((start?.args[1] as { args: unknown[] }).args).toEqual([
+      { orgId: await aliceOrgId(), projectId: p.id, manual: true },
+    ]);
   });
 
   it.each([
@@ -997,7 +1010,7 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     const res = await checkNow(id);
     expect(res.statusCode).toBe(409);
     expect((res.json() as { detail: string }).detail).toMatch(reason);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toHaveLength(0);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('refuses with 409 inside a back-off window, which a poll would skip', async () => {
@@ -1005,7 +1018,7 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     const res = await checkNow(id);
     expect(res.statusCode).toBe(409);
     expect((res.json() as { detail: string }).detail).toMatch(/backing off/);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toHaveLength(0);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('refuses with 409 for a webhook project', async () => {
@@ -1013,30 +1026,39 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     t.temporal.reset();
     const res = await checkNow(p.id);
     expect(res.statusCode).toBe(409);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toHaveLength(0);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('answers 409 when the schedule is missing, and 404 for another org or an unknown project', async () => {
     const id = await pollingProject();
-    t.temporal.triggerError = new ScheduleNotFoundError('gone', 'poll-x');
+    t.temporal.describeError = new ScheduleNotFoundError('gone', 'poll-x');
     expect((await checkNow(id)).statusCode).toBe(409);
     expect((await checkNow(id, bob)).statusCode).toBe(404);
     expect((await checkNow(randomUUID())).statusCode).toBe(404);
     expect((await t.app.inject({ method: 'POST', url: `/api/projects/${id}/connection/poll` })).statusCode).toBe(401);
   });
 
+  it('answers 202 when a Check now is already running (a second click), and surfaces any other start error', async () => {
+    const id = await pollingProject();
+    t.temporal.startError = new WorkflowExecutionAlreadyStartedError('running', `poll-now-${id}`, 'PollOnceWorkflow');
+    expect((await checkNow(id)).statusCode).toBe(202);
+    t.temporal.startError = new Error('temporal is down');
+    expect((await checkNow(id)).statusCode).toBe(500);
+    t.temporal.startError = undefined;
+  });
+
   it('is 403 for a viewer, who lacks run:create on the project', async () => {
     const id = await pollingProject();
     const carol = await inviteAndLogin(t, aliceOrg, 'carol', 'viewer', { type: 'project', projectIds: [id] });
     expect((await checkNow(id, carol)).statusCode).toBe(403);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toHaveLength(0);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('runs for a member of the project who did not create it (BR-68)', async () => {
     const id = await pollingProject();
     const dave = await inviteAndLogin(t, aliceOrg, 'dave', 'member', { type: 'project', projectIds: [id] });
     expect((await checkNow(id, dave)).statusCode).toBe(202);
-    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${id}`]);
   });
 });
 
@@ -1090,6 +1112,26 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
     expect(polling?.nextPollAt).toBeNull();
   });
 
+  it('a healthy polling side with a last check reports the next check as that check plus its interval', async () => {
+    const id = await mixedPollingProject();
+    await asOrg(
+      aliceOrg,
+      "update poll_cursors set last_polled_at = now() - interval '2 minutes' where project_id = $1 and side = 'board'",
+      [id],
+    );
+    const res = await t.app.inject({
+      method: 'GET',
+      url: `/api/projects/${id}/connection`,
+      headers: { cookie: alice },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const polling = (res.json() as ProjectConnectionDto).polling;
+    expect(polling?.lastCheckedAt).not.toBeNull();
+    const next = Date.parse(polling?.nextPollAt ?? '');
+    const expected = Date.parse(polling?.lastCheckedAt ?? '') + (polling?.intervalSeconds ?? 0) * 1000;
+    expect(next).toBe(expected);
+  });
+
   it('switching the code side back to polling resets only the code cursor: no stale since, failures or pause', async () => {
     const id = await mixedPollingProject();
     await asOrg(
@@ -1121,7 +1163,7 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
       headers: { cookie: alice },
     });
     expect(res.statusCode, res.body).toBe(202);
-    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${id}`]);
   });
 });
 
@@ -1885,6 +1927,17 @@ describe('connection health and Check now per side', () => {
     });
   });
 
+  // TC-11.1: right after Switch to polling the side shows "Last checked" and the next check, with no poll run yet.
+  it('a side just switched to Polling reads the switch as its last check and the next one an interval later', async () => {
+    const { id } = await mixed('webhook', 'webhook');
+    const before = Date.now();
+    expect((await patch(id, { triggerMode: 'polling' })).statusCode).toBe(200);
+    const polling = (await readDto(id)).polling;
+    const checked = Date.parse(polling?.lastCheckedAt ?? '');
+    expect(checked).toBeGreaterThanOrEqual(before - 1000);
+    expect(Date.parse(polling?.nextPollAt ?? '')).toBe(checked + (polling?.intervalSeconds ?? 0) * 1000);
+  });
+
   it('an old event with no side counts for the board side only', async () => {
     const { id } = await mixed('webhook', 'webhook');
     await event(id, `old-${id}`, null, '2026-01-01T00:00:00Z', 'created');
@@ -1910,6 +1963,7 @@ describe('connection health and Check now per side', () => {
     expect(dto.code).toBeNull();
     expect(dto.mode).toBe('webhook');
     expect(dto.registration.status).toBe('registered');
+    expect(dto.delivery).toBe('per_target');
   });
 
   it('a Webhook side with no row reads pending', async () => {
@@ -1950,7 +2004,7 @@ describe('connection health and Check now per side', () => {
     t.temporal.reset();
     const res = await checkNow(id);
     expect(res.statusCode, res.body).toBe(409);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toEqual([]);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('Check now with one Polling side triggers the schedule', async () => {
@@ -1958,7 +2012,7 @@ describe('connection health and Check now per side', () => {
     t.temporal.reset();
     const res = await checkNow(id);
     expect(res.statusCode, res.body).toBe(202);
-    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${id}`]);
   });
 
   it('Check now is 409 when the only Polling side is paused, even if the other side is fine', async () => {
@@ -1973,7 +2027,7 @@ describe('connection health and Check now per side', () => {
     t.temporal.reset();
     const res = await checkNow(id);
     expect(res.statusCode, res.body).toBe(409);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toEqual([]);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('connection read for P2 by a P1-only admin is 404', async () => {

@@ -6,6 +6,7 @@ import {
   SetupStep,
   TicketKind,
   TriggerMode,
+  WebhookDelivery,
   WebhookReason,
   WebhookRegistrationStatus,
 } from '../enums';
@@ -167,6 +168,11 @@ const SidePollingDto = z.object({
 export const TriggerSideDto = z.object({
   mode: TriggerMode,
   modes: z.array(TriggerMode).min(1),
+  /**
+   * How the side's connection delivers webhooks, in either mode: `app_level` needs no hook of its own on the side.
+   * Absent in an answer that does not say, which reads as not app-level.
+   */
+  delivery: WebhookDelivery.optional(),
   registration: RegistrationDto,
   webhook: SideWebhookDto.nullable(),
   polling: SidePollingDto.nullable(),
@@ -176,6 +182,11 @@ export type TriggerSideDto = z.infer<typeof TriggerSideDto>;
 export const ProjectConnectionDto = z.object({
   mode: TriggerMode,
   modes: z.array(TriggerMode).min(1),
+  /**
+   * How the side's connection delivers webhooks, in either mode: `app_level` needs no hook of its own on the side.
+   * Absent in an answer that does not say, which reads as not app-level.
+   */
+  delivery: WebhookDelivery.optional(),
   registration: RegistrationDto,
   webhook: SideWebhookDto.nullable(),
   polling: SidePollingDto.nullable(),

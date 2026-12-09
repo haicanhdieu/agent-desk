@@ -16,7 +16,7 @@ import { DEFAULT_POLL_INTERVAL, triggerSideCopy, webhookReasonCopy, type SideNou
 import type { PollInterval } from '@/mocks/types';
 import type { ModeProblem, ModeSide, SetupModeGroup, SetupWebhookStatus } from '@/screens/Setup1';
 import { formatLimit } from '../duration';
-import { providerDisplayName } from '../projects/map';
+import { pollIntervalLabel, providerDisplayName, webhookSideNeedsWarning } from '../projects/map';
 import { relativeTime } from '../relativeTime';
 
 const POLL_SECONDS = {
@@ -114,6 +114,11 @@ function groupOf(side: ModeSide, parts: SidePart[], i: ModeGroupsInput): SetupMo
   const failed = perPart.find((p) => p.part.item?.webhookReason);
   const failedReason = failed?.part.item?.webhookReason;
   const error = i.errors?.[side];
+  const guideProvider = i.providers.find((p) => p.id === parts[0]?.connection.provider);
+  const guide = {
+    ...(guideProvider?.webhookTip && { tip: guideProvider.webhookTip }),
+    ...(guideProvider?.docsUrl && { href: guideProvider.docsUrl }),
+  };
   return {
     side,
     label: triggerSideCopy.setupModeLabel[side],
@@ -130,6 +135,7 @@ function groupOf(side: ModeSide, parts: SidePart[], i: ModeGroupsInput): SetupMo
         lastFailure: modeProblemOf(failedReason, failed.part.side, failed.part.connection, i.providers),
       }),
     ...(error && { error }),
+    ...((guide.tip || guide.href) && { guide }),
   };
 }
 
@@ -227,6 +233,54 @@ export function lastEvent(dto: ProjectConnectionDto, now: Date): { mode: 'webhoo
   }
   const at = dto.polling?.lastCheckedAt;
   return { mode: 'polling', at: at ? relativeTime(at, now) : 'not yet' };
+}
+
+const READY_SIDES = [
+  { key: 'code', trigger: triggerSideCopy.repositoryTriggerTerm, label: 'Repository' },
+  { key: 'board', trigger: triggerSideCopy.boardTriggerTerm, label: 'Board' },
+] as const;
+
+/**
+ * SetupReady for a project whose repository and board use different connections: a trigger row and a listening part
+ * per side. Null when one connection serves both (the single Trigger row and line stay).
+ */
+export function readySidesOf(
+  intervals: { pollIntervalSeconds: PollSeconds; codePollIntervalSeconds: PollSeconds },
+  dto: ProjectConnectionDto,
+  now: Date,
+): {
+  triggers: { label: 'Repository trigger' | 'Board trigger'; value: string }[];
+  lastEvent: { sides: { label: string; text: string }[] };
+} | null {
+  const { code } = dto;
+  if (!code) return null;
+  const parts = READY_SIDES.map(({ key, trigger, label }) => {
+    const side = key === 'code' ? code : dto;
+    const seconds = key === 'code' ? intervals.codePollIntervalSeconds : intervals.pollIntervalSeconds;
+    const value = side.mode === 'webhook' ? 'Webhook' : `Polling every ${pollIntervalLabel(seconds)}`;
+    const lastEventAt = side.webhook?.lastEventAt;
+    const lastCheckedAt = side.polling?.lastCheckedAt;
+    const text =
+      side.mode === 'webhook'
+        ? side.registration.status === 'pending'
+          ? 'Checking the webhook'
+          : webhookSideNeedsWarning(side.registration)
+            ? triggerSideCopy.sideNoWebhook
+            : lastEventAt
+              ? `Webhook, ${side.webhook?.lastEventAction ?? 'event'} at ${clockTime(lastEventAt)}`
+              : triggerSideCopy.sideWebhookNoComment
+        : lastCheckedAt
+          ? triggerSideCopy.sideLastChecked(relativeTime(lastCheckedAt, now))
+          : 'not checked yet (polling)';
+    return { trigger: { label: trigger, value }, heard: { label, text } };
+  });
+  // The board's row and part come first on the line, as the spec words it ("Board: ... Repository: ...").
+  const [repository, board] = parts;
+  if (!repository || !board) return null;
+  return {
+    triggers: [repository.trigger, board.trigger],
+    lastEvent: { sides: [board.heard, repository.heard] },
+  };
 }
 
 /** SetupReady agent row, e.g. "Claude, opus, 30 min limit, 2 at a time". */

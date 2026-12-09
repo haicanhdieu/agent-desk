@@ -8,6 +8,7 @@ import {
   pollIntervalLabel,
   projectNoticesOf,
   refusedReasonOf,
+  triggerSaveFailureOf,
   toConnectionStatus,
   toProject,
   toProjectMenuItems,
@@ -363,6 +364,7 @@ describe('per-side trigger views in the Repository and board panel', () => {
   const side = (over: Partial<NonNullable<ProjectConnectionDto['code']>> = {}) => ({
     mode: 'webhook' as const,
     modes: ['webhook', 'polling'] as ('webhook' | 'polling')[],
+    delivery: 'per_target' as const,
     registration: { status: 'registered' as const, reason: null, checkedAt: null },
     webhook: { lastEventAt: ago(2 * 60_000), lastEventAction: 'comment' },
     polling: null,
@@ -445,6 +447,42 @@ describe('per-side trigger views in the Repository and board panel', () => {
   it('Webhook side not_applicable with no reason (app ready): no warning', () => {
     const p = panel(same, conn({ registration: { status: 'not_applicable', reason: null, checkedAt: null } }));
     expect(p.board.trigger?.warning).toBeUndefined();
+  });
+
+  // TC-5.3: an app-level side registers nothing and says so under its mode, in either mode.
+  it('a side delivered by the app is marked app-level; a hooked side is not', () => {
+    const appLevel = { delivery: 'app_level' as const };
+    const none = { status: 'not_applicable' as const, reason: null, checkedAt: null };
+    const app = panel(same, conn({ ...appLevel, registration: none }));
+    expect(app.board.trigger?.appLevel).toBe(true);
+    expect(panel(same, conn()).board.trigger?.appLevel).toBeUndefined();
+    const notReady = panel(
+      same,
+      conn({
+        ...appLevel,
+        registration: { status: 'not_applicable', reason: 'deployment_not_ready', checkedAt: null },
+      }),
+    );
+    expect(notReady.board.trigger?.appLevel).toBeUndefined();
+  });
+
+  it('a Polling side on an app-level connection is marked app-level too (BR-6 default)', () => {
+    const pollingSide = {
+      mode: 'polling' as const,
+      webhook: null,
+      polling: {
+        intervalSeconds: 300 as const,
+        lastCheckedAt: null,
+        lastError: null,
+        pausedReason: null,
+        nextPollAt: null,
+      },
+      registration: { status: 'not_applicable' as const, reason: null, checkedAt: null },
+    };
+    expect(panel(boardPolling, conn({ ...pollingSide, delivery: 'app_level' })).board.trigger?.appLevel).toBe(true);
+    expect(
+      panel(boardPolling, conn({ ...pollingSide, delivery: 'per_target' })).board.trigger?.appLevel,
+    ).toBeUndefined();
   });
 
   // TC-10.1: the warning body carries the reason and the fix.
@@ -609,5 +647,27 @@ describe('refusedReasonOf', () => {
   it('is undefined for another pointer or no errors', () => {
     expect(refusedReasonOf(refused([{ pointer: '/other', detail: 'x' }]), '/boardTriggerMode')).toBeUndefined();
     expect(refusedReasonOf(refused(undefined), '/boardTriggerMode')).toBeUndefined();
+  });
+});
+
+describe('triggerSaveFailureOf', () => {
+  const dto = { boardProvider: 'github', codeProvider: 'github' } as Parameters<typeof triggerSaveFailureOf>[2];
+
+  // TC-27.8: a save that never reached the server reads as the generic save failure, not "Network error".
+  it('words a network failure as the save-failed text', () => {
+    const e = new ApiError({ status: 0, type: 'network', title: 'Network error' });
+    expect(triggerSaveFailureOf(e, 'board', dto, providerFixtures)).toEqual({
+      error: 'Something went wrong. Try again.',
+    });
+  });
+
+  // TC-27.8: a server error reads the same; a 4xx problem keeps its own title.
+  it('words a 5xx failure as the save-failed text, and keeps a 4xx title', () => {
+    const server = new ApiError({ status: 503, type: 'about:blank', title: 'Service Unavailable' });
+    expect(triggerSaveFailureOf(server, 'board', dto, providerFixtures)).toEqual({
+      error: 'Something went wrong. Try again.',
+    });
+    const refused = new ApiError({ status: 403, type: 'about:blank', title: 'Forbidden' });
+    expect(triggerSaveFailureOf(refused, 'board', dto, providerFixtures)).toEqual({ error: 'Forbidden' });
   });
 });

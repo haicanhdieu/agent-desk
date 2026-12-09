@@ -248,7 +248,8 @@ describe('setup flow', () => {
     // Ready reads the project.
     expect(await screen.findByRole('heading', { name: 'Trigger your first run from GitHub' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to runs' })).toHaveAttribute('href', `/o/alice/p/${created.id}/runs`);
-    expect(screen.getByText('Polling every 10 min')).toBeInTheDocument();
+    // One row per side (code and board), both on Polling.
+    expect(screen.getAllByText('Polling every 10 min')).toHaveLength(2);
   });
 
   it('step 5 with 21 existing rules, code-build the 21st: no duplicate, it finishes, no POST for code-build', async () => {
@@ -750,8 +751,11 @@ describe('setup flow fixes', () => {
     await renderRoute(`${base}/repo?project=${id}`);
     expect(await screen.findByText('Waiting for the first comment')).toBeInTheDocument();
     expect(screen.getByText('Webhook set up. Waiting for the first comment.')).toBeInTheDocument();
-    expect(await screen.findByText('Setting up webhooks on GitHub')).toBeInTheDocument();
-    expect(screen.getByText('Webhooks need admin rights.')).toBeInTheDocument();
+    const bannerTitle = await screen.findByText('Setting up webhooks on GitHub');
+    // The aside banner holds the tip; each side's block shows it too (BR-9), so check inside the banner.
+    expect(
+      within(bannerTitle.parentElement as HTMLElement).getByText('Webhooks need admin rights.'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/webhook relay|relay|Waiting for webhook ping/i)).toBeNull();
   });
 

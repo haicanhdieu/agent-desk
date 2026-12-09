@@ -189,6 +189,7 @@ export const triggerSideCopy = {
   repositoryTriggerTerm: 'Repository trigger',
   boardTriggerTerm: 'Board trigger',
   sideWebhookNoComment: 'Webhook set up, no comment yet',
+  sideNoWebhook: 'no webhook',
   sideLastChecked: (at: string) => `last checked ${at} (polling)`,
   sideListening: (side: string, text: string) => `${side}: ${text}.`,
 } as const;

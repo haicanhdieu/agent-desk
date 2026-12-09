@@ -93,6 +93,8 @@ export const setupTestWorkflowId = (setupTestId: string): string => `setup-test-
 export const gateWorkflowId = (projectId: string): string => `gate-${projectId}`;
 export const resourceGateWorkflowId = 'resource-gate';
 export const pollScheduleId = (projectId: string): string => `poll-${projectId}`;
+/** A manual Check now: one at a time per project. */
+export const pollNowWorkflowId = (projectId: string): string => `poll-now-${projectId}`;
 export const pollResumeWorkflowId = (projectId: string): string => `poll-resume-${projectId}`;
 export const webhookCheckWorkflowId = (connectionId: string): string => `webhook-check-${connectionId}`;
 /** The one-off poll when a side switches from Polling to Webhook. */

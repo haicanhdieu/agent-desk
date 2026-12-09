@@ -32,6 +32,8 @@ export interface TriggerModeSettingProps {
   lastFailure?: Omit<TriggerProblem, 'fix'> & { fix: string };
   /** The side's connection delivers webhooks for the whole app: no hook of its own. */
   appLevelNote?: string;
+  /** The side's provider tip and Setup guide link, shown next to the options (BR-9). Left out when a problem line shows them. */
+  guide?: Pick<TriggerProblem, 'tip' | 'href'>;
   /** The help line under the control; the default says what each mode does. */
   help?: string;
   /** Shown under the control, e.g. when saving the change failed. */
@@ -72,6 +74,7 @@ export function TriggerModeSetting({
   setupFailed,
   lastFailure,
   appLevelNote,
+  guide,
   help = c.triggerModeHelp,
   error,
 }: TriggerModeSettingProps) {
@@ -137,6 +140,11 @@ export function TriggerModeSetting({
       )}
       {appLevelNote && <span className={`muted ${styles.triggerHelp}`}>{appLevelNote}</span>}
       <span className={styles.triggerHelp}>{help}</span>
+      {guide && (guide.tip || guide.href) && !unavailable && !lastFailure && !setupFailed && (
+        <span className={`muted ${styles.triggerHelp}`}>
+          {guide.tip && <span>{guide.tip}</span>} <Guide href={guide.href} />
+        </span>
+      )}
       {setupFailed && (
         <span id={ids.failed} role="alert" className={styles.triggerError}>
           <ProblemLines problem={setupFailed} lead={t.setupFailed(setupFailed.reason)} />

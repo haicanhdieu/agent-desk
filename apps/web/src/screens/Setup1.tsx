@@ -421,6 +421,8 @@ export interface SetupModeGroup {
   unavailable?: TriggerProblem;
   /** The save of Webhook just failed. */
   error?: ModeProblem;
+  /** The provider's tip and Setup guide link, shown next to the options. */
+  guide?: { tip?: string; href?: string };
 }
 
 /** After the project is created with a Webhook side: what the hook did so far. */
@@ -706,6 +708,7 @@ function ModeGroupView({
         {...(group.unavailable && { unavailable: group.unavailable })}
         {...(group.lastFailure && { lastFailure: group.lastFailure })}
         {...(group.error && { setupFailed: group.error })}
+        {...(group.guide && { guide: group.guide })}
       />
     </div>
   );

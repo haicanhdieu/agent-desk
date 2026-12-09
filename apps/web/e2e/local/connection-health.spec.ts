@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { ConnectionDto, ProjectDto, RunListResponse } from '@agentdesk/contracts';
+import { ConnectionDto, ProjectConnectionDto, ProjectDto, RunListResponse } from '@agentdesk/contracts';
 import { z } from 'zod';
 import {
   AMPLE_LIMITS,
@@ -413,14 +413,31 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
       'aria-checked',
       'true',
     );
-    // The side's own schedule runs its first poll within one schedule tick (up to 5 min on this stack), too long to
-    // wait here: Check now polls the Polling side at once and shows what "Last checked" reads for it.
-    await page.getByRole('button', { name: 'Check now', exact: true }).click();
-    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toBeVisible({ timeout: 60_000 });
+    // "Last checked" and the next check show right after the switch, with no poll run yet.
+    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toBeVisible();
     // A Polling side also names when the next poll is due.
     const nextCheck = sectionOf(page, 'Board').getByText('Next check', { exact: true });
     await expect(nextCheck).toBeVisible();
     await expect(sectionOf(page, 'Board')).toContainText(/Next check\s*in .+/);
+
+    // Check now right after the switch must poll at once, although the switch set "Last checked" a moment ago.
+    const checkedAt = async (): Promise<string | null> => {
+      const res = await page.request.get(`/api/projects/${p.id}/connection`);
+      return ProjectConnectionDto.parse(await ok(res, 200, 'project connection')).polling?.lastCheckedAt ?? null;
+    };
+    const switchedAt = await checkedAt();
+    expect(switchedAt, 'the switch set a last-checked time').not.toBeNull();
+    const polled = page.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith(`/api/projects/${p.id}/connection/poll`),
+    );
+    await page.getByRole('button', { name: 'Check now', exact: true }).click();
+    expect((await polled).status(), 'Check now is accepted right after the switch').toBe(202);
+    await expect
+      .poll(async () => Date.parse((await checkedAt()) ?? '') > Date.parse(switchedAt ?? ''), {
+        message: 'Last checked moves past the switch time',
+        timeout: 60_000,
+      })
+      .toBe(true);
 
     await page.reload();
     await expect(polling()).toHaveAttribute('aria-checked', 'true');

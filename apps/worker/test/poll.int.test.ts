@@ -880,6 +880,56 @@ describe('pollOnce: trigger mode per side', () => {
     expect([pollCalls, codePollInputs.length]).toEqual([1, 1]);
   });
 
+  it('a manual check polls a side whose last poll was just now (a switch to Polling sets it)', async () => {
+    reset();
+    const s = await seed({ interval: 300 });
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pollCursors)
+        .set({ lastPolledAt: new Date(nowMs) })
+        .where(eq(pollCursors.projectId, s.projectId)),
+    );
+    expect(await pollOnce(deps(), s)).toBe('skipped');
+    expect(pollCalls).toBe(0);
+    expect(await pollOnce(deps(), { ...s, manual: true })).toBe('ok');
+    expect(pollCalls).toBe(1);
+  });
+
+  it('a side switched to Polling (lastPolledAt equals since) is polled on the first tick, not after 0.9 of an interval', async () => {
+    reset();
+    const s = await seed({ interval: 300 });
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pollCursors)
+        .set({ since: new Date(nowMs), lastPolledAt: new Date(nowMs) })
+        .where(eq(pollCursors.projectId, s.projectId)),
+    );
+    advance(1);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollCalls).toBe(1);
+    // A real poll moves lastPolledAt past since, so the interval gate applies again.
+    advance(10);
+    expect(await pollOnce(deps(), s)).toBe('skipped');
+    expect(pollCalls).toBe(1);
+  });
+
+  it('a manual check still honours a back-off window and a revoked token', async () => {
+    reset();
+    const s = await seed({ interval: 300 });
+    await withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pollCursors)
+        .set({ lastPolledAt: new Date(nowMs), nextPollAt: new Date(nowMs + 600_000), failures: 1 })
+        .where(eq(pollCursors.projectId, s.projectId)),
+    );
+    expect(await pollOnce(deps(), { ...s, manual: true })).toBe('skipped');
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(pollCursors).set({ pausedReason: 'token_revoked' }).where(eq(pollCursors.projectId, s.projectId)),
+    );
+    expect(await pollOnce(deps(), { ...s, manual: true })).toEqual({ pause: 'token_revoked' });
+    expect(pollCalls).toBe(0);
+  });
+
   it('a Webhook side is never polled by the schedule, and a project with no Polling side removes its schedule', async () => {
     reset();
     const s = await seed({ mixed: true, mode: 'webhook', codeMode: 'webhook' });

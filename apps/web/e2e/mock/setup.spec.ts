@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
-import { ORG, seedShell, startSignedOut } from './mock';
+import { triggerSideFixtures } from '../../src/mocks/dto/projects';
+import { ORG, answerJson, seedShell, startSignedOut } from './mock';
 
 // Step 1 picks from the org's default GitHub connection (harbor-labs): a repository no seeded project uses, and a board.
 const REPO = 'harbor-labs/payments-ledger';
@@ -128,6 +129,15 @@ test('the Ready step of a mixed project shows a trigger row per side and a liste
 }) => {
   // invoicer-api: the board on Webhook (hook registered), the repository on another connection, Polling every 10 min.
   await seedShell(page, 'webhookMixed');
+  // The board's hook is registered and has heard no comment yet; the repository was checked by its poll.
+  const mixed = triggerSideFixtures['mixed'];
+  if (!mixed) throw new Error('no per-side fixture named mixed');
+  await answerJson(page, [
+    {
+      path: '^/api/projects/[^/]+/connection$',
+      body: { ...mixed, webhook: { lastEventAt: null, lastEventAction: null } },
+    },
+  ]);
   await page.goto(`/o/${ORG}/projects/new/ready?project=${ids.project.invoicerApi}`);
 
   await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();

@@ -26,6 +26,11 @@ export interface PollInput {
    * sides that use polling.
    */
   finalSides?: TicketSide[];
+  /**
+   * A manual Check now: the interval gate is skipped (a side switched to Polling has a fresh last-polled time), but a
+   * back-off or rate-limit window and a revoked token still hold the side back.
+   */
+  manual?: boolean;
 }
 
 /** What one tick did. Pauses are carried out by the workflow (activities `pausePollSchedule`). */
@@ -269,9 +274,14 @@ async function pollSide(
   }
 }
 
-/** Due when the side's interval, less a 10% tolerance for Schedule jitter, has passed since its last poll. */
+/**
+ * Due when the side's interval, less a 10% tolerance for Schedule jitter, has passed since its last poll. A side
+ * never really polled (switching to Polling sets `lastPolledAt` and `since` to the same instant, for the "Last
+ * checked" display; a poll moves `lastPolledAt` past `since`) is due at once.
+ */
 function isDue(cursor: PollCursorRow, intervalSeconds: number, now: Date): boolean {
   if (!cursor.lastPolledAt) return true;
+  if (cursor.since && cursor.lastPolledAt.getTime() <= cursor.since.getTime()) return true;
   return now.getTime() >= cursor.lastPolledAt.getTime() + intervalSeconds * 1000 * 0.9;
 }
 
@@ -303,7 +313,7 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
   const { project } = loaded;
   const run = async (side: PollSide, cursor: PollCursorRow, provider: Provider, intervalSeconds: number) => {
     // A revoked side is not held back by its interval: its tick keeps answering with the pause.
-    if (!final && cursor.pausedReason !== 'token_revoked' && !isDue(cursor, intervalSeconds, now)) {
+    if (!final && !input.manual && cursor.pausedReason !== 'token_revoked' && !isDue(cursor, intervalSeconds, now)) {
       return 'skipped' as const;
     }
     const outcome = await pollSide(deps, input, project, side, cursor, provider, now, final);

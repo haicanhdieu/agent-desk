@@ -46,9 +46,6 @@ async function offerWebhook(page: Page): Promise<void> {
 
 const repoGroup = (page: Page) => page.getByRole('region', { name: 'Repository' });
 const boardGroup = (page: Page) => page.getByRole('region', { name: 'Board' });
-const modes = (page: Page) =>
-  page.getByRole('radiogroup', { name: 'How Agent Desk hears about new comments on the board' });
-
 test.describe('BR-7: project pickers filter by capability', () => {
   test('TC-7.1: the Repository picker lists only the code-capable connection and the Board picker only the board-capable one', async ({
     page,
@@ -99,31 +96,38 @@ test.describe('BR-7: project pickers filter by capability', () => {
 });
 
 test.describe('BR-10: trigger mode follows the board plugin', () => {
-  test('TC-10.1: a polling-only board offers only Polling, preselected', async ({ page }) => {
+  // Per-side trigger mode (BR-3, BR-4, BR-6): each side's group lists what its own repository or board offers, and
+  // every group starts on Polling, even when Webhook is offered.
+  const boardModes = (page: Page) =>
+    boardGroup(page).getByRole('radiogroup', { name: `${modeGroupName} on the board`, exact: true });
+
+  test('TC-10.1: a polling-only board offers only Polling', async ({ page }) => {
     await setSetupScenario(page, 'board-polling-only');
     await openStep1(page);
 
     await boardGroup(page).getByRole('radio', { name: 'ACME' }).check();
-    await expect(modes(page).getByRole('radio', { name: 'Polling', exact: true })).toBeChecked();
-    await expect(modes(page).getByRole('radio', { name: 'Webhook', exact: true })).toHaveCount(0);
+    await expect(boardGroup(page).getByText('Polling', { exact: true })).toBeVisible();
+    await expect(boardGroup(page).getByRole('radio', { name: 'Webhook', exact: true })).toHaveCount(0);
   });
 
-  test('TC-10.2: a webhook-only board offers only Webhook, preselected', async ({ page }) => {
+  test('TC-10.2: a board that can take a hook offers Webhook and keeps Polling preselected', async ({ page }) => {
     await setSetupScenario(page, 'board-webhook-only');
+    await offerWebhook(page);
     await openStep1(page);
 
     await boardGroup(page).getByRole('radio', { name: 'ACME' }).check();
-    await expect(modes(page).getByRole('radio', { name: 'Webhook', exact: true })).toBeChecked();
-    await expect(modes(page).getByRole('radio', { name: 'Polling', exact: true })).toHaveCount(0);
+    await expect(boardModes(page).getByRole('radio', { name: 'Webhook', exact: true })).toBeVisible();
+    await expect(boardModes(page).getByRole('radio', { name: 'Polling', exact: true })).toBeChecked();
   });
 
   test('TC-10.3: a board that offers both modes offers Webhook and Polling', async ({ page }) => {
     await setSetupScenario(page, 'board-both-modes');
+    await offerWebhook(page);
     await openStep1(page);
 
     await boardGroup(page).getByRole('radio', { name: 'sprint' }).check();
-    await expect(modes(page).getByRole('radio', { name: 'Webhook', exact: true })).toBeVisible();
-    await expect(modes(page).getByRole('radio', { name: 'Polling', exact: true })).toBeVisible();
+    await expect(boardModes(page).getByRole('radio', { name: 'Webhook', exact: true })).toBeVisible();
+    await expect(boardModes(page).getByRole('radio', { name: 'Polling', exact: true })).toBeVisible();
   });
 });
 
@@ -287,7 +291,8 @@ test.describe('BR-27: setup step 1 after the project exists (display only)', () 
     await expect(page.getByText('Waiting for the first comment').first()).toBeVisible();
     await expect(page.getByText('Webhook set up. Waiting for the first comment.')).toBeVisible();
     await expect(page.getByText('Setting up webhooks on GitHub')).toBeVisible();
-    await expect(page.getByText('Tip of GitHub: allow webhooks in its settings.')).toBeVisible();
+    // The tip shows twice: next to the side's options (BR-9) and in the aside banner (spec UI flow 10).
+    await expect(page.getByText('Tip of GitHub: allow webhooks in its settings.')).toHaveCount(2);
   });
 
   test('a failed Webhook side shows the failure reason, the fix and Setup guide instead of waiting', async ({
