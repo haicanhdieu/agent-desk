@@ -111,7 +111,7 @@ describe('fake-board provider', () => {
     });
 
     it('keeps the inner part deployment readiness', () => {
-      expect(rt.webhook?.deploymentReady()).toBe(true);
+      expect(rt.webhook?.deploymentReady?.()).toBe(true);
     });
   });
 });
