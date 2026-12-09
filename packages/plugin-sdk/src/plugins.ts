@@ -38,6 +38,11 @@ export interface ConnectPart {
     redirectUri: string;
   }): Promise<CompletedConnection>;
   checkConnection(ctx: ConnectionContext): Promise<'ok' | 'reauth' | 'unavailable'>;
+  /**
+   * Whether the connection's stored credential really is the connect method `methodId`. Used to repair a connection saved
+   * before its method was recorded. MUST verify the credential, never trust the caller; false when it cannot be confirmed.
+   */
+  confirmMethod?(ctx: ConnectionContext, methodId: string): Promise<boolean>;
   refreshCredential?(ctx: ConnectionContext): Promise<{ credential: Credential; expiresAt: string | null }>;
   credentialExpiresAt?(credential: Credential): string | null;
   /** @deprecated use registerWebhookTarget; the host calls it as an account-scope fallback */

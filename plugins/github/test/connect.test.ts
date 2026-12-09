@@ -299,6 +299,60 @@ describe('checkConnection', () => {
   });
 });
 
+describe('confirmMethod', () => {
+  const token: ConnectionContext = {
+    connectionId: 'c2',
+    externalId: '583231',
+    config: {},
+    credential: { token: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz' },
+  };
+  const app: ConnectionContext = { connectionId: 'c1', externalId: '4242', config: {}, credential: {} };
+  const mintUrl = `${API}/app/installations/4242/access_tokens`;
+  const installationOk = (): RecordedExchange[] => [
+    { method: 'POST', url: mintUrl, status: 201, body: fixture('installation.token.json') },
+    { method: 'GET', url: `${API}/installation/repositories?per_page=1`, status: 200, body: { repositories: [] } },
+  ];
+  const confirm = (t: { fetch: typeof fetch }, ctx: ConnectionContext, method: string): Promise<boolean> | undefined =>
+    connectOf(t.fetch, { GITHUB_PRIVATE_KEY: PEM }).confirmMethod?.(ctx, method);
+
+  it('confirms app for a connection with no token whose installation answers', async () => {
+    await expect(confirm(spied(installationOk()), app, 'app')).resolves.toBe(true);
+  });
+
+  it('refuses app when a token is stored, without any request', async () => {
+    const t = spied([]);
+    await expect(confirm(t, token, 'app')).resolves.toBe(false);
+    expect(t.seen).toEqual([]);
+  });
+
+  it('refuses app when the installation is gone', async () => {
+    await expect(confirm(spied([{ method: 'POST', url: mintUrl, status: 404 }]), app, 'app')).resolves.toBe(false);
+  });
+
+  it('confirms token for a stored token whose user lookup works', async () => {
+    const t = spied([{ method: 'GET', url: `${API}/user`, status: 200, body: fixture('user.json') }]);
+    await expect(confirm(t, token, 'token')).resolves.toBe(true);
+  });
+
+  it('refuses token when no token is stored, without any request', async () => {
+    const t = spied([]);
+    await expect(confirm(t, app, 'token')).resolves.toBe(false);
+    expect(t.seen).toEqual([]);
+  });
+
+  it('refuses token when the user lookup fails', async () => {
+    const t = spied([{ method: 'GET', url: `${API}/user`, status: 401, body: {} }]);
+    await expect(confirm(t, token, 'token')).resolves.toBe(false);
+  });
+
+  it('refuses an unknown method and a network failure', async () => {
+    await expect(confirm(spied([]), token, 'oauth')).resolves.toBe(false);
+    await expect(connectOf(() => Promise.reject(new TypeError('down'))).confirmMethod?.(token, 'token')).resolves.toBe(
+      false,
+    );
+  });
+});
+
 describe('registerWebhookTarget', () => {
   const token: ConnectionContext = {
     connectionId: 'c2',

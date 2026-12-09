@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PluginError, type CompletedConnection, type ConnectPart } from '@agentdesk/plugin-sdk';
+import { PluginError, type CompletedConnection, type ConnectionContext, type ConnectPart } from '@agentdesk/plugin-sdk';
 import { splitRepoPath, type GithubClient } from './client';
 
 const UserInstallations = z.object({
@@ -67,6 +67,17 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     };
   }
 
+  async function checkConnection(ctx: ConnectionContext): Promise<'ok' | 'reauth' | 'unavailable'> {
+    try {
+      const auth = client.authFor(ctx);
+      if (auth.kind === 'bearer') await client.request(auth, 'GET', '/user');
+      else await client.request(auth, 'GET', '/installation/repositories', { query: { per_page: 1 } });
+      return 'ok';
+    } catch (e) {
+      return e instanceof PluginError && e.code === 'reauth' ? 'reauth' : 'unavailable';
+    }
+  }
+
   return {
     startConnect({ methodId, state }) {
       if (methodId === 'app') {
@@ -85,15 +96,13 @@ export function createConnectPart(client: GithubClient): ConnectPart {
       return Promise.reject(new PluginError('not_found'));
     },
 
-    async checkConnection(ctx) {
-      try {
-        const auth = client.authFor(ctx);
-        if (auth.kind === 'bearer') await client.request(auth, 'GET', '/user');
-        else await client.request(auth, 'GET', '/installation/repositories', { query: { per_page: 1 } });
-        return 'ok';
-      } catch (e) {
-        return e instanceof PluginError && e.code === 'reauth' ? 'reauth' : 'unavailable';
-      }
+    checkConnection,
+
+    /** `app` is no stored token and a working installation; `token` is a stored token and a working user lookup. */
+    async confirmMethod(ctx, methodId) {
+      if (methodId !== 'app' && methodId !== 'token') return false;
+      if (Boolean(ctx.credential.token) !== (methodId === 'token')) return false;
+      return (await checkConnection(ctx)) === 'ok';
     },
 
     /**
