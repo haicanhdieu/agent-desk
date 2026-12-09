@@ -199,19 +199,21 @@ test('TC-22.4 A changes the trigger mode of P1 to Polling, and Polling shows aft
   }
 });
 
-test('TC-22.5 A changes the concurrency of P1, saves it, and the new value shows after a reload', async () => {
+test('TC-22.5 A changes the concurrency of P1 (its runner size, which sets Runs at once), saves it, and the new value shows after a reload', async () => {
   const { a, slug, p1 } = cast;
-  const field = (): ReturnType<Page['getByLabel']> => a.page.getByLabel('Concurrent runs', { exact: true });
+  // The Concurrent runs box is gone (resource allocation BR-9): concurrency is what the runner size and the project
+  // Maximum allow, so it is changed by changing the runner size.
+  const field = (): ReturnType<Page['getByLabel']> => a.page.getByLabel('CPU (cores)', { exact: true });
   await openAgent(a.page, slug, p1, 'limits');
-  await expect(field()).toHaveValue('3');
-  await field().fill('5');
+  await expect(field()).toHaveValue('0.5');
+  await field().fill('1');
   const saved = answerTo(a.page, 'PATCH', projectPath);
   await a.page.getByRole('button', { name: 'Save limits' }).click();
   expect((await saved).status(), 'the limits save is accepted').toBe(200);
   await expect(a.page.getByText('Limits saved')).toBeVisible();
 
   await openAgent(a.page, slug, p1, 'limits');
-  await expect(field()).toHaveValue('5');
+  await expect(field()).toHaveValue('1');
 });
 
 test('TC-22.6 A changes the per-ticket limit of P1, saves it, and the new value shows after a reload', async () => {

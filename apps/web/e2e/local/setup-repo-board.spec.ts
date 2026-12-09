@@ -92,8 +92,8 @@ test('TC-8.1: a repository from fake and a board from fake-board make one projec
 
   const projectId = await finishSetup(page);
   await openAgent(page, handle, projectId, 'github');
-  await expect(connectionValue(page, 0)).toContainText(`Fake · ${code.accountName}`);
-  await expect(connectionValue(page, 1)).toContainText(`Fake Board · ${board.accountName}`);
+  await expect(connectionValue(page, 0)).toContainText(`Fake, ${code.accountName}`);
+  await expect(connectionValue(page, 1)).toContainText(`Fake Board, ${board.accountName}`);
 });
 
 test('TC-9.1: one fake connection that offers code and board is the default for both and the project shows both on it', async ({
@@ -110,6 +110,6 @@ test('TC-9.1: one fake connection that offers code and board is the default for 
 
   const projectId = await finishSetup(page);
   await openAgent(page, handle, projectId, 'github');
-  await expect(connectionValue(page, 0)).toContainText(`Fake · ${both.accountName}`);
-  await expect(connectionValue(page, 1)).toContainText(`Fake · ${both.accountName}`);
+  await expect(connectionValue(page, 0)).toContainText(`Fake, ${both.accountName}`);
+  await expect(connectionValue(page, 1)).toContainText(`Fake, ${both.accountName}`);
 });
