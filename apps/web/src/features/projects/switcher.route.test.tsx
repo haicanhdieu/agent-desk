@@ -11,8 +11,21 @@ import { renderRoute } from '@/test/renderRoute';
 const base = `/o/alice/p/${ids.project.invoicerApi}`;
 const switcher = () => screen.getByRole('button', { name: /^Switch project/ });
 
+// The switcher's list is one request for the whole set (100 rows). Opening the menu focuses its "All projects" link,
+// whose intent preload loads the Projects page (20 rows) a moment later: a separate request that is not the switcher's,
+// and whether it lands before an assertion depends on timing. Count the whole-set requests only.
+const wholeSetRequests: string[] = [];
+const wholeSetListener = ({ request }: { request: Request }) => {
+  const url = new URL(request.url);
+  if (request.method === 'GET' && url.pathname === '/api/projects' && url.searchParams.get('pageSize') === '100') {
+    wholeSetRequests.push(request.url);
+  }
+};
+const watchWholeSetRequests = () => server.events.on('request:start', wholeSetListener);
+
 describe('project switcher in the top bar', () => {
   it('does not request the project list until the menu opens', async () => {
+    watchWholeSetRequests();
     const { user } = await renderRoute(`${base}/runs`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
     expect(mockDb.requests('GET', '/api/projects')).toBe(0);
@@ -21,7 +34,7 @@ describe('project switcher in the top bar', () => {
 
     const menu = await screen.findByRole('dialog', { name: 'Projects' });
     await within(menu).findAllByRole('link');
-    expect(mockDb.requests('GET', '/api/projects')).toBe(1);
+    expect(wholeSetRequests).toHaveLength(1);
   });
 
   it('opens a list of the org projects, marks the current one and links to the others', async () => {
@@ -88,13 +101,14 @@ describe('project switcher with many projects', () => {
 
   it('lists all 26 projects with one request for 100 rows', async () => {
     seed(26);
+    watchWholeSetRequests();
     const { user } = await renderRoute(`${base}/runs`);
     await screen.findByRole('heading', { level: 1, name: 'Runs' });
     await user.click(switcher());
     const menu = await screen.findByRole('dialog', { name: 'Projects' });
     await within(menu).findAllByRole('link');
     expect(projectLinks(menu)).toHaveLength(26);
-    expect(mockDb.requests('GET', '/api/projects')).toBe(1);
+    expect(wholeSetRequests).toHaveLength(1);
   });
 
   it('lists 100 of 101 projects', async () => {
@@ -132,7 +146,9 @@ const logListener = ({ request }: { request: Request }) => {
 };
 afterEach(() => {
   server.events.removeListener('request:start', logListener);
+  server.events.removeListener('request:start', wholeSetListener);
   sentLog.length = 0;
+  wholeSetRequests.length = 0;
 });
 const startLog = () => server.events.on('request:start', logListener);
 
