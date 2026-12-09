@@ -10,15 +10,7 @@ import {
 } from '@playwright/test';
 import pg from 'pg';
 import { z } from 'zod';
-import {
-  AgentDto,
-  AuditEntryDto,
-  ConnectionDto,
-  ProjectDto,
-  RuleDto,
-  pageOf,
-  type RunDto,
-} from '@agentdesk/contracts';
+import { AgentDto, AuditEntryDto, ConnectionDto, ProjectDto, RuleDto, pageOf, type RunDto } from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
