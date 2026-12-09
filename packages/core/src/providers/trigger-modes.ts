@@ -86,6 +86,12 @@ export function sideRegistrationOf(i: {
       checkedAt: i.target.checkedAt ? i.target.checkedAt.toISOString() : null,
     };
   }
+  // A Polling side registers nothing: there is no row to wait for.
+  if (i.mode !== 'webhook') return { status: 'not_applicable', reason: null, checkedAt: null };
+  // The worker only registers per_target connections, so a Webhook side on any other delivery never gets a row.
+  if (i.delivery !== 'per_target') {
+    return { status: 'skipped', reason: i.connectionReason ?? 'unavailable', checkedAt: null };
+  }
   if (i.connectionReason !== null) return { status: 'skipped', reason: i.connectionReason, checkedAt: null };
   return { status: 'pending', reason: null, checkedAt: null };
 }

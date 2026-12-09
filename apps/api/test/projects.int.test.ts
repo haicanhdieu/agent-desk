@@ -1887,6 +1887,17 @@ describe('connection health and Check now per side', () => {
     expect((await readDto(id)).registration).toEqual({ status: 'pending', reason: null, checkedAt: null });
   });
 
+  it('a Polling side with no row reads not_applicable, not pending', async () => {
+    const { id } = await single('polling');
+    expect((await readDto(id)).registration).toEqual({ status: 'not_applicable', reason: null, checkedAt: null });
+    const mixedId = (await mixed('webhook', 'polling')).id;
+    expect((await readDto(mixedId)).code?.registration).toEqual({
+      status: 'not_applicable',
+      reason: null,
+      checkedAt: null,
+    });
+  });
+
   it('a skipped row reads skipped with its reason', async () => {
     const { id, conn } = await single('webhook');
     await asOrg(

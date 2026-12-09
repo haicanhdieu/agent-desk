@@ -215,8 +215,28 @@ describe('sideRegistrationOf', () => {
     });
   });
 
-  it('a Polling side with no row is pending too', () => {
-    expect(sideRegistrationOf({ ...base, mode: 'polling', target: null }).status).toBe('pending');
+  it('a Polling side with no row is not_applicable, not pending', () => {
+    expect(sideRegistrationOf({ ...base, mode: 'polling', target: null })).toEqual({
+      status: 'not_applicable',
+      reason: null,
+      checkedAt: null,
+    });
+    expect(
+      sideRegistrationOf({ ...base, mode: 'polling', connectionReason: 'secret_missing', target: null }).status,
+    ).toBe('not_applicable');
+  });
+
+  it('a Webhook side on a connection that cannot deliver webhooks is skipped with a reason', () => {
+    expect(sideRegistrationOf({ ...base, delivery: 'none', target: null })).toEqual({
+      status: 'skipped',
+      reason: 'unavailable',
+      checkedAt: null,
+    });
+    expect(sideRegistrationOf({ ...base, delivery: 'none', connectionReason: 'no_permission', target: null })).toEqual({
+      status: 'skipped',
+      reason: 'no_permission',
+      checkedAt: null,
+    });
   });
 });
 
