@@ -674,7 +674,7 @@ export class ProjectsService {
     if (boardSaved) {
       const bound = await this.host.load(orgId, row.boardConnectionId);
       if (!bound) throw new NotFoundException('Connection not found');
-      toRegister.push({ side: 'board', bound, path: row.boardPath ?? row.repoPath });
+      toRegister.push({ side: 'board', bound, path: row.boardPath || row.repoPath });
     }
     if (codeSaved) {
       const bound = await this.host.load(orgId, row.codeConnectionId);
@@ -994,7 +994,7 @@ export class ProjectsService {
   private async sideHealth(tx: Tx, row: ProjectRow, side: TicketSide, oneConnection: boolean): Promise<TriggerSideDto> {
     const setting = sidesOf(row)[side];
     const connectionId = side === 'board' ? row.boardConnectionId : row.codeConnectionId;
-    const path = side === 'board' ? (row.boardPath ?? row.repoPath) : row.repoPath;
+    const path = side === 'board' ? row.boardPath || row.repoPath : row.repoPath;
     const [conn] = await tx.select().from(connections).where(eq(connections.id, connectionId)).limit(1);
     const provider = conn ? this.host.registry.get(conn.provider) : undefined;
     const facts = webhookFactsOf(conn, provider);
