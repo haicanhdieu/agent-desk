@@ -153,6 +153,25 @@ describe('AddMappingDialog', () => {
     expect(onActiveChange).toHaveBeenCalledWith(false);
   });
 
+  it('passes each keystroke in the typed field to the parent (BR-5)', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<AddMappingDialog {...props({ typed: { ...props().typed, active: true, value: '', onChange } })} />);
+    await user.type(screen.getByLabelText('GitHub login or id'), 'm');
+    expect(onChange).toHaveBeenCalledWith('m');
+  });
+
+  it('says no member matches when the Agent Desk user search finds nobody', async () => {
+    const user = userEvent.setup();
+    render(
+      <AddMappingDialog
+        {...props({ members: { ...props().members, query: 'zzq', options: [], total: 0, hasMore: false } })}
+      />,
+    );
+    await user.click(screen.getByLabelText('Agent Desk user'));
+    expect(screen.getByText('No member matches "zzq".')).toBeInTheDocument();
+  });
+
   it('shows the reauthorization banner, reads only and cannot save', () => {
     render(
       <AddMappingDialog {...props({ reauthorization: { connectionsHref: '/o/harbor-labs/settings/connections' } })} />,
