@@ -25,7 +25,7 @@ function directoryOf(exchanges: RecordedExchange[]): { part: DirectoryPart; seen
     return t.fetch(input, init);
   };
   const deps: PluginDeps = {
-    config: { GITHUB_APP_ID: '123', GITHUB_PRIVATE_KEY: PEM },
+    config: {},
     fetch: spy,
     now: () => new Date('2026-11-12T10:00:00Z'),
     publicOrigin: 'https://desk.test',
@@ -42,7 +42,12 @@ const token: ConnectionContext = {
   config: {},
   credential: { token: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz' },
 };
-const app: ConnectionContext = { connectionId: 'c2', externalId: '4242', config: {}, credential: {} };
+const app: ConnectionContext = {
+  connectionId: 'c2',
+  externalId: '4242',
+  config: { appId: '123' },
+  credential: { privateKey: PEM },
+};
 
 const octocat = { login: 'octocat', id: 583231, type: 'User', name: 'The Octocat' };
 const alice = { login: 'alice', id: 11, type: 'User' };

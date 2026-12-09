@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { CodePart, ConnectionContext, PluginDeps } from '@agentdesk/plugin-sdk';
 import { recordedTransport, type RecordedExchange } from '@agentdesk/plugin-sdk/testkit';
@@ -37,14 +37,7 @@ function spied(exchanges: RecordedExchange[]): { fetch: typeof fetch; seen: Seen
 
 function codeOf(fetchFn: typeof fetch, warnings: string[] = []): CodePart {
   const deps: PluginDeps = {
-    config: {
-      GITHUB_APP_ID: '123',
-      GITHUB_APP_SLUG: 'agent-desk',
-      GITHUB_PRIVATE_KEY: PEM.replace(/\n/g, '\\n'),
-      GITHUB_WEBHOOK_SECRET: 'whsec',
-      GITHUB_CLIENT_ID: 'cid',
-      GITHUB_CLIENT_SECRET: 'csecret',
-    },
+    config: {},
     fetch: fetchFn,
     now: () => NOW,
     publicOrigin: 'https://desk.test',
@@ -55,7 +48,12 @@ function codeOf(fetchFn: typeof fetch, warnings: string[] = []): CodePart {
   return code;
 }
 
-const appConn: ConnectionContext = { connectionId: 'c1', externalId: '4242', config: {}, credential: {} };
+const appConn: ConnectionContext = {
+  connectionId: 'c1',
+  externalId: '4242',
+  config: { appId: '123' },
+  credential: { privateKey: PEM },
+};
 const TOKEN = 'ghp_0123456789abcdefghijklmnopqrstuvwxyz';
 const tokenConn: ConnectionContext = {
   connectionId: 'c2',
@@ -124,6 +122,38 @@ describe('mintWorkspaceToken', () => {
       repositories: ['widgets'],
       permissions: { contents: 'write', pull_requests: 'write', issues: 'write' },
     });
+  });
+
+  it("mintWorkspaceToken uses ctx's App, and a new key in ctx is used at the next mint", async () => {
+    const next = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const nextPem = next.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const t = spied([mint, mint]);
+    const code = codeOf(t.fetch);
+    await code.mintWorkspaceToken(appConn, { repoPath: 'acme/widgets' });
+    await code.mintWorkspaceToken(
+      { ...appConn, config: { appId: '456' }, credential: { privateKey: nextPem } },
+      { repoPath: 'acme/widgets' },
+    );
+    const mints = t.seen.filter((s) => s.url.endsWith('/access_tokens'));
+    expect(mints).toHaveLength(2);
+    const parts = (s: { headers: Record<string, string> } | undefined): string[] =>
+      (s?.headers.authorization ?? '').replace('Bearer ', '').split('.');
+    const issOf = (s: { headers: Record<string, string> } | undefined): unknown =>
+      JSON.parse(Buffer.from(parts(s)[1] ?? '', 'base64url').toString('utf8')).iss;
+    expect(issOf(mints[0])).toBe('123');
+    expect(issOf(mints[1])).toBe('456');
+    const [h = '', b = '', sig = ''] = parts(mints[1]);
+    expect(createVerify('RSA-SHA256').update(`${h}.${b}`).verify(next.publicKey, Buffer.from(sig, 'base64url'))).toBe(
+      true,
+    );
+  });
+
+  it('an App connection with no stored key needs reauth, without a request', async () => {
+    const t = spied([mint]);
+    await expect(
+      codeOf(t.fetch).mintWorkspaceToken({ ...appConn, credential: {} }, { repoPath: 'acme/widgets' }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+    expect(t.seen).toEqual([]);
   });
 
   it('token connection mints the stored token', async () => {

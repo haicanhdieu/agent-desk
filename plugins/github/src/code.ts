@@ -104,7 +104,7 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
     const ref = safeRef(t.defaultBranch ?? 'main');
     try {
       const res = await client.request(
-        client.authFor(ctx),
+        client.authOf(ctx),
         'GET',
         `/repos/${owner}/${repo}/contents/${pathSegments(path)}`,
         { query: { ref } },
@@ -121,7 +121,7 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
     runnerTools: [], // `gh` stays baked into the runner image
 
     async listRepos(ctx): Promise<RepoInfo[]> {
-      const auth = client.authFor(ctx);
+      const auth = client.authOf(ctx);
       const isToken = auth.kind === 'bearer';
       const repos: RepoInfo[] = [];
       let next: string | undefined = isToken ? '/user/repos' : '/installation/repositories';
@@ -150,9 +150,10 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
       if (stored)
         return { token: stored, expiresAt: new Date(deps.now().getTime() + STORED_TOKEN_TTL_MS).toISOString() };
       if (!DIGITS.test(ctx.externalId)) throw new PluginError('reauth');
+      const app = client.appAuthOf(ctx);
       let res: ApiResult;
       try {
-        res = await client.request({ kind: 'app' }, 'POST', `/app/installations/${ctx.externalId}/access_tokens`, {
+        res = await client.request(app, 'POST', `/app/installations/${ctx.externalId}/access_tokens`, {
           body: {
             repositories: [repo],
             permissions: { contents: 'write', pull_requests: 'write', issues: 'write' },
@@ -223,7 +224,7 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
 
       const variables: Record<string, string | number> = { owner, repo };
       numbers.forEach((n, i) => (variables[`n${i}`] = n));
-      const res = await client.request(client.authFor(ctx), 'POST', '/graphql', {
+      const res = await client.request(client.authOf(ctx), 'POST', '/graphql', {
         body: { query: prStatesQuery(numbers.length), variables },
       });
       const body = client.parse(GraphqlBody, res.data);
@@ -267,7 +268,7 @@ export function createCodePart(deps: PluginDeps, client: GithubClient): CodePart
       const { owner, repo } = splitRepoPath(repoPath);
       // The branch comes from the runner: a name that could be read as an option has no change request to find.
       if (!isSafeRef(branch)) return null;
-      const res = await client.request(client.authFor(ctx), 'GET', `/repos/${owner}/${repo}/pulls`, {
+      const res = await client.request(client.authOf(ctx), 'GET', `/repos/${owner}/${repo}/pulls`, {
         query: { head: `${owner}:${branch}`, state: 'open', per_page: 1 },
       });
       const pr = client.parse(PullList, res.data)[0];

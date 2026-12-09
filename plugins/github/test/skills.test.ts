@@ -38,12 +38,7 @@ function spied(exchanges: RecordedExchange[]): { fetch: typeof fetch; seen: Seen
 
 function codeOf(fetchFn: typeof fetch): CodePart {
   const deps: PluginDeps = {
-    config: {
-      GITHUB_APP_ID: '123',
-      GITHUB_PRIVATE_KEY: PEM.replace(/\n/g, '\\n'),
-      GITHUB_CLIENT_ID: 'cid',
-      GITHUB_CLIENT_SECRET: 'csecret',
-    },
+    config: {},
     fetch: fetchFn,
     now: () => NOW,
     publicOrigin: 'https://desk.test',
@@ -54,7 +49,12 @@ function codeOf(fetchFn: typeof fetch): CodePart {
   return code;
 }
 
-const conn: ConnectionContext = { connectionId: 'c1', externalId: '4242', config: {}, credential: {} };
+const conn: ConnectionContext = {
+  connectionId: 'c1',
+  externalId: '4242',
+  config: { appId: '123' },
+  credential: { privateKey: PEM },
+};
 const target: RepoTarget = { repoPath: 'acme/widgets' };
 const mint: RecordedExchange = {
   method: 'POST',

@@ -66,7 +66,7 @@ describe('GitHub provider contract', () => {
       return t.fetch(input, init);
     };
     const deps: PluginDeps = {
-      config: { GITHUB_WEBHOOK_SECRET: SECRET, GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' },
+      config: {},
       fetch: hooksFetch,
       now: () => new Date('2026-11-12T10:00:00Z'),
       publicOrigin: 'https://desk.test',
@@ -117,11 +117,26 @@ describe('GitHub provider contract', () => {
     expect(report.checks.map((c) => c.name)).toContain('registering twice creates one hook');
   });
 
+  it('the manifest declares the App setup fields and the testkit accepts it', () => {
+    const app = githubManifest.connect.find((m) => m.id === 'app');
+    expect(app?.kind).toBe('redirect');
+    expect(app && 'setup' in app ? app.setup?.map((f) => [f.key, f.type, f.optional ?? false]) : null).toEqual([
+      ['appId', 'text', false],
+      ['slug', 'text', false],
+      ['privateKey', 'secret-file', false],
+      ['clientId', 'text', true],
+      ['clientSecret', 'secret', true],
+      ['webhookSecret', 'secret', true],
+    ]);
+    expect(githubManifest.contractVersion).toBe('2.1.0');
+  });
+
   it('manifest carries a short webhookTip and an https docsUrl', () => {
     expect(githubManifest.webhookTip?.length).toBeLessThanOrEqual(200);
     expect(githubManifest.webhookTip).toBe(
-      "Webhooks need admin rights on the repository. With the GitHub App, the deployment's GITHUB_WEBHOOK_SECRET must be set.",
+      "Webhooks need admin rights on the repository. For the project's App, enter its webhook secret when you connect.",
     );
+    expect(githubManifest.webhookTip).not.toContain('GITHUB_WEBHOOK_SECRET');
     expect(githubManifest.docsUrl?.startsWith('https://')).toBe(true);
     expect(githubManifest.docsUrl).toMatch(/docs\/runbooks\/connect-github-app-local\.md$/);
   });

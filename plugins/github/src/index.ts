@@ -15,11 +15,11 @@ export const githubProvider: ProviderPackage = {
   manifest: githubManifest,
   config: GithubConfigSchema,
   create(deps) {
-    const config = readGithubConfig(deps.config);
-    const client = new GithubClient(deps, config);
+    readGithubConfig(deps.config);
+    const client = new GithubClient(deps);
     return {
       connect: createConnectPart(client),
-      webhook: createWebhookPart(config.GITHUB_WEBHOOK_SECRET),
+      webhook: createWebhookPart(),
       code: createCodePart(deps, client),
       board: createBoardPart(deps, client),
       directory: createDirectoryPart(client),

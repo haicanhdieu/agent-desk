@@ -1,7 +1,6 @@
 import { createSign } from 'node:crypto';
 import { z } from 'zod';
 import { PluginError, type ConnectionContext, type PluginDeps } from '@agentdesk/plugin-sdk';
-import { privateKeyPem, type GithubConfig } from './config';
 
 export const API_ORIGIN = 'https://api.github.com';
 const OAUTH_TOKEN_URL = 'https://github.com/login/oauth/access_token';
@@ -9,8 +8,19 @@ const API_HOST = 'api.github.com';
 const TOKEN_SKEW_MS = 60_000;
 const DIGITS = /^\d+$/;
 
-/** Who a request is made as: a stored token, the deployment App itself, or one App installation. */
-export type Auth = { kind: 'bearer'; token: string } | { kind: 'app' } | { kind: 'installation'; id: string };
+/**
+ * Who a request is made as: a stored token, a project's own App (signed with its key), or one installation of that App.
+ * The App id and key travel in the value, so two connections with different Apps never share a credential.
+ */
+export type Auth =
+  | { kind: 'bearer'; token: string }
+  | { kind: 'app'; appId: string; privateKey: string }
+  | { kind: 'installation'; id: string; appId: string; privateKey: string };
+
+/** The PEM as a file may hold it: CRLF line ends or no trailing newline are accepted. */
+export function normalizePem(pem: string): string {
+  return `${pem.replace(/\r\n?/g, '\n').trim()}\n`;
+}
 
 export interface ApiResult {
   status: number;
@@ -115,39 +125,62 @@ export function splitRepoPath(repoPath: string): { owner: string; repo: string }
 export class GithubClient {
   private readonly installationTokens = new Map<string, { token: string; expiresAt: number }>();
 
-  constructor(
-    private readonly deps: PluginDeps,
-    readonly config: GithubConfig,
-  ) {}
+  constructor(private readonly deps: PluginDeps) {}
 
-  /** A stored token (token and person connections), else the App installation named by the connection. */
-  authFor(ctx: ConnectionContext): Auth {
-    const token = ctx.credential.token;
-    return token ? { kind: 'bearer', token } : { kind: 'installation', id: ctx.externalId };
+  /** The App id and key a connection stores; an App connection without them has to be reconnected. */
+  private appOf(ctx: ConnectionContext): { appId: string; privateKey: string } {
+    const appId = ctx.config.appId;
+    const privateKey = ctx.credential.privateKey;
+    if (typeof appId !== 'string' || !DIGITS.test(appId) || !privateKey) throw new PluginError('reauth');
+    return { appId, privateKey };
   }
 
-  private appJwt(): string {
-    const appId = this.config.GITHUB_APP_ID;
-    const pem = privateKeyPem(this.config);
-    if (!appId || !pem) throw new PluginError('unavailable');
+  /** A stored token (token connections), else the installation of the connection's own App. */
+  authOf(ctx: ConnectionContext): Auth {
+    const token = ctx.credential.token;
+    if (token) return { kind: 'bearer', token };
+    return { kind: 'installation', id: ctx.externalId, ...this.appOf(ctx) };
+  }
+
+  /** The connection's App itself, for the calls only the App can make (an installation's own record). */
+  appAuthOf(ctx: ConnectionContext): Extract<Auth, { kind: 'app' }> {
+    return { kind: 'app', ...this.appOf(ctx) };
+  }
+
+  /** @deprecated use authOf; kept for the callers outside this task's files. */
+  authFor(ctx: ConnectionContext): Auth {
+    return this.authOf(ctx);
+  }
+
+  /** A short App JWT. `iat` and `exp` come from the injected clock. */
+  appJwt(appId: string, privateKey: string): string {
+    if (!DIGITS.test(appId) || !privateKey) throw new PluginError('reauth');
     const iat = Math.floor(this.deps.now().getTime() / 1000);
     const enc = (v: unknown): string => Buffer.from(JSON.stringify(v)).toString('base64url');
     const signingInput = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iat: iat - 60, exp: iat + 540, iss: appId })}`;
     try {
-      return `${signingInput}.${createSign('RSA-SHA256').update(signingInput).sign(pem).toString('base64url')}`;
+      const sig = createSign('RSA-SHA256').update(signingInput).sign(normalizePem(privateKey)).toString('base64url');
+      return `${signingInput}.${sig}`;
     } catch {
-      throw new PluginError('unavailable');
+      // A key that cannot sign is the owner's to replace; the key never travels in the error.
+      throw new PluginError('reauth');
     }
   }
 
-  private async installationToken(id: string): Promise<string> {
+  private async installationToken(auth: Extract<Auth, { kind: 'installation' }>): Promise<string> {
+    const { id } = auth;
     if (!DIGITS.test(id)) throw new PluginError('reauth');
-    const cached = this.installationTokens.get(id);
+    const cacheKey = `${auth.appId}:${id}`;
+    const cached = this.installationTokens.get(cacheKey);
     const now = this.deps.now().getTime();
     if (cached && cached.expiresAt - TOKEN_SKEW_MS > now) return cached.token;
     let res: ApiResult;
     try {
-      res = await this.request({ kind: 'app' }, 'POST', `/app/installations/${id}/access_tokens`);
+      res = await this.request(
+        { kind: 'app', appId: auth.appId, privateKey: auth.privateKey },
+        'POST',
+        `/app/installations/${id}/access_tokens`,
+      );
     } catch (e) {
       // The installation was removed or suspended: the owner has to reconnect.
       if (e instanceof PluginError && e.code === 'not_found') throw new PluginError('reauth', { upstreamStatus: 404 });
@@ -156,7 +189,7 @@ export class GithubClient {
     const parsed = InstallationToken.safeParse(res.data);
     if (!parsed.success) throw new PluginError('unavailable');
     const expiresAt = Date.parse(parsed.data.expires_at);
-    this.installationTokens.set(id, {
+    this.installationTokens.set(cacheKey, {
       token: parsed.data.token,
       expiresAt: Number.isFinite(expiresAt) ? expiresAt : now,
     });
@@ -165,8 +198,8 @@ export class GithubClient {
 
   private async bearer(auth: Auth): Promise<string> {
     if (auth.kind === 'bearer') return auth.token;
-    if (auth.kind === 'app') return this.appJwt();
-    return this.installationToken(auth.id);
+    if (auth.kind === 'app') return this.appJwt(auth.appId, auth.privateKey);
+    return this.installationToken(auth);
   }
 
   async request(
@@ -218,19 +251,16 @@ export class GithubClient {
     return this.parse(GithubUser, res.data);
   }
 
-  /** The OAuth client of the deployment, or `unavailable` when it is not configured. */
-  oauthClient(): { clientId: string; clientSecret: string } {
-    const { GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = this.config;
-    if (!clientId || !clientSecret) throw new PluginError('unavailable');
-    return { clientId, clientSecret };
-  }
-
   /** Exchanges the GitHub App's installation callback code. GitHub answers 200 with `error` for a refused grant. */
-  async oauthExchange(grant: { code: string; redirectUri: string }): Promise<OAuthResult> {
-    const { clientId, clientSecret } = this.oauthClient();
+  async oauthExchange(grant: {
+    clientId: string;
+    clientSecret: string;
+    code: string;
+    redirectUri: string;
+  }): Promise<OAuthResult> {
     const body = {
-      client_id: clientId,
-      client_secret: clientSecret,
+      client_id: grant.clientId,
+      client_secret: grant.clientSecret,
       code: grant.code,
       redirect_uri: grant.redirectUri,
     };
