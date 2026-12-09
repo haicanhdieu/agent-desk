@@ -19,6 +19,12 @@ describe('PluginError', () => {
     expect(e).toBeInstanceOf(Error);
   });
 
+  it('keeps the field of a setup_field_invalid conflict', () => {
+    const e = new PluginError('conflict', { reason: 'setup_field_invalid', field: 'appId' });
+    expect(e.reason).toBe('setup_field_invalid');
+    expect(e.field).toBe('appId');
+  });
+
   it('isPluginError recognises only PluginError instances', () => {
     expect(isPluginError(new PluginError('reauth'))).toBe(true);
     expect(isPluginError(new Error('reauth'))).toBe(false);

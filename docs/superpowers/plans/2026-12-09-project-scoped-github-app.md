@@ -163,11 +163,11 @@ graph LR
 - Produces (`errors.ts`): a setup-field failure is `new PluginError('conflict', { reason: 'setup_field_invalid' })` plus a `field` detail; add `'setup_field_invalid'` to `PluginErrorReason` and `field?: string` to `PluginErrorDetails`/`PluginError` (Agent call, see OPEN: `errors.ts` is outside the spec tree).
 - Produces (`version.ts`): `CONTRACT_VERSION = '2.1.0'`.
 
-- [ ] **Step 1: Write failing tests.** `schemas.test.ts`: `a redirect method with setup fields parses`; `secret-file with accept ".pem" and maxBytes 16384 parses`; `accept on a text field is refused`; `pattern "[" is refused`; `CompletedConnection with webhookSecret and displayValues parses`; `displayValues label over 40 chars is refused`; `CONTRACT_VERSION is 2.1.0`; `a 2.0.0 manifest still parses` (additive). `testkit.test.ts`: `a plugin without setup still passes the contract checks`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk test`; expect FAIL.
-- [ ] **Step 3: Implement** the schemas, interface members, error detail and version.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/plugin-sdk test` and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-sdk): add connect setup fields, secret-file and display values (2.1.0)`.
+- [x] **Step 1: Write failing tests.** `schemas.test.ts`: `a redirect method with setup fields parses`; `secret-file with accept ".pem" and maxBytes 16384 parses`; `accept on a text field is refused`; `pattern "[" is refused`; `CompletedConnection with webhookSecret and displayValues parses`; `displayValues label over 40 chars is refused`; `CONTRACT_VERSION is 2.1.0`; `a 2.0.0 manifest still parses` (additive). `testkit.test.ts`: `a plugin without setup still passes the contract checks`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk test`; expect FAIL.
+- [x] **Step 3: Implement** the schemas, interface members, error detail and version.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/plugin-sdk test` and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-sdk): add connect setup fields, secret-file and display values (2.1.0)`.
 
 ### Task 2: Contracts: project connection routes, project-level permissions, problem and connection schemas
 

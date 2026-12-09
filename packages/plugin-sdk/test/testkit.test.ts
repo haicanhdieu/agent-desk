@@ -247,6 +247,12 @@ describe('webhook target checks', () => {
 });
 
 describe('runContractChecks', () => {
+  it('a plugin without setup still passes the contract checks', async () => {
+    expect(manifest.connect.some((m) => m.kind === 'redirect' && m.setup !== undefined)).toBe(false);
+    const report = await runContractChecks({ pkg: stubPackage(), deps, fixtures });
+    expect(failed(report)).toEqual([]);
+  });
+
   it('a well-formed stub package passes every check', async () => {
     const report = await runContractChecks({ pkg: stubPackage(), deps, fixtures });
     expect(report.failures).toEqual([]);

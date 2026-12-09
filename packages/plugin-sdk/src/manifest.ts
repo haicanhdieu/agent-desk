@@ -2,18 +2,42 @@ import { z } from 'zod';
 import { ProviderIdSchema } from './ids';
 import { IntakeModeSchema } from './values';
 
-export const ConnectFieldSchema = z.object({
-  key: z.string().min(1),
-  label: z.string().min(1),
-  type: z.enum(['text', 'url', 'secret']),
-  example: z.string().optional(),
-});
+export const ConnectFieldSchema = z
+  .object({
+    key: z.string().min(1),
+    label: z.string().min(1),
+    type: z.enum(['text', 'url', 'secret', 'secret-file']),
+    example: z.string().optional(),
+    /** File picker filter (`.pem`); `secret-file` only. */
+    accept: z.string().min(1).optional(),
+    /** Largest accepted file in bytes; `secret-file` only. */
+    maxBytes: z.number().int().positive().optional(),
+    optional: z.boolean().optional(),
+    /** A regular expression source the value must match. */
+    pattern: z.string().refine(isRegExpSource, 'not a valid regular expression').optional(),
+    messages: z
+      .object({
+        required: z.string().min(1).optional(),
+        invalid: z.string().min(1).optional(),
+        mismatch: z.string().min(1).optional(),
+      })
+      .optional(),
+  })
+  .refine((f) => f.type === 'secret-file' || (f.accept === undefined && f.maxBytes === undefined), {
+    message: 'accept and maxBytes only apply to a secret-file field',
+  });
 export type ConnectField = z.infer<typeof ConnectFieldSchema>;
 
 const methodBase = { id: z.string().min(1), label: z.string().min(1), description: z.string().min(1) };
 
 export const ConnectMethodSchema = z.discriminatedUnion('kind', [
-  z.object({ ...methodBase, kind: z.literal('redirect'), actsAsPerson: z.boolean() }),
+  z.object({
+    ...methodBase,
+    kind: z.literal('redirect'),
+    actsAsPerson: z.boolean(),
+    /** Inputs collected before the redirect (for example a project's own App). */
+    setup: z.array(ConnectFieldSchema).min(1).optional(),
+  }),
   z.object({
     ...methodBase,
     kind: z.literal('form'),

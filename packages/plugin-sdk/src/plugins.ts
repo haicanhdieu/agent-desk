@@ -30,12 +30,18 @@ export interface PluginDeps {
 }
 
 export interface ConnectPart {
-  startConnect(i: { methodId: string; state: string; redirectUri: string }): Promise<{ url: string }>;
+  startConnect(i: {
+    methodId: string;
+    state: string;
+    redirectUri: string;
+    setup?: Record<string, string>;
+  }): Promise<{ url: string }>;
   completeConnect(i: {
     methodId: string;
     params?: Record<string, string>;
     fields?: Record<string, string>;
     redirectUri: string;
+    setup?: Record<string, string>;
   }): Promise<CompletedConnection>;
   checkConnection(ctx: ConnectionContext): Promise<'ok' | 'reauth' | 'unavailable'>;
   /**

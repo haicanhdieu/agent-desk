@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CONTRACT_VERSION,
+  CompletedConnectionSchema,
   ConnectMethodSchema,
   ProviderIdSchema,
   ProviderManifestSchema,
@@ -67,9 +68,68 @@ describe('ProviderManifestSchema', () => {
     expect(ProviderManifestSchema.safeParse({ ...githubManifest, offers }).success).toBe(false);
   });
 
-  it('accepts contractVersion 2.0.0', () => {
+  it('a 2.0.0 manifest still parses', () => {
     expect(ProviderManifestSchema.safeParse({ ...githubManifest, contractVersion: '2.0.0' }).success).toBe(true);
-    expect(CONTRACT_VERSION).toBe('2.0.0');
+  });
+});
+
+describe('ConnectMethodSchema setup fields', () => {
+  const redirect = {
+    id: 'app',
+    label: 'Install the App',
+    description: 'Agent Desk acts as an app.',
+    kind: 'redirect',
+    actsAsPerson: false,
+  };
+
+  it('a redirect method with setup fields parses', () => {
+    const setup = [
+      { key: 'appId', label: 'App ID', type: 'text', pattern: '^[0-9]+$', messages: { invalid: 'Digits only' } },
+    ];
+    const parsed = ConnectMethodSchema.safeParse({ ...redirect, setup });
+    expect(parsed.success && parsed.data.kind === 'redirect' && parsed.data.setup?.[0]?.key).toBe('appId');
+  });
+
+  it('secret-file with accept ".pem" and maxBytes 16384 parses', () => {
+    const setup = [{ key: 'pem', label: 'Private key', type: 'secret-file', accept: '.pem', maxBytes: 16384 }];
+    expect(ConnectMethodSchema.safeParse({ ...redirect, setup }).success).toBe(true);
+  });
+
+  it('accept on a text field is refused', () => {
+    const setup = [{ key: 'name', label: 'Name', type: 'text', accept: '.pem' }];
+    expect(ConnectMethodSchema.safeParse({ ...redirect, setup }).success).toBe(false);
+  });
+
+  it('pattern "[" is refused', () => {
+    const setup = [{ key: 'name', label: 'Name', type: 'text', pattern: '[' }];
+    expect(ConnectMethodSchema.safeParse({ ...redirect, setup }).success).toBe(false);
+  });
+});
+
+describe('CompletedConnectionSchema', () => {
+  const completed = {
+    externalId: 'acct',
+    accountName: 'Acct',
+    capabilities: { code: true, board: true },
+    config: {},
+    credential: { token: 'tok_0123456789abcdef' },
+    actingAs: null,
+    manageUrl: null,
+  };
+
+  it('CompletedConnection with webhookSecret and displayValues parses', () => {
+    const parsed = CompletedConnectionSchema.safeParse({
+      ...completed,
+      webhookSecret: 'a'.repeat(32),
+      displayValues: [{ label: 'App ID', value: '123' }],
+    });
+    expect(parsed.success && parsed.data.displayValues?.[0]?.label).toBe('App ID');
+    expect(CompletedConnectionSchema.safeParse(completed).success).toBe(true);
+  });
+
+  it('displayValues label over 40 chars is refused', () => {
+    const displayValues = [{ label: 'x'.repeat(41), value: '1' }];
+    expect(CompletedConnectionSchema.safeParse({ ...completed, displayValues }).success).toBe(false);
   });
 });
 
@@ -122,8 +182,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.0.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.0.0');
+  it('CONTRACT_VERSION is 2.1.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.1.0');
   });
 });
 
