@@ -40,9 +40,7 @@ function appLevelPackage(): ReturnType<typeof stubProviderPackage> {
     ...pkg,
     manifest: {
       ...pkg.manifest,
-      connect: [
-        { id: 'app', label: 'App', description: 'Install the app', kind: 'redirect', fields: [], actsAsPerson: false },
-      ],
+      connect: [{ id: 'app', label: 'App', description: 'Install the app', kind: 'redirect', actsAsPerson: false }],
     },
   };
 }

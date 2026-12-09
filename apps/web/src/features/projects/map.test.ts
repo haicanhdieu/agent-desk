@@ -517,7 +517,7 @@ describe('a Webhook side without a hook', () => {
     expect(
       worseSideStatus(
         mixed,
-        { ...project, codeTriggerMode: 'polling', codePollIntervalSeconds: 900, boardProvider: 'jira' },
+        { ...project, codePollIntervalSeconds: 900, boardProvider: 'jira' },
         now,
         providerFixtures,
       ),
@@ -530,12 +530,9 @@ describe('refusedReasonOf', () => {
     new ApiError({ status: 400, type: 'about:blank', title: 'Bad request', errors });
 
   it('reads the reason first', () => {
-    expect(
-      refusedReasonOf(
-        refused([{ pointer: '/boardTriggerMode', detail: 'd', reason: 'no_permission' }]),
-        '/boardTriggerMode',
-      ),
-    ).toBe('no_permission');
+    // The wire issue carries a reason beside the typed pointer and detail; a variable is not an excess-checked literal.
+    const issue = { pointer: '/boardTriggerMode', detail: 'd', reason: 'no_permission' };
+    expect(refusedReasonOf(refused([issue]), '/boardTriggerMode')).toBe('no_permission');
   });
 
   it('falls back to the detail when there is no reason', () => {
