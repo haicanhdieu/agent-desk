@@ -111,6 +111,8 @@ const HARD_TIMER_REASON = 'the pod could not start';
 const LOGS_TIMEOUT_MARGIN_SECONDS = 300;
 /** Marks runs that refresh their token, so a run started before this existed replays unchanged. */
 const TOKEN_REFRESH_PATCH = 'token-refresh';
+/** A refresh that needs a reconnect keeps the loop on its slow schedule; a history without the marker still ends it there. */
+const TOKEN_REFRESH_REAUTH_PATCH = 'token-refresh-reauth';
 /** Marks runs whose cleanup deletes the run volume, so a run already in `finalize` at deploy time replays unchanged. */
 const RUN_VOLUME_PATCH = 'run-volume';
 /** Marks runs whose `ending` has a deadline (then the Job is deleted), so a run already `ending` at deploy time replays unchanged. */
@@ -1482,7 +1484,11 @@ async function refreshTokenWhileRunning(
         if (isCancellation(err)) return;
         failures += 1;
         log.warn('workspace token refresh failed', { error: errorKind(err), failures });
-        if (err instanceof ActivityFailure && err.cause instanceof ApplicationFailure && err.cause.nonRetryable) return;
+        if (err instanceof ActivityFailure && err.cause instanceof ApplicationFailure && err.cause.nonRetryable) {
+          // A rejected credential clears when the person reconnects: keep trying, slowly, until then.
+          if (err.cause.type === 'ProviderReauthRequired' && patched(TOKEN_REFRESH_REAUTH_PATCH)) continue;
+          return;
+        }
       }
     }
   } catch (err) {

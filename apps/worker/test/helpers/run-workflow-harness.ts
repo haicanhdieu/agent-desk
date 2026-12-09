@@ -91,6 +91,8 @@ export interface Script {
   refreshFailFirst?: number;
   /** Every refreshWorkspaceToken attempt throws a non-retryable error. */
   refreshFailsForGood?: boolean;
+  /** While true, every refreshWorkspaceToken attempt throws a non-retryable ProviderReauthRequired (the connection needs a reconnect). Set it to false to stand for the reconnect. */
+  refreshNeedsReconnect?: boolean;
   /** How long parkRun says the session is kept (seconds from `at`); unset means nothing is kept (null expiry). */
   parkKeepSeconds?: number;
   /** What createRunSecretAndJob and refreshWorkspaceToken report as the next refresh delay (seconds). */
@@ -212,9 +214,13 @@ export function activities(): RunActivities {
       const s = script(ctx.runId);
       s.calls.push('refreshWorkspaceToken');
       if (s.refreshFailsForGood) throw ApplicationFailure.nonRetryable('the run Secret is gone');
+      if (s.refreshNeedsReconnect) {
+        throw ApplicationFailure.nonRetryable('the connection needs to be reconnected', 'ProviderReauthRequired');
+      }
       if (s.refreshFailFirst !== undefined && count(s, 'refreshWorkspaceToken') <= s.refreshFailFirst) {
         throw new Error('transient');
       }
+      s.calls.push('refreshWorkspaceToken:ok');
       return s.plannedRefreshSeconds === undefined ? undefined : { nextRefreshSeconds: s.plannedRefreshSeconds };
     },
     async createRunSecretAndJob(ctx, opts) {
