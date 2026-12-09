@@ -668,9 +668,9 @@ test.describe('BR-22: the project menu by role', () => {
       const menu = projectMenu(page);
       await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
-      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
-      // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
-      await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
+      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
+      // Limits needs project:update: a member or viewer has no Configure or Access group.
+      await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
       await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
     }
   });
@@ -683,9 +683,9 @@ test.describe('BR-22: the project menu by role', () => {
     await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
     const menu = projectMenu(page);
     await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
-    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
-    // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
+    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
+    // Limits needs project:update: a member or viewer has no Configure or Access group.
+    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
     await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
   });
 });
@@ -705,9 +705,9 @@ test.describe('BR-24: the project menu follows each project and org grant', () =
     await page.getByRole('dialog', { name: 'Projects' }).getByRole('link', { name: 'invoicer-web' }).click();
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/p/${P2}/runs$`));
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
-    // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
+    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
+    // Limits needs project:update: a member or viewer has no Configure or Access group.
+    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
     await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
   });
 
@@ -725,8 +725,8 @@ test.describe('BR-24: the project menu follows each project and org grant', () =
     await expect(page).toHaveURL(/\/o\/acme\/p\/[^/]+\/runs/);
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    // A member reads Limits (BR-5, resource limits): the Configure group holds only it, with no Access group.
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
+    // A member has no Limits (it needs project:update), so there is no Configure or Access group.
+    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
     await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: /^Switch scope, currently organization/ }).click();
@@ -1952,9 +1952,9 @@ test.describe('BR-7, BR-23 and BR-24 on the run page', () => {
       await expandButton(page).click();
       const menu = projectMenu(page);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
-      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
-      // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
-      await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
+      await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
+      // Limits needs project:update: a member or viewer has no Configure or Access group.
+      await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
       await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
     }
   });
@@ -1969,9 +1969,9 @@ test.describe('BR-7, BR-23 and BR-24 on the run page', () => {
     await expandButton(page).click();
     const menu = projectMenu(page);
     await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
-    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
-    // Limits is read-only usage for anyone who can read the project (BR-5, resource limits): Configure holds only it.
-    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(1);
+    await expect.poll(() => menuLabels(menu)).toEqual(['All projects', 'Runs', 'Open repository']);
+    // Limits needs project:update: a member or viewer has no Configure or Access group.
+    await expect(menu.getByText('Configure', { exact: true })).toHaveCount(0);
     await expect(menu.getByText('Access', { exact: true })).toHaveCount(0);
   });
 });
