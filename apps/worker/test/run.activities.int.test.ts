@@ -3020,6 +3020,126 @@ describe('run activities on the plugin host', () => {
     }
     expect(await kube.readSecret(`run-${runId}`)).toBeNull();
   });
+
+  describe('the repository a run started in', () => {
+    const REASON = "this run's repository is no longer the project's";
+    const setCodeSide = (connectionId: string | null, repoPath: string) =>
+      asOwner((c) =>
+        c.query('update projects set code_connection_id = $2, repo_path = $3 where id = $1', [
+          splitProject,
+          connectionId,
+          repoPath,
+        ]),
+      );
+    const stampOf = async (runId: string) => {
+      const row = (await load(runId)).run;
+      return { codeConnectionId: row?.codeConnectionId ?? null, repoPath: row?.repoPath ?? null };
+    };
+    const otherConnection = async (): Promise<string> =>
+      asOwner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+           values ($1, 'fake', '{"code":true,"board":false}', $2, 'other', $3) returning id`,
+          [ORG, `other-code-${Math.random()}`, splitProject],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+    afterEach(() => setCodeSide(codeConnection, 'dev/demo'));
+
+    /** Starts the run, then parks it as the workflow does, so only the resume is left to try. */
+    const startedAndParked = async () => {
+      const runId = await seedSplitRun('board', 'FB-10');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      await acts.deleteJob(ctx);
+      seen.mints.length = 0;
+      return { runId, ctx, acts };
+    };
+
+    it('the first start records the code connection and repository of the project on the run, once', async () => {
+      const runId = await seedSplitRun('board', 'FB-10');
+      const ctx = await ctxFor(runId);
+      expect(await stampOf(runId)).toEqual({ codeConnectionId: null, repoPath: null });
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      expect(await stampOf(runId)).toEqual({ codeConnectionId: codeConnection, repoPath: 'dev/demo' });
+      // A retried first start after the project moved on keeps the first stamp.
+      const other = await otherConnection();
+      await setCodeSide(other, 'dev/other');
+      await acts.createRunSecretAndJob(ctx).catch(() => undefined);
+      expect(await stampOf(runId)).toEqual({ codeConnectionId: codeConnection, repoPath: 'dev/demo' });
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
+
+    it('the same repository re-selected resumes and mints from it', async () => {
+      const { runId, ctx, acts } = await startedAndParked();
+      // Disconnected and selected again: the same connection and path are the same repository.
+      await setCodeSide(null, '');
+      await setCodeSide(codeConnection, 'dev/demo');
+      await acts.createRunSecretAndJob(ctx, { resume: true });
+      expect(seen.mints).toEqual([{ connectionId: codeConnection, repoPath: 'dev/demo' }]);
+      expect((await kube.podEnv(`run-${runId}`))?.RUN_MODE).toBe('resume');
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
+
+    it.each([
+      ['another connection', async () => setCodeSide(await otherConnection(), 'dev/demo')],
+      ['another path on the same connection', () => setCodeSide(codeConnection, 'dev/other')],
+      ['no repository connected any more', () => setCodeSide(null, '')],
+    ])('a resume after %s is refused with the reason, nothing minted and nothing created', async (_name, change) => {
+      const { runId, ctx, acts } = await startedAndParked();
+      await change();
+      const err = await acts.createRunSecretAndJob(ctx, { resume: true }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect((err as ApplicationFailure).message).toBe(REASON);
+      expect(seen.mints).toEqual([]);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+      await acts.deleteRunVolume(ctx);
+    });
+
+    it('a run that never started has no stamp and so no check', async () => {
+      const runId = await seedSplitRun('board', 'FB-11');
+      const ctx = await ctxFor(runId);
+      const other = await otherConnection();
+      await setCodeSide(other, 'dev/other');
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx, { resume: true });
+      expect(seen.mints).toEqual([{ connectionId: other, repoPath: 'dev/other' }]);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
+  });
+
+  it('BR-27: a refresh that needs a reconnect fails for good but keeps the Secret; after the reconnect the next refresh restores git', async () => {
+    const runId = await seedSplitRun('board', 'FB-12');
+    const ctx = await ctxFor(runId);
+    const { host } = rotatingHost();
+    const acts = createRunActivities(deps({ host }));
+    await acts.createRunSecretAndJob(ctx);
+    const name = `run-${runId}`;
+    const before = await kube.readSecret(name);
+
+    mintFailure = new ProviderReauthRequiredError();
+    const err = await acts.refreshWorkspaceToken(ctx).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as ApplicationFailure).type).toBe('ProviderReauthRequired');
+    // The run keeps what it has: the Secret and the pod are untouched.
+    expect(await kube.readSecret(name)).toEqual(before);
+    expect(await kube.getRunPod(name)).not.toBeNull();
+
+    mintFailure = null;
+    await acts.refreshWorkspaceToken(ctx);
+    expect((await kube.readSecret(name))?.['workspace-token']).not.toBe(before?.['workspace-token']);
+    expect((await kube.readSecret(name))?.['workspace-token']).toMatch(/^ghs_rotated/);
+    await acts.deleteJob(ctx);
+    await acts.deleteRunVolume(ctx);
+  });
 });
 
 describe('postComment finish after a re-open', () => {
