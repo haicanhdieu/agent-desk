@@ -517,11 +517,11 @@ graph LR
 
 - Produces (`user-mappings.service.ts`): `list(orgId, projectId, connectionId, q)`, `create(orgId, actorUserId, projectId, connectionId, body)`, `remove(orgId, actorUserId, projectId, connectionId, mappingId)`, `providerUsers(orgId, projectId, connectionId, search)`; `requireConnection(orgId, projectId, connectionId)` 404 unless `owner_project_id = projectId`; mapping changes audited on the project. Replaces Task 2's mapping placeholders; the org handlers stay until Task 23.
 
-- [ ] **Step 1: Write failing tests.** `user-mappings.int.test.ts`: BR-26 `a mapping applies to its connection only`; it.each route x role over the four routes (member and viewer 403 before lookup, P1 admin 404 on P2, cross-org 404, org admin allowed); BR-37 `a mapping change is in the project audit`. `provider-user-mappings.int.test.ts`: `mappings of another project's connection are not visible under withOrg plus the project filter`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- user-mappings` and `pnpm --filter @agentdesk/db test:integration -- provider-user-mappings`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 commands and `pnpm --filter @agentdesk/api exec vitest run src/user-mappings`; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): provider-user mappings under the project`.
+- [x] **Step 1: Write failing tests.** `user-mappings.int.test.ts`: BR-26 `a mapping applies to its connection only`; it.each route x role over the four routes (member and viewer 403 before lookup, P1 admin 404 on P2, cross-org 404, org admin allowed); BR-37 `a mapping change is in the project audit`. `provider-user-mappings.int.test.ts`: `mappings of another project's connection are not visible under withOrg plus the project filter`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- user-mappings` and `pnpm --filter @agentdesk/db test:integration -- provider-user-mappings`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 commands and `pnpm --filter @agentdesk/api exec vitest run src/user-mappings`; expect PASS.
+- [x] **Step 5: Commit** `feat(api): provider-user mappings under the project`.
 
 ### Task 12: Bootstrap copy step: one connection per project
 
