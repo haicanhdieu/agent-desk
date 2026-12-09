@@ -315,6 +315,9 @@ test.describe('BR-60: links land on the right destination', () => {
     await switchTo.click();
     await expect(switchTo).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
+    // The side saved Polling (trigger mode TC-11.2): its row reads Polling now.
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'docs-site', exact: true }) });
+    await expect(row).toContainText(/Polling every \d+ min/);
   });
 
   test('TC-60.4: "Change time limit" on a timed-out run opens Limits', async ({ page }) => {
@@ -492,12 +495,19 @@ test.describe('BR-9: the plugin tip and the Setup guide link', () => {
   }) => {
     await openMixedOnTwoProviders(page);
 
-    const github = page.getByText('Tip of GitHub: allow webhooks in its settings.');
-    const jira = page.getByText('Tip of Jira: allow webhooks in its settings.');
-    await expect(github).toBeVisible();
-    await expect(jira).toBeVisible();
-    for (const id of ['github', 'jira']) {
-      const link = page.locator(`a[href="https://docs.example.test/${id}/webhooks"]`);
+    // Each tip and link sits in its own side's section: GitHub on the Repository, Jira on the Board.
+    const sectionOf = (name: 'Repository' | 'Board') =>
+      tabPanel(page)
+        .locator('section')
+        .filter({ has: page.getByRole('heading', { name, level: 2, exact: true }) })
+        .last();
+    for (const [side, provider, id] of [
+      ['Repository', 'GitHub', 'github'],
+      ['Board', 'Jira', 'jira'],
+    ] as const) {
+      const section = sectionOf(side);
+      await expect(section.getByText(`Tip of ${provider}: allow webhooks in its settings.`)).toBeVisible();
+      const link = section.locator(`a[href="https://docs.example.test/${id}/webhooks"]`);
       await expect(link).toHaveText('Setup guide');
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('rel', 'noopener noreferrer');

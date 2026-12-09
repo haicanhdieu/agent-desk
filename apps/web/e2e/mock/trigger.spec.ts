@@ -77,6 +77,16 @@ test.describe('BR-5: both modes offered; last failure and app-level delivery sho
     ).toHaveCount(0);
   });
 
+  test('TC-5.3: an app-level side saved on Polling shows the same note and offers both modes', async ({ page }) => {
+    await answerConnection(page, 'appLevelPolling');
+    await page.goto(AGENT_TAB);
+
+    const group = tab(page).getByRole('radiogroup', { name: 'Board trigger mode' });
+    await expect(group.getByRole('radio', { name: 'Polling' })).toBeChecked();
+    await expect(group.getByRole('radio', { name: 'Webhook' })).toBeVisible();
+    await expect(tab(page).getByText('Delivered by the app; this board needs no webhook of its own.')).toBeVisible();
+  });
+
   test('TC-5.4: a Polling side whose registration was rate limited still offers Webhook and says why it failed', async ({
     page,
   }) => {

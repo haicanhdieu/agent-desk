@@ -413,10 +413,8 @@ test.describe('trigger mode per side: webhook health and the switch to polling',
       'aria-checked',
       'true',
     );
-    // The side's own schedule runs its first poll within one schedule tick (up to 5 min on this stack), too long to
-    // wait here: Check now polls the Polling side at once and shows what "Last checked" reads for it.
-    await page.getByRole('button', { name: 'Check now', exact: true }).click();
-    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toBeVisible({ timeout: 60_000 });
+    // "Last checked" and the next check show right after the switch, with no poll run yet.
+    await expect(sectionOf(page, 'Board').getByText('Last checked', { exact: true })).toBeVisible();
     // A Polling side also names when the next poll is due.
     const nextCheck = sectionOf(page, 'Board').getByText('Next check', { exact: true });
     await expect(nextCheck).toBeVisible();
