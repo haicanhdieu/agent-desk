@@ -1347,10 +1347,9 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
       const polling = await post({ ...body, triggerMode: 'polling' });
       expect(polling.statusCode).toBe(400);
       expect(pointers(polling)).toEqual(['/triggerMode']);
-      // This board plugin registers no hooks, so Webhook is not offered on it either.
+      // Webhook is offered by the connection's capability, not the manifest intake list (BR-4).
       const webhook = await post({ ...body, repoPath: 'dev/poll-3', triggerMode: 'webhook' });
-      expect(webhook.statusCode).toBe(400);
-      expect(pointers(webhook)).toEqual(['/triggerMode']);
+      expect(webhook.statusCode, webhook.body).toBe(201);
     } finally {
       host.load = load;
     }
