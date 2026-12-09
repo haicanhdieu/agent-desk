@@ -341,6 +341,11 @@ function sideTriggerOf(
     }),
     ...(lastCheckedAt && { lastChecked: `${relativeTime(lastCheckedAt, now)} (polling)` }),
     ...(nextPollAt && !sideDto.polling?.pausedReason && { nextCheck: `in ${timeLeft(nextPollAt, now)}` }),
+    // App-level delivery registers nothing: Webhook is offered and the row is `not_applicable` with no reason.
+    ...(sideDto.mode === 'webhook' &&
+      sideDto.registration.status === 'not_applicable' &&
+      reason === null &&
+      sideDto.modes.includes('webhook') && { appLevel: true }),
     ...(tip && { tip }),
     ...(provider?.docsUrl && { docsUrl: provider.docsUrl }),
     readOnly: !input.canEdit,
@@ -369,7 +374,7 @@ export function triggerSaveFailureOf(
   dto: ProjectSides,
   providers: readonly ProviderDto[],
 ): Pick<SideUiState, 'error' | 'setupFailed'> {
-  if (!(e instanceof ApiError)) return { error: SAVE_FAILED };
+  if (!(e instanceof ApiError) || e.type === 'network') return { error: SAVE_FAILED };
   const pointer = side === 'board' ? '/triggerMode' : '/codeTriggerMode';
   const reason = WebhookReason.safeParse(refusedReasonOf(e, pointer));
   if (!reason.success) return { error: e.title };

@@ -8,6 +8,7 @@ import {
   pollIntervalLabel,
   projectNoticesOf,
   refusedReasonOf,
+  triggerSaveFailureOf,
   toConnectionStatus,
   toProject,
   toProjectMenuItems,
@@ -447,6 +448,18 @@ describe('per-side trigger views in the Repository and board panel', () => {
     expect(p.board.trigger?.warning).toBeUndefined();
   });
 
+  // TC-5.3: an app-level side registers nothing (`not_applicable`, no reason) and says so under its mode.
+  it('a side delivered by the app is marked app-level; a hooked side is not', () => {
+    const app = panel(same, conn({ registration: { status: 'not_applicable', reason: null, checkedAt: null } }));
+    expect(app.board.trigger?.appLevel).toBe(true);
+    expect(panel(same, conn()).board.trigger?.appLevel).toBeUndefined();
+    const notReady = panel(
+      same,
+      conn({ registration: { status: 'not_applicable', reason: 'deployment_not_ready', checkedAt: null } }),
+    );
+    expect(notReady.board.trigger?.appLevel).toBeUndefined();
+  });
+
   // TC-10.1: the warning body carries the reason and the fix.
   it('the warning body shows the fix after the reason', () => {
     const p = panel(same, conn({ registration: { status: 'skipped', reason: 'no_permission', checkedAt: ago(1000) } }));
@@ -609,5 +622,17 @@ describe('refusedReasonOf', () => {
   it('is undefined for another pointer or no errors', () => {
     expect(refusedReasonOf(refused([{ pointer: '/other', detail: 'x' }]), '/boardTriggerMode')).toBeUndefined();
     expect(refusedReasonOf(refused(undefined), '/boardTriggerMode')).toBeUndefined();
+  });
+});
+
+describe('triggerSaveFailureOf', () => {
+  const dto = { boardProvider: 'github', codeProvider: 'github' } as Parameters<typeof triggerSaveFailureOf>[2];
+
+  // TC-27.8: a save that never reached the server reads as the generic save failure, not "Network error".
+  it('words a network failure as the save-failed text', () => {
+    const e = new ApiError({ status: 0, type: 'network', title: 'Network error' });
+    expect(triggerSaveFailureOf(e, 'board', dto, providerFixtures)).toEqual({
+      error: 'Something went wrong. Try again.',
+    });
   });
 });
