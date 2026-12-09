@@ -291,7 +291,7 @@ describe('GET /api/orgs/:orgId/resources (BR-24, BR-29)', () => {
       const project = await unset.app.inject({
         method: 'GET',
         url: `/api/projects/${w.p1}/resources`,
-        headers: { cookie: w.viewer },
+        headers: { cookie: w.owner },
       });
       expect((expectContract('resources.projectResources', project) as ProjectResources).platformUnset).toBe(true);
     } finally {

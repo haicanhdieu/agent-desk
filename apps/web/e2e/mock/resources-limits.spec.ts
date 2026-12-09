@@ -97,7 +97,8 @@ test.describe('BR-5: Limits is for project owners and admins only (#444)', () =>
     test(`TC-5.${role === 'member' ? 1 : 2}: a ${role} of the project opening the Limits address gets no access and no usage`, async ({
       page,
     }) => {
-      await open(page, role);
+      await seedProjectSpace(page, { role });
+      await page.goto(LIMITS);
 
       await expect(page.getByRole('heading', { name: "You don't have access" })).toBeVisible();
       await expect(page.getByRole('meter')).toHaveCount(0);
