@@ -31,7 +31,8 @@ Rules the config enforces when `NODE_ENV=production`:
 
 - `AUTH_DEV_LOGIN` must not be `true`, `PROVIDER_PLUGINS` must not name a fake plugin, and `KUBE_MODE` must not be `fake`.
 - `RUN_VOLUME_STORAGE_CLASS` must name a storage class with `reclaimPolicy: Delete`.
-- The `GITHUB_*` keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) are all set or all empty. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are used for "Sign in with GitHub" and by the GitHub App connect callback (the install redirect exchanges its code with them); they are not needed to start runs from comments.
+- GitHub App credentials are no longer deployment config: `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY` and `GITHUB_WEBHOOK_SECRET` are removed, and each project connects its own GitHub App on its Connections page (App ID, slug, `.pem` key, and optionally client id, client secret and webhook secret; [ADR-0052](../adr/0052-project-scoped-connections.md)). Delete the four keys from your environment. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` stay, for "Sign in with GitHub" only, and are all set or both empty.
+- Upgrading: old provider webhooks registered by the shared App must be deleted by hand at GitHub. Comments on a webhook side between the upgrade and re-registration are missed. Connections that used the shared App need Reconnect with the project's own App. Rollback is forward-only: restore from backup.
 
 ### OIDC sign-in (optional)
 

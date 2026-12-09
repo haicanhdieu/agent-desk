@@ -977,9 +977,9 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 
 - Produces: ADR-0052 "Project-scoped connections and per-project GitHub Apps" (amends ADR-0036 and ADR-0039: the five permissions are project level, no role migration; amends ADR-0045: SDK 2.1.0 seams); "Amended by ADR-0052" lines in 0036, 0039 and 0045 are out of the spec tree (see OPEN). Runbooks: each project connects its own GitHub App (App ID, slug, .pem, optional client id, client secret and webhook secret), the four deployment keys are gone, old provider webhooks must be deleted by hand, comments on a webhook side before re-registration are missed, rollback is forward-only.
 
-- [ ] **Step 1: Write** the ADR and the doc edits.
-- [ ] **Step 2: Run** `pnpm exec prettier --check` on the changed files; expect PASS.
-- [ ] **Step 3: Commit** `docs(adr): project-scoped connections and per-project GitHub Apps (ADR-0052)`.
+- [x] **Step 1: Write** the ADR and the doc edits.
+- [x] **Step 2: Run** `pnpm exec prettier --check` on the changed files; expect PASS.
+- [x] **Step 3: Commit** `docs(adr): project-scoped connections and per-project GitHub Apps (ADR-0052)`.
 
 ---
 

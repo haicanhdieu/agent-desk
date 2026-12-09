@@ -19,33 +19,27 @@ GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App*
 | Organization permissions  | **Members: read-only** (without it, org installs are not auto-linked)                                                                               |
 | Where can it be installed | Only on this account                                                                                                                                |
 
-Then generate a **private key** (`.pem`) and a **client secret**.
+Then generate a **private key** (`.pem`). A client secret is optional.
 
-## 2. Configure `.env`
+## 2. Connect it to a project
 
-Set all six values, or none. The config schema rejects a partial set, and an empty value counts as unset: the api then exits at startup with an empty `{}` error. `GITHUB_WEBHOOK_SECRET` can be any random string (`openssl rand -hex 32`) while webhooks are off. To turn the `.pem` into one line: `awk 'NF {printf "%s\\n", $0}' key.pem`.
+There is no `.env` step: the four deployment keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`) are gone, and each project connects its own App ([ADR-0052](../adr/0052-project-scoped-connections.md)). Keep `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env` only if you want "Sign in with GitHub".
 
-```sh
-GITHUB_APP_ID=123456
-GITHUB_APP_SLUG=my-agentdesk-dev
-GITHUB_CLIENT_ID=Iv1.xxxxx
-GITHUB_CLIENT_SECRET=xxxxx
-GITHUB_WEBHOOK_SECRET=any-random-string
-GITHUB_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"
-```
+1. Open the project, then **Connections**, and choose GitHub.
+2. Enter the **App ID**, the **App slug** and the `.pem` private key file. The client id, client secret and webhook secret are optional (the webhook secret is needed only for Webhook mode, which a laptop cannot receive).
+3. Install the App through the project's slug when GitHub opens, on a **throwaway test repo**. A run can push to it.
 
-`.env` is gitignored. Never commit these values, and don't paste them into issues, PRs or agent prompts ([security.md](../conventions/security.md)).
+Never commit the key or paste it into issues, PRs or agent prompts ([security.md](../conventions/security.md)).
 
 ## 3. Use it
 
-1. Restart the stack: `devbox run stop && devbox run dev`.
-2. Sign in with GitHub at http://localhost:5173 and install the App on a **throwaway test repo**. A run can push to it.
-3. Create a project in **Polling** mode, at the minimum interval.
-4. Comment `/code-review` on an issue or PR in that repo. The run starts on the next poll.
+1. In the project's **Repository and board** page, pick the GitHub connection, then the test repo.
+2. Create the project in **Polling** mode, at the minimum interval.
+3. Comment `/code-review` on an issue or PR in that repo. The run starts on the next poll.
 
 With `KUBE_MODE=fake`, the "agent" is still the scripted fake. For real Claude Code, see section 4.
 
-If an older connection shows "Webhooks off: this connection cannot receive them", use **Reconnect** and pick the method the connection was made with. It is repaired in place when the stored credential matches that method.
+If a connection shows it needs reconnect (for example one made before this change with the shared App), use **Reconnect** on the project's Connections page and enter the project's own App.
 
 ## 4. Real Claude runs (local k3s)
 
@@ -85,4 +79,4 @@ podman save docker.io/library/agentdesk-runner:dev | podman exec -i agentdesk-k3
 
 ## 5. Clean up
 
-Uninstall the App from the test repo when you're done. If the private key or client secret was exposed anywhere, follow [incident-response.md](incident-response.md).
+Uninstall the App from the test repo when you're done. If the private key or a secret was exposed anywhere, follow [incident-response.md](incident-response.md).
