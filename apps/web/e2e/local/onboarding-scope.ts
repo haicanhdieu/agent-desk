@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import type { APIRequestContext, Browser, BrowserContext } from '@playwright/test';
-import { AMPLE_LIMITS, asPlatformAdmin, createOrg, seedOrgLimits } from './helpers';
+import { AMPLE_LIMITS, asPlatformAdmin, bareAdmin, createOrg, ok, seedOrgLimits } from './helpers';
 
 export interface Org {
   id: string;
@@ -29,6 +30,7 @@ async function stubClipboard(context: BrowserContext): Promise<void> {
 export class Scope {
   pa!: APIRequestContext;
   readonly contexts: BrowserContext[] = [];
+  private readonly adminDone: (() => Promise<void>)[] = [];
   readonly tag = randomBytes(4).toString('hex');
 
   /** `clipboard`: give every person a clipboard stub (for specs that read what "Copy link" wrote). */
@@ -45,6 +47,22 @@ export class Scope {
     if (this.clipboard) await stubClipboard(context);
     this.contexts.push(context);
     return context;
+  }
+
+  /**
+   * A platform admin who is a member of no org: an account whose only invitation (to a throwaway org) is never accepted, granted the role. The shared
+   * `admin@dev.local` is not that once another spec makes it an owner (platform-suspend TC-51.2). Revoked in `dispose`.
+   */
+  async bareAdminHandle(): Promise<string> {
+    const home = await this.org('admin');
+    const bare = await bareAdmin(this.pa, home.id);
+    this.adminDone.push(bare.done);
+    // The invitation that made the account is declined: a pending one would show "My invitations" instead of the welcome page.
+    const mine = z
+      .object({ items: z.array(z.object({ id: z.string() })) })
+      .parse(await ok(await bare.api.get('/api/me/invitations'), 200, 'my invitations'));
+    for (const { id } of mine.items) await ok(await bare.api.post(`/api/me/invitations/${id}/decline`), 204, 'decline');
+    return bare.handle;
   }
 
   handle(who: string): string {
@@ -66,6 +84,7 @@ export class Scope {
 
   async dispose(): Promise<void> {
     for (const context of this.contexts) await context.close().catch(() => null);
+    for (const done of this.adminDone) await done().catch(() => null);
     await this.pa.dispose().catch(() => null);
   }
 }

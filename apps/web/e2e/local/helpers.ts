@@ -248,7 +248,7 @@ export async function grantPlatformAdmin(
 export async function bareAdmin(
   pa: APIRequestContext,
   orgId: string,
-): Promise<{ api: APIRequestContext; done: () => Promise<void> }> {
+): Promise<{ api: APIRequestContext; handle: string; done: () => Promise<void> }> {
   const person = await freshUser(pa, orgId);
   let adminId: string | undefined;
   try {
@@ -259,6 +259,7 @@ export async function bareAdmin(
   }
   return {
     api: person.api,
+    handle: person.handle,
     done: async () => {
       if (adminId) await revokePlatformAdmin(pa, adminId).catch(() => null);
       await person.api.dispose().catch(() => null);
