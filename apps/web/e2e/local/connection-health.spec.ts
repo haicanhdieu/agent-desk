@@ -280,7 +280,7 @@ async function sideProject(code: Mode, board: Mode): Promise<SideProject> {
   const account = randomInt(100_000, 999_999);
   const email = `health-side-${randomBytes(3).toString('hex')}@board.test`;
   const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
-  const codeConn = await connectFake(admin.page, 'person', account);
+  const codeConn = await connectFake(admin.page, 'app', account);
   const boardConn = await connectFakeBoard(admin.page, { email, apiKey });
   const { projectId } = await createProjectWith(admin.page, {
     code: codeConn,
@@ -291,7 +291,9 @@ async function sideProject(code: Mode, board: Mode): Promise<SideProject> {
     codeTriggerMode: code,
   });
   if (board === 'webhook') await waitForSideRegistration(admin.page, projectId, 'board', 'registered');
-  if (code === 'webhook') await waitForSideRegistration(admin.page, projectId, 'code', 'registered');
+  // The code connection is an app install (the provider has no person method any more): its webhook is app-level, so no
+  // hook is registered for the project and the side reads not_applicable.
+  if (code === 'webhook') await waitForSideRegistration(admin.page, projectId, 'code', 'not_applicable');
   const project = ProjectDto.parse(
     await ok(await admin.page.request.get(`/api/projects/${projectId}`), 200, 'project'),
   );

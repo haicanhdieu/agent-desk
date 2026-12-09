@@ -269,7 +269,7 @@ async function hookPaths(who: Actor, externalId: string): Promise<string[]> {
  */
 async function pollingProject(c: Cast): Promise<{ id: string; externalId: string }> {
   const account = randomInt(100_000, 999_999);
-  const code = await connectFake(c.o.page, 'person', account);
+  const code = await connectFake(c.o.page, 'app', account);
   const { projectId } = await createProjectWith(c.o.page, { code, repo: REPO_NEW });
   return { id: projectId, externalId: `fake-${account}` };
 }

@@ -153,6 +153,21 @@ test.describe('BR-6: a removed provider plugin', () => {
       });
       const agent = await readAgent(admin, projectId);
       await saveCredential(admin.request, agent.id, agent.provider);
+      // A project made through the API has no rules: the comment's command needs one to start a run.
+      await ok(
+        await admin.request.post(`/api/projects/${projectId}/rules`, {
+          data: {
+            command: 'code-build',
+            labelFilter: [],
+            target: 'any',
+            enabled: true,
+            kind: 'prompt',
+            prompt: 'Reply with one short sentence.',
+          },
+        }),
+        201,
+        'create rule',
+      );
 
       // A comment starts a run only as a provider user mapped to the member on the board connection.
       const memberAccount = newProviderUser();
@@ -176,11 +191,12 @@ test.describe('BR-6: a removed provider plugin', () => {
           projectId,
         },
       });
-      const started = z.object({ runId: z.string().optional() }).parse(JSON.parse(await res.text()));
-      expect(started.runId, `comment status ${res.status()}`).toBeTruthy();
+      const startedText = await res.text();
+      const started = z.object({ runId: z.string().optional() }).parse(JSON.parse(startedText));
+      expect(started.runId, `comment status ${res.status()}: ${startedText}`).toBeTruthy();
       const runId = started.runId ?? '';
       await waitForStatus(admin, runId, 'done', 120_000);
-      await ok(await admin.request.post(`/api/runs/${runId}/finish`), 200, 'finish run');
+      await ok(await admin.request.post(`/api/runs/${runId}/finish`), 202, 'finish run');
       await waitForStatus(admin, runId, 'succeeded', 60_000);
 
       const saved: Saved = {

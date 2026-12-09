@@ -571,6 +571,8 @@ test('TC-7.2: after the wait, the run still has its status and shows B as owner'
     try {
       const name = await nameOf(w, b.userId);
       const before = await runOf(w.o.page, run);
+      // The run was started by a comment from B's mapped provider account: that login is the "Triggered by" on the page.
+      const commenter = await mappedAuthorOn(w.o.api, w.projectId, b.userId);
       await openMembers(w.o.page, w);
       await removeThroughUi(w.o.page, name, w.org.name, b.handle);
       await watch.closeCode(reauthMs() + 30_000);
@@ -580,7 +582,7 @@ test('TC-7.2: after the wait, the run still has its status and shows B as owner'
       expect(after.ownerUserId, 'the run still names B as owner').toBe(b.userId);
       await w.o.page.goto(`${runsUrl(w)}/${after.number}`);
       const triggered = w.o.page.getByText('Triggered by', { exact: true }).locator('xpath=following-sibling::dd[1]');
-      await expect(triggered).toContainText(b.handle);
+      await expect(triggered).toContainText(commenter.providerLogin);
     } finally {
       await watch.close().catch(() => null);
     }

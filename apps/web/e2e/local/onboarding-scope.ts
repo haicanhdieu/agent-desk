@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { APIRequestContext, Browser, BrowserContext } from '@playwright/test';
-import { asPlatformAdmin, createOrg } from './helpers';
+import { AMPLE_LIMITS, asPlatformAdmin, createOrg, seedOrgLimits } from './helpers';
 
 export interface Org {
   id: string;
@@ -59,6 +59,8 @@ export class Scope {
     const slug = `e2e-${label}-${this.tag}`;
     const name = `E2E ${label.toUpperCase()} ${this.tag}`;
     const created = await createOrg(this.pa, name, slug);
+    // A new org has no allocation (0/0), so a run in it would wait at the resource gate (ADR-0043).
+    await seedOrgLimits(this.pa, created.id, AMPLE_LIMITS);
     return { id: created.id, slug, name };
   }
 

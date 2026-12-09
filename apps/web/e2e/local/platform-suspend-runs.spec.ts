@@ -2,8 +2,9 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { ORG_SUSPENDED_PROBLEM_TYPE, RunListResponse } from '@agentdesk/contracts';
+import { ConnectionDto, ORG_SUSPENDED_PROBLEM_TYPE, RunListResponse } from '@agentdesk/contracts';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import { z } from 'zod';
 import {
   API,
   CommentResult,
@@ -91,6 +92,8 @@ interface World {
   reason: string;
   /** The provider user mapped to the owner: a comment starts a run only as a mapped provider user. */
   account: { providerUserId: string; providerLogin: string };
+  /** The external id of the connection the wizard made (`fake-<n>` for "Fake account <n>"): where a signed delivery names its source. */
+  externalId: string;
 }
 
 /** A fresh org with its owner and one project over the API and the fake board (not yet suspended). */
@@ -98,19 +101,25 @@ async function newWorld(page: Page): Promise<World> {
   const { handle, projectId } = await signInAndCreateProject(page);
   const orgId = await platformOrgIdBySlug(pa, handle);
   const account = await mappedAuthorOn(page.request, projectId);
-  return { handle, orgId, projectId, owner: page, reason: `Billing hold ${tagOf()}`, account };
+  const connections = z
+    .array(ConnectionDto)
+    .parse(await ok(await page.request.get('/api/connections'), 200, 'connections'));
+  const accountName = connections.find((c) => c.provider === 'fake')?.accountName ?? '';
+  const externalId = `fake-${/^Fake account (\d+)$/.exec(accountName)?.[1] ?? ''}`;
+  return { handle, orgId, projectId, owner: page, reason: `Billing hold ${tagOf()}`, account, externalId };
 }
 
-/** The runs of the project on one fake ticket (`GET /api/projects/:id/runs?ticket=`), read as the owner of an active org. */
+/** The runs of the project on one fake ticket, by its ref as the provider gives it, `#<n>` (`GET /api/projects/:id/runs?ticket=`), read as the owner of an active org. */
 async function runsOnTicket(w: World, ticketNumber: number) {
-  const res = await w.owner.request.get(`/api/projects/${w.projectId}/runs?ticket=${ticketNumber}`);
+  const res = await w.owner.request.get(
+    `/api/projects/${w.projectId}/runs?ticket=${encodeURIComponent(`#${ticketNumber}`)}`,
+  );
   return RunListResponse.parse(await ok(res, 200, 'runs of the ticket')).items;
 }
 
 // ---- signed webhooks and the recorded intake outcome ----
 
 const WEBHOOK_SECRET = process.env['FAKE_WEBHOOK_SECRET'] ?? 'dev';
-const FAKE_EXTERNAL_ID = 'fake-1';
 
 interface Staged {
   ticketNumber: number;
@@ -162,8 +171,7 @@ async function deliver(
       authorKind: 'user',
       authorAssociation: 'OWNER',
       createdAt: new Date().toISOString(),
-      // The external id of the connection the wizard made: `connectFake` connects "Fake account 1", i.e. `fake-1`.
-      externalId: FAKE_EXTERNAL_ID,
+      externalId: w.externalId,
     }),
   );
   return request.post(`${API}/webhooks/fake`, {

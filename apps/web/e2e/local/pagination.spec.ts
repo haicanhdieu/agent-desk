@@ -14,6 +14,7 @@ import {
   setRunnerSize,
   signInAndCreateProject,
   signInAndStartProject,
+  continueAgentStep,
 } from './helpers';
 
 /*
@@ -246,9 +247,9 @@ test.describe('BR-24: the Today line', () => {
 /** The setup flow from a new project up to the step "Start from skill templates" (step 4). */
 async function setupUntilSkillsStep(page: Page): Promise<{ handle: string; projectId: string }> {
   const { handle, projectId } = await signInAndStartProject(page);
+  await page.getByRole('radio', { name: 'Claude Code', exact: true }).check();
   await page.getByRole('textbox', { name: 'Token' }).fill(`sk-ant-e2e-${randomBytes(8).toString('hex')}`);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible();
+  await continueAgentStep(page);
   await page.getByRole('button', { name: 'Test setup' }).click();
   await expect(page.getByText('Setup passed', { exact: true })).toBeVisible({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Save and continue' }).click();
