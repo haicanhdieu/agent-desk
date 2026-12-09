@@ -356,6 +356,13 @@ export const runs = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    /**
+     * The repository the run first started in: the project's code connection and path at that moment. Set once by the
+     * worker at first start, null until then. No foreign key: it records the repository used, not a live link.
+     * Resume compares the pair with the project's current code side (BR-10).
+     */
+    codeConnectionId: uuid('code_connection_id'),
+    repoPath: text('repo_path'),
     ruleId: uuid('rule_id').references(() => rules.id, { onDelete: 'set null' }),
     agentId: uuid('agent_id').references(() => agents.id, { onDelete: 'set null' }),
     /** The agent's name when the run was queued; shown once the agent is deleted. Null on older runs. */
