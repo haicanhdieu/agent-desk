@@ -108,6 +108,8 @@ export function toConnectionDto(
     connectedBy,
     manageUrl: manageUrlOf(row.config),
     webhook: connectionWebhookOf(webhookFactsOf(row, provider)),
+    // Placeholder, replaced by Task 10 (display values come from the connection config).
+    displayValues: [],
     createdAt: row.createdAt.toISOString(),
   };
 }

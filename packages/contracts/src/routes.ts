@@ -56,8 +56,13 @@ import {
   BoardDto,
   ConnectFormRequest,
   ConnectionDto,
+  ConnectionRequestBody,
+  ConnectStartResponse,
+  CredentialUpdateRequest,
   InstallRequest,
   InstallResponse,
+  ProjectConnectFormRequest,
+  ProjectConnectionItemDto,
   ReconnectRequest,
   ReconnectResponse,
   RepoDto,
@@ -143,6 +148,7 @@ export interface RouteDef {
 
 const connectionParams = z.object({ connectionId: z.uuid() });
 const projectParams = z.object({ projectId: z.uuid() });
+const projectConnectionParams = z.object({ projectId: z.uuid(), connectionId: z.uuid() });
 const projectMemberParams = z.object({ projectId: z.uuid(), userId: MemberUserId });
 const runParams = z.object({ runId: z.uuid() });
 const ruleParams = z.object({ ruleId: z.uuid() });
@@ -240,6 +246,85 @@ export const routes = {
       params: connectionParams,
       query: ProviderUsersQuery,
       response: ProviderUsersResponse,
+    },
+  },
+  /** A project's own connections; every route is guarded at project level (ADR-0036, amended by ADR-0052). */
+  projectConnections: {
+    list: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connections',
+      params: projectParams,
+      response: z.array(ProjectConnectionItemDto),
+    },
+    /** 201: connects with a form method; the secret goes to the SecretStore. */
+    connect: {
+      method: 'POST',
+      path: '/api/projects/:projectId/connections',
+      params: projectParams,
+      body: ProjectConnectFormRequest,
+      response: ConnectionDto,
+    },
+    /** 201: starts a redirect connect, or a reconnect when `connectionId` is given. */
+    requestsCreate: {
+      method: 'POST',
+      path: '/api/projects/:projectId/connection-requests',
+      params: projectParams,
+      body: ConnectionRequestBody,
+      response: ConnectStartResponse,
+    },
+    credentialUpdate: {
+      method: 'PUT',
+      path: '/api/projects/:projectId/connections/:connectionId/credential',
+      params: projectConnectionParams,
+      body: CredentialUpdateRequest,
+      response: ConnectionDto,
+    },
+    remove: {
+      method: 'DELETE',
+      path: '/api/projects/:projectId/connections/:connectionId',
+      params: projectConnectionParams,
+      response: empty,
+    },
+    repos: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connections/:connectionId/repos',
+      params: projectConnectionParams,
+      response: z.array(RepoDto),
+    },
+    boards: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connections/:connectionId/boards',
+      params: projectConnectionParams,
+      response: z.array(BoardDto),
+    },
+    /** At most 50 provider users matching `search`; not paged. */
+    providerUsers: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connections/:connectionId/provider-users',
+      params: projectConnectionParams,
+      query: ProviderUsersQuery,
+      response: ProviderUsersResponse,
+    },
+    userMappingsList: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connections/:connectionId/user-mappings',
+      params: projectConnectionParams,
+      query: PageQuery,
+      response: UserMappingsPage,
+    },
+    /** 201. Errors carry a machine code in `errors[].detail`: user_not_member, already_mapped, provider_user_unmappable, provider_user_not_found. */
+    userMappingsCreate: {
+      method: 'POST',
+      path: '/api/projects/:projectId/connections/:connectionId/user-mappings',
+      params: projectConnectionParams,
+      body: CreateUserMappingRequest,
+      response: UserMappingDto,
+    },
+    userMappingsRemove: {
+      method: 'DELETE',
+      path: '/api/projects/:projectId/connections/:connectionId/user-mappings/:mappingId',
+      params: z.object({ projectId: z.uuid(), connectionId: z.uuid(), mappingId: z.uuid() }),
+      response: empty,
     },
   },
   projects: {

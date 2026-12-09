@@ -1,11 +1,26 @@
 import { z } from 'zod';
 import { ProviderId, TriggerMode } from '../enums';
 
+/** Largest `secret-file` the browser reads and sends, in bytes; equals the request value cap. */
+export const SECRET_FILE_MAX_BYTES = 16384;
+
+/** Mirrors the plugin SDK `ConnectField`. A `secret-file` is a secret the browser reads from a chosen file and sends as a string. */
 export const ConnectFieldDto = z.object({
   key: z.string().min(1),
   label: z.string().min(1),
-  type: z.enum(['text', 'url', 'secret']),
+  type: z.enum(['text', 'url', 'secret', 'secret-file']),
   example: z.string().optional(),
+  accept: z.string().min(1).optional(),
+  maxBytes: z.number().int().positive().optional(),
+  optional: z.boolean().optional(),
+  pattern: z.string().optional(),
+  messages: z
+    .object({
+      required: z.string().min(1).optional(),
+      invalid: z.string().min(1).optional(),
+      mismatch: z.string().min(1).optional(),
+    })
+    .optional(),
 });
 export type ConnectFieldDto = z.infer<typeof ConnectFieldDto>;
 
@@ -13,7 +28,13 @@ const methodBase = { id: z.string().min(1), label: z.string().min(1), descriptio
 
 /** Mirrors the plugin SDK `ConnectMethod`: a redirect to the provider, or a form of fields the person fills in. */
 export const ConnectMethodDto = z.discriminatedUnion('kind', [
-  z.object({ ...methodBase, kind: z.literal('redirect'), actsAsPerson: z.boolean() }),
+  z.object({
+    ...methodBase,
+    kind: z.literal('redirect'),
+    actsAsPerson: z.boolean(),
+    /** Fields the person fills in before the redirect (for example an App's identity). */
+    setup: z.array(ConnectFieldDto).optional(),
+  }),
   z.object({
     ...methodBase,
     kind: z.literal('form'),

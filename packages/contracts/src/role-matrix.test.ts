@@ -204,6 +204,17 @@ const MATRIX: Record<RouteKey, Row> = {
   'connections.userMappingsCreate': ADMINS,
   'connections.userMappingsRemove': ADMINS,
   'connections.providerUsers': ADMINS,
+  'projectConnections.list': ADMINS,
+  'projectConnections.connect': ADMINS,
+  'projectConnections.requestsCreate': ADMINS,
+  'projectConnections.credentialUpdate': ADMINS,
+  'projectConnections.remove': ADMINS,
+  'projectConnections.repos': ADMINS,
+  'projectConnections.boards': ADMINS,
+  'projectConnections.providerUsers': ADMINS,
+  'projectConnections.userMappingsList': ADMINS,
+  'projectConnections.userMappingsCreate': ADMINS,
+  'projectConnections.userMappingsRemove': ADMINS,
 };
 
 describe('role matrix over routeAccess', () => {
@@ -237,24 +248,30 @@ describe('role matrix over routeAccess', () => {
     }
   });
 
-  it('connection-user-mapping:read, :create and :delete belong to owner and admin only and a project grant never yields them', () => {
+  it('connection:read, connection:create and connection-user-mapping:* are project level, held by owner and admin only, and a project admin grant yields them on its project only', () => {
     const permissions = [
+      'connection:read',
+      'connection:create',
       'connection-user-mapping:read',
       'connection-user-mapping:create',
       'connection-user-mapping:delete',
     ] as const;
     for (const permission of permissions) {
-      expect(PERMISSION_LEVEL[permission]).toBe('org');
-      for (const key of ['owner', 'admin'] as const) expect(can(accessOf(key), permission), key).toBe(true);
-      for (const key of ['member', 'viewer'] as const) expect(can(accessOf(key), permission), key).toBe(false);
+      expect(PERMISSION_LEVEL[permission]).toBe('project');
+      for (const key of ['owner', 'admin'] as const)
+        expect(can(accessOf(key), permission, { projectId: 'p1' }), key).toBe(true);
+      for (const key of ['member', 'viewer'] as const) {
+        expect(can(accessOf(key), permission, { projectId: 'p1' }), key).toBe(false);
+        expect(holdsAnywhere(accessOf(key), permission), key).toBe(false);
+      }
       const projectAdmin: Access = {
         userId: 'u1',
         grants: [
           { roleId: 'admin', roleKey: 'admin', scope: { type: 'project', projectId: 'p1' }, lines: ROLES.admin },
         ],
       };
-      expect(can(projectAdmin, permission, { projectId: 'p1' })).toBe(false);
-      expect(holdsAnywhere(projectAdmin, permission)).toBe(false);
+      expect(can(projectAdmin, permission, { projectId: 'p1' })).toBe(true);
+      expect(can(projectAdmin, permission, { projectId: 'p2' })).toBe(false);
     }
   });
 

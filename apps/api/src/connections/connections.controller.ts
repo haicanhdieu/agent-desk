@@ -1,4 +1,17 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  NotImplementedException,
+  Param,
+  Post,
+  Put,
+  Query,
+  Res,
+} from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -93,5 +106,42 @@ export class ConnectionsController {
     @Param(ConnectionIdParam) params: { connectionId: string },
   ): Promise<BoardDto[]> {
     return this.service.boards(org.orgId, params.connectionId);
+  }
+
+  // The seven project connection routes are mounted so each answers; Task 10 replaces these placeholders.
+  @Get(routePath(routes.projectConnections.list))
+  projectList(): never {
+    throw new NotImplementedException('replaced by Task 10');
+  }
+
+  @Post(routePath(routes.projectConnections.connect))
+  projectConnect(): never {
+    throw new NotImplementedException('replaced by Task 10');
+  }
+
+  @Post(routePath(routes.projectConnections.requestsCreate))
+  projectRequestsCreate(): never {
+    throw new NotImplementedException('replaced by Task 10');
+  }
+
+  @Put(routePath(routes.projectConnections.credentialUpdate))
+  projectCredentialUpdate(): never {
+    throw new NotImplementedException('replaced by Task 10');
+  }
+
+  @Delete(routePath(routes.projectConnections.remove))
+  @HttpCode(204)
+  projectRemove(): never {
+    throw new NotImplementedException('replaced by Task 10');
+  }
+
+  @Get(routePath(routes.projectConnections.repos))
+  projectRepos(): never {
+    throw new NotImplementedException('replaced by Task 10');
+  }
+
+  @Get(routePath(routes.projectConnections.boards))
+  projectBoards(): never {
+    throw new NotImplementedException('replaced by Task 10');
   }
 }

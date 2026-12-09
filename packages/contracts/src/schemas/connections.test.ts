@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { BoardDto, ConnectFormRequest, ConnectionDto, RepoDto } from './connections';
+import {
+  BoardDto,
+  ConnectFormRequest,
+  ConnectionDto,
+  ConnectionRequestBody,
+  CredentialUpdateRequest,
+  ProjectConnectFormRequest,
+  ProjectConnectionItemDto,
+  RepoDto,
+} from './connections';
 
 const connection = {
   id: '00000000-0000-4000-8000-000000000002',
@@ -13,9 +22,25 @@ const connection = {
   method: null,
   actingAs: null,
   connectedBy: null,
+  displayValues: [],
 } as const;
 
 describe('ConnectionDto', () => {
+  it('ConnectionDto requires displayValues', () => {
+    const { displayValues: _d, ...rest } = connection;
+    expect(ConnectionDto.safeParse({ ...rest, health: 'working' }).success).toBe(false);
+    expect(
+      ConnectionDto.safeParse({
+        ...connection,
+        health: 'working',
+        displayValues: [{ label: 'App ID', value: '123' }],
+      }).success,
+    ).toBe(true);
+    expect(ConnectionDto.safeParse({ ...connection, health: 'working', displayValues: [{ label: 'x' }] }).success).toBe(
+      false,
+    );
+  });
+
   it('requires health', () => {
     expect(ConnectionDto.safeParse({ ...connection, health: 'working' }).success).toBe(true);
     expect(ConnectionDto.safeParse(connection).success).toBe(false);
@@ -58,6 +83,42 @@ describe('ConnectFormRequest', () => {
     expect(ConnectFormRequest.safeParse({ method: 'pat', fields: { token: 'x'.repeat(4096) } }).success).toBe(true);
     expect(ConnectFormRequest.safeParse({ method: 'pat', fields: { token: 'x'.repeat(4097) } }).success).toBe(false);
     expect(ConnectFormRequest.safeParse({ method: '', fields: {} }).success).toBe(false);
+  });
+});
+
+describe('ProjectConnectionItemDto', () => {
+  it('ProjectConnectionItemDto requires usedBy', () => {
+    const item = { ...connection, health: 'working' } as const;
+    expect(ProjectConnectionItemDto.safeParse(item).success).toBe(false);
+    expect(ProjectConnectionItemDto.safeParse({ ...item, usedBy: { code: true, board: false } }).success).toBe(true);
+    expect(ProjectConnectionItemDto.safeParse({ ...item, usedBy: { code: true } }).success).toBe(false);
+  });
+});
+
+describe('ConnectionRequestBody', () => {
+  it('ConnectionRequestBody refuses a setup value over 16384 chars', () => {
+    const ok = { provider: 'github', method: 'app', setup: { privateKey: 'x'.repeat(16384) } };
+    expect(ConnectionRequestBody.safeParse(ok).success).toBe(true);
+    expect(ConnectionRequestBody.safeParse({ ...ok, setup: { privateKey: 'x'.repeat(16385) } }).success).toBe(false);
+    expect(ConnectionRequestBody.safeParse({ provider: 'github' }).success).toBe(true);
+    expect(ConnectionRequestBody.safeParse({ provider: 'github', method: '' }).success).toBe(false);
+    expect(
+      ConnectionRequestBody.safeParse({ provider: 'github', connectionId: '00000000-0000-4000-8000-000000000002' })
+        .success,
+    ).toBe(true);
+    expect(ConnectionRequestBody.safeParse({ provider: 'github', connectionId: 'nope' }).success).toBe(false);
+  });
+});
+
+describe('ProjectConnectFormRequest and CredentialUpdateRequest', () => {
+  it('cap a field at 16384 chars and need a provider and method', () => {
+    const body = { provider: 'fake', method: 'token', fields: { token: 'x'.repeat(16384) } };
+    expect(ProjectConnectFormRequest.safeParse(body).success).toBe(true);
+    expect(ProjectConnectFormRequest.safeParse({ ...body, fields: { token: 'x'.repeat(16385) } }).success).toBe(false);
+    expect(ProjectConnectFormRequest.safeParse({ ...body, provider: undefined }).success).toBe(false);
+    expect(CredentialUpdateRequest.safeParse({ fields: { token: 'x'.repeat(16384) } }).success).toBe(true);
+    expect(CredentialUpdateRequest.safeParse({ fields: { token: 'x'.repeat(16385) } }).success).toBe(false);
+    expect(CredentialUpdateRequest.safeParse({ method: '', fields: {} }).success).toBe(false);
   });
 });
 

@@ -17,6 +17,7 @@ export const connectionFixtures: ConnectionDto[] = [
     manageUrl: 'https://github.com/organizations/harbor-labs/settings/installations/1001',
     createdAt: '2026-09-02T09:15:00.000Z',
     webhook: { delivery: 'none', available: false, reason: null },
+    displayValues: [],
   },
   {
     id: ids.connection.kim,
@@ -31,6 +32,7 @@ export const connectionFixtures: ConnectionDto[] = [
     manageUrl: 'https://github.com/settings/installations/1002',
     createdAt: '2026-10-01T08:00:00.000Z',
     webhook: { delivery: 'none', available: false, reason: null },
+    displayValues: [],
   },
   {
     id: ids.connection.dev,
@@ -45,6 +47,7 @@ export const connectionFixtures: ConnectionDto[] = [
     manageUrl: null,
     createdAt: '2026-11-01T08:00:00.000Z',
     webhook: { delivery: 'none', available: false, reason: null },
+    displayValues: [],
   },
   {
     id: ids.connection.acme,
@@ -59,6 +62,7 @@ export const connectionFixtures: ConnectionDto[] = [
     manageUrl: 'https://github.com/organizations/acme-co/settings/installations/2001',
     createdAt: '2026-10-20T10:00:00.000Z',
     webhook: { delivery: 'none', available: false, reason: null },
+    displayValues: [],
   },
 ];
 
@@ -111,6 +115,7 @@ export const connectionShowcase = {
     manageUrl: 'https://github.com/organizations/harbor-labs/settings/installations/1001',
     createdAt: '2026-09-02T09:15:00.000Z',
     webhook: { delivery: 'none', available: false, reason: null },
+    displayValues: [],
   },
   jiraWorking: {
     id: showcaseId(2),
@@ -125,6 +130,7 @@ export const connectionShowcase = {
     manageUrl: null,
     createdAt: '2026-10-05T10:00:00.000Z',
     webhook: { delivery: 'none', available: false, reason: null },
+    displayValues: [],
   },
   jiraNeedsReconnect: {
     id: showcaseId(3),
@@ -139,6 +145,7 @@ export const connectionShowcase = {
     manageUrl: null,
     createdAt: '2026-10-05T10:00:00.000Z',
     webhook: { delivery: 'none', available: false, reason: null },
+    displayValues: [],
   },
   trelloUnavailable: {
     id: showcaseId(4),
@@ -153,5 +160,6 @@ export const connectionShowcase = {
     manageUrl: null,
     createdAt: '2026-10-12T10:00:00.000Z',
     webhook: { delivery: 'none', available: false, reason: null },
+    displayValues: [],
   },
 } satisfies Record<string, ConnectionDto>;

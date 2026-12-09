@@ -841,6 +841,9 @@ type Impl = {
   [K in JsonKey]: (ctx: RouteCtx<K>) => Answer<ResponseOf<K>> | Promise<Answer<ResponseOf<K>>>;
 };
 
+const projectConnectionsNotMocked = () =>
+  new Problem({ status: 501, title: 'Not Implemented', type: 'not-implemented' });
+
 const impl: Impl = {
   'connections.list': () => {
     const { orgId } = session();
@@ -953,6 +956,63 @@ const impl: Impl = {
       (u) => q === '' || u.login.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q),
     );
     return { items: items.slice(0, 50) };
+  },
+  // Project connection routes: the reads answer from the same fixtures as the org routes; the writes are replaced by
+  // the Storybook/MSW task (Task 15), so they refuse here.
+  'projectConnections.list': ({ params }) => {
+    const { orgId } = session();
+    projectRow(params.projectId);
+    return db()
+      .connections.filter((c) => c.orgId === orgId)
+      .map((c) => ({ ...c, usedBy: { code: false, board: false } }));
+  },
+  'projectConnections.connect': () => {
+    throw projectConnectionsNotMocked();
+  },
+  'projectConnections.requestsCreate': () => {
+    throw projectConnectionsNotMocked();
+  },
+  'projectConnections.credentialUpdate': () => {
+    throw projectConnectionsNotMocked();
+  },
+  'projectConnections.remove': () => {
+    throw projectConnectionsNotMocked();
+  },
+  'projectConnections.repos': ({ params }) => {
+    const { orgId } = session();
+    projectRow(params.projectId);
+    if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
+    return db().repos[params.connectionId] ?? [];
+  },
+  'projectConnections.boards': ({ params }) => {
+    const { orgId } = session();
+    projectRow(params.projectId);
+    if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
+    return boardFixtures[params.connectionId] ?? [];
+  },
+  'projectConnections.providerUsers': ({ params, query }) => {
+    projectRow(params.projectId);
+    connectionOfOrg(params.connectionId);
+    refuseDirectory();
+    const q = (query.search ?? '').trim().toLowerCase();
+    const items = providerUserFixtures.filter(
+      (u) => q === '' || u.login.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q),
+    );
+    return { items: items.slice(0, 50) };
+  },
+  'projectConnections.userMappingsList': ({ params, query }) => {
+    projectRow(params.projectId);
+    connectionOfOrg(params.connectionId);
+    return slicePage(
+      userMappings.filter((m) => m.connectionId === params.connectionId),
+      query,
+    );
+  },
+  'projectConnections.userMappingsCreate': () => {
+    throw projectConnectionsNotMocked();
+  },
+  'projectConnections.userMappingsRemove': () => {
+    throw projectConnectionsNotMocked();
   },
 
   'projects.list': ({ query }) => {
@@ -1751,6 +1811,11 @@ const STATUS: Partial<Record<RouteKey, number>> = {
   'connections.connectForm': 201,
   'connections.userMappingsCreate': 201,
   'connections.userMappingsRemove': 204,
+  'projectConnections.connect': 201,
+  'projectConnections.requestsCreate': 201,
+  'projectConnections.userMappingsCreate': 201,
+  'projectConnections.remove': 204,
+  'projectConnections.userMappingsRemove': 204,
   'projects.create': 201,
   'projectEnv.createVar': 201,
   'projectEnv.createSecret': 201,

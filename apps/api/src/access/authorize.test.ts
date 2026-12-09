@@ -76,6 +76,10 @@ const table: [RouteKey, ...PreTarget[]][] = [
   // Desk configuration reads: a viewer or member holds none (issue 216)
   ['agents.get', F, F, N, N, F],
   ['setupScript.get', F, F, N, N, F],
+  // project connection routes: a project-scope admin holds the permission somewhere, a member or viewer never
+  ['projectConnections.list', F, F, N, N, F],
+  ['projectConnections.connect', F, F, N, N, F],
+  ['projectConnections.userMappingsList', F, F, N, N, F],
   // org-admin: any of anyOf held somewhere
   ['assignments.create', F, F, A, A, F],
   ['roles.list', F, F, A, A, F],
@@ -127,6 +131,12 @@ describe('targetDecision', () => {
   it('is forbidden for a visible project where the caller lacks the permission', () => {
     expect(targetDecision(entry('rule:update'), viewerAdminOnP1, { projectId: P2 })).toBe('forbidden');
     expect(targetDecision(entry('rule:update'), viewerAdminOnP1, { projectId: P1 })).toBe('allow');
+  });
+
+  it('a project-scope admin grant allows connection:read on its project and not on another', () => {
+    const admin = cast['project admin on P1']!;
+    expect(targetDecision(entry('connection:read'), admin, { projectId: P1 })).toBe('allow');
+    expect(targetDecision(entry('connection:read'), admin, { projectId: P2 })).toBe('not-found');
   });
 
   it('is forbidden for a member on a run someone else owns', () => {

@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  NotImplementedException,
+  Param,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   routes,
   type CreateUserMappingRequest,
@@ -63,5 +74,27 @@ export class UserMappingsController {
     @Query(UsersQuery) q: ProviderUsersQuery,
   ): Promise<ProviderUsersResponse> {
     return this.mappings.providerUsers(org.orgId, p.connectionId, q.search);
+  }
+
+  // The four project mapping routes are mounted so each answers; Task 11 replaces these placeholders.
+  @Get(routePath(routes.projectConnections.userMappingsList))
+  projectList(): never {
+    throw new NotImplementedException('replaced by Task 11');
+  }
+
+  @Post(routePath(routes.projectConnections.userMappingsCreate))
+  projectCreate(): never {
+    throw new NotImplementedException('replaced by Task 11');
+  }
+
+  @Delete(routePath(routes.projectConnections.userMappingsRemove))
+  @HttpCode(204)
+  projectRemove(): never {
+    throw new NotImplementedException('replaced by Task 11');
+  }
+
+  @Get(routePath(routes.projectConnections.providerUsers))
+  projectProviderUsers(): never {
+    throw new NotImplementedException('replaced by Task 11');
   }
 }

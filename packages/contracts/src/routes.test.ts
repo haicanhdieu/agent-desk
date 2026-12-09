@@ -148,7 +148,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(131);
+    expect(Object.keys(flat)).toHaveLength(142);
     expect(flat['providers.list']).toMatchObject({ method: 'GET', path: '/api/providers' });
     expect(flat['connections.connectForm']).toMatchObject({ method: 'POST', path: '/api/connections/:provider' });
     expect(flat['connections.reconnect']).toMatchObject({
@@ -210,6 +210,52 @@ describe('project env contract', () => {
     expect(routes.projectEnv.updateVar.params.safeParse({ projectId: P, name: 'DB_HOST' }).success).toBe(true);
     expect(routes.projectEnv.updateVar.params.safeParse({ projectId: P, name: '../x' }).success).toBe(false);
     expect(routes.projectEnv.removeSecret.params.safeParse({ projectId: P, name: 'PATH' }).success).toBe(false);
+  });
+});
+
+describe('project connection routes', () => {
+  it('registers the eleven routes with the spec methods and paths', () => {
+    const c = routes.projectConnections;
+    const base = '/api/projects/:projectId';
+    expect(c.list).toMatchObject({ method: 'GET', path: `${base}/connections` });
+    expect(c.connect).toMatchObject({ method: 'POST', path: `${base}/connections` });
+    expect(c.requestsCreate).toMatchObject({ method: 'POST', path: `${base}/connection-requests` });
+    expect(c.credentialUpdate).toMatchObject({
+      method: 'PUT',
+      path: `${base}/connections/:connectionId/credential`,
+    });
+    expect(c.remove).toMatchObject({ method: 'DELETE', path: `${base}/connections/:connectionId` });
+    expect(c.repos).toMatchObject({ method: 'GET', path: `${base}/connections/:connectionId/repos` });
+    expect(c.boards).toMatchObject({ method: 'GET', path: `${base}/connections/:connectionId/boards` });
+    expect(c.providerUsers).toMatchObject({
+      method: 'GET',
+      path: `${base}/connections/:connectionId/provider-users`,
+    });
+    expect(c.userMappingsList).toMatchObject({
+      method: 'GET',
+      path: `${base}/connections/:connectionId/user-mappings`,
+    });
+    expect(c.userMappingsCreate).toMatchObject({
+      method: 'POST',
+      path: `${base}/connections/:connectionId/user-mappings`,
+    });
+    expect(c.userMappingsRemove).toMatchObject({
+      method: 'DELETE',
+      path: `${base}/connections/:connectionId/user-mappings/:mappingId`,
+    });
+  });
+
+  it('validates projectId, connectionId and mappingId in the params', () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const c = routes.projectConnections;
+    expect(c.list.params.safeParse({ projectId: id }).success).toBe(true);
+    expect(c.list.params.safeParse({ projectId: 'x' }).success).toBe(false);
+    expect(c.remove.params.safeParse({ projectId: id, connectionId: id }).success).toBe(true);
+    expect(c.remove.params.safeParse({ projectId: id, connectionId: 'x' }).success).toBe(false);
+    expect(c.userMappingsRemove.params.safeParse({ projectId: id, connectionId: id, mappingId: id }).success).toBe(
+      true,
+    );
+    expect(c.userMappingsRemove.params.safeParse({ projectId: id, connectionId: id }).success).toBe(false);
   });
 });
 

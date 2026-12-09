@@ -82,8 +82,6 @@ type PermissionLevel = z.infer<typeof PermissionLevel>;
 const ORG_LEVEL = new Set<string>([
   'project:create',
   'project:delete',
-  'connection:create',
-  'connection:read',
   'member:read',
   'member:create',
   'member:update',
@@ -93,9 +91,6 @@ const ORG_LEVEL = new Set<string>([
   'audit:read',
   'resource-allocation:read',
   'resource-allocation:update',
-  'connection-user-mapping:read',
-  'connection-user-mapping:create',
-  'connection-user-mapping:delete',
 ]);
 
 function levelOf(permission: Permission): PermissionLevel {
