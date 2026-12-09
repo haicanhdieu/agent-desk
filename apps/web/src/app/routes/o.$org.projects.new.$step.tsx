@@ -37,6 +37,7 @@ import {
   lastEvent,
   modeGroupsOf,
   modeProblemOf,
+  readySidesOf,
   ruleWhere,
   triggerModesFor,
   triggerProgress,
@@ -784,6 +785,7 @@ function ReadyStep({ org, projectId }: { org: string; projectId: string }) {
   const first = rules[0];
   const label = first?.labelFilter[0];
   const skillList = skills.items.map((s) => s.name).join(', ');
+  const sides = readySidesOf(project, connection, now);
   const summary = [
     { term: 'Repository', value: <span className="mono">{project.repoPath}</span> },
     {
@@ -813,7 +815,8 @@ function ReadyStep({ org, projectId }: { org: string; projectId: string }) {
       label={label ? { name: label } : undefined}
       command={first ? `/${first.command}` : undefined}
       summary={summary}
-      lastEvent={lastEvent(connection, now)}
+      lastEvent={sides?.lastEvent ?? lastEvent(connection, now)}
+      {...(sides && { triggers: sides.triggers })}
       skills={skillList}
       credentialDetail={credentialDetail(agent)}
       runsHref={`/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}/runs`}
