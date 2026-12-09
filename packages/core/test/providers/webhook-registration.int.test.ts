@@ -141,6 +141,22 @@ describe('registerWebhookPath', () => {
     ]);
   });
 
+  it('a plugin answer outside the schema (free-text reason) is stored as failed unavailable', async () => {
+    const { host, deps } = setup({
+      registerWebhookTarget: (async () => ({
+        status: 'skipped',
+        reason: 'token ghp_secret rejected by server',
+        scope: 'target',
+      })) as unknown as Register,
+    });
+    const { orgId, connectionId } = await seed(host);
+    const out = await registerWebhookPath(deps, { orgId, connectionId, path: 'acme/api' });
+    expect(out).toEqual({ status: 'failed', reason: 'unavailable', scope: 'target' });
+    expect(await rowsOf(orgId, connectionId)).toMatchObject([
+      { path: 'acme/api', status: 'failed', reason: 'unavailable' },
+    ]);
+  });
+
   it('PluginError rate_limited writes failed rate_limited and returns retryAfterSeconds', async () => {
     const { host, deps } = setup({
       registerWebhookTarget: async () => {

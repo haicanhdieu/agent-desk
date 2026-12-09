@@ -51,6 +51,9 @@ afterAll(async () => {
   await pgServer.stop();
 });
 
+/** Counts the provider ticket reads, to prove an ignored delivery costs none. */
+const ticketFetches = { count: 0 };
+
 const ticket = (n: number): Ticket => ({
   ref: String(n),
   kind: 'issue',
@@ -63,7 +66,10 @@ const ticket = (n: number): Ticket => ({
 function makeHost() {
   const runtime: Partial<ProviderRuntime> = {
     board: {
-      getTicket: async (_c: unknown, i: { ref: string }) => ticket(Number(i.ref)),
+      getTicket: async (_c: unknown, i: { ref: string }) => {
+        ticketFetches.count += 1;
+        return ticket(Number(i.ref));
+      },
       comment: async () => ({ commentId: 'posted-1' }),
     } as unknown as BoardPart,
     code: {
@@ -297,6 +303,15 @@ describe('intake gate: webhook deliveries for a Polling side', () => {
     const rows = await inboundOf(s);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ outcome: 'ignored_side_polling', detail: 'side uses polling', side: 'board' });
+  });
+
+  it('a webhook to a Polling board side makes no provider ticket call', async () => {
+    const s = await seed({ board: 'polling', code: 'webhook' });
+    const { deps } = harness();
+    ticketFetches.count = 0;
+    const result = await processTicketEvent(deps, boardEvent(s), 'webhook');
+    expect(result.outcome).toBe('ignored_side_polling');
+    expect(ticketFetches.count).toBe(0);
   });
 
   it('a webhook to a Polling code side of a mixed project is ignored with side code', async () => {

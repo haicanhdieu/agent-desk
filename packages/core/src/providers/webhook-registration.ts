@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { WebhookReason } from '@agentdesk/contracts';
 import { connections, webhookTargets, withOrg, type Db } from '@agentdesk/db';
-import type { WebhookTargetResult } from '@agentdesk/plugin-sdk';
+import { WebhookTargetResultSchema, type WebhookTargetResult } from '@agentdesk/plugin-sdk';
 import {
   ProviderReauthRequiredError,
   ProviderUnavailableError,
@@ -42,7 +42,11 @@ async function callPlugin(
   const secret = await d.host.webhookSecret(i.orgId, i.connectionId);
   if (secret === null) return { noSecret: true };
   try {
-    return { result: await bound.registerWebhookTarget({ url: i.url, secret, path: i.path }) };
+    const raw: unknown = await bound.registerWebhookTarget({ url: i.url, secret, path: i.path });
+    // A plugin is third-party code: its answer is parsed here, so free text never reaches the `reason` column.
+    const parsed = WebhookTargetResultSchema.safeParse(raw);
+    if (!parsed.success) return { error: new Error('webhook registration result is invalid') };
+    return { result: parsed.data };
   } catch (e) {
     if (e instanceof ConnectionUnavailableError) throw e;
     return { error: e };

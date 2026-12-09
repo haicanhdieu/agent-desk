@@ -269,7 +269,7 @@ async function processForProject(
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
 ): Promise<IntakeResult> {
-  const prefetched = await prefetchTicket(deps, event, target);
+  const prefetched = await prefetchTicket(deps, event, channel, target);
   const routed = await withOrg(deps.db, target.orgId, (tx) => routeInTx(deps, tx, event, channel, target, prefetched));
   if (routed.notice) await postOwnerNotice(deps, routed.notice);
   if (routed.delivery) return deliverPendingReply(deps, target, routed.delivery, routed.runId);
@@ -342,6 +342,7 @@ async function postOwnerNotice(deps: IntakeDeps, notice: OwnerNotice): Promise<v
 async function prefetchTicket(
   deps: IntakeDeps,
   event: IntakeTicketEvent,
+  channel: IntakeChannel,
   target: { orgId: string; projectId: string },
 ): Promise<Prefetched | undefined> {
   const parsed = parseCommand(event.body);
@@ -377,6 +378,10 @@ async function prefetchTicket(
     if (!rule?.enabled) return undefined;
     const proj = await loadProjectContext(tx, projectId);
     if (!proj) return undefined;
+    // Same gate as `decideInTx`: a leftover hook on a Polling side is ignored there, so it costs no provider call here.
+    if (channel === 'webhook' && (event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode) === 'polling') {
+      return undefined;
+    }
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
     if (connectionProblem(deps.host, proj) !== null || codeHostIssue(event, proj)) return undefined;
     // The desk's own bot is trusted to cause a fetch: its owner comes from the PR's links, which need the ticket.
