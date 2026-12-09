@@ -356,13 +356,27 @@ describe('desk agent route', () => {
   it('a failed trigger mode change goes back to the saved mode and shows the problem title', async () => {
     const { user } = await openPage('Repository and board');
     scenarios.problem('projects.update', {
-      status: 503,
+      status: 409,
       title: 'Polling unavailable',
       detail: 'The poller is restarting; try again in a minute.',
     });
     await user.click(screen.getByRole('radio', { name: 'Polling' }));
     expect(await screen.findByText('Polling unavailable')).toBeInTheDocument();
     expect(screen.queryByText(/The poller is restarting/)).toBeNull();
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'));
+    expect(projectRow().triggerMode).toBe('webhook');
+  });
+
+  it('a trigger mode change failing with a server error shows the generic save failure (TC-27.8)', async () => {
+    const { user } = await openPage('Repository and board');
+    scenarios.problem('projects.update', {
+      status: 503,
+      title: 'Polling unavailable',
+      detail: 'The poller is restarting; try again in a minute.',
+    });
+    await user.click(screen.getByRole('radio', { name: 'Polling' }));
+    expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument();
+    expect(screen.queryByText('Polling unavailable')).toBeNull();
     await waitFor(() => expect(screen.getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'));
     expect(projectRow().triggerMode).toBe('webhook');
   });
