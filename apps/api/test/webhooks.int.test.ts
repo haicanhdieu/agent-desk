@@ -9,7 +9,7 @@ import { IntakeService } from '../src/intake/intake.service';
 import { SECRET_STORE } from '../src/secrets/secret-store.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
-import { DEVELOP_REPO, freshStateDir, installFake, makeProject } from './helpers/fixtures';
+import { DEVELOP_REPO, adoptConnection, freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 let t: TestApp;
 let alice: string;
@@ -136,7 +136,7 @@ describe('POST /webhooks/:provider', () => {
 
   describe('a project whose sides use polling', () => {
     async function pollingProject(): Promise<{ projectId: string; repoPath: string }> {
-      const p = await makeProject(t, alice, connectionId);
+      const p = await makeProject(t, alice, await installFake(t, alice));
       // The two sides share one connection, so both sides take the same mode.
       await admin.query(`update projects set trigger_mode = 'polling', code_trigger_mode = 'polling' where id = $1`, [
         p.projectId,
@@ -317,14 +317,20 @@ describe('POST /webhooks/:provider', () => {
   });
 
   it("an issue run checks out the repository's default branch recorded at project creation", async () => {
+    const devConnectionId = await installFake(t, alice);
+    // Its own external id, so the delivery below finds this connection and not the main one.
+    const devExternalId = 'fake-1-dev';
+    await admin.query('update connections set external_id = $1 where id = $2', [devExternalId, devConnectionId]);
+    await mapAuthor(alice, devConnectionId, 'alice', await userIdOf(t, 'alice'));
     const created = await t.app.inject({
       method: 'POST',
       url: '/api/projects',
       headers: { cookie: alice },
-      payload: { connectionId, repoPath: DEVELOP_REPO, triggerMode: 'webhook' },
+      payload: { connectionId: devConnectionId, repoPath: DEVELOP_REPO, triggerMode: 'webhook' },
     });
     expect(created.statusCode).toBe(201);
     const devProjectId = (created.json() as { id: string }).id;
+    await adoptConnection(t, alice, devConnectionId, devProjectId);
     await t.app.inject({
       method: 'PUT',
       url: `/api/projects/${devProjectId}/skills/fix`,
@@ -345,7 +351,7 @@ describe('POST /webhooks/:provider', () => {
       title: 'T',
       labels: [],
     });
-    const res = await webhook({ repoPath: DEVELOP_REPO, ticketRef: '#3' }).send();
+    const res = await webhook({ repoPath: DEVELOP_REPO, ticketRef: '#3', externalId: devExternalId }).send();
     expect(res.statusCode).toBe(202);
     const [row] = await withOrg(t.db, orgId, (tx) => tx.select().from(runs).where(eq(runs.projectId, devProjectId)));
     expect(row?.checkoutRef).toBe('develop');
@@ -872,9 +878,11 @@ describe('run owner by webhook', () => {
   beforeAll(async () => {
     const org = await createOrg(t, 'Owners', 'owners');
     const o = await inviteAndLogin(t, org.id, 'own-o', 'owner', { type: 'org' });
+    // Each project owns its connection (ADR-0052).
     const connection = await installFake(t, o);
+    const connection2 = await installFake(t, o);
     const p1 = await projectWithRules(o, connection);
-    const p2 = await projectWithRules(o, connection);
+    const p2 = await projectWithRules(o, connection2);
     const b = await inviteAndLogin(t, org.id, 'own-b', 'member', { type: 'project', projectIds: [p1.id, p2.id] });
     await inviteAndLogin(t, org.id, 'own-v', 'viewer', { type: 'project', projectIds: [p1.id] });
     await inviteAndLogin(t, org.id, 'own-a', 'admin', { type: 'project', projectIds: [p1.id] });
@@ -891,14 +899,16 @@ describe('run owner by webhook', () => {
         kind: 'user' as const,
       })),
     ]);
-    for (const [login, userId] of Object.entries(people)) {
-      const mapped = await t.app.inject({
-        method: 'POST',
-        url: `/api/connections/${connection}/user-mappings`,
-        headers: { cookie: o },
-        payload: { providerUserId: `pu-${login}`, userId },
-      });
-      if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
+    for (const conn of [connection, connection2]) {
+      for (const [login, userId] of Object.entries(people)) {
+        const mapped = await t.app.inject({
+          method: 'POST',
+          url: `/api/connections/${conn}/user-mappings`,
+          headers: { cookie: o },
+          payload: { providerUserId: `pu-${login}`, userId },
+        });
+        if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
+      }
     }
     const list = await t.app.inject({
       method: 'GET',

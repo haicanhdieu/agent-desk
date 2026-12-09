@@ -76,34 +76,79 @@ async function sessionOrg(t: TestApp, cookie: string): Promise<{ userId: string;
  * `makeProject` hands the connection to the first real project that uses it.
  */
 export async function installFake(t: TestApp, cookie: string, projectId?: string): Promise<string> {
+  // The credential the fake app install would have saved (the one its `app` method confirms for account fake-1).
+  return seedFakeConnection(t, cookie, {
+    externalId: 'fake-1',
+    accountName: 'Fake account 1',
+    method: 'app',
+    token: 'fake-secret-app1',
+    projectId,
+  });
+}
+
+/**
+ * Seeds a project-owned fake connection directly (the org connect routes no longer create one). Without a project it
+ * seeds a placeholder owner that uses the connection on both sides; adoptConnection hands the connection to the first
+ * real project and removes the placeholder.
+ */
+async function seedFakeConnection(
+  t: TestApp,
+  cookie: string,
+  o: { externalId: string; accountName: string; method: 'app' | 'token'; token: string; projectId?: string },
+): Promise<string> {
   const { userId, orgId } = await sessionOrg(t, cookie);
-  const ownerId = projectId ?? (await seedProjectWithConnections(t.db, { orgId })).projectId;
+  seedSeq += 1;
+  const seq = seedSeq;
   const id = await withOrg(t.db, orgId, async (tx) => {
+    let ownerId = o.projectId;
+    if (!ownerId) {
+      const [owner] = await tx
+        .insert(projects)
+        .values({ orgId, name: `seed-${seq}`, repoPath: '' })
+        .returning({ id: projects.id });
+      if (!owner) throw new Error('project insert returned no row');
+      ownerId = owner.id;
+    }
     const [conn] = await tx
       .insert(connections)
       .values({
         orgId,
         provider: 'fake',
         capabilities: { code: true, board: true },
-        externalId: 'fake-1',
-        accountName: 'Fake account 1',
-        config: { method: 'app' },
+        externalId: o.externalId,
+        accountName: o.accountName,
+        config: { method: o.method },
         linkedByUserId: userId,
         ownerProjectId: ownerId,
       })
       .returning({ id: connections.id });
     if (!conn) throw new Error('connection insert returned no row');
+    if (!o.projectId) {
+      await tx
+        .update(projects)
+        .set({
+          repoPath: `seed/fake-${seq}`,
+          boardPath: `seed-board/fake-${seq}`,
+          codeConnectionId: conn.id,
+          boardConnectionId: conn.id,
+        })
+        .where(eq(projects.id, ownerId));
+    }
     return conn.id;
   });
-  // The credential the fake app install would have saved (the one its `app` method confirms for account fake-1).
   await t.app
     .get<PluginHost>(PLUGIN_HOST)
-    .saveCredential(orgId, id, { token: 'fake-secret-app1' }, randomBytes(32).toString('hex'));
+    .saveCredential(orgId, id, { token: o.token }, randomBytes(32).toString('hex'));
   return id;
 }
 
 /** Hands a connection that a bare placeholder project owns to the project that now uses it, and drops the placeholder. */
-async function adoptConnection(t: TestApp, cookie: string, connectionId: string, projectId: string): Promise<void> {
+export async function adoptConnection(
+  t: TestApp,
+  cookie: string,
+  connectionId: string,
+  projectId: string,
+): Promise<void> {
   const { orgId } = await sessionOrg(t, cookie);
   await withOrg(t.db, orgId, async (tx) => {
     const [conn] = await tx
@@ -115,7 +160,9 @@ async function adoptConnection(t: TestApp, cookie: string, connectionId: string,
       .select({ repoPath: projects.repoPath, code: projects.codeConnectionId, board: projects.boardConnectionId })
       .from(projects)
       .where(eq(projects.id, conn.owner));
-    if (!old || old.repoPath !== '' || old.code !== null || old.board !== null) return;
+    const isPlaceholder =
+      old?.repoPath.startsWith('seed/fake-') === true && old.code === connectionId && old.board === connectionId;
+    if (!old || !isPlaceholder) return;
     await tx.update(connections).set({ ownerProjectId: projectId }).where(eq(connections.id, connectionId));
     await tx.delete(projects).where(eq(projects.id, conn.owner));
   });
@@ -233,15 +280,9 @@ export async function installFakeToken(
   label: string,
 ): Promise<{ id: string; externalId: string }> {
   const token = `fake-secret-${label}`;
-  const res = await t.app.inject({
-    method: 'POST',
-    url: '/api/connections/fake',
-    headers: { cookie },
-    payload: { method: 'token', fields: { token } },
-  });
-  if (res.statusCode !== 201) throw new Error(`fake token connect answered ${res.statusCode}`);
   const externalId = `fake-token-${createHash('sha1').update(token).digest('hex').slice(0, 8)}`;
-  return { id: (res.json() as { id: string }).id, externalId };
+  const id = await seedFakeConnection(t, cookie, { externalId, accountName: 'Fake token', method: 'token', token });
+  return { id, externalId };
 }
 
 /** Scripts what registering a webhook does for a fake connection (all its paths, or one). */
