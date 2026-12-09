@@ -21,8 +21,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 654 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(654);
+  it('lists exactly the 681 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(681);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
