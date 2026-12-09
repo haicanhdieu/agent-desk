@@ -13,6 +13,7 @@ import {
   FileSecretStore,
   MemorySecretStore,
   ProviderReauthRequiredError,
+  connectionSecretName,
   cpuQuantityToMillicores,
   gateWorkflowId,
   memoryQuantityToMiB,
@@ -3112,6 +3113,154 @@ describe('run activities on the plugin host', () => {
       expect(seen.mints).toEqual([{ connectionId: other, repoPath: 'dev/other' }]);
       await acts.deleteJob(ctx);
       await acts.deleteRunVolume(ctx);
+    });
+  });
+
+  describe("a project's own connections", () => {
+    /** A second project of the org with its own code and board connections and its own repository. */
+    const secondProject = async (name: string) =>
+      asOwner(async (c) => {
+        const p = await c.query<{ id: string }>(
+          `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id,
+             max_concurrent_runs, timeout_seconds)
+           values ($1, $2, '', '', null, null, 3, 900) returning id`,
+          [ORG, name],
+        );
+        const id = p.rows[0]?.id ?? '';
+        const conn = async (externalId: string, caps: string) =>
+          (
+            await c.query<{ id: string }>(
+              `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+               values ($1, 'fake', $2, $3, 'dev', $4) returning id`,
+              [ORG, caps, externalId, id],
+            )
+          ).rows[0]?.id ?? '';
+        const code = await conn(`${name}-code-${ORG}`, '{"code":true,"board":false}');
+        const board = await conn(`${name}-board-${ORG}`, '{"code":false,"board":true}');
+        await c.query(
+          `update projects set repo_path = $2, board_path = $3, code_connection_id = $4, board_connection_id = $5
+           where id = $1`,
+          [id, `dev/${name}`, `board/${name}`, code, board],
+        );
+        return { id, code, board, repoPath: `dev/${name}`, boardPath: `board/${name}` };
+      });
+    const runIn = (project: string, side: 'board' | 'code', ticketRef: string): Promise<string> =>
+      asOwner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, ticket_number,
+             checkout_ref, args, status, trigger_source, ticket_side, ticket_url)
+           values ($1, $2, $3, 'fix', 'fix', $4, $5, $6, 'main', 'x', 'starting', 'manual', $7, '${TICKET_URL}') returning id`,
+          [ORG, project, AGENT, ticketRef, side === 'code' ? 'pr' : 'issue', side === 'code' ? 12 : null, side],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+
+    it('BR-4: the token is minted from the repository side connection identity, whichever side the ticket is on', async () => {
+      const acts = createRunActivities(deps());
+      for (const [side, ref] of [
+        ['board', 'FB-30'],
+        ['code', '12'],
+      ] as const) {
+        const ctx = await ctxFor(await seedSplitRun(side, ref));
+        await acts.createRunSecretAndJob(ctx);
+        await acts.deleteJob(ctx);
+        await acts.deleteRunVolume(ctx);
+      }
+      expect(seen.mints).toEqual([
+        { connectionId: codeConnection, repoPath: 'dev/demo' },
+        { connectionId: codeConnection, repoPath: 'dev/demo' },
+      ]);
+      expect(seen.mints.some((m) => m.connectionId === boardConnection)).toBe(false);
+    });
+
+    it('BR-5: two projects mint from their own identities', async () => {
+      const other = await secondProject('second-a');
+      const acts = createRunActivities(deps());
+      const first = await ctxFor(await seedSplitRun('board', 'FB-31'));
+      const second = await ctxFor(await runIn(other.id, 'board', 'FB-32'));
+      await acts.createRunSecretAndJob(first);
+      await acts.createRunSecretAndJob(second);
+      expect(seen.mints).toEqual([
+        { connectionId: codeConnection, repoPath: 'dev/demo' },
+        { connectionId: other.code, repoPath: other.repoPath },
+      ]);
+      for (const ctx of [first, second]) {
+        await acts.deleteJob(ctx);
+        await acts.deleteRunVolume(ctx);
+      }
+    });
+
+    it('BR-7, BR-28: after a key replacement the next refresh mints from the new App and the pod is not restarted', async () => {
+      // The stub plugin names its token after the credential the host bound for the call.
+      let bound = '';
+      const base = pluginHost(() => ({
+        token: `ghs_from_${bound}_ABCDEFGHIJKLMNOPQRST`,
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      }));
+      const host: PluginHost = {
+        ...base,
+        load: async (orgId, connectionId) => {
+          const connection = await base.load(orgId, connectionId);
+          bound = (await secrets.get(connectionSecretName(orgId, connectionId)))?.privateKey ?? 'none';
+          return connection;
+        },
+      };
+      await base.saveCredential(ORG, codeConnection, { privateKey: 'keyone' });
+      let jobs = 0;
+      const kubeCounting = wrapKube({
+        ensureJob: async (spec) => {
+          jobs += 1;
+          await kube.ensureJob(spec);
+        },
+      });
+      const runId = await seedSplitRun('board', 'FB-33');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps({ host, kube: kubeCounting }));
+      await acts.createRunSecretAndJob(ctx);
+      const name = `run-${runId}`;
+      expect((await kube.readSecret(name))?.['workspace-token']).toContain('ghs_from_keyone_');
+
+      // The admin replaces the App's private key on the connection.
+      await base.saveCredential(ORG, codeConnection, { privateKey: 'keytwo' });
+      await acts.refreshWorkspaceToken(ctx);
+      expect((await kube.readSecret(name))?.['workspace-token']).toContain('ghs_from_keytwo_');
+      expect(jobs).toBe(1);
+      expect(await kube.getRunPod(name)).not.toBeNull();
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+      await base.saveCredential(ORG, codeConnection, {});
+    });
+
+    it('BR-9, BR-12: an old platform-App connection fails the start with a reason that holds no secret, creating nothing', async () => {
+      const PLATFORM_KEY = 'platform-app-private-key-MUST-NOT-LEAK';
+      const old = await secondProject('second-old');
+      await asOwner((c) =>
+        c.query(`update connections set status = 'revoked', config = '{"method":"app"}' where id = $1`, [old.code]),
+      );
+      const host = pluginHost();
+      await host.saveCredential(ORG, old.code, { privateKey: PLATFORM_KEY });
+      mintFailure = new ProviderReauthRequiredError();
+      const runId = await runIn(old.id, 'board', 'FB-34');
+      const ctx = await ctxFor(runId);
+      const err = await createRunActivities(deps({ host }))
+        .createRunSecretAndJob(ctx)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect((err as ApplicationFailure).type).toBe('ProviderReauthRequired');
+      expect((err as ApplicationFailure).message).toBe('create run Job: the connection needs to be reconnected');
+      expect((err as ApplicationFailure).message).not.toContain(PLATFORM_KEY);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    });
+
+    it("BR-34: the result comment goes to the run's ticket through that side's connection", async () => {
+      const other = await secondProject('second-b');
+      const acts = createRunActivities(deps());
+      await acts.postComment(await ctxFor(await runIn(other.id, 'board', 'FB-35')), 'finish', { status: 'succeeded' });
+      await acts.postComment(await ctxFor(await runIn(other.id, 'code', '12')), 'finish', { status: 'succeeded' });
+      expect(seen.boardComments).toEqual([{ connectionId: other.board, boardPath: other.boardPath, ref: 'FB-35' }]);
+      expect(seen.changeRequestComments).toEqual([{ connectionId: other.code, repoPath: other.repoPath, ref: '12' }]);
     });
   });
 
