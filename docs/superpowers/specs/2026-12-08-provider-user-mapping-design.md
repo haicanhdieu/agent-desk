@@ -638,7 +638,7 @@ These rules are requirements. Each is what a user can see at the UI (the "Provid
 | BR-27 | compatibility | After the update, connections made through a provider OAuth app are gone; a project that used one has no working connection and starts no run from it until an admin connects it with a token or the GitHub App. | spec Business rules > Rules |
 | BR-28 | conditional-display | When an admin connects a provider, the connect form offers only token-based methods (and the GitHub App install); no provider OAuth button appears. | spec Business rules > Rules |
 | BR-29 | audit | When an admin creates or deletes a mapping, the audit log shows who did it, the action, the provider user id and mapped user, with no secret. | spec Business rules > Rules |
-| BR-30 | audit | Every allow or deny decision stores the provider user id and the mapped user (null when unmapped). The inbound events list, which lists refused comments, shows both; an allowed comment shows as its run. | spec Business rules > Rules |
+| BR-30 | audit | Every allow or deny decision stores the provider user id and the mapped user (null when unmapped). The inbound events list shows neither (a project viewer can read it; the mapping is admin-only data); an allowed comment shows as its run, owned by the mapped user. | spec Business rules > Rules |
 | BR-31 | conditional-display | When the member list cannot be fetched (credential refused, provider limit), the picker shows an error with Retry, and the typed fallback still works where the provider allows it. | spec Business rules > Rules |
 | BR-32 | conditional-display | When a connection has no mappings, the page shows an empty state saying comments from unmapped accounts start no run, with Add mapping for admins. | spec Business rules > Rules |
 | BR-33 | happy-path | When the run owner has one or more mappings on the project's code (repo) connection, the commits are authored with that mapped provider user's name and email, whether the first comment was on the board or the code host. With several mappings the oldest by creation is used, the same for every run of that owner. | spec Business rules > Rules |
@@ -725,7 +725,7 @@ Not e2e: cross-org and cross-connection id reuse is proved by integration (spec 
 
 | Case | Type | Env | Given | Steps | Expected |
 | ---- | ---- | --- | ----- | ----- | -------- |
-| TC-12.1 | positive | local | Member M with `run:create` on P, mapped to `m-gh` on P's board connection; a ticket on P's board | 1. Post a command comment on the ticket as `m-gh`. | A run starts for the ticket and shows M as owner; the inbound events list shows an allowed outcome. |
+| TC-12.1 | positive | local | Member M with `run:create` on P, mapped to `m-gh` on P's board connection; a ticket on P's board | 1. Post a command comment on the ticket as `m-gh`. | A run starts for the ticket and shows M as owner. |
 | TC-12.2 | positive | local | As TC-12.1 plus a pull or merge request on P's code connection | 1. Post the command comment on the pull or merge request as `m-gh`. | A run starts owned by M. |
 
 #### BR-13: No mapping

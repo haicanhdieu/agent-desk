@@ -284,8 +284,6 @@ const ignored = (
   ticketKind: ticket.kind,
   command,
   author,
-  authorExternalId: null,
-  mappedUserId: null,
   outcome,
   detail,
 });

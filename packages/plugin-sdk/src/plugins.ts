@@ -135,6 +135,7 @@ export interface CodePart {
 
 /** Lists and looks up the provider's users, so an admin can map them to Agent Desk members. */
 export interface DirectoryPart {
+  /** `scope` narrows the listing (a repository, board or project path); empty lists the whole connection, which is all the API asks for today. */
   listUsers(ctx: ConnectionContext, input: { scope: string; search?: string; limit: number }): Promise<ProviderUser[]>;
   lookupUser(ctx: ConnectionContext, input: { ref: string }): Promise<ProviderUser | null>;
 }

@@ -601,8 +601,6 @@ describe('toIgnored', () => {
     ticketKind: 'issue',
     command: 'code-build',
     author: 'octo-visitor',
-    authorExternalId: null,
-    mappedUserId: null,
     outcome,
     detail: 'octo-visitor is not a collaborator on the repo.',
     ...over,

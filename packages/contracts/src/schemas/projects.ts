@@ -191,9 +191,6 @@ export const IgnoredEventDto = z.object({
   ticketKind: TicketKind.nullable(),
   command: z.string().nullable(),
   author: z.string().nullable(),
-  /** The provider's id of the author, and the Agent Desk user it maps to (null when unmapped). */
-  authorExternalId: z.string().nullable(),
-  mappedUserId: z.string().nullable(),
   outcome: z.string(),
   detail: z.string().nullable(),
 });

@@ -1224,9 +1224,34 @@ describe('ignored list', () => {
     ).items;
     expect(items.map((i) => i.outcome)).toEqual(['ignored_unauthorized', 'ignored_no_command']);
     expect(items[0]).toMatchObject({ ticketRef: '10', author: 'mallory', command: 'fix', detail: 'not allowed' });
-    expect(items[0]).toMatchObject({ authorExternalId: 'gh-77', mappedUserId: 'user-77' });
-    expect(items[1]).toMatchObject({ authorExternalId: null, mappedUserId: null });
+    // Who a provider account maps to is org-level mapping data (connection-user-mapping:read), not for project:read.
+    expect(items[0]).not.toHaveProperty('mappedUserId');
+    expect(items[0]).not.toHaveProperty('authorExternalId');
     expect(items[0]?.ticketKind).toBeNull();
+  });
+
+  it('a project viewer reads the ignored list without the mapped user or provider user id', async () => {
+    const pid = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+    const viewer = await inviteAndLogin(t, orgId, 'ignored-viewer', 'viewer', { type: 'project', projectIds: [pid] });
+    await withOrg(t.db, orgId, (tx) =>
+      tx.insert(inboundEvents).values({
+        provider: 'fake',
+        channel: 'webhook',
+        orgId,
+        projectId: pid,
+        deliveryId: `d-${randomUUID()}`,
+        outcome: 'ignored_unauthorized',
+        author: 'mallory',
+        authorExternalId: 'gh-88',
+        mappedUserId: 'user-88',
+      }),
+    );
+    const res = await get(`/api/projects/${pid}/ignored`, viewer);
+    expect(res.statusCode).toBe(200);
+    const [item] = (expectContract('projects.ignored', res) as Page<IgnoredEventDto>).items;
+    expect(item).toMatchObject({ author: 'mallory', outcome: 'ignored_unauthorized' });
+    expect(JSON.stringify(item)).not.toContain('user-88');
+    expect(JSON.stringify(item)).not.toContain('gh-88');
   });
 
   async function seedIgnored(count: number): Promise<string> {
