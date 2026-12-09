@@ -440,7 +440,9 @@ test.describe('BR-18: project changes are audited', () => {
 
   test('TC-18.9: A renames P1 and changes a limit; the entry names the project and its Show changes table has the old and new values, in the P1 and the org logs', async () => {
     const { a, o, p1 } = cast;
-    const before = ProjectDto.parse(await ok(await o.api.get(`/api/projects/${p1}`), 200, 'P1')).name;
+    const project = ProjectDto.parse(await ok(await o.api.get(`/api/projects/${p1}`), 200, 'P1'));
+    const before = project.name;
+    const oldLimit = project.maxRunsPerTicket;
     const renamed = `Audit ${hex()}`;
     await patchProject(a, p1, { name: renamed, maxRunsPerTicket: 7 }, 'name and a limit as A');
 
@@ -456,7 +458,9 @@ test.describe('BR-18: project changes are audited', () => {
       await expect(table.locator('tbody tr').filter({ hasText: 'Name' })).toHaveText(
         new RegExp(`Name\\s*${escaped(before)}\\s*${escaped(renamed)}`),
       );
-      await expect(table.locator('tbody tr').filter({ hasText: 'Max runs per ticket' })).toHaveText(/\s7$/);
+      await expect(table.locator('tbody tr').filter({ hasText: 'Max runs per ticket' })).toHaveText(
+        new RegExp(`Max runs per ticket\\s*${oldLimit}\\s*7$`),
+      );
     };
     await expectTable(a.page, auditUrl(cast, p1));
     // the org Audit log shows the same entry to the owner

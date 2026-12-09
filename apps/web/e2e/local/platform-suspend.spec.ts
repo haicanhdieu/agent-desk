@@ -469,7 +469,7 @@ test.describe('BR-79: the only org is suspended and there is no platform role', 
     await page.getByRole('menuitem', { name: 'Logout' }).click();
 
     await expect(page).toHaveURL(/\/sign-in/);
-    // The sign-in page itself (its sign-in buttons depend on the stack's sign-in methods).
+    // TC-79.3 expects only that the sign-in page shows: its page heading is what proves it.
     await expect(
       page.getByRole('heading', { level: 1, name: /to Claude Code, and watch every run live\.$/ }),
     ).toBeVisible();

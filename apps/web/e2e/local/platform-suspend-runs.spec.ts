@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ConnectionDto, ORG_SUSPENDED_PROBLEM_TYPE, RunListResponse } from '@agentdesk/contracts';
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
@@ -425,9 +425,23 @@ test.describe('BR-41: a live run of a suspended org is not interrupted', () => {
     await waitForStatus(page, runId, 'idle');
 
     await suspend(w.orgId, w.reason);
+    const podPid = Number.parseInt(readFileSync(`${FAKE_STATE_DIR}/kube/run-${runId}/pid`, 'utf8'), 10);
     await touchPodFile(runId, 'hardkill');
-    // Wait until the pod really died (it writes its exit file) before the org comes back.
-    await expect.poll(() => existsSync(`${FAKE_STATE_DIR}/kube/run-${runId}/exit`), { timeout: 60_000 }).toBe(true);
+    // Wait until the pod process really died before the org comes back. (Its `exit` file is not read: the pod dir is
+    // deleted as soon as the run notices the loss, so the file can be gone before a poll sees it.)
+    await expect
+      .poll(
+        () => {
+          try {
+            process.kill(podPid, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        { timeout: 60_000 },
+      )
+      .toBe(false);
 
     // Step 1: reactivate. Step 2: watch the run.
     await reactivateOrg(pa, w.orgId, 'e2e check');

@@ -239,6 +239,33 @@ export async function grantPlatformAdmin(
   return { status: res.status(), entry: PlatformAdminDto.parse(JSON.parse(text)) };
 }
 
+/**
+ * A platform admin who has no membership or assignment anywhere, signed in on its own request context (an account made
+ * by an invitation it never accepts, then granted the role). The shared `admin@dev.local` is not that when another spec
+ * made it an owner (platform-suspend TC-51.2), and a tenant route then answers for the org it owns. `done()` revokes the
+ * role and closes the context.
+ */
+export async function bareAdmin(
+  pa: APIRequestContext,
+  orgId: string,
+): Promise<{ api: APIRequestContext; done: () => Promise<void> }> {
+  const person = await freshUser(pa, orgId);
+  let adminId: string | undefined;
+  try {
+    adminId = (await grantPlatformAdmin(pa, person.email)).entry.id;
+  } catch (error) {
+    await person.api.dispose().catch(() => null);
+    throw error;
+  }
+  return {
+    api: person.api,
+    done: async () => {
+      if (adminId) await revokePlatformAdmin(pa, adminId).catch(() => null);
+      await person.api.dispose().catch(() => null);
+    },
+  };
+}
+
 /** Removes a platform admin entry (exactly 204). */
 export async function revokePlatformAdmin(pa: APIRequestContext, adminId: string): Promise<void> {
   await ok(await pa.delete(`/api/platform/admins/${adminId}`), 204, 'revoke platform admin');

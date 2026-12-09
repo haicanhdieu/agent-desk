@@ -180,7 +180,9 @@ test.describe('BR-22: the project menu for owner, org admin and project admin', 
       else await expect(danger).toBeVisible();
       const text = await menu.innerText();
       const at = (needle: string): number => text.indexOf(needle);
-      const order = ['Runs', 'Configure', 'Routing rules', 'Access', 'Members', 'Repository'].map(at);
+      // "Repository" is also in a Configure item (Repository and board): the block is the last one.
+      const order = ['Runs', 'Configure', 'Routing rules', 'Access', 'Members'].map(at);
+      order.push(text.lastIndexOf('Repository'));
       expect(order.every((i) => i >= 0)).toBe(true);
       expect([...order].sort((x, y) => x - y)).toEqual(order);
       await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
@@ -266,7 +268,7 @@ test.describe('BR-24: rights do not carry across projects or orgs', () => {
 
     await page.goto(orgUrl('projects'));
     await expect(orgMenu(page).getByRole('link')).toHaveText(
-      ['Projects', 'Members', 'Invitations', 'Audit log', 'General'],
+      ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'],
       FIRST,
     );
 
@@ -388,7 +390,7 @@ test.describe('BR-41: the run page header', () => {
     await expect(header.getByRole('heading', { level: 1, name: `Run ${run.number}` })).toBeVisible(FIRST);
     await expect(header.getByText('Needs you', { exact: true })).toBeVisible();
     await expect(header.getByText(/^\/?rbac-run$/)).toBeVisible();
-    await expect(header.getByText(/issue #\d+|PR #\d+/i)).toBeVisible();
+    await expect(header.getByText(/(issue|pull request|PR) #\d+/i).first()).toBeVisible();
     await expect(header.getByText(/\d+:\d{2}/)).toBeVisible();
     await expect(header.getByRole('button', { name: 'Stop session' })).toBeVisible();
     await expect(header.getByRole('button', { name: 'Cancel run' })).toBeVisible();
@@ -417,7 +419,7 @@ test.describe('BR-42: run actions by permission', () => {
     await page.goto(await runPage(cast.v, cast.p1, cast.rb));
     const header = runHeader(page);
     await expect(header.getByText('Needs you', { exact: true })).toBeVisible(FIRST);
-    await expect(header.getByText(/issue #\d+|PR #\d+/i)).toBeVisible();
+    await expect(header.getByText(/(issue|pull request|PR) #\d+/i).first()).toBeVisible();
     await expect(anyAction(page)).toHaveCount(0);
   });
 
@@ -581,7 +583,10 @@ test.describe('The project switcher', () => {
       const editor = page.getByRole('textbox', { name: 'Setup script' });
       await expect(editor).toHaveValue(p1Script, FIRST);
       await editor.click();
-      await page.keyboard.press('Control+End');
+      // The caret goes to the very end of the script (Control+End is not "end of text" on every platform).
+      await editor.evaluate((el) => {
+        if (el instanceof HTMLTextAreaElement) el.setSelectionRange(el.value.length, el.value.length);
+      });
       await page.keyboard.type(`\n${marker}`);
       await expect(editor).toHaveValue(`${p1Script}\n${marker}`);
 

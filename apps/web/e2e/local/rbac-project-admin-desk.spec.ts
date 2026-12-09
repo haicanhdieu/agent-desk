@@ -1,11 +1,10 @@
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type Page, type Response } from '@playwright/test';
 import { z } from 'zod';
 import { ConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import {
   API,
   FAKE_BOARD_SITE,
-  connectFake,
   connectFakeBoard,
   createProjectWith,
   deskAgentUrl,
@@ -199,21 +198,23 @@ test('TC-22.4 A changes the trigger mode of P1 to Polling, and Polling shows aft
   }
 });
 
-test('TC-22.5 A changes the concurrency of P1 (its runner size, which sets Runs at once), saves it, and the new value shows after a reload', async () => {
+test('TC-22.5 A changes the concurrency of P1, saves it, and the new value shows after a reload', async () => {
+  // Concurrency is no longer typed: P1's "Runs at once" is worked out from the runner size and the project maximum
+  // (the cast: maximum 64 cores and 128 GB, runner size 0.5 core and 1 GB), so A changes it through the runner size.
   const { a, slug, p1 } = cast;
-  // The Concurrent runs box is gone (resource allocation BR-9): concurrency is what the runner size and the project
-  // Maximum allow, so it is changed by changing the runner size.
-  const field = (): ReturnType<Page['getByLabel']> => a.page.getByLabel('CPU (cores)', { exact: true });
+  const cpu = (): ReturnType<Page['getByLabel']> => a.page.getByLabel('CPU (cores)', { exact: true });
+  const runsAtOnce = (): ReturnType<Page['getByLabel']> => a.page.getByLabel('Runs at once', { exact: true });
   await openAgent(a.page, slug, p1, 'limits');
-  await expect(field()).toHaveValue('0.5');
-  await field().fill('1');
+  await expect(runsAtOnce()).toHaveText('128');
+  await cpu().fill('1');
   const saved = answerTo(a.page, 'PATCH', projectPath);
   await a.page.getByRole('button', { name: 'Save limits' }).click();
   expect((await saved).status(), 'the limits save is accepted').toBe(200);
   await expect(a.page.getByText('Limits saved')).toBeVisible();
 
   await openAgent(a.page, slug, p1, 'limits');
-  await expect(field()).toHaveValue('1');
+  await expect(cpu()).toHaveValue('1');
+  await expect(runsAtOnce()).toHaveText('64');
 });
 
 test('TC-22.6 A changes the per-ticket limit of P1, saves it, and the new value shows after a reload', async () => {
@@ -268,10 +269,18 @@ async function hookPaths(who: Actor, externalId: string): Promise<string[]> {
  * hooks the fake provider holds for it are this project's alone.
  */
 async function pollingProject(c: Cast): Promise<{ id: string; externalId: string }> {
-  const account = randomInt(100_000, 999_999);
-  const code = await connectFake(c.o.page, 'app', account);
+  // A pasted-token connection delivers webhooks per target (it registers a hook on the provider); an app install
+  // delivers at app level and registers none. Its external id is made from the token, so the hooks are this project's alone.
+  const token = `fake-secret-${randomBytes(6).toString('hex')}`;
+  const code = ConnectionDto.parse(
+    await ok(
+      await c.o.page.request.post('/api/connections/fake', { data: { method: 'token', fields: { token } } }),
+      201,
+      'connect fake by token',
+    ),
+  );
   const { projectId } = await createProjectWith(c.o.page, { code, repo: REPO_NEW });
-  return { id: projectId, externalId: `fake-${account}` };
+  return { id: projectId, externalId: `fake-token-${createHash('sha1').update(token).digest('hex').slice(0, 8)}` };
 }
 
 async function expectUntouched(c: Cast, p: { id: string; externalId: string }): Promise<void> {

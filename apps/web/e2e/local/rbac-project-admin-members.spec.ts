@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ProjectDto } from '@agentdesk/contracts';
 import { API, CommentResult, ok, runOf, signInAs, waitForStatus } from './helpers';
-import { REPO_P1, buildCast, disposeCast, providerUserOf, type Actor, type Cast } from './rbac-cast';
+import { REPO_P1, buildCast, disposeCast, mapActor, providerUserOf, type Actor, type Cast } from './rbac-cast';
 import { freshOrgMember, membersUrl, projectMembersApi } from './project-admin';
 
 /*
@@ -270,6 +270,8 @@ test.describe('BR-5: A adds an org member to P1', () => {
       await expect(d.page.locator(`a[href="${runsUrl()}/${rbRun.number}"]`).first()).toBeVisible();
 
       // A Member cancels the runs they own (run:cancel is `own`): D starts a run on P1, its page offers Cancel run.
+      // A comment starts a run for the person its provider user is mapped to (#440): the owner maps D first.
+      await mapActor(o, cast.connectionId, d);
       const started = await startRunOnP1(d, (id) => {
         runId = id;
       });

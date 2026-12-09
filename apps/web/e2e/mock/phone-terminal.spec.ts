@@ -54,9 +54,12 @@ async function liveTerminal(page: Page): Promise<Locator> {
   return t;
 }
 
-/** How many prompt lines ("> ...") the terminal shows. */
+/**
+ * How many prompt lines ("> ...") the terminal shows. Only the terminal's rows count (its accessibility tree): the
+ * screen-reader live region next to them repeats the newest characters and would read as one more prompt.
+ */
 const prompts = async (t: Locator): Promise<number> =>
-  (await t.innerText()).split('\n').filter((line) => line.trim().startsWith('>')).length;
+  (await t.getByRole('listitem').allInnerTexts()).filter((line) => line.trim().startsWith('>')).length;
 
 /** The accessible names of the buttons in the page header. */
 async function headerActions(page: Page): Promise<string[]> {
@@ -246,21 +249,26 @@ test.describe('BR-69: no keys, no typing when not allowed or not live', () => {
   });
 
   test('TC-69.5: no key row while the terminal is still connecting', async ({ page }) => {
-    // Watches every DOM change: the row must never exist before the terminal has printed its banner.
+    // Watches every DOM change: while the page says "Connecting…" the row must not exist. (The banner is no sign of
+    // being connected here: the terminal's text reaches the page's accessibility tree a moment after the socket opens.)
     await page.addInitScript(() => {
-      const w = window as unknown as { __keysEarly?: boolean };
+      const w = window as unknown as { __keysEarly?: boolean; __sawConnecting?: boolean };
       new MutationObserver(() => {
         const keys = document.querySelector('[aria-label="Terminal keys"]') !== null;
-        const banner = document.body.innerText.includes('agent-desk fake terminal');
-        if (keys && !banner) w.__keysEarly = true;
+        const connecting = document.body.innerText.includes('Connecting…');
+        if (connecting) w.__sawConnecting = true;
+        if (keys && connecting) w.__keysEarly = true;
       }).observe(document, { childList: true, subtree: true, characterData: true });
     });
     await page.goto(runUrl(IDLE_RUN));
     await liveTerminal(page);
     await expect(keyRow(page)).toBeVisible();
-    expect(await page.evaluate(() => (window as unknown as { __keysEarly?: boolean }).__keysEarly === true)).toBe(
-      false,
-    );
+    const seen = await page.evaluate(() => {
+      const w = window as unknown as { __keysEarly?: boolean; __sawConnecting?: boolean };
+      return { early: w.__keysEarly === true, connecting: w.__sawConnecting === true };
+    });
+    expect(seen.connecting, 'the page showed "Connecting…" before the terminal opened').toBe(true);
+    expect(seen.early, 'the key row was there while the page said "Connecting…"').toBe(false);
   });
 
   test('TC-69.6: no key row once the terminal was closed for inactivity', async ({ page }) => {
