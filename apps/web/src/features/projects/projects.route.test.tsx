@@ -686,17 +686,11 @@ describe('checklist refresh after a step completes', () => {
   it('BR-14: a project created refetches the checklist', async () => {
     const { wrapper, count } = await setup();
     const { result } = renderHook(() => useSaveRepoStep('acme'), { wrapper });
-    const connection = mockDb.state.connections.find((c) => c.orgId === ids.org.acme);
-    if (!connection) throw new Error('no connection');
-    const repo = (mockDb.state.repos[connection.id] ?? []).find(
-      (r) => !mockDb.state.projects.some((p) => p.repoPath === r.repoPath),
-    );
-    if (!repo) throw new Error('no free repo');
     const before = count();
     await act(() =>
       result.current.mutateAsync({
         kind: 'create',
-        body: { connectionId: connection.id, repoPath: repo.repoPath, triggerMode: 'polling' },
+        body: { triggerMode: 'polling' },
       }),
     );
     await refetchedPast(count, before);

@@ -608,54 +608,38 @@ describe('MSW handler semantics', () => {
 
   it('mints the first created project id, then its agent id (e2e/mock/mock.ts FIRST_CREATED_AGENT relies on it)', async () => {
     const p = await api.projects.create({
-      body: { connectionId: ids.connection.dev, repoPath: 'dev/demo', triggerMode: 'polling' },
+      body: { triggerMode: 'polling' },
     });
     expect(p.id).toBe(ids.created(1));
     const agent = await api.agents.get({ params: { projectId: p.id } });
     expect(agent.id).toBe(ids.created(2));
   });
 
-  it('lists the boards of the seeded GitHub connection and keeps the board a project is created with', async () => {
+  it('lists the boards of the seeded GitHub connection; a project is created with neither a repository nor a board', async () => {
     const boards = await api.connections.boards({ params: { connectionId: ids.connection.harbor } });
     expect(boards.map((b) => b.path)).toContain('harbor-labs/invoicer-web');
-    const p = await api.projects.create({
-      body: {
-        codeConnectionId: ids.connection.harbor,
-        repoPath: 'harbor-labs/payments-ledger',
-        boardConnectionId: ids.connection.harbor,
-        boardPath: 'harbor-labs/invoicer-web',
-        triggerMode: 'webhook',
-      },
-    });
-    expect(p).toMatchObject({ repoPath: 'harbor-labs/payments-ledger', boardPath: 'harbor-labs/invoicer-web' });
+    const p = await api.projects.create({ body: { triggerMode: 'webhook' } });
+    expect(p).toMatchObject({ repoPath: null, boardPath: null, codeConnectionId: null, boardConnectionId: null });
   });
 
-  it('refuses a board path that the board connection does not list, as the API does', async () => {
-    const err = await rejection(
-      api.projects.create({
-        body: {
-          codeConnectionId: ids.connection.harbor,
-          repoPath: 'harbor-labs/payments-ledger',
-          boardConnectionId: ids.connection.harbor,
-          boardPath: 'harbor-labs/no-such-board',
-          triggerMode: 'webhook',
-        },
-      }),
-    );
-    expect(err.status).toBe(400);
-    expect(err.errors?.[0]?.pointer).toBe('/boardPath');
+  it('does not list a board the board connection has not got (the API refuses such a board path)', async () => {
+    const boards = await api.connections.boards({ params: { connectionId: ids.connection.harbor } });
+    expect(boards.map((b) => b.path)).not.toContain('harbor-labs/no-such-board');
   });
 
   it('creates a project at setup step agent with an agent and a connection', async () => {
     const p = await api.projects.create({
       body: {
-        connectionId: ids.connection.dev,
-        repoPath: 'dev/demo',
         triggerMode: 'polling',
         pollIntervalSeconds: 600,
       },
     });
-    expect(p).toMatchObject({ name: 'demo', setupStep: 'agent', pollIntervalSeconds: 600, counts: { needsYou: 0 } });
+    expect(p).toMatchObject({
+      name: 'New project',
+      setupStep: 'agent',
+      pollIntervalSeconds: 600,
+      counts: { needsYou: 0 },
+    });
     await expect(api.projects.connection({ params: { projectId: p.id } })).resolves.toMatchObject({
       mode: 'polling',
       polling: { intervalSeconds: 600 },

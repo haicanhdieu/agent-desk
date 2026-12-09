@@ -1029,45 +1029,20 @@ const impl: Impl = {
   },
   'projects.create': ({ body }) => {
     const { orgId } = session();
-    // `connectionId` is the deprecated alias of `codeConnectionId`; the schema guarantees exactly one.
-    const codeConnectionId = body.codeConnectionId ?? body.connectionId;
-    const conn = db().connections.find((c) => c.id === codeConnectionId && c.orgId === orgId);
-    if (!conn) throw invalid('/connectionId', 'Unknown connection.');
-    const boardConn =
-      body.boardConnectionId === undefined
-        ? conn
-        : db().connections.find((c) => c.id === body.boardConnectionId && c.orgId === orgId);
-    if (!boardConn) throw invalid('/boardConnectionId', 'Unknown connection.');
-    // As the API: a named board must be one the board connection lists (a 400 on `/boardPath`).
-    if (
-      body.boardConnectionId !== undefined &&
-      !(boardFixtures[boardConn.id] ?? []).some((b) => b.path === body.boardPath)
-    ) {
-      throw invalid('/boardPath', 'board is not accessible through this connection');
-    }
-    if (!(db().repos[conn.id] ?? []).some((r) => r.repoPath === body.repoPath)) {
-      throw invalid('/repoPath', 'The connection cannot see this repository.');
-    }
-    if (db().projects.some((p) => p.orgId === orgId && p.repoPath === body.repoPath)) {
-      throw conflict('Project already exists', [{ pointer: '/repoPath', detail: 'A project already uses this repo.' }]);
-    }
-    const branch = (db().repos[conn.id] ?? []).find((r) => r.repoPath === body.repoPath)?.defaultBranch ?? null;
-    const home =
-      conn.provider === 'github' ? `https://github.com/${body.repoPath}` : `https://fake.invalid/${body.repoPath}`;
+    // A new project has no repository and no board; both sides are set later.
     const row: ProjectRow = {
       id: mockDb.nextId(),
       orgId,
-      name: body.name ?? body.repoPath.split('/').at(-1) ?? body.repoPath,
-      repoPath: body.repoPath,
-      repoUrl: conn.provider === 'github' ? home : null,
-      skillFileBaseUrl: branch === null ? null : `${home}/${conn.provider === 'github' ? 'blob' : '-/blob'}/${branch}/`,
-      defaultBranch: branch,
-      codeProvider: conn.provider,
-      codeConnectionId: conn.id,
-      // The board the person picked; the code host's own when none is named.
-      boardConnectionId: boardConn.id,
-      boardProvider: boardConn.provider,
-      boardPath: body.boardPath ?? body.repoPath,
+      name: body.name ?? 'New project',
+      repoPath: null,
+      repoUrl: null,
+      skillFileBaseUrl: null,
+      defaultBranch: null,
+      codeProvider: null,
+      codeConnectionId: null,
+      boardConnectionId: null,
+      boardProvider: null,
+      boardPath: null,
       codeHealth: 'working',
       boardHealth: 'working',
       boardAccountName: null,
@@ -1486,7 +1461,8 @@ const impl: Impl = {
     }
     return rule;
   },
-  'rules.promptPreview': ({ params }) => promptPreviewFixture(projectRow(params.projectId).repoPath),
+  'rules.promptPreview': ({ params }) =>
+    promptPreviewFixture(projectRow(params.projectId).repoPath ?? 'the repository'),
   'rules.remove': ({ params }) => {
     const rule = ruleOf(params.ruleId);
     db().rules = db().rules.filter((r) => r.id !== rule.id);

@@ -16,7 +16,7 @@ import {
   pageOf,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
-import { API, grant, ok, runOf, waitForStatus } from './helpers';
+import { API, grant, ok, repoPathOf, runOf, waitForStatus } from './helpers';
 import {
   REPO_NEW,
   REPO_P1,
@@ -497,7 +497,7 @@ test.describe('BR-3: an admin of P1 only gets not found on P2', () => {
     const p2 = await projectOf(cast.o, cast.p2);
     await cast.a.page.goto(`/o/${cast.slug}/p/${cast.p2}/desk/rules`);
     await expect(notFound(cast.a.page)).toBeVisible();
-    await expect(cast.a.page.locator('body')).not.toContainText(p2.repoPath);
+    await expect(cast.a.page.locator('body')).not.toContainText(repoPathOf(p2));
     await expect(cast.a.page.locator('body')).not.toContainText(p2.name);
     await expect(cast.a.page.getByRole('heading', { name: 'Routing rules' })).toHaveCount(0);
   });

@@ -957,6 +957,12 @@ async function addFakeRosterUser(providerUserId: string, login: string): Promise
   await rename(tmp, file);
 }
 
+/** The repository path of a project these specs set up with a repository; throws when it has none. */
+export function repoPathOf(project: { id: string; repoPath: string | null }): string {
+  if (project.repoPath === null) throw new Error(`project ${project.id} has no repository`);
+  return project.repoPath;
+}
+
 /**
  * Maps a provider user on a connection to an Agent Desk user, as the caller (an admin who holds
  * `connection-user-mapping:create`). The provider user is first put on the fake provider's roster, which the API looks
@@ -1009,12 +1015,15 @@ export async function mappedAuthorOn(
 ): Promise<{ providerUserId: string; providerLogin: string }> {
   const project = ProjectDto.parse(await ok(await api.get(`/api/projects/${projectId}`), 200, 'project'));
   const person = userId ?? AccessDto.parse(await ok(await api.get('/api/me/access'), 200, 'me access')).userId;
-  const key = `${project.codeConnectionId}|${person}`;
+  const codeConnectionId = project.codeConnectionId;
+  if (codeConnectionId === null)
+    throw new Error(`project ${projectId} has no repository connection to map a person on`);
+  const key = `${codeConnectionId}|${person}`;
   const known = mappedAuthors.get(key);
   if (known) return known;
   const made = newProviderUser();
   await mapProviderUser(api, {
-    connectionId: project.codeConnectionId,
+    connectionId: codeConnectionId,
     providerUserId: made.providerUserId,
     login: made.providerLogin,
     userId: person,
