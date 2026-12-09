@@ -10,7 +10,6 @@ export type FakeCallKind =
   | 'scheduleDelete'
   | 'schedulePause'
   | 'scheduleUnpause'
-  | 'scheduleTrigger'
   | 'terminate';
 
 export interface FakeCall {
@@ -25,7 +24,7 @@ export interface FakeCall {
 /**
  * Records the Temporal client calls the API makes. `client` is the object to inject as TEMPORAL_CLIENT; it
  * implements only the surface the API uses (workflow.start/signalWithStart/getHandle().signal|executeUpdate|terminate,
- * schedule.create/getHandle().update|delete|pause|unpause|trigger, workflowService.getSystemInfo).
+ * schedule.create/getHandle().update|delete|pause|unpause|describe, workflowService.getSystemInfo).
  */
 export class FakeTemporalClient {
   readonly calls: FakeCall[] = [];
@@ -43,7 +42,7 @@ export class FakeTemporalClient {
   startHook?: (workflowId: string | undefined) => Promise<void>;
   /** When set, workflow start rejects with it (nothing is recorded). */
   startError?: unknown;
-  /** When set, schedule trigger rejects with it (nothing is recorded). */
+  /** When set, schedule describe (the Check now existence check) rejects with it (nothing is recorded). */
   triggerError?: unknown;
   /** When set, workflow terminate rejects with it (after recording the call). */
   terminateError?: unknown;
@@ -99,9 +98,9 @@ export class FakeTemporalClient {
         delete: async () => void this.record({ kind: 'scheduleDelete', scheduleId, args: [] }),
         pause: async (...args: unknown[]) => void this.record({ kind: 'schedulePause', scheduleId, args }),
         unpause: async (...args: unknown[]) => void this.record({ kind: 'scheduleUnpause', scheduleId, args }),
-        trigger: async (...args: unknown[]) => {
+        describe: async () => {
           if (this.triggerError !== undefined) throw this.triggerError;
-          this.record({ kind: 'scheduleTrigger', scheduleId, args });
+          return { scheduleId };
         },
       }),
     },
@@ -120,6 +119,13 @@ export class FakeTemporalClient {
 
   callsOfKind(kind: FakeCallKind): FakeCall[] {
     return this.calls.filter((c) => c.kind === kind);
+  }
+
+  /** Workflow ids of the manual polls (Check now) started so far. */
+  manualPollIds(): string[] {
+    return this.callsOfKind('start')
+      .map((c) => c.workflowId ?? '')
+      .filter((id) => id.startsWith('poll-now-'));
   }
 
   reset(): void {

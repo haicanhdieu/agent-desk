@@ -987,7 +987,19 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     const res = await checkNow(id);
     expect(res.statusCode).toBe(202);
     expectContract('projects.pollNow', res);
-    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${id}`]);
+  });
+
+  it('starts a manual poll that bypasses the interval gate, also right after a switch to Polling', async () => {
+    const p = (await createProject({})).json() as ProjectDto;
+    expect((await patch(p.id, { triggerMode: 'polling' })).statusCode).toBe(200);
+    t.temporal.reset();
+    expect((await checkNow(p.id)).statusCode).toBe(202);
+    const [start] = t.temporal.callsOfKind('start');
+    expect(start?.workflowId).toBe(`poll-now-${p.id}`);
+    expect((start?.args[1] as { args: unknown[] }).args).toEqual([
+      { orgId: await aliceOrgId(), projectId: p.id, manual: true },
+    ]);
   });
 
   it.each([
@@ -998,7 +1010,7 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     const res = await checkNow(id);
     expect(res.statusCode).toBe(409);
     expect((res.json() as { detail: string }).detail).toMatch(reason);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toHaveLength(0);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('refuses with 409 inside a back-off window, which a poll would skip', async () => {
@@ -1006,7 +1018,7 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     const res = await checkNow(id);
     expect(res.statusCode).toBe(409);
     expect((res.json() as { detail: string }).detail).toMatch(/backing off/);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toHaveLength(0);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('refuses with 409 for a webhook project', async () => {
@@ -1014,7 +1026,7 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     t.temporal.reset();
     const res = await checkNow(p.id);
     expect(res.statusCode).toBe(409);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toHaveLength(0);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('answers 409 when the schedule is missing, and 404 for another org or an unknown project', async () => {
@@ -1030,14 +1042,14 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     const id = await pollingProject();
     const carol = await inviteAndLogin(t, aliceOrg, 'carol', 'viewer', { type: 'project', projectIds: [id] });
     expect((await checkNow(id, carol)).statusCode).toBe(403);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toHaveLength(0);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('runs for a member of the project who did not create it (BR-68)', async () => {
     const id = await pollingProject();
     const dave = await inviteAndLogin(t, aliceOrg, 'dave', 'member', { type: 'project', projectIds: [id] });
     expect((await checkNow(id, dave)).statusCode).toBe(202);
-    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${id}`]);
   });
 });
 
@@ -1142,7 +1154,7 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
       headers: { cookie: alice },
     });
     expect(res.statusCode, res.body).toBe(202);
-    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${id}`]);
   });
 });
 
@@ -1983,7 +1995,7 @@ describe('connection health and Check now per side', () => {
     t.temporal.reset();
     const res = await checkNow(id);
     expect(res.statusCode, res.body).toBe(409);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toEqual([]);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('Check now with one Polling side triggers the schedule', async () => {
@@ -1991,7 +2003,7 @@ describe('connection health and Check now per side', () => {
     t.temporal.reset();
     const res = await checkNow(id);
     expect(res.statusCode, res.body).toBe(202);
-    expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${id}`]);
+    expect(t.temporal.manualPollIds()).toEqual([`poll-now-${id}`]);
   });
 
   it('Check now is 409 when the only Polling side is paused, even if the other side is fine', async () => {
@@ -2006,7 +2018,7 @@ describe('connection health and Check now per side', () => {
     t.temporal.reset();
     const res = await checkNow(id);
     expect(res.statusCode, res.body).toBe(409);
-    expect(t.temporal.callsOfKind('scheduleTrigger')).toEqual([]);
+    expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
   it('connection read for P2 by a P1-only admin is 404', async () => {

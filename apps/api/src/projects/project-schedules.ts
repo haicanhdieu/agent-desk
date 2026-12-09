@@ -3,6 +3,7 @@ import {
   ScheduleAlreadyRunning,
   ScheduleNotFoundError,
   ScheduleOverlapPolicy,
+  WorkflowExecutionAlreadyStartedError,
   WorkflowIdConflictPolicy,
   WorkflowNotFoundError,
   type Client,
@@ -14,6 +15,7 @@ import {
   WORKFLOW,
   gateWorkflowId,
   pollFinalWorkflowId,
+  pollNowWorkflowId,
   pollScheduleId,
   webhookCheckWorkflowId,
 } from '@agentdesk/core';
@@ -128,8 +130,22 @@ export class ProjectSchedules {
     }
   }
 
-  /** Runs the project's poll now. `SKIP`: a poll already running is not started twice. Throws ScheduleNotFoundError. */
-  async trigger(projectId: string): Promise<void> {
-    await this.client.schedule.getHandle(pollScheduleId(projectId)).trigger(ScheduleOverlapPolicy.SKIP);
+  /**
+   * Check now: runs one poll right away, skipping the interval gate (a side just switched to Polling has a fresh
+   * last-polled time that a scheduled tick would honour). A schedule trigger cannot carry that flag, so this starts the
+   * poll workflow itself; one already running for the project is not started twice. Throws ScheduleNotFoundError when
+   * the project has no poll schedule.
+   */
+  async startManualPoll(orgId: string, projectId: string): Promise<void> {
+    await this.client.schedule.getHandle(pollScheduleId(projectId)).describe();
+    try {
+      await this.client.workflow.start(WORKFLOW.pollOnce, {
+        workflowId: pollNowWorkflowId(projectId),
+        taskQueue: TASK_QUEUE,
+        args: [{ orgId, projectId, manual: true }],
+      });
+    } catch (err) {
+      if (!(err instanceof WorkflowExecutionAlreadyStartedError)) throw err;
+    }
   }
 }

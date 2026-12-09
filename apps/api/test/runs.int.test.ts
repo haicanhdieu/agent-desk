@@ -1923,10 +1923,10 @@ describe('run controls by role, scope and ownership', () => {
     it('lets a member poll now (202, the schedule trigger is recorded) and refuses a viewer with 403', async () => {
       t.temporal.reset();
       expect((await post(`/api/projects/${pollingId}/connection/poll`, pollViewer)).statusCode).toBe(403);
-      expect(t.temporal.callsOfKind('scheduleTrigger')).toHaveLength(0);
+      expect(t.temporal.manualPollIds()).toEqual([]);
       const res = await post(`/api/projects/${pollingId}/connection/poll`, pollMember);
       expect(res.statusCode).toBe(202);
-      expect(t.temporal.callsOfKind('scheduleTrigger').map((c) => c.scheduleId)).toEqual([`poll-${pollingId}`]);
+      expect(t.temporal.manualPollIds()).toEqual([`poll-now-${pollingId}`]);
     });
   });
 });

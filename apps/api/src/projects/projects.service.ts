@@ -1065,7 +1065,7 @@ export class ProjectsService {
     });
     if (refusal) throw new ConflictException(refusal);
     try {
-      await this.schedules.trigger(projectId);
+      await this.schedules.startManualPoll(org.orgId, projectId);
     } catch (err) {
       if (!(err instanceof ScheduleNotFoundError)) throw err;
       throw new ConflictException('The poll schedule is missing. Save the trigger settings again to recreate it.');
