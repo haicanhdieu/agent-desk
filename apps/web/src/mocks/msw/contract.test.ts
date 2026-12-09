@@ -622,9 +622,16 @@ describe('MSW handler semantics', () => {
     expect(p).toMatchObject({ repoPath: null, boardPath: null, codeConnectionId: null, boardConnectionId: null });
   });
 
-  it('does not list a board the board connection has not got (the API refuses such a board path)', async () => {
-    const boards = await api.connections.boards({ params: { connectionId: ids.connection.harbor } });
-    expect(boards.map((b) => b.path)).not.toContain('harbor-labs/no-such-board');
+  it('refuses a board path that the board connection does not list, as the API does', async () => {
+    const p = await api.projects.create({ body: { triggerMode: 'webhook' } });
+    const err = await rejection(
+      api.projects.update({
+        params: { projectId: p.id },
+        body: { board: { connectionId: ids.connection.harbor, path: 'harbor-labs/no-such-board' } },
+      }),
+    );
+    expect(err.status).toBe(400);
+    expect(err.errors?.[0]?.pointer).toBe('/board');
   });
 
   it('creates a project at setup step agent with an agent and a connection', async () => {

@@ -1117,6 +1117,10 @@ const impl: Impl = {
   'projects.update': ({ params, body }) => {
     const row = projectRow(params.projectId);
     if (body.runnerSize) assertRunnerFits(body.runnerSize);
+    // As the API: a named board must be one the board connection lists (a 400 on `/board`).
+    if (body.board && !(boardFixtures[body.board.connectionId] ?? []).some((b) => b.path === body.board?.path)) {
+      throw invalid('/board', 'board is not accessible through this connection');
+    }
     // A Webhook the provider refuses: 400 pointing at the side, the saved mode stays (trigger mode per side).
     if (webhookMock.saveFailsOnce && (body.triggerMode === 'webhook' || body.codeTriggerMode === 'webhook')) {
       webhookMock.saveFailsOnce = false;
