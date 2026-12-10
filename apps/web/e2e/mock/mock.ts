@@ -495,7 +495,7 @@ export async function setRead(page: Page, read: HeldRead, mode?: ReadMode): Prom
 
 /** A JSON answer the page gives itself, in front of the mock API (the resource allocation figures of #367). */
 export interface JsonAnswer {
-  method?: 'GET' | 'PUT' | 'PATCH' | 'POST';
+  method?: 'GET' | 'PUT' | 'PATCH' | 'POST' | 'DELETE';
   /** Matched against the request path (a RegExp source). */
   path: string;
   body: unknown;
