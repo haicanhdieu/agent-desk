@@ -218,7 +218,7 @@ erDiagram
 | ----- | ---- | ---- | ------- | ----------- | ------ | ----- |
 | owner_project_id | uuid | yes (until 0067) | none | FK `projects(id)` ON DELETE CASCADE (safety net; code deletes Secrets first); index `connections_owner_project_idx` | added | One project per connection; same-org is guaranteed by `withOrg` and the service, not by the DB. |
 | unique key | index | | | `UNIQUE (org_id, owner_project_id, provider, external_id)` | changed from `connections_org_provider_external_id_key (org, provider, external_id)` | Plain unique, no owner-null partial index. `connections_provider_external_id_idx` is kept. |
-| `connections_owner_set_check` | check | | | `CHECK (owner_project_id IS NOT NULL) NOT VALID` | added | Blocks new owner-null rows while tolerating legacy rows until the copy step ends. 0067 validates it, sets NOT NULL and drops the check. |
+| `connections_require_owner_trigger` | trigger | | | `BEFORE INSERT` on `connections`, raises `23514` when `owner_project_id` is null | added | A BEFORE INSERT trigger blocks new owner-null rows while a legacy owner-null row can still be updated until the copy step ends (a NOT VALID check is enforced on UPDATE). 0067 sets NOT NULL and drops it. |
 
 Non-secret App values (`appId`, `slug`) are stored in `connections.config`; `privateKey`, `clientId` and `clientSecret` in the connection credential Secret; `webhookSecret` in the connection webhook Secret. Secret names `org-<org>-connection-<id>[-webhook]` are unchanged.
 
@@ -242,7 +242,7 @@ RLS: unchanged.
 
 - 0065 backfill (per org with `set_config('app.org_id', org, true)` like 0063): a connection referenced (code or board) by exactly one project gets that project as owner. Referenced by several or by none: untouched here (the code step handles them). Idempotent.
 - 0066: `CREATE OR REPLACE FUNCTION resolve_project(text,text,text,text)`, strict: `AND c.owner_project_id = p.id`; owner `agentdesk_owner` and the grant to `agentdesk_app` are re-asserted. A project with a null side never matches on it.
-- 0067 (a later release, after the step ran everywhere): `VALIDATE CONSTRAINT connections_owner_set_check`, `ALTER owner_project_id SET NOT NULL`, drop the check.
+- 0067 (a later release, after the step ran everywhere): `ALTER owner_project_id SET NOT NULL` (fails with 23502 while an owner-null row is left), then drop the trigger and its function.
 - Tables checked, no change: runs, inbound_events, poll_cursors (keyed project and side), webhook_targets and provider_user_mappings (cascade from connection), agents, project_env_vars, roles, role_permissions.
 
 #### Copy step (apps/api bootstrap, before listen, under `pg_advisory_lock`; `migrate.ts` has no SecretStore)
@@ -677,7 +677,7 @@ Each row's behaviour is the rule's own text, shortened; the rule text in `## Bus
 - Agent call: reconnect is `PUT .../connections/:connectionId/credential` for forms and `POST .../connection-requests` with `connectionId` for redirects (architecture).
 - Agent call: the copy step runs in the api bootstrap under `pg_advisory_lock`, with deterministic copy ids (architecture: `migrate.ts` has no SecretStore; re-runs are safe).
 - Agent call: a copy fails loud, aborting bootstrap on a SecretStore error, rather than skipping (architecture).
-- Agent call: `NOT VALID` owner check now and NOT NULL in 0067 in a later release (architecture: a migration cannot wait for code).
+- Agent call: a BEFORE INSERT owner trigger now and NOT NULL in 0067 in a later release (architecture: a migration cannot wait for code).
 - Agent call: `resolve_project` becomes strict on the owner (architecture).
 - Agent call: "retire the old row" means delete old rows and Secrets; no table or column is dropped (architecture).
 - Agent call: old provider hooks are left in place (architecture: the SDK has no unregister; they answer 401 or 404).

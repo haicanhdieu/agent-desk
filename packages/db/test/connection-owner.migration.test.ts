@@ -119,6 +119,15 @@ describe('connection owner migrations (0065, 0066, 0067)', () => {
     expect(await code(insertConnection('c-new-null', null))).toBe('23514');
   });
 
+  it('updates a legacy owner-null connection', async () => {
+    const updated = await inOrg<{ status: string }>(
+      `update connections set status = 'revoked' where id = $1 returning status`,
+      [ids.cUnused],
+    );
+    expect(updated).toEqual([{ status: 'revoked' }]);
+    await inOrg(`update connections set status = 'active' where id = $1`, [ids.cUnused]);
+  });
+
   it('allows a repo-only and a board-only project', async () => {
     const repoOnly = await insertProject('repo-only');
     const boardOnly = await insertProject('board-only');
@@ -220,7 +229,8 @@ describe('connection owner migrations (0065, 0066, 0067)', () => {
         await client.end();
       }
     };
-    expect(await code(apply())).toBe('23514');
+    // SET NOT NULL fails (not_null_violation) while an owner-null row is left.
+    expect(await code(apply())).toBe('23502');
     // The copy step gives every connection an owner; the shared one goes to p3, the unused one is deleted.
     await inOrg(`update connections set owner_project_id = $2 where id = $1`, [ids.cShared, ids.p3]);
     await inOrg(`delete from connections where id = $1`, [ids.cUnused]);

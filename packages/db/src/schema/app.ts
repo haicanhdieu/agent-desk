@@ -54,8 +54,8 @@ export const connections = pgTable(
     // One installation may be linked by several orgs and projects; each project holds at most one row for it.
     unique('connections_org_owner_provider_external_id_key').on(t.orgId, t.ownerProjectId, t.provider, t.externalId),
     index('connections_owner_project_idx').on(t.ownerProjectId),
-    // Blocks new owner-null rows (migration 0065 adds it NOT VALID; 0067 validates it and sets NOT NULL).
-    check('connections_owner_set_check', sql`${t.ownerProjectId} is not null`),
+    // New owner-null rows are blocked by a BEFORE INSERT trigger (migration 0065, hand-written); 0067 sets NOT NULL
+    // and drops it.
     // Webhook intake resolves a project from (provider, external_id) across orgs.
     index('connections_provider_external_id_idx').on(t.provider, t.externalId),
     index('connections_org_idx').on(t.orgId),

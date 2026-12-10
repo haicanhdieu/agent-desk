@@ -5,9 +5,24 @@ ALTER TABLE "connections" ADD COLUMN "owner_project_id" uuid;--> statement-break
 ALTER TABLE "connections" ADD CONSTRAINT "connections_owner_project_id_projects_id_fk" FOREIGN KEY ("owner_project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "connections_owner_project_idx" ON "connections" USING btree ("owner_project_id");--> statement-breakpoint
 ALTER TABLE "connections" ADD CONSTRAINT "connections_org_owner_provider_external_id_key" UNIQUE("org_id","owner_project_id","provider","external_id");--> statement-breakpoint
-ALTER TABLE "connections" ADD CONSTRAINT "connections_owner_set_check" CHECK ("connections"."owner_project_id" is not null) NOT VALID;--> statement-breakpoint
 ALTER TABLE "projects" ADD CONSTRAINT "projects_code_side_check" CHECK (("projects"."code_connection_id" is null) = ("projects"."repo_path" = ''));--> statement-breakpoint
 ALTER TABLE "projects" ADD CONSTRAINT "projects_board_side_check" CHECK (("projects"."board_connection_id" is null) = ("projects"."board_path" = ''));--> statement-breakpoint
+
+-- Hand-written. Blocks a new owner-null connection (SQLSTATE 23514) while a legacy owner-null row can still be updated
+-- until the bootstrap copy step ends. A table check cannot do this: even NOT VALID, Postgres enforces it on UPDATE.
+-- 0067 sets NOT NULL and drops the trigger. No UPDATE trigger on purpose.
+CREATE OR REPLACE FUNCTION connections_require_owner() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.owner_project_id IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'a connection needs an owner project';
+  END IF;
+  RETURN NEW;
+END
+$$;--> statement-breakpoint
+CREATE TRIGGER connections_require_owner_trigger BEFORE INSERT ON "connections"
+FOR EACH ROW EXECUTE FUNCTION connections_require_owner();--> statement-breakpoint
 
 -- Hand-written. A project may now have no board, so the default board path (0055) is only copied from the repo path
 -- when a board connection is set; with a null board side board_path stays '' (projects_board_side_check).

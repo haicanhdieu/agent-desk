@@ -1302,10 +1302,6 @@
         }
       },
       "checkConstraints": {
-        "connections_owner_set_check": {
-          "name": "connections_owner_set_check",
-          "value": "\"connections\".\"owner_project_id\" is not null"
-        },
         "connections_status_check": {
           "name": "connections_status_check",
           "value": "\"connections\".\"status\" in ('active','suspended','revoked')"
