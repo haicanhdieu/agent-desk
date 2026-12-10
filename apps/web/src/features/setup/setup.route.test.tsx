@@ -363,13 +363,14 @@ describe('setup flow', () => {
     expect(await screen.findByRole('heading', { name: 'Prepare the workspace' })).toBeInTheDocument();
   });
 
-  it('the setup step shows the five-step stepper', async () => {
+  it('the setup step shows the stepper without a repository step', async () => {
     const id = seedAt('setup');
     await renderRoute(`${base}/setup?project=${id}`);
     await screen.findByRole('heading', { name: 'Prepare the workspace' });
     const steps = [...document.querySelectorAll('ol > li')].map((li) => li.textContent ?? '');
-    expect(steps).toHaveLength(5);
-    expect(steps[2]).toContain('Prepare workspace');
+    expect(steps).toHaveLength(4);
+    expect(steps.some((s) => s.includes('repository'))).toBe(false);
+    expect(steps[1]).toContain('Prepare workspace');
     expect(document.querySelector('[aria-current="step"]')).toHaveTextContent('Prepare workspace');
     expect(screen.getByText('Step 3 of 5, optional')).toBeInTheDocument();
   });

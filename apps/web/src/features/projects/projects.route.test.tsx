@@ -435,7 +435,7 @@ describe('projects route controls by role', () => {
     orgMenu()
       .getAllByRole('link')
       .map((a) => a.textContent);
-  const ALL_ITEMS = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
+  const ALL_ITEMS = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
 
   it.each([
     ['owner', ALL_ITEMS],
