@@ -160,7 +160,7 @@ export interface RequestAnswer {
   /** `hold`: the request waits until `window.__releaseHeldRequest()` is called, then goes on to the mock API. */
   hold?: boolean;
   /** Otherwise: the problem the request is answered with, as the API sends it. */
-  problem?: { status: number; title: string; detail?: string };
+  problem?: { status: number; title: string; detail?: string; type?: string; runsInProgress?: number };
 }
 
 /**
@@ -190,10 +190,11 @@ export async function answerRequest(page: Page, answer: RequestAnswer): Promise<
       const p = a.problem ?? { status: 500, title: 'Internal server error' };
       return new Response(
         JSON.stringify({
-          type: 'about:blank',
+          type: p.type ?? 'about:blank',
           title: p.title,
           status: p.status,
           ...(p.detail !== undefined && { detail: p.detail }),
+          ...(p.runsInProgress !== undefined && { runsInProgress: p.runsInProgress }),
         }),
         { status: p.status, headers: { 'content-type': 'application/problem+json' } },
       );

@@ -26,6 +26,21 @@ const runsInProgress = (n: number) => ({ runs: { total: n + 2, statuses: { runni
 
 const refusal = (n: number) => `${n} runs are still in progress. Wait for them to finish or stop them, then try again.`;
 
+/** The first save is refused for runs in progress (the API's 409), the next goes on to the mock API. */
+const refuseOnce = (page: Page, n: number) =>
+  answerRequest(page, {
+    method: 'PATCH',
+    path: `/api/projects/${INVOICER_API}$`,
+    times: 1,
+    problem: {
+      status: 409,
+      title: 'Runs in progress',
+      type: 'https://agentdesk.dev/problems/runs-in-progress',
+      detail: refusal(n),
+      runsInProgress: n,
+    },
+  });
+
 type Scenario = Parameters<typeof setProjectConnectionsScenario>[1];
 
 const section = (page: Page, name: 'Repository' | 'Board'): Locator =>
@@ -310,6 +325,22 @@ test.describe('BR-20: a switch or Clear is refused while runs are in progress', 
     await expect(dialog).toBeVisible();
     await expect(section(page, 'Repository')).toContainText('harbor-labs/invoicer-api');
   });
+
+  test('TC-20.5: after a refused switch, Save again succeeds, shows the new repository and the Banner is gone', async ({
+    page,
+  }) => {
+    await refuseOnce(page, 2);
+    await open(page, 'same-connection');
+    const sec = await change(page, 'Repository', 'harbor-labs/invoicer-web');
+    await sec.getByRole('button', { name: 'Save repository' }).click();
+    await expect(sec.getByText(refusal(2))).toBeVisible();
+
+    await sec.getByRole('button', { name: 'Save repository' }).click();
+
+    await expect(sec.getByText(refusal(2))).toHaveCount(0);
+    await expect(sec).toContainText('harbor-labs/invoicer-web');
+    await expect(sec.getByRole('button', { name: 'Change' })).toBeVisible();
+  });
 });
 
 test.describe('BR-32: the webhook row carries the old-webhook help', () => {
@@ -356,10 +387,18 @@ test.describe('BR-41: a Webhook side that is not registered', () => {
   });
 
   test('TC-41.4: Register again, refused by the provider, keeps the warning and shows the reason', async ({ page }) => {
+    const reason = 'GitHub refused to add the webhook: the App lacks the permission.';
+    await answerRequest(page, {
+      method: 'POST',
+      path: `/api/projects/${INVOICER_API}/connection/poll$`,
+      times: 1,
+      problem: { status: 409, title: 'Check refused', detail: reason },
+    });
     await open(page, 'webhook-failing');
     const sec = section(page, 'Board');
     await sec.getByRole('button', { name: 'Register again' }).click();
 
+    await expect(sec.getByText(reason)).toBeVisible();
     await expect(sec.getByText('GitHub: hook is not working')).toBeVisible();
     await expect(sec.getByText(/cannot add webhooks to this board/i)).toBeVisible();
   });
