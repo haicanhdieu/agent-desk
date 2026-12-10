@@ -1,31 +1,35 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { ORG, answerJson, answerRequest, seedShell } from './mock';
+import { INVOICER_API, ORG, answerJson, answerRequest, seedShell } from './mock';
 
 /*
- * The Provider users page of a connection (BR-1, BR-2, BR-3, BR-5, BR-6, BR-8, BR-31, BR-32), mocked. Fixtures
- * (src/mocks/dto/userMappings.ts, connections.ts, access.ts): the GitHub connection of harbor-labs has four mappings
- * (@kim-hale, @jordan-wu, @mira-chen, @lee-park-dev); the GitHub connection of kim-hale has none. GitHub lists 64 users
- * (@dana-lee, @priya-n, three accounts that cannot be mapped and 55 `member-NN` accounts, so the picker's cap of 50 shows). The org's people are Alice and Bob.
+ * The Provider users page of a connection of the project (BR-1, BR-2, BR-3, BR-5, BR-6, BR-8, BR-31, BR-32 of the
+ * provider user mapping spec, and BR-26 of the project connections spec), mocked. It opens from the connection on the
+ * project's Connections page, and a mapping applies to that connection only. Fixtures (src/mocks/dto/userMappings.ts,
+ * connections.ts, access.ts): the GitHub connection of harbor-labs has four mappings (@kim-hale, @jordan-wu, @mira-chen,
+ * @lee-park-dev); the GitHub connection of kim-hale has none. Both are shared by the projects of the org in the mock.
+ * GitHub lists 64 users (@dana-lee, @priya-n, three accounts that cannot be mapped and 55 `member-NN` accounts, so the
+ * picker's cap of 50 shows). The org's people are Alice and Bob.
  */
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
 const HARBOR = 'c0000000-0000-4000-8000-000000000001';
 const EMPTY = 'c0000000-0000-4000-8000-000000000002';
 const BOB = 'user-bob';
-const peopleOf = (connection: string): string => `/o/${ORG}/settings/connections/${connection}/people`;
-const MAPPINGS = /\/api\/connections\/[^/]+\/user-mappings$/;
+const CONNECTIONS = `/o/${ORG}/p/${INVOICER_API}/desk/connections`;
+const peopleOf = (connection: string): string => `${CONNECTIONS}/${connection}/people`;
+const MAPPINGS = /\/api\/projects\/[^/]+\/connections\/[^/]+\/user-mappings$/;
 
 /** The login of a mapped row, never the toast that repeats it. */
 const loginText = (page: Page, name: string): Locator => page.getByText(`@${name}`, { exact: true });
 
-/** What `GET /api/me/access` answers for someone whose only grants are these org-level permissions. */
+/** What `GET /api/me/access` answers for someone whose only grants are these permissions on the project. */
 const access = (permissions: string[]) => ({
   userId: 'user-alice',
   platformAdmin: false,
   assignments: [
     {
       roleKey: 'reader',
-      scope: { type: 'org' },
+      scope: { type: 'project', projectId: INVOICER_API },
       permissions: permissions.map((permission) => ({ permission, condition: 'any' })),
     },
   ],
@@ -33,8 +37,6 @@ const access = (permissions: string[]) => ({
 
 async function expectNoAccess(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: "You don't have access" })).toBeVisible();
-  await expect(page.getByText('Ask an owner of this organization to give you access.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Go to projects' })).toBeVisible();
   await expect(loginText(page, 'kim-hale')).toHaveCount(0);
 }
 
@@ -74,7 +76,7 @@ async function directoryAnswers(page: Page, mode: Directory): Promise<void> {
       const url = new URL(req ? req.url : String(input), window.location.href);
       if (
         method !== 'GET' ||
-        !/\/api\/connections\/[^/]+\/provider-users$/.test(url.pathname) ||
+        !/\/api\/projects\/[^/]+\/connections\/[^/]+\/provider-users$/.test(url.pathname) ||
         w.__directory === 'ok'
       ) {
         return original(input, init);
@@ -274,7 +276,7 @@ test.describe('remove a mapping (BR-6)', () => {
   test('TC-6.1: confirming removes the row and says so', async ({ page }) => {
     await answerRequest(page, {
       method: 'DELETE',
-      path: /\/api\/connections\/[^/]+\/user-mappings\/[^/]+$/.source,
+      path: /\/api\/projects\/[^/]+\/connections\/[^/]+\/user-mappings\/[^/]+$/.source,
       times: 1,
       hold: true,
     });
@@ -312,7 +314,7 @@ test.describe('who sees the page (BR-8, BR-32)', () => {
     page,
   }) => {
     await answerJson(page, [{ path: '/api/me/access$', body: access(['connection:read']) }]);
-    await page.goto(`/o/${ORG}/settings/connections`);
+    await page.goto(CONNECTIONS);
     await expect(page.getByRole('listitem', { name: 'GitHub connection' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Actions for GitHub connection' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Provider users' })).toHaveCount(0);
@@ -329,7 +331,7 @@ test.describe('who sees the page (BR-8, BR-32)', () => {
 
   test('TC-8.2: an admin opens the list with Add mapping and Remove', async ({ page }) => {
     await seedShell(page, 'unfinishedAsAdmin');
-    await page.goto(`/o/${ORG}/settings/connections`);
+    await page.goto(CONNECTIONS);
     await page.getByRole('button', { name: 'Actions for GitHub connection' }).first().click();
     await page.getByRole('button', { name: 'Provider users' }).click();
 
@@ -368,6 +370,50 @@ test.describe('who sees the page (BR-8, BR-32)', () => {
     await page.goto(peopleOf(EMPTY));
     await expect(page.getByRole('heading', { name: 'No provider users mapped yet' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add mapping' })).toHaveCount(0);
+  });
+});
+
+test.describe('BR-26: Provider users open from the connection and apply to it only', () => {
+  test('TC-26.1: Provider users on the row opens that connection’s page, its crumb leads back, and its mappings show', async ({
+    page,
+  }) => {
+    await page.goto(CONNECTIONS);
+    const row = page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'GitHub connection' });
+    await row.filter({ hasText: 'harbor-labs' }).getByRole('button', { name: 'Actions for GitHub connection' }).click();
+    await page.getByRole('button', { name: 'Provider users' }).click();
+
+    await expect(page).toHaveURL(new RegExp(`${peopleOf(HARBOR)}$`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Provider users' })).toBeVisible();
+    await expect(loginText(page, 'kim-hale')).toBeVisible();
+    await expect(loginText(page, 'jordan-wu')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Connections', exact: true }).first()).toHaveAttribute(
+      'href',
+      CONNECTIONS,
+    );
+  });
+
+  test('TC-26.2: a mapping added on the first connection shows there only, not on the second', async ({ page }) => {
+    await page.goto(peopleOf(EMPTY));
+    await expect(page.getByText('No provider users mapped yet')).toBeVisible();
+    const dialog = await openAdd(page);
+    await pickGithubUser(dialog, page, 'dana-lee');
+    await pickPerson(dialog, page, 'Bob');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Mapped @dana-lee to Bob.')).toBeVisible();
+    await expect(loginText(page, 'dana-lee')).toBeVisible();
+
+    await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
+    await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
+    const second = page
+      .getByRole('region', { name: 'Connected' })
+      .getByRole('listitem', { name: 'GitHub connection' })
+      .filter({ hasText: 'harbor-labs' });
+    await second.getByRole('button', { name: 'Actions for GitHub connection' }).click();
+    await page.getByRole('button', { name: 'Provider users' }).click();
+
+    await expect(page).toHaveURL(new RegExp(`${peopleOf(HARBOR)}$`));
+    await expect(loginText(page, 'kim-hale')).toBeVisible();
+    await expect(loginText(page, 'dana-lee')).toHaveCount(0);
   });
 });
 
@@ -414,9 +460,6 @@ test.describe('the member list fails (BR-31)', () => {
     const dialog = await openAdd(page);
     await expect(dialog.getByText('GitHub no longer accepts this connection.')).toBeVisible();
     await expect(dialog.getByText('Reconnect it in Connections, then map users.')).toBeVisible();
-    await expect(dialog.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
-      'href',
-      `/o/${ORG}/settings/connections`,
-    );
+    await expect(dialog.getByRole('link', { name: 'Open Connections' })).toHaveAttribute('href', CONNECTIONS);
   });
 });

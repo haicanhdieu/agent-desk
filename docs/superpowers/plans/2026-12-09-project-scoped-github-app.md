@@ -871,9 +871,9 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Consumes: Task 15 MSW scenarios (a missing scenario is a Task 15 defect, not added here).
 - Covers: `project-connections.spec.ts` TC-1.1, TC-1.2 (BR-1), TC-2.1–TC-2.7 (BR-2, `setInputFiles`), TC-8.1–TC-8.6 (BR-8), TC-9.1 (BR-9), TC-12.1, TC-12.2 (BR-12), TC-16.1, TC-16.2 (BR-16), TC-20.4 (BR-20), TC-21.1, TC-21.2 (BR-21), TC-32.2, TC-32.3 (BR-32), TC-36.1, TC-36.2 (BR-36), TC-45.1, TC-45.2 (BR-45), TC-48.3 (BR-48), TC-49.1–TC-49.4 (BR-49); `provider-return.spec.ts` TC-3.1, TC-3.2 (BR-3); `user-mappings.spec.ts` TC-26.1, TC-26.2 (BR-26); `connect-methods.spec.ts` and `connections-unavailable.spec.ts` retargeted to the project page with every other assertion kept.
 
-- [ ] **Step 1: Write** the cases, one `test()` per TC id.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/project-connections.spec.ts e2e/mock/provider-return.spec.ts e2e/mock/connect-methods.spec.ts e2e/mock/connections-unavailable.spec.ts e2e/mock/user-mappings.spec.ts` after `vite build --mode mock` (tests-and-e2e.md §3a); expect PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for the project Connections page`.
+- [x] **Step 1: Write** the cases, one `test()` per TC id.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/project-connections.spec.ts e2e/mock/provider-return.spec.ts e2e/mock/connect-methods.spec.ts e2e/mock/connections-unavailable.spec.ts e2e/mock/user-mappings.spec.ts` after `vite build --mode mock` (tests-and-e2e.md §3a); expect PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for the project Connections page`.
 
 ### Task 21: E2E mock: Repository and board sections and the wizard
 
