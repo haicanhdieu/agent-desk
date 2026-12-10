@@ -102,7 +102,9 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     if (!installation.account) throw new PluginError('reauth');
     if (installation.app_id !== undefined && String(installation.app_id) !== s.appId) throw new PluginError('reauth');
     const code = params?.code;
-    if (s.clientId && s.clientSecret && code) {
+    if (s.clientId && s.clientSecret) {
+      // A stored client id means the user authorization must run: a callback without a code cannot prove it.
+      if (!code) throw new PluginError('reauth');
       const tokens = await client.oauthExchange({
         clientId: s.clientId,
         clientSecret: s.clientSecret,

@@ -197,7 +197,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     t: RepoTarget,
     path: string,
   ): Promise<{ path: string; data: unknown } | null> {
-    const auth = client.authFor(ctx);
+    const auth = client.authOf(ctx);
     let at = path;
     for (let hop = 0; hop <= MAX_SYMLINK_HOPS; hop++) {
       let data: unknown;
@@ -321,7 +321,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     const { owner, repo } = splitRepoPath(t.repoPath);
     try {
       await client.request(
-        client.authFor(ctx),
+        client.authOf(ctx),
         'DELETE',
         `/repos/${owner}/${repo}/git/refs/heads/${pathSegments(branch)}`,
       );
@@ -344,7 +344,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     write: (branch?: string) => Promise<string>,
   ): Promise<SkillChangeResult> {
     const { owner, repo } = splitRepoPath(t.repoPath);
-    const auth = client.authFor(ctx);
+    const auth = client.authOf(ctx);
     const targetBranch = safeRef(t.defaultBranch ?? 'main');
     const commit = async (branch?: string): Promise<string> => {
       try {
@@ -417,10 +417,8 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     body: object,
     t: RepoTarget,
   ) =>
-    client.parse(
-      WriteResponse,
-      (await client.request(client.authFor(ctx), method, contentsUrl(t, path), { body })).data,
-    ).commit.sha;
+    client.parse(WriteResponse, (await client.request(client.authOf(ctx), method, contentsUrl(t, path), { body })).data)
+      .commit.sha;
 
   /**
    * What is at `path` itself, without following a symlink: nothing, a symlink (and where it points), or something else
@@ -433,7 +431,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
   ): Promise<{ kind: 'missing' } | { kind: 'symlink'; target: string } | { kind: 'other' }> {
     let data: unknown;
     try {
-      data = (await client.request(client.authFor(ctx), 'GET', contentsUrl(t, path))).data;
+      data = (await client.request(client.authOf(ctx), 'GET', contentsUrl(t, path))).data;
     } catch (e) {
       if (e instanceof PluginError && e.code === 'not_found') return { kind: 'missing' };
       throw e;
@@ -495,7 +493,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     const { owner, repo } = splitRepoPath(t.repoPath);
     const branch = safeRef(t.defaultBranch ?? 'main');
     const res = await client.request(
-      client.authFor(ctx),
+      client.authOf(ctx),
       'GET',
       `/repos/${owner}/${repo}/git/ref/heads/${pathSegments(branch)}`,
     );
@@ -516,7 +514,7 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
     head: string,
   ): Promise<string> {
     const { owner, repo } = splitRepoPath(t.repoPath);
-    const auth = client.authFor(ctx);
+    const auth = client.authOf(ctx);
     const base = `/repos/${owner}/${repo}/git`;
     const baseTree = client.parse(
       GitCommitResponse,

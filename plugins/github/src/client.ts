@@ -147,11 +147,6 @@ export class GithubClient {
     return { kind: 'app', ...this.appOf(ctx) };
   }
 
-  /** @deprecated use authOf; kept for the callers outside this task's files. */
-  authFor(ctx: ConnectionContext): Auth {
-    return this.authOf(ctx);
-  }
-
   /** A short App JWT. `iat` and `exp` come from the injected clock. */
   appJwt(appId: string, privateKey: string): string {
     if (!DIGITS.test(appId) || !privateKey) throw new PluginError('reauth');

@@ -321,6 +321,13 @@ describe('completeConnect', () => {
     ).rejects.toMatchObject({ code: 'reauth', message: 'reauth' });
   });
 
+  it('completeConnect(app) refuses a callback without a code when the App has a client id', async () => {
+    const t = spied([installationOf(123)]);
+    await expect(
+      complete(t, { installation_id: '4242' }, { ...SETUP, clientId: 'cid', clientSecret: 'csecret' }),
+    ).rejects.toMatchObject({ code: 'reauth' });
+  });
+
   it('completeConnect(token) checks the token and stores it as credential.token', async () => {
     const token = 'ghp_0123456789abcdefghijklmnopqrstuvwxyz';
     const t = spied([user]);
