@@ -427,7 +427,7 @@ export function toIgnored(dto: IgnoredEventDto, repoUrl: string | null): Ignored
     reason: REASONS[dto.outcome] ?? 'Ignored',
     detail: dto.detail ?? '',
     // A project with no repository has no page to link an ignored command to.
-    href: repoUrl === null ? '#' : number > 0 ? `${repoUrl}/${kind === 'pr' ? 'pull' : 'issues'}/${number}` : repoUrl,
+    href: repoUrl === null ? null : number > 0 ? `${repoUrl}/${kind === 'pr' ? 'pull' : 'issues'}/${number}` : repoUrl,
   };
 }
 

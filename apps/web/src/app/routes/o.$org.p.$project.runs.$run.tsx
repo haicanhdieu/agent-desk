@@ -257,12 +257,18 @@ function RunDetailRoute() {
   // may connect on this project.
   const sideNotices = sideNoticesOf(page.dto, { runInProgress: !final }).filter((k) => k === 'git_access');
   const sides = projectNoticesOf(page.dto, providers.data ?? []);
+  // The git_access notice stands in for the repository's reconnect banner only; a board on the same provider that
+  // also needs reconnecting keeps its own.
+  const boardNeedsReconnect =
+    page.dto.boardProvider === page.dto.codeProvider &&
+    page.dto.boardHealth === 'needs_reconnect' &&
+    page.dto.boardConnectionMissing !== true;
   const notices =
     final || providers.isPending ? undefined : (
       <ProjectNotices
         {...sides}
         needsReconnect={
-          sideNotices.length > 0
+          sideNotices.length > 0 && !boardNeedsReconnect
             ? sides.needsReconnect.filter((p) => p.id !== page.dto.codeProvider)
             : sides.needsReconnect
         }

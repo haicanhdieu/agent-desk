@@ -647,6 +647,10 @@ describe('toIgnored', () => {
     expect(toIgnored(dto('ignored_no_rule', { ticketRef: 'x/y#77' }), repo).ticket.number).toBe(77);
   });
 
+  it('has no link for a project with no repository', () => {
+    expect(toIgnored(dto('ignored_no_rule'), null).href).toBeNull();
+  });
+
   it('tolerates missing fields and unknown outcomes', () => {
     const row = toIgnored(
       dto('something_new', { ticketRef: null, ticketKind: null, command: null, author: null, detail: null }),

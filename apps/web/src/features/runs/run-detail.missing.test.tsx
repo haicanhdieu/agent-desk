@@ -78,6 +78,21 @@ describe('run detail, removed connection', () => {
       expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
     });
 
+    it('keeps the board reconnect notice when the board shares the repository provider and also needs reconnect', async () => {
+      await renderRoute(`${base}/runs/62`, {
+        scenario: () => {
+          needsReconnect();
+          const row = mockDb.state.projects.find((p) => p.id === projectId);
+          if (!row) throw new Error('project missing');
+          Object.assign(row, { boardProvider: 'github', boardHealth: 'needs_reconnect' });
+        },
+      });
+      expect(await screen.findByText('Git access needs reconnecting')).toBeInTheDocument();
+      expect(
+        screen.getByText('GitHub no longer accepts this connection. Reconnect it to keep runs starting.'),
+      ).toBeInTheDocument();
+    });
+
     it('TC-27.3: the notice is gone once the connection works', async () => {
       await renderRoute(`${base}/runs/62`, { scenario: setProviders });
       expect(await screen.findByText('The agent is waiting for your answer')).toBeInTheDocument();

@@ -108,7 +108,8 @@ export type IgnoredCommand = {
   author: string;
   reason: string;
   detail: string;
-  href: string;
+  /** The ticket's page; null for a project with no repository. */
+  href: string | null;
 };
 
 export type Skill = {
