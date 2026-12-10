@@ -31,6 +31,7 @@ import {
   slotsOf,
   prRefsOf,
   repoUrlOf,
+  sideNoticesOf,
   startOfLocalDay,
   ticketRunCounts,
   toConnectionWarning,
@@ -143,7 +144,7 @@ function IgnoredView({ org, projectId, q, now }: { org: string; projectId: strin
     busy,
     go,
   });
-  const repoUrl = repoUrlOf(page.dto.repoPath ?? '');
+  const repoUrl = repoUrlOf(page.dto.repoPath);
   const ignored = ignoredPage.items.map((i) => toIgnored(i, repoUrl));
   // Real rows have kind issue and send nothing; a row that is already a PR gets its state.
   const prStates = usePrStates(org, projectId, prRefsOf(ignored.map((i) => i.ticket)));
@@ -237,13 +238,17 @@ function ListView({
     access !== undefined &&
     can(access, 'run:update', { projectId, ownerUserId: idle.ownerUserId });
 
-  // Connections that need a person or lost their plugin; "Open Connections" only for who may connect (`connection:create`).
+  // Sides that are not set and connections that need a person or lost their plugin; "Open Connections" (the project's
+  // Connections page) only for who may connect on this project (`connection:create`, project level).
   const providers = useQuery(providersQuery(org));
   const notices = providers.isPending ? undefined : (
     <ProjectNotices
       {...projectNoticesOf(dto, providers.data ?? [])}
+      notices={sideNoticesOf(dto)}
       {...(access !== undefined &&
-        can(access, 'connection:create') && { connectionsHref: `/o/${encodeURIComponent(org)}/settings/connections` })}
+        can(access, 'connection:create', { projectId }) && {
+          connectionsHref: `/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}/desk/connections`,
+        })}
     />
   );
 

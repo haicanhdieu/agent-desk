@@ -12,6 +12,7 @@ import {
 import { providerDisplayName } from '../projects/map';
 import type { TicketKind, TicketRefProviderInfo } from '@/ds/TicketRef';
 import type { RunRowRefs } from '@/components/RunRow';
+import type { ProjectNoticeKind } from '@/components/ProjectNotices';
 import { waitNote } from '@/screens/RunDetail';
 import { connectionCopy } from '@/mocks/connection';
 import type {
@@ -413,7 +414,7 @@ const ignoredCommand = (command: string | null): string => {
  * One "Ignored commands" row. The DTO has no comment URL, so the link opens the ticket (`repoUrl` + issues/pull path),
  * or the repository when the ticket is unknown.
  */
-export function toIgnored(dto: IgnoredEventDto, repoUrl: string): IgnoredCommand {
+export function toIgnored(dto: IgnoredEventDto, repoUrl: string | null): IgnoredCommand {
   const kind = dto.ticketKind ?? 'issue';
   // The ref is the provider-local ticket number (`160`); an `owner/repo#160` form is read too.
   const match = dto.ticketRef === null ? null : /(?:^|#)(\d+)$/.exec(dto.ticketRef);
@@ -425,13 +426,33 @@ export function toIgnored(dto: IgnoredEventDto, repoUrl: string): IgnoredCommand
     author: dto.author ?? '—',
     reason: REASONS[dto.outcome] ?? 'Ignored',
     detail: dto.detail ?? '',
-    href: number > 0 ? `${repoUrl}/${kind === 'pr' ? 'pull' : 'issues'}/${number}` : repoUrl,
+    // A project with no repository has no page to link an ignored command to.
+    href: repoUrl === null ? '#' : number > 0 ? `${repoUrl}/${kind === 'pr' ? 'pull' : 'issues'}/${number}` : repoUrl,
   };
 }
 
+/**
+ * The banners for a project's sides that are not set (BR-42, BR-43), and, while a run is still going, for a repository
+ * connection that needs reconnecting: its git access fails at the next token refresh (BR-27).
+ */
+export function sideNoticesOf(
+  dto: Pick<ProjectDto, 'codeConnectionId' | 'boardConnectionId' | 'codeHealth'>,
+  opts: { runInProgress?: boolean } = {},
+): ProjectNoticeKind[] {
+  return [
+    ...(dto.codeConnectionId === null ? (['no_repository'] as const) : []),
+    ...(dto.boardConnectionId === null ? (['no_board'] as const) : []),
+    ...(opts.runInProgress === true && dto.codeConnectionId !== null && dto.codeHealth === 'needs_reconnect'
+      ? (['git_access'] as const)
+      : []),
+  ];
+}
+
 /** The repository's web URL from `owner/name`. */
-export const repoUrlOf = (repoPath: string): string =>
-  `https://github.com/${repoPath.split('/').map(encodeURIComponent).join('/')}`;
+export const repoUrlOf = (repoPath: string | null): string | null =>
+  repoPath === null || repoPath === ''
+    ? null
+    : `https://github.com/${repoPath.split('/').map(encodeURIComponent).join('/')}`;
 
 /** "since 11:42" today, else "since yesterday" / "since 10 Nov". */
 const since = (iso: string, now: Date) => (sameLocalDay(new Date(iso), now) ? clockTime(iso) : relativeTime(iso, now));

@@ -24,7 +24,7 @@ import {
   waitingOf,
   withDetailPrStates,
 } from '@/features/runs/detail.map';
-import { isFinal, numberOfRef, prRefsOf, runRefsOf } from '@/features/runs/map';
+import { isFinal, numberOfRef, prRefsOf, runRefsOf, sideNoticesOf } from '@/features/runs/map';
 import { useCancelRun, useCloseSession, useFinishRun, useResumeRun, useStopRun } from '@/features/runs/mutations';
 import { useProjectPage } from '@/features/runs/page';
 import { runsQueries, usePrStates } from '@/features/runs/queries';
@@ -252,13 +252,24 @@ function RunDetailRoute() {
   const providers = useQuery(providersQuery(org));
   // The ticket and the change request, each with its own provider's name (they differ in a mixed project).
   const refs = runRefsOf(dto, providers.data ?? []);
+  // A repository connection that needs reconnecting says so as "Git access needs reconnecting" (BR-27), in place of the
+  // generic reconnect banner for the same provider. "Open Connections" (the project's Connections page) only for who
+  // may connect on this project.
+  const sideNotices = sideNoticesOf(page.dto, { runInProgress: !final }).filter((k) => k === 'git_access');
+  const sides = projectNoticesOf(page.dto, providers.data ?? []);
   const notices =
     final || providers.isPending ? undefined : (
       <ProjectNotices
-        {...projectNoticesOf(page.dto, providers.data ?? [])}
+        {...sides}
+        needsReconnect={
+          sideNotices.length > 0
+            ? sides.needsReconnect.filter((p) => p.id !== page.dto.codeProvider)
+            : sides.needsReconnect
+        }
+        notices={sideNotices}
         {...(access !== undefined &&
-          can(access, 'connection:create') && {
-            connectionsHref: `/o/${encodeURIComponent(org)}/settings/connections`,
+          can(access, 'connection:create', { projectId }) && {
+            connectionsHref: `/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}/desk/connections`,
           })}
       />
     );

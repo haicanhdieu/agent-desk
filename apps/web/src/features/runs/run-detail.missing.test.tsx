@@ -31,22 +31,58 @@ describe('run detail, removed connection', () => {
         "This project's board connection was removed. Runs cannot start from it until an admin connects Jira again.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
-      'href',
-      '/o/alice/settings/connections',
-    );
+    expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute('href', `${base}/desk/connections`);
   });
 
   it('shows the same notice without Open Connections for a person without connection:create', async () => {
     await renderRoute(`${base}/runs/62`, {
       scenario: () => {
-        applyProjectSpace(mockDb, { role: 'projectAdmin' });
+        applyProjectSpace(mockDb, { role: 'member' });
         setProviders();
         scenarios.projectConnectionMissing('code');
       },
     });
     expect(await screen.findByText('GitHub is not connected')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
+  });
+
+  describe('BR-27: the repository connection needs reconnect on a run that is still going', () => {
+    const needsReconnect = () => {
+      const row = mockDb.state.projects.find((p) => p.id === projectId);
+      if (!row) throw new Error('project missing');
+      Object.assign(row, { codeProvider: 'github', codeHealth: 'needs_reconnect' });
+    };
+
+    it('TC-27.1: a project admin sees the notice with Open Connections to the project Connections page', async () => {
+      await renderRoute(`${base}/runs/62`, { scenario: needsReconnect });
+      expect(await screen.findByText('Git access needs reconnecting')).toBeInTheDocument();
+      expect(screen.getByText('The agent is waiting for your answer')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
+        'href',
+        `${base}/desk/connections`,
+      );
+    });
+
+    it.each(['member', 'viewer'] as const)('TC-27.2: a %s sees the text and no link', async (role) => {
+      await renderRoute(`${base}/runs/62`, {
+        scenario: () => {
+          applyProjectSpace(mockDb, { role });
+          needsReconnect();
+        },
+      });
+      expect(await screen.findByText('Git access needs reconnecting')).toBeInTheDocument();
+      expect(
+        screen.getByText(/The repository connection no longer works\. Project admins can fix it\./),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Ask an admin of this project to fix it\./)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
+    });
+
+    it('TC-27.3: the notice is gone once the connection works', async () => {
+      await renderRoute(`${base}/runs/62`, { scenario: setProviders });
+      expect(await screen.findByText('The agent is waiting for your answer')).toBeInTheDocument();
+      expect(screen.queryByText('Git access needs reconnecting')).toBeNull();
+    });
   });
 
   it('shows no not-connected notice and no link banner for a project whose connections work', async () => {

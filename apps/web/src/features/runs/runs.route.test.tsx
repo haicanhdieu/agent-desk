@@ -1036,13 +1036,28 @@ describe('runs route, repository and board health', () => {
     expect(await screen.findByText(reconnect('Jira'))).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
       'href',
-      '/o/alice/settings/connections',
+      `/o/alice/p/${projectId}/desk/connections`,
     );
     const board = await within(menu()).findByRole('region', { name: 'Board' });
     expect(within(board).getByText('Needs reconnect')).toBeInTheDocument();
   });
 
-  it('offers a project admin the banner without Open Connections (no connection:create)', async () => {
+  it.each(['member', 'viewer'] as const)(
+    'BR-57: a %s sees the banner, "Ask an admin of this project to fix it." and no Open Connections',
+    async (role) => {
+      await renderRoute(`${base}/runs`, {
+        scenario: () => {
+          applyProjectSpace(mockDb, { role });
+          sicken({ boardProvider: 'jira', boardHealth: 'needs_reconnect' })();
+        },
+      });
+      expect(await screen.findByText(reconnect('Jira'))).toBeInTheDocument();
+      expect(screen.getByText(/Ask an admin of this project to fix it\./)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
+    },
+  );
+
+  it('BR-57: a project admin sees Open Connections to the project Connections page', async () => {
     await renderRoute(`${base}/runs`, {
       scenario: () => {
         applyProjectSpace(mockDb, { role: 'projectAdmin' });
@@ -1050,6 +1065,34 @@ describe('runs route, repository and board health', () => {
       },
     });
     expect(await screen.findByText(reconnect('Jira'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${projectId}/desk/connections`,
+    );
+  });
+
+  it('BR-43: a project with no repository shows the no-repository notice with Open Connections for an admin', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: sicken({ codeConnectionId: null, codeProvider: null, repoPath: null }),
+    });
+    expect(await screen.findByText('No repository connected')).toBeInTheDocument();
+    expect(screen.getByText('No repository set. Runs cannot start.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${projectId}/desk/connections`,
+    );
+  });
+
+  it('BR-42: a project with no board shows the no-board notice, and a viewer gets the ask text and no link', async () => {
+    await renderRoute(`${base}/runs`, {
+      scenario: () => {
+        applyProjectSpace(mockDb, { role: 'viewer' });
+        sicken({ boardConnectionId: null, boardProvider: null, boardPath: null })();
+      },
+    });
+    expect(await screen.findByText('No board connected')).toBeInTheDocument();
+    expect(screen.getByText(/No board set\. No tickets will be picked up\./)).toBeInTheDocument();
+    expect(screen.getByText(/Ask an admin of this project to fix it\./)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
   });
 
@@ -1110,14 +1153,14 @@ describe('runs route, removed connections and no link banner', () => {
     expect(screen.getByText(removed('Jira', 'board'))).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
       'href',
-      '/o/alice/settings/connections',
+      `/o/alice/p/${projectId}/desk/connections`,
     );
   });
 
   it('a member without connection:create sees the same notice and no Open Connections (TC-27.2)', async () => {
     await renderRoute(`${base}/runs`, {
       scenario: () => {
-        applyProjectSpace(mockDb, { role: 'projectAdmin' });
+        applyProjectSpace(mockDb, { role: 'member' });
         flag({ boardProvider: 'jira', codeProvider: 'github' })();
         scenarios.projectConnectionMissing('code');
       },

@@ -848,11 +848,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Consumes: Task 14 `ProjectNotices`, `ProjectRow`; Task 15 `Setup1`.
 - Produces: the wizard's first step is the name; create sends `CreateProjectRequest` without connection fields and lands on Repository and board (replaces Task 4's placeholder); Runs and run page notices pass `connectionsHref` only with project `connection:create` (the check passes the project id), new kinds `no_repository`, `no_board`, and the run page `git_access` notice from the health document; run create 409 "no repository connected" shows a Banner with "Open Connections" only with `connection:create`; `repoUrlOf('')` and null give null; project rows pass `connectHref` only with `connection:create` on that project; onboarding "Connect a code host" links to the focus project's Connections page, or the wizard when there is no project.
 
-- [ ] **Step 1: Write failing tests.** `runs.route.test.tsx`/`run-detail.missing.test.tsx`: BR-57 `member and viewer: notice text, "Ask an admin of this project to fix it.", no link; admin: Open Connections to /o/<org>/p/<project>/desk/connections`; BR-27 `Git access needs reconnecting` per role; BR-42/BR-43 no-board and no-repository notices. `entry.test.tsx`: BR-58 `viewer sees "No repository connected" without Connect`; BR-22 wizard lands on Repository and board.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs run-detail entry setup checklist`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): project wizard without a repository step and per-project notices`.
+- [x] **Step 1: Write failing tests.** `runs.route.test.tsx`/`run-detail.missing.test.tsx`: BR-57 `member and viewer: notice text, "Ask an admin of this project to fix it.", no link; admin: Open Connections to /o/<org>/p/<project>/desk/connections`; BR-27 `Git access needs reconnecting` per role; BR-42/BR-43 no-board and no-repository notices. `entry.test.tsx`: BR-58 `viewer sees "No repository connected" without Connect`; BR-22 wizard lands on Repository and board.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs run-detail entry setup checklist`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(web): project wizard without a repository step and per-project notices`.
 
 ### Task 20: E2E mock: project Connections page, connect, disconnect and provider users
 
