@@ -38,13 +38,14 @@ test.beforeAll(async ({ request }) => {
 const UNMAPPED = 'ignored_owner_unlinked';
 const TRIGGER = '/rbac-run';
 
-const peopleUrl = (slug: string, connectionId: string): string =>
-  `/o/${slug}/settings/connections/${connectionId}/people`;
-const mappingsPath = (connectionId: string): string => `/api/connections/${connectionId}/user-mappings`;
+const peopleUrl = (slug: string, projectId: string, connectionId: string): string =>
+  `/o/${slug}/p/${projectId}/desk/connections/${connectionId}/people`;
+const mappingsPath = (projectId: string, connectionId: string): string =>
+  `/api/projects/${projectId}/connections/${connectionId}/user-mappings`;
 
-async function mappingsOf(who: Actor, connectionId: string): Promise<UserMappingsPage['items']> {
+async function mappingsOf(who: Actor, projectId: string, connectionId: string): Promise<UserMappingsPage['items']> {
   return UserMappingsPage.parse(
-    await ok(await who.api.get(`${mappingsPath(connectionId)}?pageSize=100`), 200, 'mappings'),
+    await ok(await who.api.get(`${mappingsPath(projectId, connectionId)}?pageSize=100`), 200, 'mappings'),
   ).items;
 }
 
@@ -78,20 +79,20 @@ test.describe('mapping management', () => {
     test('TC-6.3: after the admin removes M’s mapping, a comment from that account starts no run and M’s earlier run keeps its owner', async () => {
       const { o, b, p1, rb, slug, connectionId } = cast;
       // Given: B (M) is mapped to a provider account on the connection and owns the active run RB.
-      const mapping = (await mappingsOf(o, connectionId)).find((m) => m.userId === b.userId);
+      const mapping = (await mappingsOf(o, p1, connectionId)).find((m) => m.userId === b.userId);
       expect(mapping, 'B is mapped on the connection').toBeTruthy();
       const providerUserId = mapping?.providerUserId ?? '';
       const login = mapping?.label ?? '';
       expect((await runOf(b.page, rb)).ownerUserId, 'RB is owned by B before').toBe(b.userId);
 
       // 1. Delete the mapping on the Provider users page.
-      await o.page.goto(peopleUrl(slug, connectionId));
+      await o.page.goto(peopleUrl(slug, p1, connectionId));
       await o.page.getByRole('button', { name: `Remove the mapping for @${login}` }).click();
       const confirm = o.page.getByRole('dialog', { name: `Remove the mapping for @${login}?` });
       await confirm.getByRole('button', { name: 'Remove' }).click();
       await expect(o.page.getByRole('button', { name: `Remove the mapping for @${login}` })).toHaveCount(0);
       expect(
-        (await mappingsOf(o, connectionId)).some((m) => m.providerUserId === providerUserId),
+        (await mappingsOf(o, p1, connectionId)).some((m) => m.providerUserId === providerUserId),
         'the API no longer lists the mapping',
       ).toBe(false);
 
@@ -128,50 +129,51 @@ test.describe('mapping management', () => {
     });
   });
 
-  test.describe('BR-9: a project-only admin is refused', () => {
-    test('TC-9.1: an admin of P1 only opens the Provider users URL and sees the no-access page', async () => {
-      const { a, slug, connectionId } = cast;
-      await a.page.goto(peopleUrl(slug, connectionId));
-      await expectNoAccess(a.page);
+  test.describe('BR-9: a project-only admin manages their own project and no other', () => {
+    test('TC-9.1: an admin of P1 only lists the mappings of P1’s connection', async () => {
+      const { a, o, b, p1, connectionId } = cast;
+      const mapping = (await mappingsOf(o, p1, connectionId)).find((m) => m.userId === b.userId);
+      expect(mapping, 'B is mapped on the connection').toBeTruthy();
+      expect((await mappingsOf(a, p1, connectionId)).some((m) => m.id === mapping?.id)).toBe(true);
     });
 
-    test('TC-9.2: the same admin gets 403 on list, create and delete', async () => {
-      const { a, o, b, connectionId } = cast;
-      const mapping = (await mappingsOf(o, connectionId)).find((m) => m.userId === b.userId);
-      expect(mapping, 'B is mapped on the connection').toBeTruthy();
-      await expectRefused(a.api, connectionId, mapping?.id ?? '', a.userId);
-      // Nothing changed: B is still mapped.
-      expect((await mappingsOf(o, connectionId)).some((m) => m.id === mapping?.id)).toBe(true);
+    test('TC-9.2: the same admin gets 404 on list, create and delete for P2’s connection', async () => {
+      const { a, o, b, p1, p2, connectionId, connectionIdP2 } = cast;
+      await expectRefused(p2, a.api, connectionIdP2, '00000000-0000-4000-8000-000000000000', a.userId, 404);
+      // Nothing changed: B is still mapped on P1.
+      expect((await mappingsOf(o, p1, connectionId)).some((m) => m.userId === b.userId)).toBe(true);
     });
   });
 
   test.describe('BR-8: a lower role cannot manage mappings', () => {
     test('a viewer opens the Provider users URL and sees the no-access page, and list, create and delete answer 403', async () => {
-      const { v, o, b, slug, connectionId } = cast;
-      await v.page.goto(peopleUrl(slug, connectionId));
+      const { v, o, b, p1, slug, connectionId } = cast;
+      await v.page.goto(peopleUrl(slug, p1, connectionId));
       await expectNoAccess(v.page);
-      const mapping = (await mappingsOf(o, connectionId)).find((m) => m.userId === b.userId);
-      await expectRefused(v.api, connectionId, mapping?.id ?? '', v.userId);
-      expect((await mappingsOf(o, connectionId)).some((m) => m.id === mapping?.id)).toBe(true);
+      const mapping = (await mappingsOf(o, p1, connectionId)).find((m) => m.userId === b.userId);
+      await expectRefused(p1, v.api, connectionId, mapping?.id ?? '', v.userId);
+      expect((await mappingsOf(o, p1, connectionId)).some((m) => m.id === mapping?.id)).toBe(true);
     });
   });
 });
 
-/** GET, POST and DELETE on the connection's mappings each answer 403 for this caller. */
+/** GET, POST and DELETE on the connection's mappings each answer `status` (403 for a lower role, 404 for another project). */
 async function expectRefused(
+  projectId: string,
   api: APIRequestContext,
   connectionId: string,
   mappingId: string,
   ownUserId: string,
+  status = 403,
 ): Promise<void> {
-  const list = await api.get(mappingsPath(connectionId));
-  expect(list.status(), `list: ${await list.text()}`).toBe(403);
-  const create = await api.post(mappingsPath(connectionId), {
+  const list = await api.get(mappingsPath(projectId, connectionId));
+  expect(list.status(), `list: ${await list.text()}`).toBe(status);
+  const create = await api.post(mappingsPath(projectId, connectionId), {
     data: { providerUserId: `fake-user-${randomBytes(4).toString('hex')}`, userId: ownUserId },
   });
-  expect(create.status(), `create: ${await create.text()}`).toBe(403);
-  const remove = await api.delete(`${mappingsPath(connectionId)}/${mappingId}`);
-  expect(remove.status(), `delete: ${await remove.text()}`).toBe(403);
+  expect(create.status(), `create: ${await create.text()}`).toBe(status);
+  const remove = await api.delete(`${mappingsPath(projectId, connectionId)}/${mappingId}`);
+  expect(remove.status(), `delete: ${await remove.text()}`).toBe(status);
 }
 
 test.describe('BR-25: sign-in is unchanged and Profile still lists sign-in methods', () => {
