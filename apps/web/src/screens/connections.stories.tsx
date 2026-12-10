@@ -101,7 +101,7 @@ const dialog = (over: Partial<ConnectDialogProps> = {}) => (
     fieldErrors={{}}
     formError={null}
     onSubmit={noop}
-    onRedirect={noop}
+    onStart={noop}
     onClose={noop}
     {...over}
   />

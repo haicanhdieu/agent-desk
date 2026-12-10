@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Outlet, useChildMatches, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
-import { ConnectDialog } from '@/components/ConnectDialog';
+import { ConnectDialog, type ConnectStart } from '@/components/ConnectDialog';
 import { Banner, Icon, useToast } from '@/ds';
 import { requirePermission, useCan } from '@/features/access/guards';
 import { connectFieldErrors, fieldErrorsFromProblem } from '@/features/connections/connect.form';
@@ -117,7 +117,7 @@ function ConnectionsRoute() {
     }
   };
 
-  const redirect = (method: string) => {
+  const redirect = ({ method }: ConnectStart) => {
     if (target === null || saving) return;
     const { provider, connection } = target;
     setFormError(null);
@@ -180,7 +180,7 @@ function ConnectionsRoute() {
             fieldErrors={fieldErrors}
             formError={formError}
             onSubmit={submit}
-            onRedirect={redirect}
+            onStart={redirect}
             onClose={close}
             {...(initialMethod !== undefined && { initialMethod })}
           />
