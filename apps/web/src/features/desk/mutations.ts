@@ -272,8 +272,12 @@ export function useCheckNow(org: string, projectId: string) {
   return useMutation({
     mutationFn: async () => {
       // The baseline is the server's current value, not the cache's: a scheduled poll may have run since the page loaded.
-      const before = (await qc.fetchQuery({ ...connection, staleTime: 0 })).polling?.lastCheckedAt ?? null;
+      const current = await qc.fetchQuery({ ...connection, staleTime: 0 });
+      const before = current.polling?.lastCheckedAt ?? null;
       await api.projects.pollNow({ params: { projectId } });
+      // On a Webhook side this is "Register again": nothing polls, so there is no poll to wait for. The answer is
+      // the connection as it reads now (the hook registered, or the reason it was refused).
+      if (current.mode === 'webhook') return qc.fetchQuery({ ...connection, staleTime: 0 });
       return waitForPoll(() => qc.fetchQuery({ ...connection, staleTime: 0 }), before);
     },
     // A refusal usually means the status changed under the page: show the current one.
