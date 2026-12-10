@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { ORG_HEADER, ProjectDto, RuleDto, pageOf } from '@agentdesk/contracts';
+import { ORG_HEADER, RuleDto, pageOf } from '@agentdesk/contracts';
 import { API, PLATFORM_ADMIN_HANDLE, acceptViaApi, inviteAndSignIn, inviteViaApi, ok, signInAs } from './helpers';
-import { REPO_P1, REPO_P2, installFake } from './rbac-cast';
+import { REPO_P1, REPO_P2, createFakeProject } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
@@ -53,14 +53,7 @@ async function projectWithRule(
   tag: string,
 ): Promise<OrgSetup> {
   const headers = { [ORG_HEADER]: org.id };
-  const connectionId = await installFake({ api });
-  const project = ProjectDto.parse(
-    await ok(
-      await api.post('/api/projects', { data: { connectionId, repoPath, triggerMode: 'webhook' }, headers }),
-      201,
-      `create project ${repoPath}`,
-    ),
-  );
+  const project = await createFakeProject({ api }, { repoPath, triggerMode: 'webhook' }, headers);
   const command = `sw-${label}-${tag}`;
   const prompt = `Original ${label} ${tag}`;
   const rule = RuleDto.parse(

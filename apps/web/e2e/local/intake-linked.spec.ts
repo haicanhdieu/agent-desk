@@ -10,7 +10,6 @@ import {
   RunListResponse,
   UserMappingsPage,
   pageOf,
-  type ConnectionDto,
 } from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
@@ -19,8 +18,6 @@ import {
   acceptViaApi,
   addFakeBoardTicket,
   asPlatformAdmin,
-  connectFake,
-  connectFakeBoard,
   createOrg,
   createProjectWith,
   fakeBoardExternalId,
@@ -76,20 +73,27 @@ const NOT_PERMITTED = 'ignored_owner_not_permitted';
 const UNMAPPED = 'ignored_owner_unlinked';
 const UNAUTHORIZED = 'ignored_unauthorized';
 
-/** A provider user mapped (or not) on a connection: what a comment is written as. */
+/** A project and the connection of its own that a provider user is mapped on. */
+interface MappingTarget {
+  projectId: string;
+  connectionId: string;
+}
+
+/** A provider user mapped (or not) on project connections: what a comment is written as. */
 interface Account {
   /** The provider user id the mapping is keyed by; a comment carries it as its author id. */
   providerUserId: string;
   /** The commenter login the provider shows for it. */
   author: string;
-  connectionId: string;
+  /** Where it is mapped: one project connection each (a connection belongs to its project); none for a stranger. */
+  mappings: MappingTarget[];
 }
 
 interface Person {
   handle: string;
   userId: string;
   page: Page;
-  /** The provider users the person is mapped to on the org's board connection. */
+  /** The provider users the person is mapped to on the board connections of the org's projects. */
   accounts: Account[];
 }
 
@@ -97,6 +101,10 @@ interface Proj {
   id: string;
   repo: string;
   boardPath: string | null;
+  /** The project's own connection that carries its code. */
+  codeConnectionId: string;
+  /** The project's own connection that carries its board (the code connection when one serves both). */
+  boardConnectionId: string;
 }
 
 interface Side {
@@ -104,8 +112,8 @@ interface Side {
   slug: string;
   owner: Person;
   boardEmail: string;
-  /** The org's `fake-board` connection, set once it is connected. */
-  boardId: string;
+  /** The `fake-board` board connections of the org's projects, filled as they are made. */
+  boardTargets: MappingTarget[];
 }
 
 interface World {
@@ -147,25 +155,31 @@ async function join(browser: Browser, orgId: string, name: string, role: RoleKey
   return { handle, userId, page, accounts: [] };
 }
 
-/** `admin` maps `who` to a provider user on the connection (a new one unless `as` names it); returns the account. */
+/**
+ * `admin` maps `who` to a provider user (a new one unless `as` names it) on each target connection, one mapping per
+ * project; returns the account.
+ */
 async function mapAccount(
   admin: Person,
-  connectionId: string,
+  targets: MappingTarget[],
   who: Person,
   as: { providerUserId: string; providerLogin: string } = newProviderUser(),
 ): Promise<Account> {
-  await mapProviderUser(admin.page.request, {
-    connectionId,
-    providerUserId: as.providerUserId,
-    login: as.providerLogin,
-    userId: who.userId,
-  });
-  return { providerUserId: as.providerUserId, author: as.providerLogin, connectionId };
+  for (const target of targets) {
+    await mapProviderUser(admin.page.request, {
+      projectId: target.projectId,
+      connectionId: target.connectionId,
+      providerUserId: as.providerUserId,
+      login: as.providerLogin,
+      userId: who.userId,
+    });
+  }
+  return { providerUserId: as.providerUserId, author: as.providerLogin, mappings: targets };
 }
 
-/** Maps the person to a new provider user on the org's board connection; the account is kept on the person. */
+/** Maps the person to a new provider user on the board connection of every project of the org; kept on the person. */
 async function mapBoard(side: Side, who: Person): Promise<Account> {
-  const account = await mapAccount(side.owner, side.boardId, who);
+  const account = await mapAccount(side.owner, side.boardTargets, who);
   who.accounts.push(account);
   return account;
 }
@@ -180,34 +194,35 @@ function accountOf(who: Person, n = 0): Account {
 /** A provider user nobody mapped: someone else's account. */
 function strangerOf(): Account {
   const { providerUserId, providerLogin } = newProviderUser();
-  return { providerUserId, author: providerLogin, connectionId: '' };
+  return { providerUserId, author: providerLogin, mappings: [] };
 }
 
-/** Deletes the account's mapping, as the org's admin (the Provider users page's Remove). */
+/** Deletes the account's mapping on every project connection it is mapped on, as the admin (the Provider users page's Remove). */
 async function unmap(admin: Person, account: Account): Promise<void> {
-  const url = `/api/connections/${account.connectionId}/user-mappings`;
-  const page = UserMappingsPage.parse(await ok(await admin.page.request.get(`${url}?pageSize=100`), 200, 'mappings'));
-  const row = page.items.find((m) => m.providerUserId === account.providerUserId);
-  expect(row, `${account.author} is mapped on ${account.connectionId}`).toBeTruthy();
-  const res = await admin.page.request.delete(`${url}/${row?.id ?? ''}`);
-  expect([200, 204], `userMappings.remove: ${res.status()} ${await res.text()}`).toContain(res.status());
+  for (const { projectId, connectionId } of account.mappings) {
+    const url = `/api/projects/${projectId}/connections/${connectionId}/user-mappings`;
+    const page = UserMappingsPage.parse(await ok(await admin.page.request.get(`${url}?pageSize=100`), 200, 'mappings'));
+    const row = page.items.find((m) => m.providerUserId === account.providerUserId);
+    expect(row, `${account.author} is mapped on ${connectionId}`).toBeTruthy();
+    const res = await admin.page.request.delete(`${url}/${row?.id ?? ''}`);
+    expect([200, 204], `userMappings.remove: ${res.status()} ${await res.text()}`).toContain(res.status());
+  }
 }
 
 async function makeProject(
   owner: Person,
   orgId: string,
-  opts: { code: ConnectionDto; repo: string; board?: ConnectionDto; boardPath?: string; polling?: boolean },
+  opts: { account: number; repo: string; board?: { path: string; email: string }; polling?: boolean },
 ): Promise<Proj> {
   const api = owner.page.request;
-  const { projectId } = await createProjectWith(owner.page, {
-    code: opts.code,
+  // The project connects `fake` on its own (an app install) and, when it has a board of its own, `fake-board` too.
+  const { projectId, code, board } = await createProjectWith(owner.page, {
+    connect: { method: 'app', account: opts.account },
     repo: opts.repo,
-    ...(opts.board && opts.boardPath ? { board: opts.board, boardPath: opts.boardPath } : {}),
+    ...(opts.board ? { board: { path: opts.board.path, fields: { email: opts.board.email } } } : {}),
     // Each side is saved explicitly: Webhook for webhook deliveries, Polling for the poller cases.
     triggerMode: opts.polling ? ('polling' as const) : ('webhook' as const),
-    ...(opts.board && opts.boardPath
-      ? { codeTriggerMode: opts.polling ? ('polling' as const) : ('webhook' as const) }
-      : {}),
+    ...(opts.board ? { codeTriggerMode: opts.polling ? ('polling' as const) : ('webhook' as const) } : {}),
   });
   await setRunnerSize(api, projectId, RUNNER);
   await seedProjectLimits(api, orgId, projectId, AMPLE_LIMITS);
@@ -244,7 +259,13 @@ async function makeProject(
     );
   }
   const project = ProjectDto.parse(await ok(await api.get(`/api/projects/${projectId}`), 200, 'project'));
-  return { id: projectId, repo: opts.repo, boardPath: project.boardPath ?? null };
+  return {
+    id: projectId,
+    repo: opts.repo,
+    boardPath: project.boardPath ?? null,
+    codeConnectionId: code.id,
+    boardConnectionId: board.id,
+  };
 }
 
 async function makeSide(browser: Browser, label: string): Promise<Side> {
@@ -252,7 +273,7 @@ async function makeSide(browser: Browser, label: string): Promise<Side> {
   const org = await createOrg(platform, `Mapped ${label} ${TAG}`, slug);
   await seedOrgLimits(platform, org.id, AMPLE_LIMITS);
   const owner = await join(browser, org.id, `${label}-owner`, 'owner', { type: 'org' });
-  return { id: org.id, slug, owner, boardEmail: `lk-${label}-${TAG}@board.test`, boardId: '' };
+  return { id: org.id, slug, owner, boardEmail: `lk-${label}-${TAG}@board.test`, boardTargets: [] };
 }
 
 test.beforeAll(async ({ browser, request }) => {
@@ -271,31 +292,28 @@ test.beforeAll(async ({ browser, request }) => {
     const a = await makeSide(browser, 'a');
     const b = await makeSide(browser, 'b');
 
-    // Org A: two fake connections (a repo is unique per connection) and one fake-board connection.
-    const codeA = await connectFake(a.owner.page, 'app', accountNo());
-    const codeA2 = await connectFake(a.owner.page, 'app', accountNo());
-    const boardA = await connectFakeBoard(a.owner.page, { email: a.boardEmail });
-    a.boardId = boardA.id;
+    // Org A: every project owns its connections (a project's connection is its own): P1, P2 and PL each a fake and a
+    // fake-board connection, PS one fake connection that carries its board too.
     // The fake-board connection lists only the fake plugin's fixed boards (dev/demo, dev/demo-2, dev/demo-3), so each
-    // project of org A takes its own; org B's lives on its own connection, so it may reuse one.
-    const board = (name: 'p1' | 'p2' | 'pl' | 'pb'): string =>
-      ({ p1: 'dev/demo', p2: 'dev/demo-2', pl: 'dev/demo-3', pb: 'dev/demo' })[name];
-    const p1 = await makeProject(a.owner, a.id, { code: codeA, repo: REPO_P1, board: boardA, boardPath: board('p1') });
-    const p2 = await makeProject(a.owner, a.id, { code: codeA, repo: REPO_P2, board: boardA, boardPath: board('p2') });
+    // project of org A takes its own; org B's has its own connection, so it may reuse one.
+    const board = (name: 'p1' | 'p2' | 'pl' | 'pb'): { path: string; email: string } => ({
+      path: { p1: 'dev/demo', p2: 'dev/demo-2', pl: 'dev/demo-3', pb: 'dev/demo' }[name],
+      email: name === 'pb' ? b.boardEmail : a.boardEmail,
+    });
+    const p1 = await makeProject(a.owner, a.id, { account: accountNo(), repo: REPO_P1, board: board('p1') });
+    const p2 = await makeProject(a.owner, a.id, { account: accountNo(), repo: REPO_P2, board: board('p2') });
     const pl = await makeProject(a.owner, a.id, {
-      code: codeA,
+      account: accountNo(),
       repo: REPO_NEW,
-      board: boardA,
-      boardPath: board('pl'),
+      board: board('pl'),
       polling: true,
     });
-    const ps = await makeProject(a.owner, a.id, { code: codeA2, repo: REPO_P1 });
+    const ps = await makeProject(a.owner, a.id, { account: accountNo(), repo: REPO_P1 });
+    a.boardTargets = [p1, p2, pl].map((p) => ({ projectId: p.id, connectionId: p.boardConnectionId }));
 
     // Org B: one project on its own fake-board board.
-    const codeB = await connectFake(b.owner.page, 'app', accountNo());
-    const boardB = await connectFakeBoard(b.owner.page, { email: b.boardEmail });
-    b.boardId = boardB.id;
-    const pb = await makeProject(b.owner, b.id, { code: codeB, repo: REPO_P1, board: boardB, boardPath: board('pb') });
+    const pb = await makeProject(b.owner, b.id, { account: accountNo(), repo: REPO_P1, board: board('pb') });
+    b.boardTargets = [{ projectId: pb.id, connectionId: pb.boardConnectionId }];
 
     const projectsOfA: InviteScope = { type: 'project', projectIds: [p1.id, p2.id, pl.id, ps.id] };
     const mem = await join(browser, a.id, 'mem', 'member', projectsOfA);
@@ -310,7 +328,7 @@ test.beforeAll(async ({ browser, request }) => {
     await acceptViaApi(xorg.page, second.id);
 
     // `mem` also comments on PS's code connection, which carries its board.
-    const memCode = await mapAccount(a.owner, codeA2.id, mem);
+    const memCode = await mapAccount(a.owner, [{ projectId: ps.id, connectionId: ps.codeConnectionId }], mem);
     world = { pa, a, b, p1, p2, pl, ps, pb, mem, memCode, viewer, adminP2, dual, dual2, qs, xorg };
     for (const who of [mem, viewer, adminP2, qs, xorg]) await mapBoard(a, who);
     for (const who of [dual, dual2]) {
@@ -319,7 +337,7 @@ test.beforeAll(async ({ browser, request }) => {
     }
     // xorg comments as one provider user in both orgs: org B's admin maps the same provider user on org B's board.
     const xorgAccount = accountOf(xorg);
-    await mapAccount(b.owner, boardB.id, xorg, {
+    await mapAccount(b.owner, b.boardTargets, xorg, {
       providerUserId: xorgAccount.providerUserId,
       providerLogin: xorgAccount.author,
     });
@@ -697,7 +715,7 @@ test.describe('Two orgs: one person is checked in each project only', () => {
   });
 
   test('with run:create in both orgs a run starts in each and each org shows nothing of the other', async () => {
-    const { pa, a, b, p1, pb, xorg } = world;
+    const { pa, a, b, p1, p2, pl, ps, pb, xorg } = world;
     await grant(pa, b.id, xorg.userId, 'member', { type: 'project', projectId: pb.id });
     const account = accountOf(xorg);
     await expectRun(a, p1, await boardComment(a, p1, account), xorg.userId);
@@ -705,12 +723,27 @@ test.describe('Two orgs: one person is checked in each project only', () => {
 
     const asXorg = (org: Side, path: string) => xorg.page.request.get(path, { headers: { [ORG_HEADER]: org.id } });
     // What each org's Connections shows its own owner: the names that must never appear in the other org's pages.
-    const connectionNames = async (side: Side): Promise<string[]> =>
-      z
-        .array(z.object({ accountName: z.string().min(1) }))
-        .parse(await ok(await side.owner.page.request.get('/api/connections'), 200, `${side.slug} connections`))
-        .map((c) => c.accountName);
-    const namesOf = { [a.id]: await connectionNames(a), [b.id]: await connectionNames(b) };
+    const connectionNames = async (side: Side, projects: Proj[]): Promise<string[]> =>
+      (
+        await Promise.all(
+          projects.map(async (p) =>
+            z
+              .array(z.object({ accountName: z.string().min(1) }))
+              .parse(
+                await ok(
+                  await side.owner.page.request.get(`/api/projects/${p.id}/connections`),
+                  200,
+                  `${side.slug} connections`,
+                ),
+              )
+              .map((c) => c.accountName),
+          ),
+        )
+      ).flat();
+    const namesOf = {
+      [a.id]: await connectionNames(a, [p1, p2, pl, ps]),
+      [b.id]: await connectionNames(b, [pb]),
+    };
     const mine: [Side, Proj, Side, Proj][] = [
       [a, p1, b, pb],
       [b, pb, a, p1],
@@ -731,15 +764,17 @@ test.describe('Two orgs: one person is checked in each project only', () => {
       expect(ownRuns.items.length, `${org.slug} lists its own runs`).toBeGreaterThan(0);
       const foreignRuns = await asXorg(org, `/api/projects/${foreign.id}/runs?filter=all&pageSize=100`);
       expect(foreignRuns.status(), `${org.slug} does not know ${other.slug}'s project`).toBe(404);
-      const connections = await asXorg(org, '/api/connections');
+      const connections = await asXorg(org, `/api/projects/${own.id}/connections`);
       expect(connections.status(), `${org.slug} shows a member no connections`).toBe(403);
+      const orgConnections = await asXorg(org, '/api/connections');
+      expect(orgConnections.status(), `${org.slug} has no org-level connection list any more`).toBe(404);
 
       await xorg.page.goto(`/o/${org.slug}/p/${own.id}/runs`);
       await expect(xorg.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
       await expect(xorg.page.locator(`a[href*="${foreign.id}"]`)).toHaveCount(0);
 
       // Step 2 "open ... Connections": the page itself, in the browser, shows nothing of the other org.
-      await xorg.page.goto(`/o/${org.slug}/settings/connections`);
+      await xorg.page.goto(`/o/${org.slug}/p/${own.id}/desk/connections`);
       // The member has run:create only, so the page is the access-denied state, not the connection list.
       await expect(xorg.page.getByRole('heading', { name: "You don't have access", level: 1 })).toBeVisible();
       await expect(xorg.page.locator(`a[href*="${foreign.id}"]`)).toHaveCount(0);

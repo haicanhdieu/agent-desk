@@ -17,8 +17,7 @@ import {
   FAKE_BOARD_SITE,
   addFakeBoardTicket,
   asPlatformAdmin,
-  connectFake,
-  connectFakeBoard,
+  listConnections,
   createOrg,
   createProjectWith,
   fakeBoardExternalId,
@@ -121,9 +120,10 @@ async function join(
 }
 
 /** Maps `who` to a new provider user on the connection (the owner is the admin who does it); returns that user. */
-async function mapPerson(admin: Person, connectionId: string, who: Person): Promise<Commenter> {
+async function mapPerson(admin: Person, projectId: string, connectionId: string, who: Person): Promise<Commenter> {
   const { providerUserId, providerLogin } = newProviderUser();
   await mapProviderUser(admin.page.request, {
+    projectId,
     connectionId,
     providerUserId,
     login: providerLogin,
@@ -145,14 +145,11 @@ test.beforeAll(async ({ browser, request }) => {
     await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
     const owner = await join(browser, pa, org.id, 'owner', 'owner');
     // Given: a project whose code is on `fake` and whose board is on `fake-board`.
-    const code = await connectFake(owner.page, 'app', accountNo());
-    const board = await connectFakeBoard(owner.page, { email: `mx-${TAG}@board.test` });
     // Webhook deliveries need both sides saved Webhook explicitly: a side left out is Polling.
-    const { projectId } = await createProjectWith(owner.page, {
-      code,
+    const { projectId, code, board } = await createProjectWith(owner.page, {
+      connect: { method: 'app', account: accountNo() },
       repo: REPO_P1,
-      board,
-      boardPath: BOARD_PATH,
+      board: { path: BOARD_PATH, fields: { email: `mx-${TAG}@board.test` } },
       triggerMode: 'webhook',
       codeTriggerMode: 'webhook',
     });
@@ -160,8 +157,8 @@ test.beforeAll(async ({ browser, request }) => {
     await waitForSideRegistration(owner.page, projectId, 'board', 'registered');
     await makeRunnable(owner.page, org.id, projectId);
     const mem = await join(browser, pa, org.id, 'member', 'mem');
-    const memBoard = await mapPerson(owner, board.id, mem);
-    const memCode = await mapPerson(owner, code.id, mem);
+    const memBoard = await mapPerson(owner, projectId, board.id, mem);
+    const memCode = await mapPerson(owner, projectId, code.id, mem);
     world = {
       browser,
       pa,
@@ -407,15 +404,12 @@ interface Mixed {
 async function mixedProject(opts: { board: Mode; code: Mode; runnable?: boolean }): Promise<Mixed> {
   const { owner } = world;
   const account = accountNo();
-  const code = await connectFake(owner.page, 'app', account);
   const email = `mx-${TAG}-${randomBytes(3).toString('hex')}@board.test`;
   const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
-  const board = await connectFakeBoard(owner.page, { email, apiKey });
-  const { projectId } = await createProjectWith(owner.page, {
-    code,
+  const { projectId, code, board } = await createProjectWith(owner.page, {
+    connect: { method: 'app', account },
     repo: REPO_P1,
-    board,
-    boardPath: BOARD_PATH,
+    board: { path: BOARD_PATH, fields: { email, apiKey } },
     triggerMode: opts.board,
     codeTriggerMode: opts.code,
   });
@@ -441,21 +435,19 @@ async function mixedProject(opts: { board: Mode; code: Mode; runnable?: boolean 
 async function failBoardHook(p: Mixed): Promise<void> {
   const { page } = world.owner;
   await scriptWebhookOutcome(page, p.boardExternalId, 'skipped:no_permission');
-  const res = await page.request.post(`/api/connections/${p.board.id}/reconnect`, {
+  const res = await page.request.put(`/api/projects/${p.id}/connections/${p.board.id}/credential`, {
     data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey } },
   });
   expect([200, 201], await res.text()).toContain(res.status());
   await waitForSideRegistration(page, p.id, 'board', 'skipped');
 }
 
-async function waitForNeedsReconnect(connectionId: string): Promise<void> {
+async function waitForNeedsReconnect(projectId: string, connectionId: string): Promise<void> {
   const { page } = world.owner;
   await expect
     .poll(
       async () => {
-        const all = z
-          .array(ConnectionDto)
-          .parse(await ok(await page.request.get('/api/connections'), 200, 'connections'));
+        const all = await listConnections(page, projectId);
         return all.find((c) => c.id === connectionId)?.health;
       },
       { timeout: 30_000, intervals: [500, 1000, 2000] },
@@ -548,7 +540,7 @@ test.describe('BR-17: a Webhook side is never polled', () => {
     const { owner } = world;
     const ticketRef = await addFakeBoardTicket(owner.page, BOARD_PATH);
     // Mapped on this project's own board connection, so the only reason no run starts is that the side is not polled.
-    const commenter = await mapPerson(owner, p.board.id, world.mem);
+    const commenter = await mapPerson(owner, p.id, p.board.id, world.mem);
     const posted = await postFakeComment(owner.page.request, {
       side: 'board',
       repoPath: BOARD_PATH,
@@ -592,7 +584,7 @@ test.describe('BR-19: the health of a mixed project, per side', () => {
     await revokeConnection(world.owner.page, p.codeExternalId);
     // The Polling side learns of the revoke when it next polls: Check now is that poll (its answer is not the case here).
     await world.owner.page.request.post(`/api/projects/${p.id}/connection/poll`);
-    await waitForNeedsReconnect(p.code.id);
+    await waitForNeedsReconnect(p.id, p.code.id);
     const page = await openDesk(p);
 
     await expect(sectionOf(page, 'Repository')).toContainText('Needs reconnect');
@@ -675,7 +667,7 @@ test.describe('BR-19: the run owner authors the commits, from the code connectio
 
   test('TC-19.2: a run started from the board by a member with no mapping on the code connection is committed as their Agent Desk name and email', async () => {
     const person = await join(world.browser, world.pa, world.orgId, 'member', 'boardonly');
-    const onBoard = await mapPerson(world.owner, world.boardId, person);
+    const onBoard = await mapPerson(world.owner, world.projectId, world.boardId, person);
     const { run } = await startBoardRun(onBoard);
     expect(run.ownerUserId, 'the run is owned by the board-only member').toBe(person.userId);
     // A dev login names the user by the handle and gives it `<handle>@dev.local`, both lower case.

@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { PlatformRoleDto, ProjectDto } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { API, acceptViaApi, inviteAndSignIn, inviteViaApi, ok, signInAs } from './helpers';
-import { REPO_P1, REPO_P2, installFake } from './rbac-cast';
+import { REPO_P1, REPO_P2, createFakeProject } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
@@ -86,20 +86,9 @@ async function orgWithProjectInvitation(
   const ownerContext = await scope.person(browser);
   const ownerPage = await ownerContext.newPage();
   await inviteAndSignIn(ownerPage, scope.pa, org.id, scope.handle('owner'), 'owner', { type: 'org' });
-  const connectionId = await installFake({ api: ownerContext.request });
   const projects: ProjectDto[] = [];
   for (const repoPath of [REPO_P1, REPO_P2]) {
-    projects.push(
-      ProjectDto.parse(
-        await ok(
-          await ownerContext.request.post('/api/projects', {
-            data: { connectionId, repoPath, triggerMode: 'webhook' },
-          }),
-          201,
-          `create project ${repoPath}`,
-        ),
-      ),
-    );
+    projects.push(await createFakeProject({ api: ownerContext.request }, { repoPath, triggerMode: 'webhook' }));
   }
   const invitation = await inviteViaApi(scope.pa, org.id, scope.email('invitee'), 'member', {
     type: 'project',

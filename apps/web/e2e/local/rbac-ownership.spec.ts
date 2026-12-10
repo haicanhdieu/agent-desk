@@ -14,7 +14,7 @@ import {
 } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { API, mapProviderUser, newProviderUser, ok, postFakeComment, runOf, waitForStatus } from './helpers';
-import { REPO_NEW, REPO_P1, buildCast, disposeCast, openTerminal, type Actor, type Cast } from './rbac-cast';
+import { REPO_P1, buildCast, disposeCast, openTerminal, type Actor, type Cast } from './rbac-cast';
 
 /*
  * Local end-to-end for RBAC foundation, a member's own runs and what a member is refused (spec "E2E requirements":
@@ -76,8 +76,10 @@ async function projectOf(who: Actor, projectId: string): Promise<ProjectDto> {
   return ProjectDto.parse(await ok(await who.api.get(`/api/projects/${projectId}`), 200, 'project'));
 }
 
-async function connectionsOf(who: Actor): Promise<ConnectionDto[]> {
-  return z.array(ConnectionDto).parse(await ok(await who.api.get('/api/connections'), 200, 'connection list'));
+async function connectionsOf(who: Actor, projectId: string): Promise<ConnectionDto[]> {
+  return z
+    .array(ConnectionDto)
+    .parse(await ok(await who.api.get(`/api/projects/${projectId}/connections`), 200, 'connection list'));
 }
 
 async function runsOf(who: Actor, projectId: string): Promise<RunListResponse['items']> {
@@ -175,24 +177,28 @@ test.describe('BR-14: a member controls a run they own', () => {
 });
 
 test.describe('BR-16: a member is refused the connection routes', () => {
-  test('TC-16.1: B listing connections gets 403 and no connection is named in the refusal', async () => {
-    const { b, o, connectionId } = cast;
-    const res = await b.api.get('/api/connections');
-    await expect403(res, 'connections.list');
+  test('TC-16.1: B listing the connections of P1 gets 403 and no connection is named in the refusal', async () => {
+    const { b, o, p1, connectionId } = cast;
+    const res = await b.api.get(`/api/projects/${p1}/connections`);
+    await expect403(res, 'projectConnections.list');
     expect(await res.text(), 'the refusal names no connection').not.toContain(connectionId);
-    expect((await connectionsOf(o)).map((c) => c.id)).toEqual([connectionId]);
+    expect((await connectionsOf(o, p1)).map((c) => c.id)).toEqual([connectionId]);
   });
 
-  test('TC-16.2: B installing a connection gets 403 and no connection is added', async () => {
-    const { b, o, connectionId } = cast;
-    await expect403(await b.api.post('/api/connections/fake/install'), 'connections.install');
-    expect((await connectionsOf(o)).map((c) => c.id)).toEqual([connectionId]);
+  test('TC-16.2: B starting a connection on P1 gets 403 and no connection is added', async () => {
+    const { b, o, p1, connectionId } = cast;
+    await expect403(
+      await b.api.post(`/api/projects/${p1}/connection-requests`, { data: { provider: 'fake', method: 'app' } }),
+      'projectConnections.requestsCreate',
+    );
+    expect((await connectionsOf(o, p1)).map((c) => c.id)).toEqual([connectionId]);
   });
 
-  test('TC-16.3: B syncing connections gets 403 and no connection is added', async () => {
-    const { b, o, connectionId } = cast;
-    await expect403(await b.api.post('/api/connections/fake/sync'), 'connections.sync');
-    expect((await connectionsOf(o)).map((c) => c.id)).toEqual([connectionId]);
+  test('TC-16.3: B syncing connections gets 404 on the retired org route and no connection is added', async () => {
+    const { b, o, p1, connectionId } = cast;
+    const res = await b.api.post('/api/connections/fake/sync');
+    expect(res.status(), `connections.sync: ${await res.text()}`).toBe(404);
+    expect((await connectionsOf(o, p1)).map((c) => c.id)).toEqual([connectionId]);
   });
 });
 
@@ -213,13 +219,10 @@ test.describe('BR-17: a member is refused the agent credential', () => {
 
 test.describe('BR-18: a member is refused project create and delete', () => {
   test("TC-18.1: B creating a project gets 403 and B's project list is unchanged", async () => {
-    const { b, connectionId } = cast;
+    const { b } = cast;
     const before = await projectsOf(b);
 
-    await expect403(
-      await b.api.post('/api/projects', { data: { connectionId, repoPath: REPO_NEW, triggerMode: 'webhook' } }),
-      'projects.create',
-    );
+    await expect403(await b.api.post('/api/projects', { data: { triggerMode: 'webhook' } }), 'projects.create');
     expect(await projectsOf(b)).toEqual(before);
   });
 
@@ -408,6 +411,7 @@ async function queuePolledComment(c: Cast): Promise<void> {
   // B comments as a provider user the org's admin mapped to B (a person may hold several provider users).
   const { providerUserId, providerLogin } = newProviderUser();
   await mapProviderUser(c.o.api, {
+    projectId: c.p1,
     connectionId: c.connectionId,
     providerUserId,
     login: providerLogin,

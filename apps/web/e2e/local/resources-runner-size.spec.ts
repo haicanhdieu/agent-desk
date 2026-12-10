@@ -1,7 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { AgentDto, ProjectDto, RuleDto, type AllocationLimits, type RunnerSize } from '@agentdesk/contracts';
+import { AgentDto, RuleDto, type AllocationLimits, type RunnerSize } from '@agentdesk/contracts';
 import {
   exclusivePlatform,
   API,
@@ -20,7 +20,7 @@ import {
   setRunnerSize,
   waitForStatus,
 } from './helpers';
-import { installFake } from './rbac-cast';
+import { createFakeProject } from './rbac-cast';
 
 exclusivePlatform();
 
@@ -107,16 +107,7 @@ async function setup(browser: Browser): Promise<void> {
   ownerCtx = await browser.newContext();
   owner = await ownerCtx.newPage();
   await inviteAndSignIn(owner, pa, orgId, `${orgName}-own`, 'owner', { type: 'org' });
-  const connectionId = await installFake({ api: owner.request });
-  const dto = ProjectDto.parse(
-    await ok(
-      await owner.request.post('/api/projects', {
-        data: { connectionId, repoPath: REPO, triggerMode: 'webhook' },
-      }),
-      201,
-      'create project',
-    ),
-  );
+  const dto = await createFakeProject({ api: owner.request }, { repoPath: REPO, triggerMode: 'webhook' });
   projectId = dto.id;
   await seedProjectLimits(owner.request, orgId, projectId, P1_MAX);
   await setRunnerSize(owner.request, projectId, OLD);

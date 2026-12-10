@@ -68,13 +68,6 @@ async function expectNotFound(res: APIResponse, what: string, leaks: string[]): 
   expectNoneOf(text, leaks, what, res.url());
 }
 
-/** The answer is a 403 whose body names nothing of the org's connections. */
-async function expectForbidden(res: APIResponse, what: string, leaks: string[]): Promise<void> {
-  const text = await res.text();
-  expect(res.status(), `${what}: ${res.status()} ${text}`).toBe(403);
-  expectNoneOf(text, leaks, what, res.url());
-}
-
 /**
  * Everything of P2 and RP2 that an out-of-scope caller must not learn: ids, the repo path (which is also its name),
  * and the title of RP2's ticket (the fake board names it after O, who started RP2).
@@ -213,33 +206,51 @@ test.describe('BR-28: an out-of-scope project is 404, its terminal closes 4403',
   });
 });
 
-test.describe('BR-42: a user with only project-scoped assignments is refused on connections', () => {
-  /** The connection O sees, so a refusal body can be checked for it. */
+test.describe('BR-42: a user with only project-scoped assignments reaches the connections of their own project only', () => {
+  /** The connection of P2 as O sees it, so a refusal body can be checked for it. */
   async function connectionLeaks(c: Cast): Promise<string[]> {
     const connections = z
       .array(ConnectionDto)
-      .parse(await ok(await c.o.api.get('/api/connections'), 200, 'connections.list as owner'));
-    const connection = connections.find((x) => x.id === c.connectionId);
-    expect(connection, 'the fake connection is listed for the owner').toBeTruthy();
-    return [c.connectionId, connection?.accountName ?? '', 'dev/demo'];
+      .parse(await ok(await c.o.api.get(`/api/projects/${c.p2}/connections`), 200, 'connections.list as owner'));
+    const connection = connections.find((x) => x.id === c.connectionIdP2);
+    expect(connection, 'the fake connection of P2 is listed for the owner').toBeTruthy();
+    return [c.connectionIdP2, connection?.accountName ?? '', 'dev/demo-2'];
   }
 
-  test('TC-42.1: an admin of P1 only listing connections gets 403, naming no connection', async () => {
-    const { a } = cast;
-    await expectForbidden(await a.api.get('/api/connections'), 'connections.list', await connectionLeaks(cast));
+  test('TC-42.1: an admin of P1 only listing the connections of P2 gets 404, naming no connection', async () => {
+    const { a, p2 } = cast;
+    await expectNotFound(await a.api.get(`/api/projects/${p2}/connections`), 'projectConnections.list P2', [
+      ...(await connectionLeaks(cast)),
+    ]);
   });
 
-  test('TC-42.2: an admin of P1 only listing the repos of the connection gets 403, naming no repo', async () => {
-    const { a, o, connectionId } = cast;
+  test('TC-42.2: an admin of P1 only listing the repos of the connection of P2 gets 404, naming no repo', async () => {
+    const { a, o, p2, connectionIdP2 } = cast;
     const repos = z
       .array(z.object({ repoPath: z.string() }))
-      .parse(await ok(await o.api.get(`/api/connections/${connectionId}/repos`), 200, 'connections.repos as owner'));
-    expect(repos.length, 'the connection has repos for the 403 body to leak').toBeGreaterThan(0);
+      .parse(
+        await ok(
+          await o.api.get(`/api/projects/${p2}/connections/${connectionIdP2}/repos`),
+          200,
+          'projectConnections.repos as owner',
+        ),
+      );
+    expect(repos.length, 'the connection has repos for the 404 body to leak').toBeGreaterThan(0);
 
-    await expectForbidden(await a.api.get(`/api/connections/${connectionId}/repos`), 'connections.repos', [
-      ...(await connectionLeaks(cast)),
-      ...repos.map((r) => r.repoPath),
-    ]);
+    await expectNotFound(
+      await a.api.get(`/api/projects/${p2}/connections/${connectionIdP2}/repos`),
+      'projectConnections.repos P2',
+      [...(await connectionLeaks(cast)), ...repos.map((r) => r.repoPath)],
+    );
+  });
+
+  test('TC-42.3: an admin of P1 only does list the connections of P1, and a project grant gives no org-level access', async () => {
+    const { a, p1, connectionId } = cast;
+    const own = await a.api.get(`/api/projects/${p1}/connections`);
+    expect(own.status(), await own.text()).toBe(200);
+    expect(await own.text(), 'the connection of P1 is listed').toContain(connectionId);
+    // The org-level routes of the old model are gone: no project grant (or any role) reaches them.
+    expect((await a.api.get('/api/connections')).status()).toBe(404);
   });
 });
 

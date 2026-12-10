@@ -2,7 +2,7 @@ import { expect, test, type Browser, type BrowserContext, type Page } from '@pla
 import { InvitationDto, PlatformMemberDto, PlatformRoleDto, ProjectDto, pageOf } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { API, acceptViaApi, inviteAndSignIn, inviteViaApi, ok, signInAs } from './helpers';
-import { REPO_NEW, REPO_P1, REPO_P2, installFake } from './rbac-cast';
+import { REPO_NEW, REPO_P1, REPO_P2, createFakeProject } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
@@ -46,18 +46,9 @@ async function orgWithInvitation(
   const ownerPage = await context.newPage();
   const handle = scope.handle('owner');
   await inviteAndSignIn(ownerPage, scope.pa, org.id, handle, 'owner', { type: 'org' });
-  const connectionId = await installFake({ api: context.request });
   const projects: ProjectDto[] = [];
   for (const repoPath of [REPO_P1, REPO_P2, REPO_NEW]) {
-    projects.push(
-      ProjectDto.parse(
-        await ok(
-          await context.request.post('/api/projects', { data: { connectionId, repoPath, triggerMode: 'webhook' } }),
-          201,
-          `create project ${repoPath}`,
-        ),
-      ),
-    );
+    projects.push(await createFakeProject({ api: context.request }, { repoPath, triggerMode: 'webhook' }));
   }
   const inviteeEmail = scope.email('invitee');
   const invitation = await inviteViaApi(

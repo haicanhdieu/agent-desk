@@ -7,7 +7,6 @@ import {
   AgentDto,
   PlatformResourceAllocationsResponse,
   PlatformResourcePoolSchema,
-  ProjectDto,
   RuleDto,
   type AllocationLimits,
 } from '@agentdesk/contracts';
@@ -29,7 +28,7 @@ import {
   signInAs,
   waitForStatus,
 } from './helpers';
-import { installFake } from './rbac-cast';
+import { createFakeProject } from './rbac-cast';
 
 /*
  * Local end-to-end for a platform whose total is not set (spec 2026-12-01-hierarchical-resource-allocation-design.md
@@ -102,17 +101,7 @@ async function tenantWithRun(browser: Browser, repo: string): Promise<{ tenant: 
   const handle = `e2e-unset-own-${t}`;
   const owner = await signInOwner(browser, org.id, handle);
 
-  const connectionId = await installFake({ api: owner.api });
-
-  const project = ProjectDto.parse(
-    await ok(
-      await owner.api.post('/api/projects', {
-        data: { connectionId, repoPath: repo, triggerMode: 'webhook' },
-      }),
-      201,
-      `create project ${repo}`,
-    ),
-  );
+  const project = await createFakeProject(owner, { repoPath: repo, triggerMode: 'webhook' });
   await setRunnerSize(owner.api, project.id, RUNNER_SIZE);
   await seedProjectLimits(owner.api, org.id, project.id, AMPLE_LIMITS);
   const agent = AgentDto.parse(await ok(await owner.api.get(`/api/projects/${project.id}/agent`), 200, 'agent'));

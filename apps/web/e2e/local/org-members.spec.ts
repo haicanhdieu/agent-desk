@@ -14,7 +14,7 @@ import {
   waitForStatus,
   type RoleKey,
 } from './helpers';
-import { REPO_P1, installFake, roleIdsOf, watchTerminal, type Actor } from './rbac-cast';
+import { REPO_P1, createFakeProject, roleIdsOf, watchTerminal, type Actor } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
@@ -55,8 +55,7 @@ async function withWorld(browser: Browser, body: (w: World) => Promise<void>): P
     const org = await scope.org('m');
     const roleIds = await roleIdsOf(scope.pa, org.id);
     const o = await join(scope, browser, org, 'o', 'owner');
-    const connectionId = await installFake(o);
-    const project = await setUpProject(o, connectionId);
+    const project = await setUpProject(o);
     const w: World = { scope, browser, org, o, projectId: project.id, projectName: project.name, roleIds, runs: [] };
     try {
       await body(w);
@@ -76,14 +75,8 @@ async function join(scope: Scope, browser: Browser, org: Org, who: string, roleK
 }
 
 /** A project on the fake repo with the agent credential and the prompt rule `/rbac-run`, made as the owner. */
-async function setUpProject(o: Actor, connectionId: string): Promise<ProjectDto> {
-  const project = ProjectDto.parse(
-    await ok(
-      await o.api.post('/api/projects', { data: { connectionId, repoPath: REPO_P1, triggerMode: 'webhook' } }),
-      201,
-      'create project',
-    ),
-  );
+async function setUpProject(o: Actor): Promise<ProjectDto> {
+  const project = await createFakeProject(o, { repoPath: REPO_P1, triggerMode: 'webhook' });
   const agent = AgentDto.parse(await ok(await o.api.get(`/api/projects/${project.id}/agent`), 200, 'agent'));
   await ok(
     await o.api.put(`/api/agents/${agent.id}/credential`, {

@@ -1,6 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { AgentDto, InstallResponse, PlatformRoleDto, ProjectDto, RuleDto } from '@agentdesk/contracts';
+import { AgentDto, ConnectStartResponse, PlatformRoleDto, ProjectDto, RuleDto } from '@agentdesk/contracts';
 import { z } from 'zod';
 import {
   AMPLE_LIMITS,
@@ -56,8 +56,10 @@ export interface Cast {
   rc: string;
   rp2: string;
   roleIds: Record<RoleKey, string>;
-  /** The org's fake connection, for the cases that create projects. */
+  /** P1's own fake connection (a project's connections belong to it). */
   connectionId: string;
+  /** P2's own fake connection. */
+  connectionIdP2: string;
 }
 
 const uniq = (): string => randomBytes(3).toString('hex');
@@ -98,9 +100,20 @@ async function signIn(
 }
 
 /** The org's fake connection (the install callback records it), made as `who`. */
-export async function installFake(who: Pick<Actor, 'api'>): Promise<string> {
-  const install = InstallResponse.parse(
-    await ok(await who.api.post('/api/connections/fake/install'), 201, 'install fake connection'),
+export async function installFake(
+  who: Pick<Actor, 'api'>,
+  projectId: string,
+  headers?: Record<string, string>,
+): Promise<string> {
+  const install = ConnectStartResponse.parse(
+    await ok(
+      await who.api.post(`/api/projects/${projectId}/connection-requests`, {
+        data: { provider: 'fake', method: 'app' },
+        ...(headers ? { headers } : {}),
+      }),
+      201,
+      'install fake connection',
+    ),
   );
   // The fake consent page (`/dev/fake/authorize`) redirects to the app's callback once `continue=1` is set.
   const authorize = new URL(install.url);
@@ -127,9 +140,15 @@ export function providerUserOf(who: Actor): { providerUserId: string; providerLo
 }
 
 /** Maps `who`'s provider user to them on the connection; `mapper` needs the permission to manage mappings (the owner). */
-export async function mapActor(mapper: Pick<Actor, 'api'>, connectionId: string, who: Actor): Promise<void> {
+export async function mapActor(
+  mapper: Pick<Actor, 'api'>,
+  projectId: string,
+  connectionId: string,
+  who: Actor,
+): Promise<void> {
   const provider = providerUserOf(who);
   await mapProviderUser(mapper.api, {
+    projectId,
     connectionId,
     providerUserId: provider.providerUserId,
     login: provider.providerLogin,
@@ -138,14 +157,13 @@ export async function mapActor(mapper: Pick<Actor, 'api'>, connectionId: string,
 }
 
 /** A project on `repoPath` with the agent credential, the prompt rule `/rbac-run` and three concurrent runs, made as `who` (an owner). */
-async function setUpProject(who: Actor, orgId: string, connectionId: string, repoPath: string): Promise<string> {
-  const project = ProjectDto.parse(
-    await ok(
-      await who.api.post('/api/projects', { data: { connectionId, repoPath, triggerMode: 'webhook' } }),
-      201,
-      `create project ${repoPath}`,
-    ),
-  );
+async function setUpProject(
+  who: Actor,
+  orgId: string,
+  repoPath: string,
+): Promise<{ projectId: string; connectionId: string }> {
+  const project = await createFakeProject(who, { repoPath, triggerMode: 'webhook' });
+  const connectionId = project.codeConnectionId ?? '';
   await setRunnerSize(who.api, project.id, CAST_RUNNER_SIZE);
   await seedProjectLimits(who.api, orgId, project.id, AMPLE_LIMITS);
   const agent = AgentDto.parse(await ok(await who.api.get(`/api/projects/${project.id}/agent`), 200, 'agent'));
@@ -172,7 +190,38 @@ async function setUpProject(who: Actor, orgId: string, connectionId: string, rep
       'create rule',
     ),
   );
-  return project.id;
+  return { projectId: project.id, connectionId };
+}
+
+/**
+ * A project of the caller on its own fake connection: made bare (`body` holds the trigger modes), connected to the fake
+ * provider through the API, then its repository and its board are set to `repoPath` on that connection. A project owns
+ * its connections, so every project gets a connection of its own.
+ */
+export async function createFakeProject(
+  who: Pick<Actor, 'api'>,
+  body: {
+    repoPath: string;
+    name?: string;
+    triggerMode?: 'webhook' | 'polling';
+    codeTriggerMode?: 'webhook' | 'polling';
+  },
+  headers?: Record<string, string>,
+): Promise<ProjectDto> {
+  const { repoPath, ...create } = body;
+  const extra = headers ? { headers } : {};
+  const made = ProjectDto.parse(
+    await ok(await who.api.post('/api/projects', { data: create, ...extra }), 201, `create project ${repoPath}`),
+  );
+  const connectionId = await installFake(who, made.id, headers);
+  const side = { connectionId, path: repoPath };
+  return ProjectDto.parse(
+    await ok(
+      await who.api.patch(`/api/projects/${made.id}`, { data: { repository: side, board: side }, ...extra }),
+      200,
+      `set the repository and board of ${repoPath}`,
+    ),
+  );
 }
 
 /**
@@ -236,9 +285,9 @@ export async function buildCast(browser: Browser): Promise<Cast> {
       startRun(who, projectId, repoPath, (id) => runs.push(id));
 
     const o = await join('o', 'owner', { type: 'org' });
-    const connectionId = await installFake(o);
-    const p1 = await setUpProject(o, org.id, connectionId, REPO_P1);
-    const p2 = await setUpProject(o, org.id, connectionId, REPO_P2);
+    // Each project owns its fake connection.
+    const { projectId: p1, connectionId } = await setUpProject(o, org.id, REPO_P1);
+    const { projectId: p2, connectionId: connectionIdP2 } = await setUpProject(o, org.id, REPO_P2);
 
     const a = await join('a', 'admin', { type: 'project', projectIds: [p1] });
     const b = await join('b', 'member', { type: 'project', projectIds: [p1, p2] });
@@ -246,12 +295,15 @@ export async function buildCast(browser: Browser): Promise<Cast> {
     const v = await join('v', 'viewer', { type: 'org' });
     const d = await join('d', 'admin', { type: 'org' });
     // One mapped provider user per person: a comment only starts a run for the person its author id maps to.
-    for (const who of [o, a, b, c, v, d]) await mapActor(o, connectionId, who);
+    for (const who of [o, a, b, c, v, d]) {
+      await mapActor(o, p1, connectionId, who);
+      await mapActor(o, p2, connectionIdP2, who);
+    }
 
     const rb = await start(b, p1, REPO_P1);
     const rc = await start(c, p1, REPO_P1);
     const rp2 = await start(o, p2, REPO_P2);
-    return { orgId: org.id, slug, pa, o, d, a, b, c, v, p1, p2, rb, rc, rp2, roleIds, connectionId };
+    return { orgId: org.id, slug, pa, o, d, a, b, c, v, p1, p2, rb, rc, rp2, roleIds, connectionId, connectionIdP2 };
   } catch (error) {
     await release(pa, actors, runs);
     throw error;
@@ -285,9 +337,8 @@ export async function secondOrg(
   const org = await createOrg(pa, `RBAC Y ${tag}`, `rbac-y-${tag}`);
   await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
   const owner = await signIn(browser, pa, org.id, `rbac-y-${tag}`, 'owner', { type: 'org' });
-  const connectionId = await installFake(owner);
-  await mapActor(owner, connectionId, owner);
-  const project = await setUpProject(owner, org.id, connectionId, REPO_NEW);
+  const { projectId: project, connectionId } = await setUpProject(owner, org.id, REPO_NEW);
+  await mapActor(owner, project, connectionId, owner);
   const run = await startRun(owner, project, REPO_NEW);
   return { orgId: org.id, slug: `rbac-y-${tag}`, owner, project, run };
 }

@@ -22,7 +22,7 @@ import {
   buildCast,
   disposeCast,
   disposeSecondOrg,
-  installFake,
+  createFakeProject,
   roleIdsOf,
   secondOrg,
   type Actor,
@@ -481,12 +481,8 @@ test.describe('BR-56: an existing user joins a second org by accepting after sig
   test('TC-56.2: B invited to Y as member on PY1 only has one assignment, member on PY1', async ({ browser }) => {
     const y = await makeSecondOrg(browser);
     const yRoles = await roleIdsOf(cast.pa, y.orgId);
-    const connectionId = await installFake(y.owner);
-    const created = await y.owner.api.post('/api/projects', {
-      data: { connectionId, repoPath: REPO_P2, triggerMode: 'webhook' },
-    });
-    await expectStatus(created, 201, 'Y owner creates PY2');
-    const py2 = ProjectDto.parse(await created.json());
+    // A project owns its connection: the helper creates it bare, connects it and sets its repository and board.
+    const py2 = await createFakeProject(y.owner, { repoPath: REPO_P2, triggerMode: 'webhook' });
     extraProjects.push({ owner: y.owner, id: py2.id });
     const py1 = y.project;
     expect(py2.id, 'PY2 is another project than PY1').not.toBe(py1);

@@ -225,21 +225,27 @@ test.describe('BR-12: the 403 body says not allowed, with a requestId', () => {
   });
 
   test('TC-12.3: the refusal of a member listing connections says not allowed and carries a requestId', async () => {
-    const { b } = cast;
-    await expectNotAllowedBody(await b.api.get('/api/connections'), 'connections.list as member');
+    const { b, p1 } = cast;
+    await expectNotAllowedBody(await b.api.get(`/api/projects/${p1}/connections`), 'projectConnections.list as member');
   });
 
-  test('connections.sync: a member, a viewer and an admin of P1 only are refused and the org keeps its connections', async () => {
-    // Syncing links installations the caller's provider account can see, so it needs connection:create at org level
-    // (ADR-0039: another org may hold the same installation; this org links its own row only when allowed).
-    const { o, a, b, v } = cast;
+  test('the retired connections.sync route answers 404 to a member, a viewer and an admin of P1 only, and P1 keeps its connections', async () => {
+    // The org sync route is gone (a connection belongs to its project, ADR-0052): nothing is linked for any role.
+    const { o, a, b, v, p1 } = cast;
     const connectionsOf = async (who: Actor): Promise<number> =>
-      z.array(z.unknown()).parse(await ok(await who.api.get('/api/connections'), 200, 'connections.list as owner'))
+      z
+        .array(z.unknown())
+        .parse(await ok(await who.api.get(`/api/projects/${p1}/connections`), 200, 'projectConnections.list as owner'))
         .length;
     const before = await connectionsOf(o);
-    await expectNotAllowedBody(await b.api.post('/api/connections/fake/sync'), 'connections.sync as member');
-    await expectNotAllowedBody(await v.api.post('/api/connections/fake/sync'), 'connections.sync as viewer');
-    await expectNotAllowedBody(await a.api.post('/api/connections/fake/sync'), 'connections.sync as admin of P1 only');
-    expect(await connectionsOf(o), 'the refused calls linked nothing').toBe(before);
+    for (const [who, what] of [
+      [b, 'member'],
+      [v, 'viewer'],
+      [a, 'admin of P1 only'],
+    ] as const) {
+      const res = await who.api.post('/api/connections/fake/sync');
+      expect(res.status(), `connections.sync as ${what}: ${await res.text()}`).toBe(404);
+    }
+    expect(await connectionsOf(o), 'the calls linked nothing').toBe(before);
   });
 });

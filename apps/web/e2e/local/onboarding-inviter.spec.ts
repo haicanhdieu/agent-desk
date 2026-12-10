@@ -3,7 +3,7 @@ import { PlatformRoleDto, ProjectDto } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { API, grant, inviteAndSignIn, inviteViaApi, ok, signInAs } from './helpers';
 import type { InviteScope, RoleKey } from './helpers';
-import { REPO_NEW, REPO_P1, REPO_P2, installFake } from './rbac-cast';
+import { REPO_NEW, REPO_P1, REPO_P2, createFakeProject } from './rbac-cast';
 import { Scope, withScope as withSharedScope, type Org } from './onboarding-scope';
 
 /*
@@ -42,18 +42,9 @@ async function ownerOrg(scope: Scope, browser: Browser): Promise<Setup> {
   const context = await scope.person(browser);
   const page = await context.newPage();
   await inviteAndSignIn(page, scope.pa, org.id, scope.handle('owner'), 'owner', { type: 'org' });
-  const connectionId = await installFake({ api: context.request });
   const projects: ProjectDto[] = [];
   for (const repoPath of [REPO_P1, REPO_P2, REPO_NEW]) {
-    projects.push(
-      ProjectDto.parse(
-        await ok(
-          await context.request.post('/api/projects', { data: { connectionId, repoPath, triggerMode: 'webhook' } }),
-          201,
-          `create project ${repoPath}`,
-        ),
-      ),
-    );
+    projects.push(await createFakeProject({ api: context.request }, { repoPath, triggerMode: 'webhook' }));
   }
   const roles = z
     .array(PlatformRoleDto)

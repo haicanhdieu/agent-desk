@@ -13,7 +13,7 @@ import {
 } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { API, acceptViaApi, asPlatformAdmin, bareAdmin, createOrg, ok } from './helpers';
-import { REPO_P1, REPO_P2, buildCast, disposeCast, installFake, type Actor, type Cast } from './rbac-cast';
+import { REPO_P1, REPO_P2, buildCast, disposeCast, createFakeProject, type Actor, type Cast } from './rbac-cast';
 
 /*
  * Local end-to-end for RBAC foundation, the platform admin (spec "E2E requirements": BR-38, BR-40, BR-69, BR-70). PA is
@@ -489,12 +489,8 @@ test.describe('BR-69: platform admin creates an org and invites its owner', () =
         'owner on the org',
       ).toEqual(['owner:org']);
 
-      const connectionId = await installFake({ api: ctx.request });
-      const create = await ctx.request.post('/api/projects', {
-        data: { connectionId, repoPath: REPO_P1, triggerMode: 'webhook' },
-      });
-      await expectStatus(create, 201, 'the new owner creates a project');
-      const project = ProjectDto.parse(await create.json());
+      // A project owns its connection: the helper creates it bare, connects it and sets its repository and board.
+      const project = await createFakeProject({ api: ctx.request }, { repoPath: REPO_P1, triggerMode: 'webhook' });
       projectId = project.id;
       const list = pageOf(ProjectDto).parse(
         await ok(await ctx.request.get('/api/projects?pageSize=100'), 200, 'the new owner lists projects'),

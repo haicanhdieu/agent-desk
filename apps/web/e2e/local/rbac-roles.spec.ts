@@ -18,7 +18,16 @@ import {
 } from '@agentdesk/contracts';
 import { z } from 'zod';
 import { API, ok, runOf, waitForStatus } from './helpers';
-import { REPO_NEW, buildCast, disposeCast, openTerminal, watchStream, type Actor, type Cast } from './rbac-cast';
+import {
+  REPO_NEW,
+  buildCast,
+  createFakeProject,
+  disposeCast,
+  openTerminal,
+  watchStream,
+  type Actor,
+  type Cast,
+} from './rbac-cast';
 
 /*
  * Local end-to-end for RBAC foundation, the cast's owner, org admin and viewer (spec "E2E requirements": BR-1 to BR-5).
@@ -96,22 +105,21 @@ const newProject = { repoPath: REPO_NEW, triggerMode: 'webhook' } as const;
 
 test.describe('BR-1: owner can do every action', () => {
   test('TC-1.1: an owner creates and removes a project, and it appears and disappears in the list', async () => {
-    const { o, connectionId } = cast;
-    const created = await o.api.post('/api/projects', { data: { connectionId, ...newProject } });
-    await expect2xx(created, 'projects.create');
-    const p4 = ProjectDto.parse(await created.json()).id;
+    const { o } = cast;
+    // A project is created bare, then given its own connection, repository and board (projects.create and the PATCH).
+    const p4 = (await createFakeProject(o, newProject)).id;
     expect(await projectIds(o)).toContain(p4);
 
     await expect2xx(await o.api.delete(`/api/projects/${p4}`), 'projects.remove');
     expect(await projectIds(o)).not.toContain(p4);
   });
 
-  test('TC-1.2: an owner lists and syncs connections', async () => {
-    const { o } = cast;
-    const list = await o.api.get('/api/connections');
-    await expect2xx(list, 'connections.list');
+  test('TC-1.2: an owner lists the connections of a project, and the org sync route is gone', async () => {
+    const { o, p1 } = cast;
+    const list = await o.api.get(`/api/projects/${p1}/connections`);
+    await expect2xx(list, 'projectConnections.list');
     expect(z.array(ConnectionDto).parse(await list.json()).length).toBeGreaterThan(0);
-    await expect2xx(await o.api.post('/api/connections/fake/sync'), 'connections.sync');
+    expect((await o.api.post('/api/connections/fake/sync')).status(), 'connections.sync is retired').toBe(404);
   });
 
   test('TC-1.3: an owner sets a credential and creates, updates and removes a rule', async () => {
@@ -157,10 +165,10 @@ test.describe('BR-1: owner can do every action', () => {
 });
 
 test.describe('BR-2: org admin can do everything except owner', () => {
-  test('TC-2.1: an org admin creates a project, syncs connections and cancels a run', async () => {
-    const { d, connectionId, rc } = cast;
-    await expect2xx(await d.api.post('/api/projects', { data: { connectionId, ...newProject } }), 'projects.create');
-    await expect2xx(await d.api.post('/api/connections/fake/sync'), 'connections.sync');
+  test('TC-2.1: an org admin creates a project, lists the connections of a project and cancels a run', async () => {
+    const { d, p1, rc } = cast;
+    await createFakeProject(d, newProject);
+    await expect2xx(await d.api.get(`/api/projects/${p1}/connections`), 'projectConnections.list');
     await expect2xx(await d.api.post(`/api/runs/${rc}/cancel`), 'runs.cancel');
   });
 
@@ -264,8 +272,11 @@ test.describe('BR-4: viewer writes are refused and change nothing', () => {
   });
 
   test('TC-4.3: a viewer cannot create a project', async () => {
-    const { v, p1, p2, connectionId } = cast;
-    await expect403(await v.api.post('/api/projects', { data: { connectionId, ...newProject } }), 'projects.create');
+    const { v, p1, p2 } = cast;
+    await expect403(
+      await v.api.post('/api/projects', { data: { triggerMode: newProject.triggerMode } }),
+      'projects.create',
+    );
     expect([...(await projectIds(v))].sort()).toEqual([p1, p2].sort());
   });
 
