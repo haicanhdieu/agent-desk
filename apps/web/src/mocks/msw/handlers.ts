@@ -1119,8 +1119,12 @@ const impl: Impl = {
     const row = projectRow(params.projectId);
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     const reason = trig.polling.pausedReason;
-    if (row.triggerMode !== 'polling')
-      throw new Problem({ status: 409, title: 'Conflict', type: 'conflict', detail: 'This project uses webhooks.' });
+    // On a Webhook side Check now is "Register again": the provider accepts by default and the hook is registered.
+    // A refusal is a per-spec stub of this route.
+    if (row.triggerMode !== 'polling') {
+      webhookMock.missingHook = false;
+      return null;
+    }
     if (reason)
       throw new Problem({ status: 409, title: 'Conflict', type: 'conflict', detail: `Polling is paused: ${reason}` });
     trig.polling.lastCheckedAt = new Date().toISOString();

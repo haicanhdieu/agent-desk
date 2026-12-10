@@ -894,6 +894,27 @@ describe('MSW handler semantics', () => {
     expect(conn.registration).toMatchObject({ status: 'failed', reason: 'no_permission' });
   });
 
+  it('lists boards for the repository-only GitHub connection', async () => {
+    scenarios.projectConnections('repository-only');
+    const boards = await api.projectConnections.boards({
+      params: {
+        projectId: P,
+        connectionId: projectConnectionItems.githubRepositoryOnly.id,
+      },
+    });
+    expect(boards.length).toBeGreaterThan(0);
+  });
+
+  it('BR-41: Check now on a Webhook side is accepted by default and registers the hook', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    row.triggerMode = 'webhook';
+    webhookMock.missingHook = true;
+    await expect(api.projects.pollNow({ params: { projectId: P } })).resolves.toBeNull();
+    const conn = await api.projects.connection({ params: { projectId: P } });
+    expect(conn.registration.status).toBe('registered');
+  });
+
   it('commits skills with a sha check', async () => {
     const skill = await api.skills.get({ params: { projectId: P, name: 'code-review' } });
     const stale = await rejection(
