@@ -1,7 +1,8 @@
 import type { StepperProps } from '@/components';
 
 export interface SetupStepDetails {
-  repo?: string;
+  /** Not shown: the repository is no wizard step (BR-22). */
+  repo?: string | null;
   credential?: string;
   skills?: string;
   /** Adds the optional "Prepare workspace" step after the credential (five steps); every setup screen passes it. */
@@ -9,16 +10,14 @@ export interface SetupStepDetails {
   workspace?: string;
 }
 
-/** The setup steps (four, or five `withWorkspace`); `detail` only shows once a step is done. */
+/** The setup steps after the name (three, or four `withWorkspace`); `detail` only shows once a step is done. */
 export function setupSteps({
-  repo,
   credential,
   skills,
   withWorkspace,
   workspace,
 }: SetupStepDetails = {}): StepperProps['steps'] {
   return [
-    { label: 'Connect repository', detail: repo },
     { label: 'Add agent', detail: credential },
     ...(withWorkspace ? [{ label: 'Prepare workspace', optional: true, detail: workspace }] : []),
     { label: 'Add skills', optional: true, detail: skills },

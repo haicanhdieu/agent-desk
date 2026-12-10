@@ -70,7 +70,7 @@ export function Setup4({
       projectName={projectName}
       exitHref={exitHref}
       steps={setupSteps({ repo, credential: credentialDetail, skills: skills.join(', '), withWorkspace: true })}
-      current={4}
+      current={3}
       stepLabel="Step 5 of 5, optional"
       title="Add your first rule"
       intro="A rule turns a comment command into a run. We filled in the one most people start with."

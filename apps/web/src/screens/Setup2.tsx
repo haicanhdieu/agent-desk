@@ -229,7 +229,7 @@ export function Setup2({
       projectName={projectName}
       exitHref={exitHref}
       steps={setupSteps({ repo, withWorkspace: true })}
-      current={1}
+      current={0}
       stepLabel="Step 2 of 5"
       title="Add your agent"
       intro="Pick the agent you work with. Runs use it unless a rule picks another agent. You can add more agents later."

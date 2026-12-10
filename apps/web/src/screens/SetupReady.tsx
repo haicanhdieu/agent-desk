@@ -10,7 +10,8 @@ export interface SetupReadyProps {
   projectName: string;
   /** Where "Exit setup" goes; the org's Projects page by default. */
   exitHref?: string;
-  repo: string;
+  /** The project's repository; empty or null for a project with none. */
+  repo: string | null;
   /** The label the first rule needs, if any. */
   label?: { name: string; color?: string };
   /** The comment that triggers the first rule. Absent when setup finished without a rule. */
@@ -50,7 +51,7 @@ export function SetupReady({
   lastEvent,
   skills = 'code-build, code-review',
   credentialDetail = DEFAULT_CREDENTIAL_DETAIL,
-  issuesHref = `https://github.com/${repo}/issues`,
+  issuesHref = repo ? `https://github.com/${repo}/issues` : undefined,
   runsHref = '#',
   rulesHref = '#',
   canAddRule = true,
@@ -69,7 +70,7 @@ export function SetupReady({
       projectName={projectName}
       exitHref={exitHref}
       steps={setupSteps({ repo, credential: credentialDetail, skills, withWorkspace: true })}
-      current={5}
+      current={4}
       ready="Ready to trigger"
       header={
         <div className={styles.readyHead}>
@@ -79,9 +80,11 @@ export function SetupReady({
           {command ? (
             <>
               <h1 className={styles.readyTitle}>Trigger your first run from {providerName}</h1>
-              <p className={`muted ${styles.readyIntro}`}>
-                Open or create an issue in <span className="mono">{repo}</span>, add the label, and post this comment:
-              </p>
+              {repo && (
+                <p className={`muted ${styles.readyIntro}`}>
+                  Open or create an issue in <span className="mono">{repo}</span>, add the label, and post this comment:
+                </p>
+              )}
             </>
           ) : (
             <>
@@ -134,17 +137,17 @@ export function SetupReady({
         </Banner>
       )}
       <div className={styles.actions}>
-        {command ? (
-          <Button variant="primary" icon="external" href={issuesHref}>
-            Open issues in {providerName}
-          </Button>
-        ) : (
-          canAddRule && (
-            <Button variant="primary" href={rulesHref}>
-              Add a rule
-            </Button>
-          )
-        )}
+        {command
+          ? issuesHref && (
+              <Button variant="primary" icon="external" href={issuesHref}>
+                Open issues in {providerName}
+              </Button>
+            )
+          : canAddRule && (
+              <Button variant="primary" href={rulesHref}>
+                Add a rule
+              </Button>
+            )}
         <Button href={runsHref}>Go to runs</Button>
       </div>
       <Banner tone="off" icon={<StatusIcon status="starting" size={16} />} iconColor="var(--run)">

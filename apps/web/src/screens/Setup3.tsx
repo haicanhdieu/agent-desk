@@ -55,7 +55,7 @@ export function Setup3({
       projectName={projectName}
       exitHref={exitHref}
       steps={setupSteps({ repo, credential: credentialDetail, withWorkspace: true })}
-      current={3}
+      current={2}
       stepLabel="Step 4 of 5, optional"
       title="Start from skill templates"
       intro={

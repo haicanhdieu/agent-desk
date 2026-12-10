@@ -98,6 +98,29 @@ describe('setup steps', () => {
     expect(screen.getByText('Ready to trigger')).toBeInTheDocument();
     expect(screen.getAllByRole('main')).toHaveLength(1);
   });
+
+  it.each([
+    ['empty', ''],
+    ['null', null],
+  ])(
+    'SetupReady for a project with a %s repository has no issue sentence or issues link, and keeps the command',
+    (_n, emptyRepo) => {
+      render(
+        <SetupReady
+          projectName="invoicer-api"
+          repo={emptyRepo}
+          command="/code-build"
+          summary={[]}
+          lastEvent={{ mode: 'webhook', at: 'ping, 14:01:37' }}
+        />,
+      );
+      expect(screen.queryByText(/Open or create an issue in/)).toBeNull();
+      expect(screen.queryByRole('link', { name: /Open issues in/ })).toBeNull();
+      expect(document.querySelector('a[href*="github.com"]')).toBeNull();
+      expect(screen.getByRole('heading', { level: 1, name: /Trigger your first run/ })).toBeInTheDocument();
+      expect(screen.getByText('/code-build')).toBeInTheDocument();
+    },
+  );
 });
 
 describe('Setup1, name only', () => {
@@ -117,6 +140,14 @@ describe('Setup1, name only', () => {
     await userEvent.type(screen.getByLabelText('Project name'), 'billing');
     await userEvent.click(screen.getByRole('button', { name: 'Create project' }));
     expect(onCreate).toHaveBeenCalledWith({ name: 'billing' });
+  });
+
+  it('BR-22: the stepper has no repository step, and the name step is not one of its entries', () => {
+    const { container } = render(<Setup1 nameOnly projectName="invoicer-api" onCreate={vi.fn()} />);
+    expect(screen.getByText('Step 1 of 5')).toBeInTheDocument();
+    expect(screen.queryByText('Connect repository')).toBeNull();
+    expect(container.querySelectorAll('[aria-current="step"]')).toHaveLength(0);
+    expect(screen.getByText('Add agent')).toBeInTheDocument();
   });
 
   it('shows the name error and a busy Create project while saving', () => {

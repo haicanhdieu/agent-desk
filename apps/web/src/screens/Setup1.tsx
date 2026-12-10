@@ -153,7 +153,7 @@ function GithubSetup1({
     <SetupLayout
       projectName={name || projectName}
       exitHref={exitHref}
-      steps={setupSteps({ withWorkspace: true })}
+      steps={[{ label: 'Connect repository' }, ...setupSteps({ withWorkspace: true })]}
       current={0}
       stepLabel="Step 1 of 5"
       title="Connect a repository"
@@ -524,8 +524,8 @@ function Setup1NameOnly({
     <SetupLayout
       projectName={name || projectName}
       exitHref={exitHref}
-      steps={setupSteps()}
-      current={0}
+      steps={setupSteps({ withWorkspace: true })}
+      current={-1}
       stepLabel="Step 1 of 5"
       title="Name your project"
       intro="You connect the repository and board after the project is created, on Repository and board."
@@ -916,9 +916,7 @@ function Setup1Connections({
     e.preventDefault();
     fn();
   };
-  const steps = setupSteps({ withWorkspace: true }).map((s, i) =>
-    i === 0 ? { ...s, label: 'Connect repository and board' } : s,
-  );
+  const steps = [{ label: 'Connect repository and board' }, ...setupSteps({ withWorkspace: true })];
   const repoManageUrl = codeConnection?.manageUrl ?? undefined;
   const repoEmpty = (
     <>

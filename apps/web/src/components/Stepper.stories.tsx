@@ -2,8 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Stepper } from './Stepper';
 
 const steps = [
-  { label: 'Connect repository', detail: 'harbor-labs/invoicer-api' },
   { label: 'Add agent', detail: 'Claude Code, opus' },
+  { label: 'Prepare workspace', optional: true, detail: 'Default image' },
   { label: 'Add skills', optional: true, detail: 'code-build, code-review' },
   { label: 'Add first rule' },
 ];
