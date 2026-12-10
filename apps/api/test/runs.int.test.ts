@@ -1931,6 +1931,18 @@ describe('runs after the repository changed (BR-10, BR-38, BR-43)', () => {
     const switched = await listRuns('', pid);
     const item = (expectContract('runs.list', switched) as RunListResponse).items.find((i) => i.id === run.id);
     expect(item).toMatchObject({ ticketProvider: 'fake', changeRequest: { provider: 'fake' } });
+    // The stamped connection is deleted (a disconnect, then a reconnect): the stamp has no foreign key, so the run
+    // falls back to the repository the project uses now instead of reading 'unknown'.
+    await withOrg(t.db, orgId, async (tx) => {
+      await tx.update(projects).set({ boardConnectionId: null, boardPath: '' }).where(eq(projects.id, pid));
+      await tx.delete(connections).where(eq(connections.id, run.codeConnectionId ?? ''));
+    });
+    const orphaned = await get(`/api/runs/${run.id}`);
+    expect(orphaned.statusCode, orphaned.body).toBe(200);
+    expect(orphaned.json()).toMatchObject({
+      ticketProvider: 'github',
+      changeRequest: { provider: 'github', url: 'https://example.test/pr/7' },
+    });
     // Then the project has no repository and no board at all: the run is still listed and read with its ticket.
     await withOrg(t.db, orgId, (tx) =>
       tx

@@ -53,12 +53,12 @@ let seq = 0;
 
 beforeAll(async () => {
   server = await startPg();
-  // Legacy owner-less rows cannot be inserted while the NOT VALID owner check exists; the step must handle rows that
-  // were written before it. Drop the check on this throwaway database to seed them.
+  // Legacy owner-less rows cannot be inserted while the BEFORE INSERT owner trigger (0065) exists; the step must handle
+  // rows that were written before it. Drop the trigger on this throwaway database to seed them.
   const owner = new pg.Client({ connectionString: server.ownerUrl });
   await owner.connect();
   try {
-    await owner.query('ALTER TABLE connections DROP CONSTRAINT connections_owner_set_check');
+    await owner.query('DROP TRIGGER IF EXISTS connections_require_owner_trigger ON connections');
   } finally {
     await owner.end();
   }

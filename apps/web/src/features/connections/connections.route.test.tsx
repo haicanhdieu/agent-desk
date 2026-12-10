@@ -8,6 +8,7 @@ import { ids } from '@/mocks/dto/ids';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
+import { projectsQueries } from '@/features/projects/queries';
 import { renderRoute } from '@/test/renderRoute';
 import { redirects } from './mutations';
 
@@ -320,6 +321,31 @@ describe('project Connections page', () => {
   it('BR-32 Disconnect waits for the webhook check: a slow read keeps it off, then the note shows');
 
   it('BR-32 a failed webhook check shows an error and never confirms');
+
+  it('BR-32 reopening Disconnect after a failed webhook check reads it again and confirms', async () => {
+    const { user, queryClient } = await open('owner');
+    await heading();
+    // The webhook read fails with no data to show (reset, then refused again).
+    server.use(
+      http.get('*/api/projects/:projectId/connection', () =>
+        HttpResponse.json({ type: 'about:blank', title: 'Boom', status: 500 }, { status: 500 }),
+      ),
+    );
+    await queryClient.resetQueries({ queryKey: projectsQueries.connection('acme', P).queryKey });
+    const openDialog = async () => {
+      await user.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+      await user.click(await screen.findByRole('button', { name: 'Disconnect' }));
+      return screen.findByRole('dialog', { name: 'Disconnect GitHub?' });
+    };
+    const failed = await openDialog();
+    expect(await within(failed).findByText(/Close this and try again/)).toBeInTheDocument();
+    expect(within(failed).getByRole('button', { name: 'Disconnect' })).toBeDisabled();
+    await user.click(within(failed).getByRole('button', { name: 'Cancel' }));
+    server.resetHandlers();
+    const again = await openDialog();
+    await waitFor(() => expect(within(again).getByRole('button', { name: 'Disconnect' })).toBeEnabled());
+    expect(within(again).queryByText(/Close this and try again/)).not.toBeInTheDocument();
+  });
 
   it('Disconnect refused while runs are in progress keeps the dialog open with the refusal', async () => {
     server.use(

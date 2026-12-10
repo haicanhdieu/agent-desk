@@ -248,6 +248,8 @@ function ConnectionsRoute() {
           const connection = connections.data?.find((c) => c.id === id);
           if (!connection) return;
           setRefusal(null);
+          // The failed state says to close and try again: opening the dialog reads the webhook mode again.
+          if (health.isError) void health.refetch();
           setLeaving(connection);
         }}
         providerUsersHref={(id) => `${connectionsHref}/${encodeURIComponent(id)}/people`}

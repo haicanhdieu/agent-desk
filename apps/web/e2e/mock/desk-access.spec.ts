@@ -583,7 +583,10 @@ test.describe('BR-57: Open Connections only for who may connect', () => {
     });
   }
 
-  test('TC-57.1: Check now still shows on the Repository and board panel for a role that sees that panel', async ({
+  // The panel half of TC-57.1 ("Check now still shows where it shows today"): the loop above is the case's Given
+  // (needs reconnect, member, Runs page); this one signs in with project:update, the role that sees the Repository and
+  // board panel, and has no needs-reconnect scenario.
+  test('TC-57.1 (panel half): Check now still shows on the Repository and board panel for a role with project:update', async ({
     page,
   }) => {
     await seedShell(page, 'webhookMixed');

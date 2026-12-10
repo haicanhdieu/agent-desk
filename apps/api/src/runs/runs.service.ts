@@ -144,9 +144,11 @@ export class RunsService {
     queuePosition: number | null,
   ): Omit<RunListItem, 'ticketRunCount' | 'linkedTickets' | 'usage'> {
     const ticketSide = TicketSide.parse(row.ticketSide);
-    // The run's own repository connection when it has started (its stamp), else the project's current one.
+    // The run's own repository connection when it has started (its stamp), else the project's current one. The stamp has
+    // no foreign key: when its connection was deleted (a disconnect), the project's current provider stands in.
     const codeProvider =
-      (row.codeConnectionId === null ? limits?.codeProvider : limits?.stampedCodeProviders.get(row.codeConnectionId)) ??
+      (row.codeConnectionId === null ? undefined : limits?.stampedCodeProviders.get(row.codeConnectionId)) ??
+      limits?.codeProvider ??
       UNKNOWN_PROVIDER;
     return {
       id: row.id,

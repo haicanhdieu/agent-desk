@@ -12,13 +12,11 @@ import {
   type RunnerSize,
   type SetupScriptDto,
   type SetupStep,
-  type TriggerMode,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { WHOLE_SET } from '@/app/pagination';
-import type { PollInterval } from '@/mocks/types';
 import { api } from '../api';
 import { agentsKey, deskQueries, rulesKey, skillsKey } from '../desk/queries';
 import { checklistKey } from '../onboarding/checklist';
@@ -82,17 +80,6 @@ export type RepoStepInput =
       >;
     };
 
-/** One group's pick, as step 1 sends it. */
-export interface GroupPick {
-  side: 'both' | 'code' | 'board';
-  mode: TriggerMode;
-  interval: PollInterval;
-}
-
-/**
- * The trigger fields of the create or update body. The board's group, or the one group of a single connection, is
- * `triggerMode`/`pollIntervalSeconds`; the repository's own group (a different connection) is the `code…` pair.
- */
 /** Step `repo`: creates the project (connection, repository, trigger mode), or updates it when revisited. */
 export function useSaveRepoStep(org: string) {
   const qc = useQueryClient();
