@@ -312,6 +312,7 @@ export function sectionViewOf(
   side: TriggerSide,
   providers: readonly ProviderDto[] = [],
   mappingCounts: Readonly<Record<string, number>> = {},
+  trigger?: ProjectConnectionDto,
 ): Omit<SectionView, 'picker' | 'saving'> {
   const connectionId = side === 'code' ? project.codeConnectionId : project.boardConnectionId;
   const path = side === 'code' ? project.repoPath : project.boardPath;
@@ -320,19 +321,41 @@ export function sectionViewOf(
     const connection = connections.find((c) => c.id === connectionId);
     // The project row carries what the API read from the connection; the list fills what the row leaves null.
     const provider = (side === 'code' ? project.codeProvider : project.boardProvider) ?? connection?.provider ?? null;
+    const providerName = provider === null ? '' : providerDisplayName(provider, providers);
+    // One connection for both sides has one Trigger mode row, on the board: its webhook state shows once, there.
+    const sharedHook = side === 'code' && project.codeConnectionId === project.boardConnectionId;
+    const webhook = sharedHook ? undefined : sectionWebhookOf(side, trigger, providerName);
     return {
       state: 'set',
       summary: {
-        provider: provider === null ? '' : providerDisplayName(provider, providers),
+        provider: providerName,
         account:
           (side === 'code' ? project.codeAccountName : project.boardAccountName) ?? connection?.accountName ?? '',
         path,
         health: side === 'code' ? project.codeHealth : project.boardHealth,
       },
       mappingCount,
+      ...(webhook !== undefined && { webhook }),
     };
   }
   return { state: connections.some((c) => c.capabilities[side]) ? 'not_set' : 'connect_first', mappingCount: 1 };
+}
+
+/** A saved Webhook side: still registering, or with no working hook (the provider's reason, worded). */
+function sectionWebhookOf(
+  side: TriggerSide,
+  connection: ProjectConnectionDto | undefined,
+  providerName: string,
+): SectionView['webhook'] {
+  if (connection === undefined) return undefined;
+  // A mixed project whose API answer lacks the code side reads it as the board's (as sideTriggerOf does).
+  const sideDto: TriggerSideDto = side === 'code' && connection.code ? connection.code : connection;
+  if (sideDto.mode !== 'webhook') return undefined;
+  const { status, reason } = sideDto.registration;
+  if (status === 'pending') return 'pending';
+  if (!webhookSideNeedsWarning(sideDto.registration)) return undefined;
+  const copy = reason ? webhookReasonCopy(reason, SIDE_NOUN[side], providerName || 'the provider') : undefined;
+  return { reason: copy?.reason ?? '' };
 }
 
 /** What the route knows about one side while it saves: the pick shown, the save in flight, the problem to show. */

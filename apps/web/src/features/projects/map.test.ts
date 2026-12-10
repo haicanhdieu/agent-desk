@@ -2,12 +2,14 @@ import type { ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { describe, expect, it } from 'vitest';
 import { providerFixtures } from '@/mocks/dto/providers';
+import { projectFixtures } from '@/mocks/dto/projects';
 import {
   boardLineOf,
   connectionPanelOf,
   pollIntervalLabel,
   projectNoticesOf,
   refusedReasonOf,
+  sectionViewOf,
   triggerSaveFailureOf,
   toConnectionStatus,
   toProject,
@@ -653,5 +655,43 @@ describe('triggerSaveFailureOf', () => {
     });
     const refused = new ApiError({ status: 403, type: 'about:blank', title: 'Forbidden' });
     expect(triggerSaveFailureOf(refused, 'board', dto, providerFixtures)).toEqual({ error: 'Forbidden' });
+  });
+});
+
+describe('the webhook of a Repository or board section', () => {
+  const [first] = projectFixtures;
+  if (first === undefined) throw new Error('no project fixture');
+  const noHook = (registration: ProjectConnectionDto['registration']): ProjectConnectionDto => ({
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    delivery: 'per_target',
+    registration,
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+    code: null,
+  });
+  const view = (registration: ProjectConnectionDto['registration']) =>
+    sectionViewOf(first, [], 'board', providerFixtures, {}, noHook(registration));
+
+  it('pending: is still being set up', () => {
+    expect(view({ status: 'pending', reason: null, checkedAt: null }).webhook).toBe('pending');
+  });
+
+  it.each(['failed', 'skipped'] as const)('%s: carries the provider reason for the warning', (status) => {
+    const { webhook } = view({ status, reason: 'no_permission', checkedAt: ago(1000) });
+    expect(webhook).toEqual({ reason: 'the account cannot add webhooks to this board' });
+  });
+
+  it('registered, or an app that needs no hook: no webhook state', () => {
+    expect(view({ status: 'registered', reason: null, checkedAt: null }).webhook).toBeUndefined();
+    expect(view({ status: 'not_applicable', reason: null, checkedAt: null }).webhook).toBeUndefined();
+  });
+
+  it('a side on Polling has no webhook state even after a failed registration', () => {
+    const polling = {
+      ...noHook({ status: 'failed', reason: 'no_permission', checkedAt: null }),
+      mode: 'polling' as const,
+    };
+    expect(sectionViewOf(first, [], 'board', providerFixtures, {}, polling).webhook).toBeUndefined();
   });
 });
