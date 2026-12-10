@@ -373,6 +373,11 @@ describe('connection missing, provider users menu and sign-in only boards (provi
   // DeskAgentConnectionMissing and OrgConnectionsRowMenuProviderUsers are retired with the org Connections page.
   const boards = ['RunsConnectionMissing', 'RunsConnectionMissingMember', 'ProfileSignInOnly'];
 
+  it('no longer registers the retired DeskAgentConnectionMissing board', () => {
+    expect(order.filter((b) => b === 'DeskAgentConnectionMissing')).toEqual([]);
+    expect(Object.keys(boardStories).filter((b) => b === 'DeskAgentConnectionMissing')).toEqual([]);
+  });
+
   it('registers the 3 boards of the prototype in canvas.json and the story ids together', () => {
     expect(boards).toHaveLength(3);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
