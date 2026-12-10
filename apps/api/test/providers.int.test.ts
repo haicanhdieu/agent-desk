@@ -471,6 +471,18 @@ describe('reconnect of a connection with no stored method', () => {
     }
   });
 
+  it('a refresh of a row with no recorded method ends with the method from the signed state saved', async () => {
+    const conn = await connectRedirect(admin, 'fake', 'app', '47');
+    await dropMethod(conn.id);
+    expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
+    const rows = (await list(admin)).length;
+    await connectRedirect(admin, 'fake', 'app', '47');
+    expect((await list(admin)).length).toBe(rows);
+    const after = await rowOf(conn.id);
+    expect(after?.config['method']).toBe('app');
+    expect(after?.config['keep']).toBe('me');
+  });
+
   it("another org's admin gets 404 and the row is left alone", async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '43');
     await dropMethod(conn.id);

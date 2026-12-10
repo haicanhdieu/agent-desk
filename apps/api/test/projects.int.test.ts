@@ -459,7 +459,7 @@ describe('projects', () => {
     expect(got.json()).toMatchObject({ timeoutSeconds: 86400, autoResumeMax: 5, idleEndSeconds: 1800 });
   });
 
-  it('rejects a duplicate repo with 409 and an unknown/foreign connection with 404', async () => {
+  it("answers 404 for a second project using the first project's connection and for a foreign connection", async () => {
     const first = (await createProject({ repoPath: 'dev/dup' })).json() as ProjectDto;
     expect(first.id).toBeDefined();
     // The same repository on that connection from another project: the connection is the first project's alone.
