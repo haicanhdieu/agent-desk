@@ -455,11 +455,11 @@ graph LR
 - Consumes: Task 2 `NO_REPOSITORY_PROBLEM_TYPE`; Task 8 row lock in `update()`.
 - Produces: run create, tickets reads and skills reads on a project with no repository answer 409 problem `{ type: NO_REPOSITORY_PROBLEM_TYPE, title: 'no repository connected' }`; run list and run detail use a left join on the connection; run create locks the project row (`SELECT … FOR UPDATE`) before reading the sides; resume refuses with 409 `this run's repository is no longer the project's` when the run's `(connection, repoPath)` differs from the project's current code side or the side is null. Replaces Task 3's placeholders.
 
-- [ ] **Step 1: Write failing tests.** `runs.int`: BR-43 `run create without a repository answers 409 "no repository connected"` (explicit request only); BR-10 `resume after the repository switched is refused with "this run's repository is no longer the project's", no token minted, run stays stopped`; `resume after the same repository re-selected works`; BR-38 `finished runs keep their ticket and repo links after a switch`. `tickets.int`/`skills.int`: `409 without a repository`. `projects.int`: BR-39 `a switch and a run create in parallel: either 409 on the switch with the run on the old target, or the run on the new target; never a mix`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- runs tickets skills projects`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): refuse runs, tickets and skills without a repository`.
+- [x] **Step 1: Write failing tests.** `runs.int`: BR-43 `run create without a repository answers 409 "no repository connected"` (explicit request only); BR-10 `resume after the repository switched is refused with "this run's repository is no longer the project's", no token minted, run stays stopped`; `resume after the same repository re-selected works`; BR-38 `finished runs keep their ticket and repo links after a switch`. `tickets.int`/`skills.int`: `409 without a repository`. `projects.int`: BR-39 `a switch and a run create in parallel: either 409 on the switch with the run on the old target, or the run on the new target; never a mix`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- runs tickets skills projects`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command; expect PASS.
+- [x] **Step 5: Commit** `feat(api): refuse runs, tickets and skills without a repository`.
 
 ### Task 10: API project connections: list, connect, connection requests, credential, disconnect and the install callback
 

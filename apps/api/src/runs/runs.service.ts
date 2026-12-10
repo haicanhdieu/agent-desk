@@ -53,6 +53,7 @@ import {
   type RunTranscriptResponse,
   type RunStatsDto,
   type WaitReason,
+  NO_REPOSITORY_PROBLEM_TYPE,
 } from '@agentdesk/contracts';
 import { SIGNAL, TASK_QUEUE, UPDATE, WORKFLOW, runWorkflowId, toUsageSummary } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
@@ -65,6 +66,15 @@ import { usageFor } from './run-usage';
 /** The log endpoint has no pagination in the contract: it returns at most the newest LOG_CAP events, oldest first. */
 export const LOG_CAP = 5000;
 /** Provider id for a run whose project row is gone from the lookup (never expected: runs cascade with the project). */
+/** 409 for anything that needs a repository on a project that has none (BR-43). */
+export class NoRepositoryException extends ConflictException {
+  readonly problemType = NO_REPOSITORY_PROBLEM_TYPE;
+  constructor() {
+    const detail = 'no repository connected';
+    super({ type: NO_REPOSITORY_PROBLEM_TYPE, title: detail, message: detail, detail });
+  }
+}
+
 const UNKNOWN_PROVIDER = 'unknown';
 
 const isFinal = (status: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(status);
@@ -91,8 +101,8 @@ interface ProjectLimits {
   idleEndSeconds: number;
   pausedKeepSeconds: number;
   /** The providers behind the project's board and code connections: the run's ticket and change request come from one. */
-  boardProvider: string;
-  codeProvider: string;
+  boardProvider: string | null;
+  codeProvider: string | null;
 }
 
 @Injectable()
@@ -277,8 +287,9 @@ export class RunsService {
         codeProvider: code.provider,
       })
       .from(projects)
-      .innerJoin(board, eq(board.id, projects.boardConnectionId))
-      .innerJoin(code, eq(code.id, projects.codeConnectionId))
+      // A side that was cleared has no connection: its runs still read, with an unknown provider.
+      .leftJoin(board, eq(board.id, projects.boardConnectionId))
+      .leftJoin(code, eq(code.id, projects.codeConnectionId))
       .where(inArray(projects.id, ids));
     for (const p of found) out.set(p.id, p);
     return out;
@@ -637,6 +648,23 @@ export class RunsService {
    * Resume is a workflow update that is accepted at once (the pod starts afterwards). The DB status and the agent row
    * are cheap pre-checks; the workflow's own validator decides, so a second press while resuming is a 409.
    */
+  /**
+   * A started run resumes only on the repository it started in (BR-10): refused when the project's repository switched
+   * or was disconnected. A run that never started has no stamp and no check. The worker checks again before any token.
+   */
+  private async requireSameRepository(org: OrgContext, run: RunRow): Promise<void> {
+    if (run.codeConnectionId === null || run.repoPath === null) return;
+    const [project] = await withOrg(this.db, org.orgId, (tx) =>
+      tx
+        .select({ codeConnectionId: projects.codeConnectionId, repoPath: projects.repoPath })
+        .from(projects)
+        .where(eq(projects.id, run.projectId))
+        .limit(1),
+    );
+    if (project?.codeConnectionId === run.codeConnectionId && project.repoPath === run.repoPath) return;
+    throw new ConflictException("this run's repository is no longer the project's");
+  }
+
   async resume(org: OrgContext, runId: string): Promise<void> {
     const run = await withOrg(this.db, org.orgId, (tx) => this.loadRun(tx, runId));
     if (
@@ -651,6 +679,7 @@ export class RunsService {
       )
     )
       throw new ConflictException('Only a paused run, or a finished run whose session is still kept, can be resumed');
+    await this.requireSameRepository(org, run);
     const agentId = run.agentId;
     const agent =
       agentId === null

@@ -2227,6 +2227,31 @@ describe('project sides: set, switch and clear (BR-18 to BR-22, BR-43, BR-47, BR
     expect(t.temporal.calls).toEqual([]);
   });
 
+  it('BR-39: a switch and a run create in parallel: either the switch is refused with the run on the old target, or the switch applies; never a mix', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const c = await fresh();
+      const conns = await bothSides(c);
+      const before = await row(c);
+      const [res] = await Promise.all([
+        send(c, { repository: { connectionId: conns.code, path: 'dev/demo-2' } }),
+        seedRun(c, 'queued'),
+      ]);
+      const after = await row(c);
+      if (res.statusCode === 409) {
+        expect(res.json()).toMatchObject({ type: 'runs-in-progress' });
+        expect(after).toEqual(before);
+      } else {
+        expect(res.statusCode, res.body).toBe(200);
+        expect(after).not.toEqual(before);
+      }
+      // The run holds no repository stamp until its first start, so it never carries a half-old, half-new pair.
+      const stamped = await asOrg(c.orgId, 'select 1 from runs where project_id = $1 and repo_path is not null', [
+        c.projectId,
+      ]);
+      expect(stamped.rows).toEqual([]);
+    }
+  });
+
   describe('BR-20: runs in progress', () => {
     const actions: [string, (c: Ctx, conns: { code: string; board: string }) => Record<string, unknown>][] = [
       ['switch the repository', (_c, k) => ({ repository: { connectionId: k.code, path: 'dev/demo-2' } })],

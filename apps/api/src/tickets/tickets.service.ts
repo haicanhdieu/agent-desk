@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { inboundEvents, projects, runs, withOrg, type Db } from '@agentdesk/db';
@@ -7,6 +7,7 @@ import { ConnectionUnavailableError, type PluginHost } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { LOGGER } from '../common/logger';
 import { DB } from '../db/db.module';
+import { NoRepositoryException } from '../runs/runs.service';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { PR_STATE_LOOKUP, PrStateCache, UNRESOLVED, type PrStateLookupOptions } from './pr-state-cache';
 
@@ -58,6 +59,7 @@ export class TicketsService {
         .where(eq(projects.id, projectId))
         .limit(1);
       if (!project) throw new NotFoundException('Project not found');
+      if (project.codeConnectionId === null) throw new NoRepositoryException();
       const fromRuns = await tx
         .select({ ref: runs.ticketRef })
         .from(runs)
@@ -129,8 +131,7 @@ export class TicketsService {
     row: { repoPath: string; codeConnectionId: string | null },
     refs: string[],
   ): Promise<{ states: Record<string, PrState>; unresolved: string[] }> {
-    // Placeholder until ticket reads go through the project's own connection (Task 9).
-    if (row.codeConnectionId === null) throw new ConflictException('no repository connected');
+    if (row.codeConnectionId === null) throw new NoRepositoryException();
     const bound = await this.host.load(orgId, row.codeConnectionId);
     if (!bound) throw new ConnectionUnavailableError();
     return bound.code().changeRequestStates({ repoPath: row.repoPath, refs });

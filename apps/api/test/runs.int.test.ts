@@ -4,16 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError } from '@temporalio/client';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { UPDATE, validateSourceRecords, writePriceVersion } from '@agentdesk/core';
-import {
-  agents,
-  connections,
-  inboundEvents,
-  projects,
-  runEvents,
-  runTranscriptEntries,
-  runs,
-  withOrg,
-} from '@agentdesk/db';
+import { agents, inboundEvents, projects, runEvents, runTranscriptEntries, runs, withOrg } from '@agentdesk/db';
 import type {
   IgnoredEventDto,
   Page,
@@ -28,7 +19,7 @@ import type {
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject, seedProjectWithConnections } from './helpers/fixtures';
 import { insertManyUsage, insertUsage, makeUsageEntry, type UsageInsert } from './helpers/usage';
 import { usageFor } from '../src/runs/run-usage';
 
@@ -45,7 +36,13 @@ beforeAll(async () => {
   bobOrgId = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
   bob = await inviteAndLogin(t, bobOrgId, 'bob', 'owner', { type: 'org' });
-  projectId = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+  const conn = await installFake(t, alice);
+  const made = await makeProject(t, alice, conn);
+  projectId = made.projectId;
+  // makeProject answers a project with no sides: give it the connection for both, as a connected project has.
+  await withOrg(t.db, orgId, (tx) =>
+    tx.update(projects).set({ codeConnectionId: conn, repoPath: made.repoPath }).where(eq(projects.id, projectId)),
+  );
 });
 afterAll(async () => {
   await t.close();
@@ -339,34 +336,29 @@ describe('run reads', () => {
   });
 
   it('a run DTO names the ticket provider by side and carries the change request as ref, url and provider', async () => {
-    const providers = await withOrg(t.db, orgId, async (tx) => {
-      const [p] = await tx
-        .select({ id: projects.boardConnectionId, code: projects.codeConnectionId })
-        .from(projects)
-        .where(eq(projects.id, projectId));
-      if (!p) throw new Error('no project');
-      if (p.id === null || p.code === null) throw new Error('project has no connections');
-      const [board] = await tx
-        .select({ provider: connections.provider })
-        .from(connections)
-        .where(eq(connections.id, p.id));
-      const [code] = await tx
-        .select({ provider: connections.provider })
-        .from(connections)
-        .where(eq(connections.id, p.code));
-      return { board: board?.provider, code: code?.provider };
-    });
-    const none = await insertRun({ ticketSide: 'board' });
+    // A project whose board and repository are different plugins, so the side picks the provider.
+    const providers = { board: 'fake-board', code: 'fake-code' };
+    const projectId = (
+      await seedProjectWithConnections(t.db, {
+        orgId,
+        code: { provider: providers.code, path: 'dev/a' },
+        board: { provider: providers.board, path: 'dev/a' },
+      })
+    ).projectId;
+    const none = await insertRun({ ticketSide: 'board' }, projectId);
     expect(expectContract('runs.get', await get(`/api/runs/${none.id}`))).toMatchObject({
       ticketSide: 'board',
       ticketProvider: providers.board,
       changeRequest: null,
     });
-    const onCode = await insertRun({
-      ticketSide: 'code',
-      changeRequestRef: '!7',
-      changeRequestUrl: 'https://git.example.com/a/b/-/merge_requests/7',
-    });
+    const onCode = await insertRun(
+      {
+        ticketSide: 'code',
+        changeRequestRef: '!7',
+        changeRequestUrl: 'https://git.example.com/a/b/-/merge_requests/7',
+      },
+      projectId,
+    );
     expect(expectContract('runs.get', await get(`/api/runs/${onCode.id}`))).toMatchObject({
       ticketSide: 'code',
       ticketProvider: providers.code,
@@ -1792,6 +1784,113 @@ describe('runs list linkedTickets', () => {
     await issue(pid, 2);
     const p = await pr(pid, 20, ['10', '2']);
     expect(refs(await linkedOf(pid, p.id))).toEqual(['#2']);
+  });
+});
+
+describe('runs after the repository changed (BR-10, BR-38, BR-43)', () => {
+  const later = () => new Date(Date.now() + 3_600_000);
+  const REFUSAL = "this run's repository is no longer the project's";
+
+  /** A fresh project with its own agent credential; the run is stamped with the repository it started in. */
+  async function stoppedRun(stamp: 'same' | 'other-path' | 'other-connection' | 'none') {
+    const conn = await installFake(t, alice);
+    const { projectId: pid, repoPath } = await makeProject(t, alice, conn);
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: conn, repoPath }).where(eq(projects.id, pid)),
+    );
+    const agentId = (
+      await withOrg(t.db, orgId, (tx) => tx.select({ id: agents.id }).from(agents).where(eq(agents.projectId, pid)))
+    )[0]?.id;
+    if (!agentId) throw new Error('no agent');
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(agents)
+        .set({ credentialSecretName: 'org-x-agent-y', credentialType: 'api_key' })
+        .where(eq(agents.id, agentId)),
+    );
+    const [project] = await withOrg(t.db, orgId, (tx) => tx.select().from(projects).where(eq(projects.id, pid)));
+    if (!project?.codeConnectionId) throw new Error('project has no code side');
+    const stampOf = {
+      same: { codeConnectionId: project.codeConnectionId, repoPath: project.repoPath },
+      'other-path': { codeConnectionId: project.codeConnectionId, repoPath: 'dev/earlier' },
+      'other-connection': { codeConnectionId: randomUUID(), repoPath: project.repoPath },
+      none: {},
+    }[stamp];
+    const run = await insertRun(
+      { status: 'paused', workflowId: 'run-x', agentId, sessionExpiresAt: later(), ...stampOf },
+      pid,
+    );
+    return { pid, run, project };
+  }
+
+  it('BR-10: a run whose repository switched is refused, nothing is sent, the run stays stopped', async () => {
+    const { run } = await stoppedRun('other-path');
+    t.temporal.reset();
+    const res = await post(`/api/runs/${run.id}/resume`);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ detail: REFUSAL });
+    expect(t.temporal.callsOfKind('update')).toEqual([]);
+    expect((await get(`/api/runs/${run.id}`)).json()).toMatchObject({ status: 'paused' });
+  });
+
+  it('BR-10: a run started on another connection is refused', async () => {
+    const { run } = await stoppedRun('other-connection');
+    t.temporal.reset();
+    const res = await post(`/api/runs/${run.id}/resume`);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ detail: REFUSAL });
+    expect(t.temporal.callsOfKind('update')).toEqual([]);
+  });
+
+  it('BR-10: a run whose repository was disconnected is refused', async () => {
+    const { pid, run } = await stoppedRun('same');
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: null, repoPath: '' }).where(eq(projects.id, pid)),
+    );
+    t.temporal.reset();
+    const res = await post(`/api/runs/${run.id}/resume`);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ detail: REFUSAL });
+    expect(t.temporal.callsOfKind('update')).toEqual([]);
+  });
+
+  it('BR-10: the same repository re-selected resumes', async () => {
+    const { pid, run, project } = await stoppedRun('same');
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: null, repoPath: '' }).where(eq(projects.id, pid)),
+    );
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(projects)
+        .set({ codeConnectionId: project.codeConnectionId, repoPath: project.repoPath })
+        .where(eq(projects.id, pid)),
+    );
+    t.temporal.reset();
+    expect((await post(`/api/runs/${run.id}/resume`)).statusCode).toBe(204);
+    expect(t.temporal.callsOfKind('update')).toHaveLength(1);
+  });
+
+  it('BR-10: a run that never started has no stamp and resumes', async () => {
+    const { run } = await stoppedRun('none');
+    t.temporal.reset();
+    expect((await post(`/api/runs/${run.id}/resume`)).statusCode).toBe(204);
+  });
+
+  it('BR-38: runs of a project with no repository and no board keep their ticket and are listed and read', async () => {
+    const { pid, run } = await stoppedRun('other-path');
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(projects)
+        .set({ codeConnectionId: null, boardConnectionId: null, repoPath: '', boardPath: '' })
+        .where(eq(projects.id, pid)),
+    );
+    const list = await listRuns('', pid);
+    expect(list.statusCode, list.body).toBe(200);
+    expect((expectContract('runs.list', list) as RunListResponse).items.map((i) => i.id)).toContain(run.id);
+    const one = await get(`/api/runs/${run.id}`);
+    expect(one.statusCode, one.body).toBe(200);
+    expect(one.json()).toMatchObject({ ticket: { ref: run.ticketRef } });
+    expect((await get(`/api/projects/${pid}/runs/stats?since=2026-01-01T00:00:00.000Z`)).statusCode).toBe(200);
   });
 });
 
