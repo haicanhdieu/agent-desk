@@ -197,10 +197,14 @@ function ConnectionsRoute() {
     );
   };
 
+  // A reconnect opens on the saved method's fields; with none saved (or one the plugin dropped) on the first method.
+  const savedMethod = dialog?.connection?.method?.id;
   const initialMethod =
-    dialog?.connection?.method != null && dialog.provider.connect.some((m) => m.id === dialog.connection?.method?.id)
-      ? dialog.connection.method.id
-      : undefined;
+    dialog?.connection === undefined
+      ? undefined
+      : dialog.provider.connect.some((m) => m.id === savedMethod)
+        ? savedMethod
+        : dialog.provider.connect[0]?.id;
 
   const base = `/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}`;
   const connectionsHref = `${base}/desk/connections`;

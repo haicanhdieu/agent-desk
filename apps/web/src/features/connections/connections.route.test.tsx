@@ -279,6 +279,27 @@ describe('project Connections page', () => {
     expect(seen.some((p) => p.startsWith('PUT') && p.endsWith('/credential'))).toBe(true);
   });
 
+  it('Reconnect on a connection with no saved method opens on the App fields, not the method choice', async () => {
+    const seed = () =>
+      mockDb.state.connections.push({
+        ...connectionShowcase.githubWorking,
+        health: 'needs_reconnect',
+        method: null,
+        orgId: ids.org.acme,
+        projectId: P,
+      });
+    const { user } = await open('owner', PATH, seed);
+    await heading();
+    const connected = screen.getByRole('region', { name: 'Connected' });
+    const rows = await within(connected).findAllByRole('listitem', { name: 'GitHub connection' });
+    const row = rows.find((r) => r.textContent?.includes('harbor-labs'));
+    if (!row) throw new Error('no seeded reconnect row');
+    await user.click(within(row).getByRole('button', { name: 'Reconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: /Connect GitHub/ });
+    expect(within(dialog).getByLabelText('App ID')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+  });
+
   it('BR-8 Disconnect confirm then the row is gone', async () => {
     const { user } = await open('owner');
     await heading();
