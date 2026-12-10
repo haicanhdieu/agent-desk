@@ -481,12 +481,17 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await expect(page).toHaveURL(/\/desk\/agent$/);
   });
 
-  test('TC-65.38: the card switch-to-polling link opens the Repository and board destination', async ({ page }) => {
+  test('TC-65.38: the card switch-to-polling button saves Polling in place and stays on the projects list', async ({
+    page,
+  }) => {
     await page.goto(`/o/${ORG}/projects`);
-    const link = page.getByRole('link', { name: 'Switch to polling for docs-site' });
-    await expectUsable(page, [link]);
-    await link.click();
-    await expectAgentDestination(page, 'Repository and board');
+    const button = page.getByRole('button', { name: 'Switch to polling for docs-site' });
+    await expectUsable(page, [button]);
+    await button.click();
+    await expect(button).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/o/${ORG}/projects$`));
+    const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'docs-site', exact: true }) });
+    await expect(row).toContainText(/Polling every \d+ min/);
   });
 
   test('TC-65.3: the Agent step stacks its cards, wraps ten chips and every pick can be filled', async ({ page }) => {
