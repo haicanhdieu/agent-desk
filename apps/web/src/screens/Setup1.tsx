@@ -526,7 +526,7 @@ function Setup1NameOnly({
       exitHref={exitHref}
       steps={setupSteps()}
       current={0}
-      stepLabel="Step 1 of 4"
+      stepLabel="Step 1 of 5"
       title="Name your project"
       intro="You connect the repository and board after the project is created, on Repository and board."
       footer={{

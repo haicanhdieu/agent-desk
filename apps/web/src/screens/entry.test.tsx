@@ -111,6 +111,23 @@ describe('Projects', () => {
     expect(screen.queryByRole('link', { name: /Connect/ })).toBeNull();
   });
 
+  it('BR-58: a project admin sees "No repository connected" with a Connect link to the project Connections page', () => {
+    const [first] = projects;
+    if (!first) throw new Error('no project fixture');
+    render(
+      <Projects
+        projects={[{ ...first, repo: '' }]}
+        newHref="/new"
+        connectHref={() => '/o/harbor/p/docs-site/desk/connections'}
+      />,
+    );
+    expect(screen.getByText('No repository connected')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Connect a repository for/ })).toHaveAttribute(
+      'href',
+      '/o/harbor/p/docs-site/desk/connections',
+    );
+  });
+
   it('colors only the Connected glyph, and the warning row with the idle tone', () => {
     render(<Projects projects={projects} newHref="/new" />);
     const rows = screen.getAllByRole('row').slice(1);

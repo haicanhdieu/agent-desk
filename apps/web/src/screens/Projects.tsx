@@ -25,6 +25,8 @@ export interface ProjectsProps {
   settingsHref?: (project: Project) => string | undefined;
   /** Where a row's "Resume setup" button goes; a row without an href has no such button. */
   resumeHref?: (project: Project) => string | undefined;
+  /** Where a row's "Connect" link goes (the project's Connections page); a row without an href has no such link. */
+  connectHref?: (project: Project) => string | undefined;
   /** Where a row's "Switch to polling" goes (the project's settings); a row without an href has no such button. */
   switchToPollingHref?: (project: Project) => string | undefined;
   /** Switches a row's failing side to Polling in place; wins over `switchToPollingHref`. A row without it has no such action. */
@@ -61,6 +63,7 @@ export function Projects({
   projectHref = () => '/runs',
   settingsHref,
   resumeHref,
+  connectHref,
   switchToPollingHref,
   onSwitchToPolling,
   pagination,
@@ -104,6 +107,7 @@ export function Projects({
               href={projectHref(p)}
               settingsHref={settingsHref?.(p)}
               resumeHref={resumeHref?.(p)}
+              connectHref={connectHref?.(p)}
               switchToPollingHref={switchToPollingHref?.(p)}
               onSwitchToPolling={onSwitchToPolling?.(p)}
               {...(onDeleteProject && { onDelete: () => setConfirming(p) })}

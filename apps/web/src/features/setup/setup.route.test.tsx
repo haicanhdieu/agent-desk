@@ -1,14 +1,13 @@
-import { focusManager, QueryClientProvider, type QueryClient } from '@tanstack/react-query';
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_KIND_CAPABILITIES } from '@agentdesk/contracts';
-import { setupConnections, setupRepos } from '@/mocks/dto/boards';
+import { setupConnections } from '@/mocks/dto/boards';
 import { ids } from '@/mocks/dto/ids';
 import { projectFixtures } from '@/mocks/dto/projects';
-import { providerFixtures } from '@/mocks/dto/providers';
-import { defaultTriggerState, mockDb } from '@/mocks/msw/db';
-import { jsonResponse, problemResponse, routeHandler } from '@/mocks/msw/http';
+import { mockDb } from '@/mocks/msw/db';
+import { problemResponse, routeHandler } from '@/mocks/msw/http';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { setViewportWidth } from '@/test/fakeMatchMedia';
@@ -71,32 +70,6 @@ async function addressBox(user: User) {
 
 /** A repository the seeded projects do not use yet, listed by the `board-both-modes` scenario's code connection. */
 const REPO = 'harbor-labs/infra-k8s';
-const REPO_MODE = 'How Agent Desk hears about new comments on the repository';
-const BOARD_MODE = 'How Agent Desk hears about new comments on the board';
-
-/** Picks the repository and, from the board list, the "sprint" board. */
-async function pickRepoAndBoard(user: User) {
-  await user.click(await screen.findByRole('radio', { name: REPO }));
-  await user.click(await screen.findByRole('radio', { name: 'sprint' }));
-}
-
-/** Every polling group asks "Check every": picks 10 min in each. */
-async function pickEvery10Min(user: User) {
-  for (const group of screen.getAllByRole('radiogroup', { name: 'Check every' }))
-    await user.click(within(group).getByRole('radio', { name: '10 min' }));
-}
-
-/** Both the repository (`REPO`) and the `sprint` board can use Webhook. */
-function offerWebhook() {
-  const both = ['webhook', 'polling'] as const;
-  for (const [id, list] of Object.entries(mockDb.state.repos))
-    mockDb.state.repos[id] = (list ?? []).map((r) => ({ ...r, triggerModes: [...both] }));
-  server.use(
-    routeHandler('connections.boards', async () =>
-      jsonResponse([{ path: 'sprint', name: 'sprint', openTickets: 3, triggerModes: both, webhookReason: null }]),
-    ),
-  );
-}
 
 /** The bodies sent to `POST /api/projects`. */
 function captureCreate() {
@@ -118,7 +91,7 @@ describe('setup flow', () => {
     for (const width of [1024, 1440]) {
       act(() => setViewportWidth(width));
       await renderRoute(`${base}/repo`);
-      await screen.findByRole('heading', { level: 1, name: 'Connect a repository and a board' });
+      await screen.findByRole('heading', { level: 1, name: 'Name your project' });
       expect(screen.getByRole('complementary', { name: 'Setup progress' })).toBeVisible();
       expect(screen.queryByRole('navigation', { name: 'Organization menu' })).toBeNull();
       expect(screen.queryByRole('navigation', { name: 'Organization sections' })).toBeNull();
@@ -140,7 +113,7 @@ describe('setup flow', () => {
     const { router, user } = await renderRoute('/o/alice/projects');
     await user.click(await screen.findByRole('button', { name: 'Collapse menu' }));
     await act(() => router.navigate({ href: `${base}/repo` }));
-    await screen.findByRole('heading', { level: 1, name: 'Connect a repository and a board' });
+    await screen.findByRole('heading', { level: 1, name: 'Name your project' });
     expect(screen.queryByRole('button', { name: /Collapse menu|Expand menu/ })).toBeNull();
     await user.click(screen.getByRole('link', { name: 'Exit setup' }));
     expect(await screen.findByRole('button', { name: 'Expand menu' })).toBeInTheDocument();
@@ -150,7 +123,7 @@ describe('setup flow', () => {
     const { router, user } = await renderRoute('/o/alice/projects');
     await screen.findByRole('button', { name: 'Collapse menu' });
     await act(() => router.navigate({ href: `${base}/repo` }));
-    await screen.findByRole('heading', { level: 1, name: 'Connect a repository and a board' });
+    await screen.findByRole('heading', { level: 1, name: 'Name your project' });
     await user.click(screen.getByRole('link', { name: 'Exit setup' }));
     expect(await screen.findByRole('button', { name: 'Collapse menu' })).toBeInTheDocument();
   });
@@ -192,24 +165,45 @@ describe('setup flow', () => {
 
   it('saves each step on Continue and moves on with the project in the URL', async () => {
     const log = vi.spyOn(console, 'log');
-    scenarios.boardSetup('board-both-modes');
     const { router, queryClient, user } = await renderRoute(`${base}/repo`);
 
-    // Step repo: the repository and board picked, polling every 10 min.
-    await pickRepoAndBoard(user);
-    await pickEvery10Min(user);
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    // Step 1 asks only for the name (BR-22): the project is created with no repository and no board and the browser
+    // lands on Repository and board.
+    await user.type(await screen.findByLabelText('Project name'), 'infra-k8s');
+    await user.click(screen.getByRole('button', { name: 'Create project' }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/agent`));
-    const created = mockDb.state.projects.find((p) => p.repoPath === REPO);
+    const created = await waitFor(() => {
+      const found = mockDb.state.projects.find((p) => p.name === 'infra-k8s');
+      if (!found) throw new Error('project not created');
+      return found;
+    });
     expect(created).toMatchObject({
-      codeConnectionId: setupConnections.githubCodeOnly.id,
-      triggerMode: 'polling',
-      pollIntervalSeconds: 600,
+      codeConnectionId: null,
+      boardConnectionId: null,
+      repoPath: null,
+      boardPath: null,
       setupStep: 'agent',
     });
-    if (!created) throw new Error('project not created');
-    expect(router.state.location.search).toEqual({ project: created.id });
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${created.id}/desk/agent`));
+    expect(router.state.location.search).toEqual({ tab: 'github' });
+
+    // The repository and board are connected on Repository and board; the wizard goes on from the Agent step.
+    Object.assign(projectRow(created.id), {
+      codeConnectionId: setupConnections.githubCodeOnly.id,
+      codeProvider: 'github',
+      repoPath: REPO,
+      boardConnectionId: setupConnections.trelloWorking.id,
+      boardProvider: 'trello',
+      boardPath: 'sprint',
+      triggerMode: 'polling',
+      pollIntervalSeconds: 600,
+      codeTriggerMode: 'polling',
+      codePollIntervalSeconds: 600,
+    });
+    // (Saving a side on that page refreshes what the client holds of the project.)
+    await queryClient.invalidateQueries();
+    router.history.push(`${base}/agent?project=${created.id}`);
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/agent`));
 
     // Step agent: the credential is saved, then the project moves on to setup.
     await user.type(await tokenBox(user), TOKEN);
@@ -552,289 +546,46 @@ describe('setup warnings on the Ready step', () => {
 
 describe('setup flow fixes', () => {
   it('Back from agent after creating the project updates it instead of creating it again', async () => {
-    scenarios.boardSetup('board-both-modes');
     const { router, user } = await renderRoute(`${base}/repo`);
-    await pickRepoAndBoard(user);
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/agent`));
-    const created = mockDb.state.projects.find((p) => p.repoPath === REPO);
-    if (!created) throw new Error('project not created');
-    // The repo entry was replaced (not pushed), so no history entry is left without the project.
-    expect(router.history.length).toBe(2);
+    await user.type(await screen.findByLabelText('Project name'), 'infra-k8s');
+    await user.click(screen.getByRole('button', { name: 'Create project' }));
+    const created = await waitFor(() => {
+      const found = mockDb.state.projects.find((p) => p.name === 'infra-k8s');
+      if (!found) throw new Error('project not created');
+      return found;
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/o/alice/p/${created.id}/desk/agent`));
 
-    router.history.back();
-    await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/repo`));
-    expect(router.state.location.search).toEqual({ project: created.id });
-    // The repository is fixed once the project exists: only it is listed, and checked.
-    const repoGroup = await screen.findByRole('region', { name: 'Repository' });
-    expect(await within(repoGroup).findByRole('radio', { name: REPO })).toBeChecked();
-    // (The repository's own mode group sits in the same region; its radios are modes and intervals, not repositories.)
-    expect(within(repoGroup).getAllByRole('radio', { name: /\// })).toHaveLength(1);
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    // The wizard's name step, opened again with the project in the URL, shows the name and updates the project.
+    router.history.push(`${base}/repo?project=${created.id}`);
+    const name = await screen.findByLabelText('Project name');
+    expect(name).toHaveValue('infra-k8s');
+    await user.clear(name);
+    await user.type(name, 'infra-k8s-2');
+    await user.click(screen.getByRole('button', { name: 'Create project' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`${base}/agent`));
     expect(router.state.location.search).toEqual({ project: created.id });
     expect(mockDb.requests('POST', '/api/projects')).toBe(1);
     expect(mockDb.requests('PATCH', `/api/projects/${created.id}`)).toBe(1);
-    expect(mockDb.state.projects.filter((p) => p.repoPath === REPO)).toHaveLength(1);
+    expect(mockDb.state.projects.filter((p) => p.name.startsWith('infra-k8s'))).toHaveLength(1);
     expect(screen.queryByText(/already/)).toBeNull();
   });
 
-  it('board picker defaults to the same connection when it offers board', async () => {
-    scenarios.boardSetup('setup-split-connections');
-    // The connection that offers both comes first, so it is the code default and the board default too.
-    mockDb.state.connections.unshift({ ...setupConnections.githubWorking, orgId: ids.org.alice });
-    mockDb.state.repos[setupConnections.githubWorking.id] = setupRepos.harbor;
+  it('Create project without a name shows "Enter a project name." and creates nothing', async () => {
     const { user } = await renderRoute(`${base}/repo`);
-    const repoGroup = await screen.findByRole('region', { name: 'Repository' });
-    const boardGroup = screen.getByRole('region', { name: 'Board' });
-    expect(within(repoGroup).getByRole('combobox', { name: 'Connection' })).toHaveValue(
-      setupConnections.githubWorking.id,
-    );
-    expect(within(boardGroup).getByRole('combobox', { name: 'Connection' })).toHaveValue(
-      setupConnections.githubWorking.id,
-    );
-    expect(await within(boardGroup).findByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeInTheDocument();
-    // Changing the code connection to one without a board moves the board to the first connection that has one.
-    await user.selectOptions(
-      within(repoGroup).getByRole('combobox', { name: 'Connection' }),
-      setupConnections.githubCodeOnly.id,
-    );
-    expect(within(boardGroup).getByRole('combobox', { name: 'Connection' })).toHaveValue(
-      setupConnections.githubWorking.id,
-    );
-  });
-
-  it('lists the repositories and boards under the org connection keys', async () => {
-    scenarios.boardSetup('board-both-modes');
-    const { queryClient } = await renderRoute(`${base}/repo`);
-    await screen.findByRole('radio', { name: REPO });
-    await screen.findByRole('radio', { name: 'sprint' });
-    const { githubCodeOnly, trelloWorking } = setupConnections;
-    expect(queryClient.getQueryData(['org', 'alice', 'connections', githubCodeOnly.id, 'repos'])).toBeDefined();
-    expect(queryClient.getQueryData(['org', 'alice', 'connections', trelloWorking.id, 'boards'])).toBeDefined();
-  });
-
-  it('a side that can only poll lists Polling and hides Webhook', async () => {
-    scenarios.boardSetup('board-polling-only');
-    await renderRoute(`${base}/repo`);
-    await screen.findByRole('radio', { name: REPO });
-    expect(screen.queryByRole('radiogroup', { name: BOARD_MODE })).toBeNull();
-    expect(screen.queryByRole('radio', { name: 'Webhook' })).toBeNull();
-    expect(screen.getAllByRole('radiogroup', { name: 'Check every' })).toHaveLength(2);
-  });
-
-  it('setup preselects Polling on both sides even when Webhook is offered', async () => {
-    scenarios.boardSetup('board-both-modes');
-    offerWebhook();
-    const { user } = await renderRoute(`${base}/repo`);
-    await pickRepoAndBoard(user);
-    for (const name of [REPO_MODE, BOARD_MODE]) {
-      const group = await screen.findByRole('radiogroup', { name });
-      expect(within(group).getByRole('radio', { name: 'Polling' })).toBeChecked();
-      expect(within(group).getByRole('radio', { name: 'Webhook' })).not.toBeChecked();
-    }
-  });
-
-  it('Continue stays disabled when no connection offers a board', async () => {
-    scenarios.boardSetup('no-board-connection');
-    await renderRoute(`${base}/repo`);
-    expect(await screen.findByText('No connected tool offers a board.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-  });
-
-  it('Continue without a pick shows "Pick a repository." and "Pick a board." and creates nothing', async () => {
-    scenarios.boardSetup('board-both-modes');
-    const { user } = await renderRoute(`${base}/repo`);
-    await screen.findByRole('radio', { name: 'sprint' });
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('Pick a repository.')).toBeInTheDocument();
-    expect(screen.getByText('Pick a board.')).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: REPO }));
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('Pick a board.')).toBeInTheDocument();
-    expect(screen.queryByText('Pick a repository.')).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Create project' }));
+    expect(await screen.findByText('Enter a project name.')).toBeInTheDocument();
     expect(mockDb.requests('POST', '/api/projects')).toBe(0);
   });
 
-  it('create sends the board side as triggerMode and the code side as codeTriggerMode when they differ', async () => {
-    scenarios.boardSetup('board-both-modes');
-    offerWebhook();
+  it('create sends only the name: no connection, repository, board or trigger fields (BR-22)', async () => {
     const sent = captureCreate();
     const { user } = await renderRoute(`${base}/repo`);
-    await pickRepoAndBoard(user);
-    await user.click(
-      within(await screen.findByRole('radiogroup', { name: BOARD_MODE })).getByRole('radio', { name: 'Webhook' }),
-    );
-    await user.click(
-      within(screen.getByRole('radiogroup', { name: 'Check every' })).getByRole('radio', { name: '15 min' }),
-    );
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.type(await screen.findByLabelText('Project name'), 'infra-k8s');
+    await user.click(screen.getByRole('button', { name: 'Create project' }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toEqual({
-      name: 'infra-k8s',
-      codeConnectionId: setupConnections.githubCodeOnly.id,
-      repoPath: REPO,
-      boardConnectionId: setupConnections.trelloWorking.id,
-      boardPath: 'sprint',
-      triggerMode: 'webhook',
-      codeTriggerMode: 'polling',
-      codePollIntervalSeconds: 900,
-    });
-  });
-
-  it('create sends no code fields when one connection serves the repository and the board', async () => {
-    scenarios.boardSetup('setup-split-connections');
-    mockDb.state.connections.unshift({ ...setupConnections.githubWorking, orgId: ids.org.alice });
-    mockDb.state.repos[setupConnections.githubWorking.id] = setupRepos.harbor;
-    const sent = captureCreate();
-    const { user } = await renderRoute(`${base}/repo`);
-    // The same connection lists the repository and the board with one name: the repository list comes first.
-    await screen.findAllByRole('radio', { name: 'harbor-labs/invoicer-api' });
-    await user.click(screen.getAllByRole('radio', { name: 'harbor-labs/invoicer-api' })[0] as HTMLElement);
-    await user.click(screen.getAllByRole('radio', { name: 'harbor-labs/invoicer-web' }).at(-1) as HTMLElement);
-    await pickEvery10Min(user);
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ triggerMode: 'polling', pollIntervalSeconds: 600 });
-    expect(sent[0]).not.toHaveProperty('codeTriggerMode');
-    expect(sent[0]).not.toHaveProperty('codePollIntervalSeconds');
-  });
-
-  it('Continue with Webhook answering 400 /triggerMode keeps every pick and shows the reason block', async () => {
-    scenarios.boardSetup('board-both-modes');
-    offerWebhook();
-    server.use(
-      routeHandler('projects.create', async () =>
-        problemResponse({
-          status: 400,
-          title: 'Invalid request',
-          type: 'validation',
-          errors: [{ pointer: '/triggerMode', detail: 'no_permission' }],
-        }),
-      ),
-    );
-    const { user, router } = await renderRoute(`${base}/repo`);
-    await pickRepoAndBoard(user);
-    await user.click(
-      within(await screen.findByRole('radiogroup', { name: BOARD_MODE })).getByRole('radio', { name: 'Webhook' }),
-    );
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Could not set up the webhook');
-    // Every pick is kept and the person can still go on with Polling.
-    expect(screen.getByRole('radio', { name: REPO })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'sprint' })).toBeChecked();
-    expect(
-      within(screen.getByRole('radiogroup', { name: BOARD_MODE })).getByRole('radio', { name: 'Webhook' }),
-    ).toBeChecked();
-    expect(router.state.location.pathname).toBe(`${base}/repo`);
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
-  });
-
-  it('after create shows "Waiting for the first comment" and the provider\'s tip, no "webhook relay" text', async () => {
-    const id = ids.project.invoicerApi;
-    const row = projectRow(id);
-    row.triggerMode = 'webhook';
-    mockDb.state.triggers[id] = defaultTriggerState();
-    server.use(
-      routeHandler('providers.list', async () =>
-        jsonResponse(
-          providerFixtures.map((p) =>
-            p.id === 'github'
-              ? { ...p, webhookTip: 'Webhooks need admin rights.', docsUrl: 'https://docs.example.test/w' }
-              : p,
-          ),
-        ),
-      ),
-    );
-    await renderRoute(`${base}/repo?project=${id}`);
-    expect(await screen.findByText('Waiting for the first comment')).toBeInTheDocument();
-    expect(screen.getByText('Webhook set up. Waiting for the first comment.')).toBeInTheDocument();
-    const bannerTitle = await screen.findByText('Setting up webhooks on GitHub');
-    // The aside banner holds the tip; each side's block shows it too (BR-9), so check inside the banner.
-    expect(
-      within(bannerTitle.parentElement as HTMLElement).getByText('Webhooks need admin rights.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/webhook relay|relay|Waiting for webhook ping/i)).toBeNull();
-  });
-
-  it('no connection shows "Open Connections" for an admin', async () => {
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    await renderRoute(`${base}/repo`);
-    expect(await screen.findByText('No tools connected yet')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
-      'href',
-      '/o/alice/settings/connections',
-    );
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    expect(screen.queryByText(/^Ask an admin of/)).toBeNull();
-  });
-
-  it('no connection tells a member without connection:create to ask an admin', async () => {
-    const seat = mockDb.state.memberships.find((m) => m.userId === ids.user.alice && m.orgId === ids.org.alice);
-    if (!seat) throw new Error('no alice seat');
-    seat.roleKey = 'project-creator';
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.orgId !== ids.org.alice);
-    await renderRoute(`${base}/repo`);
-    expect(await screen.findByText('No tools connected yet')).toBeInTheDocument();
-    expect(screen.getByText(/^Ask an admin of .+ to connect a tool\.$/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Open Connections' })).toBeNull();
-  });
-
-  it('a connection that needs reconnect cannot be used and offers no Reconnect GitHub banner', async () => {
-    scenarios.boardSetup('board-both-modes');
-    mockDb.state.connections = [
-      { ...setupConnections.githubNeedsReconnect, orgId: ids.org.alice },
-      { ...setupConnections.trelloWorking, orgId: ids.org.alice },
-    ];
-    await renderRoute(`${base}/repo`);
-    expect((await screen.findAllByText('Needs reconnect')).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    expect(screen.queryByRole('button', { name: 'Reconnect GitHub' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Connect GitHub' })).toBeNull();
-  });
-
-  it('a repository list that fails to load shows Retry and loads on retry', async () => {
-    scenarios.boardSetup('board-both-modes');
-    let fail = true;
-    server.use(
-      routeHandler('connections.repos', async () =>
-        fail ? jsonResponse({ title: 'Internal server error' }, 500) : jsonResponse(setupRepos.harbor),
-      ),
-    );
-    const { user } = await renderRoute(`${base}/repo`);
-    expect(await screen.findByText('Could not load repositories')).toBeInTheDocument();
-    fail = false;
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('radio', { name: REPO })).toBeInTheDocument();
-  });
-
-  it('coming back to the tab refreshes the repository list on its own', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
-    try {
-      await renderRoute(`${base}/repo`);
-      // The board list on the same step names a board after the repository too: look in the Repository group.
-      const repoGroup = await screen.findByRole('region', { name: 'Repository' });
-      await within(repoGroup).findByRole('radio', { name: 'harbor-labs/invoicer-api' });
-      mockDb.state.repos[ids.connection.harbor]?.push({
-        repoPath: 'harbor-labs/new-repo',
-        private: true,
-        defaultBranch: 'main',
-        triggerModes: ['webhook', 'polling'],
-        webhookReason: null,
-      });
-      // The cached list is past its 30 s stale time when the tab comes back.
-      vi.setSystemTime(Date.now() + 60_000);
-      act(() => {
-        focusManager.setFocused(false);
-        focusManager.setFocused(true);
-      });
-      expect(await within(repoGroup).findByRole('radio', { name: 'harbor-labs/new-repo' })).toBeInTheDocument();
-    } finally {
-      focusManager.setFocused(undefined);
-      vi.useRealTimers();
-    }
+    expect(sent[0]).toEqual({ name: 'infra-k8s' });
   });
 });
 

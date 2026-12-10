@@ -146,6 +146,11 @@ function ProjectsPage() {
   const orgPath = `/o/${encodeURIComponent(org)}`;
   const settingsHref = (id: string): string | undefined =>
     can(access, 'agent:read', { projectId: id }) ? `${orgPath}/p/${encodeURIComponent(id)}/desk/agent` : undefined;
+  // Connect (a repository) is the project's Connections page: only for roles that hold `connection:create` on that project.
+  const connectHref = (id: string): string | undefined =>
+    can(access, 'connection:create', { projectId: id })
+      ? `${orgPath}/p/${encodeURIComponent(id)}/desk/connections`
+      : undefined;
   const mayResume = can(access, 'project:create');
   const setupSteps = new Map(dtos.map((d) => [d.id, d.setupStep]));
   const resumeHref = (id: string): string | undefined => {
@@ -162,6 +167,7 @@ function ProjectsPage() {
       // Project settings is the Desk agent page: only for roles that may read it on that project.
       settingsHref={(p) => settingsHref(p.id)}
       resumeHref={(p) => resumeHref(p.id)}
+      connectHref={(p) => connectHref(p.id)}
       // Switching saves the project's trigger mode: only for roles that hold `project:update` on it (the API decides).
       onSwitchToPolling={(p) => {
         const dto = dtos.find((d) => d.id === p.id);

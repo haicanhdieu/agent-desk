@@ -155,7 +155,7 @@ function repoOf(dto: ProjectSides, status: RepoBlockProps['status'], board: Repo
     owner,
     name: rest.join('/'),
     branch: dto.defaultBranch ?? null,
-    repoUrl: repoUrlOf(repoPath),
+    repoUrl: repoUrlOf(repoPath) ?? '',
     ...(shown !== undefined && { status: shown }),
     ...(board !== undefined && { board }),
   };
