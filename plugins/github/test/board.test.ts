@@ -38,14 +38,7 @@ function spied(exchanges: RecordedExchange[]): { fetch: typeof fetch; seen: Seen
 
 function boardOf(fetchFn: typeof fetch, warnings: string[] = []): BoardPart {
   const deps: PluginDeps = {
-    config: {
-      GITHUB_APP_ID: '123',
-      GITHUB_APP_SLUG: 'agent-desk',
-      GITHUB_PRIVATE_KEY: PEM.replace(/\n/g, '\\n'),
-      GITHUB_WEBHOOK_SECRET: 'whsec',
-      GITHUB_CLIENT_ID: 'cid',
-      GITHUB_CLIENT_SECRET: 'csecret',
-    },
+    config: {},
     fetch: fetchFn,
     now: () => NOW,
     publicOrigin: 'https://desk.test',
@@ -56,7 +49,12 @@ function boardOf(fetchFn: typeof fetch, warnings: string[] = []): BoardPart {
   return board;
 }
 
-const appConn: ConnectionContext = { connectionId: 'c1', externalId: '4242', config: {}, credential: {} };
+const appConn: ConnectionContext = {
+  connectionId: 'c1',
+  externalId: '4242',
+  config: { appId: '123' },
+  credential: { privateKey: PEM },
+};
 const tokenConn: ConnectionContext = {
   connectionId: 'c2',
   externalId: '583231',

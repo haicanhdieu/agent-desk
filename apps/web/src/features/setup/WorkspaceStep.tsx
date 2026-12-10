@@ -90,7 +90,7 @@ export function WorkspaceStep({ org, project, credentialDetail, backHref, onDone
     <SetupWorkspace
       exitHref={`/o/${encodeURIComponent(org)}/projects`}
       projectName={project.name}
-      repo={project.repoPath}
+      repo={project.repoPath ?? ''}
       {...(credentialDetail !== undefined && { credentialDetail })}
       {...(saved && { script: saved.body })}
       plugins={

@@ -24,9 +24,11 @@ export function IgnoredRow({ item }: { item: IgnoredCommand }) {
         <div className={styles.detail}>{item.detail}</div>
       </td>
       <td className={styles.actions}>
-        <Button variant="ghost" size="sm" icon="external" href={item.href} aria-label={`Comment on ${ref}`}>
-          Comment
-        </Button>
+        {item.href !== null && (
+          <Button variant="ghost" size="sm" icon="external" href={item.href} aria-label={`Comment on ${ref}`}>
+            Comment
+          </Button>
+        )}
       </td>
     </tr>
   );

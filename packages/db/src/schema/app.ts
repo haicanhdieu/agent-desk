@@ -46,11 +46,16 @@ export const connections = pgTable(
     linkedByUserId: text('linked_by_user_id'),
     /** Why webhook delivery cannot work for this connection now (a WebhookReason); null when it can or is unknown. */
     webhookReason: text('webhook_reason'),
+    /** The one project that owns this connection. Null only for legacy org-level rows until migration 0067 makes it required. */
+    ownerProjectId: uuid('owner_project_id').references((): AnyPgColumn => projects.id, { onDelete: 'cascade' }),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
   (t) => [
-    // One installation may be linked by several orgs; each org holds at most one row for it.
-    unique('connections_org_provider_external_id_key').on(t.orgId, t.provider, t.externalId),
+    // One installation may be linked by several orgs and projects; each project holds at most one row for it.
+    unique('connections_org_owner_provider_external_id_key').on(t.orgId, t.ownerProjectId, t.provider, t.externalId),
+    index('connections_owner_project_idx').on(t.ownerProjectId),
+    // New owner-null rows are blocked by a BEFORE INSERT trigger (migration 0065, hand-written); 0067 sets NOT NULL
+    // and drops it.
     // Webhook intake resolves a project from (provider, external_id) across orgs.
     index('connections_provider_external_id_idx').on(t.provider, t.externalId),
     index('connections_org_idx').on(t.orgId),
@@ -125,12 +130,10 @@ export const projects = pgTable(
     boardPath: text('board_path').notNull().default(''),
     /** The repository's default branch as the code host reported it at project creation; issue runs check it out. */
     defaultBranch: text('default_branch'),
-    codeConnectionId: uuid('code_connection_id')
-      .notNull()
-      .references(() => connections.id),
-    boardConnectionId: uuid('board_connection_id')
-      .notNull()
-      .references(() => connections.id),
+    /** Null means no repository (and `repo_path` is ''). */
+    codeConnectionId: uuid('code_connection_id').references(() => connections.id),
+    /** Null means no board (and `board_path` is ''); independent of the code side. */
+    boardConnectionId: uuid('board_connection_id').references(() => connections.id),
     /** Trigger mode of the board side. */
     triggerMode: text('trigger_mode').notNull().default('polling'),
     pollIntervalSeconds: integer('poll_interval_seconds').notNull().default(300),
@@ -170,6 +173,8 @@ export const projects = pgTable(
       'projects_one_trigger_per_connection_check',
       sql`${t.codeConnectionId} <> ${t.boardConnectionId} or ${t.triggerMode} = ${t.codeTriggerMode}`,
     ),
+    check('projects_code_side_check', sql`(${t.codeConnectionId} is null) = (${t.repoPath} = '')`),
+    check('projects_board_side_check', sql`(${t.boardConnectionId} is null) = (${t.boardPath} = '')`),
     check('projects_setup_step_check', sql`${t.setupStep} in ('agent','setup','skills','rules','ready')`),
     check('projects_timeout_check', sql`${t.timeoutSeconds} between 60 and 604800`),
     check('projects_paused_keep_check', sql`${t.pausedKeepSeconds} between 3600 and 2592000`),
@@ -351,6 +356,13 @@ export const runs = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    /**
+     * The repository the run first started in: the project's code connection and path at that moment. Set once by the
+     * worker at first start, null until then. No foreign key: it records the repository used, not a live link.
+     * Resume compares the pair with the project's current code side (BR-10).
+     */
+    codeConnectionId: uuid('code_connection_id'),
+    repoPath: text('repo_path'),
     ruleId: uuid('rule_id').references(() => rules.id, { onDelete: 'set null' }),
     agentId: uuid('agent_id').references(() => agents.id, { onDelete: 'set null' }),
     /** The agent's name when the run was queued; shown once the agent is deleted. Null on older runs. */

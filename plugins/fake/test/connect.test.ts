@@ -95,6 +95,48 @@ describe('fake connect', () => {
     expect(u.searchParams.get('account')).toBe('1');
   });
 
+  it('setup values come back as config, credential identity and display values', async () => {
+    const done = await rt.connect.completeConnect({
+      methodId: 'app',
+      params: { account: '2' },
+      redirectUri: 'https://desk.test/cb',
+      setup: { appId: '12345', privateKey: 'pem', webhookSecret: 'a-webhook-secret-123' },
+    });
+    expect(done.config).toEqual({ appId: '12345' });
+    expect(done.credential).toMatchObject({ identity: 'app-12345' });
+    expect(done.displayValues).toEqual([{ label: 'App ID', value: '12345' }]);
+    expect(done.webhookSecret).toBe('a-webhook-secret-123');
+    expect(JSON.stringify(done.displayValues)).not.toContain('pem');
+  });
+
+  it('without a webhook secret in the setup none is returned', async () => {
+    const done = await rt.connect.completeConnect({
+      methodId: 'app',
+      redirectUri: 'https://desk.test/cb',
+      setup: { appId: '7', privateKey: 'pem' },
+    });
+    expect(done.webhookSecret).toBeUndefined();
+  });
+
+  it('startConnect with a non-digit appId fails on field appId', async () => {
+    await expect(
+      rt.connect.startConnect({
+        methodId: 'app',
+        state: 's',
+        redirectUri: 'https://desk.test/cb',
+        setup: { appId: 'abc', privateKey: 'pem' },
+      }),
+    ).rejects.toMatchObject({ code: 'conflict', reason: 'setup_field_invalid', field: 'appId' });
+  });
+
+  it('the app method declares the appId and privateKey setup fields', () => {
+    const app = fakeProvider.manifest.connect.find((m) => m.id === 'app');
+    expect(app?.kind === 'redirect' ? app.setup?.map((f) => [f.key, f.type]) : null).toEqual([
+      ['appId', 'text'],
+      ['privateKey', 'secret-file'],
+    ]);
+  });
+
   it('a form method has no redirect', async () => {
     await expect(
       rt.connect.startConnect({ methodId: 'token', state: 's', redirectUri: 'https://desk.test/cb' }),

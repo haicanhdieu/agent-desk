@@ -224,6 +224,34 @@ const codeFeed = (all: BoardEvent[]) => async (cursor: PollCursor) => {
   };
 };
 
+describe('pollOnce: projects with one side not set', () => {
+  const inboundOf = (s: Seed) =>
+    withOrg(db, s.orgId, (tx) => tx.select().from(inboundEvents).where(eq(inboundEvents.projectId, s.projectId)));
+
+  it('a board-only project has no code poll and records nothing', async () => {
+    reset();
+    const s = await seed({ only: 'board', codeMode: 'polling' });
+    await comment(s);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(codePollInputs).toHaveLength(0);
+    expect(await cursorsOf(s, 'code')).toHaveLength(0);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(await inboundOf(s)).toHaveLength(0);
+  });
+
+  it('a repo-only project polls pull requests and no board', async () => {
+    reset();
+    const s = await seed({ only: 'code' });
+    await comment(s);
+    codePollImpl = codeFeed([]);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollInputs).toHaveLength(0);
+    expect(codePollInputs).toHaveLength(1);
+    expect(codePollInputs[0]!.repoPath).toBe(s.repoPath);
+    expect(await cursorsOf(s, 'code')).toHaveLength(1);
+  });
+});
+
 describe('pollOnce: mixed projects (board and code on different connections)', () => {
   it('a mixed project keeps separate board and code cursors', async () => {
     reset();
@@ -350,6 +378,8 @@ async function seed(
     codeInterval?: number;
     role?: 'member' | 'viewer' | 'none';
     mixed?: boolean;
+    /** Set only one side: `code` is a repository-only project, `board` a board-only one. */
+    only?: 'board' | 'code';
   } = {},
 ): Promise<Seed> {
   seq += 1;
@@ -359,10 +389,24 @@ async function seed(
   const repoPath = `acme/poll-${seq}`;
   const connectionIds: string[] = [];
   const projectId = await withOrg(db, orgId, async (tx) => {
+    // The project is created with no sides; its connections belong to it and its sides are set after.
+    const [p] = await tx
+      .insert(projects)
+      .values({
+        orgId,
+        name: repoPath,
+        repoPath: '',
+        triggerMode: over.mode ?? 'polling',
+        pollIntervalSeconds: over.interval ?? 300,
+        codeTriggerMode: over.codeMode ?? over.mode ?? 'polling',
+        codePollIntervalSeconds: over.codeInterval ?? over.interval ?? 300,
+      })
+      .returning({ id: projects.id });
     const [conn] = await tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: p!.id,
         provider: 'fake',
         externalId: `fake-${orgId}`,
         accountName: 'acme',
@@ -375,6 +419,7 @@ async function seed(
           .insert(connections)
           .values({
             orgId,
+            ownerProjectId: p!.id,
             provider: 'fake',
             externalId: `fake-code-${orgId}`,
             accountName: 'acme-code',
@@ -383,20 +428,17 @@ async function seed(
           .returning({ id: connections.id })
       : [conn];
     connectionIds.push(...new Set([conn!.id, codeConn!.id]));
-    const [p] = await tx
-      .insert(projects)
-      .values({
-        orgId,
-        name: repoPath,
-        repoPath,
-        codeConnectionId: codeConn!.id,
-        boardConnectionId: conn!.id,
-        triggerMode: over.mode ?? 'polling',
-        pollIntervalSeconds: over.interval ?? 300,
-        codeTriggerMode: over.codeMode ?? over.mode ?? 'polling',
-        codePollIntervalSeconds: over.codeInterval ?? over.interval ?? 300,
+    const codeId = over.only === 'board' ? null : codeConn!.id;
+    const boardId = over.only === 'code' ? null : conn!.id;
+    await tx
+      .update(projects)
+      .set({
+        codeConnectionId: codeId,
+        boardConnectionId: boardId,
+        repoPath: codeId === null ? '' : repoPath,
+        boardPath: boardId === null ? '' : repoPath,
       })
-      .returning({ id: projects.id });
+      .where(eq(projects.id, p!.id));
     const [a] = await tx
       .insert(agents)
       .values({ orgId, projectId: p!.id, name: 'default', model: 'sonnet' })
@@ -1044,6 +1086,169 @@ describe('pollOnce: suspended organization', () => {
     await comment(s);
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(await runsOf(s)).toHaveLength(1);
+  });
+});
+
+describe('pollOnce: a side that needs reconnect and projects with a side not set (BR-30, BR-31, BR-42, BR-46)', () => {
+  const inboundOf = (s: Seed) =>
+    withOrg(db, s.orgId, (tx) => tx.select().from(inboundEvents).where(eq(inboundEvents.projectId, s.projectId)));
+  /** What the reconnect does to a side's cursor (the connection route clears the revoked pause). */
+  const reconnected = (s: Seed, side: 'board' | 'code') =>
+    withOrg(db, s.orgId, (tx) =>
+      tx
+        .update(pollCursors)
+        .set({ pausedReason: null, lastError: null, failures: 0, nextPollAt: null })
+        .where(and(eq(pollCursors.projectId, s.projectId), eq(pollCursors.side, side))),
+    );
+
+  it('BR-30: a needs-reconnect side pauses with the reason, Check now is refused, the other side is unaffected and it resumes after the reconnect', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    await comment(s);
+    codePollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    const code = (await cursorsOf(s, 'code'))[0]!;
+    expect([code.pausedReason, code.lastError]).toEqual([
+      'token_revoked',
+      'connection credentials were rejected by the provider',
+    ]);
+    // The board side was polled and started its run.
+    expect(await runsOf(s)).toHaveLength(1);
+    expect((await cursorOf(s)).pausedReason).toBeNull();
+
+    // Check now on the paused side is refused with the pause and does not call the provider.
+    advance(300);
+    codePollImpl = codeFeed([codeComment(s, nowMs + 5000)]);
+    expect(await pollOnce(deps(), { ...s, manual: true })).toBe('ok');
+    expect(codePollInputs).toHaveLength(1);
+    expect(await runsOf(s)).toHaveLength(1);
+
+    // After the reconnect the next cycle polls the side again and the warning clears.
+    await reconnected(s, 'code');
+    advance(300);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(codePollInputs).toHaveLength(2);
+    expect((await runsOf(s)).map((r) => r.ticketSide).sort()).toEqual(['board', 'code']);
+    expect((await cursorsOf(s, 'code'))[0]).toMatchObject({ pausedReason: null, lastError: null });
+  });
+
+  it('BR-30: a project with one connection that needs reconnect asks for a pause, refuses Check now and resumes after the reconnect', async () => {
+    reset();
+    const s = await seed();
+    await comment(s);
+    pollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
+    expect(await pollOnce(deps(), s)).toEqual({ pause: 'token_revoked' });
+    expect(await pollOnce(deps(), { ...s, manual: true })).toEqual({ pause: 'token_revoked' });
+    expect(pollCalls).toBe(1);
+    await reconnected(s, 'board');
+    pollImpl = undefined;
+    advance(300);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(1);
+    expect((await cursorOf(s)).pausedReason).toBeNull();
+  });
+
+  it('BR-31: a new board is polled from its current state and tickets of the old board start no run', async () => {
+    reset();
+    const s = await seed();
+    const old = await comment(s);
+    // The project is switched to a new board: the path changes and its cursor restarts at that moment.
+    const newBoard = `${s.repoPath}-new-board`;
+    advance(60);
+    await withOrg(db, s.orgId, async (tx) => {
+      await tx.update(projects).set({ boardPath: newBoard }).where(eq(projects.id, s.projectId));
+      await tx
+        .update(pollCursors)
+        .set({ since: new Date(nowMs), lastPolledAt: new Date(nowMs), etag: null })
+        .where(eq(pollCursors.projectId, s.projectId));
+    });
+    // A comment already on the new board before the switch is not replayed; the old board's comment is never asked for.
+    boardComments.push({
+      ...old,
+      deliveryId: 'poll-before-switch',
+      commentId: 'before-switch',
+      path: newBoard,
+      createdAt: new Date(nowMs - 30_000).toISOString(),
+    });
+    advance(300);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollInputs.map((i) => i.boardPath)).toEqual([newBoard]);
+    expect(pollInputs[0]!.cursor.since).toBe(new Date(nowMs - 300_000).toISOString());
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(await inboundOf(s)).toHaveLength(0);
+    // A comment written on the new board after the switch starts a run.
+    advance(300);
+    boardComments.push({
+      ...old,
+      deliveryId: 'poll-after-switch',
+      commentId: 'after-switch',
+      path: newBoard,
+      createdAt: new Date(nowMs).toISOString(),
+    });
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(await runsOf(s)).toHaveLength(1);
+  });
+
+  it('BR-42: a repository with no board does no board polling, takes no intake and records nothing for the board', async () => {
+    reset();
+    const s = await seed({ only: 'code' });
+    await comment(s);
+    codePollImpl = codeFeed([]);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(pollInputs).toHaveLength(0);
+    expect(codePollInputs).toHaveLength(1);
+    // The board cursor row the seed made is never touched: no board poll happened.
+    expect((await cursorsOf(s, 'board')).map((c) => c.lastPolledAt)).toEqual([null]);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(await inboundOf(s)).toHaveLength(0);
+  });
+
+  it('BR-42: a project with no side set polls nothing and removes its schedule', async () => {
+    reset();
+    const s = await seed({ only: 'board' });
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(projects).set({ boardConnectionId: null, boardPath: '' }).where(eq(projects.id, s.projectId)),
+    );
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect([pollCalls, codePollInputs.length]).toEqual([0, 0]);
+    expect(scheduleCalls).toEqual([`remove:${s.projectId}`]);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(await inboundOf(s)).toHaveLength(0);
+  });
+
+  it('BR-46: a board that needs reconnect takes no intake, but pull request commands on the working repository still start runs', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    await comment(s);
+    codePollImpl = codeFeed([codeComment(s, nowMs + 5000)]);
+    pollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
+    // The pause is the board's own: the schedule keeps ticking for the repository side.
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect((await cursorOf(s)).pausedReason).toBe('token_revoked');
+    expect((await runsOf(s)).map((r) => [r.ticketSide, r.ticketKind])).toEqual([['code', 'pr']]);
+    expect(scheduleCalls).toEqual([]);
+  });
+
+  it('BR-46: a repository that needs reconnect starts no run while the board keeps taking intake', async () => {
+    reset();
+    const s = await seed({ mixed: true });
+    await comment(s);
+    codePollImpl = async () => {
+      throw new ProviderReauthRequiredError();
+    };
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect((await cursorsOf(s, 'code'))[0]!.pausedReason).toBe('token_revoked');
+    expect((await runsOf(s)).map((r) => r.ticketSide)).toEqual(['board']);
+    // The next cycle does not ask the revoked repository again.
+    advance(300);
+    expect(await pollOnce(deps(), s)).toBe('ok');
+    expect(codePollInputs).toHaveLength(1);
   });
 });
 

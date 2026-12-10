@@ -8,7 +8,9 @@ import {
   EnvEntryDto,
   AssignmentDto,
   AuditEntryDto,
+  BoardDto,
   ConnectionDto,
+  ProjectConnectionItemDto,
   InvitationDto,
   MemberDto,
   MyInvitationDto,
@@ -78,7 +80,8 @@ import { pickerCandidateFixtures, projectMemberFixtures } from '../dto/projectMe
 import { checklistFixtures, myInvitationFixtures, orgInvitationFixtures } from '../dto/invitations';
 import { agentFixtures } from '../dto/agents';
 import { agentModelsFixtures } from '../dto/agentModels';
-import { connectionFixtures, connectionShowcase, repoFixtures } from '../dto/connections';
+import { connectionFixtures, connectionShowcase, projectConnectionItems, repoFixtures } from '../dto/connections';
+import { projectBoardLists, projectRepoLists } from '../dto/boards';
 import { providerFixtures } from '../dto/providers';
 import { runEventFixtures } from '../dto/events';
 import { ids } from '../dto/ids';
@@ -128,6 +131,9 @@ describe('MSW handlers cover the contract', () => {
       [IgnoredEventDto, Object.values(ignoredFixtures).flat()],
       [ConnectionDto, connectionFixtures],
       [ConnectionDto, Object.values(connectionShowcase)],
+      [ProjectConnectionItemDto, Object.values(projectConnectionItems)],
+      [RepoDto, Object.values(projectRepoLists).flatMap((list) => list ?? [])],
+      [BoardDto, Object.values(projectBoardLists).flatMap((list) => list ?? [])],
       [ProviderDto, providerFixtures],
       [RepoDto, Object.values(repoFixtures).flat()],
       [AgentDto, agentFixtures],
@@ -201,10 +207,6 @@ describe('MSW handlers cover the contract', () => {
   it('serves every GET route through its response schema', async () => {
     const run = runFixtures.find((r) => r.projectId === P && r.number === 62);
     if (!run) throw new Error('fixture run 62 missing');
-    await expect(api.connections.list()).resolves.toHaveLength(3);
-    await expect(api.connections.repos({ params: { connectionId: ids.connection.dev } })).resolves.toContainEqual(
-      expect.objectContaining({ repoPath: 'dev/demo' }),
-    );
     expect((await api.projects.list()).items.map((p) => p.name)).toEqual([
       'invoicer-api',
       'invoicer-web',
@@ -291,59 +293,236 @@ describe('providers and connections handlers (Connections page)', () => {
     expect(list.find((p) => p.id === 'jira')?.connect).toHaveLength(1);
   });
 
-  it('connects with a form method: the connection shows its account, method and who it acts as, never the secret', async () => {
-    const made = await api.connections.connectForm({
-      params: { provider: 'jira' },
-      body: {
-        method: 'api-token',
-        fields: { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', token: 'tok-1234' },
-      },
-    });
-    expect(made).toMatchObject({
-      provider: 'jira',
-      accountName: 'harbor-labs.atlassian.net',
-      health: 'working',
-      actingAs: 'kim.hale@harborlabs.dev',
-      method: { id: 'api-token', label: 'API token' },
-    });
-    expect(JSON.stringify(made)).not.toContain('tok-1234');
-    const listed = await api.connections.list();
-    expect(listed.map((c) => c.id)).toContain(made.id);
-  });
-
-  it('refuses a form connect with a missing field: 422 with a pointer for each one', async () => {
-    const refused = await rejection(
-      api.connections.connectForm({
-        params: { provider: 'jira' },
-        body: { method: 'api-token', fields: { siteUrl: 'your-team', email: '', token: '' } },
-      }),
-    );
-    expect(refused.status).toBe(422);
-    expect(refused.errors?.map((e) => e.pointer)).toEqual(['/fields/siteUrl', '/fields/email', '/fields/token']);
-  });
-
-  it('reconnects a connection that needs it with a form method: it works again', async () => {
-    const made = await api.connections.connectForm({
-      params: { provider: 'trello' },
-      body: { method: 'api-key', fields: { key: 'k', token: 't' } },
-    });
-    mockDb.state.connections = mockDb.state.connections.map((c) =>
-      c.id === made.id ? { ...c, health: 'needs_reconnect' as const } : c,
-    );
-    const answer = await api.connections.reconnect({
-      params: { connectionId: made.id },
-      body: { method: 'api-key', fields: { key: 'k2', token: 't2' } },
-    });
-    expect(answer).toMatchObject({ kind: 'connected', connection: { id: made.id, health: 'working' } });
-  });
-
   it('the connections-uninstalled-provider scenario keeps a Trello connection while Trello is gone from the providers', async () => {
     scenarios.connectionsUninstalledProvider();
-    const listed = await api.connections.list();
-    expect(listed.find((c) => c.provider === 'trello')).toMatchObject({ health: 'unavailable' });
+    expect(mockDb.state.connections.find((c) => c.provider === 'trello')).toMatchObject({ health: 'unavailable' });
     const providers = await api.providers.list();
     expect(providers.map((p) => p.id)).not.toContain('trello');
     expect(providers.map((p) => p.id)).toContain('github');
+  });
+});
+
+describe('project connection handlers (project Connections page, Repository and board)', () => {
+  const params = { projectId: P };
+  const jira = projectConnectionItems.jiraBoardOnly;
+  const github = projectConnectionItems.githubRepositoryOnly;
+
+  it('lists the project connections with what each is used for, and every scenario shape parses', async () => {
+    scenarios.projectConnections('github-and-jira');
+    const listed = await api.projectConnections.list({ params });
+    expect(listed.map((c) => [c.provider, c.usedBy])).toEqual([
+      ['github', { code: true, board: false }],
+      ['jira', { code: false, board: true }],
+    ]);
+    for (const name of [
+      'no-plugin',
+      'plugin-without-repositories',
+      'repository-only',
+      'board-only',
+      'same-connection',
+      'github-and-jira',
+      'repository-needs-reconnect',
+      'board-needs-reconnect',
+      'platform-app-needs-reconnect',
+      'webhook-pending',
+      'webhook-failing',
+    ] as const) {
+      scenarios.projectConnections(name);
+      for (const item of await api.projectConnections.list({ params })) {
+        expect(() => ProjectConnectionItemDto.parse(item)).not.toThrow();
+      }
+      const project = await api.projects.get({ params });
+      expect(Boolean(project.repoPath)).toBe(
+        [
+          'repository-only',
+          'same-connection',
+          'github-and-jira',
+          'repository-needs-reconnect',
+          'board-needs-reconnect',
+          'platform-app-needs-reconnect',
+          'webhook-pending',
+          'webhook-failing',
+        ].includes(name),
+      );
+    }
+  });
+
+  it('platform-app-needs-reconnect: an old platform-App connection serves both sides, beside a working token connection', async () => {
+    scenarios.projectConnections('platform-app-needs-reconnect');
+    const listed = await api.projectConnections.list({ params });
+    expect(listed.map((c) => [c.provider, c.method?.id ?? null, c.health, c.usedBy])).toEqual([
+      ['github', null, 'needs_reconnect', { code: true, board: true }],
+      ['github', 'api-token', 'working', { code: false, board: false }],
+    ]);
+  });
+
+  it('no plugin: the list is empty and the project has neither side', async () => {
+    scenarios.projectConnections('no-plugin');
+    await expect(api.projectConnections.list({ params })).resolves.toEqual([]);
+    await expect(api.projects.get({ params })).resolves.toMatchObject({
+      repoPath: null,
+      boardPath: null,
+      codeConnectionId: null,
+      boardConnectionId: null,
+    });
+  });
+
+  it('a plugin with no repositories lists none, and a failing list answers 500', async () => {
+    scenarios.projectConnections('plugin-without-repositories');
+    await expect(
+      api.projectConnections.repos({ params: { ...params, connectionId: projectConnectionItems.githubNotUsed.id } }),
+    ).resolves.toEqual([]);
+    scenarios.projectConnections('repository-needs-reconnect');
+    const failed = await rejection(
+      api.projectConnections.repos({
+        params: { ...params, connectionId: projectConnectionItems.githubNeedsReconnect.id },
+      }),
+    );
+    expect(failed.status).toBe(500);
+  });
+
+  it('sets the repository and the board through PATCH, then clears them with null', async () => {
+    scenarios.projectConnections('github-and-jira');
+    // The scenario already set both; clear, then set again to cover each path.
+    mockDb.state.runs = mockDb.state.runs.filter((r) => r.projectId !== P);
+    const cleared = await api.projects.update({ params, body: { repository: null, board: null } });
+    expect(cleared).toMatchObject({ repoPath: null, boardPath: null, codeConnectionId: null, boardConnectionId: null });
+    const set = await api.projects.update({
+      params,
+      body: {
+        repository: { connectionId: github.id, path: 'harbor-labs/invoicer-api' },
+        board: { connectionId: jira.id, path: 'ACME' },
+      },
+    });
+    expect(set).toMatchObject({
+      repoPath: 'harbor-labs/invoicer-api',
+      codeConnectionId: github.id,
+      boardPath: 'ACME',
+      boardConnectionId: jira.id,
+    });
+    const listed = await api.projectConnections.list({ params });
+    expect(listed.find((c) => c.id === github.id)?.usedBy).toEqual({ code: true, board: false });
+  });
+
+  it('refuses a path the connection does not list: 400 on the side', async () => {
+    scenarios.projectConnections('github-and-jira');
+    const refused = await rejection(
+      api.projects.update({ params, body: { repository: { connectionId: github.id, path: 'nobody/nothing' } } }),
+    );
+    expect(refused.status).toBe(400);
+    expect(refused.errors?.[0]?.pointer).toBe('/repository');
+  });
+
+  it('BR-20: changing, clearing or disconnecting a set side with runs in progress is a 409 with the count', async () => {
+    scenarios.projectConnections('github-and-jira');
+    mockDb.state.runs = mockDb.state.runs.map((r) => (r.projectId === P ? { ...r, status: 'running' as const } : r));
+    const count = mockDb.state.runs.filter((r) => r.projectId === P).length;
+    for (const attempt of [
+      api.projects.update({ params, body: { repository: null } }),
+      api.projects.update({ params, body: { board: { connectionId: jira.id, path: 'OPS' } } }),
+      api.projectConnections.remove({ params: { ...params, connectionId: github.id } }),
+    ]) {
+      const refused = await rejection(attempt);
+      expect(refused.status).toBe(409);
+      expect(refused.detail).toContain(`${count} runs are still in progress`);
+    }
+    // The problem body carries the count (the typed client keeps only its text).
+    const raw = await fetch(`http://localhost:3000/api/projects/${P}/connections/${github.id}`, { method: 'DELETE' });
+    expect(raw.status).toBe(409);
+    expect(await raw.json()).toMatchObject({ runsInProgress: count });
+  });
+
+  it('disconnecting a connection that serves a side clears the side, then the row is gone', async () => {
+    scenarios.projectConnections('github-and-jira');
+    mockDb.state.runs = mockDb.state.runs.filter((r) => r.projectId !== P);
+    await api.projectConnections.remove({ params: { ...params, connectionId: jira.id } });
+    await expect(api.projects.get({ params })).resolves.toMatchObject({ boardPath: null, boardConnectionId: null });
+    expect((await api.projectConnections.list({ params })).map((c) => c.id)).not.toContain(jira.id);
+  });
+
+  it('connects with a form and with the App method, which checks the setup fields it declares', async () => {
+    scenarios.projectConnections('no-plugin');
+    const made = await api.projectConnections.connect({
+      params,
+      body: {
+        provider: 'jira',
+        method: 'api-token',
+        fields: { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', token: 'tok-1' },
+      },
+    });
+    expect(JSON.stringify(made)).not.toContain('tok-1');
+    const refused = await rejection(
+      api.projectConnections.requestsCreate({
+        params,
+        body: { provider: 'github', method: 'app', setup: { appId: 'abc', slug: 'x', privateKey: '' } },
+      }),
+    );
+    expect(refused.status).toBe(422);
+    expect(refused.errors?.map((e) => e.pointer)).toEqual(['/setup/appId', '/setup/privateKey']);
+    const mismatch = await rejection(
+      api.projectConnections.requestsCreate({
+        params,
+        body: {
+          provider: 'github',
+          method: 'app',
+          setup: {
+            appId: '1234567',
+            slug: 'someone-elses',
+            privateKey: '-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----',
+          },
+        },
+      }),
+    );
+    expect(mismatch.errors?.map((e) => [e.pointer, e.detail])).toEqual([
+      ['/setup/slug', 'This slug does not match the App ID.'],
+    ]);
+    const started = await api.projectConnections.requestsCreate({
+      params,
+      body: {
+        provider: 'github',
+        method: 'app',
+        setup: {
+          appId: '1234567',
+          slug: 'harbor-labs-desk',
+          privateKey: '-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----',
+        },
+      },
+    });
+    expect(started.url).toMatch(/^https:/);
+    const listed = await api.projectConnections.list({ params });
+    expect(listed.find((c) => c.provider === 'github')?.displayValues).toEqual([
+      { label: 'App ID', value: '1234567' },
+      { label: 'App slug', value: 'harbor-labs-desk' },
+      { label: 'Private key', value: 'set' },
+    ]);
+  });
+
+  it('another project does not see a connection of this one: 404', async () => {
+    scenarios.projectConnections('github-and-jira');
+    const other = ids.project.invoicerWeb;
+    const made = await api.projectConnections.connect({
+      params,
+      body: {
+        provider: 'jira',
+        method: 'api-token',
+        fields: { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', token: 'tok-2' },
+      },
+    });
+    const refused = await rejection(
+      api.projectConnections.remove({ params: { projectId: other, connectionId: made.id } }),
+    );
+    expect(refused.status).toBe(404);
+  });
+
+  it('no repository: skills and resume answer 409 when the project has none', async () => {
+    scenarios.projectConnections('no-plugin');
+    const refused = await rejection(
+      api.skills.put({
+        params: { projectId: P, name: 'code-build' },
+        body: { body: 'x', message: 'Update code-build' },
+      }),
+    );
+    expect(refused.status).toBe(409);
   });
 });
 
@@ -512,22 +691,6 @@ describe('MSW handler semantics', () => {
     expect(res.status).toBe(400);
   });
 
-  it('connections.sync fails as the scenario says (409 reconnect, 503 later) until the GitHub sign-in clears it', async () => {
-    scenarios.githubSync('reauth');
-    const reauth = await rejection(api.connections.sync({ params: { provider: 'github' } }));
-    expect([reauth.status, reauth.type]).toEqual([409, 'urn:agentdesk:problem:provider-reauthorization-required']);
-    scenarios.githubSync('unavailable');
-    const later = await rejection(api.connections.sync({ params: { provider: 'github' } }));
-    expect([later.status, later.type]).toEqual([503, 'urn:agentdesk:problem:provider-unavailable']);
-    scenarios.githubSync('reauth');
-    await fetch('http://localhost:3000/auth/sign-in/social', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ provider: 'github', callbackURL: '/' }),
-    });
-    expect(await api.connections.sync({ params: { provider: 'github' } })).toBeInstanceOf(Array);
-  });
-
   it('creates, updates and deletes rules with a 409 on a duplicate command', async () => {
     const created = await api.rules.create({
       params: { projectId: P },
@@ -608,54 +771,43 @@ describe('MSW handler semantics', () => {
 
   it('mints the first created project id, then its agent id (e2e/mock/mock.ts FIRST_CREATED_AGENT relies on it)', async () => {
     const p = await api.projects.create({
-      body: { connectionId: ids.connection.dev, repoPath: 'dev/demo', triggerMode: 'polling' },
+      body: { triggerMode: 'polling' },
     });
     expect(p.id).toBe(ids.created(1));
     const agent = await api.agents.get({ params: { projectId: p.id } });
     expect(agent.id).toBe(ids.created(2));
   });
 
-  it('lists the boards of the seeded GitHub connection and keeps the board a project is created with', async () => {
-    const boards = await api.connections.boards({ params: { connectionId: ids.connection.harbor } });
-    expect(boards.map((b) => b.path)).toContain('harbor-labs/invoicer-web');
-    const p = await api.projects.create({
-      body: {
-        codeConnectionId: ids.connection.harbor,
-        repoPath: 'harbor-labs/payments-ledger',
-        boardConnectionId: ids.connection.harbor,
-        boardPath: 'harbor-labs/invoicer-web',
-        triggerMode: 'webhook',
-      },
-    });
-    expect(p).toMatchObject({ repoPath: 'harbor-labs/payments-ledger', boardPath: 'harbor-labs/invoicer-web' });
+  it('a project is created with neither a repository nor a board', async () => {
+    const p = await api.projects.create({ body: { triggerMode: 'webhook' } });
+    expect(p).toMatchObject({ repoPath: null, boardPath: null, codeConnectionId: null, boardConnectionId: null });
   });
 
   it('refuses a board path that the board connection does not list, as the API does', async () => {
+    const p = await api.projects.create({ body: { triggerMode: 'webhook' } });
     const err = await rejection(
-      api.projects.create({
-        body: {
-          codeConnectionId: ids.connection.harbor,
-          repoPath: 'harbor-labs/payments-ledger',
-          boardConnectionId: ids.connection.harbor,
-          boardPath: 'harbor-labs/no-such-board',
-          triggerMode: 'webhook',
-        },
+      api.projects.update({
+        params: { projectId: p.id },
+        body: { board: { connectionId: ids.connection.harbor, path: 'harbor-labs/no-such-board' } },
       }),
     );
     expect(err.status).toBe(400);
-    expect(err.errors?.[0]?.pointer).toBe('/boardPath');
+    expect(err.errors?.[0]?.pointer).toBe('/board');
   });
 
   it('creates a project at setup step agent with an agent and a connection', async () => {
     const p = await api.projects.create({
       body: {
-        connectionId: ids.connection.dev,
-        repoPath: 'dev/demo',
         triggerMode: 'polling',
         pollIntervalSeconds: 600,
       },
     });
-    expect(p).toMatchObject({ name: 'demo', setupStep: 'agent', pollIntervalSeconds: 600, counts: { needsYou: 0 } });
+    expect(p).toMatchObject({
+      name: 'New project',
+      setupStep: 'agent',
+      pollIntervalSeconds: 600,
+      counts: { needsYou: 0 },
+    });
     await expect(api.projects.connection({ params: { projectId: p.id } })).resolves.toMatchObject({
       mode: 'polling',
       polling: { intervalSeconds: 600 },
@@ -740,6 +892,49 @@ describe('MSW handler semantics', () => {
     webhookMock.missingHook = true;
     const conn = await api.projects.connection({ params: { projectId: P } });
     expect(conn.registration).toMatchObject({ status: 'failed', reason: 'no_permission' });
+  });
+
+  it('lists boards for the repository-only GitHub connection', async () => {
+    scenarios.projectConnections('repository-only');
+    const boards = await api.projectConnections.boards({
+      params: {
+        projectId: P,
+        connectionId: projectConnectionItems.githubRepositoryOnly.id,
+      },
+    });
+    expect(boards.length).toBeGreaterThan(0);
+  });
+
+  it('BR-41: Check now on a Webhook side is accepted by default and registers the hook', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    row.triggerMode = 'webhook';
+    webhookMock.missingHook = true;
+    await expect(api.projects.pollNow({ params: { projectId: P } })).resolves.toBeNull();
+    const conn = await api.projects.connection({ params: { projectId: P } });
+    expect(conn.registration.status).toBe('registered');
+  });
+
+  it('BR-41: Check now on a Webhook side whose provider refuses answers 409 with the reason and keeps the warning', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    row.triggerMode = 'webhook';
+    webhookMock.missingHook = true;
+    webhookMock.refuseRegister = true;
+    const err = await rejection(api.projects.pollNow({ params: { projectId: P } }));
+    expect(err.status).toBe(409);
+    expect(err.message).toContain('no_permission');
+    const conn = await api.projects.connection({ params: { projectId: P } });
+    expect(conn.registration.status).toBe('failed');
+  });
+
+  it('BR-41: Check now on a Webhook side with a working hook has nothing to register or poll: 409', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    row.triggerMode = 'webhook';
+    const err = await rejection(api.projects.pollNow({ params: { projectId: P } }));
+    expect(err.status).toBe(409);
+    expect(err.message).toContain('nothing to poll');
   });
 
   it('commits skills with a sha check', async () => {

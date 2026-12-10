@@ -16,12 +16,13 @@ import {
   pageOf,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
-import { API, grant, ok, runOf, waitForStatus } from './helpers';
+import { API, grant, ok, repoPathOf, runOf, waitForStatus } from './helpers';
 import {
   REPO_NEW,
   REPO_P1,
   REPO_P2,
   buildCast,
+  createFakeProject,
   disposeCast,
   disposeSecondOrg,
   openTerminal,
@@ -162,11 +163,7 @@ async function createRule(who: Actor, projectId: string): Promise<RuleDto> {
 
 /** O creates project P3 on a repo no other cast project uses (the Given "O has also created project P3"). */
 async function createP3(c: Cast): Promise<string> {
-  const res = await c.o.api.post('/api/projects', {
-    data: { connectionId: c.connectionId, repoPath: REPO_NEW, triggerMode: 'webhook' },
-  });
-  await expect2xx(res, 'projects.create P3 as owner');
-  return ProjectDto.parse(await res.json()).id;
+  return (await createFakeProject(c.o, { repoPath: REPO_NEW, triggerMode: 'webhook' })).id;
 }
 
 const skillBody = (name: string): string => `---\nname: ${name}\ndescription: Project admin check.\n---\n\n# ${name}\n`;
@@ -271,11 +268,8 @@ test.describe('BR-29: an admin on P1 only', () => {
   });
 
   test('TC-29.5: A creating a project gets 403 and no project is created', async () => {
-    const { a, o, p1, p2, connectionId } = cast;
-    await expect403(
-      await a.api.post('/api/projects', { data: { connectionId, repoPath: REPO_NEW, triggerMode: 'webhook' } }),
-      'projects.create',
-    );
+    const { a, o, p1, p2 } = cast;
+    await expect403(await a.api.post('/api/projects', { data: { triggerMode: 'webhook' } }), 'projects.create');
     expect(idsOf((await projectsOf(o)).items), 'the org still holds P1 and P2 only').toEqual([p1, p2].sort());
   });
 
@@ -286,18 +280,24 @@ test.describe('BR-29: an admin on P1 only', () => {
     expect((await projectOf(a, p1)).id).toBe(p1);
   });
 
-  test('TC-29.7: A listing connections gets 403, naming no connection', async () => {
-    const { a, o, connectionId } = cast;
+  test('TC-29.7: A listing the connections of P1 gets 200, and those of P2 gets 404, naming no connection', async () => {
+    const { a, o, p1, p2, connectionId, connectionIdP2 } = cast;
+    const own = await a.api.get(`/api/projects/${p1}/connections`);
+    expect(own.status(), await own.text()).toBe(200);
+    expect(await own.text(), 'the connection of P1 is listed').toContain(connectionId);
+
     const connections = z
       .array(ConnectionDto)
-      .parse(await ok(await o.api.get('/api/connections'), 200, 'connections.list as owner'));
-    const connection = connections.find((x) => x.id === connectionId);
-    expect(connection, 'the fake connection is listed for the owner').toBeTruthy();
+      .parse(await ok(await o.api.get(`/api/projects/${p2}/connections`), 200, 'connections.list P2 as owner'));
+    const connection = connections.find((x) => x.id === connectionIdP2);
+    expect(connection, 'the fake connection of P2 is listed for the owner').toBeTruthy();
 
-    await expect403Naming(await a.api.get('/api/connections'), 'connections.list', [
-      connectionId,
-      connection?.accountName ?? '',
-    ]);
+    const other = await a.api.get(`/api/projects/${p2}/connections`);
+    const text = await other.text();
+    expect(other.status(), `projectConnections.list P2: ${text}`).toBe(404);
+    for (const leak of [connectionIdP2, connection?.accountName ?? '']) {
+      expect(text, 'the refusal names no connection of P2').not.toContain(leak);
+    }
   });
 });
 
@@ -497,7 +497,7 @@ test.describe('BR-3: an admin of P1 only gets not found on P2', () => {
     const p2 = await projectOf(cast.o, cast.p2);
     await cast.a.page.goto(`/o/${cast.slug}/p/${cast.p2}/desk/rules`);
     await expect(notFound(cast.a.page)).toBeVisible();
-    await expect(cast.a.page.locator('body')).not.toContainText(p2.repoPath);
+    await expect(cast.a.page.locator('body')).not.toContainText(repoPathOf(p2));
     await expect(cast.a.page.locator('body')).not.toContainText(p2.name);
     await expect(cast.a.page.getByRole('heading', { name: 'Routing rules' })).toHaveCount(0);
   });

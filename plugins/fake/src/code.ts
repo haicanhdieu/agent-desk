@@ -97,6 +97,11 @@ export function createCodePart(store: FakeStore, deps: CodeDeps): CodePart {
 
     async mintWorkspaceToken(ctx) {
       await store.assertActive(ctx.externalId);
+      const identity = ctx.credential.identity;
+      await store.recordMint({
+        connectionId: ctx.connectionId,
+        identity: typeof identity === 'string' ? identity : '',
+      });
       return { token: 'fake-workspace-token', expiresAt: new Date(deps.now().getTime() + TOKEN_TTL_MS).toISOString() };
     },
 

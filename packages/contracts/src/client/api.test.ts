@@ -72,9 +72,20 @@ describe('createApi', () => {
     expect(err.requestId).toBe('req-1');
   });
 
+  it('carries the runs-in-progress count of a 409 on the ApiError', async () => {
+    const res = json(
+      { type: 'urn:agentdesk:problem:runs-in-progress', title: 'Conflict', status: 409, runsInProgress: 2 },
+      { status: 409, headers: { 'content-type': 'application/problem+json' } },
+    );
+    const api = createApi({ fetch: mockFetch(res) });
+    const err = await api.rules.remove({ params: { ruleId: R } }).catch((e: unknown) => e);
+    if (!(err instanceof ApiError)) throw new Error('unreachable');
+    expect(err.runsInProgress).toBe(2);
+  });
+
   it('network failure becomes ApiError status 0', async () => {
     const api = createApi({ fetch: mockFetch(new TypeError('offline')) });
-    const err = await api.connections.list().catch((e: unknown) => e);
+    const err = await api.providers.list().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 0 });
   });
@@ -83,13 +94,13 @@ describe('createApi', () => {
     const onUnauthorized = vi.fn();
     const res = json({ type: 'unauthorized', title: 'Unauthorized', status: 401 }, { status: 401 });
     const api = createApi({ fetch: mockFetch(res), onUnauthorized });
-    await expect(api.connections.list()).rejects.toMatchObject({ status: 401 });
+    await expect(api.providers.list()).rejects.toMatchObject({ status: 401 });
     expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 
   it('non-problem error body still yields ApiError', async () => {
     const api = createApi({ fetch: mockFetch(new Response('boom', { status: 502 })) });
-    await expect(api.connections.list()).rejects.toMatchObject({ status: 502 });
+    await expect(api.providers.list()).rejects.toMatchObject({ status: 502 });
   });
 
   it('parse true rejects mismatching responses; false passes through', async () => {

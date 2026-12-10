@@ -28,7 +28,8 @@ import { RunnerSizeSchema } from './resources';
 export const ProjectDto = z.object({
   id: Id,
   name: z.string(),
-  repoPath: z.string(),
+  /** The repository path on its provider; null when the project has no repository. */
+  repoPath: z.string().nullable(),
   /** The connected repository's home URL in a browser; null when the provider gave no safe URL. */
   repoUrl: z.string().url().nullable(),
   /** Provider-built URL prefix ending at the default branch's file path, to which a skill path is appended; null when unknown. */
@@ -37,12 +38,14 @@ export const ProjectDto = z.object({
   defaultBranch: z.string().nullable(),
   /** Provider of the code connection that grants access to the repo; null when the connection is missing. */
   codeProvider: Provider.nullable(),
-  codeConnectionId: Id,
-  boardConnectionId: Id,
+  /** The connection of the repository side; null when the project has no repository. */
+  codeConnectionId: Id.nullable(),
+  /** The connection of the board side; null when the project has no board. */
+  boardConnectionId: Id.nullable(),
   /** Provider of the board connection; null when the connection is missing. */
   boardProvider: Provider.nullable(),
   /** The board's path on its provider (the repository path when the board is the code host's own). */
-  boardPath: z.string(),
+  boardPath: z.string().nullable(),
   codeHealth: ConnectionHealth,
   boardHealth: ConnectionHealth,
   /** Account name of the board connection; null when unknown. */
@@ -76,31 +79,20 @@ export const ProjectDto = z.object({
 });
 export type ProjectDto = z.infer<typeof ProjectDto>;
 
-export const CreateProjectRequest = z
-  .object({
-    name: z.string().min(1).optional(),
-    codeConnectionId: Id.optional(),
-    /** Deprecated alias of `codeConnectionId`. */
-    connectionId: Id.optional(),
-    repoPath: z.string().min(1),
-    boardConnectionId: Id.optional(),
-    boardPath: z.string().min(1).optional(),
-    triggerMode: TriggerMode.optional(),
-    pollIntervalSeconds: PollInterval.optional(),
-    codeTriggerMode: TriggerMode.optional(),
-    codePollIntervalSeconds: PollInterval.optional(),
-  })
-  .refine((v) => (v.codeConnectionId === undefined) !== (v.connectionId === undefined), {
-    message: 'Send exactly one of codeConnectionId and connectionId',
-    path: ['codeConnectionId'],
-  })
-  .refine((v) => (v.boardConnectionId === undefined) === (v.boardPath === undefined), {
-    message: 'Send boardConnectionId and boardPath together or not at all',
-    path: ['boardPath'],
-  });
+export const CreateProjectRequest = z.object({
+  name: z.string().min(1).optional(),
+  triggerMode: TriggerMode.optional(),
+  pollIntervalSeconds: PollInterval.optional(),
+  codeTriggerMode: TriggerMode.optional(),
+  codePollIntervalSeconds: PollInterval.optional(),
+});
 export type CreateProjectRequest = z.infer<typeof CreateProjectRequest>;
 
 const RUNS_PER_TICKET_MESSAGE = 'Runs per ticket must be a whole number from 0 to 50 (0 is unlimited)';
+
+/** A project side: a connection of the project and a path on its provider. */
+export const SideTarget = z.object({ connectionId: Id, path: z.string().min(1) });
+export type SideTarget = z.infer<typeof SideTarget>;
 
 export const UpdateProjectRequest = z.object({
   name: z.string().min(1).optional(),
@@ -146,6 +138,10 @@ export const UpdateProjectRequest = z.object({
     .max(AGENT_AUTO_RESUME_MAX_MAX, { message: 'Automatic resumes must be between 0 and 10' })
     .optional(),
   setupStep: SetupStep.optional(),
+  /** Set, switch or (null) clear the repository side. */
+  repository: SideTarget.nullable().optional(),
+  /** Set, switch or (null) clear the board side. */
+  board: SideTarget.nullable().optional(),
 });
 export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequest>;
 

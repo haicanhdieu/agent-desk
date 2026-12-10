@@ -6,7 +6,6 @@ import {
   AMPLE_LIMITS,
   API,
   asPlatformAdmin,
-  connectFake,
   connectFakeBoard,
   createOrg,
   createProjectWith,
@@ -42,6 +41,8 @@ interface World {
   otherOrgAdmin: Actor;
   /** Org A's connection `Fake account 4`, used by the project the project admin administers. */
   connectionId: string;
+  /** The project that holds `connectionId`. */
+  projectId: string;
 }
 
 let world: World | undefined;
@@ -79,13 +80,15 @@ test.beforeAll(async ({ browser, request }) => {
 
     const admin = await join(org.id, 'admin', 'admin', { type: 'org' });
     // Given: a connection of org A and a project on it, so a project-only admin exists.
-    const connection = await connectFake(admin.page, 'app', 4);
-    const { projectId } = await createProjectWith(admin.page, { code: connection, repo: 'dev/demo-2' });
+    const { projectId, code: connection } = await createProjectWith(admin.page, {
+      connect: { method: 'app', account: 4 },
+      repo: 'dev/demo-2',
+    });
     const member = await join(org.id, 'member', 'member', { type: 'org' });
     const viewer = await join(org.id, 'viewer', 'viewer', { type: 'org' });
     const projectAdmin = await join(org.id, 'padmin', 'admin', { type: 'project', projectIds: [projectId] });
     const otherOrgAdmin = await join(other.id, 'other', 'admin', { type: 'org' });
-    world = { pa, slug, admin, member, viewer, projectAdmin, otherOrgAdmin, connectionId: connection.id };
+    world = { pa, slug, admin, member, viewer, projectAdmin, otherOrgAdmin, connectionId: connection.id, projectId };
   } catch (error) {
     await Promise.all(contexts.map((c) => c.close().catch(() => null)));
     await pa.dispose();
@@ -284,7 +287,7 @@ test('TC-11.1: a saved secret is not shown again in the dialog or the API', asyn
   const { page } = w().admin;
   const email = `tc111-${tag}@board.test`;
   const secret = `fake-secret-known-${randomBytes(6).toString('hex')}`;
-  await connectFakeBoard(page, { site: BOARD_SITE, email, apiKey: secret });
+  await connectFakeBoard(page, w().projectId, { site: BOARD_SITE, email, apiKey: secret });
 
   await openConnections(page);
   const row = rows(page, 'Fake Board').filter({ hasText: email });

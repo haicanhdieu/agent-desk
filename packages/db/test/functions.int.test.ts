@@ -62,17 +62,23 @@ describe('resolveProjects', () => {
     await client.connect();
     try {
       await client.query('begin');
+      await client.query(`select set_config('app.org_id', $1, true)`, [ORG_A]);
+      const proj = await client.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'cross', '', null, null) returning id`,
+        [ORG_A],
+      );
       await client.query(`select set_config('app.org_id', $1, true)`, [ORG_B]);
       const conn = await client.query<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'fake', '{"code":true,"board":true}', 'acct-cross', 'acct') returning id`,
-        [ORG_B],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake', '{"code":true,"board":true}', 'acct-cross', 'acct', $2) returning id`,
+        [ORG_B, proj.rows[0]?.id],
       );
       await client.query(`select set_config('app.org_id', $1, true)`, [ORG_A]);
       await client.query(
-        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-         values ($1, 'cross', 'dev/cross', $2, $2)`,
-        [ORG_A, conn.rows[0]?.id],
+        `update projects set repo_path = 'dev/cross', board_path = 'dev/cross', code_connection_id = $2, board_connection_id = $2
+         where id = $1`,
+        [proj.rows[0]?.id, conn.rows[0]?.id],
       );
       await client.query('commit');
     } finally {
@@ -94,15 +100,21 @@ describe('resolveProjects with one installation linked by two orgs', () => {
       await client.query('begin');
       await client.query(`select set_config('app.org_id', $1, true)`, [ORG_B]);
       // Same provider + external id as org A's connection: allowed, it is a different org.
-      const conn = await client.query<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'fake', '{"code":true,"board":true}', 'acct-1', 'acct') returning id`,
+      const proj = await client.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'shared', '', null, null) returning id`,
         [ORG_B],
       );
+      const projectId = proj.rows[0]?.id;
+      const conn = await client.query<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake', '{"code":true,"board":true}', 'acct-1', 'acct', $2) returning id`,
+        [ORG_B, projectId],
+      );
       await client.query(
-        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-         values ($1, 'shared', 'dev/demo', $2, $2)`,
-        [ORG_B, conn.rows[0]?.id],
+        `update projects set repo_path = 'dev/demo', board_path = 'dev/demo', code_connection_id = $2, board_connection_id = $2
+         where id = $1`,
+        [projectId, conn.rows[0]?.id],
       );
       await client.query('commit');
       // The same org cannot link it twice.
@@ -110,9 +122,9 @@ describe('resolveProjects with one installation linked by two orgs', () => {
       await client.query(`select set_config('app.org_id', $1, true)`, [ORG_B]);
       await expect(
         client.query(
-          `insert into connections (org_id, provider, capabilities, external_id, account_name)
-           values ($1, 'fake', '{"code":true,"board":true}', 'acct-1', 'acct')`,
-          [ORG_B],
+          `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+           values ($1, 'fake', '{"code":true,"board":true}', 'acct-1', 'acct', $2)`,
+          [ORG_B, projectId],
         ),
       ).rejects.toMatchObject({ code: '23505' });
       await client.query('rollback');
@@ -149,13 +161,22 @@ describe('resolveProjects by side', () => {
     const client = new pg.Client({ connectionString: pgx.ownerUrl });
     await client.connect();
     try {
+      await client.query('begin');
+      await client.query(`select set_config('app.org_id', $1, true)`, [orgId]);
+      const p = await client.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id)
+         values ($1, 'split', '', '', null, null) returning id`,
+        [orgId],
+      );
+      const projectId = p.rows[0]?.id ?? '';
+      await client.query('commit');
       const conn = async (org: string, [provider, ext]: [string, string]) => {
         await client.query('begin');
         await client.query(`select set_config('app.org_id', $1, true)`, [org]);
         const r = await client.query<{ id: string }>(
-          `insert into connections (org_id, provider, capabilities, external_id, account_name)
-           values ($1, $2, '{"code":true,"board":true}', $3, 'acct') returning id`,
-          [org, provider, ext],
+          `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+           values ($1, $2, '{"code":true,"board":true}', $3, 'acct', $4) returning id`,
+          [org, provider, ext, projectId],
         );
         await client.query('commit');
         return r.rows[0]?.id;
@@ -164,13 +185,13 @@ describe('resolveProjects by side', () => {
       const boardId = await conn(o.boardOrg ?? orgId, o.board);
       await client.query('begin');
       await client.query(`select set_config('app.org_id', $1, true)`, [orgId]);
-      const p = await client.query<{ id: string }>(
-        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id)
-         values ($1, 'split', $2, $3, $4, $5) returning id`,
-        [orgId, o.repo, o.boardPath, codeId, boardId],
+      await client.query(
+        `update projects set repo_path = $2, board_path = $3, code_connection_id = $4, board_connection_id = $5
+         where id = $1`,
+        [projectId, o.repo, o.boardPath, codeId, boardId],
       );
       await client.query('commit');
-      return p.rows[0]?.id ?? '';
+      return projectId;
     } finally {
       await client.end();
     }

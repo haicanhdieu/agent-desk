@@ -1,0 +1,169 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { setupConnections } from '@/mocks/dto/boards';
+import { projectConnectionItems } from '@/mocks/dto/connections';
+import { providerFixtures } from '@/mocks/dto/providers';
+import { SidePicker, type SidePickerProps } from './SidePicker';
+
+const { githubBoth, jiraBoardOnly, githubRepositoryOnly, githubNeedsReconnect, trelloUnavailable } =
+  projectConnectionItems;
+const all = [githubBoth, jiraBoardOnly, githubRepositoryOnly, githubNeedsReconnect, trelloUnavailable];
+const repos = [
+  { path: 'harbor-labs/invoicer-api', label: 'harbor-labs/invoicer-api' },
+  { path: 'harbor-labs/invoicer-web', label: 'harbor-labs/invoicer-web' },
+];
+
+const props = (over: Partial<SidePickerProps> = {}): SidePickerProps => ({
+  side: 'code',
+  connections: all,
+  providers: providerFixtures,
+  value: { connectionId: githubBoth.id, path: null },
+  items: { state: 'ready', list: repos },
+  onConnectionChange: vi.fn(),
+  onPathChange: vi.fn(),
+  ...over,
+});
+
+describe('SidePicker', () => {
+  it('BR-17: the Repository picker offers only connections that have the repository type', () => {
+    render(<SidePicker {...props()} />);
+    const options = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['GitHub · harbor-labs', 'GitHub · harbor-labs', 'GitHub · harbor-labs']);
+    expect(screen.queryByRole('option', { name: /Jira/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Trello/ })).toBeNull();
+  });
+
+  it('BR-17: the Board picker offers only connections that have the board type', () => {
+    const codeOnly = { ...setupConnections.githubCodeOnly, usedBy: { code: true, board: false } };
+    render(
+      <SidePicker
+        {...props({
+          side: 'board',
+          connections: [...all, codeOnly],
+          value: { connectionId: jiraBoardOnly.id, path: null },
+        })}
+      />,
+    );
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(5);
+    expect(screen.getByRole('option', { name: 'Jira · harbor-labs.atlassian.net' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Trello · Harbor Labs' })).toBeInTheDocument();
+    expect(options.map((o) => o.getAttribute('value'))).not.toContain(codeOnly.id);
+  });
+
+  it('lists the repositories as a radio group and reports the pick', async () => {
+    const onPathChange = vi.fn();
+    render(<SidePicker {...props({ onPathChange })} />);
+    expect(screen.getByRole('combobox', { name: 'Connected plugin' })).toHaveValue(githubBoth.id);
+    const group = screen.getByRole('radiogroup', { name: 'Repository' });
+    expect(group).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    expect(onPathChange).toHaveBeenCalledWith('harbor-labs/invoicer-web');
+  });
+
+  it('preselects the current path', () => {
+    render(<SidePicker {...props({ value: { connectionId: githubBoth.id, path: 'harbor-labs/invoicer-api' } })} />);
+    expect(screen.getByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'harbor-labs/invoicer-web' })).not.toBeChecked();
+  });
+
+  it('BR-53: a plugin change empties the choice and the old list is gone', async () => {
+    const lists: Record<string, SidePickerProps['items']> = {
+      [githubBoth.id]: { state: 'ready', list: repos },
+      [githubRepositoryOnly.id]: { state: 'ready', list: [{ path: 'other/repo', label: 'other/repo' }] },
+    };
+    function Harness() {
+      const [value, setValue] = useState<SidePickerProps['value']>({
+        connectionId: githubBoth.id,
+        path: 'harbor-labs/invoicer-api',
+      });
+      return (
+        <SidePicker
+          {...props({
+            value,
+            items: lists[value.connectionId ?? ''] ?? { state: 'loading', list: [] },
+            onConnectionChange: (id) => setValue({ connectionId: id, path: null }),
+            onPathChange: (path) => setValue((cur) => ({ ...cur, path })),
+          })}
+        />
+      );
+    }
+    render(<Harness />);
+    expect(screen.getByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeChecked();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Connected plugin' }), githubRepositoryOnly.id);
+    expect(screen.queryByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeNull();
+    expect(screen.getByRole('radio', { name: 'other/repo' })).not.toBeChecked();
+  });
+
+  it('empties the path itself when the plugin changes', async () => {
+    const onConnectionChange = vi.fn();
+    const onPathChange = vi.fn();
+    render(<SidePicker {...props({ onConnectionChange, onPathChange })} />);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Connected plugin' }), githubRepositoryOnly.id);
+    expect(onConnectionChange).toHaveBeenCalledWith(githubRepositoryOnly.id);
+    expect(onPathChange).toHaveBeenCalledWith('');
+  });
+
+  it('a name with markup renders as text', () => {
+    const { container } = render(
+      <SidePicker
+        {...props({ items: { state: 'ready', list: [{ path: 'x', label: '<img src=x onerror=alert(1)>' }] } })}
+      />,
+    );
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+  });
+
+  it('loading: a busy status and no list', () => {
+    render(<SidePicker {...props({ items: { state: 'loading', list: [] } })} />);
+    expect(screen.getByRole('status', { name: 'Loading repositories' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+
+  it('error: says the list could not be loaded', () => {
+    render(<SidePicker {...props({ items: { state: 'error', list: [] } })} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load repositories');
+  });
+
+  it('empty repositories: names it and gives the hint', () => {
+    render(<SidePicker {...props({ items: { state: 'ready', list: [] } })} />);
+    expect(screen.getByText('No repositories found')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This plugin has no repository this project can use. Check what the connection can access, then try again.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('empty boards: the same hint for a board', () => {
+    render(
+      <SidePicker
+        {...props({
+          side: 'board',
+          value: { connectionId: jiraBoardOnly.id, path: null },
+          items: { state: 'ready', list: [] },
+        })}
+      />,
+    );
+    expect(screen.getByText('No boards found')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'This plugin has no board this project can use. Check what the connection can access, then try again.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('a connection that needs reconnect shows the notice and no list', () => {
+    render(<SidePicker {...props({ value: { connectionId: githubNeedsReconnect.id, path: null } })} />);
+    expect(screen.getByText('Needs reconnect')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+
+  it('an unavailable connection shows the notice and no list', () => {
+    render(<SidePicker {...props({ side: 'board', value: { connectionId: trelloUnavailable.id, path: null } })} />);
+    expect(screen.getByText('Trello is unavailable')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+});

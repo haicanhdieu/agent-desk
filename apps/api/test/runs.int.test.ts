@@ -28,7 +28,7 @@ import type {
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir, installFake, makeProject } from './helpers/fixtures';
+import { freshStateDir, installFake, makeProject, seedProjectWithConnections } from './helpers/fixtures';
 import { insertManyUsage, insertUsage, makeUsageEntry, type UsageInsert } from './helpers/usage';
 import { usageFor } from '../src/runs/run-usage';
 
@@ -45,7 +45,13 @@ beforeAll(async () => {
   bobOrgId = (await createOrg(t, 'Bob', 'bob')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
   bob = await inviteAndLogin(t, bobOrgId, 'bob', 'owner', { type: 'org' });
-  projectId = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+  const conn = await installFake(t, alice);
+  const made = await makeProject(t, alice, conn);
+  projectId = made.projectId;
+  // makeProject answers a project with no sides: give it the connection for both, as a connected project has.
+  await withOrg(t.db, orgId, (tx) =>
+    tx.update(projects).set({ codeConnectionId: conn, repoPath: made.repoPath }).where(eq(projects.id, projectId)),
+  );
 });
 afterAll(async () => {
   await t.close();
@@ -339,33 +345,29 @@ describe('run reads', () => {
   });
 
   it('a run DTO names the ticket provider by side and carries the change request as ref, url and provider', async () => {
-    const providers = await withOrg(t.db, orgId, async (tx) => {
-      const [p] = await tx
-        .select({ id: projects.boardConnectionId, code: projects.codeConnectionId })
-        .from(projects)
-        .where(eq(projects.id, projectId));
-      if (!p) throw new Error('no project');
-      const [board] = await tx
-        .select({ provider: connections.provider })
-        .from(connections)
-        .where(eq(connections.id, p.id));
-      const [code] = await tx
-        .select({ provider: connections.provider })
-        .from(connections)
-        .where(eq(connections.id, p.code));
-      return { board: board?.provider, code: code?.provider };
-    });
-    const none = await insertRun({ ticketSide: 'board' });
+    // A project whose board and repository are different plugins, so the side picks the provider.
+    const providers = { board: 'fake-board', code: 'fake-code' };
+    const projectId = (
+      await seedProjectWithConnections(t.db, {
+        orgId,
+        code: { provider: providers.code, path: 'dev/a' },
+        board: { provider: providers.board, path: 'dev/a' },
+      })
+    ).projectId;
+    const none = await insertRun({ ticketSide: 'board' }, projectId);
     expect(expectContract('runs.get', await get(`/api/runs/${none.id}`))).toMatchObject({
       ticketSide: 'board',
       ticketProvider: providers.board,
       changeRequest: null,
     });
-    const onCode = await insertRun({
-      ticketSide: 'code',
-      changeRequestRef: '!7',
-      changeRequestUrl: 'https://git.example.com/a/b/-/merge_requests/7',
-    });
+    const onCode = await insertRun(
+      {
+        ticketSide: 'code',
+        changeRequestRef: '!7',
+        changeRequestUrl: 'https://git.example.com/a/b/-/merge_requests/7',
+      },
+      projectId,
+    );
     expect(expectContract('runs.get', await get(`/api/runs/${onCode.id}`))).toMatchObject({
       ticketSide: 'code',
       ticketProvider: providers.code,
@@ -1794,6 +1796,170 @@ describe('runs list linkedTickets', () => {
   });
 });
 
+describe('runs after the repository changed (BR-10, BR-38, BR-43)', () => {
+  const later = () => new Date(Date.now() + 3_600_000);
+  const REFUSAL = "this run's repository is no longer the project's";
+
+  /** A fresh project with its own agent credential; the run is stamped with the repository it started in. */
+  async function stoppedRun(stamp: 'same' | 'other-path' | 'other-connection' | 'none') {
+    const conn = await installFake(t, alice);
+    const { projectId: pid, repoPath } = await makeProject(t, alice, conn);
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: conn, repoPath }).where(eq(projects.id, pid)),
+    );
+    const agentId = (
+      await withOrg(t.db, orgId, (tx) => tx.select({ id: agents.id }).from(agents).where(eq(agents.projectId, pid)))
+    )[0]?.id;
+    if (!agentId) throw new Error('no agent');
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(agents)
+        .set({ credentialSecretName: 'org-x-agent-y', credentialType: 'api_key' })
+        .where(eq(agents.id, agentId)),
+    );
+    const [project] = await withOrg(t.db, orgId, (tx) => tx.select().from(projects).where(eq(projects.id, pid)));
+    if (!project?.codeConnectionId) throw new Error('project has no code side');
+    const stampOf = {
+      same: { codeConnectionId: project.codeConnectionId, repoPath: project.repoPath },
+      'other-path': { codeConnectionId: project.codeConnectionId, repoPath: 'dev/earlier' },
+      'other-connection': { codeConnectionId: randomUUID(), repoPath: project.repoPath },
+      none: {},
+    }[stamp];
+    const run = await insertRun(
+      { status: 'paused', workflowId: 'run-x', agentId, sessionExpiresAt: later(), ...stampOf },
+      pid,
+    );
+    return { pid, run, project };
+  }
+
+  it('BR-10: a run whose repository switched is refused, nothing is sent, the run stays stopped', async () => {
+    const { run } = await stoppedRun('other-path');
+    t.temporal.reset();
+    const res = await post(`/api/runs/${run.id}/resume`);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ detail: REFUSAL });
+    expect(t.temporal.callsOfKind('update')).toEqual([]);
+    expect((await get(`/api/runs/${run.id}`)).json()).toMatchObject({ status: 'paused' });
+  });
+
+  it('BR-10: a run started on another connection is refused', async () => {
+    const { run } = await stoppedRun('other-connection');
+    t.temporal.reset();
+    const res = await post(`/api/runs/${run.id}/resume`);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ detail: REFUSAL });
+    expect(t.temporal.callsOfKind('update')).toEqual([]);
+  });
+
+  it('BR-10: a run whose repository was disconnected is refused', async () => {
+    const { pid, run } = await stoppedRun('same');
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: null, repoPath: '' }).where(eq(projects.id, pid)),
+    );
+    t.temporal.reset();
+    const res = await post(`/api/runs/${run.id}/resume`);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ detail: REFUSAL });
+    expect(t.temporal.callsOfKind('update')).toEqual([]);
+  });
+
+  it('BR-10: the same repository re-selected resumes', async () => {
+    const { pid, run, project } = await stoppedRun('same');
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: null, repoPath: '' }).where(eq(projects.id, pid)),
+    );
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(projects)
+        .set({ codeConnectionId: project.codeConnectionId, repoPath: project.repoPath })
+        .where(eq(projects.id, pid)),
+    );
+    t.temporal.reset();
+    expect((await post(`/api/runs/${run.id}/resume`)).statusCode).toBe(204);
+    expect(t.temporal.callsOfKind('update')).toHaveLength(1);
+  });
+
+  it('BR-10: a run that never started has no stamp and resumes', async () => {
+    const { run } = await stoppedRun('none');
+    t.temporal.reset();
+    expect((await post(`/api/runs/${run.id}/resume`)).statusCode).toBe(204);
+  });
+
+  it('BR-38: after a switch to another provider a run keeps its own change request provider and ticket URL; with no repository and no board it is still listed and read', async () => {
+    const { pid, run } = await stoppedRun('other-path');
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(runs)
+        .set({
+          changeRequestRef: '7',
+          changeRequestUrl: 'https://example.test/pr/7',
+          ticketUrl: 'https://example.test/issues/1',
+          ticketSide: 'code',
+        })
+        .where(eq(runs.id, run.id)),
+    );
+    const before = (await get(`/api/runs/${run.id}`)).json() as RunDto;
+    expect(before).toMatchObject({
+      ticketProvider: 'fake',
+      changeRequest: { provider: 'fake', url: 'https://example.test/pr/7' },
+    });
+    // The project moves its repository to a connection of another provider.
+    const [other] = await withOrg(t.db, orgId, (tx) =>
+      tx
+        .insert(connections)
+        .values({
+          orgId,
+          provider: 'github',
+          externalId: `switch-${randomUUID()}`,
+          accountName: 'acme',
+          capabilities: { code: true, board: true },
+          ownerProjectId: pid,
+        })
+        .returning({ id: connections.id }),
+    );
+    if (!other) throw new Error('no connection');
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: other.id, repoPath: 'acme/other' }).where(eq(projects.id, pid)),
+    );
+    const one = await get(`/api/runs/${run.id}`);
+    expect(one.statusCode, one.body).toBe(200);
+    expect(one.json()).toMatchObject({
+      ticket: { url: 'https://example.test/issues/1' },
+      ticketProvider: 'fake',
+      changeRequest: { provider: 'fake', url: 'https://example.test/pr/7' },
+    });
+    const switched = await listRuns('', pid);
+    const item = (expectContract('runs.list', switched) as RunListResponse).items.find((i) => i.id === run.id);
+    expect(item).toMatchObject({ ticketProvider: 'fake', changeRequest: { provider: 'fake' } });
+    // The stamped connection is deleted (a disconnect, then a reconnect): the stamp has no foreign key, so the run
+    // falls back to the repository the project uses now instead of reading 'unknown'.
+    await withOrg(t.db, orgId, async (tx) => {
+      await tx.update(projects).set({ boardConnectionId: null, boardPath: '' }).where(eq(projects.id, pid));
+      await tx.delete(connections).where(eq(connections.id, run.codeConnectionId ?? ''));
+    });
+    const orphaned = await get(`/api/runs/${run.id}`);
+    expect(orphaned.statusCode, orphaned.body).toBe(200);
+    expect(orphaned.json()).toMatchObject({
+      ticketProvider: 'github',
+      changeRequest: { provider: 'github', url: 'https://example.test/pr/7' },
+    });
+    // Then the project has no repository and no board at all: the run is still listed and read with its ticket.
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(projects)
+        .set({ codeConnectionId: null, boardConnectionId: null, repoPath: '', boardPath: '' })
+        .where(eq(projects.id, pid)),
+    );
+    const list = await listRuns('', pid);
+    expect(list.statusCode, list.body).toBe(200);
+    expect((expectContract('runs.list', list) as RunListResponse).items.map((i) => i.id)).toContain(run.id);
+    const read = await get(`/api/runs/${run.id}`);
+    expect(read.statusCode, read.body).toBe(200);
+    expect(read.json()).toMatchObject({ ticket: { ref: run.ticketRef } });
+    expect((await get(`/api/projects/${pid}/runs/stats?since=2026-01-01T00:00:00.000Z`)).statusCode).toBe(200);
+  });
+});
+
 describe('run controls by role, scope and ownership', () => {
   const CONTROLS = ['cancel', 'stop', 'finish', 'resume'] as const;
   const later = () => new Date(Date.now() + 3_600_000);
@@ -1911,10 +2077,21 @@ describe('run controls by role, scope and ownership', () => {
         method: 'POST',
         url: '/api/projects',
         headers: { cookie: alice },
-        payload: { connectionId: await installFake(t, alice), repoPath: 'dev/p-0', triggerMode: 'polling' },
+        payload: { triggerMode: 'polling', codeTriggerMode: 'polling' },
       });
       if (res.statusCode !== 201) throw new Error(`polling project create failed: ${res.body}`);
       pollingId = (res.json() as { id: string }).id;
+      // BR-22: a new project has no sides; the repository is set on its own, on a Polling side.
+      const set = await t.app.inject({
+        method: 'PATCH',
+        url: `/api/projects/${pollingId}`,
+        headers: { cookie: alice },
+        payload: {
+          repository: { connectionId: await installFake(t, alice, pollingId), path: 'dev/p-0' },
+          codeTriggerMode: 'polling',
+        },
+      });
+      if (set.statusCode !== 200) throw new Error(`polling project repository failed: ${set.body}`);
       const scope = { type: 'project' as const, projectIds: [pollingId] };
       pollMember = await inviteAndLogin(t, orgId, 'rbac-poll-b', 'member', scope);
       pollViewer = await inviteAndLogin(t, orgId, 'rbac-poll-v', 'viewer', scope);

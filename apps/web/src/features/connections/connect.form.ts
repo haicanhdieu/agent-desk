@@ -1,4 +1,5 @@
-import type { ConnectFieldDto, ConnectFormRequest, ProviderDto } from '@agentdesk/contracts';
+import { SECRET_FILE_MAX_BYTES } from '@agentdesk/contracts';
+import type { ConnectFieldDto, ConnectFormRequest, ConnectMethodDto, ProviderDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { z } from 'zod';
 
@@ -51,7 +52,7 @@ export function connectFieldErrors(provider: ProviderDto, request: ConnectFormRe
   return errors;
 }
 
-const FIELD_POINTER = /^\/fields\/([^/]+)$/;
+const FIELD_POINTER = /^\/(?:fields|setup)\/([^/]+)$/;
 
 /** A failed request's problem+json pointers into `fields`, by field key; anything else is the form's own error. */
 export function fieldErrorsFromProblem(error: unknown): Record<string, string> {
@@ -60,6 +61,55 @@ export function fieldErrorsFromProblem(error: unknown): Record<string, string> {
   for (const err of error.errors ?? []) {
     const key = FIELD_POINTER.exec(err.pointer)?.[1];
     if (key !== undefined) errors[key] ??= err.detail;
+  }
+  return errors;
+}
+
+/** A file the person picked for a `secret-file` field: its size and the text read in the browser. */
+export interface SetupFile {
+  size: number;
+  text: string;
+}
+
+/** True when `pattern` (a plugin-declared regular expression) matches; a pattern that does not compile is left to the server. */
+function matches(pattern: string | undefined, text: string): boolean {
+  if (pattern === undefined) return true;
+  try {
+    return new RegExp(pattern).test(text);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * What is wrong with the setup fields of a redirect method, by field key, in the plugin's own words
+ * (`messages.required` and `messages.invalid`). Empty when the method has no setup or every field passes.
+ */
+export function setupFieldErrors(
+  method: ConnectMethodDto,
+  values: Record<string, string>,
+  files: Record<string, SetupFile | undefined>,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (method.kind !== 'redirect') return errors;
+  for (const field of method.setup ?? []) {
+    const required = field.messages?.required ?? `Enter ${field.label}.`;
+    const invalid = field.messages?.invalid ?? `Check ${field.label}.`;
+    if (field.type === 'secret-file') {
+      const file = files[field.key];
+      if (file === undefined) {
+        if (field.optional !== true) errors[field.key] = required;
+      } else if (file.size > (field.maxBytes ?? SECRET_FILE_MAX_BYTES) || !matches(field.pattern, file.text)) {
+        errors[field.key] = invalid;
+      }
+      continue;
+    }
+    const value = (values[field.key] ?? '').trim();
+    if (value === '') {
+      if (field.optional !== true) errors[field.key] = required;
+    } else if (!matches(field.pattern, value)) {
+      errors[field.key] = invalid;
+    }
   }
   return errors;
 }

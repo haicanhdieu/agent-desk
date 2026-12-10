@@ -22,7 +22,7 @@ const tab = (page: Page, name: string): Locator => mainNav(page).getByRole('link
 // Org, project and run pages are on the shell: the org entries are in the org menu, and the old tab bar is gone.
 const orgMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Organization menu' });
 const menuLink = (page: Page, name: string): Locator => orgMenu(page).getByRole('link', { name, exact: true });
-const FULL_MENU = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
+const FULL_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
 const bar = (page: Page): Locator => page.getByRole('banner');
 
 test.describe('BR-43: top-bar tabs per level', () => {

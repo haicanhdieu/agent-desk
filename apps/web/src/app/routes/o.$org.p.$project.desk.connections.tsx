@@ -1,0 +1,327 @@
+import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
+import { ProviderId } from '@agentdesk/contracts';
+import { ApiError } from '@agentdesk/contracts/client';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { createFileRoute, Outlet, useChildMatches, useRouter } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
+import { z } from 'zod';
+import { toastFromError } from '@/app/boundaries';
+import { ConnectDialog, type ConnectStart } from '@/components/ConnectDialog';
+import { DisconnectDialog } from '@/components/DisconnectDialog';
+import { Banner, Button, Icon, useToast } from '@/ds';
+import { requireProjectPermission, useCan } from '@/features/access/guards';
+import { connectFieldErrors, fieldErrorsFromProblem } from '@/features/connections/connect.form';
+import {
+  runsInProgressOf,
+  useConnectForm,
+  useDisconnect,
+  useStartConnect,
+  useUpdateCredential,
+} from '@/features/connections/mutations';
+import { projectConnectionsQuery, providersQuery } from '@/features/connections/queries';
+import { userMappingsQuery } from '@/features/connections/userMappings.queries';
+import { projectsQueries } from '@/features/projects/queries';
+import { ProjectConnections, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
+
+/**
+ * What the provider's redirect leaves in the address: `connected` or `connectError`, each a provider id, and the
+ * support reference of a refused one.
+ */
+const ConnectionsSearch = z.object({
+  connected: ProviderId.optional().catch(undefined),
+  connectError: ProviderId.optional().catch(undefined),
+  requestId: z.string().max(200).optional().catch(undefined),
+});
+
+export const Route = createFileRoute('/o/$org/p/$project/desk/connections')({
+  staticData: { chrome: { mode: 'standard', scope: 'project', item: 'connections', crumb: 'Connections' } },
+  // Read rights are checked on this project before the page loads; a refusal from the API is the second line.
+  beforeLoad: ({ context: { queryClient }, params }) =>
+    requireProjectPermission(queryClient, params.org, 'connection:read', params.project),
+  validateSearch: ConnectionsSearch,
+  component: ConnectionsLayout,
+});
+
+const requestIdOf = (e: unknown) => (e instanceof ApiError ? (e.requestId ?? null) : null);
+
+interface DialogTarget {
+  provider: ProviderDto;
+  /** Set when the dialog reconnects this connection instead of making a new one. */
+  connection?: ProjectConnectionItemDto;
+}
+
+function ConnectionsLayout() {
+  const nested = useChildMatches({ select: (matches) => matches.length > 0 });
+  return nested ? <Outlet /> : <ConnectionsRoute />;
+}
+
+function ConnectionsRoute() {
+  const { org, project: projectId } = Route.useParams();
+  const search = Route.useSearch();
+  const toast = useToast();
+  const router = useRouter();
+  const target = { projectId };
+  const canManage = useCan(org, 'connection:create', target);
+  const canMapUsers = useCan(org, 'connection-user-mapping:read', target);
+  const providers = useQuery(providersQuery(org));
+  const connections = useQuery(projectConnectionsQuery(org, projectId));
+  const connectForm = useConnectForm(org, projectId);
+  const startConnect = useStartConnect(org, projectId);
+  const updateCredential = useUpdateCredential(org, projectId);
+  const disconnect = useDisconnect(org, projectId);
+  const [dialog, setDialog] = useState<DialogTarget | null>(null);
+  const [leaving, setLeaving] = useState<ProjectConnectionItemDto | null>(null);
+  const [refusal, setRefusal] = useState<{ runsInProgress: number } | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<{ requestId: string | null } | null>(null);
+
+  const failed = [providers, connections].find((q) => q.isError);
+  const ready = providers.data !== undefined && connections.data !== undefined;
+
+  // Back from the provider: the heading takes focus once the page is there, and the banner says what happened.
+  const returned = search.connected ?? search.connectError;
+  const focused = useRef(false);
+  useEffect(() => {
+    if (returned === undefined || !ready || focused.current) return;
+    focused.current = true;
+    document.querySelector<HTMLElement>('main h1')?.focus();
+  }, [returned, ready]);
+  const returnedName = providers.data?.find((p) => p.id === returned)?.displayName ?? returned;
+
+  // How many people each working connection maps: one small read each, only for a viewer who may open the mappings.
+  const working = (connections.data ?? []).filter((c) => c.health === 'working');
+  const counts = useQueries({
+    queries: canMapUsers
+      ? working.map((c) => ({
+          ...userMappingsQuery(org, projectId, c.id, { page: 1, pageSize: 1 }),
+          retry: false,
+        }))
+      : [],
+  });
+  const mappingCounts: Record<string, number> = {};
+  working.forEach((c, i) => {
+    const total = counts[i]?.data?.total;
+    if (total !== undefined) mappingCounts[c.id] = total;
+  });
+
+  // Only a Webhook side leaves a hook at the provider that Disconnect cannot remove.
+  // The read starts with the page, so the Disconnect dialog finds it settled; the dialog waits for it otherwise.
+  const health = useQuery({ ...projectsQueries.connection(org, projectId), enabled: canManage });
+  const webhookCheck: 'checking' | 'failed' | undefined =
+    health.data !== undefined ? undefined : health.isError ? 'failed' : 'checking';
+
+  // A refusal (403) or another project's address (404) is the route's no-access or not-found page, not a state of this one.
+  if (failed?.error instanceof ApiError && (failed.error.status === 403 || failed.error.status === 404)) {
+    throw failed.error;
+  }
+
+  let state: ProjectConnectionsProps['state'];
+  if (failed !== undefined) state = 'error';
+  else state = ready ? 'ready' : 'loading';
+
+  const close = () => {
+    setDialog(null);
+    setFieldErrors({});
+    setFormError(null);
+  };
+  const open = (next: DialogTarget) => {
+    setFieldErrors({});
+    setFormError(null);
+    setDialog(next);
+  };
+  const failure = (e: unknown) => {
+    const fields = fieldErrorsFromProblem(e);
+    setFieldErrors(fields);
+    setFormError(Object.keys(fields).length > 0 ? null : { requestId: requestIdOf(e) });
+  };
+  const connected = (provider: ProviderDto) => {
+    close();
+    toast.show({ tone: 'ok', title: `Connected ${provider.displayName}.` });
+  };
+
+  const saving =
+    connectForm.isPending || updateCredential.isPending || startConnect.isPending || startConnect.isSuccess;
+
+  const submit = (method: string, fields: Record<string, string>) => {
+    if (dialog === null || saving) return;
+    const { provider, connection } = dialog;
+    const body = { method, fields };
+    const errors = connectFieldErrors(provider, body);
+    setFormError(null);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    if (connection) {
+      updateCredential.mutate(
+        { connectionId: connection.id, body },
+        { onSuccess: () => connected(provider), onError: failure },
+      );
+    } else {
+      connectForm.mutate({ provider: provider.id, body }, { onSuccess: () => connected(provider), onError: failure });
+    }
+  };
+
+  const redirect = ({ method, setup }: ConnectStart) => {
+    if (dialog === null || saving) return;
+    const { provider, connection } = dialog;
+    setFormError(null);
+    setFieldErrors({});
+    startConnect.mutate(
+      {
+        provider: provider.id,
+        method,
+        ...(Object.keys(setup).length > 0 && { setup }),
+        ...(connection && { connectionId: connection.id }),
+      },
+      { onError: failure },
+    );
+  };
+
+  const leave = () => {
+    if (leaving === null || disconnect.isPending) return;
+    const row = leaving;
+    const name = providers.data?.find((p) => p.id === row.provider)?.displayName ?? row.provider;
+    setRefusal(null);
+    disconnect.mutate(
+      { connectionId: row.id },
+      {
+        onSuccess: () => {
+          setLeaving(null);
+          toast.show({ tone: 'ok', title: `Disconnected ${name}.` });
+        },
+        onError: (e) => {
+          const runs = runsInProgressOf(e);
+          if (runs !== undefined) setRefusal({ runsInProgress: runs });
+          else {
+            setLeaving(null);
+            toast.show(toastFromError(e));
+          }
+        },
+      },
+    );
+  };
+
+  // A reconnect opens on the saved method's fields; with none saved (or one the plugin dropped) on the first method.
+  const savedMethod = dialog?.connection?.method?.id;
+  const initialMethod =
+    dialog?.connection === undefined
+      ? undefined
+      : dialog.provider.connect.some((m) => m.id === savedMethod)
+        ? savedMethod
+        : dialog.provider.connect[0]?.id;
+
+  const base = `/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}`;
+  const connectionsHref = `${base}/desk/connections`;
+  const leavingProvider = leaving === null ? undefined : providers.data?.find((p) => p.id === leaving.provider);
+
+  return (
+    <>
+      {returned !== undefined && ready && (
+        <ReturnBanner
+          failed={search.connectError !== undefined}
+          name={returnedName ?? returned}
+          requestId={search.requestId}
+          backHref={connectionsHref}
+        />
+      )}
+      <ProjectConnections
+        state={state}
+        providers={providers.data ?? []}
+        connections={connections.data ?? []}
+        canManage={canManage}
+        canMapUsers={canMapUsers}
+        requestId={requestIdOf(failed?.error) ?? undefined}
+        mappingCounts={mappingCounts}
+        onRetry={() => {
+          if (providers.isError) void providers.refetch();
+          if (connections.isError) void connections.refetch();
+        }}
+        onConnect={(id) => {
+          const provider = providers.data?.find((p) => p.id === id);
+          if (provider) open({ provider });
+        }}
+        onReconnect={(id) => {
+          const connection = connections.data?.find((c) => c.id === id);
+          const provider = providers.data?.find((p) => p.id === connection?.provider);
+          if (connection && provider) open({ provider, connection });
+        }}
+        onDisconnect={(id) => {
+          const connection = connections.data?.find((c) => c.id === id);
+          if (!connection) return;
+          setRefusal(null);
+          // The failed state says to close and try again: opening the dialog reads the webhook mode again.
+          if (health.isError) void health.refetch();
+          setLeaving(connection);
+        }}
+        providerUsersHref={(id) => `${connectionsHref}/${encodeURIComponent(id)}/people`}
+        navigate={(href) => router.history.push(href)}
+        connecting={startConnect.isPending || startConnect.isSuccess ? dialog?.provider.id : undefined}
+      >
+        {dialog !== null && (
+          <ConnectDialog
+            provider={dialog.provider}
+            open
+            saving={saving}
+            fieldErrors={fieldErrors}
+            formError={formError}
+            onSubmit={submit}
+            onStart={redirect}
+            onClose={close}
+            {...(initialMethod !== undefined && { initialMethod })}
+          />
+        )}
+        {leaving !== null && (
+          <DisconnectDialog
+            open
+            mode="disconnect"
+            provider={leavingProvider?.displayName ?? leaving.provider}
+            serves={leaving.usedBy}
+            webhookNote={
+              (leaving.usedBy.board && health.data?.mode === 'webhook') ||
+              (leaving.usedBy.code && health.data?.code?.mode === 'webhook')
+            }
+            {...(webhookCheck !== undefined && { webhookCheck })}
+            busy={disconnect.isPending}
+            {...(refusal !== null && {
+              refusal: { runsInProgress: refusal.runsInProgress, runsHref: `${base}/runs` },
+            })}
+            onConfirm={leave}
+            onCancel={() => {
+              if (!disconnect.isPending) setLeaving(null);
+            }}
+          />
+        )}
+      </ProjectConnections>
+    </>
+  );
+}
+
+function ReturnBanner({
+  failed,
+  name,
+  requestId,
+  backHref,
+}: {
+  failed: boolean;
+  name: string;
+  requestId: string | undefined;
+  backHref: string;
+}) {
+  return failed ? (
+    <Banner
+      tone="err"
+      icon={<Icon name="warning" size={16} />}
+      live="assertive"
+      title={`${name} was not connected`}
+      actions={
+        <Button size="sm" href={backHref}>
+          Back to Connections
+        </Button>
+      }
+    >
+      The install was cancelled or {name} refused it. Nothing was changed.
+      {requestId !== undefined && <> Request ID: {requestId}</>}
+    </Banner>
+  ) : (
+    <Banner tone="ok" icon={<Icon name="check" size={16} />} live="polite" title={`Connected ${name}.`} />
+  );
+}

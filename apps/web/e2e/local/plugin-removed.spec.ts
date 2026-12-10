@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { ConnectionDto, ProviderDto, RunListResponse } from '@agentdesk/contracts';
+import { ProviderDto, RunListResponse } from '@agentdesk/contracts';
 import {
   AMPLE_LIMITS,
   API,
@@ -12,8 +12,7 @@ import {
   PLATFORM_ADMIN_HANDLE,
   addFakeBoardTicket,
   asPlatformAdmin,
-  connectFake,
-  connectFakeBoard,
+  listConnections,
   createOrg,
   createProjectWith,
   inviteAndSignIn,
@@ -84,7 +83,7 @@ async function boardInstalled(page: Page): Promise<boolean> {
 }
 
 const tag = (): string => randomBytes(4).toString('hex');
-const connectionsUrl = (slug: string): string => `/o/${slug}/settings/connections`;
+const connectionsUrl = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/desk/connections`;
 const projectUrl = (slug: string, projectId: string): string => `/o/${slug}/p/${projectId}/runs`;
 const connectedRegion = (page: Page): Locator => page.getByRole('region', { name: 'Connected' });
 const availableRegion = (page: Page): Locator => page.getByRole('region', { name: 'Available tools' });
@@ -137,17 +136,13 @@ test.describe('BR-6: a removed provider plugin', () => {
       });
 
       const email = `removed-${id}@board.test`;
-      const code = await connectFake(admin, 'app', 100_000 + Math.floor(Math.random() * 800_000));
-      const board = await connectFakeBoard(admin, {
-        site: FAKE_BOARD_SITE,
-        email,
-        apiKey: `fake-secret-removed-${randomBytes(6).toString('hex')}`,
-      });
-      const { projectId } = await createProjectWith(admin, {
-        code,
+      const { projectId, board } = await createProjectWith(admin, {
+        connect: { method: 'app', account: 100_000 + Math.floor(Math.random() * 800_000) },
         repo: 'dev/demo',
-        board,
-        boardPath: BOARD_PATH,
+        board: {
+          path: BOARD_PATH,
+          fields: { site: FAKE_BOARD_SITE, email, apiKey: `fake-secret-removed-${randomBytes(6).toString('hex')}` },
+        },
         triggerMode: 'webhook',
         codeTriggerMode: 'webhook',
       });
@@ -172,6 +167,7 @@ test.describe('BR-6: a removed provider plugin', () => {
       // A comment starts a run only as a provider user mapped to the member on the board connection.
       const memberAccount = newProviderUser();
       await mapProviderUser(admin.request, {
+        projectId,
         connectionId: board.id,
         providerUserId: memberAccount.providerUserId,
         login: memberAccount.providerLogin,
@@ -244,7 +240,7 @@ test.describe('BR-6: a removed provider plugin', () => {
 
     const { ctx, page } = await signedIn(browser, saved.adminHandle);
     try {
-      await page.goto(connectionsUrl(saved.slug));
+      await page.goto(connectionsUrl(saved.slug, saved.projectId));
       await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
       const row = connectedRegion(page)
         .getByRole('listitem', { name: 'Fake-board connection', exact: true })
@@ -331,16 +327,14 @@ test.describe('BR-6: a removed provider plugin', () => {
       await expect
         .poll(
           async () => {
-            const list = z
-              .array(ConnectionDto)
-              .parse(await ok(await page.request.get('/api/connections'), 200, 'connections'));
+            const list = await listConnections(page, saved.projectId);
             return list.find((c) => c.id === saved.connectionId)?.health;
           },
           { timeout: 30_000, intervals: [500, 1000, 2000] },
         )
         .toBe('working');
 
-      await page.goto(connectionsUrl(saved.slug));
+      await page.goto(connectionsUrl(saved.slug, saved.projectId));
       await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
       const row = connectedRegion(page)
         .getByRole('listitem', { name: 'Fake Board connection', exact: true })

@@ -104,7 +104,7 @@ describe('401 sign-out path', () => {
       loader: ({ context: { queryClient } }) =>
         Promise.all([
           queryClient.ensureQueryData({ queryKey: ['org', 'alice', 'projects'], queryFn: () => api.projects.list() }),
-          queryClient.ensureQueryData({ queryKey: ['org', 'alice', 'conns'], queryFn: () => api.connections.list() }),
+          queryClient.ensureQueryData({ queryKey: ['org', 'alice', 'conns'], queryFn: () => api.providers.list() }),
         ]),
       component: () => <p>Loaded</p>,
     });

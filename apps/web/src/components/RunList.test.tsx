@@ -1,11 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { RunSummary, TicketGroup } from '@/mocks/types';
+import type { IgnoredCommand, RunSummary, TicketGroup } from '@/mocks/types';
 import { usageCellValue } from '@/mocks/usage';
 import { DataTable } from './DataTable';
 import { EmptyState } from './EmptyState';
 import { FilterChip, FilterChips } from './FilterChip';
+import { IgnoredRow } from './IgnoredRow';
 import { NeedsYouBanner } from './NeedsYouBanner';
 import { RunRow, TicketGroupRow } from './RunRow';
 
@@ -371,5 +372,39 @@ describe('BR-65: phone card labels', () => {
       'Why nothing ran',
       null,
     ]);
+  });
+});
+
+describe('IgnoredRow', () => {
+  const ignoredItem = (href: string | null): IgnoredCommand => ({
+    at: '14:16',
+    ticket: { kind: 'issue', number: 160 },
+    command: '/code-build',
+    author: 'octo-visitor',
+    reason: 'Not a collaborator',
+    detail: 'octo-visitor is not a collaborator on the repo.',
+    href,
+  });
+  const renderIgnored = (href: string | null) =>
+    render(
+      <table>
+        <tbody>
+          <IgnoredRow item={ignoredItem(href)} />
+        </tbody>
+      </table>,
+    );
+
+  it('links the ticket with a Comment action', () => {
+    renderIgnored('https://github.com/harbor-labs/invoicer-api/issues/160');
+    expect(screen.getByRole('link', { name: 'Comment on Issue #160' })).toHaveAttribute(
+      'href',
+      'https://github.com/harbor-labs/invoicer-api/issues/160',
+    );
+  });
+
+  it('shows no Comment link for a project with no repository', () => {
+    renderIgnored(null);
+    expect(screen.getByText('Not a collaborator')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

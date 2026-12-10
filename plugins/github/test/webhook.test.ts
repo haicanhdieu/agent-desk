@@ -65,13 +65,17 @@ describe('verifyWebhook', () => {
     await expect(part.verifyWebhook({ headers, rawBody: body, secret: SECRET })).resolves.toBe('bad_signature');
   });
 
-  it('falls back to the deployment secret when the connection has none, and refuses when neither exists', async () => {
+  it('with no connection secret a delivery is bad_signature, whatever the deployment env holds', async () => {
     const body = '{}';
     const headers = { 'x-hub-signature-256': sign(body) };
+    await expect(webhookPart().verifyWebhook({ headers, rawBody: body, secret: null })).resolves.toBe('bad_signature');
     await expect(
       webhookPart({ GITHUB_WEBHOOK_SECRET: SECRET }).verifyWebhook({ headers, rawBody: body, secret: null }),
-    ).resolves.toBe('ok');
-    await expect(webhookPart().verifyWebhook({ headers, rawBody: body, secret: null })).resolves.toBe('bad_signature');
+    ).resolves.toBe('bad_signature');
+  });
+
+  it('is not deployment ready: there is no deployment-wide secret', () => {
+    expect(webhookPart({ GITHUB_WEBHOOK_SECRET: SECRET }).deploymentReady?.()).toBe(false);
   });
 
   it('reads headers whatever their case', async () => {

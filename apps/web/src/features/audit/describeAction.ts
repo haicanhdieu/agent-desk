@@ -50,6 +50,7 @@ const QUALIFIER_NOUN: Record<string, string> = {
   role: 'role',
   link: 'account link',
   usermappings: 'provider user mapping',
+  requests: 'connection request',
   links: 'skill links',
   default: 'default agent',
   platformresourceallocations: 'resource limits',
@@ -61,12 +62,18 @@ const KEY_NOUN: Record<string, string> = {
   'me.unlink': 'linked account',
 };
 
+/** Route keys whose verb reads better than the generic past tense (removing a project's connection is disconnecting it). */
+const KEY_PAST: Record<string, string> = {
+  'projectConnections.remove': 'disconnected',
+};
+
 /** Words that only qualify the verb and name nothing (`pollNow`). */
 const IGNORED = new Set(['now']);
 
 /** The noun of a route group, for a verb that names nothing of its own (`runs.resume`, `rules.update`). */
 const GROUP_NOUN: Record<string, string> = {
   connections: 'connection',
+  projectConnections: 'connection',
   projects: 'project',
   agents: 'agent',
   agent: 'agent',
@@ -111,7 +118,7 @@ function requestPhrase(routeKey: string, label: string | null): AuditTextPart[] 
     return word !== undefined && PAST[word] !== undefined;
   });
   const verbWord = at === undefined ? undefined : w[at];
-  const past = verbWord === undefined ? undefined : PAST[verbWord];
+  const past = KEY_PAST[routeKey] ?? (verbWord === undefined ? undefined : PAST[verbWord]);
   if (past === undefined) return null;
   const rest = w.filter((x, i) => i !== at && !IGNORED.has(x)).join('');
   const noun = KEY_NOUN[routeKey] ?? (rest === '' ? GROUP_NOUN[group] : QUALIFIER_NOUN[rest]);
@@ -165,6 +172,10 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
       return [plain(' mapped a provider user')];
     case 'connection.user_mapping_deleted':
       return [plain(' removed a provider user mapping')];
+    case 'connection.connected':
+      return [plain(' connected a provider to the project')];
+    case 'connection.connect_refused':
+      return [plain(' tried to connect a provider and it was refused')];
     default: {
       const request = /^(?:POST|PUT|PATCH|DELETE) (\S+)$/.exec(dto.action);
       const phrase = request?.[1] === undefined ? null : requestPhrase(request[1], label);

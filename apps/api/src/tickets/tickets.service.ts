@@ -7,6 +7,7 @@ import { ConnectionUnavailableError, type PluginHost } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { LOGGER } from '../common/logger';
 import { DB } from '../db/db.module';
+import { NoRepositoryException } from '../common/no-repository';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { PR_STATE_LOOKUP, PrStateCache, UNRESOLVED, type PrStateLookupOptions } from './pr-state-cache';
 
@@ -58,6 +59,7 @@ export class TicketsService {
         .where(eq(projects.id, projectId))
         .limit(1);
       if (!project) throw new NotFoundException('Project not found');
+      if (project.codeConnectionId === null) throw new NoRepositoryException();
       const fromRuns = await tx
         .select({ ref: runs.ticketRef })
         .from(runs)
@@ -126,9 +128,10 @@ export class TicketsService {
 
   private async lookup(
     orgId: string,
-    row: { repoPath: string; codeConnectionId: string },
+    row: { repoPath: string; codeConnectionId: string | null },
     refs: string[],
   ): Promise<{ states: Record<string, PrState>; unresolved: string[] }> {
+    if (row.codeConnectionId === null) throw new NoRepositoryException();
     const bound = await this.host.load(orgId, row.codeConnectionId);
     if (!bound) throw new ConnectionUnavailableError();
     return bound.code().changeRequestStates({ repoPath: row.repoPath, refs });

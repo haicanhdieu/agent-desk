@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { connections, projects, withOrg } from '@agentdesk/db';
 import {
+  NO_REPOSITORY_PROBLEM_TYPE,
   PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
   type Page,
   type SkillChangeResponse,
@@ -106,6 +107,30 @@ const url = (name = '') => `/api/projects/${projectId}/skills${name ? `/${name}`
 const put = (name: string, payload: object, cookie = alice) =>
   t.app.inject({ method: 'PUT', url: url(name), headers: { cookie }, payload });
 const get = (name: string, cookie = alice) => t.app.inject({ method: 'GET', url: url(name), headers: { cookie } });
+
+describe('skills without a repository', () => {
+  it('BR-43: list, read and write are a 409 "no repository connected" and no skill call is made', async () => {
+    const other = (await makeProject(t, alice, await installFake(t, alice))).projectId;
+    await withOrg(t.db, aliceOrgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: null, repoPath: '' }).where(eq(projects.id, other)),
+    );
+    seen = [];
+    const base = `/api/projects/${other}/skills`;
+    const list = await t.app.inject({ method: 'GET', url: base, headers: { cookie: alice } });
+    const read = await t.app.inject({ method: 'GET', url: `${base}/fix`, headers: { cookie: alice } });
+    const write = await t.app.inject({
+      method: 'PUT',
+      url: `${base}/fix`,
+      headers: { cookie: alice },
+      payload: { body: '---\ndescription: x\n---\ny\n', message: 'm' },
+    });
+    for (const res of [list, read, write]) {
+      expect(res.statusCode, res.body).toBe(409);
+      expect(res.json()).toMatchObject({ type: NO_REPOSITORY_PROBLEM_TYPE, detail: 'no repository connected' });
+    }
+    expect(seen).toEqual([]);
+  });
+});
 
 describe('skills', () => {
   it('puts then gets a skill with a new sha; lists it', async () => {

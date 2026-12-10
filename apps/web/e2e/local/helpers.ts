@@ -27,7 +27,7 @@ import {
   ConnectionDto,
   type CreateProjectRequest,
   CreateOrgResponse,
-  InstallResponse,
+  ConnectStartResponse,
   InvitationDto,
   PlatformAdminDto,
   PlatformAuditEntryDto,
@@ -563,23 +563,20 @@ async function newOwner(page: Page): Promise<string> {
   return handle;
 }
 
-/**
- * Step 1 of the wizard: repository dev/demo and, because the step needs a board too, the board dev/demo of the same
- * connection (what the old single-provider step did). Both pickers list dev/demo, so each pick stays in its region.
- */
-async function pickRepoAndBoard(page: Page): Promise<void> {
-  await page.getByRole('region', { name: 'Repository' }).getByRole('radio', { name: REPO_RADIO }).check();
-  await page.getByRole('region', { name: 'Board' }).getByRole('radio', { name: REPO_RADIO }).check();
-}
-
-/** The wizard's repository step: sign in as a new owner, install the fake connection, pick dev/demo and press Continue. */
+/** A new owner with a project whose one fake connection serves repository and board dev/demo, opened on the wizard's Agent step. */
 async function startWizard(page: Page): Promise<string> {
   const handle = await newOwner(page);
-  // The fake connection goes through the consent page, then the wizard's repository step opens on it.
-  // Each wizard gets its own provider account, so the org's connection (external id `fake-<n>`) is not shared with the
-  // projects other specs left on the stack: a delivery for it reaches this org's project only.
-  const connection = await connectFake(page, 'app', randomInt(1000, 1_000_000));
-  const projectId = await openAgentStepOfNewProject(page, handle, connection.id);
+  // Step 1 only names the project now, so the project is made bare, then it gets the fake connection (through the
+  // consent page) and its repository and board dev/demo, and the wizard is opened on its Agent step.
+  // Each wizard gets its own provider account, so the project's connection (external id `fake-<n>`) is not shared with
+  // the projects other specs left on the stack: a delivery for it reaches this org's project only.
+  const { projectId } = await createBareProject(page);
+  const connection = await connectFake(page, projectId, 'app', randomInt(1000, 1_000_000));
+  await setProjectSides(page, projectId, {
+    repository: { connection, path: REPO },
+    board: { connection, path: REPO },
+  });
+  await openAgentStepOfNewProject(page, handle, projectId);
   // A new project polls by default; the specs built on this wizard deliver webhooks, so its one connection is saved Webhook.
   await ok(
     await page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: 'webhook' } }),
@@ -705,16 +702,11 @@ export async function walkSetupSteps(page: Page, onRulesStep?: (page: Page) => P
 }
 
 /**
- * The signed-in owner of org `slug` walks the wizard's repository step on the org's connection (dev/demo) and lands on
- * the Agent step with nothing picked. Returns the project the step created.
+ * Opens the wizard's Agent step (step 2) of the project `projectId` of org `slug`, with nothing picked. Returns the
+ * project id the address carries.
  */
-export async function openAgentStepOfNewProject(page: Page, slug: string, connectionId: string): Promise<string> {
-  await page.goto(`/o/${slug}/projects/new/repo?connection=${connectionId}`);
-  await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible({
-    timeout: 30_000,
-  });
-  await pickRepoAndBoard(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
+export async function openAgentStepOfNewProject(page: Page, slug: string, projectId: string): Promise<string> {
+  await page.goto(`/o/${slug}/projects/new/agent?project=${projectId}`);
   await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible({ timeout: 30_000 });
   return wizardProjectId(page);
 }
@@ -957,6 +949,12 @@ async function addFakeRosterUser(providerUserId: string, login: string): Promise
   await rename(tmp, file);
 }
 
+/** The repository path of a project these specs set up with a repository; throws when it has none. */
+export function repoPathOf(project: { id: string; repoPath: string | null }): string {
+  if (project.repoPath === null) throw new Error(`project ${project.id} has no repository`);
+  return project.repoPath;
+}
+
 /**
  * Maps a provider user on a connection to an Agent Desk user, as the caller (an admin who holds
  * `connection-user-mapping:create`). The provider user is first put on the fake provider's roster, which the API looks
@@ -964,9 +962,9 @@ async function addFakeRosterUser(providerUserId: string, login: string): Promise
  */
 export async function mapProviderUser(
   api: APIRequestContext,
-  opts: { connectionId: string; providerUserId: string; login: string; userId: string },
+  opts: { projectId: string; connectionId: string; providerUserId: string; login: string; userId: string },
 ): Promise<void> {
-  const url = `/api/connections/${opts.connectionId}/user-mappings`;
+  const url = `/api/projects/${opts.projectId}/connections/${opts.connectionId}/user-mappings`;
   let last = '';
   for (let attempt = 0; attempt < 5; attempt++) {
     await addFakeRosterUser(opts.providerUserId, opts.login);
@@ -1009,12 +1007,16 @@ export async function mappedAuthorOn(
 ): Promise<{ providerUserId: string; providerLogin: string }> {
   const project = ProjectDto.parse(await ok(await api.get(`/api/projects/${projectId}`), 200, 'project'));
   const person = userId ?? AccessDto.parse(await ok(await api.get('/api/me/access'), 200, 'me access')).userId;
-  const key = `${project.codeConnectionId}|${person}`;
+  const codeConnectionId = project.codeConnectionId;
+  if (codeConnectionId === null)
+    throw new Error(`project ${projectId} has no repository connection to map a person on`);
+  const key = `${codeConnectionId}|${person}`;
   const known = mappedAuthors.get(key);
   if (known) return known;
   const made = newProviderUser();
   await mapProviderUser(api, {
-    connectionId: project.codeConnectionId,
+    projectId,
+    connectionId: codeConnectionId,
     providerUserId: made.providerUserId,
     login: made.providerLogin,
     userId: person,
@@ -1258,46 +1260,61 @@ export async function finishFakeAuthorize(page: Page, account = 1): Promise<void
   url.searchParams.set('account', String(account));
   await page.goto(url.toString());
   await page.getByRole('button', { name: `Continue as account ${account}`, exact: true }).click();
-  await page.waitForURL(/\/settings\/connections/);
+  await page.waitForURL(/\/desk\/connections/);
 }
 
-/** The org's connections as the signed-in `page` sees them. */
-async function listConnections(page: Page): Promise<ConnectionDto[]> {
-  return z.array(ConnectionDto).parse(await ok(await page.request.get('/api/connections'), 200, 'connections'));
+/** The connections of project `projectId` as the signed-in `page` sees them. */
+export async function listConnections(page: Page, projectId: string): Promise<ConnectionDto[]> {
+  return z
+    .array(ConnectionDto)
+    .parse(await ok(await page.request.get(`/api/projects/${projectId}/connections`), 200, 'connections'));
 }
 
 /**
- * Connects `fake` the way `method` says, as the org admin `page` is signed in as: `app` and `person` go through the fake
+ * Connects `fake` to project `projectId` the way `method` says, as the admin `page` is signed in as: `app` and `person` go through the fake
  * consent page as account `account` (its connection is "Fake account <n>"), `token` pastes a token. Returns the connection.
  */
-export async function connectFake(page: Page, method: 'app' | 'token' | 'person', account = 1): Promise<ConnectionDto> {
+export async function connectFake(
+  page: Page,
+  projectId: string,
+  method: 'app' | 'token' | 'person',
+  account = 1,
+): Promise<ConnectionDto> {
   if (method === 'token') {
-    const res = await page.request.post('/api/connections/fake', {
-      data: { method, fields: { token: `fake-secret-${randomBytes(6).toString('hex')}` } },
+    const res = await page.request.post(`/api/projects/${projectId}/connections`, {
+      data: { provider: 'fake', method, fields: { token: `fake-secret-${randomBytes(6).toString('hex')}` } },
     });
     const text = await res.text();
     expect([200, 201], `connect fake by token: ${res.status()} ${text}`).toContain(res.status());
     return ConnectionDto.parse(JSON.parse(text));
   }
-  const start = InstallResponse.parse(
+  const start = ConnectStartResponse.parse(
     await ok(
-      await page.request.post('/api/connections/fake/install', { data: { method } }),
+      await page.request.post(`/api/projects/${projectId}/connection-requests`, {
+        // The fake app method asks for an App ID and a private key before it starts (its manifest setup fields).
+        data: {
+          provider: 'fake',
+          method,
+          ...(method === 'app' ? { setup: { appId: '1', privateKey: 'fake-private-key' } } : {}),
+        },
+      }),
       201,
       `start fake ${method}`,
     ),
   );
   await page.goto(start.url);
   await finishFakeAuthorize(page, account);
-  const made = (await listConnections(page)).find(
+  const made = (await listConnections(page, projectId)).find(
     (c) => c.provider === 'fake' && c.accountName === `Fake account ${account}`,
   );
   if (!made) throw new Error(`no "Fake account ${account}" connection after the ${method} connect`);
   return made;
 }
 
-/** Connects `fake-board` with its one form (`site`, `email`, `apiKey`; defaults are made up), as the org admin `page` is. */
+/** Connects `fake-board` to project `projectId` with its one form (`site`, `email`, `apiKey`; defaults are made up), as the admin `page` is. */
 export async function connectFakeBoard(
   page: Page,
+  projectId: string,
   fields: Partial<Record<'site' | 'email' | 'apiKey', string>> = {},
 ): Promise<ConnectionDto> {
   const form = {
@@ -1306,7 +1323,9 @@ export async function connectFakeBoard(
     apiKey: `fake-secret-${randomBytes(6).toString('hex')}`,
     ...fields,
   };
-  const res = await page.request.post('/api/connections/fake-board', { data: { method: 'key', fields: form } });
+  const res = await page.request.post(`/api/projects/${projectId}/connections`, {
+    data: { provider: 'fake-board', method: 'key', fields: form },
+  });
   const text = await res.text();
   expect([200, 201], `connect fake-board: ${res.status()} ${text}`).toContain(res.status());
   return ConnectionDto.parse(JSON.parse(text));
@@ -1331,44 +1350,78 @@ export async function restoreConnection(page: Page, externalId: string): Promise
 }
 
 /**
- * A project of the org `page` is an admin of: repository `repo` on the `code` connection and, when `board` is given,
- * its board `boardPath` (one of the `dev/demo*` paths) on that connection; else the code connection is the board too.
+ * A project of the org `page` is an admin of, made bare, then connected to `fake` (its own connection) with repository
+ * `repo` on it and, when `board` is given, a `fake-board` connection with that board; else the `fake` connection is the
+ * board too, at the repository path. Returns the project and its code and board connections (one when `fake` serves both).
  */
 export async function createProjectWith(
   page: Page,
-  opts: {
-    code: ConnectionDto;
+  opts: ProjectModes & {
+    /** How the project connects `fake` (code, and the board too unless `board` is given); defaults to `app`, account 1. */
+    connect?: { method?: 'app' | 'token' | 'person'; account?: number };
     repo: string;
-    board?: ConnectionDto;
-    boardPath?: string;
-    triggerMode?: CreateProjectRequest['triggerMode'];
-    pollIntervalSeconds?: CreateProjectRequest['pollIntervalSeconds'];
-    codeTriggerMode?: CreateProjectRequest['codeTriggerMode'];
-    codePollIntervalSeconds?: CreateProjectRequest['codePollIntervalSeconds'];
+    /** A `fake-board` connection for the board at `path` (one of the `dev/demo*` paths); its form fields default to made-up values. */
+    board?: { path: string; fields?: Partial<Record<'site' | 'email' | 'apiKey', string>> };
   },
-): Promise<{ projectId: string }> {
-  if ((opts.board === undefined) !== (opts.boardPath === undefined)) {
-    throw new Error('give board and boardPath together or not at all');
-  }
+): Promise<{ projectId: string; code: ConnectionDto; board: ConnectionDto }> {
   // No default mode: a side left out is Polling (the API default). A webhook delivery needs its side saved Webhook here.
+  const { projectId } = await createBareProject(page, opts);
+  const code = await connectFake(page, projectId, opts.connect?.method ?? 'app', opts.connect?.account ?? 1);
+  // The connection that serves the board: the `fake-board` one when asked for, else the `fake` one serves both.
+  const board = opts.board ? await connectFakeBoard(page, projectId, opts.board.fields) : code;
+  await setProjectSides(page, projectId, {
+    repository: { connection: code, path: opts.repo },
+    board: { connection: board, path: opts.board?.path ?? opts.repo },
+  });
+  return { projectId, code, board };
+}
+
+/** The settings a project is created with: its name and the trigger modes of its two sections. */
+export type ProjectModes = Pick<
+  CreateProjectRequest,
+  'name' | 'triggerMode' | 'pollIntervalSeconds' | 'codeTriggerMode' | 'codePollIntervalSeconds'
+>;
+
+/** A project with no connections, repository or board, as the wizard's first step makes it (`POST /api/projects`). */
+export async function createBareProject(page: Page, opts: ProjectModes = {}): Promise<{ projectId: string }> {
   const project = ProjectDto.parse(
     await ok(
       await page.request.post('/api/projects', {
         data: {
-          codeConnectionId: opts.code.id,
-          repoPath: opts.repo,
+          ...(opts.name ? { name: opts.name } : {}),
           ...(opts.triggerMode ? { triggerMode: opts.triggerMode } : {}),
           ...(opts.pollIntervalSeconds ? { pollIntervalSeconds: opts.pollIntervalSeconds } : {}),
           ...(opts.codeTriggerMode ? { codeTriggerMode: opts.codeTriggerMode } : {}),
           ...(opts.codePollIntervalSeconds ? { codePollIntervalSeconds: opts.codePollIntervalSeconds } : {}),
-          ...(opts.board ? { boardConnectionId: opts.board.id, boardPath: opts.boardPath } : {}),
         },
       }),
       201,
-      `create project ${opts.repo}`,
+      'create project',
     ),
   );
   return { projectId: project.id };
+}
+
+/** Sets the repository and the board of a project from connections it already has (`PATCH /api/projects/:id`). */
+export async function setProjectSides(
+  page: Pick<Page, 'request'>,
+  projectId: string,
+  sides: {
+    repository?: { connection: { id: string }; path: string };
+    board?: { connection: { id: string }; path: string };
+  },
+): Promise<void> {
+  const side = (s: { connection: { id: string }; path: string }) => ({ connectionId: s.connection.id, path: s.path });
+  await ok(
+    await page.request.patch(`/api/projects/${projectId}`, {
+      data: {
+        ...(sides.repository ? { repository: side(sides.repository) } : {}),
+        ...(sides.board ? { board: side(sides.board) } : {}),
+      },
+    }),
+    200,
+    'set the repository and the board',
+  );
 }
 
 /** Scripts what the fake provider answers to the next webhook registration of the connection (the stack's dev route, exactly 204). */

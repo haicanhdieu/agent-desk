@@ -5,7 +5,7 @@ import pino from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { connections, inboundEvents, projects, runs, withOrg } from '@agentdesk/db';
 import { eq } from 'drizzle-orm';
-import type { PrState, PrStatesResponse } from '@agentdesk/contracts';
+import { NO_REPOSITORY_PROBLEM_TYPE, type PrState, type PrStatesResponse } from '@agentdesk/contracts';
 import type { Clock, PluginHost } from '@agentdesk/core';
 import { FakeStore } from '@agentdesk/plugin-fake/dev';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
@@ -150,6 +150,19 @@ const prStates = (projectId: string, query: string, cookie: string | null = alic
   });
 const statesOf = (res: Awaited<ReturnType<typeof prStates>>): Array<[string, string]> =>
   (expectContract('tickets.prStates', res) as PrStatesResponse).items.map((i) => [i.ref, i.prState]);
+
+describe('tickets.prStates without a repository', () => {
+  it('BR-43: is a 409 "no repository connected" and the adapter is never called', async () => {
+    const { projectId } = await newProject();
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: null, repoPath: '' }).where(eq(projects.id, projectId)),
+    );
+    const res = await prStates(projectId, '?ref=11');
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ type: NO_REPOSITORY_PROBLEM_TYPE, detail: 'no repository connected' });
+    expect(calls).toEqual([]);
+  });
+});
 
 describe('tickets.prStates', () => {
   it('signed out is 401', async () => {

@@ -228,6 +228,28 @@ describe('RunWorkflow', () => {
     expect((await h.result()).status).toBe('succeeded');
   });
 
+  it('a refresh that needs a reconnect keeps the loop and the run: the next try is already waiting on the retry schedule', async () => {
+    const s = newRun({ tokenRefreshSeconds: 1 });
+    s.refreshNeedsReconnect = true;
+    const h = await start(s);
+    await s.logsStarted.promise;
+    await waitFor(() => count(s, 'refreshWorkspaceToken') === 1, 'the refresh that needs a reconnect');
+    // The retry wait (a minute, the quick schedule's first step) is a timer in the history; a loop that ended has none.
+    const retryTimers = async (): Promise<number> => {
+      const history = await h.fetchHistory();
+      return (history.events ?? []).filter(
+        (e) => Number(e.timerStartedEventAttributes?.startToFireTimeout?.seconds ?? 0) === 60,
+      ).length;
+    };
+    await waitFor(async () => (await retryTimers()) === 1, 'the retry timer');
+    expect((await state(h)).phase).toBe('running');
+    expect(count(s, 'createRunSecretAndJob')).toBe(1);
+    // The reconnect needs no restart: the loop only has to try again, which the timer above says it will.
+    s.refreshNeedsReconnect = false;
+    s.logs.resolve({ exitCode: 0 });
+    expect((await h.result()).status).toBe('succeeded');
+  });
+
   it('the workspace token never appears in refresh calls or history', async () => {
     const s = newRun({ tokenRefreshSeconds: 1 });
     const h = await start(s);

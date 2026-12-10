@@ -13,55 +13,56 @@ import { routePath } from '../common/route-path';
 import { ZodPipe } from '../common/zod-validation';
 import { UserMappingsService } from './user-mappings.service';
 
-const ListParams = new ZodPipe(routes.connections.userMappingsList.params);
-const ListQuery = new ZodPipe(routes.connections.userMappingsList.query);
-const CreateParams = new ZodPipe(routes.connections.userMappingsCreate.params);
-const CreateBody = new ZodPipe(routes.connections.userMappingsCreate.body);
-const RemoveParams = new ZodPipe(routes.connections.userMappingsRemove.params);
-const UsersParams = new ZodPipe(routes.connections.providerUsers.params);
-const UsersQuery = new ZodPipe(routes.connections.providerUsers.query);
+const ProjectListParams = new ZodPipe(routes.projectConnections.userMappingsList.params);
+const ProjectListQuery = new ZodPipe(routes.projectConnections.userMappingsList.query);
+const ProjectCreateParams = new ZodPipe(routes.projectConnections.userMappingsCreate.params);
+const ProjectCreateBody = new ZodPipe(routes.projectConnections.userMappingsCreate.body);
+const ProjectRemoveParams = new ZodPipe(routes.projectConnections.userMappingsRemove.params);
+const ProjectUsersParams = new ZodPipe(routes.projectConnections.providerUsers.params);
+const ProjectUsersQuery = new ZodPipe(routes.projectConnections.providerUsers.query);
 
 /**
- * `/api/connections/:connectionId/user-mappings` and `.../provider-users`: org owner and admin only
+ * `/api/projects/:projectId/connections/:connectionId/user-mappings` and `.../provider-users`: project level
  * (`connection-user-mapping:read|create|delete`), checked by the guard from `routeAccess` before any lookup.
  */
 @Controller()
 export class UserMappingsController {
   constructor(@Inject(UserMappingsService) private readonly mappings: UserMappingsService) {}
 
-  @Get(routePath(routes.connections.userMappingsList))
-  list(
+  // The guard has checked the project permission and scope; the service pins the connection to it.
+  @Get(routePath(routes.projectConnections.userMappingsList))
+  projectList(
     @CurrentOrg() org: OrgContext,
-    @Param(ListParams) p: { connectionId: string },
-    @Query(ListQuery) q: PageQuery,
+    @Param(ProjectListParams) p: { projectId: string; connectionId: string },
+    @Query(ProjectListQuery) q: PageQuery,
   ): Promise<Page<UserMappingDto>> {
-    return this.mappings.list(org.orgId, p.connectionId, q);
+    return this.mappings.list(org.orgId, p.projectId, p.connectionId, q);
   }
 
-  @Post(routePath(routes.connections.userMappingsCreate))
-  create(
+  @Post(routePath(routes.projectConnections.userMappingsCreate))
+  projectCreate(
     @CurrentOrg() org: OrgContext,
-    @Param(CreateParams) p: { connectionId: string },
-    @Body(CreateBody) body: CreateUserMappingRequest,
+    @Param(ProjectCreateParams) p: { projectId: string; connectionId: string },
+    @Body(ProjectCreateBody) body: CreateUserMappingRequest,
   ): Promise<UserMappingDto> {
-    return this.mappings.create(org.orgId, org.userId, p.connectionId, body);
+    return this.mappings.create(org.orgId, org.userId, p.projectId, p.connectionId, body);
   }
 
-  @Delete(routePath(routes.connections.userMappingsRemove))
+  @Delete(routePath(routes.projectConnections.userMappingsRemove))
   @HttpCode(204)
-  async remove(
+  async projectRemove(
     @CurrentOrg() org: OrgContext,
-    @Param(RemoveParams) p: { connectionId: string; mappingId: string },
+    @Param(ProjectRemoveParams) p: { projectId: string; connectionId: string; mappingId: string },
   ): Promise<void> {
-    await this.mappings.remove(org.orgId, org.userId, p.connectionId, p.mappingId);
+    await this.mappings.remove(org.orgId, org.userId, p.projectId, p.connectionId, p.mappingId);
   }
 
-  @Get(routePath(routes.connections.providerUsers))
-  providerUsers(
+  @Get(routePath(routes.projectConnections.providerUsers))
+  projectProviderUsers(
     @CurrentOrg() org: OrgContext,
-    @Param(UsersParams) p: { connectionId: string },
-    @Query(UsersQuery) q: ProviderUsersQuery,
+    @Param(ProjectUsersParams) p: { projectId: string; connectionId: string },
+    @Query(ProjectUsersQuery) q: ProviderUsersQuery,
   ): Promise<ProviderUsersResponse> {
-    return this.mappings.providerUsers(org.orgId, p.connectionId, q.search);
+    return this.mappings.providerUsers(org.orgId, p.projectId, p.connectionId, q.search);
   }
 }

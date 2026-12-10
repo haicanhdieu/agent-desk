@@ -1,9 +1,11 @@
-import { AGENT_KIND_CAPABILITIES, AGENT_TEST_MESSAGES } from '@agentdesk/contracts';
+import { AGENT_KIND_CAPABILITIES, AGENT_TEST_MESSAGES, RUNS_IN_PROGRESS_PROBLEM_TYPE } from '@agentdesk/contracts';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tenantAccessFixtures } from '@/mocks/dto/access';
+import { projectConnectionItems } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
+import { clearProjectSide } from '@/mocks/msw/connections';
 import { routeHandler } from '@/mocks/msw/http';
 import { resourcesScenarioHandlers } from '@/mocks/msw/resourcesScenarios';
 import { defaultTriggerState, mockDb } from '@/mocks/msw/db';
@@ -1579,5 +1581,126 @@ describe('desk agent route: Limits is for project admins and owners only (#444)'
     expect(screen.getByLabelText('CPU (cores)')).not.toHaveAttribute('readonly');
     expect(menuLink('Agents')).toBeInTheDocument();
     expect(menuLink('Repository and board')).toBeInTheDocument();
+  });
+});
+
+describe('Repository and board sections (BR-20, BR-48, BR-51 to BR-54)', () => {
+  const github = projectConnectionItems.githubRepositoryOnly;
+  const jira = projectConnectionItems.jiraBoardOnly;
+  const boardPage = `${agentPage}?tab=github`;
+
+  /** Both connections on the project; `clear` empties the named sides first. */
+  const seeded =
+    (...clear: ('code' | 'board')[]) =>
+    () => {
+      scenarios.projectConnections('github-and-jira');
+      for (const side of clear) clearProjectSide(projectRow(), side);
+    };
+  const noRunsInProgress = () => {
+    mockDb.state.runs = mockDb.state.runs.filter((r) => r.projectId !== projectId);
+  };
+  const openPanel = async (scenario: () => void) => {
+    const rendered = await renderRoute(boardPage, { scenario });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Repository and board' })).toBeInTheDocument();
+    const panel = await screen.findByRole('region', { name: 'Repository and board' });
+    return { ...rendered, panel };
+  };
+  const refusal = (runsInProgress: number) =>
+    routeHandler('projects.update', async () =>
+      Response.json(
+        {
+          type: RUNS_IN_PROGRESS_PROBLEM_TYPE,
+          title: 'Runs in progress',
+          status: 409,
+          runsInProgress,
+        },
+        { status: 409, headers: { 'content-type': 'application/problem+json' } },
+      ),
+    );
+
+  it('BR-51: pick the plugin, pick the repository, save, and the summary shows it', async () => {
+    const sent = captureWrites();
+    const { user, panel } = await openPanel(seeded('code'));
+    expect(within(panel).getByText('No repository set. Runs cannot start.')).toBeInTheDocument();
+    await user.selectOptions(within(panel).getByLabelText('Connected plugin'), github.id);
+    await user.click(await within(panel).findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await user.click(within(panel).getByRole('button', { name: 'Save repository' }));
+    await waitFor(() => expect(within(panel).queryByRole('button', { name: 'Save repository' })).toBeNull());
+    expect(within(panel).getByText('harbor-labs/invoicer-web', { selector: '.mono' })).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      method: 'PATCH',
+      path: projectPath,
+      body: { repository: { connectionId: github.id, path: 'harbor-labs/invoicer-web' } },
+    });
+  });
+
+  it('BR-52: pick the plugin, pick the board, save, and the summary shows it', async () => {
+    const sent = captureWrites();
+    const { user, panel } = await openPanel(seeded('board'));
+    expect(within(panel).getByText('No board set. No tickets will be picked up.')).toBeInTheDocument();
+    await user.selectOptions(within(panel).getByLabelText('Connected plugin'), jira.id);
+    await user.click(await within(panel).findByRole('radio', { name: 'BILL' }));
+    await user.click(within(panel).getByRole('button', { name: 'Save board' }));
+    await waitFor(() => expect(within(panel).queryByRole('button', { name: 'Save board' })).toBeNull());
+    expect(within(panel).getByText('BILL', { selector: '.mono' })).toBeInTheDocument();
+    expect(sent[0]?.body).toEqual({ board: { connectionId: jira.id, path: 'BILL' } });
+  });
+
+  it('BR-53: Save stays off until a pick, and a plugin change empties the choice', async () => {
+    const { user, panel } = await openPanel(seeded('board'));
+    const save = () => within(panel).getByRole('button', { name: 'Save board' });
+    expect(save()).toBeDisabled();
+    await user.selectOptions(within(panel).getByLabelText('Connected plugin'), jira.id);
+    expect(save()).toBeDisabled();
+    await user.click(await within(panel).findByRole('radio', { name: 'ACME' }));
+    expect(save()).toBeEnabled();
+    await user.selectOptions(within(panel).getByLabelText('Connected plugin'), github.id);
+    expect(save()).toBeDisabled();
+    expect(within(panel).queryByRole('radio', { name: 'ACME' })).toBeNull();
+  });
+
+  it('BR-20: a 409 shows the Banner in the section, keeps the picker open and Save enabled', async () => {
+    const { user, panel } = await openPanel(seeded());
+    server.use(refusal(2));
+    await user.click(within(panel).getAllByRole('button', { name: 'Change' })[0] as HTMLElement);
+    await user.click(await within(panel).findByRole('radio', { name: 'harbor-labs/invoicer-web' }));
+    await user.click(within(panel).getByRole('button', { name: 'Save repository' }));
+    expect(
+      await within(panel).findByText(
+        '2 runs are still in progress. Wait for them to finish or stop them, then try again.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'View runs in progress' })).toHaveAttribute(
+      'href',
+      `/o/alice/p/${projectId}/runs`,
+    );
+    expect(within(panel).getByRole('radio', { name: 'harbor-labs/invoicer-web' })).toBeChecked();
+    expect(within(panel).getByRole('button', { name: 'Save repository' })).toBeEnabled();
+  });
+
+  it('BR-48: Clear asks to confirm, then the section is not set and the other stays', async () => {
+    const sent = captureWrites();
+    const { user, panel } = await openPanel(() => {
+      seeded()();
+      noRunsInProgress();
+    });
+    await user.click(within(panel).getAllByRole('button', { name: 'Clear' })[1] as HTMLElement);
+    const dialog = await screen.findByRole('dialog', { name: 'Clear the board?' });
+    expect(within(dialog).getByText('The connection stays on Connections.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Clear' }));
+    expect(await within(panel).findByText('No board set. No tickets will be picked up.')).toBeInTheDocument();
+    expect(within(panel).getByText('harbor-labs/invoicer-api', { selector: '.mono' })).toBeInTheDocument();
+    expect(sent[0]?.body).toEqual({ board: null });
+  });
+
+  it('BR-54: a 403 on the connections list shows the no-access view', async () => {
+    server.use(
+      routeHandler('projectConnections.list', async () =>
+        Response.json({ title: 'Forbidden', status: 403 }, { status: 403 }),
+      ),
+    );
+    await renderRoute(boardPage, { scenario: seeded() });
+    expect(await screen.findByRole('heading', { level: 1, name: "You don't have access" })).toBeInTheDocument();
   });
 });

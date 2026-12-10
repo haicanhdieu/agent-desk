@@ -12,7 +12,7 @@ import {
   openAgentStepOfNewProject,
   walkSetupSteps,
 } from './helpers';
-import { REPO_P1, REPO_P2, installFake } from './rbac-cast';
+import { REPO_P1, REPO_P2, createFakeProject, installFake } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
@@ -50,16 +50,14 @@ async function ownerOrg(scope: Scope, browser: Browser): Promise<Owner> {
   return { org, context, page, api: context.request };
 }
 
-const addConnection = (o: Owner): Promise<string> => installFake({ api: o.api });
+/** A project on its own fake connection, with the repository and the board on `repoPath`. */
+async function addProject(o: Owner, repoPath: string): Promise<ProjectDto> {
+  return createFakeProject(o, { repoPath, triggerMode: 'webhook' });
+}
 
-async function addProject(o: Owner, connectionId: string, repoPath: string): Promise<ProjectDto> {
-  return ProjectDto.parse(
-    await ok(
-      await o.api.post('/api/projects', { data: { connectionId, repoPath, triggerMode: 'webhook' } }),
-      201,
-      `create project ${repoPath}`,
-    ),
-  );
+/** A project with no connection, repository or board: a connection is owned by a project, so there is none without one. */
+async function addBareProject(o: Owner): Promise<ProjectDto> {
+  return ProjectDto.parse(await ok(await o.api.post('/api/projects', { data: {} }), 201, 'create a bare project'));
 }
 
 async function addCredential(o: Owner, projectId: string): Promise<void> {
@@ -185,7 +183,7 @@ test('TC-13.3: with a project on a connection, the first two rows are done and t
 }) => {
   await withScope(async (scope) => {
     const o = await ownerOrg(scope, browser);
-    await addProject(o, await addConnection(o), REPO_P1);
+    await addProject(o, REPO_P1);
     await openProjects(o.page, o.org);
     await expect(card(o.page)).toBeVisible(FIRST_HEADING);
     await expectFourRows(o.page);
@@ -196,36 +194,40 @@ test('TC-13.3: with a project on a connection, the first two rows are done and t
   });
 });
 
-test('TC-14.1: adding a connection shows "Connect a code host" done after a reload, the rest not done', async ({
+// A connection is owned by a project (ADR-0052), so none exists before the first project: connecting a code host is
+// shown with the project that owns the connection.
+test('TC-14.1: connecting a code host to a project shows "Connect a code host" done after a reload, the agent and rule not done', async ({
   browser,
 }) => {
   await withScope(async (scope) => {
     const o = await ownerOrg(scope, browser);
     await openProjects(o.page, o.org);
     await expectAllNotDone(o.page);
-    await addConnection(o);
+    const project = await addBareProject(o);
+    await installFake(o, project.id);
     await openProjects(o.page, o.org);
     await expect(card(o.page)).toBeVisible(FIRST_HEADING);
     await expectFourRows(o.page);
     await expectDone(o.page, 'Connect a code host');
-    await expectNotDone(o.page, 'Create a project');
+    await expectDone(o.page, 'Create a project');
     await expectNotDone(o.page, 'Add an agent');
     await expectNotDone(o.page, 'Add a rule');
   });
 });
 
-test('TC-14.2: creating a project shows "Create a project" done after a reload', async ({ browser }) => {
+test('TC-14.2: creating a project shows "Create a project" done after a reload, with no code host connected', async ({
+  browser,
+}) => {
   await withScope(async (scope) => {
     const o = await ownerOrg(scope, browser);
-    const connectionId = await addConnection(o);
     await openProjects(o.page, o.org);
-    await expect(card(o.page)).toBeVisible(FIRST_HEADING);
-    await expectNotDone(o.page, 'Create a project');
-    await addProject(o, connectionId, REPO_P1);
+    await expectAllNotDone(o.page);
+    await addBareProject(o);
     await openProjects(o.page, o.org);
     await expect(card(o.page)).toBeVisible(FIRST_HEADING);
     await expectFourRows(o.page);
     await expectDone(o.page, 'Create a project');
+    await expectNotDone(o.page, 'Connect a code host');
     await expectNotDone(o.page, 'Add an agent');
     await expectNotDone(o.page, 'Add a rule');
   });
@@ -234,7 +236,7 @@ test('TC-14.2: creating a project shows "Create a project" done after a reload',
 test('TC-14.3: setting the agent credential shows "Add an agent" done after a reload', async ({ browser }) => {
   await withScope(async (scope) => {
     const o = await ownerOrg(scope, browser);
-    const project = await addProject(o, await addConnection(o), REPO_P1);
+    const project = await addProject(o, REPO_P1);
     await openProjects(o.page, o.org);
     await expect(card(o.page)).toBeVisible(FIRST_HEADING);
     await expectNotDone(o.page, 'Add an agent');
@@ -250,7 +252,7 @@ test('TC-14.3: setting the agent credential shows "Add an agent" done after a re
 test('TC-14.4: adding a rule shows "Add a rule" done after a reload', async ({ browser }) => {
   await withScope(async (scope) => {
     const o = await ownerOrg(scope, browser);
-    const project = await addProject(o, await addConnection(o), REPO_P1);
+    const project = await addProject(o, REPO_P1);
     await openProjects(o.page, o.org);
     await expect(card(o.page)).toBeVisible(FIRST_HEADING);
     await expectNotDone(o.page, 'Add a rule');
@@ -268,7 +270,7 @@ test('TC-16.1: one project with a connection, a credential and a rule shows no G
 }) => {
   await withScope(async (scope) => {
     const o = await ownerOrg(scope, browser);
-    const project = await addProject(o, await addConnection(o), REPO_P1);
+    const project = await addProject(o, REPO_P1);
     await addCredential(o, project.id);
     await addRule(o, project.id);
     await openProjects(o.page, o.org);
@@ -279,11 +281,10 @@ test('TC-16.1: one project with a connection, a credential and a rule shows no G
 test('TC-16.2: two projects, one fully set up and one not, show no Get started card', async ({ browser }) => {
   await withScope(async (scope) => {
     const o = await ownerOrg(scope, browser);
-    const connectionId = await addConnection(o);
-    const p1 = await addProject(o, connectionId, REPO_P1);
+    const p1 = await addProject(o, REPO_P1);
     await addCredential(o, p1.id);
     await addRule(o, p1.id);
-    const p2 = await addProject(o, connectionId, REPO_P2);
+    const p2 = await addProject(o, REPO_P2);
     await openProjects(o.page, o.org);
     await expectNoCard(o.page, [p1.id, p2.id], o.org);
   });
@@ -292,10 +293,9 @@ test('TC-16.2: two projects, one fully set up and one not, show no Get started c
 test('TC-16.3: no single project has all four steps, so the Get started card still shows', async ({ browser }) => {
   await withScope(async (scope) => {
     const o = await ownerOrg(scope, browser);
-    const connectionId = await addConnection(o);
-    const p1 = await addProject(o, connectionId, REPO_P1);
+    const p1 = await addProject(o, REPO_P1);
     await addCredential(o, p1.id);
-    const p2 = await addProject(o, connectionId, REPO_P2);
+    const p2 = await addProject(o, REPO_P2);
     await addRule(o, p2.id);
     await openProjects(o.page, o.org);
     await expect(card(o.page)).toBeVisible(FIRST_HEADING);
@@ -315,9 +315,9 @@ for (const { id, provider, radio } of PROVIDERS) {
   }) => {
     await withScope(async (scope) => {
       const o = await ownerOrg(scope, browser);
-      const connectionId = await addConnection(o);
+      const project = await addProject(o, REPO_P1);
       // The wizard's Agent step with the provider picked and no credential saved yet.
-      const projectId = await openAgentStepOfNewProject(o.page, o.org.slug, connectionId);
+      const projectId = await openAgentStepOfNewProject(o.page, o.org.slug, project.id);
       await o.page.getByRole('radio', { name: radio, exact: true }).check();
       await openProjects(o.page, o.org);
       await expect(card(o.page)).toBeVisible(FIRST_HEADING);
@@ -340,7 +340,8 @@ for (const { id, provider, radio } of PROVIDERS) {
 test('TC-64.2: Add an agent is done at once for an OpenCode agent with no credential', async ({ browser }) => {
   await withScope(async (scope) => {
     const o = await ownerOrg(scope, browser);
-    const projectId = await openAgentStepOfNewProject(o.page, o.org.slug, await addConnection(o));
+    const project = await addProject(o, REPO_P1);
+    const projectId = await openAgentStepOfNewProject(o.page, o.org.slug, project.id);
     await o.page.getByRole('radio', { name: 'OpenCode', exact: true }).check();
     await continueAgentStep(o.page);
     await walkSetupSteps(o.page);

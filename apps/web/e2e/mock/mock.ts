@@ -2,14 +2,15 @@ import { expect, type Locator, Page } from '@playwright/test';
 import { AGENT_MODELS_SCENARIO_KEY, type AgentModelsScenario } from '../../src/mocks/msw/agentModels';
 import { AGENT_SCENARIO_KEY, type AgentScenario } from '../../src/mocks/msw/agentScenarios';
 import { SKILL_LINK_GAPS_KEY, SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
-import { GITHUB_SYNC_SCENARIO_KEY, type GithubSyncScenario } from '../../src/mocks/msw/githubSync';
 import { PR_STATES_SCENARIO_KEY, type PrStatesScenario } from '../../src/mocks/msw/prStates';
 import { PROFILE_SCENARIO_KEY, type ProfileScenario } from '../../src/mocks/msw/profile';
 import {
   BOARD_SETUP_SCENARIO_KEY,
   LEGACY_RECONNECT_SCENARIO_KEY,
+  PROJECT_CONNECTIONS_SCENARIO_KEY,
   UNINSTALLED_PROVIDER_SCENARIO_KEY,
   type BoardSetupScenario,
+  type ProjectConnectionsScenario,
 } from '../../src/mocks/msw/connections';
 import { PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from '../../src/mocks/msw/handlers';
 import type { WaitReason } from '@agentdesk/contracts';
@@ -159,7 +160,7 @@ export interface RequestAnswer {
   /** `hold`: the request waits until `window.__releaseHeldRequest()` is called, then goes on to the mock API. */
   hold?: boolean;
   /** Otherwise: the problem the request is answered with, as the API sends it. */
-  problem?: { status: number; title: string; detail?: string };
+  problem?: { status: number; title: string; detail?: string; type?: string; runsInProgress?: number };
 }
 
 /**
@@ -189,10 +190,11 @@ export async function answerRequest(page: Page, answer: RequestAnswer): Promise<
       const p = a.problem ?? { status: 500, title: 'Internal server error' };
       return new Response(
         JSON.stringify({
-          type: 'about:blank',
+          type: p.type ?? 'about:blank',
           title: p.title,
           status: p.status,
           ...(p.detail !== undefined && { detail: p.detail }),
+          ...(p.runsInProgress !== undefined && { runsInProgress: p.runsInProgress }),
         }),
         { status: p.status, headers: { 'content-type': 'application/problem+json' } },
       );
@@ -223,6 +225,20 @@ export async function setSetupScenario(page: Page, scenario: BoardSetupScenario)
       sessionStorage.setItem(key, value);
     },
     [BOARD_SETUP_SCENARIO_KEY, scenario] as const,
+  );
+}
+
+/**
+ * Seeds invoicer-api's project connections and its repository and board sides for the project Connections page before
+ * the first load (src/mocks/msw/connections.ts `applyProjectConnectionsScenario`, for example
+ * `platform-app-needs-reconnect` for TC-12.1). Call before the first `page.goto`.
+ */
+export async function setProjectConnectionsScenario(page: Page, name: ProjectConnectionsScenario): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [PROJECT_CONNECTIONS_SCENARIO_KEY, name] as const,
   );
 }
 
@@ -278,22 +294,6 @@ export async function seedProfile(page: Page, scenario: ProfileScenario): Promis
       sessionStorage.setItem(key, value);
     },
     [PROFILE_SCENARIO_KEY, scenario] as const,
-  );
-}
-
-/**
- * Makes `connections.sync` fail for this test until the page signs in with GitHub again (`reauth`: the stored GitHub
- * token is dead; `unavailable`: GitHub is down). Call before the first `page.goto`. The key is seeded once per tab,
- * so the reload that follows the GitHub sign-in does not bring the failure back.
- */
-export async function setGithubSync(page: Page, scenario: GithubSyncScenario): Promise<void> {
-  await page.addInitScript(
-    ([key, seededKey, value]) => {
-      if (sessionStorage.getItem(seededKey) !== null) return;
-      sessionStorage.setItem(seededKey, '1');
-      sessionStorage.setItem(key, value);
-    },
-    [GITHUB_SYNC_SCENARIO_KEY, 'agentdesk.e2e.githubSyncSeeded', scenario] as const,
   );
 }
 
@@ -458,19 +458,21 @@ export async function holdReads(page: Page, config: HoldConfig): Promise<void> {
   );
 }
 
-/**
- * Step 1 of the new-project wizard picks from the org's default GitHub connection (harbor-labs): a repository no seeded
- * project uses, and a board. The repository and the board each list their own radios, so each pick stays in its group.
- */
-export async function pickRepoAndBoard(page: Page): Promise<void> {
-  await page
-    .getByRole('radiogroup', { name: 'Repository' })
-    .getByRole('radio', { name: 'harbor-labs/payments-ledger' })
-    .check();
-  await page
-    .getByRole('radiogroup', { name: 'Board' })
-    .getByRole('radio', { name: 'harbor-labs/invoicer-web' })
-    .check();
+/** Step 1 of the new-project wizard (the name), then the wizard on to the Agent step from the project list. */
+export async function nameProjectAndResumeSetup(page: Page, name = 'demo'): Promise<void> {
+  // The wizard has no repository step (BR-22): step 1 names the project, which opens on Repository and board; the
+  // wizard goes on from "Resume setup" on the project list.
+  await page.getByRole('textbox', { name: 'Project name' }).fill(name);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+\/desk\/agent\?tab=github$/);
+  // In-app, never `goto`: a reload reseeds the mock store and drops the project just made.
+  const menu = await openSideMenu(page);
+  await menu
+    .getByRole('link', { name: /all projects/i })
+    .first()
+    .click();
+  await page.getByRole('link', { name: `Resume setup for ${name}` }).click();
+  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
 }
 
 /** Lets a read held with `hold` go on (`ok`, the default) or answer 500 (`fail`), after the page has loaded. */
@@ -495,7 +497,7 @@ export async function setRead(page: Page, read: HeldRead, mode?: ReadMode): Prom
 
 /** A JSON answer the page gives itself, in front of the mock API (the resource allocation figures of #367). */
 export interface JsonAnswer {
-  method?: 'GET' | 'PUT' | 'PATCH' | 'POST';
+  method?: 'GET' | 'PUT' | 'PATCH' | 'POST' | 'DELETE';
   /** Matched against the request path (a RegExp source). */
   path: string;
   body: unknown;

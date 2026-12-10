@@ -219,16 +219,21 @@ beforeAll(async () => {
   await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'Acme', 'acme', now())`, [ORG]);
   await c.end();
   projectId = await asOwner(async (cl) => {
-    const conn = await cl.query<{ id: string }>(
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
-      [ORG, `fake-${ORG}`],
-    );
     const proj = await cl.query<{ id: string }>(
       `insert into projects (org_id, name, repo_path, default_branch, code_connection_id, board_connection_id,
          max_concurrent_runs)
-       values ($1, 'demo', 'dev/demo', 'trunk', $2, $2, 3) returning id`,
-      [ORG, conn.rows[0]?.id],
+       values ($1, 'demo', '', 'trunk', null, null, 3) returning id`,
+      [ORG],
+    );
+    const conn = await cl.query<{ id: string }>(
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+      [ORG, `fake-${ORG}`, proj.rows[0]?.id],
+    );
+    await cl.query(
+      `update projects set repo_path = 'dev/demo', board_path = 'dev/demo', code_connection_id = $2,
+         board_connection_id = $2 where id = $1`,
+      [proj.rows[0]?.id, conn.rows[0]?.id],
     );
     codeConnectionId = conn.rows[0]?.id ?? '';
     return proj.rows[0]?.id ?? '';
@@ -342,6 +347,39 @@ describe('createSetupTestJob', () => {
       expect((err as ApplicationFailure).message).toContain('no default branch');
     } finally {
       await setBranch('trunk');
+    }
+    expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
+    expect(await kube.getRunPod(setupTestJobName(ref.setupTestId))).toBeNull();
+  });
+
+  it('a project with no repository connected fails non-retryably and creates nothing', async () => {
+    const ref = await seedTest();
+    const [before] = (
+      await asOwner((c) =>
+        c.query<{ repo_path: string; code_connection_id: string }>(
+          'select repo_path, code_connection_id from projects where id = $1',
+          [projectId],
+        ),
+      )
+    ).rows;
+    await asOwner((c) =>
+      c.query("update projects set repo_path = '', code_connection_id = null where id = $1", [projectId]),
+    );
+    try {
+      const err = await createSetupTestActivities(deps())
+        .createSetupTestJob(ref)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect((err as ApplicationFailure).message).toBe('no repository connected');
+    } finally {
+      await asOwner((c) =>
+        c.query('update projects set repo_path = $1, code_connection_id = $2 where id = $3', [
+          before?.repo_path,
+          before?.code_connection_id,
+          projectId,
+        ]),
+      );
     }
     expect(await kube.readSecret(setupTestJobName(ref.setupTestId))).toBeNull();
     expect(await kube.getRunPod(setupTestJobName(ref.setupTestId))).toBeNull();

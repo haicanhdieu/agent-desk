@@ -34,7 +34,6 @@ import { Route as OOrgPProjectRouteImport } from './routes/o.$org.p.$project';
 import { Route as OOrgProjectsIndexRouteImport } from './routes/o.$org.projects.index';
 import { Route as OOrgSettingsIndexRouteImport } from './routes/o.$org.settings.index';
 import { Route as OOrgSettingsAuditRouteImport } from './routes/o.$org.settings.audit';
-import { Route as OOrgSettingsConnectionsRouteImport } from './routes/o.$org.settings.connections';
 import { Route as OOrgSettingsGeneralRouteImport } from './routes/o.$org.settings.general';
 import { Route as OOrgSettingsInvitationsRouteImport } from './routes/o.$org.settings.invitations';
 import { Route as OOrgSettingsMembersRouteImport } from './routes/o.$org.settings.members';
@@ -48,13 +47,14 @@ import { Route as OOrgProjectsNewStepRouteImport } from './routes/o.$org.project
 import { Route as OOrgPProjectDeskIndexRouteImport } from './routes/o.$org.p.$project.desk.index';
 import { Route as OOrgPProjectDeskAgentRouteImport } from './routes/o.$org.p.$project.desk.agent';
 import { Route as OOrgPProjectDeskAuditRouteImport } from './routes/o.$org.p.$project.desk.audit';
+import { Route as OOrgPProjectDeskConnectionsRouteImport } from './routes/o.$org.p.$project.desk.connections';
 import { Route as OOrgPProjectDeskMembersRouteImport } from './routes/o.$org.p.$project.desk.members';
 import { Route as OOrgPProjectDeskRulesRouteImport } from './routes/o.$org.p.$project.desk.rules';
 import { Route as OOrgPProjectDeskSetupRouteImport } from './routes/o.$org.p.$project.desk.setup';
 import { Route as OOrgPProjectDeskSkillsRouteImport } from './routes/o.$org.p.$project.desk.skills';
 import { Route as OOrgPProjectRunsIndexRouteImport } from './routes/o.$org.p.$project.runs.index';
 import { Route as OOrgPProjectRunsRunRouteImport } from './routes/o.$org.p.$project.runs.$run';
-import { Route as OOrgSettingsConnectionsConnectionPeopleRouteImport } from './routes/o.$org.settings.connections.$connection.people';
+import { Route as OOrgPProjectDeskConnectionsConnectionPeopleRouteImport } from './routes/o.$org.p.$project.desk.connections.$connection.people';
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -182,11 +182,6 @@ const OOrgSettingsAuditRoute = OOrgSettingsAuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => OOrgSettingsRoute,
 } as any);
-const OOrgSettingsConnectionsRoute = OOrgSettingsConnectionsRouteImport.update({
-  id: '/connections',
-  path: '/connections',
-  getParentRoute: () => OOrgSettingsRoute,
-} as any);
 const OOrgSettingsGeneralRoute = OOrgSettingsGeneralRouteImport.update({
   id: '/general',
   path: '/general',
@@ -255,6 +250,12 @@ const OOrgPProjectDeskAuditRoute = OOrgPProjectDeskAuditRouteImport.update({
   path: '/desk/audit',
   getParentRoute: () => OOrgPProjectRoute,
 } as any);
+const OOrgPProjectDeskConnectionsRoute =
+  OOrgPProjectDeskConnectionsRouteImport.update({
+    id: '/desk/connections',
+    path: '/desk/connections',
+    getParentRoute: () => OOrgPProjectRoute,
+  } as any);
 const OOrgPProjectDeskMembersRoute = OOrgPProjectDeskMembersRouteImport.update({
   id: '/desk/members',
   path: '/desk/members',
@@ -285,11 +286,11 @@ const OOrgPProjectRunsRunRoute = OOrgPProjectRunsRunRouteImport.update({
   path: '/runs/$run',
   getParentRoute: () => OOrgPProjectRoute,
 } as any);
-const OOrgSettingsConnectionsConnectionPeopleRoute =
-  OOrgSettingsConnectionsConnectionPeopleRouteImport.update({
+const OOrgPProjectDeskConnectionsConnectionPeopleRoute =
+  OOrgPProjectDeskConnectionsConnectionPeopleRouteImport.update({
     id: '/$connection/people',
     path: '/$connection/people',
-    getParentRoute: () => OOrgSettingsConnectionsRoute,
+    getParentRoute: () => OOrgPProjectDeskConnectionsRoute,
   } as any);
 
 export interface FileRoutesByFullPath {
@@ -316,7 +317,6 @@ export interface FileRoutesByFullPath {
   '/platform/orgs/': typeof PlatformOrgsIndexRoute;
   '/o/$org/p/$project': typeof OOrgPProjectRouteWithChildren;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
-  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRouteWithChildren;
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
@@ -331,14 +331,15 @@ export interface FileRoutesByFullPath {
   '/o/$org/p/$project/': typeof OOrgPProjectIndexRoute;
   '/o/$org/p/$project/desk/agent': typeof OOrgPProjectDeskAgentRoute;
   '/o/$org/p/$project/desk/audit': typeof OOrgPProjectDeskAuditRoute;
+  '/o/$org/p/$project/desk/connections': typeof OOrgPProjectDeskConnectionsRouteWithChildren;
   '/o/$org/p/$project/desk/members': typeof OOrgPProjectDeskMembersRoute;
   '/o/$org/p/$project/desk/rules': typeof OOrgPProjectDeskRulesRoute;
   '/o/$org/p/$project/desk/setup': typeof OOrgPProjectDeskSetupRoute;
   '/o/$org/p/$project/desk/skills': typeof OOrgPProjectDeskSkillsRoute;
   '/o/$org/p/$project/runs/$run': typeof OOrgPProjectRunsRunRoute;
-  '/o/$org/settings/connections/$connection/people': typeof OOrgSettingsConnectionsConnectionPeopleRoute;
   '/o/$org/p/$project/desk/': typeof OOrgPProjectDeskIndexRoute;
   '/o/$org/p/$project/runs/': typeof OOrgPProjectRunsIndexRoute;
+  '/o/$org/p/$project/desk/connections/$connection/people': typeof OOrgPProjectDeskConnectionsConnectionPeopleRoute;
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
@@ -359,7 +360,6 @@ export interface FileRoutesByTo {
   '/o/$org': typeof OOrgIndexRoute;
   '/platform/orgs': typeof PlatformOrgsIndexRoute;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
-  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRouteWithChildren;
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
@@ -374,14 +374,15 @@ export interface FileRoutesByTo {
   '/o/$org/p/$project': typeof OOrgPProjectIndexRoute;
   '/o/$org/p/$project/desk/agent': typeof OOrgPProjectDeskAgentRoute;
   '/o/$org/p/$project/desk/audit': typeof OOrgPProjectDeskAuditRoute;
+  '/o/$org/p/$project/desk/connections': typeof OOrgPProjectDeskConnectionsRouteWithChildren;
   '/o/$org/p/$project/desk/members': typeof OOrgPProjectDeskMembersRoute;
   '/o/$org/p/$project/desk/rules': typeof OOrgPProjectDeskRulesRoute;
   '/o/$org/p/$project/desk/setup': typeof OOrgPProjectDeskSetupRoute;
   '/o/$org/p/$project/desk/skills': typeof OOrgPProjectDeskSkillsRoute;
   '/o/$org/p/$project/runs/$run': typeof OOrgPProjectRunsRunRoute;
-  '/o/$org/settings/connections/$connection/people': typeof OOrgSettingsConnectionsConnectionPeopleRoute;
   '/o/$org/p/$project/desk': typeof OOrgPProjectDeskIndexRoute;
   '/o/$org/p/$project/runs': typeof OOrgPProjectRunsIndexRoute;
+  '/o/$org/p/$project/desk/connections/$connection/people': typeof OOrgPProjectDeskConnectionsConnectionPeopleRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
@@ -408,7 +409,6 @@ export interface FileRoutesById {
   '/platform/orgs/': typeof PlatformOrgsIndexRoute;
   '/o/$org/p/$project': typeof OOrgPProjectRouteWithChildren;
   '/o/$org/settings/audit': typeof OOrgSettingsAuditRoute;
-  '/o/$org/settings/connections': typeof OOrgSettingsConnectionsRouteWithChildren;
   '/o/$org/settings/general': typeof OOrgSettingsGeneralRoute;
   '/o/$org/settings/invitations': typeof OOrgSettingsInvitationsRoute;
   '/o/$org/settings/members': typeof OOrgSettingsMembersRoute;
@@ -423,14 +423,15 @@ export interface FileRoutesById {
   '/o/$org/p/$project/': typeof OOrgPProjectIndexRoute;
   '/o/$org/p/$project/desk/agent': typeof OOrgPProjectDeskAgentRoute;
   '/o/$org/p/$project/desk/audit': typeof OOrgPProjectDeskAuditRoute;
+  '/o/$org/p/$project/desk/connections': typeof OOrgPProjectDeskConnectionsRouteWithChildren;
   '/o/$org/p/$project/desk/members': typeof OOrgPProjectDeskMembersRoute;
   '/o/$org/p/$project/desk/rules': typeof OOrgPProjectDeskRulesRoute;
   '/o/$org/p/$project/desk/setup': typeof OOrgPProjectDeskSetupRoute;
   '/o/$org/p/$project/desk/skills': typeof OOrgPProjectDeskSkillsRoute;
   '/o/$org/p/$project/runs/$run': typeof OOrgPProjectRunsRunRoute;
-  '/o/$org/settings/connections/$connection/people': typeof OOrgSettingsConnectionsConnectionPeopleRoute;
   '/o/$org/p/$project/desk/': typeof OOrgPProjectDeskIndexRoute;
   '/o/$org/p/$project/runs/': typeof OOrgPProjectRunsIndexRoute;
+  '/o/$org/p/$project/desk/connections/$connection/people': typeof OOrgPProjectDeskConnectionsConnectionPeopleRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
@@ -458,7 +459,6 @@ export interface FileRouteTypes {
     | '/platform/orgs/'
     | '/o/$org/p/$project'
     | '/o/$org/settings/audit'
-    | '/o/$org/settings/connections'
     | '/o/$org/settings/general'
     | '/o/$org/settings/invitations'
     | '/o/$org/settings/members'
@@ -473,14 +473,15 @@ export interface FileRouteTypes {
     | '/o/$org/p/$project/'
     | '/o/$org/p/$project/desk/agent'
     | '/o/$org/p/$project/desk/audit'
+    | '/o/$org/p/$project/desk/connections'
     | '/o/$org/p/$project/desk/members'
     | '/o/$org/p/$project/desk/rules'
     | '/o/$org/p/$project/desk/setup'
     | '/o/$org/p/$project/desk/skills'
     | '/o/$org/p/$project/runs/$run'
-    | '/o/$org/settings/connections/$connection/people'
     | '/o/$org/p/$project/desk/'
-    | '/o/$org/p/$project/runs/';
+    | '/o/$org/p/$project/runs/'
+    | '/o/$org/p/$project/desk/connections/$connection/people';
   fileRoutesByTo: FileRoutesByTo;
   to:
     | '/'
@@ -501,7 +502,6 @@ export interface FileRouteTypes {
     | '/o/$org'
     | '/platform/orgs'
     | '/o/$org/settings/audit'
-    | '/o/$org/settings/connections'
     | '/o/$org/settings/general'
     | '/o/$org/settings/invitations'
     | '/o/$org/settings/members'
@@ -516,14 +516,15 @@ export interface FileRouteTypes {
     | '/o/$org/p/$project'
     | '/o/$org/p/$project/desk/agent'
     | '/o/$org/p/$project/desk/audit'
+    | '/o/$org/p/$project/desk/connections'
     | '/o/$org/p/$project/desk/members'
     | '/o/$org/p/$project/desk/rules'
     | '/o/$org/p/$project/desk/setup'
     | '/o/$org/p/$project/desk/skills'
     | '/o/$org/p/$project/runs/$run'
-    | '/o/$org/settings/connections/$connection/people'
     | '/o/$org/p/$project/desk'
-    | '/o/$org/p/$project/runs';
+    | '/o/$org/p/$project/runs'
+    | '/o/$org/p/$project/desk/connections/$connection/people';
   id:
     | '__root__'
     | '/'
@@ -549,7 +550,6 @@ export interface FileRouteTypes {
     | '/platform/orgs/'
     | '/o/$org/p/$project'
     | '/o/$org/settings/audit'
-    | '/o/$org/settings/connections'
     | '/o/$org/settings/general'
     | '/o/$org/settings/invitations'
     | '/o/$org/settings/members'
@@ -564,14 +564,15 @@ export interface FileRouteTypes {
     | '/o/$org/p/$project/'
     | '/o/$org/p/$project/desk/agent'
     | '/o/$org/p/$project/desk/audit'
+    | '/o/$org/p/$project/desk/connections'
     | '/o/$org/p/$project/desk/members'
     | '/o/$org/p/$project/desk/rules'
     | '/o/$org/p/$project/desk/setup'
     | '/o/$org/p/$project/desk/skills'
     | '/o/$org/p/$project/runs/$run'
-    | '/o/$org/settings/connections/$connection/people'
     | '/o/$org/p/$project/desk/'
-    | '/o/$org/p/$project/runs/';
+    | '/o/$org/p/$project/runs/'
+    | '/o/$org/p/$project/desk/connections/$connection/people';
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
@@ -764,13 +765,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OOrgSettingsAuditRouteImport;
       parentRoute: typeof OOrgSettingsRoute;
     };
-    '/o/$org/settings/connections': {
-      id: '/o/$org/settings/connections';
-      path: '/connections';
-      fullPath: '/o/$org/settings/connections';
-      preLoaderRoute: typeof OOrgSettingsConnectionsRouteImport;
-      parentRoute: typeof OOrgSettingsRoute;
-    };
     '/o/$org/settings/general': {
       id: '/o/$org/settings/general';
       path: '/general';
@@ -862,6 +856,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OOrgPProjectDeskAuditRouteImport;
       parentRoute: typeof OOrgPProjectRoute;
     };
+    '/o/$org/p/$project/desk/connections': {
+      id: '/o/$org/p/$project/desk/connections';
+      path: '/desk/connections';
+      fullPath: '/o/$org/p/$project/desk/connections';
+      preLoaderRoute: typeof OOrgPProjectDeskConnectionsRouteImport;
+      parentRoute: typeof OOrgPProjectRoute;
+    };
     '/o/$org/p/$project/desk/members': {
       id: '/o/$org/p/$project/desk/members';
       path: '/desk/members';
@@ -904,12 +905,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OOrgPProjectRunsRunRouteImport;
       parentRoute: typeof OOrgPProjectRoute;
     };
-    '/o/$org/settings/connections/$connection/people': {
-      id: '/o/$org/settings/connections/$connection/people';
+    '/o/$org/p/$project/desk/connections/$connection/people': {
+      id: '/o/$org/p/$project/desk/connections/$connection/people';
       path: '/$connection/people';
-      fullPath: '/o/$org/settings/connections/$connection/people';
-      preLoaderRoute: typeof OOrgSettingsConnectionsConnectionPeopleRouteImport;
-      parentRoute: typeof OOrgSettingsConnectionsRoute;
+      fullPath: '/o/$org/p/$project/desk/connections/$connection/people';
+      preLoaderRoute: typeof OOrgPProjectDeskConnectionsConnectionPeopleRouteImport;
+      parentRoute: typeof OOrgPProjectDeskConnectionsRoute;
     };
   }
 }
@@ -957,24 +958,8 @@ const PlatformRouteWithChildren = PlatformRoute._addFileChildren(
   PlatformRouteChildren,
 );
 
-interface OOrgSettingsConnectionsRouteChildren {
-  OOrgSettingsConnectionsConnectionPeopleRoute: typeof OOrgSettingsConnectionsConnectionPeopleRoute;
-}
-
-const OOrgSettingsConnectionsRouteChildren: OOrgSettingsConnectionsRouteChildren =
-  {
-    OOrgSettingsConnectionsConnectionPeopleRoute:
-      OOrgSettingsConnectionsConnectionPeopleRoute,
-  };
-
-const OOrgSettingsConnectionsRouteWithChildren =
-  OOrgSettingsConnectionsRoute._addFileChildren(
-    OOrgSettingsConnectionsRouteChildren,
-  );
-
 interface OOrgSettingsRouteChildren {
   OOrgSettingsAuditRoute: typeof OOrgSettingsAuditRoute;
-  OOrgSettingsConnectionsRoute: typeof OOrgSettingsConnectionsRouteWithChildren;
   OOrgSettingsGeneralRoute: typeof OOrgSettingsGeneralRoute;
   OOrgSettingsInvitationsRoute: typeof OOrgSettingsInvitationsRoute;
   OOrgSettingsMembersRoute: typeof OOrgSettingsMembersRoute;
@@ -984,7 +969,6 @@ interface OOrgSettingsRouteChildren {
 
 const OOrgSettingsRouteChildren: OOrgSettingsRouteChildren = {
   OOrgSettingsAuditRoute: OOrgSettingsAuditRoute,
-  OOrgSettingsConnectionsRoute: OOrgSettingsConnectionsRouteWithChildren,
   OOrgSettingsGeneralRoute: OOrgSettingsGeneralRoute,
   OOrgSettingsInvitationsRoute: OOrgSettingsInvitationsRoute,
   OOrgSettingsMembersRoute: OOrgSettingsMembersRoute,
@@ -996,10 +980,26 @@ const OOrgSettingsRouteWithChildren = OOrgSettingsRoute._addFileChildren(
   OOrgSettingsRouteChildren,
 );
 
+interface OOrgPProjectDeskConnectionsRouteChildren {
+  OOrgPProjectDeskConnectionsConnectionPeopleRoute: typeof OOrgPProjectDeskConnectionsConnectionPeopleRoute;
+}
+
+const OOrgPProjectDeskConnectionsRouteChildren: OOrgPProjectDeskConnectionsRouteChildren =
+  {
+    OOrgPProjectDeskConnectionsConnectionPeopleRoute:
+      OOrgPProjectDeskConnectionsConnectionPeopleRoute,
+  };
+
+const OOrgPProjectDeskConnectionsRouteWithChildren =
+  OOrgPProjectDeskConnectionsRoute._addFileChildren(
+    OOrgPProjectDeskConnectionsRouteChildren,
+  );
+
 interface OOrgPProjectRouteChildren {
   OOrgPProjectIndexRoute: typeof OOrgPProjectIndexRoute;
   OOrgPProjectDeskAgentRoute: typeof OOrgPProjectDeskAgentRoute;
   OOrgPProjectDeskAuditRoute: typeof OOrgPProjectDeskAuditRoute;
+  OOrgPProjectDeskConnectionsRoute: typeof OOrgPProjectDeskConnectionsRouteWithChildren;
   OOrgPProjectDeskMembersRoute: typeof OOrgPProjectDeskMembersRoute;
   OOrgPProjectDeskRulesRoute: typeof OOrgPProjectDeskRulesRoute;
   OOrgPProjectDeskSetupRoute: typeof OOrgPProjectDeskSetupRoute;
@@ -1013,6 +1013,8 @@ const OOrgPProjectRouteChildren: OOrgPProjectRouteChildren = {
   OOrgPProjectIndexRoute: OOrgPProjectIndexRoute,
   OOrgPProjectDeskAgentRoute: OOrgPProjectDeskAgentRoute,
   OOrgPProjectDeskAuditRoute: OOrgPProjectDeskAuditRoute,
+  OOrgPProjectDeskConnectionsRoute:
+    OOrgPProjectDeskConnectionsRouteWithChildren,
   OOrgPProjectDeskMembersRoute: OOrgPProjectDeskMembersRoute,
   OOrgPProjectDeskRulesRoute: OOrgPProjectDeskRulesRoute,
   OOrgPProjectDeskSetupRoute: OOrgPProjectDeskSetupRoute,

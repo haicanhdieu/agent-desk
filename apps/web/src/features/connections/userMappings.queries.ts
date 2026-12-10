@@ -1,28 +1,40 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api } from '../api';
 import { membersListKey } from '../members/queries';
+import { projectConnectionsKey } from './queries';
 
 export const MEMBER_PICKER_PAGE_SIZE = 20;
 
-const connectionKey = (org: string, connectionId: string) => ['org', org, 'connections', connectionId] as const;
+const connectionKey = (org: string, projectId: string, connectionId: string) =>
+  [...projectConnectionsKey(org, projectId), connectionId] as const;
 
-export const userMappingsKey = (org: string, connectionId: string) =>
-  [...connectionKey(org, connectionId), 'user-mappings'] as const;
+export const userMappingsKey = (org: string, projectId: string, connectionId: string) =>
+  [...connectionKey(org, projectId, connectionId), 'user-mappings'] as const;
 
 /** One page of a connection's mappings. Another page of the same connection keeps the old rows on screen while it loads. */
-export const userMappingsQuery = (org: string, connectionId: string, q: { page: number; pageSize: number }) =>
+export const userMappingsQuery = (
+  org: string,
+  projectId: string,
+  connectionId: string,
+  q: { page: number; pageSize: number },
+) =>
   queryOptions({
-    queryKey: [...userMappingsKey(org, connectionId), q.page, q.pageSize] as const,
-    queryFn: () => api.connections.userMappingsList({ params: { connectionId }, query: q }),
+    queryKey: [...userMappingsKey(org, projectId, connectionId), q.page, q.pageSize] as const,
+    queryFn: () => api.projectConnections.userMappingsList({ params: { projectId, connectionId }, query: q }),
+    // The previous page stays on screen while the next one loads, but never another connection's rows.
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[3] === connectionId ? keepPreviousData(previous) : undefined,
+      previousQuery?.queryKey[4] === connectionId ? keepPreviousData(previous) : undefined,
   });
 
 /** The connection's own directory of people, server-searched (at most 50). Short lived: it is the provider's view. */
-export const providerUsersQuery = (org: string, connectionId: string, search: string) =>
+export const providerUsersQuery = (org: string, projectId: string, connectionId: string, search: string) =>
   queryOptions({
-    queryKey: [...connectionKey(org, connectionId), 'provider-users', search] as const,
-    queryFn: () => api.connections.providerUsers({ params: { connectionId }, query: search === '' ? {} : { search } }),
+    queryKey: [...connectionKey(org, projectId, connectionId), 'provider-users', search] as const,
+    queryFn: () =>
+      api.projectConnections.providerUsers({
+        params: { projectId, connectionId },
+        query: search === '' ? {} : { search },
+      }),
     gcTime: 30_000,
     staleTime: 10_000,
     retry: false,

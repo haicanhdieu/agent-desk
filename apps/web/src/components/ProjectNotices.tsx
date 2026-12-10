@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
 import type { ProviderDto } from '@agentdesk/contracts';
 import { Banner, Button, Icon } from '@/ds';
+import { projectNoticeCopy } from '@/mocks/connection';
 
 /** What a connection that needs a person says, with the provider's name from its plugin. */
 export const needsReconnectMessage = (provider: string) =>
@@ -18,6 +20,9 @@ export interface MissingConnection {
 export const missingMessage = (provider: string, kind: MissingConnection['kind']) =>
   `This project's ${kind} connection was removed. Runs cannot start from it until an admin connects ${provider} again.`;
 
+/** A side of the project that needs attention: no repository, no board, or the repository's Git access stopped working. */
+export type ProjectNoticeKind = 'no_repository' | 'no_board' | 'git_access';
+
 export interface ProjectNoticesProps {
   /** Providers of this project's connections that no longer accept them. */
   needsReconnect: readonly ProviderDto[];
@@ -25,14 +30,44 @@ export interface ProjectNoticesProps {
   unavailable: readonly ProviderDto[];
   /** Connections of this project that were removed: runs cannot start from them until an admin connects the provider again. */
   missing?: readonly MissingConnection[];
-  /** The Connections page. Given only to people who may connect (`connection:create`); without it there is no action. */
+  /** Sides of the project that are not set or no longer work. */
+  notices?: readonly ProjectNoticeKind[];
+  /**
+   * The project's Connections page. Given only to people who may connect (`connection:create` on this project).
+   * Without it a notice has no action and says "Ask an admin of this project to fix it."
+   */
   connectionsHref?: string;
 }
 
-/** The banners above a project's runs: a connection needs reconnecting, or its provider is no longer installed. */
-export function ProjectNotices({ needsReconnect, unavailable, missing = [], connectionsHref }: ProjectNoticesProps) {
+/** The banners above a project's runs: a side is not set, a connection needs reconnecting, or its provider is gone. */
+export function ProjectNotices({
+  needsReconnect,
+  unavailable,
+  missing = [],
+  notices = [],
+  connectionsHref,
+}: ProjectNoticesProps) {
+  const action: ReactNode = connectionsHref !== undefined && (
+    <Button size="sm" href={connectionsHref}>
+      Open Connections
+    </Button>
+  );
+  const ask = connectionsHref === undefined && <span> {projectNoticeCopy.askAdmin}</span>;
   return (
     <>
+      {notices.map((kind) => (
+        <Banner
+          key={`notice-${kind}`}
+          tone="warn"
+          icon={<Icon name="warning" size={16} />}
+          title={projectNoticeCopy[kind].title}
+          live="polite"
+          actions={action}
+        >
+          {projectNoticeCopy[kind].body}
+          {ask}
+        </Banner>
+      ))}
       {missing.map((m) => (
         <Banner
           key={`missing-${m.kind}-${m.provider.id}`}
@@ -40,15 +75,10 @@ export function ProjectNotices({ needsReconnect, unavailable, missing = [], conn
           icon={<Icon name="warning" size={16} />}
           title={`${m.provider.displayName} is not connected`}
           live="polite"
-          actions={
-            connectionsHref !== undefined && (
-              <Button size="sm" href={connectionsHref}>
-                Open Connections
-              </Button>
-            )
-          }
+          actions={action}
         >
           {missingMessage(m.provider.displayName, m.kind)}
+          {ask}
         </Banner>
       ))}
       {needsReconnect.map((p) => (
@@ -58,15 +88,10 @@ export function ProjectNotices({ needsReconnect, unavailable, missing = [], conn
           icon={<Icon name="warning" size={16} />}
           title="Needs reconnect"
           live="polite"
-          actions={
-            connectionsHref !== undefined && (
-              <Button size="sm" href={connectionsHref}>
-                Open Connections
-              </Button>
-            )
-          }
+          actions={action}
         >
           {needsReconnectMessage(p.displayName)}
+          {ask}
         </Banner>
       ))}
       {unavailable.map((p) => (

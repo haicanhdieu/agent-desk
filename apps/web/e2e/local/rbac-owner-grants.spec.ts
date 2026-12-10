@@ -1,7 +1,7 @@
 import { expect, test, type APIResponse } from '@playwright/test';
 import { AccessDto, AssignmentDto, ProjectDto, RunDto, RunListResponse, pageOf } from '@agentdesk/contracts';
 import { API, inviteAndSignIn, ok } from './helpers';
-import { REPO_NEW, REPO_P1, REPO_P2, buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
+import { REPO_P1, REPO_P2, buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 
 /*
  * Local end-to-end for RBAC foundation, who may grant and revoke and who may list assignments (spec "E2E requirements":
@@ -110,10 +110,10 @@ async function grantCreated(
   return created;
 }
 
-/** Tries `projects.create` as `who` on a repo no cast project uses; a project it made is removed in the afterEach. */
-async function createProject(who: Actor, c: Cast): Promise<{ status: number; text: string }> {
+/** Tries `projects.create` as `who` (a project has no connection or repository at creation, BR-22); a project it made is removed in the afterEach. */
+async function createProject(who: Actor): Promise<{ status: number; text: string }> {
   const res = await who.api.post('/api/projects', {
-    data: { connectionId: c.connectionId, repoPath: REPO_NEW, triggerMode: 'webhook' },
+    data: { triggerMode: 'webhook' },
   });
   const text = await res.text();
   if (res.status() === 201) madeProjects.push(ProjectDto.parse(JSON.parse(text)).id);
@@ -121,22 +121,22 @@ async function createProject(who: Actor, c: Cast): Promise<{ status: number; tex
 }
 
 /** `who` has owner access: an owner assignment shows in their access and `projects.create` is accepted (201). */
-async function expectOwnerAccess(who: Actor, c: Cast, what: string): Promise<void> {
+async function expectOwnerAccess(who: Actor, what: string): Promise<void> {
   expect(
     (await accessOf(who)).assignments.map((a) => a.roleKey),
     `${what}: access lists owner`,
   ).toContain('owner');
-  const made = await createProject(who, c);
+  const made = await createProject(who);
   expect(made.status, `${what}: projects.create as ${who.handle}: ${made.text}`).toBe(201);
 }
 
 /** `who` has no owner access: no owner assignment in their access and `projects.create` is refused (403). */
-async function expectNoOwnerAccess(who: Actor, c: Cast, what: string): Promise<void> {
+async function expectNoOwnerAccess(who: Actor, what: string): Promise<void> {
   expect(
     (await accessOf(who)).assignments.map((a) => a.roleKey),
     `${what}: access lists no owner`,
   ).not.toContain('owner');
-  const made = await createProject(who, c);
+  const made = await createProject(who);
   expect(made.status, `${what}: projects.create as ${who.handle}: ${made.text}`).toBe(403);
 }
 
@@ -200,11 +200,11 @@ test.describe('BR-45: owner and admin grant and revoke', () => {
 
   test('TC-45.3: O granting A owner on the org through the tenant route gets 201 and A can create a project', async () => {
     const { o, a, roleIds } = cast;
-    await expectNoOwnerAccess(a, cast, 'before the grant');
+    await expectNoOwnerAccess(a, 'before the grant');
 
     await grantCreated(o, cast, a.userId, roleIds.owner, { type: 'org' }, 'O grants A owner on the org');
 
-    await expectOwnerAccess(a, cast, 'after the grant');
+    await expectOwnerAccess(a, 'after the grant');
   });
 
   test('TC-45.4: D granting C viewer on the org gets 201 and C reads P2', async () => {
@@ -226,7 +226,7 @@ test.describe('BR-45: owner and admin grant and revoke', () => {
       [REPO_P1, REPO_P2, p2],
     );
 
-    await expectNoOwnerAccess(c, cast, 'after the refused grant');
+    await expectNoOwnerAccess(c, 'after the refused grant');
     expect(await accessOn(c), 'C still holds member on P1 only').toEqual([`member:project:${p1}`]);
     expect(await assignmentsOf(o, orgId), 'nothing changed in the org').toEqual(before);
   });
@@ -244,12 +244,12 @@ test.describe('BR-45: owner and admin grant and revoke', () => {
 
     expect(await assignmentsOf(o, orgId), "A's owner assignment is still there, nothing else changed").toEqual(before);
     expect(await ownerAssignmentOf(cast, a), 'unchanged').toEqual(owner);
-    await expectOwnerAccess(a, cast, 'after the refused revoke');
+    await expectOwnerAccess(a, 'after the refused revoke');
   });
 
   test('TC-45.7: the platform admin granting C owner on the org through the platform route gets 201 and C has owner access', async () => {
     const { pa, c, orgId, roleIds } = cast;
-    await expectNoOwnerAccess(c, cast, 'before the grant');
+    await expectNoOwnerAccess(c, 'before the grant');
 
     const res = await pa.post(`/api/platform/orgs/${orgId}/assignments`, {
       data: { userId: c.userId, ...orgAssignment(roleIds.owner) },
@@ -260,7 +260,7 @@ test.describe('BR-45: owner and admin grant and revoke', () => {
     expect(created.role.id).toBe(roleIds.owner);
     expect(created.scope).toEqual({ type: 'org' });
 
-    await expectOwnerAccess(c, cast, 'after the platform grant');
+    await expectOwnerAccess(c, 'after the platform grant');
   });
 });
 
@@ -278,7 +278,7 @@ test.describe('BR-46: the last owner', () => {
     );
 
     expect(await ownerAssignmentOf(cast, o), 'the assignment is unchanged').toEqual(mine);
-    await expectOwnerAccess(o, cast, 'after the refused revoke');
+    await expectOwnerAccess(o, 'after the refused revoke');
   });
 
   test("TC-46.2: the platform admin deleting O's owner assignment gets 204 and the org has no owner assignment", async () => {

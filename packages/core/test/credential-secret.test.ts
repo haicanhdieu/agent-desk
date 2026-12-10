@@ -4,6 +4,20 @@ import {
   credentialSecretData,
   parseCredentialSecret,
 } from '../src/secrets/credential-secret';
+import { connectSetupSecretName, connectionSecretName } from '../src/providers/credential';
+
+describe('connectSetupSecretName', () => {
+  it('carries orgId, projectId and provider', () => {
+    expect(connectSetupSecretName('o1', 'p1', 'github')).toBe('org-o1-connect-setup-p1-github');
+  });
+
+  it('differs per project and per org and from the connection Secret', () => {
+    const base = connectSetupSecretName('o1', 'p1', 'github');
+    expect(connectSetupSecretName('o1', 'p2', 'github')).not.toBe(base);
+    expect(connectSetupSecretName('o2', 'p1', 'github')).not.toBe(base);
+    expect(base).not.toBe(connectionSecretName('o1', 'p1'));
+  });
+});
 
 describe('credentialMatchesAddress', () => {
   it('treats null, undefined and an empty address as the default address', () => {

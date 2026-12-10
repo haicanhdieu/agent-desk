@@ -20,7 +20,7 @@ import { deskRightsOf, projectPaths } from '../desk/frame';
 import { toOrgSwitch, toOrgSwitchList } from '../orgs/orgSwitch';
 import { platformCrumbs, type PlatformOrgCrumb } from '../platform/crumbs';
 import { platformOrgQuery } from '../platform/queries';
-import { connectionsQuery, providersQuery } from '../connections/queries';
+import { projectConnectionsQuery, providersQuery } from '../connections/queries';
 import { boardLineOf, repoSideStatus, toProjectMenuItems, worseSideStatus, type ProjectSides } from '../projects/map';
 import { projectsQueries } from '../projects/queries';
 import { switchTargetHref } from '../projects/switchTarget';
@@ -36,7 +36,7 @@ import {
   type GrantState,
   type MenuModel,
 } from './nav';
-import type { MenuItemKey, RouteChrome } from './routeChrome';
+import { connectionOfPeoplePath, type MenuItemKey, type RouteChrome } from './routeChrome';
 
 export interface ShellInput {
   chrome: RouteChrome | undefined;
@@ -99,26 +99,6 @@ function targetFromPath(pathname: string): Target {
   }
 }
 
-/** The connection a Provider users address names (`/o/<org>/settings/connections/<id>/people`), for a host that passes no `connection` param. */
-function connectionOfPath(pathname: string): string | undefined {
-  const parts = pathname.split('/').filter(Boolean);
-  const [o, , settings, connections, id, page] = parts;
-  if (
-    o !== 'o' ||
-    settings !== 'settings' ||
-    connections !== 'connections' ||
-    page !== 'people' ||
-    parts.length !== 6
-  ) {
-    return undefined;
-  }
-  try {
-    return id === undefined ? undefined : decodeURIComponent(id);
-  } catch {
-    return undefined;
-  }
-}
-
 /** Pages whose shell comes from their own address, whatever their route declares. */
 function isAddressState(state: ShellPageState | undefined): boolean {
   return state === 'notFound' || state === 'forbidden' || state === 'suspended';
@@ -147,14 +127,20 @@ function targetOf(input: ShellInput): Target {
   }
 }
 
-function repoOf(dto: ProjectSides, status: RepoBlockProps['status'], board: RepoBlockProps['board']): RepoBlockProps {
+/** The repo block of the side menu; a project with no repository has none. */
+function repoOf(
+  dto: ProjectSides,
+  status: RepoBlockProps['status'],
+  board: RepoBlockProps['board'],
+): RepoBlockProps | undefined {
+  if (dto.repoPath === null || dto.repoPath === undefined) return undefined;
   const [owner = '', ...rest] = dto.repoPath.split('/');
   const shown = repoSideStatus(dto.codeHealth, status);
   return {
     owner,
     name: rest.join('/'),
     branch: dto.defaultBranch ?? null,
-    repoUrl: repoUrlOf(dto.repoPath),
+    repoUrl: repoUrlOf(dto.repoPath) ?? '',
     ...(shown !== undefined && { status: shown }),
     ...(board !== undefined && { board }),
   };
@@ -222,9 +208,12 @@ export function useShellData(input: ShellInput): ShellData {
     enabled: projectOn,
   });
   // A connection's own page (Provider users) names its provider in the crumbs, from the connections and the providers.
-  const connectionId = target.scope === 'org' ? (params.connection ?? connectionOfPath(pathname)) : undefined;
-  const connectionOn = tenantOk && connectionId !== undefined;
-  const connectionsQ = useQuery({ ...connectionsQuery(tenantSlug ?? ''), enabled: connectionOn });
+  const connectionId = target.scope === 'project' ? (params.connection ?? connectionOfPeoplePath(pathname)) : undefined;
+  const connectionOn = tenantOk && connectionId !== undefined && projectId !== undefined;
+  const connectionsQ = useQuery({
+    ...projectConnectionsQuery(tenantSlug ?? '', projectId ?? ''),
+    enabled: connectionOn,
+  });
   // The providers name the board line; it waits for them so a provider never shows under its id first.
   const providersQ = useQuery({ ...providersQuery(tenantSlug ?? ''), enabled: projectOn || connectionOn });
   const inaccessible = projectOn && detailQ.isError && isStatus(detailQ.error, 403, 404);
@@ -335,19 +324,21 @@ export function useShellData(input: ShellInput): ShellData {
         connectionQ.data !== undefined && detail !== undefined
           ? worseSideStatus(connectionQ.data, detail, now)
           : undefined;
+      const repo =
+        detail === undefined
+          ? undefined
+          : repoOf(
+              detail,
+              status === undefined ? undefined : { tone: status.tone, text: status.text },
+              providersQ.isPending ? undefined : boardLineOf(detail, providersQ.data ?? []),
+            );
       menu = projectMenuModel({
         slug: shown.slug,
         projectId: shown.projectId,
         state: projectState,
         ...(access !== undefined && { access }),
         ...(detail !== undefined && { needsYou: detail.counts.needsYou }),
-        ...(detail !== undefined && {
-          repo: repoOf(
-            detail,
-            status === undefined ? undefined : { tone: status.tone, text: status.text },
-            providersQ.isPending ? undefined : boardLineOf(detail, providersQ.data ?? []),
-          ),
-        }),
+        ...(repo !== undefined && { repo }),
         ...(markedItem !== undefined && { item: markedItem }),
         ...(parent && { parent: true }),
       });
@@ -433,13 +424,13 @@ export function useShellData(input: ShellInput): ShellData {
       // A run page has no crumb of its own: its trail is the Runs link and "Run n".
       if (params.run !== undefined && runs !== undefined)
         crumbs = [{ label: 'Runs', href: runs }, { label: `Run ${params.run}` }];
-      else if (connectionId !== undefined && label !== undefined && slug !== undefined) {
+      else if (connectionId !== undefined && label !== undefined && slug !== undefined && projectId !== undefined) {
         // Connections / <Provider> / <page>: the provider is named once the connection and the providers are known.
         const providerId = connectionsQ.data?.find((c) => c.id === connectionId)?.provider;
         const providerName =
           providerId === undefined ? undefined : providersQ.data?.find((p) => p.id === providerId)?.displayName;
         crumbs = [
-          { label: 'Connections', href: `/o/${encodeURIComponent(slug)}/settings/connections` },
+          { label: 'Connections', href: projectPaths(slug, projectId).connections },
           ...(providerName === undefined ? [] : [{ label: providerName }]),
           { label },
         ];

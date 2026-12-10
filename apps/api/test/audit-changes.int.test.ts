@@ -1,10 +1,17 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLog, runs, withOrg } from '@agentdesk/db';
+import { auditLog, connections, runs, withOrg } from '@agentdesk/db';
 import type { AuditEntryDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
-import { freshStateDir, installFake, installFakeToken, makeProject, setFakeOutcome } from './helpers/fixtures';
+import {
+  adoptConnection,
+  freshStateDir,
+  installFake,
+  installFakeToken,
+  makeProject,
+  setFakeOutcome,
+} from './helpers/fixtures';
 
 // Issue 397: the audit writers record the old and new value of allowlisted fields for change-bearing actions.
 
@@ -25,8 +32,8 @@ beforeAll(async () => {
   orgId = (await createOrg(t, 'Audit Changes', 'audit-changes')).id;
   owner = await inviteAndLogin(t, orgId, 'ac-owner', 'owner', { type: 'org' });
   const conn = await installFake(t, owner);
-  p1 = (await makeProject(t, owner, conn)).projectId;
-  p2 = (await makeProject(t, owner, conn)).projectId;
+  p1 = (await makeProject(t, owner, conn, { sides: false })).projectId;
+  p2 = (await makeProject(t, owner, conn, { sides: false })).projectId;
   p1admin = await inviteAndLogin(t, orgId, 'ac-p1admin', 'admin', { type: 'project', projectIds: [p1] });
   p1member = await inviteAndLogin(t, orgId, 'ac-p1member', 'member', { type: 'project', projectIds: [p1] });
   const agent = await send('GET', `/api/projects/${p1}/agent`, p1admin);
@@ -76,15 +83,48 @@ describe('recorded old and new values', () => {
     await send('DELETE', `/api/projects/${id}`, owner);
   });
 
+  it('BR-37: a repository switch is in the project audit with its ids and paths and no secret', async () => {
+    // beforeAll handed the fake connection to p1.
+    const [owned] = await withOrg(t.db, orgId, (tx) =>
+      tx.select({ id: connections.id }).from(connections).where(eq(connections.ownerProjectId, p1)),
+    );
+    const conn = owned?.id ?? '';
+    expect(conn).not.toBe('');
+    const first = await send('PATCH', `/api/projects/${p1}`, owner, {
+      repository: { connectionId: conn, path: 'dev/p-1' },
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    const switched = await send('PATCH', `/api/projects/${p1}`, owner, {
+      repository: { connectionId: conn, path: 'dev/p-2' },
+    });
+    expect(switched.statusCode, switched.body).toBe(200);
+
+    const entries = (await projectEntries(p1, owner)).filter((e) => e.action === 'PATCH projects.update');
+    expect(entries.length).toBeGreaterThanOrEqual(2);
+    const rows = await withOrg(t.db, orgId, (tx) =>
+      tx
+        .select({ payload: auditLog.payload, projectIds: auditLog.projectIds })
+        .from(auditLog)
+        .where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'PATCH projects.update'))),
+    );
+    const mine = rows.filter((r) => r.projectIds.includes(p1) && JSON.stringify(r.payload).includes('dev/p-2'));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]?.payload).toMatchObject({ repository: { connectionId: conn, path: 'dev/p-2' } });
+    expect(JSON.stringify(mine[0]?.payload)).not.toMatch(/secret|token/i);
+    // The org feed of another project's admin shows nothing of it.
+    expect(rows.filter((r) => r.projectIds.includes(p2))).toEqual([]);
+  });
+
   it('a refused Webhook save writes no audit row', async () => {
     const token = await installFakeToken(t, owner, 'auditrefuse');
-    const id = (
-      await send('POST', '/api/projects', owner, {
-        connectionId: token.id,
-        repoPath: 'dev/demo-4',
-        triggerMode: 'polling',
-      })
-    ).json<{ id: string }>().id;
+    const id = (await send('POST', '/api/projects', owner, { name: 'dev/demo-4' })).json<{ id: string }>().id;
+    await adoptConnection(t, owner, token.id, id);
+    const sides = await send('PATCH', `/api/projects/${id}`, owner, {
+      repository: { connectionId: token.id, path: 'dev/demo-4' },
+      board: { connectionId: token.id, path: 'dev/demo' },
+      triggerMode: 'polling',
+    });
+    expect(sides.statusCode, sides.body).toBe(200);
     await setFakeOutcome(t, token.externalId, 'failed:unavailable');
     const before = (await projectEntries(id, owner)).length;
     const res = await send('PATCH', `/api/projects/${id}`, owner, { triggerMode: 'webhook' });

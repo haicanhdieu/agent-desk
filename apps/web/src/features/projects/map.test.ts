@@ -1,13 +1,16 @@
 import type { ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { describe, expect, it } from 'vitest';
+import { connectionFixtures } from '@/mocks/dto/connections';
 import { providerFixtures } from '@/mocks/dto/providers';
+import { projectFixtures } from '@/mocks/dto/projects';
 import {
   boardLineOf,
   connectionPanelOf,
   pollIntervalLabel,
   projectNoticesOf,
   refusedReasonOf,
+  sectionViewOf,
   triggerSaveFailureOf,
   toConnectionStatus,
   toProject,
@@ -299,38 +302,22 @@ describe('project health from its two connections', () => {
 
   it('fills the Repository and board panel with both sides and their health', () => {
     const panel = connectionPanelOf(sides({ boardHealth: 'unavailable' }), providerFixtures, 'issue_comment, 14:12');
-    expect(panel.repository).toEqual({
-      connection: 'GitHub, harbor-labs',
+    expect(panel.repository.state).toBe('set');
+    expect(panel.repository.summary).toEqual({
+      provider: 'GitHub',
+      account: 'harbor-labs',
+      path: 'harbor-labs/invoicer-api',
       health: 'working',
-      repo: 'harbor-labs/invoicer-api',
-      defaultBranch: 'main',
     });
-    expect(panel.board).toEqual({
-      connection: 'Jira, ops-bot',
-      health: 'unavailable',
-      name: 'OPS',
-      lastEvent: 'issue_comment, 14:12',
-    });
+    expect(panel.board.state).toBe('set');
+    expect(panel.board.summary).toEqual({ provider: 'Jira', account: 'ops-bot', path: 'OPS', health: 'unavailable' });
   });
 
-  it('marks a side missing when its connection was removed, with the Connections link only when given', () => {
+  it('shows a side as not set when its connection was removed, and set otherwise', () => {
     const removed = { boardConnectionMissing: true, codeConnectionMissing: false };
-    const withLink = connectionPanelOf(
-      sides(),
-      providerFixtures,
-      undefined,
-      undefined,
-      removed,
-      '/o/harbor-labs/settings/connections',
-    );
-    expect(withLink.board.missing).toBe(true);
-    expect(withLink.board.connectHref).toBe('/o/harbor-labs/settings/connections');
-    expect(withLink.repository.missing).toBeUndefined();
-    expect(withLink.repository.connectHref).toBeUndefined();
-
-    const noLink = connectionPanelOf(sides(), providerFixtures, undefined, undefined, removed);
-    expect(noLink.board.missing).toBe(true);
-    expect(noLink.board.connectHref).toBeUndefined();
+    const panel = connectionPanelOf(sides(), providerFixtures, undefined, undefined, removed);
+    expect(panel.board.state).toBe('not_set');
+    expect(panel.repository.state).toBe('set');
   });
 });
 
@@ -669,5 +656,71 @@ describe('triggerSaveFailureOf', () => {
     });
     const refused = new ApiError({ status: 403, type: 'about:blank', title: 'Forbidden' });
     expect(triggerSaveFailureOf(refused, 'board', dto, providerFixtures)).toEqual({ error: 'Forbidden' });
+  });
+});
+
+describe('the webhook of a Repository or board section', () => {
+  const [first] = projectFixtures;
+  if (first === undefined) throw new Error('no project fixture');
+  const noHook = (registration: ProjectConnectionDto['registration']): ProjectConnectionDto => ({
+    mode: 'webhook',
+    modes: ['webhook', 'polling'],
+    delivery: 'per_target',
+    registration,
+    webhook: { lastEventAt: null, lastEventAction: null },
+    polling: null,
+    code: null,
+  });
+  const view = (registration: ProjectConnectionDto['registration']) =>
+    sectionViewOf(first, [], 'board', providerFixtures, {}, noHook(registration));
+
+  it('pending: is still being set up', () => {
+    expect(view({ status: 'pending', reason: null, checkedAt: null }).webhook).toBe('pending');
+  });
+
+  it.each(['failed', 'skipped'] as const)('%s: carries the provider reason for the warning', (status) => {
+    const { webhook } = view({ status, reason: 'no_permission', checkedAt: ago(1000) });
+    expect(webhook).toEqual({ reason: 'the account cannot add webhooks to this board' });
+  });
+
+  it('registered, or an app that needs no hook: no webhook state', () => {
+    expect(view({ status: 'registered', reason: null, checkedAt: null }).webhook).toBeUndefined();
+    expect(view({ status: 'not_applicable', reason: null, checkedAt: null }).webhook).toBeUndefined();
+  });
+
+  it('a side on Polling has no webhook state even after a failed registration', () => {
+    const polling = {
+      ...noHook({ status: 'failed', reason: 'no_permission', checkedAt: null }),
+      mode: 'polling' as const,
+    };
+    expect(sectionViewOf(first, [], 'board', providerFixtures, {}, polling).webhook).toBeUndefined();
+  });
+});
+
+describe('sectionViewOf state', () => {
+  const [first] = projectFixtures;
+  if (first === undefined) throw new Error('no project fixture');
+  const harbor = first.codeConnectionId;
+  if (harbor === null) throw new Error('fixture has no connection');
+  const items = connectionFixtures
+    .filter((c) => c.id === harbor)
+    .map((c) => ({ ...c, usedBy: { code: true, board: first.boardConnectionId === c.id } }));
+  const unset = { ...first, repoPath: null, boardPath: null, codeConnectionId: null, boardConnectionId: null };
+
+  it.each([
+    { name: 'no connection offers the side: connect first', connections: [], expected: 'connect_first' },
+    { name: 'a connection offers the side but none is chosen: not set', connections: items, expected: 'not_set' },
+  ] as const)('$name', ({ connections, expected }) => {
+    expect(sectionViewOf(unset, connections, 'code', providerFixtures).state).toBe(expected);
+  });
+
+  it('a connection and a path chosen: set', () => {
+    expect(sectionViewOf(first, items, 'code', providerFixtures).state).toBe('set');
+  });
+
+  it('the mapping count defaults to 1 when unknown and takes a known count', () => {
+    expect(sectionViewOf(first, items, 'code', providerFixtures, {}).mappingCount).toBe(1);
+    expect(sectionViewOf(first, items, 'code', providerFixtures, { [harbor]: 4 }).mappingCount).toBe(4);
+    expect(sectionViewOf(unset, [], 'code', providerFixtures, { [harbor]: 4 }).mappingCount).toBe(1);
   });
 });

@@ -67,7 +67,7 @@ describe('Projects', () => {
     const cells = within(row).getAllByRole('cell');
     expect(cells.map((c) => c.getAttribute('data-label'))).toEqual([
       null,
-      'GitHub',
+      'Connection',
       'Needs you',
       'Running',
       'Queued',
@@ -101,6 +101,31 @@ describe('Projects', () => {
     expect(within(rows[0]).getByText('Connected')).toBeInTheDocument();
     expect(within(rows[0]).getByTitle('status: succeeded')).toBeInTheDocument();
     expect(within(rows[2]).getByText('No webhooks for 2 days')).toBeInTheDocument();
+  });
+
+  it('BR-58: a viewer sees "No repository connected" on a project without a repository and no Connect link', () => {
+    const [first] = projects;
+    if (!first) throw new Error('no project fixture');
+    render(<Projects projects={[{ ...first, repo: '' }]} newHref="/new" />);
+    expect(screen.getByText('No repository connected')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Connect/ })).toBeNull();
+  });
+
+  it('BR-58: a project admin sees "No repository connected" with a Connect link to the project Connections page', () => {
+    const [first] = projects;
+    if (!first) throw new Error('no project fixture');
+    render(
+      <Projects
+        projects={[{ ...first, repo: '' }]}
+        newHref="/new"
+        connectHref={() => '/o/harbor/p/docs-site/desk/connections'}
+      />,
+    );
+    expect(screen.getByText('No repository connected')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Connect a repository for/ })).toHaveAttribute(
+      'href',
+      '/o/harbor/p/docs-site/desk/connections',
+    );
   });
 
   it('colors only the Connected glyph, and the warning row with the idle tone', () => {

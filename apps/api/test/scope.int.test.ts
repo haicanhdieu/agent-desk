@@ -37,6 +37,8 @@ let p1: string;
 let p2: string;
 let p3: string;
 let connectionId: string;
+/** A connection owned by P2. */
+let connectionP2: string;
 let runP1: string;
 let runP2: string;
 let runP2Number: number;
@@ -86,6 +88,11 @@ beforeAll(async () => {
   p1 = (await makeProject(t, owner, connectionId)).projectId;
   p2 = (await makeProject(t, owner, connectionId)).projectId;
   p3 = (await makeProject(t, owner, connectionId)).projectId;
+  // makeProject gave P2 a connection of its own, since P1 owns the one installed above.
+  const p2Connections = await send('GET', `/api/projects/${p2}/connections`, owner);
+  const p2First = p2Connections.json<{ id: string }[]>()[0];
+  if (!p2First) throw new Error('P2 has no connection');
+  connectionP2 = p2First.id;
   adm = await inviteAndLogin(t, orgId, 'sco-adm', 'admin', { type: 'project', projectIds: [p1] });
   mem = await inviteAndLogin(t, orgId, 'sco-mem', 'member', { type: 'project', projectIds: [p1, p2] });
   vw = await inviteAndLogin(t, orgId, 'sco-vw', 'viewer', { type: 'org' });
@@ -162,6 +169,52 @@ describe('BR-28: a project outside the caller scope is 404', () => {
   const cases = (): Case[] => [
     ['projects.get', 'GET', `/api/projects/${p2}`, undefined],
     ['projects.update', 'PATCH', `/api/projects/${p2}`, { name: 'Renamed' }],
+    ['projectConnections.list', 'GET', `/api/projects/${p2}/connections`, undefined],
+    [
+      'projectConnections.connect',
+      'POST',
+      `/api/projects/${p2}/connections`,
+      { provider: 'fake', method: 'token', fields: { token: 'fake-secret-scope' } },
+    ],
+    [
+      'projectConnections.requestsCreate',
+      'POST',
+      `/api/projects/${p2}/connection-requests`,
+      { provider: 'fake', method: 'app', setup: { appId: '1', privateKey: 'k' } },
+    ],
+    [
+      'projectConnections.credentialUpdate',
+      'PUT',
+      `/api/projects/${p2}/connections/${connectionP2}/credential`,
+      { method: 'token', fields: { token: 'fake-secret-scope' } },
+    ],
+    ['projectConnections.remove', 'DELETE', `/api/projects/${p2}/connections/${connectionP2}`, undefined],
+    ['projectConnections.repos', 'GET', `/api/projects/${p2}/connections/${connectionP2}/repos`, undefined],
+    ['projectConnections.boards', 'GET', `/api/projects/${p2}/connections/${connectionP2}/boards`, undefined],
+    [
+      'projectConnections.providerUsers',
+      'GET',
+      `/api/projects/${p2}/connections/${connectionP2}/provider-users`,
+      undefined,
+    ],
+    [
+      'projectConnections.userMappingsList',
+      'GET',
+      `/api/projects/${p2}/connections/${connectionP2}/user-mappings`,
+      undefined,
+    ],
+    [
+      'projectConnections.userMappingsCreate',
+      'POST',
+      `/api/projects/${p2}/connections/${connectionP2}/user-mappings`,
+      { providerUserId: '4242', userId: memUserId },
+    ],
+    [
+      'projectConnections.userMappingsRemove',
+      'DELETE',
+      `/api/projects/${p2}/connections/${connectionP2}/user-mappings/${connectionP2}`,
+      undefined,
+    ],
     ['projects.connection', 'GET', `/api/projects/${p2}/connection`, undefined],
     ['projects.pollNow', 'POST', `/api/projects/${p2}/connection/poll`, undefined],
     ['projects.ignored', 'GET', `/api/projects/${p2}/ignored`, undefined],
@@ -319,10 +372,48 @@ describe('BR-27: the project list fails closed', () => {
   });
 });
 
-describe('BR-42: a project-scoped caller is refused the connection routes', () => {
-  it('gives an admin on P1 a 403 on the connection list and the repo list', async () => {
-    expect((await send('GET', '/api/connections', adm)).statusCode).toBe(403);
-    expect((await send('GET', `/api/connections/${connectionId}/repos`, adm)).statusCode).toBe(403);
+describe('BR-42: the org connection routes are gone and an org-level permission never comes from a project grant', () => {
+  it('gives an admin on P1 a 404 on the retired connection list and repo list, and a 403 on project create', async () => {
+    expect((await send('GET', '/api/connections', adm)).statusCode).toBe(404);
+    expect((await send('GET', `/api/connections/${connectionId}/repos`, adm)).statusCode).toBe(404);
+    expect((await send('POST', '/api/projects', adm, {})).statusCode).toBe(403);
+  });
+});
+
+describe('BR-24, BR-54: project connection routes follow the project scope', () => {
+  const list = (project: string, cookie: string) => send('GET', `/api/projects/${project}/connections`, cookie);
+
+  it('lets an admin on P1 list and read the repos of P1 connections, and gives a 404 on P2 and a connection of P2', async () => {
+    const mine = expectContract('projectConnections.list', await list(p1, adm)) as { id: string }[];
+    expect(mine.map((c) => c.id)).toEqual([connectionId]);
+    expect((await send('GET', `/api/projects/${p1}/connections/${connectionId}/repos`, adm)).statusCode).toBe(200);
+    expect((await list(p2, adm)).statusCode).toBe(404);
+    // A P2 connection id under the caller's own project is another project's: 404, never its data.
+    for (const suffix of ['repos', 'boards']) {
+      expect((await send('GET', `/api/projects/${p1}/connections/${connectionP2}/${suffix}`, adm)).statusCode).toBe(
+        404,
+      );
+    }
+    expect((await send('DELETE', `/api/projects/${p1}/connections/${connectionP2}`, adm)).statusCode).toBe(404);
+    expect((await list(p2, owner)).statusCode).toBe(200);
+  });
+
+  it('refuses a member of both projects and an org viewer with 403, before any lookup', async () => {
+    for (const cookie of [mem, vw]) {
+      expect((await list(p1, cookie)).statusCode).toBe(403);
+      expect((await list(p2, cookie)).statusCode).toBe(403);
+      expect((await send('DELETE', `/api/projects/${p1}/connections/${connectionP2}`, cookie)).statusCode).toBe(403);
+    }
+  });
+
+  it('lets the org owner manage the connections of every project', async () => {
+    for (const [project, connection] of [
+      [p1, connectionId],
+      [p2, connectionP2],
+    ] as const) {
+      const rows = expectContract('projectConnections.list', await list(project, owner)) as { id: string }[];
+      expect(rows.map((c) => c.id)).toEqual([connection]);
+    }
   });
 });
 

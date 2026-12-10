@@ -93,7 +93,10 @@ export class RulesService {
       if (!project) throw new NotFoundException('Project not found');
       // The active template (saved, else the built-in default) rendered with sample values: no credential read, no network.
       const template = (await loadTicketPromptTemplate(tx)) ?? DEFAULT_TICKET_PROMPT_TEMPLATE;
-      const text = renderPromptTemplate(template, { ...PROMPT_PREVIEW_VALUES, repository: project.repoPath });
+      const text = renderPromptTemplate(template, {
+        ...PROMPT_PREVIEW_VALUES,
+        repository: project.repoPath === '' ? PROMPT_PREVIEW_VALUES.repository : project.repoPath,
+      });
       return { systemLines: text.split('\n') };
     });
   }

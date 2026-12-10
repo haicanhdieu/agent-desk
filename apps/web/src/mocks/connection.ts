@@ -245,3 +245,48 @@ export const connectionWarningsFor = (provider: string) => {
 };
 
 export const connectionWarnings = connectionWarningsFor(DEFAULT_PROVIDER_NAME);
+
+/** What a project's connection is used for: the sections it serves (Repository, Board). */
+export function usedForLabel(usedBy: { code: boolean; board: boolean }): string {
+  if (usedBy.code && usedBy.board) return 'Repository and board';
+  if (usedBy.code) return 'Repository';
+  if (usedBy.board) return 'Board';
+  return 'Not used';
+}
+
+/** The copy of the Disconnect and Clear confirm dialogs (spec "Copy"). */
+export const disconnectCopy = {
+  disconnectTitle: (provider: string) => `Disconnect ${provider}?`,
+  clearTitle: { code: 'Clear the repository?', board: 'Clear the board?' },
+  clearBody: 'The connection stays on Connections.',
+  body: (serves: { code: boolean; board: boolean }) => {
+    if (serves.code && serves.board) return "It serves this project's repository and board. Both will be cleared.";
+    if (serves.code) return "It serves this project's repository. It will be cleared.";
+    if (serves.board) return "It serves this project's board. It will be cleared.";
+    return "It is not used by this project's repository or board.";
+  },
+  webhookNote:
+    "Agent Desk cannot remove old webhooks at the provider. Delete the old webhook in the provider's settings.",
+  webhookChecking: 'Checking whether this connection uses a webhook…',
+  webhookCheckFailed: 'Agent Desk could not check whether this connection uses a webhook. Close this and try again.',
+  refusal: (runs: number) =>
+    `${runs} runs are still in progress. Wait for them to finish or stop them, then try again.`,
+  viewRuns: 'View runs in progress',
+} as const;
+
+/** Notices on a project's runs about its repository and board (spec "Copy"). */
+export const projectNoticeCopy = {
+  askAdmin: 'Ask an admin of this project to fix it.',
+  no_repository: { title: 'No repository connected', body: 'No repository set. Runs cannot start.' },
+  no_board: { title: 'No board connected', body: 'No board set. No tickets will be picked up.' },
+  git_access: {
+    title: 'Git access needs reconnecting',
+    body: 'The repository connection no longer works. Project admins can fix it.',
+  },
+} as const;
+
+/** The empty picker of a side (spec "Copy"). */
+export const sidePickerCopy = {
+  code: { noun: 'repository', plural: 'repositories', label: 'Repository', empty: 'No repositories found' },
+  board: { noun: 'board', plural: 'boards', label: 'Board', empty: 'No boards found' },
+} as const;

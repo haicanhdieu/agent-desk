@@ -1,16 +1,19 @@
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
 import { connectionSecretName, webhookCheckWorkflowId, type InstalledProvider, type PluginHost } from '@agentdesk/core';
-import type { BoardDto, ConnectionDto, ProviderDto, RepoDto } from '@agentdesk/contracts';
+import type { BoardDto, ConnectionDto, ProjectConnectionItemDto, ProviderDto, RepoDto } from '@agentdesk/contracts';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { ProjectSchedules } from '../src/projects/project-schedules';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { fakeHooks, freshStateDir, installFakeToken, makeProject } from './helpers/fixtures';
+import { fakeHooks, freshStateDir } from './helpers/fixtures';
 
 const PLUGINS = 'github-code,github-board,fake-code,fake-board,fake-board-board';
 type InstalledConnect = ReturnType<InstalledProvider['runtime']>['connect'];
+/** What the fake App method asks for before it starts: sent with every redirect request to the fake plugin. */
+const APP = { appId: '123', privateKey: '-----BEGIN PRIVATE KEY-----\nMIIfake\n-----END PRIVATE KEY-----' };
 const BOARD_FIELDS = {
   site: 'https://fake-board.example.test',
   email: 'kim@example.test',
@@ -24,6 +27,9 @@ let admin: string;
 let member: string;
 let viewer: string;
 let projectAdmin: string;
+/** The project the connections of these tests belong to, and a second one (the project admin has no grant there). */
+let p1: string;
+let p2: string;
 
 beforeAll(async () => {
   t = await createTestApp({
@@ -35,9 +41,10 @@ beforeAll(async () => {
   admin = await inviteAndLogin(t, orgId, 'prov-admin', 'admin', { type: 'org' });
   member = await inviteAndLogin(t, orgId, 'prov-member', 'member', { type: 'org' });
   viewer = await inviteAndLogin(t, orgId, 'prov-viewer', 'viewer', { type: 'org' });
-  const first = await connectRedirect(admin, 'fake', 'app', '2');
-  const { projectId } = await makeProject(t, admin, first.id);
-  projectAdmin = await inviteAndLogin(t, orgId, 'prov-padmin', 'admin', { type: 'project', projectIds: [projectId] });
+  p1 = await newProject('Prov one');
+  p2 = await newProject('Prov two');
+  projectAdmin = await inviteAndLogin(t, orgId, 'prov-padmin', 'admin', { type: 'project', projectIds: [p1] });
+  await connectRedirect(admin, 'fake', 'app', '2');
 });
 afterAll(async () => {
   await t.close();
@@ -60,11 +67,38 @@ async function sql<R extends Record<string, unknown> = Record<string, unknown>>(
   }
 }
 
-const inject = (method: 'GET' | 'POST', url: string, cookie?: string, payload?: unknown) =>
+/** A project with no repository or board, to own a connection seeded straight into the table. */
+async function ownerProject(name: string): Promise<string> {
+  const rows = await sql<{ id: string }>(
+    "insert into projects (org_id, name, repo_path) values ($1, $2, '') returning id",
+    [orgId, name],
+  );
+  return rows[0]?.id ?? '';
+}
+
+const inject = (method: 'GET' | 'POST' | 'PUT', url: string, cookie?: string, payload?: unknown) =>
   t.app.inject({ method, url, ...(cookie ? { headers: { cookie } } : {}), ...(payload ? { payload } : {}) });
 
-const list = async (cookie: string, as = 'connections.list') =>
-  expectContract(as, await inject('GET', '/api/connections', cookie)) as ConnectionDto[];
+/** A project made by name through the API, as an org admin. */
+async function newProject(name: string): Promise<string> {
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/api/projects',
+    headers: { cookie: admin },
+    payload: { name },
+  });
+  expect(res.statusCode, res.body).toBe(201);
+  return (res.json() as { id: string }).id;
+}
+
+const connectionsUrl = (projectId = p1) => `/api/projects/${projectId}/connections`;
+const requestsUrl = (projectId = p1) => `/api/projects/${projectId}/connection-requests`;
+
+const list = async (cookie: string, projectId = p1) =>
+  expectContract(
+    'projectConnections.list',
+    await inject('GET', connectionsUrl(projectId), cookie),
+  ) as ProjectConnectionItemDto[];
 
 /** Installs through a redirect method and completes the callback as the provider would. Returns the connection. */
 async function connectRedirect(
@@ -72,21 +106,39 @@ async function connectRedirect(
   provider: string,
   method?: string,
   account = '1',
+  projectId = p1,
 ): Promise<ConnectionDto> {
-  const before = (await list(cookie)).map((c) => c.id);
-  const res = await inject('POST', `/api/connections/${provider}/install`, cookie, method ? { method } : {});
+  const before = (await list(cookie, projectId)).map((c) => c.id);
+  const res = await inject('POST', requestsUrl(projectId), cookie, {
+    provider,
+    ...(method ? { method } : {}),
+    ...(provider === 'fake' ? { setup: APP } : {}),
+  });
   expect(res.statusCode, res.body).toBe(201);
-  const url = new URL((expectContract('connections.install', res) as { url: string }).url);
+  const url = new URL((expectContract('projectConnections.requestsCreate', res) as { url: string }).url);
   const state = url.searchParams.get('state') ?? '';
   const redirect = new URL(url.searchParams.get('redirect_uri') ?? '');
   const cb = await inject('GET', `${redirect.pathname}?state=${encodeURIComponent(state)}&account=${account}`, cookie);
   expect(cb.statusCode, cb.body).toBe(302);
-  const after = await list(cookie);
+  const after = await list(cookie, projectId);
   return after.find((c) => !before.includes(c.id)) ?? (after.at(-1) as ConnectionDto);
 }
 
-const connectBoard = (cookie: string, fields: Record<string, string> = BOARD_FIELDS) =>
-  inject('POST', '/api/connections/fake-board', cookie, { method: 'key', fields });
+const connectBoard = (cookie: string, fields: Record<string, string> = BOARD_FIELDS, projectId = p1) =>
+  inject('POST', connectionsUrl(projectId), cookie, { provider: 'fake-board', method: 'key', fields });
+
+/** Connects the fake code plugin with a pasted token, as an admin of the project. */
+async function connectToken(label: string, projectId = p1): Promise<{ id: string; externalId: string }> {
+  const token = `fake-secret-${label}`;
+  const res = await inject('POST', connectionsUrl(projectId), admin, {
+    provider: 'fake',
+    method: 'token',
+    fields: { token },
+  });
+  expect(res.statusCode, res.body).toBe(201);
+  const externalId = `fake-token-${createHash('sha1').update(token).digest('hex').slice(0, 8)}`;
+  return { id: (res.json() as ConnectionDto).id, externalId };
+}
 
 describe('GET /api/providers', () => {
   it('lists the installed providers sorted by display name for any signed-in user', async () => {
@@ -110,43 +162,59 @@ describe('GET /api/providers', () => {
   });
 });
 
-describe('access to the new connection routes', () => {
+describe('access to the project connection routes', () => {
   const someId = '11111111-1111-4111-8111-111111111111';
-  const calls: [string, 'GET' | 'POST', string, unknown?][] = [
-    ['install', 'POST', '/api/connections/fake/install', {}],
-    ['connectForm', 'POST', '/api/connections/fake-board', { method: 'key', fields: BOARD_FIELDS }],
-    ['reconnect', 'POST', `/api/connections/${someId}/reconnect`, {}],
-    ['boards', 'GET', `/api/connections/${someId}/boards`],
+  const calls: [string, 'GET' | 'POST' | 'PUT', (projectId: string) => string, unknown?][] = [
+    ['requestsCreate', 'POST', requestsUrl, { provider: 'fake' }],
+    ['connect', 'POST', connectionsUrl, { provider: 'fake-board', method: 'key', fields: BOARD_FIELDS }],
+    [
+      'credentialUpdate',
+      'PUT',
+      (p) => `${connectionsUrl(p)}/${someId}/credential`,
+      { method: 'token', fields: { token: 'fake-secret-x' } },
+    ],
+    ['boards', 'GET', (p) => `${connectionsUrl(p)}/${someId}/boards`],
   ];
 
   it.each(calls)(
-    '%s: a member, a viewer and a project admin are refused with 403 before any id lookup',
+    '%s: a member and a viewer are refused with 403 before any id lookup',
     async (_n, method, url, body) => {
-      for (const cookie of [member, viewer, projectAdmin]) {
-        expect((await inject(method, url, cookie, body)).statusCode).toBe(403);
+      for (const cookie of [member, viewer]) {
+        expect((await inject(method, url(p1), cookie, body)).statusCode).toBe(403);
       }
     },
   );
 
-  it('an org admin is allowed', async () => {
-    expect((await inject('POST', '/api/connections/fake/install', admin, {})).statusCode).toBe(201);
-    expect((await connectBoard(admin)).statusCode).toBe(201);
+  it.each(calls)('%s: an admin of P1 gets 404 on P2', async (_n, method, url, body) => {
+    expect((await inject(method, url(p2), projectAdmin, body)).statusCode).toBe(404);
   });
 
-  it("another org's admin gets 404 for this org's connection id, and sees none of its rows", async () => {
+  it('an org admin and the admin of the project are allowed', async () => {
+    expect((await inject('POST', requestsUrl(p1), admin, { provider: 'fake', setup: APP })).statusCode).toBe(201);
+    expect((await connectBoard(admin)).statusCode).toBe(201);
+    expect((await inject('POST', requestsUrl(p1), projectAdmin, { provider: 'fake', setup: APP })).statusCode).toBe(
+      201,
+    );
+    expect((await connectBoard(projectAdmin, { ...BOARD_FIELDS, email: 'padmin@example.test' })).statusCode).toBe(201);
+  });
+
+  it("another org's admin gets 404 for this org's project and connection, and sees none of its rows", async () => {
     const mine = await connectRedirect(admin, 'fake');
     const otherOrg = (await createOrg(t, 'Prov B', 'prov-b')).id;
     const other = await inviteAndLogin(t, otherOrg, 'prov-b-admin', 'admin', { type: 'org' });
-    expect((await inject('POST', `/api/connections/${mine.id}/reconnect`, other, {})).statusCode).toBe(404);
-    expect((await inject('GET', `/api/connections/${mine.id}/boards`, other)).statusCode).toBe(404);
-    expect((await inject('GET', `/api/connections/${mine.id}/repos`, other)).statusCode).toBe(404);
-    expect(await list(other)).toEqual([]);
+    expect((await inject('GET', connectionsUrl(p1), other)).statusCode).toBe(404);
+    expect((await inject('POST', requestsUrl(p1), other, { provider: 'fake', connectionId: mine.id })).statusCode).toBe(
+      404,
+    );
+    expect((await inject('GET', `${connectionsUrl(p1)}/${mine.id}/boards`, other)).statusCode).toBe(404);
+    expect((await inject('GET', `${connectionsUrl(p1)}/${mine.id}/repos`, other)).statusCode).toBe(404);
   });
 
-  it('an unknown provider is a 404 on install, form connect and sync', async () => {
-    expect((await inject('POST', '/api/connections/nope/install', admin, {})).statusCode).toBe(404);
-    expect((await inject('POST', '/api/connections/nope', admin, { method: 'key', fields: {} })).statusCode).toBe(404);
-    expect((await inject('POST', '/api/connections/nope/sync', admin)).statusCode).toBe(404);
+  it('an unknown provider is a 404 on a request and on a form connect', async () => {
+    expect((await inject('POST', requestsUrl(p1), admin, { provider: 'nope' })).statusCode).toBe(404);
+    expect(
+      (await inject('POST', connectionsUrl(p1), admin, { provider: 'nope', method: 'key', fields: {} })).statusCode,
+    ).toBe(404);
   });
 });
 
@@ -154,7 +222,7 @@ describe('form connect', () => {
   it('stores the secret in the SecretStore and returns no secret field (BR-11)', async () => {
     const res = await connectBoard(admin);
     expect(res.statusCode, res.body).toBe(201);
-    const dto = expectContract('connections.connectForm', res) as ConnectionDto;
+    const dto = expectContract('projectConnections.connect', res) as ConnectionDto;
     expect(res.body).not.toContain(BOARD_FIELDS.apiKey);
     expect(JSON.stringify(await list(admin))).not.toContain(BOARD_FIELDS.apiKey);
     expect(dto).toMatchObject({
@@ -186,13 +254,17 @@ describe('form connect', () => {
   });
 
   it("a method that is not a form method, or not the provider's, is a 400", async () => {
-    expect((await inject('POST', '/api/connections/fake', admin, { method: 'app', fields: {} })).statusCode).toBe(400);
-    expect((await inject('POST', '/api/connections/fake', admin, { method: 'nope', fields: {} })).statusCode).toBe(400);
+    expect(
+      (await inject('POST', connectionsUrl(), admin, { provider: 'fake', method: 'app', fields: {} })).statusCode,
+    ).toBe(400);
+    expect(
+      (await inject('POST', connectionsUrl(), admin, { provider: 'fake', method: 'nope', fields: {} })).statusCode,
+    ).toBe(400);
   });
 
-  it('install refuses a form method, and an unknown one, with 400', async () => {
-    expect((await inject('POST', '/api/connections/fake/install', admin, { method: 'token' })).statusCode).toBe(400);
-    expect((await inject('POST', '/api/connections/fake/install', admin, { method: 'nope' })).statusCode).toBe(400);
+  it('a request refuses a form method, and an unknown one, with 400', async () => {
+    expect((await inject('POST', requestsUrl(), admin, { provider: 'fake', method: 'token' })).statusCode).toBe(400);
+    expect((await inject('POST', requestsUrl(), admin, { provider: 'fake', method: 'nope' })).statusCode).toBe(400);
   });
 
   it('a provider that refuses the details is an error response, adds no row and stores no secret', async () => {
@@ -223,7 +295,7 @@ describe('connecting registers no hook (BR-4)', () => {
     connect.registerWebhook = legacy;
     const target = vi.spyOn(connect, 'registerWebhookTarget');
     try {
-      const token = await installFakeToken(t, admin, 'nohook1');
+      const token = await connectToken('nohook1');
       await connectRedirect(admin, 'fake', 'app', '7');
       expect(legacy).not.toHaveBeenCalled();
       expect(target).not.toHaveBeenCalled();
@@ -251,13 +323,13 @@ describe('reconnect re-checks webhook targets (BR-5, BR-7)', () => {
     await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [connectionId]);
   };
   const reconnectToken = (id: string, label: string) =>
-    inject('POST', `/api/connections/${id}/reconnect`, admin, {
+    inject('PUT', `${connectionsUrl()}/${id}/credential`, admin, {
       method: 'token',
       fields: { token: `fake-secret-${label}` },
     });
 
   it('deletes the connection targets and its reason, then starts the webhook-check workflow and registers nothing inline', async () => {
-    const conn = await installFakeToken(t, admin, 'recon-wh1');
+    const conn = await connectToken('recon-wh1');
     await seedTargets(conn.id);
     const connect = host.registry.get('fake')?.runtime().connect;
     if (!connect) throw new Error('fake plugin is not installed');
@@ -279,7 +351,7 @@ describe('reconnect re-checks webhook targets (BR-5, BR-7)', () => {
   });
 
   it('a second reconnect starts the same workflow id again, so a running check is replaced', async () => {
-    const conn = await installFakeToken(t, admin, 'recon-wh2');
+    const conn = await connectToken('recon-wh2');
     const schedules = t.app.get(ProjectSchedules);
     const start = vi.spyOn(schedules, 'startWebhookCheck');
     try {
@@ -296,12 +368,12 @@ describe('reconnect re-checks webhook targets (BR-5, BR-7)', () => {
 
   it('a first connect starts no webhook check', async () => {
     t.temporal.reset();
-    await installFakeToken(t, admin, 'recon-wh3');
+    await connectToken('recon-wh3');
     expect(t.temporal.callsOfKind('start').filter((c) => c.workflowId?.startsWith('webhook-check-'))).toEqual([]);
   });
 
   it('a reconnect clears the connection-wide skip, so Webhook is offered again', async () => {
-    const conn = await installFakeToken(t, admin, 'recon-wh4');
+    const conn = await connectToken('recon-wh4');
     await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
     expect((await list(admin)).find((c) => c.id === conn.id)?.webhook).toEqual({
       delivery: 'per_target',
@@ -317,7 +389,7 @@ describe('reconnect re-checks webhook targets (BR-5, BR-7)', () => {
   });
 
   it('a failed check start is logged by name and the reconnect still succeeds', async () => {
-    const conn = await installFakeToken(t, admin, 'recon-wh5');
+    const conn = await connectToken('recon-wh5');
     const schedules = t.app.get(ProjectSchedules);
     const start = vi.spyOn(schedules, 'startWebhookCheck').mockRejectedValue(new Error('temporal down'));
     const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -332,7 +404,7 @@ describe('reconnect re-checks webhook targets (BR-5, BR-7)', () => {
   });
 });
 
-describe('reconnect repairs a legacy connection in place', () => {
+describe('reconnect of a connection with no stored method', () => {
   const rowOf = async (id: string) =>
     (
       await sql<{ config: Record<string, unknown>; external_id: string; account_name: string; status: string }>(
@@ -342,150 +414,94 @@ describe('reconnect repairs a legacy connection in place', () => {
     )[0];
   const dropMethod = (id: string) =>
     sql(`update connections set config = (config - 'method') || '{"keep":"me"}' where id = $1`, [id]);
-  const reconnect = (id: string, body: unknown, cookie = admin) =>
-    inject('POST', `/api/connections/${id}/reconnect`, cookie, body);
-
-  it('stores the confirmed method, keeps the rest, rechecks webhooks and answers connected', async () => {
-    const conn = await connectRedirect(admin, 'fake', 'app', '41');
-    await dropMethod(conn.id);
-    await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
-    const before = await rowOf(conn.id);
-    const secret = await host.webhookSecret(orgId, conn.id);
-    const legacy = (await list(admin)).find((c) => c.id === conn.id);
-    expect(legacy?.method).toBeNull();
-    expect(legacy?.webhook).toMatchObject({ available: false });
-    t.temporal.reset();
-
-    const res = await reconnect(conn.id, { method: 'app' });
-    expect(res.statusCode, res.body).toBeLessThan(300);
-    const body = expectContract('connections.reconnect', res) as { kind: string; connection: ConnectionDto };
-    expect(body.kind).toBe('connected');
-    expect(body.connection.id).toBe(conn.id);
-    expect(body.connection.method?.id).toBe('app');
-    expect(body.connection.webhook).toEqual({ delivery: 'app_level', available: true, reason: null });
-
-    const after = await rowOf(conn.id);
-    expect(after?.config).toEqual({ ...before?.config, method: 'app' });
-    expect(after?.config['keep']).toBe('me');
-    expect(after?.external_id).toBe(before?.external_id);
-    expect(after?.account_name).toBe(before?.account_name);
-    expect(after?.status).toBe(before?.status);
-    expect(await host.webhookSecret(orgId, conn.id)).toBe(secret);
-    expect(
-      t.temporal.callsOfKind('start').filter((c) => c.workflowId === webhookCheckWorkflowId(conn.id)),
-    ).toHaveLength(1);
-  });
+  /** Starts a reconnect of the connection (a redirect) as the given user. */
+  const requestReconnect = (id: string, body: Record<string, unknown>, cookie = admin) =>
+    inject('POST', requestsUrl(), cookie, { provider: 'fake', connectionId: id, setup: APP, ...body });
+  const reconnectForm = (id: string, body: unknown, cookie = admin) =>
+    inject('PUT', `${connectionsUrl()}/${id}/credential`, cookie, body);
 
   it.each(['revoked', 'suspended'])('a %s legacy connection gets a redirect and is left alone', async (status) => {
     const conn = await connectRedirect(admin, 'fake', 'app', `46${status.length}`);
     await dropMethod(conn.id);
     await sql('update connections set status = $2 where id = $1', [conn.id, status]);
     const before = await rowOf(conn.id);
-    const res = await reconnect(conn.id, { method: 'app' });
-    expect(res.statusCode, res.body).toBeLessThan(300);
-    expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+    const res = await requestReconnect(conn.id, { method: 'app' });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(expectContract('projectConnections.requestsCreate', res)).toMatchObject({ url: expect.any(String) });
     expect(await rowOf(conn.id)).toEqual(before);
   });
 
   it('a connection with a stored method still gets a redirect', async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '42');
-    const res = await reconnect(conn.id, { method: 'app' });
-    expect(res.statusCode, res.body).toBeLessThan(300);
-    expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+    const res = await requestReconnect(conn.id, { method: 'app' });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(expectContract('projectConnections.requestsCreate', res)).toMatchObject({ url: expect.any(String) });
   });
 
   it('a legacy connection whose plugin refuses the method still gets a redirect and is left alone', async () => {
-    const conn = await installFakeToken(t, admin, 'recon-legacy1');
+    const conn = await connectToken('recon-legacy1');
     await dropMethod(conn.id);
     const before = await rowOf(conn.id);
-    const res = await reconnect(conn.id, { method: 'app' });
-    expect(res.statusCode, res.body).toBeLessThan(300);
-    expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
+    const res = await requestReconnect(conn.id, { method: 'app' });
+    expect(res.statusCode, res.body).toBe(201);
+    expect(expectContract('projectConnections.requestsCreate', res)).toMatchObject({ url: expect.any(String) });
     expect(await rowOf(conn.id)).toEqual(before);
   });
 
   it('a form reconnect of a legacy token connection still completes the new token and refuses another account', async () => {
-    const conn = await installFakeToken(t, admin, 'recon-legacy2');
+    const conn = await connectToken('recon-legacy2');
     await dropMethod(conn.id);
     const connect = host.registry.get('fake')?.runtime().connect;
     if (!connect) throw new Error('fake plugin is not installed');
-    const confirm = vi.spyOn(connect, 'confirmMethod');
     const complete = vi.spyOn(connect, 'completeConnect');
     try {
-      const same = await reconnect(conn.id, { method: 'token', fields: { token: 'fake-secret-recon-legacy2' } });
+      const same = await reconnectForm(conn.id, { method: 'token', fields: { token: 'fake-secret-recon-legacy2' } });
       expect(same.statusCode, same.body).toBeLessThan(300);
-      expect(expectContract('connections.reconnect', same)).toMatchObject({ kind: 'connected' });
+      expect(expectContract('projectConnections.credentialUpdate', same)).toMatchObject({ id: conn.id });
       expect(complete).toHaveBeenCalledTimes(1);
-      expect(confirm).not.toHaveBeenCalled();
       expect((await rowOf(conn.id))?.config['method']).toBe('token');
 
       await dropMethod(conn.id);
-      const other = await reconnect(conn.id, { method: 'token', fields: { token: 'fake-secret-someone-else' } });
+      const other = await reconnectForm(conn.id, { method: 'token', fields: { token: 'fake-secret-someone-else' } });
       expect(other.statusCode, other.body).toBe(409);
       expect(other.body).toContain('The details belong to a different account');
       expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
     } finally {
-      confirm.mockRestore();
       complete.mockRestore();
     }
   });
 
-  it('a row that got a method while the plugin was asked is not overwritten, gets a redirect and no check starts', async () => {
-    const conn = await connectRedirect(admin, 'fake', 'app', '44');
+  it('a refresh of a row with no recorded method ends with the method from the signed state saved', async () => {
+    const conn = await connectRedirect(admin, 'fake', 'app', '47');
     await dropMethod(conn.id);
-    const connect = host.registry.get('fake')?.runtime().connect;
-    if (!connect) throw new Error('fake plugin is not installed');
-    const confirm = vi.spyOn(connect, 'confirmMethod').mockImplementation(async () => {
-      await sql(`update connections set config = config || '{"method":"token"}' where id = $1`, [conn.id]);
-      return true;
-    });
-    t.temporal.reset();
-    try {
-      const res = await reconnect(conn.id, { method: 'app' });
-      expect(res.statusCode, res.body).toBeLessThan(300);
-      expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
-      expect((await rowOf(conn.id))?.config['method']).toBe('token');
-      expect(t.temporal.callsOfKind('start').filter((c) => c.workflowId === webhookCheckWorkflowId(conn.id))).toEqual(
-        [],
-      );
-    } finally {
-      confirm.mockRestore();
-    }
+    expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
+    const rows = (await list(admin)).length;
+    await connectRedirect(admin, 'fake', 'app', '47');
+    expect((await list(admin)).length).toBe(rows);
+    const after = await rowOf(conn.id);
+    expect(after?.config['method']).toBe('app');
+    expect(after?.config['keep']).toBe('me');
   });
 
-  it('a credential read that throws does not turn the redirect into a 500 and logs only the name and id', async () => {
-    const conn = await connectRedirect(admin, 'fake', 'app', '45');
-    await dropMethod(conn.id);
-    const connect = host.registry.get('fake')?.runtime().connect;
-    if (!connect) throw new Error('fake plugin is not installed');
-    const confirm = vi.spyOn(connect, 'confirmMethod').mockRejectedValue(new Error('decrypt failed s3cret'));
-    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    try {
-      const res = await reconnect(conn.id, { method: 'app' });
-      expect(res.statusCode, res.body).toBeLessThan(300);
-      expect(expectContract('connections.reconnect', res)).toMatchObject({ kind: 'redirect' });
-      const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
-      expect(logged).toContain(conn.id);
-      expect(logged).not.toContain('s3cret');
-      expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
-    } finally {
-      confirm.mockRestore();
-      warn.mockRestore();
-    }
-  });
-
-  it("another org's admin gets 404 and the row is not repaired", async () => {
+  it("another org's admin gets 404 and the row is left alone", async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '43');
     await dropMethod(conn.id);
+    const before = await rowOf(conn.id);
     const otherOrg = (await createOrg(t, 'Prov Legacy', 'prov-legacy')).id;
     const other = await inviteAndLogin(t, otherOrg, 'prov-legacy-admin', 'admin', { type: 'org' });
-    expect((await reconnect(conn.id, { method: 'app' }, other)).statusCode).toBe(404);
-    expect((await rowOf(conn.id))?.config['method']).toBeUndefined();
+    expect((await requestReconnect(conn.id, { method: 'app' }, other)).statusCode).toBe(404);
+    expect(await rowOf(conn.id)).toEqual(before);
   });
 });
 
 describe('webhook availability on connection DTOs (BR-29, BR-30)', () => {
-  const webhookOf = async (id: string) => (await list(admin)).find((c) => c.id === id)?.webhook;
+  const webhookOf = async (id: string, projectId = p1) =>
+    (await list(admin, projectId)).find((c) => c.id === id)?.webhook;
+  const reposOf = async (id: string) =>
+    expectContract(
+      'projectConnections.repos',
+      await inject('GET', `${connectionsUrl()}/${id}/repos`, admin),
+    ) as RepoDto[];
 
   it('an App-style connection is app_level and available when the deployment is ready', async () => {
     const app = await connectRedirect(admin, 'fake', 'app', '31');
@@ -493,7 +509,7 @@ describe('webhook availability on connection DTOs (BR-29, BR-30)', () => {
   });
 
   it('a token connection is per_target; a connection reason makes it unavailable with that reason', async () => {
-    const conn = await installFakeToken(t, admin, 'avail1');
+    const conn = await connectToken('avail1');
     expect(await webhookOf(conn.id)).toEqual({ delivery: 'per_target', available: true, reason: null });
     await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
     expect(await webhookOf(conn.id)).toEqual({ delivery: 'per_target', available: false, reason: 'secret_missing' });
@@ -501,31 +517,26 @@ describe('webhook availability on connection DTOs (BR-29, BR-30)', () => {
 
   it('a connection that cannot deliver webhooks says none', async () => {
     // The fake board now carries webhook targets, so a connection with no known connect method stands for "cannot".
+    const owner = await ownerProject('no-hook-1');
     const id = (
       await sql<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'github', '{"code":true,"board":true}', 'no-hook-1', 'no-hook') returning id`,
-        [orgId],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'github', '{"code":true,"board":true}', 'no-hook-1', 'no-hook', $2) returning id`,
+        [orgId, owner],
       )
     )[0]?.id;
-    expect(await webhookOf(id ?? '')).toEqual({ delivery: 'none', available: false, reason: null });
+    expect(await webhookOf(id ?? '', owner)).toEqual({ delivery: 'none', available: false, reason: null });
   });
 
   it('/repos: a failed target keeps Webhook in triggerModes with its reason; other repositories have none', async () => {
-    const conn = await installFakeToken(t, admin, 'avail2');
-    const before = expectContract(
-      'connections.repos',
-      await inject('GET', `/api/connections/${conn.id}/repos`, admin),
-    ) as RepoDto[];
+    const conn = await connectToken('avail2');
+    const before = await reposOf(conn.id);
     const failed = before[0]?.repoPath ?? '';
     await sql(
       "insert into webhook_targets (org_id, connection_id, path, status, reason) values ($1, $2, $3, 'failed', 'no_permission')",
       [orgId, conn.id, failed],
     );
-    const repos = expectContract(
-      'connections.repos',
-      await inject('GET', `/api/connections/${conn.id}/repos`, admin),
-    ) as RepoDto[];
+    const repos = await reposOf(conn.id);
     expect(repos.find((r) => r.repoPath === failed)).toMatchObject({
       triggerModes: ['webhook', 'polling'],
       webhookReason: 'no_permission',
@@ -536,33 +547,36 @@ describe('webhook availability on connection DTOs (BR-29, BR-30)', () => {
   });
 
   it('/repos: a connection reason leaves only Polling for every repository', async () => {
-    const conn = await installFakeToken(t, admin, 'avail3');
+    const conn = await connectToken('avail3');
     await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
-    const repos = expectContract(
-      'connections.repos',
-      await inject('GET', `/api/connections/${conn.id}/repos`, admin),
-    ) as RepoDto[];
+    const repos = await reposOf(conn.id);
     expect(repos.length).toBeGreaterThan(0);
     for (const r of repos) expect(r).toMatchObject({ triggerModes: ['polling'], webhookReason: 'secret_missing' });
   });
 
   it('/boards: a connection reason secret_missing leaves only Polling with that reason', async () => {
-    const conn = await installFakeToken(t, admin, 'avail4');
+    const conn = await connectToken('avail4');
     await sql("update connections set webhook_reason = 'secret_missing' where id = $1", [conn.id]);
     const boards = expectContract(
-      'connections.boards',
-      await inject('GET', `/api/connections/${conn.id}/boards`, admin),
+      'projectConnections.boards',
+      await inject('GET', `${connectionsUrl()}/${conn.id}/boards`, admin),
     ) as BoardDto[];
     expect(boards.length).toBeGreaterThan(0);
     for (const b of boards) expect(b).toMatchObject({ triggerModes: ['polling'], webhookReason: 'secret_missing' });
   });
 
   it("another org's admin cannot read this connection's modes (404)", async () => {
-    const conn = await installFakeToken(t, admin, 'avail5');
+    const conn = await connectToken('avail5');
     const otherOrg = (await createOrg(t, 'Prov C', 'prov-c')).id;
     const other = await inviteAndLogin(t, otherOrg, 'prov-c-admin', 'admin', { type: 'org' });
-    expect((await inject('GET', `/api/connections/${conn.id}/repos`, other)).statusCode).toBe(404);
-    expect((await inject('GET', `/api/connections/${conn.id}/boards`, other)).statusCode).toBe(404);
+    expect((await inject('GET', `${connectionsUrl()}/${conn.id}/repos`, other)).statusCode).toBe(404);
+    expect((await inject('GET', `${connectionsUrl()}/${conn.id}/boards`, other)).statusCode).toBe(404);
+  });
+
+  it("another project's connection is not readable through this project (404)", async () => {
+    const conn = await connectToken('avail6', p2);
+    expect((await inject('GET', `${connectionsUrl(p1)}/${conn.id}/repos`, admin)).statusCode).toBe(404);
+    expect((await inject('GET', `${connectionsUrl(p1)}/${conn.id}/boards`, admin)).statusCode).toBe(404);
   });
 });
 
@@ -586,9 +600,9 @@ describe('connection list', () => {
     expect(conn.method?.id).toBe('app');
   });
 
-  it('the person connect method no longer exists (BR-28): install with it is a 400 and adds no row', async () => {
+  it('the person connect method no longer exists (BR-28): a request with it is a 400 and adds no row', async () => {
     const before = (await list(admin)).length;
-    const res = await inject('POST', '/api/connections/fake/install', admin, { method: 'person' });
+    const res = await inject('POST', requestsUrl(), admin, { provider: 'fake', method: 'person' });
     expect(res.statusCode, res.body).toBe(400);
     expect(await list(admin)).toHaveLength(before);
   });
@@ -603,29 +617,31 @@ describe('connection list', () => {
   });
 
   it('a connection whose plugin is not installed lists as unavailable and is not deleted (BR-6)', async () => {
+    const owner = await ownerProject('gl-1');
     const id = (
       await sql<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'gitlab', '{"code":true,"board":true}', 'gl-1', 'gitlab-co') returning id`,
-        [orgId],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'gitlab', '{"code":true,"board":true}', 'gl-1', 'gitlab-co', $2) returning id`,
+        [orgId, owner],
       )
     )[0]?.id;
-    const listed = (await list(admin)).find((c) => c.id === id);
+    const listed = (await list(admin, owner)).find((c) => c.id === id);
     expect(listed).toMatchObject({ health: 'unavailable', capabilities: { code: false, board: false }, method: null });
     expect(await sql('select 1 from connections where id = $1', [id])).toHaveLength(1);
-    expect((await inject('GET', `/api/connections/${id}/boards`, admin)).statusCode).toBe(409);
+    expect((await inject('GET', `${connectionsUrl(owner)}/${id}/boards`, admin)).statusCode).toBe(409);
   });
 
   it('an existing App connection with no secret still lists working (BR-28)', async () => {
+    const owner = await ownerProject('4242');
     const id = (
       await sql<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'github', '{"code":true,"board":true}', '4242', 'old-app') returning id`,
-        [orgId],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'github', '{"code":true,"board":true}', '4242', 'old-app', $2) returning id`,
+        [orgId, owner],
       )
     )[0]?.id;
     expect(await t.secrets.get(connectionSecretName(orgId, id ?? ''))).toBeNull();
-    expect((await list(admin)).find((c) => c.id === id)).toMatchObject({
+    expect((await list(admin, owner)).find((c) => c.id === id)).toMatchObject({
       health: 'working',
       method: null,
       actingAs: null,
@@ -633,14 +649,15 @@ describe('connection list', () => {
   });
 
   it('capabilities are limited to what the installed plugin serves', async () => {
+    const owner = await ownerProject('fb-extra');
     const id = (
       await sql<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'fake-board', '{"code":true,"board":true}', 'fb-extra', 'extra') returning id`,
-        [orgId],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake-board', '{"code":true,"board":true}', 'fb-extra', 'extra', $2) returning id`,
+        [orgId, owner],
       )
     )[0]?.id;
-    expect((await list(admin)).find((c) => c.id === id)).toMatchObject({
+    expect((await list(admin, owner)).find((c) => c.id === id)).toMatchObject({
       capabilities: { code: false, board: true },
       health: 'unavailable',
     });
@@ -653,14 +670,13 @@ describe('reconnect (BR-5)', () => {
     await sql("update connections set status = 'revoked' where id = $1", [conn.id]);
     expect((await list(admin)).find((c) => c.id === conn.id)?.health).toBe('needs_reconnect');
 
-    const res = await inject('POST', `/api/connections/${conn.id}/reconnect`, admin, {
+    const res = await inject('PUT', `${connectionsUrl()}/${conn.id}/credential`, admin, {
       method: 'key',
       fields: { ...BOARD_FIELDS, email: 'recon@example.test', apiKey: 'fake-secret-board9' },
     });
     expect(res.statusCode, res.body).toBeLessThan(300);
-    const out = expectContract('connections.reconnect', res) as { kind: string; connection?: ConnectionDto };
-    expect(out.kind).toBe('connected');
-    expect(out.connection).toMatchObject({ id: conn.id, health: 'working', status: 'active' });
+    const out = expectContract('projectConnections.credentialUpdate', res) as ConnectionDto;
+    expect(out).toMatchObject({ id: conn.id, health: 'working', status: 'active' });
     expect(res.body).not.toContain('fake-secret-board9');
     expect(await t.secrets.get(connectionSecretName(orgId, conn.id))).toEqual({ apiKey: 'fake-secret-board9' });
     expect((await list(admin)).filter((c) => c.id === conn.id)).toHaveLength(1);
@@ -668,7 +684,7 @@ describe('reconnect (BR-5)', () => {
 
   it('a form reconnect defaults to the method the connection was made with, and a missing field is a 400', async () => {
     const conn = (await connectBoard(admin, { ...BOARD_FIELDS, email: 'recon2@example.test' })).json() as ConnectionDto;
-    const res = await inject('POST', `/api/connections/${conn.id}/reconnect`, admin, {
+    const res = await inject('PUT', `${connectionsUrl()}/${conn.id}/credential`, admin, {
       fields: { site: BOARD_FIELDS.site },
     });
     expect(res.statusCode).toBe(400);
@@ -677,10 +693,9 @@ describe('reconnect (BR-5)', () => {
   it('a redirect reconnect answers a redirect and completing it updates the same row', async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '6');
     await sql("update connections set status = 'revoked' where id = $1", [conn.id]);
-    const res = await inject('POST', `/api/connections/${conn.id}/reconnect`, admin, {});
-    const out = expectContract('connections.reconnect', res) as { kind: string; url: string };
-    expect(out.kind).toBe('redirect');
-    const url = new URL(out.url);
+    const res = await inject('POST', requestsUrl(), admin, { provider: 'fake', connectionId: conn.id, setup: APP });
+    expect(res.statusCode, res.body).toBe(201);
+    const url = new URL((expectContract('projectConnections.requestsCreate', res) as { url: string }).url);
     const cb = await inject(
       'GET',
       `${new URL(url.searchParams.get('redirect_uri') ?? '').pathname}?state=${encodeURIComponent(url.searchParams.get('state') ?? '')}&account=6`,
@@ -693,7 +708,7 @@ describe('reconnect (BR-5)', () => {
 
   it('a redirect that comes back as a different account is refused and changes nothing', async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '8');
-    const res = await inject('POST', `/api/connections/${conn.id}/reconnect`, admin, {});
+    const res = await inject('POST', requestsUrl(), admin, { provider: 'fake', connectionId: conn.id, setup: APP });
     const url = new URL((res.json() as { url: string }).url);
     const cb = await inject(
       'GET',
@@ -701,7 +716,7 @@ describe('reconnect (BR-5)', () => {
       admin,
     );
     expect(cb.statusCode).toBe(302);
-    expect(String(cb.headers['location'])).toContain('/settings/connections?connectError=fake');
+    expect(String(cb.headers['location'])).toContain(`/p/${p1}/desk/connections?connectError=fake`);
     expect((await list(admin)).find((c) => c.id === conn.id)?.accountName).toBe('Fake account 8');
     expect((await list(admin)).some((c) => c.accountName === 'Fake account 9')).toBe(false);
   });
@@ -711,22 +726,14 @@ describe('boards and repos', () => {
   it('lists the boards and repositories the connection reaches, through its plugin', async () => {
     const conn = await connectRedirect(admin, 'fake', 'app', '10');
     const boards = expectContract(
-      'connections.boards',
-      await inject('GET', `/api/connections/${conn.id}/boards`, admin),
+      'projectConnections.boards',
+      await inject('GET', `${connectionsUrl()}/${conn.id}/boards`, admin),
     );
     expect((boards as { path: string }[]).length).toBeGreaterThan(0);
-    const repos = expectContract('connections.repos', await inject('GET', `/api/connections/${conn.id}/repos`, admin));
+    const repos = expectContract(
+      'projectConnections.repos',
+      await inject('GET', `${connectionsUrl()}/${conn.id}/repos`, admin),
+    );
     expect((repos as { repoPath: string }[]).length).toBeGreaterThan(0);
-  });
-});
-
-describe('sync', () => {
-  it('needs connection:create at org level and answers the org connections (no sign-in token)', async () => {
-    for (const cookie of [member, viewer, projectAdmin]) {
-      expect((await inject('POST', '/api/connections/fake/sync', cookie)).statusCode).toBe(403);
-    }
-    const res = await inject('POST', '/api/connections/fake/sync', admin);
-    expect(res.statusCode).toBe(201);
-    expect((expectContract('connections.sync', res) as ConnectionDto[]).length).toBe((await list(admin)).length);
   });
 });

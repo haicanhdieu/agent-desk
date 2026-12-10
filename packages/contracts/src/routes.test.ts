@@ -150,14 +150,9 @@ describe('contracts', () => {
     });
     expect(Object.keys(flat)).toHaveLength(131);
     expect(flat['providers.list']).toMatchObject({ method: 'GET', path: '/api/providers' });
-    expect(flat['connections.connectForm']).toMatchObject({ method: 'POST', path: '/api/connections/:provider' });
-    expect(flat['connections.reconnect']).toMatchObject({
+    expect(flat['projectConnections.connect']).toMatchObject({
       method: 'POST',
-      path: '/api/connections/:connectionId/reconnect',
-    });
-    expect(flat['connections.boards']).toMatchObject({
-      method: 'GET',
-      path: '/api/connections/:connectionId/boards',
+      path: '/api/projects/:projectId/connections',
     });
     expect(flat['assignments.remove']).toMatchObject({
       method: 'DELETE',
@@ -213,26 +208,64 @@ describe('project env contract', () => {
   });
 });
 
-describe('user mapping routes', () => {
-  it('registers the four routes with the spec methods and paths', () => {
-    const c = routes.connections;
-    expect(c.userMappingsList).toMatchObject({ method: 'GET', path: '/api/connections/:connectionId/user-mappings' });
+describe('project connection routes', () => {
+  it('registers the eleven routes with the spec methods and paths', () => {
+    const c = routes.projectConnections;
+    const base = '/api/projects/:projectId';
+    expect(c.list).toMatchObject({ method: 'GET', path: `${base}/connections` });
+    expect(c.connect).toMatchObject({ method: 'POST', path: `${base}/connections` });
+    expect(c.requestsCreate).toMatchObject({ method: 'POST', path: `${base}/connection-requests` });
+    expect(c.credentialUpdate).toMatchObject({
+      method: 'PUT',
+      path: `${base}/connections/:connectionId/credential`,
+    });
+    expect(c.remove).toMatchObject({ method: 'DELETE', path: `${base}/connections/:connectionId` });
+    expect(c.repos).toMatchObject({ method: 'GET', path: `${base}/connections/:connectionId/repos` });
+    expect(c.boards).toMatchObject({ method: 'GET', path: `${base}/connections/:connectionId/boards` });
+    expect(c.providerUsers).toMatchObject({
+      method: 'GET',
+      path: `${base}/connections/:connectionId/provider-users`,
+    });
+    expect(c.userMappingsList).toMatchObject({
+      method: 'GET',
+      path: `${base}/connections/:connectionId/user-mappings`,
+    });
     expect(c.userMappingsCreate).toMatchObject({
       method: 'POST',
-      path: '/api/connections/:connectionId/user-mappings',
+      path: `${base}/connections/:connectionId/user-mappings`,
     });
     expect(c.userMappingsRemove).toMatchObject({
       method: 'DELETE',
-      path: '/api/connections/:connectionId/user-mappings/:mappingId',
+      path: `${base}/connections/:connectionId/user-mappings/:mappingId`,
     });
-    expect(c.providerUsers).toMatchObject({ method: 'GET', path: '/api/connections/:connectionId/provider-users' });
+  });
+
+  it('validates projectId, connectionId and mappingId in the params', () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const c = routes.projectConnections;
+    expect(c.list.params.safeParse({ projectId: id }).success).toBe(true);
+    expect(c.list.params.safeParse({ projectId: 'x' }).success).toBe(false);
+    expect(c.remove.params.safeParse({ projectId: id, connectionId: id }).success).toBe(true);
+    expect(c.remove.params.safeParse({ projectId: id, connectionId: 'x' }).success).toBe(false);
+    expect(c.userMappingsRemove.params.safeParse({ projectId: id, connectionId: id, mappingId: id }).success).toBe(
+      true,
+    );
+    expect(c.userMappingsRemove.params.safeParse({ projectId: id, connectionId: id }).success).toBe(false);
+  });
+});
+
+describe('retired org connection routes', () => {
+  it('has no org connections group and no route under /api/connections other than the install callback', () => {
+    expect(routes).not.toHaveProperty('connections');
+    const paths = Object.values(flattenRoutes(routes)).map((r) => r.path);
+    expect(paths.filter((p) => p.startsWith('/api/connections'))).toEqual([]);
   });
 });
 
 describe('removed account linking routes', () => {
   it('has no linked account routes and no connection complete route', () => {
     const me: Record<string, unknown> = routes.me;
-    const connections: Record<string, unknown> = routes.connections;
+    const connections: Record<string, unknown> = routes.projectConnections;
     for (const key of ['linkedAccounts', 'startLink', 'completeLink', 'unlink']) expect(me).not.toHaveProperty(key);
     expect(connections).not.toHaveProperty('complete');
     expect(JSON.stringify(Object.values(flattenRoutes(routes)).map((r) => r.path))).not.toContain('linked-accounts');

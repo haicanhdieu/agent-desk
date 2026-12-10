@@ -163,17 +163,18 @@ describe('useShellData: org pages', () => {
 });
 
 describe('useShellData: the Provider users page crumbs', () => {
+  const CONNECTIONS = `/o/alice/p/${P1}/desk/connections`;
   const peopleInput = (connection: string): ShellInput => ({
-    chrome: standard({ scope: 'org', item: 'connections', crumb: 'Provider users' }),
-    pathname: `/o/alice/settings/connections/${connection}/people`,
-    params: { org: 'alice', connection },
+    chrome: standard({ scope: 'project', item: 'connections', crumb: 'Provider users' }),
+    pathname: `${CONNECTIONS}/${connection}/people`,
+    params: { org: 'alice', project: P1, connection },
   });
 
-  it('shows Connections (a link), the provider of the connection and Provider users', async () => {
+  it('shows Connections (a link to the project page), the provider of the connection and Provider users', async () => {
     const m = await mount(peopleInput(ids.connection.harbor));
     await waitFor(() =>
       expect(m.result.current.crumbs).toEqual([
-        { label: 'Connections', href: '/o/alice/settings/connections' },
+        { label: 'Connections', href: CONNECTIONS },
         { label: 'GitHub' },
         { label: 'Provider users' },
       ]),
@@ -183,7 +184,7 @@ describe('useShellData: the Provider users page crumbs', () => {
 
   it('reads the connection from the address when the host passes no connection param', async () => {
     const input = peopleInput(ids.connection.harbor);
-    const m = await mount({ ...input, params: { org: 'alice' } });
+    const m = await mount({ ...input, params: { org: 'alice', project: P1 } });
     await waitFor(() =>
       expect(m.result.current.crumbs.map((c) => c.label)).toEqual(['Connections', 'GitHub', 'Provider users']),
     );
@@ -192,26 +193,32 @@ describe('useShellData: the Provider users page crumbs', () => {
   it('keeps Connections and Provider users while the connection is unknown, and names no provider', async () => {
     const m = await mount(peopleInput('c0000000-0000-4000-8000-0000000000ff'));
     await ready(m);
-    await waitFor(() => expect(m.requests('/api/connections').length).toBeGreaterThan(0));
+    await waitFor(() => expect(m.requests(`/api/projects/${P1}/connections`).length).toBeGreaterThan(0));
     await waitFor(() =>
       expect(m.result.current.crumbs).toEqual([
-        { label: 'Connections', href: '/o/alice/settings/connections' },
+        { label: 'Connections', href: CONNECTIONS },
         { label: 'Provider users' },
       ]),
     );
   });
 
+  it('reads the project connections, never the org list', async () => {
+    const m = await mount(peopleInput(ids.connection.harbor));
+    await waitFor(() => expect(m.requests(`/api/projects/${P1}/connections`).length).toBeGreaterThan(0));
+    expect(m.requests('/api/connections')).toEqual([]);
+  });
+
   it('changes no other page: the Connections page keeps its single crumb and sends no connection request', async () => {
     const m = await mount(
-      orgInput({
-        chrome: standard({ scope: 'org', item: 'connections', crumb: 'Connections' }),
-        pathname: '/o/alice/settings/connections',
+      projectInput({
+        chrome: standard({ scope: 'project', item: 'connections', crumb: 'Connections' }),
+        pathname: CONNECTIONS,
       }),
     );
     await ready(m);
     expect(m.result.current.crumbs).toEqual([{ label: 'Connections' }]);
+    expect(m.requests(`/api/projects/${P1}/connections`)).toEqual([]);
     expect(m.requests('/api/connections')).toEqual([]);
-    expect(m.requests('/api/providers')).toEqual([]);
   });
 });
 
@@ -361,6 +368,20 @@ describe('useShellData: project pages', () => {
     act(() => m.result.current.projectSwitch?.onOpen?.());
     await waitFor(() => expect(m.result.current.projectSwitch?.status).toBe('ready'));
     expect(m.requests('/api/projects').some((r) => r.path === '/api/projects')).toBe(true);
+  });
+
+  it('repoOf null hides the repo line', async () => {
+    const m = await mount(projectInput(), {
+      scenario: () => {
+        scenarios.onboarding('twoOrgs');
+        const row = mockDb.state.projects.find((p) => p.id === P1);
+        if (row === undefined) throw new Error('project fixture missing');
+        Object.assign(row, { repoPath: null, repoUrl: null, defaultBranch: null, codeConnectionId: null });
+      },
+    });
+    await ready(m);
+    await waitFor(() => expect(m.result.current.titleScope).toBe('invoicer-api'));
+    expect(m.result.current.menu?.footer).toBeUndefined();
   });
 
   it('the run page adds a Runs link before Run {n}; item runs is the parent', async () => {

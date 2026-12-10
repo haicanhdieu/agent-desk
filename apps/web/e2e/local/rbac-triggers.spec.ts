@@ -145,12 +145,13 @@ interface Commenter {
 /** The provider users the spec mapped, by person (each case builds a new cast, so a person is mapped once per case). */
 const mappedAs = new WeakMap<Actor, Commenter>();
 
-/** The person's own provider user on the org's fake connection: mapped by O the first time it is asked for. */
+/** The person's own provider user on P1's fake connection: mapped by O the first time it is asked for. */
 async function commenterOf(c: Cast, who: Actor): Promise<Commenter> {
   const known = mappedAs.get(who);
   if (known) return known;
   const { providerUserId, providerLogin } = newProviderUser();
   await mapProviderUser(c.o.api, {
+    projectId: c.p1,
     connectionId: c.connectionId,
     providerUserId,
     login: providerLogin,

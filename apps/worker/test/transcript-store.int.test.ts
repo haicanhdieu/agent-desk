@@ -84,15 +84,20 @@ beforeAll(async () => {
   ]);
   await c.end();
   projectId = await asOwner(ORG, async (cl) => {
-    const conn = await cl.query<{ id: string }>(
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
-      [ORG, `fake-${ORG}`],
-    );
     const proj = await cl.query<{ id: string }>(
       `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, max_concurrent_runs)
-       values ($1, 'demo', 'dev/demo', $2, $2, 3) returning id`,
-      [ORG, conn.rows[0]?.id],
+       values ($1, 'demo', '', null, null, 3) returning id`,
+      [ORG],
+    );
+    const conn = await cl.query<{ id: string }>(
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+      [ORG, `fake-${ORG}`, proj.rows[0]?.id],
+    );
+    await cl.query(
+      `update projects set repo_path = 'dev/demo', board_path = 'dev/demo', code_connection_id = $2,
+         board_connection_id = $2 where id = $1`,
+      [proj.rows[0]?.id, conn.rows[0]?.id],
     );
     const pid = proj.rows[0]?.id ?? '';
     await cl.query(

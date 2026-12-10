@@ -79,6 +79,10 @@ const PostedComment = z.object({
   at: z.string(),
 });
 export type PostedComment = z.infer<typeof PostedComment>;
+
+/** One workspace-token mint: which connection asked and which identity it carried (a test probe). */
+const Mint = z.object({ connectionId: z.string(), identity: z.string() });
+export type Mint = z.infer<typeof Mint>;
 export type NewComment = Omit<z.input<typeof StoredComment>, 'id' | 'createdAt'>;
 
 const StoredChangeRequest = z.object({
@@ -290,6 +294,15 @@ export class FakeStore {
   /** Comments the desk itself posted (posted.jsonl), oldest first. */
   async listPosted(): Promise<PostedComment[]> {
     return this.readLines(this.path('posted.jsonl'), PostedComment);
+  }
+
+  /** The mint log: every `mintWorkspaceToken` call, oldest first, so tests can assert which identity minted. */
+  async mints(): Promise<Mint[]> {
+    return this.readLines(this.path('mints.jsonl'), Mint);
+  }
+
+  async recordMint(mint: Mint): Promise<void> {
+    await this.appendLine(this.path('mints.jsonl'), mint);
   }
 
   // ---- revoked connection credentials, one marker file per external id

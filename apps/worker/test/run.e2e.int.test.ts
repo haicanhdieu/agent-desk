@@ -60,17 +60,22 @@ beforeAll(async () => {
   await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'E2E', 'e2e', now())`, [ORG]);
   await c.query('begin');
   await c.query(`select set_config('app.org_id', $1, true)`, [ORG]);
-  const conn = await c.query<{ id: string }>(
-    `insert into connections (org_id, provider, capabilities, external_id, account_name)
-     values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
-    [ORG, `fake-${ORG}`],
-  );
   const proj = await c.query<{ id: string }>(
     `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-     values ($1, 'demo', 'dev/demo', $2, $2) returning id`,
-    [ORG, conn.rows[0]?.id],
+     values ($1, 'demo', '', null, null) returning id`,
+    [ORG],
   );
   projectId = proj.rows[0]?.id ?? '';
+  const conn = await c.query<{ id: string }>(
+    `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+     values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+    [ORG, `fake-${ORG}`, projectId],
+  );
+  await c.query(
+    `update projects set repo_path = 'dev/demo', board_path = 'dev/demo', code_connection_id = $2,
+       board_connection_id = $2 where id = $1`,
+    [projectId, conn.rows[0]?.id],
+  );
   await c.query(
     `insert into agents (id, org_id, project_id, name, model, credential_secret_name, credential_type)
      values ($1, $2, $3, 'claude', 'sonnet', $4, 'api_key')`,

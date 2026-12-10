@@ -5,7 +5,7 @@ import { ConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import {
   API,
   FAKE_BOARD_SITE,
-  connectFakeBoard,
+  createBareProject,
   createProjectWith,
   deskAgentUrl,
   fakeBoardExternalId,
@@ -16,6 +16,7 @@ import {
   providerNameOf,
   readAgent,
   scriptWebhookOutcome,
+  setProjectSides,
   waitForSideRegistration,
 } from './helpers';
 import { REPO_NEW, buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
@@ -272,14 +273,20 @@ async function pollingProject(c: Cast): Promise<{ id: string; externalId: string
   // A pasted-token connection delivers webhooks per target (it registers a hook on the provider); an app install
   // delivers at app level and registers none. Its external id is made from the token, so the hooks are this project's alone.
   const token = `fake-secret-${randomBytes(6).toString('hex')}`;
+  const { projectId } = await createBareProject(c.o.page);
   const code = ConnectionDto.parse(
     await ok(
-      await c.o.page.request.post('/api/connections/fake', { data: { method: 'token', fields: { token } } }),
+      await c.o.page.request.post(`/api/projects/${projectId}/connections`, {
+        data: { provider: 'fake', method: 'token', fields: { token } },
+      }),
       201,
       'connect fake by token',
     ),
   );
-  const { projectId } = await createProjectWith(c.o.page, { code, repo: REPO_NEW });
+  await setProjectSides(c.o.page, projectId, {
+    repository: { connection: code, path: REPO_NEW },
+    board: { connection: code, path: REPO_NEW },
+  });
   return { id: projectId, externalId: `fake-token-${createHash('sha1').update(token).digest('hex').slice(0, 8)}` };
 }
 
@@ -314,24 +321,19 @@ test('TC-12.3 a member opens the Desk agent tab of P1 and it is not reachable', 
 test('TC-12.4 a member sees the no-webhook warning on the Projects list and no Switch to polling link', async () => {
   const { o, b, pa, orgId, slug } = cast;
   const email = `rbac-board-${randomBytes(3).toString('hex')}@board.test`;
-  const board = await connectFakeBoard(o.page, { email, apiKey: `fake-secret-${randomBytes(6).toString('hex')}` });
-  const everyConnection = z
-    .array(ConnectionDto)
-    .parse(await ok(await o.api.get('/api/connections'), 200, 'connections'));
-  const code = everyConnection.find((x) => x.id === cast.connectionId);
-  if (!code) throw new Error('the cast connection is not listed');
   // Given: a project whose board is saved as Webhook and whose hook was found failed by a reconnect re-check.
-  const { projectId } = await createProjectWith(o.page, {
-    code,
+  const { projectId, board } = await createProjectWith(o.page, {
     repo: REPO_NEW,
-    board,
-    boardPath: 'dev/demo-2',
+    board: {
+      path: 'dev/demo-2',
+      fields: { email, apiKey: `fake-secret-${randomBytes(6).toString('hex')}` },
+    },
     triggerMode: 'webhook',
   });
   await waitForSideRegistration(o.page, projectId, 'board', 'registered');
   await scriptWebhookOutcome(o.page, fakeBoardExternalId(FAKE_BOARD_SITE, email), 'skipped:no_permission');
   const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
-  const reconnected = await o.api.post(`/api/connections/${board.id}/reconnect`, {
+  const reconnected = await o.api.put(`/api/projects/${projectId}/connections/${board.id}/credential`, {
     data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email, apiKey } },
   });
   expect([200, 201], await reconnected.text()).toContain(reconnected.status());

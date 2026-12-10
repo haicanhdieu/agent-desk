@@ -1,9 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { connectionShowcase } from '@/mocks/dto/connections';
+import type { ProjectConnectionItemDto } from '@agentdesk/contracts';
+import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
 import { providerFixtures } from '@/mocks/dto/providers';
-import { OrgConnections } from '@/screens/OrgConnections';
+import { ProjectConnections } from '@/screens/ProjectConnections';
 import { CapabilityChips } from './CapabilityChips';
 import { ConnectionRow } from './ConnectionRow';
 import { ProviderCard } from './ProviderCard';
@@ -62,7 +63,7 @@ describe('ConnectionRow', () => {
       within(chips)
         .getAllByRole('listitem')
         .map((li) => li.textContent),
-    ).toEqual(['Code', 'Board']);
+    ).toEqual(['Repository', 'Board']);
   });
 
   it('names the stacked lines for the phone card', () => {
@@ -85,6 +86,18 @@ describe('ConnectionRow', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('reads "did not answer" for an installed provider that is unavailable', () => {
+    render(
+      <ConnectionRow
+        connection={{ ...githubWorking, health: 'unavailable' }}
+        provider={github}
+        canManage
+        onReconnect={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('GitHub did not answer. Agent Desk will check again.')).toBeInTheDocument();
+  });
+
   it('opens a row menu whose Reconnect asks to reconnect', async () => {
     const onReconnect = vi.fn();
     render(<ConnectionRow connection={githubWorking} provider={github} canManage onReconnect={onReconnect} />);
@@ -105,6 +118,104 @@ describe('ConnectionRow', () => {
     );
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+  });
+});
+
+describe('ConnectionRow, project connection', () => {
+  const {
+    githubBoth,
+    githubRepositoryOnly,
+    jiraBoardOnly,
+    githubNotUsed,
+    trelloUnavailable: trelloItem,
+  } = projectConnectionItems;
+  const row = (connection: ProjectConnectionItemDto, over: Partial<Parameters<typeof ConnectionRow>[0]> = {}) => (
+    <ConnectionRow
+      connection={connection}
+      provider={connection.provider === 'github' ? github : jira}
+      canManage
+      onReconnect={vi.fn()}
+      {...over}
+    />
+  );
+
+  it.each([
+    [githubBoth, 'Repository and board'],
+    [githubRepositoryOnly, 'Repository'],
+    [jiraBoardOnly, 'Board'],
+    [githubNotUsed, 'Not used'],
+  ])('says what it is used for', (connection, label) => {
+    const { container } = render(row(connection));
+    expect(container.querySelector('[data-label="Used for"]')).toHaveTextContent(`Used for: ${label}`);
+  });
+
+  it('names the stacked lines for the phone card', () => {
+    const { container } = render(row(githubBoth));
+    const lines = [...container.querySelectorAll('[data-label]')].map((el) => el.getAttribute('data-label'));
+    expect(lines).toEqual(['Account', 'Used for', 'Made with', 'Status']);
+  });
+
+  it('renders display value pairs', () => {
+    render(row(githubBoth));
+    expect(screen.getByText('App ID: 1234567')).toBeInTheDocument();
+    expect(screen.getByText('App slug: harbor-labs-desk')).toBeInTheDocument();
+    expect(screen.getByText('Private key: set')).toBeInTheDocument();
+  });
+
+  it('renders no display value line when there are none', () => {
+    render(row(jiraBoardOnly));
+    expect(screen.queryByText(/App ID/)).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Details' })).toBeNull();
+  });
+
+  it('BR-36: says no people are mapped yet when the count is zero, and nothing otherwise', () => {
+    const { rerender } = render(row(githubBoth, { mappingCount: 0 }));
+    expect(screen.getByText('No people mapped yet')).toBeInTheDocument();
+    rerender(row(githubBoth, { mappingCount: 2 }));
+    expect(screen.queryByText('No people mapped yet')).toBeNull();
+    rerender(row(githubBoth));
+    expect(screen.queryByText('No people mapped yet')).toBeNull();
+  });
+
+  it('the menu has Reconnect, Provider users and Disconnect, each calling its handler', async () => {
+    const onReconnect = vi.fn();
+    const onProviderUsers = vi.fn();
+    const onDisconnect = vi.fn();
+    render(row(githubBoth, { onReconnect, onProviderUsers, onDisconnect }));
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(onDisconnect).toHaveBeenCalledWith(githubBoth);
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    expect(await screen.findByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Provider users' })).toBeInTheDocument();
+  });
+
+  it('Disconnect needs the manage permission; Provider users needs canMapUsers', async () => {
+    render(row(githubBoth, { canManage: false, onDisconnect: vi.fn(), onProviderUsers: vi.fn(), canMapUsers: false }));
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();
+  });
+
+  it('an unavailable connection can still be disconnected', async () => {
+    const onDisconnect = vi.fn();
+    render(
+      <ConnectionRow
+        connection={trelloItem}
+        provider={null}
+        canManage
+        onReconnect={vi.fn()}
+        onDisconnect={onDisconnect}
+      />,
+    );
+    expect(
+      screen.getByText(
+        'Trello is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Trello connection' }));
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(onDisconnect).toHaveBeenCalledWith(trelloItem);
   });
 });
 
@@ -194,63 +305,79 @@ describe('ProviderCard', () => {
   });
 });
 
-describe('OrgConnections', () => {
+describe('ProjectConnections', () => {
+  const { githubBoth, githubNeedsReconnect } = projectConnectionItems;
   const base = {
     providers: providerFixtures.slice(0, 4),
-    connections: [githubWorking, jiraNeedsReconnect],
-    canConnect: true,
+    connections: [githubBoth, githubNeedsReconnect],
+    canManage: true,
+    canMapUsers: true,
     onConnect: vi.fn(),
     onReconnect: vi.fn(),
+    onDisconnect: vi.fn(),
+    providerUsersHref: (id: string) => `/people/${id}`,
     onRetry: vi.fn(),
   };
 
-  it('lists the connections, then the available tools', () => {
-    render(<OrgConnections {...base} state="ready" />);
+  it('lists the connections, then the available plugins', () => {
+    render(<ProjectConnections {...base} state="ready" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Connections' })).toBeInTheDocument();
     const connected = screen.getByRole('region', { name: 'Connected' });
     expect(within(connected).getAllByRole('listitem', { name: /connection$/ })).toHaveLength(2);
-    const available = screen.getByRole('region', { name: 'Available tools' });
+    const available = screen.getByRole('region', { name: 'Available plugins' });
     expect(within(available).getAllByRole('button', { name: 'Connect' })).toHaveLength(4);
   });
 
   it('says so when nothing is connected yet', () => {
-    render(<OrgConnections {...base} connections={[]} state="ready" />);
-    expect(screen.getByRole('heading', { level: 3, name: 'No tools connected yet' })).toBeInTheDocument();
+    render(<ProjectConnections {...base} connections={[]} state="ready" />);
+    expect(screen.getByRole('heading', { level: 3, name: 'No plugins connected yet' })).toBeInTheDocument();
   });
 
-  it('has no Connect or Reconnect button for a person who cannot connect', () => {
-    render(<OrgConnections {...base} canConnect={false} state="ready" />);
+  it('has no Connect or Reconnect button for a person who cannot manage', () => {
+    render(<ProjectConnections {...base} canManage={false} state="ready" />);
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
     expect(screen.getByText('Needs reconnect')).toBeInTheDocument();
   });
 
-  it('shows a loading state, an error with its request id and Retry, and a no-access page', async () => {
-    const { rerender } = render(<OrgConnections {...base} state="loading" />);
+  it('shows a loading state, and an error with its request id and Retry', async () => {
+    const { rerender } = render(<ProjectConnections {...base} state="loading" />);
     expect(screen.getByRole('status', { name: 'Loading' })).toHaveAttribute('aria-busy', 'true');
-    rerender(<OrgConnections {...base} state="error" requestId="req_01JD7Q3M8V2K" />);
+    rerender(<ProjectConnections {...base} state="error" requestId="req_01JD7Q3M8V2K" />);
     expect(screen.getByRole('alert')).toHaveTextContent('Request ID: req_01JD7Q3M8V2K');
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(base.onRetry).toHaveBeenCalledOnce();
-    rerender(<OrgConnections {...base} state="forbidden" />);
-    expect(screen.getByRole('heading', { level: 1, name: "You don't have access" })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
   });
 
-  it('marks the provider that is connecting and passes the provider to onConnect', async () => {
+  it('marks the provider that is connecting and passes the provider id to onConnect', async () => {
     const onConnect = vi.fn();
-    const { rerender } = render(<OrgConnections {...base} onConnect={onConnect} state="ready" />);
-    const available = screen.getByRole('region', { name: 'Available tools' });
+    const { rerender } = render(<ProjectConnections {...base} onConnect={onConnect} state="ready" />);
+    const available = screen.getByRole('region', { name: 'Available plugins' });
     await userEvent.click(within(available).getAllByRole('button', { name: 'Connect' })[2] as HTMLElement);
-    expect(onConnect).toHaveBeenCalledWith(base.providers[2]);
-    rerender(<OrgConnections {...base} connectingProviderId="github" state="ready" />);
+    expect(onConnect).toHaveBeenCalledWith(base.providers[2]?.id);
+    rerender(<ProjectConnections {...base} connecting="github" state="ready" />);
     expect(screen.getByRole('button', { name: 'Connecting…' })).toBeDisabled();
   });
 
   it('opens the row menu of the connection it is told to', async () => {
     render(
-      <OrgConnections {...base} connections={[githubWorking]} openMenuConnectionId={githubWorking.id} state="ready" />,
+      <ProjectConnections {...base} connections={[githubBoth]} openMenuConnectionId={githubBoth.id} state="ready" />,
     );
-    expect(await screen.findByRole('button', { name: 'Reconnect' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Provider users' })).toBeInTheDocument();
+  });
+
+  it('follows the Provider users address through the navigate it is given', async () => {
+    const navigate = vi.fn();
+    render(
+      <ProjectConnections
+        {...base}
+        connections={[githubBoth]}
+        openMenuConnectionId={githubBoth.id}
+        navigate={navigate}
+        state="ready"
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Provider users' }));
+    expect(navigate).toHaveBeenCalledWith(base.providerUsersHref(githubBoth.id));
   });
 });

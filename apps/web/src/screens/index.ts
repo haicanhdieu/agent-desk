@@ -2,7 +2,7 @@ export { ProviderReturn, type ProviderReturnProps, type ProviderReturnView } fro
 export { SignIn, SignInNoInvitationError, type SignInProps } from './SignIn';
 export { ProjectsEmpty, type ProjectsEmptyProps } from './ProjectsEmpty';
 export { Projects, type ProjectsProps } from './Projects';
-export { Setup1, type Setup1Draft, type Setup1Props } from './Setup1';
+export { Setup1, type Setup1Props } from './Setup1';
 export { Setup2, type Setup2Draft, type Setup2Props } from './Setup2';
 export { Setup3, type Setup3Props } from './Setup3';
 export { Setup4, type Setup4Props } from './Setup4';

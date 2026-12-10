@@ -29,7 +29,7 @@ describe('DROPPED_FIELD_BY_ACTION', () => {
     }
   });
 
-  it.each(['POST connections.connectForm', 'POST connections.reconnect'])(
+  it.each(['POST projectConnections.connect', 'PUT projectConnections.credentialUpdate'])(
     'drops every connect field, whatever its key is called, for %s (R1-13)',
     (action) => {
       expect(redactBody({ method: 'token', fields: { pat: 'ghp_x', passphrase: 'p', site: 's' } }, action)).toEqual({
@@ -37,6 +37,15 @@ describe('DROPPED_FIELD_BY_ACTION', () => {
       });
     },
   );
+
+  it('drops every setup value, whatever its key is called, for POST projectConnections.requestsCreate', () => {
+    expect(
+      redactBody(
+        { provider: 'github', method: 'app', setup: { appId: '42', privateKey: 'PEM', slug: 'my-app' } },
+        'POST projectConnections.requestsCreate',
+      ),
+    ).toEqual({ provider: 'github', method: 'app' });
+  });
 });
 
 describe('redactBody', () => {

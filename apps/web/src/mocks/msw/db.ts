@@ -36,7 +36,6 @@ import { projectMemberFixtures } from '../dto/projectMembers';
 import { ruleFixtures } from '../dto/rules';
 import { runFixtures, type MockRun } from '../dto/runs';
 import { prStateFixtures } from '../dto/prStates';
-import type { GithubSyncScenario } from './githubSync';
 import type { PrStatesScenario } from './prStates';
 import { environmentFixtures, pluginFixtures, setupScriptFixtures } from '../dto/setup';
 import { skillFixtures } from '../dto/skills';
@@ -92,7 +91,11 @@ export interface MockAuth {
 }
 
 export type ProjectRow = Omit<ProjectDto, 'counts' | 'lastRunAt'> & { orgId: string };
-export type ConnectionRow = ConnectionDto & { orgId: string };
+/**
+ * A connection of the mock org. With `projectId` it belongs to that project alone (made through the project routes);
+ * without it, it is an older seed every project of the org can use.
+ */
+export type ConnectionRow = ConnectionDto & { orgId: string; projectId?: string };
 /** Per-project trigger state; `projects.connection` shows the half that matches the project's trigger mode. */
 export interface TriggerState {
   webhook: NonNullable<ProjectConnectionDto['webhook']>;
@@ -180,8 +183,6 @@ export interface MockState {
   /** Live PR states per project id and ticket number (`tickets.prStates`), and the scenario that bends the answer. */
   prStates: Record<string, Record<string, PrState>>;
   prStatesScenario?: PrStatesScenario;
-  /** How `connections.sync` fails until the person signs in with GitHub again (the sign-in clears it). */
-  githubSyncScenario?: GithubSyncScenario;
   skills: Record<string, SkillDto[]>;
   /** When set, skill writes and deletes answer with a pending change request instead of a commit (a protected default branch). */
   skillReviewRequired?: boolean;

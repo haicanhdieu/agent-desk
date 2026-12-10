@@ -6,6 +6,7 @@ export const STATE_TTL_MS = 10 * 60 * 1000;
 const Payload = z.object({
   orgId: z.string().min(1),
   userId: z.string().min(1),
+  projectId: z.uuid(),
   provider: z.string().min(1).optional(),
   methodId: z.string().min(1).optional(),
   connectionId: z.string().min(1).optional(),
@@ -15,6 +16,8 @@ const Payload = z.object({
 export interface InstallState {
   orgId: string;
   userId: string;
+  /** The project that will own the connection: the callback re-checks the user's access to it. */
+  projectId: string;
   /** The provider and connect method the state was minted for; absent on states minted before methods existed. */
   provider?: string;
   methodId?: string;
@@ -46,10 +49,11 @@ export function verifyState(secret: string, state: string, now: Date = new Date(
   }
   const parsed = Payload.safeParse(json);
   if (!parsed.success || parsed.data.exp <= now.getTime()) return null;
-  const { orgId, userId, provider, methodId, connectionId } = parsed.data;
+  const { orgId, userId, projectId, provider, methodId, connectionId } = parsed.data;
   return {
     orgId,
     userId,
+    projectId,
     ...(provider ? { provider } : {}),
     ...(methodId ? { methodId } : {}),
     ...(connectionId ? { connectionId } : {}),

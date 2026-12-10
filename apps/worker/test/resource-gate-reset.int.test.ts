@@ -72,18 +72,23 @@ beforeAll(async () => {
         org,
         `o-${org.slice(-1)}`,
       ]);
-      const r = await c.query<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
-        [org, `fake-${org}`],
-      );
-      conn[org] = r.rows[0]?.id ?? '';
       const p = await c.query<{ id: string }>(
         `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-         values ($1, $2, $4, $3, $3) returning id`,
-        [org, `p-${org.slice(-1)}`, conn[org], `dev/demo-${org.slice(-1)}`],
+         values ($1, $2, '', null, null) returning id`,
+        [org, `p-${org.slice(-1)}`],
       );
       project[org] = p.rows[0]?.id ?? '';
+      const r = await c.query<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+        [org, `fake-${org}`, project[org]],
+      );
+      conn[org] = r.rows[0]?.id ?? '';
+      await c.query(
+        `update projects set repo_path = $3, board_path = $3, code_connection_id = $2, board_connection_id = $2
+         where id = $1`,
+        [project[org], conn[org], `dev/demo-${org.slice(-1)}`],
+      );
     });
   }
   // Org A: saved org and project limits, and one running run holding 1000 millicores / 512 MiB.

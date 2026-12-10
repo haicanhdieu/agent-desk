@@ -4,7 +4,7 @@ import { connections, projects } from '@/mocks';
 import { DataTable } from './DataTable';
 import { ProjectRow } from './ProjectRow';
 
-const columns = ['Project', 'GitHub', 'Needs you', 'Running', 'Queued', 'Last run', ''].map((h) => ({
+const columns = ['Project', 'Connection', 'Needs you', 'Running', 'Queued', 'Last run', ''].map((h) => ({
   key: h || 'more',
   header: h || <span className="sr-only">Actions</span>,
 }));
@@ -80,3 +80,10 @@ export const MenuOpen: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: /^More for/ }));
   },
 };
+
+/** No repository set: the row says so, with a Connect link for a project admin. */
+export const NoRepository: Story = {
+  args: { project: { ...projects[1], repo: '' }, href: '#', connectHref: '#connections' },
+};
+/** A viewer or member: the same text, no Connect link. */
+export const NoRepositoryViewer: Story = { args: { project: { ...projects[1], repo: '' }, href: '#' } };

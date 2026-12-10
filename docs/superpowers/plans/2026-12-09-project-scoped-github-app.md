@@ -163,11 +163,11 @@ graph LR
 - Produces (`errors.ts`): a setup-field failure is `new PluginError('conflict', { reason: 'setup_field_invalid' })` plus a `field` detail; add `'setup_field_invalid'` to `PluginErrorReason` and `field?: string` to `PluginErrorDetails`/`PluginError` (Agent call, see OPEN: `errors.ts` is outside the spec tree).
 - Produces (`version.ts`): `CONTRACT_VERSION = '2.1.0'`.
 
-- [ ] **Step 1: Write failing tests.** `schemas.test.ts`: `a redirect method with setup fields parses`; `secret-file with accept ".pem" and maxBytes 16384 parses`; `accept on a text field is refused`; `pattern "[" is refused`; `CompletedConnection with webhookSecret and displayValues parses`; `displayValues label over 40 chars is refused`; `CONTRACT_VERSION is 2.1.0`; `a 2.0.0 manifest still parses` (additive). `testkit.test.ts`: `a plugin without setup still passes the contract checks`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk test`; expect FAIL.
-- [ ] **Step 3: Implement** the schemas, interface members, error detail and version.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/plugin-sdk test` and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-sdk): add connect setup fields, secret-file and display values (2.1.0)`.
+- [x] **Step 1: Write failing tests.** `schemas.test.ts`: `a redirect method with setup fields parses`; `secret-file with accept ".pem" and maxBytes 16384 parses`; `accept on a text field is refused`; `pattern "[" is refused`; `CompletedConnection with webhookSecret and displayValues parses`; `displayValues label over 40 chars is refused`; `CONTRACT_VERSION is 2.1.0`; `a 2.0.0 manifest still parses` (additive). `testkit.test.ts`: `a plugin without setup still passes the contract checks`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-sdk test`; expect FAIL.
+- [x] **Step 3: Implement** the schemas, interface members, error detail and version.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/plugin-sdk test` and `pnpm --filter @agentdesk/plugin-sdk typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-sdk): add connect setup fields, secret-file and display values (2.1.0)`.
 
 ### Task 2: Contracts: project connection routes, project-level permissions, problem and connection schemas
 
@@ -217,11 +217,11 @@ graph LR
 - Produces (`route-access.ts`): `projectConnections.list|repos|boards` → `project('connection:read')`; `connect|requestsCreate|credentialUpdate|remove` → `project('connection:create')`; `providerUsers` → `project('connection-user-mapping:create')`; `userMappingsList` → `project('connection-user-mapping:read')`; `userMappingsCreate` → `project('connection-user-mapping:create')`; `userMappingsRemove` → `project('connection-user-mapping:delete')`. Key count 131 → 142.
 - Placeholders (named, replaced later): `ConnectionsController` mounts the seven `projectConnections` connection routes as handlers that throw `NotImplementedException('replaced by Task 10')`; `UserMappingsController` mounts the four mapping routes throwing `NotImplementedException('replaced by Task 11')`; `toConnectionDto` returns `displayValues: []` (replaced by Task 10). Web fixtures and the MSW connect handler add `displayValues: []`.
 
-- [ ] **Step 1: Write failing tests.** `access.test.ts`/`role-matrix.test.ts`: `connection:read, connection:create and connection-user-mapping:* are project level`; `owner and admin rows unchanged; member and viewer hold no connection:read and no connection-user-mapping:read` (flip the two `toBe('org')` rows at lines ~226/247, same strength). `route-access.test.ts`: approved map with the 11 new keys (142); `names a project param that the path carries` covers them. `problem.test.ts`: `runsInProgress 0 is refused, 2 parses`. `connections.test.ts`: `ConnectionDto requires displayValues`; `ConnectionRequestBody refuses a setup value over 16384 chars`; `ProjectConnectionItemDto requires usedBy`. `providers.test.ts`: `a redirect method with a secret-file setup field parses`. `authorize.test.ts`: a project-scope admin grant now allows `connection:read` on its project and not on another.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test` and `pnpm --filter @agentdesk/api exec vitest run src/access`; expect FAIL.
-- [ ] **Step 3: Implement** the schemas, routes, route-access entries, level move and the named placeholders.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/contracts test`, `pnpm --filter @agentdesk/api exec vitest run src/access`, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/web typecheck`, `pnpm --filter @agentdesk/web test -- contract`; expect PASS.
-- [ ] **Step 5: Commit** `feat(contracts): project connection routes and project-level connection permissions`.
+- [x] **Step 1: Write failing tests.** `access.test.ts`/`role-matrix.test.ts`: `connection:read, connection:create and connection-user-mapping:* are project level`; `owner and admin rows unchanged; member and viewer hold no connection:read and no connection-user-mapping:read` (flip the two `toBe('org')` rows at lines ~226/247, same strength). `route-access.test.ts`: approved map with the 11 new keys (142); `names a project param that the path carries` covers them. `problem.test.ts`: `runsInProgress 0 is refused, 2 parses`. `connections.test.ts`: `ConnectionDto requires displayValues`; `ConnectionRequestBody refuses a setup value over 16384 chars`; `ProjectConnectionItemDto requires usedBy`. `providers.test.ts`: `a redirect method with a secret-file setup field parses`. `authorize.test.ts`: a project-scope admin grant now allows `connection:read` on its project and not on another.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test` and `pnpm --filter @agentdesk/api exec vitest run src/access`; expect FAIL.
+- [x] **Step 3: Implement** the schemas, routes, route-access entries, level move and the named placeholders.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/contracts test`, `pnpm --filter @agentdesk/api exec vitest run src/access`, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/web typecheck`, `pnpm --filter @agentdesk/web test -- contract`; expect PASS.
+- [x] **Step 5: Commit** `feat(contracts): project connection routes and project-level connection permissions`.
 
 ### Task 3: Migrations 0065–0067, nullable project sides and backend null guards
 
@@ -237,7 +237,7 @@ graph LR
 - Create: `packages/db/migrations/meta/0067_snapshot.json`
 - Modify: `packages/db/migrations/meta/_journal.json`
 - Modify: `packages/db/src/schema/app.ts`
-- Create: `packages/db/test/connection-owner.migration.test.ts`
+- Create: `packages/db/test/connection-owner.migration.int.test.ts`
 - Modify: `packages/db/test/migrate.int.test.ts`
 - Modify: `packages/db/test/rls.int.test.ts`
 - Modify: `packages/core/src/intake/process-ticket-event.ts`
@@ -250,7 +250,7 @@ graph LR
 - Modify: `apps/worker/src/activities/setup-test.activities.impl.ts`
 - Modify: `apps/worker/src/webhook-check-boot.ts`
 - Test: `apps/worker/test/poll.int.test.ts`
-- Test: `apps/worker/test/webhook-check-boot.test.ts`
+- Test: `apps/worker/test/webhook-check-boot.int.test.ts`
 - Modify: `apps/api/src/projects/projects.service.ts`
 - Modify: `apps/api/src/connections/connections.service.ts`
 - Modify: `apps/api/src/tickets/tickets.service.ts`
@@ -262,18 +262,18 @@ graph LR
 
 **Interfaces:**
 
-- Produces (db `app.ts`): `connections.ownerProjectId` (`owner_project_id uuid null`, FK `projects(id) on delete cascade`, index `connections_owner_project_idx`), unique `(org_id, owner_project_id, provider, external_id)` replacing `connections_org_provider_external_id_key`, check `connections_owner_set_check`; `projects.codeConnectionId: string | null`, `projects.boardConnectionId: string | null`, checks `projects_code_side_check`, `projects_board_side_check`.
-- Migration 0065 (spec "Data model"): add the column, index, unique key, `NOT VALID` check, drop NOT NULL on both project columns, add both side checks, `CREATE OR REPLACE FUNCTION projects_default_board_path()` copying only when `NEW.board_connection_id IS NOT NULL`, then the per-org backfill (`set_config('app.org_id', org, true)` loop like 0063): a connection referenced by exactly one project gets that owner. 0066: strict `resolve_project(text,text,text,text)` with `AND c.owner_project_id = p.id`, owner `agentdesk_owner`, grant to `agentdesk_app`. 0067: `VALIDATE CONSTRAINT`, `SET NOT NULL`, drop the check (journal entry kept for the later release; see Agent calls).
+- Produces (db `app.ts`): `connections.ownerProjectId` (`owner_project_id uuid null`, FK `projects(id) on delete cascade`, index `connections_owner_project_idx`), unique `(org_id, owner_project_id, provider, external_id)` replacing `connections_org_provider_external_id_key`, trigger `connections_require_owner_trigger` (BEFORE INSERT); `projects.codeConnectionId: string | null`, `projects.boardConnectionId: string | null`, checks `projects_code_side_check`, `projects_board_side_check`.
+- Migration 0065 (spec "Data model"): add the column, index, unique key, BEFORE INSERT owner trigger, drop NOT NULL on both project columns, add both side checks, `CREATE OR REPLACE FUNCTION projects_default_board_path()` copying only when `NEW.board_connection_id IS NOT NULL`, then the per-org backfill (`set_config('app.org_id', org, true)` loop like 0063): a connection referenced by exactly one project gets that owner. 0066: strict `resolve_project(text,text,text,text)` with `AND c.owner_project_id = p.id`, owner `agentdesk_owner`, grant to `agentdesk_app`. 0067: `SET NOT NULL`, drop the trigger (journal entry kept for the later release; see Agent calls).
 - Null guards (real, per spec "Worker, runner, schedules"): `poll.activity.ts` skips a null side (inner join); `webhook-check.activity.ts` and `webhook-check-boot.ts` skip a null side; `run.activities.impl.ts` refuses to start or resume with `ApplicationFailure.nonRetryable('no repository connected')` when `codeConnectionId` is null; `setup-test.activities.impl.ts` the same; `process-ticket-event.ts` drops an event whose side is null and records nothing; `provider-user-mapping.ts` accepts a null code connection (unchanged behaviour, typed); `prompt.ts` renders no repository line when null.
 - Placeholders (named, replaced later): api reads of a null side throw `ConflictException('no repository connected')` in `tickets.service`, `skills.service`, `runs.service`, `rules.service` (replaced by Task 9); `projects.service` `toDto` maps a null side to the current non-null contract with `''` (replaced by Task 4); `connections.service` org connect inserts fail on the owner check (the org routes are replaced by Task 10 and removed by Task 23; see Agent calls); `fake.controller` dev connect sets `ownerProjectId` from its project (real).
 - Produces (`apps/api/test/helpers/fixtures.ts`): `seedProjectWithConnections(db, { orgId, code?: { provider, path } | null, board?: { provider, path } | null, sameConnection?: boolean }): Promise<{ projectId; codeConnectionId: string | null; boardConnectionId: string | null }>`, every seeded connection owned by its project.
 
-- [ ] **Step 1: Write failing db tests.** `connection-owner.migration.test.ts` from `startPgAt('0064_drop_linked_accounts')`: `0065 assigns the owner of a connection used by exactly one project (code or board)`; `leaves shared and unused connections owner-null`; `refuses a new owner-null connection`; `allows a repo-only and a board-only project`; `refuses repo_path '' with a code connection set`; `the board-path trigger leaves board_path '' when the board side is null`; `0066 resolve_project ignores a connection the project does not own`; `0067 succeeds with no null owners and fails loudly with one`. `migrate.int.test.ts`: journal applies 0065 and 0066 on old-schema data. `rls.int.test.ts`: `org A cannot read org B connections by owner_project_id`; per-side checks hold as `agentdesk_app`.
-- [ ] **Step 2: Write failing guard tests.** `poll.int.test.ts`: `a board-only project has no code poll and records nothing`; `a repo-only project polls pull requests and no board`. `webhook-check-boot.test.ts`: `a null side is skipped`. `intake.int.test.ts`: `a delivery for a project with no repository starts no run, replies nothing and records nothing`.
-- [ ] **Step 3: Run** `pnpm --filter @agentdesk/db test:integration -- migrate rls connection-owner`, `pnpm --filter @agentdesk/core test:integration -- intake`, `pnpm --filter @agentdesk/worker test -- poll webhook-check-boot`; expect FAIL.
-- [ ] **Step 4: Implement** the migrations (hand SQL, then `pnpm --filter @agentdesk/db db:generate` for snapshots and journal), the schema, the guards, the fixtures helper and the named placeholders.
-- [ ] **Step 5: Run** the Step 3 commands plus `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/worker typecheck`, `pnpm --filter @agentdesk/core typecheck`, `pnpm --filter @agentdesk/api test:integration -- projects runs`; expect PASS.
-- [ ] **Step 6: Commit** `feat(db): connection owner project and nullable project sides (0065, 0066, 0067)`.
+- [x] **Step 1: Write failing db tests.** `connection-owner.migration.int.test.ts` from `startPgAt('0064_drop_linked_accounts')`: `0065 assigns the owner of a connection used by exactly one project (code or board)`; `leaves shared and unused connections owner-null`; `refuses a new owner-null connection`; `allows a repo-only and a board-only project`; `refuses repo_path '' with a code connection set`; `the board-path trigger leaves board_path '' when the board side is null`; `0066 resolve_project ignores a connection the project does not own`; `0067 succeeds with no null owners and fails loudly with one`. `migrate.int.test.ts`: journal applies 0065 and 0066 on old-schema data. `rls.int.test.ts`: `org A cannot read org B connections by owner_project_id`; per-side checks hold as `agentdesk_app`.
+- [x] **Step 2: Write failing guard tests.** `poll.int.test.ts`: `a board-only project has no code poll and records nothing`; `a repo-only project polls pull requests and no board`. `webhook-check-boot.int.test.ts`: `a null side is skipped`. `intake.int.test.ts`: `a delivery for a project with no repository starts no run, replies nothing and records nothing`.
+- [x] **Step 3: Run** `pnpm --filter @agentdesk/db test:integration -- migrate rls connection-owner`, `pnpm --filter @agentdesk/core test:integration -- intake`, `pnpm --filter @agentdesk/worker test -- poll webhook-check-boot`; expect FAIL.
+- [x] **Step 4: Implement** the migrations (hand SQL, then `pnpm --filter @agentdesk/db db:generate` for snapshots and journal), the schema, the guards, the fixtures helper and the named placeholders.
+- [x] **Step 5: Run** the Step 3 commands plus `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/worker typecheck`, `pnpm --filter @agentdesk/core typecheck`, `pnpm --filter @agentdesk/api test:integration -- projects runs`; expect PASS.
+- [x] **Step 6: Commit** `feat(db): connection owner project and nullable project sides (0065, 0066, 0067)`.
 
 ### Task 4: Contracts: nullable project sides, create without connections, PATCH repository and board
 
@@ -301,11 +301,11 @@ graph LR
 - Produces (`schemas/projects.ts`): `ProjectDto.codeConnectionId: Id.nullable()`, `.repoPath: z.string().nullable()`, `.boardConnectionId: Id.nullable()`, `.boardPath: z.string().nullable()` (`null` = none; the api maps db `''` to `null`). `SideTarget = z.object({ connectionId: Id, path: z.string().min(1) })`; `UpdateProjectRequest` gains `repository: SideTarget.nullable().optional()`, `board: SideTarget.nullable().optional()`. `CreateProjectRequest = z.object({ name?, triggerMode?, pollIntervalSeconds?, codeTriggerMode?, codePollIntervalSeconds? })` (unknown keys stripped, both refines removed).
 - Placeholders (named, replaced later): api `create()` inserts both sides null (real for Task 8 to extend); `update()` answers 400 "not implemented" when `repository` or `board` is present (replaced by Task 8). Web: every reader of the four fields uses `?? ''`/`null` checks with no new UI; the wizard sends only `name` and trigger fields and keeps its repo step visible but unused (replaced by Task 19); `desk.agent.tsx` keeps today's panel with null-safe props (replaced by Task 18).
 
-- [ ] **Step 1: Write failing tests.** `projects.test.ts`: `ProjectDto parses with all four side fields null`; `CreateProjectRequest strips codeConnectionId, connectionId, repoPath, boardConnectionId, boardPath`; `UpdateProjectRequest accepts repository null, refuses repository with path ""`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test -- projects`; expect FAIL.
-- [ ] **Step 3: Implement** the schema, `toDto` null mapping, the create insert with null sides and the named placeholders.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/contracts test`, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/api test:integration -- projects`, `pnpm --filter @agentdesk/web typecheck`, `pnpm --filter @agentdesk/web test -- contract`; expect PASS.
-- [ ] **Step 5: Commit** `feat(contracts): nullable project sides and project create without connections`.
+- [x] **Step 1: Write failing tests.** `projects.test.ts`: `ProjectDto parses with all four side fields null`; `CreateProjectRequest strips codeConnectionId, connectionId, repoPath, boardConnectionId, boardPath`; `UpdateProjectRequest accepts repository null, refuses repository with path ""`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test -- projects`; expect FAIL.
+- [x] **Step 3: Implement** the schema, `toDto` null mapping, the create insert with null sides and the named placeholders.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/contracts test`, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/api test:integration -- projects`, `pnpm --filter @agentdesk/web typecheck`, `pnpm --filter @agentdesk/web test -- contract`; expect PASS.
+- [x] **Step 5: Commit** `feat(contracts): nullable project sides and project create without connections`.
 
 ### Task 5: Core: pending setup Secret, connection Secret removal, display values, App keys removed
 
@@ -339,11 +339,11 @@ graph LR
 - Produces (`config.ts`): no `GITHUB_APP_ID|SLUG|PRIVATE_KEY|WEBHOOK_SECRET`, no all-or-none refine; `BOT_NAME` default `'agentdesk[bot]'`.
 - Produces (`redact.ts`): PEM armor blocks (`-----BEGIN [A-Z ]*PRIVATE KEY-----…-----END [A-Z ]*PRIVATE KEY-----`) and install-state values are redacted.
 
-- [ ] **Step 1: Write failing tests.** `config.test.ts`: `GITHUB_APP_* keys are not read and a partial set no longer fails`; `BOT_NAME defaults to agentdesk[bot]`. `credential-secret.test.ts`: `connectSetupSecretName carries orgId, projectId and provider`. `redact.test.ts`: `a PKCS#1 and a PKCS#8 PEM block are redacted`; `an install state value is redacted`. `host.test.ts`: `displayValuesOf returns [] for a missing or malformed key`; `putConnectSetup then readConnectSetup returns the values; deleteConnectSetup removes them`; `deleteConnectionSecrets removes both Secrets`. `auth.int`, `skeleton.int`, `connections-token.int`: drop the App keys from their config fixtures, assertions unchanged.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/core test -- config credential-secret redact host`; expect FAIL.
-- [ ] **Step 3: Implement** the helpers, host methods, config removal, redaction and `.env.example` (four keys removed, sign-in keys kept with their ADR-0047 comment).
-- [ ] **Step 4: Run** the Step 2 command, `pnpm --filter @agentdesk/core typecheck`, `pnpm --filter @agentdesk/api test:integration -- auth skeleton connections-token`; expect PASS.
-- [ ] **Step 5: Commit** `feat(core): pending connect setup, display values and no deployment GitHub App`.
+- [x] **Step 1: Write failing tests.** `config.test.ts`: `GITHUB_APP_* keys are not read and a partial set no longer fails`; `BOT_NAME defaults to agentdesk[bot]`. `credential-secret.test.ts`: `connectSetupSecretName carries orgId, projectId and provider`. `redact.test.ts`: `a PKCS#1 and a PKCS#8 PEM block are redacted`; `an install state value is redacted`. `host.test.ts`: `displayValuesOf returns [] for a missing or malformed key`; `putConnectSetup then readConnectSetup returns the values; deleteConnectSetup removes them`; `deleteConnectionSecrets removes both Secrets`. `auth.int`, `skeleton.int`, `connections-token.int`: drop the App keys from their config fixtures, assertions unchanged.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/core test -- config credential-secret redact host`; expect FAIL.
+- [x] **Step 3: Implement** the helpers, host methods, config removal, redaction and `.env.example` (four keys removed, sign-in keys kept with their ADR-0047 comment).
+- [x] **Step 4: Run** the Step 2 command, `pnpm --filter @agentdesk/core typecheck`, `pnpm --filter @agentdesk/api test:integration -- auth skeleton connections-token`; expect PASS.
+- [x] **Step 5: Commit** `feat(core): pending connect setup, display values and no deployment GitHub App`.
 
 ### Task 6: GitHub plugin: the project's own App
 
@@ -378,11 +378,11 @@ graph LR
 - Produces (`connect.ts`): `startConnect` for `app` with `setup`: checks required, `appId` digits, PEM parse, signs a JWT, `GET /app` and compares `slug` (mismatch → `PluginError('conflict', { reason: 'setup_field_invalid', field: 'slug' })`; bad key → field `privateKey`); returns `https://github.com/apps/<slug>/installations/new?state=…`. `completeConnect` for `app` with `setup` and `params.installation_id`: `GET /app/installations/:id` with the setup's App JWT (not of that App → `PluginError('reauth')`); returns `externalId` = installation id, `config { appId, slug }`, `credential { privateKey, clientId?, clientSecret? }`, `webhookSecret` (the admin's, when given), `displayValues [{App ID, <id>}, {App slug, <slug>}, {Private key, set}]`. `checkConnection` reports `reauth` when the key does not sign for the App or the installation is not of it. No OAuth exchange when `clientId` is absent.
 - Produces (`config.ts`): `GithubConfigSchema = z.object({})`; `privateKeyPem` removed. (`webhook.ts`): `createWebhookPart()` has no global secret; the deployment route rejects GitHub deliveries (`bad_signature` when `secret` is null).
 
-- [ ] **Step 1: Write failing tests.** Generate RSA keys at test time (`generateKeyPairSync('rsa', { modulusLength: 2048 })`). `client.test.ts`: `signs with a PKCS#1 key and a PKCS#8 key, CRLF and trailing newline`; `two connections with different Apps get tokens from their own App` (BR-5; mocked fetch records the JWT `iss`); `the token cache does not cross Apps for one installation id`. `connect.test.ts`: `startConnect builds the install URL from the project's slug` (BR-1); `non-numeric appId fails on field appId`; `a slug different from GET /app fails on field slug and the error text holds no key`; `a non-PEM key fails on field privateKey`; `completeConnect returns display values and never the key in config or displayValues` (BR-3, BR-11); `an installation of another App is refused` (BR-9). `code.test.ts`: `mintWorkspaceToken uses ctx's App` (BR-4, BR-7: a new key in ctx is used at the next mint). `webhook.test.ts`: `with no connection secret a delivery is bad_signature`. `contract.test.ts`: the testkit passes with a setup-declaring manifest.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-github test`; expect FAIL.
-- [ ] **Step 3: Implement** the client, connect, manifest and the `ctx`-based auth in code, board and directory; drop every `GITHUB_*` read.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/plugin-github test` and `pnpm --filter @agentdesk/plugin-github typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-github): sign with the project's own GitHub App`.
+- [x] **Step 1: Write failing tests.** Generate RSA keys at test time (`generateKeyPairSync('rsa', { modulusLength: 2048 })`). `client.test.ts`: `signs with a PKCS#1 key and a PKCS#8 key, CRLF and trailing newline`; `two connections with different Apps get tokens from their own App` (BR-5; mocked fetch records the JWT `iss`); `the token cache does not cross Apps for one installation id`. `connect.test.ts`: `startConnect builds the install URL from the project's slug` (BR-1); `non-numeric appId fails on field appId`; `a slug different from GET /app fails on field slug and the error text holds no key`; `a non-PEM key fails on field privateKey`; `completeConnect returns display values and never the key in config or displayValues` (BR-3, BR-11); `an installation of another App is refused` (BR-9). `code.test.ts`: `mintWorkspaceToken uses ctx's App` (BR-4, BR-7: a new key in ctx is used at the next mint). `webhook.test.ts`: `with no connection secret a delivery is bad_signature`. `contract.test.ts`: the testkit passes with a setup-declaring manifest.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-github test`; expect FAIL.
+- [x] **Step 3: Implement** the client, connect, manifest and the `ctx`-based auth in code, board and directory; drop every `GITHUB_*` read.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/plugin-github test` and `pnpm --filter @agentdesk/plugin-github typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-github): sign with the project's own GitHub App`.
 
 ### Task 7: Fake plugin: setup fields and observable App identity
 
@@ -400,11 +400,11 @@ graph LR
 
 - Produces: the fake redirect method declares `setup` `[appId (text, pattern digits), privateKey (secret-file, accept .pem)]`; `completeConnect` with setup returns `config { appId }`, `credential { identity: 'app-<appId>' }`, `displayValues [{ label: 'App ID', value: appId }]`, `webhookSecret` when given; `mintWorkspaceToken` records `{ connectionId, identity }` in the fake store call log (`store.mints()`), so api and worker tests can assert which identity minted (BR-4, BR-5, BR-7, BR-28). `dev.ts` dev connect takes `projectId`.
 
-- [ ] **Step 1: Write failing tests.** `connect.test.ts`: `setup values come back as config, credential identity and display values`; `startConnect with a non-digit appId fails on field appId`. `code.test.ts`: `mintWorkspaceToken records the connection's identity`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/plugin-fake test` and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(plugin-fake): connect setup fields and observable app identity`.
+- [x] **Step 1: Write failing tests.** `connect.test.ts`: `setup values come back as config, credential identity and display values`; `startConnect with a non-digit appId fails on field appId`. `code.test.ts`: `mintWorkspaceToken records the connection's identity`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/plugin-fake test`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/plugin-fake test` and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(plugin-fake): connect setup fields and observable app identity`.
 
 ### Task 8: API projects: set, switch and clear sides, create, delete cleanup, schedules per set side
 
@@ -429,11 +429,11 @@ graph LR
   - `remove()` deletes each owned connection's Secrets via `host.deleteConnectionSecrets` before the row delete.
 - Produces (`project-schedules.ts`): `sync()` counts only sides that are set and on polling; removes the schedule when none remain.
 
-- [ ] **Step 1: Write failing tests** (`projects.int.test.ts`, real guard, fresh org per test): BR-19/BR-51 `PATCH repository sets the side`; BR-18/BR-52 `PATCH board switches and resets the board cursor`; BR-48 `PATCH board null clears only the board (cursor, schedule, webhook target gone), the connection and its Secrets stay, usedBy false on both`; `null on an empty side answers 200 and changes nothing`; BR-20 `it.each(queued, starting, running, idle, paused)` 409 with `runsInProgress` for switch repo, switch board and clear, DB unchanged, no secret in body; `it.each(stopped, done, failed, cancelled)` succeed; `the blocking set equals exactly the five statuses` (from contracts `RunStatus`); BR-47 `setting an empty side with a running run succeeds and the run is unchanged`; Review Focus `re-saving the same repository while a run is running answers 200 and changes nothing`; `a connection lacking the capability answers 400`; `another project's connection answers 404`; `member 403 before lookup (random uuid)`; `project admin of P1 404 on P2`; `cross-org 404`; BR-22 `POST /api/projects gives both sides null`; BR-43 `a board-only project has no poll schedule`; `a path with quotes is stored and read back verbatim`; `delete removes the project's connections and their Secrets`. `audit-changes.int.test.ts`: BR-37 `a repository switch is in the project audit with ids and paths, no secret`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- projects audit-changes`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): set, switch and clear project repository and board`.
+- [x] **Step 1: Write failing tests** (`projects.int.test.ts`, real guard, fresh org per test): BR-19/BR-51 `PATCH repository sets the side`; BR-18/BR-52 `PATCH board switches and resets the board cursor`; BR-48 `PATCH board null clears only the board (cursor, schedule, webhook target gone), the connection and its Secrets stay, usedBy false on both`; `null on an empty side answers 200 and changes nothing`; BR-20 `it.each(queued, starting, running, idle, paused)` 409 with `runsInProgress` for switch repo, switch board and clear, DB unchanged, no secret in body; `it.each(stopped, done, failed, cancelled)` succeed; `the blocking set equals exactly the five statuses` (from contracts `RunStatus`); BR-47 `setting an empty side with a running run succeeds and the run is unchanged`; Review Focus `re-saving the same repository while a run is running answers 200 and changes nothing`; `a connection lacking the capability answers 400`; `another project's connection answers 404`; `member 403 before lookup (random uuid)`; `project admin of P1 404 on P2`; `cross-org 404`; BR-22 `POST /api/projects gives both sides null`; BR-43 `a board-only project has no poll schedule`; `a path with quotes is stored and read back verbatim`; `delete removes the project's connections and their Secrets`. `audit-changes.int.test.ts`: BR-37 `a repository switch is in the project audit with ids and paths, no secret`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- projects audit-changes`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(api): set, switch and clear project repository and board`.
 
 ### Task 9: API runs, tickets and skills without a repository; resume after a repository change
 
@@ -455,11 +455,11 @@ graph LR
 - Consumes: Task 2 `NO_REPOSITORY_PROBLEM_TYPE`; Task 8 row lock in `update()`.
 - Produces: run create, tickets reads and skills reads on a project with no repository answer 409 problem `{ type: NO_REPOSITORY_PROBLEM_TYPE, title: 'no repository connected' }`; run list and run detail use a left join on the connection; run create locks the project row (`SELECT … FOR UPDATE`) before reading the sides; resume refuses with 409 `this run's repository is no longer the project's` when the run's `(connection, repoPath)` differs from the project's current code side or the side is null. Replaces Task 3's placeholders.
 
-- [ ] **Step 1: Write failing tests.** `runs.int`: BR-43 `run create without a repository answers 409 "no repository connected"` (explicit request only); BR-10 `resume after the repository switched is refused with "this run's repository is no longer the project's", no token minted, run stays stopped`; `resume after the same repository re-selected works`; BR-38 `finished runs keep their ticket and repo links after a switch`. `tickets.int`/`skills.int`: `409 without a repository`. `projects.int`: BR-39 `a switch and a run create in parallel: either 409 on the switch with the run on the old target, or the run on the new target; never a mix`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- runs tickets skills projects`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): refuse runs, tickets and skills without a repository`.
+- [x] **Step 1: Write failing tests.** `runs.int`: BR-43 `run create without a repository answers 409 "no repository connected"` (explicit request only); BR-10 `resume after the repository switched is refused with "this run's repository is no longer the project's", no token minted, run stays stopped`; `resume after the same repository re-selected works`; BR-38 `finished runs keep their ticket and repo links after a switch`. `tickets.int`/`skills.int`: `409 without a repository`. `projects.int`: BR-39 `a switch and a run create in parallel: either 409 on the switch with the run on the old target, or the run on the new target; never a mix`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- runs tickets skills projects`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command; expect PASS.
+- [x] **Step 5: Commit** `feat(api): refuse runs, tickets and skills without a repository`.
 
 ### Task 10: API project connections: list, connect, connection requests, credential, disconnect and the install callback
 
@@ -495,11 +495,11 @@ graph LR
   - `repos(orgId, projectId, connectionId)`, `boards(orgId, projectId, connectionId)`: 404 unless owned by the project.
 - Produces (`route-entry.ts`): the callback maps to a `{ scope: 'user' }` entry (the project is only in the signed state; the service makes every org and project check). Produces (`redact-body.ts`): `DROPPED_FIELD_BY_ACTION` re-keyed to `projectConnections.connect` (`fields`), `projectConnections.credentialUpdate` (`fields`), `projectConnections.requestsCreate` (`setup`).
 
-- [ ] **Step 1: Write failing tests.** `connections.int.test.ts` (move the org cases to project routes at the same strength): BR-16 `list returns only owned rows with capabilities, usedBy and displayValues`; BR-3 `callback lands on /o/<org>/p/<project>/desk/connections with the new row`; kept state tests `tampered, expired, wrong provider, other user, foreign org`; BR-13 `project admin of P1 redeeming a P2 state is refused, nothing saved`; `member and viewer callbacks are refused`; Review Focus `a callback after another start overwrote the pending setup saves nothing for a foreign installation` and `a replayed callback after completion is harmless`; BR-2 `a missing setup field answers 400 /setup/<key> and stores nothing`; `a slug mismatch answers 400 /setup/slug, no secret in the body`; BR-56 `the same account again refreshes the row and keeps its sides; another account makes a second row`; BR-7 `after reconnect the list shows the new display values`; BR-8/BR-21/BR-45 disconnect matrix (repo only, board only, both, different providers) clears exactly the sides it served, removes cursors and Secrets, keeps run history; BR-20 `it.each(five statuses)` 409 on DELETE, `a Not used connection deletes with no 409`; BR-36 `a new connection has no mappings`; BR-15 `a project connect over all five plugins` (provider-agnostic, no setup step for the four others); BR-12 `an old platform-App connection reads needs_reconnect`. `authz.int.test.ts`/`scope.int.test.ts`: it.each route x role over the seven connection routes: member and viewer 403 before lookup (random uuid), project admin allowed on P1 and 404 on P2, cross-org 404, org admin allowed everywhere (BR-24, BR-54). `webhooks.int.test.ts`: BR-14 `per-connection secret verified before any DB read, bad signature does nothing`; BR-33 `a delivery for a removed connection answers 401 or 404 and starts nothing`; `the deployment GitHub route rejects deliveries`. `connections-token.int.test.ts`: token connect through the project route. `audit.int.test.ts`: BR-37 `connect, reconnect and disconnect are in the project audit without values, not in the org audit`; BR-11 no secret in any response body.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- connections authz scope webhooks connections-token audit` and `pnpm --filter @agentdesk/api exec vitest run src/access`; expect FAIL.
-- [ ] **Step 3: Implement** and replace Task 2's connection placeholders.
-- [ ] **Step 4: Run** the Step 2 commands and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): project connections, connection requests and the project install callback`.
+- [x] **Step 1: Write failing tests.** `connections.int.test.ts` (move the org cases to project routes at the same strength): BR-16 `list returns only owned rows with capabilities, usedBy and displayValues`; BR-3 `callback lands on /o/<org>/p/<project>/desk/connections with the new row`; kept state tests `tampered, expired, wrong provider, other user, foreign org`; BR-13 `project admin of P1 redeeming a P2 state is refused, nothing saved`; `member and viewer callbacks are refused`; Review Focus `a callback after another start overwrote the pending setup saves nothing for a foreign installation` and `a replayed callback after completion is harmless`; BR-2 `a missing setup field answers 400 /setup/<key> and stores nothing`; `a slug mismatch answers 400 /setup/slug, no secret in the body`; BR-56 `the same account again refreshes the row and keeps its sides; another account makes a second row`; BR-7 `after reconnect the list shows the new display values`; BR-8/BR-21/BR-45 disconnect matrix (repo only, board only, both, different providers) clears exactly the sides it served, removes cursors and Secrets, keeps run history; BR-20 `it.each(five statuses)` 409 on DELETE, `a Not used connection deletes with no 409`; BR-36 `a new connection has no mappings`; BR-15 `a project connect over all five plugins` (provider-agnostic, no setup step for the four others); BR-12 `an old platform-App connection reads needs_reconnect`. `authz.int.test.ts`/`scope.int.test.ts`: it.each route x role over the seven connection routes: member and viewer 403 before lookup (random uuid), project admin allowed on P1 and 404 on P2, cross-org 404, org admin allowed everywhere (BR-24, BR-54). `webhooks.int.test.ts`: BR-14 `per-connection secret verified before any DB read, bad signature does nothing`; BR-33 `a delivery for a removed connection answers 401 or 404 and starts nothing`; `the deployment GitHub route rejects deliveries`. `connections-token.int.test.ts`: token connect through the project route. `audit.int.test.ts`: BR-37 `connect, reconnect and disconnect are in the project audit without values, not in the org audit`; BR-11 no secret in any response body.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- connections authz scope webhooks connections-token audit` and `pnpm --filter @agentdesk/api exec vitest run src/access`; expect FAIL.
+- [x] **Step 3: Implement** and replace Task 2's connection placeholders.
+- [x] **Step 4: Run** the Step 2 commands and `pnpm --filter @agentdesk/api typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(api): project connections, connection requests and the project install callback`.
 
 ### Task 11: API provider-user mappings under the project
 
@@ -517,11 +517,11 @@ graph LR
 
 - Produces (`user-mappings.service.ts`): `list(orgId, projectId, connectionId, q)`, `create(orgId, actorUserId, projectId, connectionId, body)`, `remove(orgId, actorUserId, projectId, connectionId, mappingId)`, `providerUsers(orgId, projectId, connectionId, search)`; `requireConnection(orgId, projectId, connectionId)` 404 unless `owner_project_id = projectId`; mapping changes audited on the project. Replaces Task 2's mapping placeholders; the org handlers stay until Task 23.
 
-- [ ] **Step 1: Write failing tests.** `user-mappings.int.test.ts`: BR-26 `a mapping applies to its connection only`; it.each route x role over the four routes (member and viewer 403 before lookup, P1 admin 404 on P2, cross-org 404, org admin allowed); BR-37 `a mapping change is in the project audit`. `provider-user-mappings.int.test.ts`: `mappings of another project's connection are not visible under withOrg plus the project filter`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- user-mappings` and `pnpm --filter @agentdesk/db test:integration -- provider-user-mappings`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 commands and `pnpm --filter @agentdesk/api exec vitest run src/user-mappings`; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): provider-user mappings under the project`.
+- [x] **Step 1: Write failing tests.** `user-mappings.int.test.ts`: BR-26 `a mapping applies to its connection only`; it.each route x role over the four routes (member and viewer 403 before lookup, P1 admin 404 on P2, cross-org 404, org admin allowed); BR-37 `a mapping change is in the project audit`. `provider-user-mappings.int.test.ts`: `mappings of another project's connection are not visible under withOrg plus the project filter`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- user-mappings` and `pnpm --filter @agentdesk/db test:integration -- provider-user-mappings`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 commands and `pnpm --filter @agentdesk/api exec vitest run src/user-mappings`; expect PASS.
+- [x] **Step 5: Commit** `feat(api): provider-user mappings under the project`.
 
 ### Task 12: Bootstrap copy step: one connection per project
 
@@ -535,14 +535,14 @@ graph LR
 
 **Interfaces:**
 
-- Produces: `runConnectionOwnershipMigration(d: { db: Db; secrets: SecretStore; log: Logger }): Promise<{ copied: number; assigned: number; deleted: number }>`: under `pg_advisory_lock(<fixed key>)`, per org under `withOrg`, per owner-null connection C, the spec's copy rules (no refs → delete Secrets then row; one ref → set owner; several → per project in `created_at` order, `C' = uuidV5(C, P)` via `node:crypto`, Secrets written first, then one transaction inserting C', copying `provider_user_mappings` and repointing P's sides; source Secret missing → copy without Secrets, log, row reads reauth; SecretStore error → throw). `createApp()` awaits it before `listen` (non-zero exit on throw).
+- Produces: `runConnectionOwnershipMigration(d: { db: Db; secrets: SecretStore; log: Logger }): Promise<{ copied: number; assigned: number; deleted: number }>`: under `pg_advisory_lock(<fixed key>)`, per org under `withOrg`, per owner-null connection C, the spec's copy rules (no refs → delete Secrets then row; one ref → set owner; several → per project in `created_at` order, `C' = uuidV5(C, P)` via `node:crypto`, Secrets written first, then one transaction inserting C', copying `provider_user_mappings` and repointing P's sides; source Secret missing → copy without Secrets, log, row reads reauth; SecretStore error → throw). `createApp()` starts it after `listen`: /healthz serves at once and every other route returns 503 until it ends (D1); a failure stops the process with a non-zero exit.
 - Test fake: `ThrowingSecretStore` (wraps `MemorySecretStore`, throws on the Nth `put`), local to the test file.
 
-- [ ] **Step 1: Write failing tests** (real Postgres as `agentdesk_app`, `MemorySecretStore`): M1 `a connection used as code by P1, board by P2 and both by P3, plus repo-only and board-only projects: each repointed on its own side only`; `one owned row for a project using one connection on both sides`; M2 `Secrets copied and independent`; M3 `mappings copied per project`; M4 `a single project is assigned in place`; M5 `an unlinked connection is deleted with its Secrets`; M6 `idempotent on a second run`; M7 `a Secret write failure leaves the old row and links intact; a re-run reuses the deterministic id`; M8 `other orgs untouched (RLS)`; M10 `run history unchanged`; M11 `two replicas run the step once`; M12 `createApp does not listen before the step ends`; Review Focus `a project deleted between listing and copy is skipped`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- connection-ownership-migration`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(api): copy shared connections to their projects at boot`.
+- [x] **Step 1: Write failing tests** (real Postgres as `agentdesk_app`, `MemorySecretStore`): M1 `a connection used as code by P1, board by P2 and both by P3, plus repo-only and board-only projects: each repointed on its own side only`; `one owned row for a project using one connection on both sides`; M2 `Secrets copied and independent`; M3 `mappings copied per project`; M4 `a single project is assigned in place`; M5 `an unlinked connection is deleted with its Secrets`; M6 `idempotent on a second run`; M7 `a Secret write failure leaves the old row and links intact; a re-run reuses the deterministic id`; M8 `other orgs untouched (RLS)`; M10 `run history unchanged`; M11 `two replicas run the step once`; M12 `runBootSteps resolves only when the step ends and rejects when it throws` (the 503 gate and the exit on failure are in `boot-steps.test.ts`); Review Focus `a project deleted between listing and copy is skipped`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/api test:integration -- connection-ownership-migration`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(api): copy shared connections to their projects at boot`.
 
 ### Task 13: Worker: mint per project connection, refresh failures and re-register at boot
 
@@ -555,18 +555,18 @@ graph LR
 - Modify: `apps/worker/src/webhook-check-boot.ts`
 - Test: `apps/worker/test/run.activities.int.test.ts`
 - Test: `apps/worker/test/poll.int.test.ts`
-- Test: `apps/worker/test/webhook-check-boot.test.ts`
+- Test: `apps/worker/test/webhook-check-boot.int.test.ts`
 
 **Interfaces:**
 
 - Consumes: Task 7 `store.mints()`.
 - Produces: start and resume mint from the project's current code connection; resume refuses with `ApplicationFailure.nonRetryable("this run's repository is no longer the project's")` when the run's repository differs from the project's; a token-refresh failure with `reauth` keeps the run and records the connection `revoked` (health `needs_reconnect`) without restarting; `webhook-check-boot` registers each Webhook side of a copied connection once under the per-connection URL with the copied webhook Secret, leaves registered targets untouched and keeps a failed side in Webhook with its reason.
 
-- [ ] **Step 1: Write failing tests.** `run.activities.int.test.ts`: BR-4 `the token is minted from the repo side's connection identity`; BR-5 `two projects mint from their own identities`; BR-7/BR-28 `after a key replacement the next refresh mints from the new App, the pod is not restarted`; BR-9/BR-12 `an old platform-App connection fails start with a non-secret reason`; BR-10 `resume after a repo change is refused, nothing minted`; BR-27 `a refresh failure keeps the run running; after reconnect the next refresh restores git` (injected Clock, no sleeps); BR-34 `the result comment goes to the run's ticket as that side's identity`. `poll.int.test.ts`: BR-30 `a needs-reconnect side pauses with the reason, Check now refused, the other side unaffected, resumes after reconnect`; BR-31 `a new board is polled from its current state, old tickets start no runs`; BR-42/BR-46 shape matrix rows. `webhook-check-boot.test.ts`: BR-40 `copied webhook sides registered once per project, already registered untouched, idempotent`; BR-41 `a failed registration keeps Webhook with the reason and retries next boot`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.activities poll webhook-check-boot`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command plus `webhook-check-upgrade` and `webhook-check.replay`; expect PASS.
-- [ ] **Step 5: Commit** `feat(worker): mint per project connection and re-register copied hooks`.
+- [x] **Step 1: Write failing tests.** `run.activities.int.test.ts`: BR-4 `the token is minted from the repo side's connection identity`; BR-5 `two projects mint from their own identities`; BR-7/BR-28 `after a key replacement the next refresh mints from the new App, the pod is not restarted`; BR-9/BR-12 `an old platform-App connection fails start with a non-secret reason`; BR-10 `resume after a repo change is refused, nothing minted`; BR-27 `a refresh failure keeps the run running; after reconnect the next refresh restores git` (injected Clock, no sleeps); BR-34 `the result comment goes to the run's ticket as that side's identity`. `poll.int.test.ts`: BR-30 `a needs-reconnect side pauses with the reason, Check now refused, the other side unaffected, resumes after reconnect`; BR-31 `a new board is polled from its current state, old tickets start no runs`; BR-42/BR-46 shape matrix rows. `webhook-check-boot.int.test.ts`: BR-40 `copied webhook sides registered once per project, already registered untouched, idempotent`; BR-41 `a failed registration keeps Webhook with the reason and retries next boot`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/worker test -- run.activities poll webhook-check-boot`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command plus `webhook-check-upgrade` and `webhook-check.replay`; expect PASS.
+- [x] **Step 5: Commit** `feat(worker): mint per project connection and re-register copied hooks`.
 
 ### Task 14: Storybook: connection components and fixtures
 
@@ -616,11 +616,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Produces (`CapabilityChips`): "Repository", "Board". (`ProjectNotices`): kinds `no_repository`, `no_board`, `git_access`; `connectionsHref?: string` (absent → "Ask an admin of this project to fix it."). (`ProjectRow`): column "Connection"; "No repository connected" with a "Connect" link only when `connectHref` is given.
 - Produces (mocks): a GitHub provider fixture whose App redirect method declares the six setup fields; providers by type (both, repository only, board only, unavailable); `ProjectConnectionItemDto` fixtures per shape with `usedBy` and display values; per-connection repo and board lists including empty and error.
 
-- [ ] **Step 1: Write failing tests.** `ConnectDialog.test.tsx`: BR-1 `a setup method shows the fields step, the file name after picking, and calls onStart with the setup`; BR-2 `missing file, non-numeric App ID, non-PEM file and oversized file give the declared messages; the file is cleared, App ID and slug kept`; `accepts both PEM armors with CRLF`; BR-15 `a method without setup has no fields step`; BR-7 `reconnect starts with empty non-secret fields`. `DisconnectDialog.test.tsx`: each body, webhook note shown and hidden, 409 Banner with "View runs in progress" keeps the dialog open and buttons enabled. `SidePicker.test.tsx`: BR-17 `offers only connections with the side's type`; BR-53 `a plugin change empties the choice and the old list is gone`; `a name with markup renders as text`. `ConnectionRow.test.tsx`: `renders display value pairs; nothing when empty`; `Used for: Not used`. `ProjectNotices.test.tsx`: BR-57 `without connectionsHref the notice says "Ask an admin of this project to fix it." and has no link`. `ProjectRow.test.tsx`: BR-58 `no Connect link without connectHref`. `connect.form.test.ts`: `/setup/slug pointer maps to the slug field`. `contract.test.ts`: new fixtures parse.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- ConnectDialog DisconnectDialog SidePicker ConnectionRow ProjectNotices ProjectRow connect.form contract`; expect FAIL.
-- [ ] **Step 3: Implement** the components, fixtures and stories (ConnectDialog: method, fields, file picked, field errors, key mismatch, redirecting, form error; DisconnectDialog: four bodies, busy, refused, clear repository, clear board; SidePicker: loading, error, empty, ready, needs reconnect; ConnectionRow: with and without display values, not used, unavailable; CapabilityChips; ProjectNotices: no repository, no board, member without link, git access; ProjectRow: no repository viewer without Connect link).
-- [ ] **Step 4: Run** the Step 2 command plus `pnpm --filter @agentdesk/web test -- stories` and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): stories for connection setup, disconnect, side picker and notices`.
+- [x] **Step 1: Write failing tests.** `ConnectDialog.test.tsx`: BR-1 `a setup method shows the fields step, the file name after picking, and calls onStart with the setup`; BR-2 `missing file, non-numeric App ID, non-PEM file and oversized file give the declared messages; the file is cleared, App ID and slug kept`; `accepts both PEM armors with CRLF`; BR-15 `a method without setup has no fields step`; BR-7 `reconnect starts with empty non-secret fields`. `DisconnectDialog.test.tsx`: each body, webhook note shown and hidden, 409 Banner with "View runs in progress" keeps the dialog open and buttons enabled. `SidePicker.test.tsx`: BR-17 `offers only connections with the side's type`; BR-53 `a plugin change empties the choice and the old list is gone`; `a name with markup renders as text`. `ConnectionRow.test.tsx`: `renders display value pairs; nothing when empty`; `Used for: Not used`. `ProjectNotices.test.tsx`: BR-57 `without connectionsHref the notice says "Ask an admin of this project to fix it." and has no link`. `ProjectRow.test.tsx`: BR-58 `no Connect link without connectHref`. `connect.form.test.ts`: `/setup/slug pointer maps to the slug field`. `contract.test.ts`: new fixtures parse.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- ConnectDialog DisconnectDialog SidePicker ConnectionRow ProjectNotices ProjectRow connect.form contract`; expect FAIL.
+- [x] **Step 3: Implement** the components, fixtures and stories (ConnectDialog: method, fields, file picked, field errors, key mismatch, redirecting, form error; DisconnectDialog: four bodies, busy, refused, clear repository, clear board; SidePicker: loading, error, empty, ready, needs reconnect; ConnectionRow: with and without display values, not used, unavailable; CapabilityChips; ProjectNotices: no repository, no board, member without link, git access; ProjectRow: no repository viewer without Connect link).
+- [x] **Step 4: Run** the Step 2 command plus `pnpm --filter @agentdesk/web test -- stories` and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): stories for connection setup, disconnect, side picker and notices`.
 
 ### Task 15: Storybook: project Connections and Repository and board screens, boards and MSW scenarios
 
@@ -727,11 +727,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Produces (MSW): handlers for `/api/projects/:projectId/connections*`, `/connection-requests`, PATCH sides, DELETE; 403 problem for member and viewer on those routes; 409 with `runsInProgress` and 409 "no repository connected" switches; scenarios "no connected plugin", "connected plugin with no repositories", every section shape (repository only, board only, same connection, GitHub repository plus Jira board, needs reconnect per side, webhook pending, webhook failing with "GitHub refused the hook"), a stubbed provider return; role session fixtures (owner, admin, project admin, member, viewer) in `mocks/dto/access.ts`. Org `/api/connections/*` handlers stay until Task 16.
 - Stories and registrations: every spec board registered in `canvas.json`, `screens/storyIds.ts` and `scripts/parity.mjs` together; `OrgConnections*` registrations retired from all three.
 
-- [ ] **Step 1: Write failing tests.** `desk.test.tsx`: BR-6 `it.each(repository only, board only, same, different, neither)` section states; BR-50 `connect-first text with Open Connections and no picker`; BR-48 `Clear confirm then not set`; BR-20 `refused save keeps the picker open with the choice`; BR-41 `webhook pending and warning`; BR-36 `No people mapped yet in a section`. `setup.test.tsx`: BR-22 `step 1 asks only for the name`. `contract.test.ts`: the new MSW fixtures parse.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- desk setup contract`; expect FAIL.
-- [ ] **Step 3: Implement** the screens, stories, scenarios, handlers and registrations.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/web test -- desk setup contract stories`, `pnpm --filter @agentdesk/web parity`, `pnpm --filter @agentdesk/web typecheck`; expect PASS (parity lists each new board).
-- [ ] **Step 5: Commit** `feat(web): stories for project Connections and Repository and board sections`.
+- [x] **Step 1: Write failing tests.** `desk.test.tsx`: BR-6 `it.each(repository only, board only, same, different, neither)` section states; BR-50 `connect-first text with Open Connections and no picker`; BR-48 `Clear confirm then not set`; BR-20 `refused save keeps the picker open with the choice`; BR-41 `webhook pending and warning`; BR-36 `No people mapped yet in a section`. `setup.test.tsx`: BR-22 `step 1 asks only for the name`. `contract.test.ts`: the new MSW fixtures parse.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- desk setup contract`; expect FAIL.
+- [x] **Step 3: Implement** the screens, stories, scenarios, handlers and registrations.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/web test -- desk setup contract stories`, `pnpm --filter @agentdesk/web parity`, `pnpm --filter @agentdesk/web typecheck`; expect PASS (parity lists each new board).
+- [x] **Step 5: Commit** `feat(web): stories for project Connections and Repository and board sections`.
 
 ### Task 16: Web: project Connections page, provider users and provider return
 
@@ -764,11 +764,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Produces (`mutations.ts`): `useConnectForm(org, projectId)`, `useStartConnect(org, projectId)` (`{ provider, method, setup?, connectionId? }` → redirect), `useUpdateCredential(org, projectId)`, `useDisconnect(org, projectId)`; each invalidates the connections list, project detail, connection health and projects list.
 - Produces (routes): the Connections route `beforeLoad` uses `requireProjectPermission('connection:read')`; a 403 from `GET …/connections` renders the no-access RouteError ("You don't have access"); the people route crumb "Connections" points to the project page; provider return lands on `/o/$org/p/$project/desk/connections`, a cancelled or refused return shows "{provider} was not connected", "The install was cancelled or {provider} refused it. Nothing was changed.", "Request ID:" and "Back to Connections".
 
-- [ ] **Step 1: Write failing tests.** `connections.route.test.tsx` (moved to the project page): BR-49 `lists connections with Used for and plugins with type chips`; BR-16 `a form connect shows the working row`; BR-8 `Disconnect confirm then the row is gone`; BR-54 `MSW 403 renders You don't have access`; `another project's 404 renders not found`. `…people.test.tsx`: BR-26 `opens under the project with the Connections crumb`. `pageTitle.test.ts`: org Connections title removed, project Connections title present.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- connections people pageTitle providerReturn`; expect FAIL.
-- [ ] **Step 3: Implement** and regenerate `routeTree.gen.ts` with the router generator.
-- [ ] **Step 4: Run** the Step 2 command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): project Connections page and provider users under the project`.
+- [x] **Step 1: Write failing tests.** `connections.route.test.tsx` (moved to the project page): BR-49 `lists connections with Used for and plugins with type chips`; BR-16 `a form connect shows the working row`; BR-8 `Disconnect confirm then the row is gone`; BR-54 `MSW 403 renders You don't have access`; `another project's 404 renders not found`. `…people.test.tsx`: BR-26 `opens under the project with the Connections crumb`. `pageTitle.test.ts`: org Connections title removed, project Connections title present.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- connections people pageTitle providerReturn`; expect FAIL.
+- [x] **Step 3: Implement** and regenerate `routeTree.gen.ts` with the router generator.
+- [x] **Step 4: Run** the Step 2 command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): project Connections page and provider users under the project`.
 
 ### Task 17: Web: menus, page gates and chrome
 
@@ -793,11 +793,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Consumes: Task 16 `projectConnectionsQuery` (the shell stops reading the org list).
 - Produces: `DeskRights.connections: boolean` (`holds('connection:read')`); project menu Configure group "Connections" (icon key) just before "Repository and board"; "Connections" shown with `connections`, "Repository and board" with `agent && connections`; the org menu and org settings tabs have no Connections item (tabs general, members, invitations, audit); `routeChrome` knows the people child route; `useShellData` repo line hidden when no repository and its crumb points to the project Connections page; `describeAction` words disconnect and repository/board changes.
 
-- [ ] **Step 1: Write failing tests.** `nav.test.ts`/`frame.test.ts`: BR-55 table over owner, admin, project admin, member, viewer: both items only for the first three (and org owner, org admin); an `agent:read`-only custom grant without `connection:read` sees no Repository and board; BR-23 org menu without Connections. `useShellData.test.tsx`: `repoOf null hides the repo line`. `routeChrome.test.ts`: the people route chrome.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- nav frame useShellData routeChrome describeAction`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): Connections in the project menu, gated with Repository and board`.
+- [x] **Step 1: Write failing tests.** `nav.test.ts`/`frame.test.ts`: BR-55 table over owner, admin, project admin, member, viewer: both items only for the first three (and org owner, org admin); an `agent:read`-only custom grant without `connection:read` sees no Repository and board; BR-23 org menu without Connections. `useShellData.test.tsx`: `repoOf null hides the repo line`. `routeChrome.test.ts`: the people route chrome.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- nav frame useShellData routeChrome describeAction`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(web): Connections in the project menu, gated with Repository and board`.
 
 ### Task 18: Web: Repository and board sections wired to data
 
@@ -816,11 +816,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Consumes: Task 15 `ConnectionPanel`; Task 16 `projectConnectionsQuery`, `connectionReposQuery`, `connectionBoardsQuery`, `useDisconnect`.
 - Produces (`features/desk/mutations.ts`): `useSaveSide(org, projectId)` → PATCH `{ repository | board: SideTarget | null }`, maps a 409 with `runsInProgress` to the section's refusal; no optimistic update; on success focus goes to the section heading. (`features/projects/map.ts`): `sectionViewOf(project: ProjectDto, connections: ProjectConnectionItemDto[], side: 'code' | 'board'): Omit<SectionView, 'picker' | 'saving'>`. "View runs in progress" links to the Runs list filtered to the five in-progress statuses when the filter accepts several, else the default Active view.
 
-- [ ] **Step 1: Write failing tests.** `agent.route.test.tsx`: BR-51/BR-52 `pick plugin, pick item, save, summary shows it` (awaits the chosen connection's list); BR-53 `Save stays off until a pick`; BR-20 `409 Banner in the section, picker open, Save enabled`; BR-48 `Clear confirm, not set`; BR-54 `a 403 on GET connections shows the no-access view`. `agent.tabs.route.test.tsx`: tab gating with `connection:read`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- agent.route agent.tabs map`; expect FAIL.
-- [ ] **Step 3: Implement** and replace Task 4's placeholder.
-- [ ] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): Repository and board sections with plugin and item pickers`.
+- [x] **Step 1: Write failing tests.** `agent.route.test.tsx`: BR-51/BR-52 `pick plugin, pick item, save, summary shows it` (awaits the chosen connection's list); BR-53 `Save stays off until a pick`; BR-20 `409 Banner in the section, picker open, Save enabled`; BR-48 `Clear confirm, not set`; BR-54 `a 403 on GET connections shows the no-access view`. `agent.tabs.route.test.tsx`: tab gating with `connection:read`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- agent.route agent.tabs map`; expect FAIL.
+- [x] **Step 3: Implement** and replace Task 4's placeholder.
+- [x] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(web): Repository and board sections with plugin and item pickers`.
 
 ### Task 19: Web: wizard without a repository step, runs notices, project list and onboarding
 
@@ -848,11 +848,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Consumes: Task 14 `ProjectNotices`, `ProjectRow`; Task 15 `Setup1`.
 - Produces: the wizard's first step is the name; create sends `CreateProjectRequest` without connection fields and lands on Repository and board (replaces Task 4's placeholder); Runs and run page notices pass `connectionsHref` only with project `connection:create` (the check passes the project id), new kinds `no_repository`, `no_board`, and the run page `git_access` notice from the health document; run create 409 "no repository connected" shows a Banner with "Open Connections" only with `connection:create`; `repoUrlOf('')` and null give null; project rows pass `connectHref` only with `connection:create` on that project; onboarding "Connect a code host" links to the focus project's Connections page, or the wizard when there is no project.
 
-- [ ] **Step 1: Write failing tests.** `runs.route.test.tsx`/`run-detail.missing.test.tsx`: BR-57 `member and viewer: notice text, "Ask an admin of this project to fix it.", no link; admin: Open Connections to /o/<org>/p/<project>/desk/connections`; BR-27 `Git access needs reconnecting` per role; BR-42/BR-43 no-board and no-repository notices. `entry.test.tsx`: BR-58 `viewer sees "No repository connected" without Connect`; BR-22 wizard lands on Repository and board.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs run-detail entry setup checklist`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): project wizard without a repository step and per-project notices`.
+- [x] **Step 1: Write failing tests.** `runs.route.test.tsx`/`run-detail.missing.test.tsx`: BR-57 `member and viewer: notice text, "Ask an admin of this project to fix it.", no link; admin: Open Connections to /o/<org>/p/<project>/desk/connections`; BR-27 `Git access needs reconnecting` per role; BR-42/BR-43 no-board and no-repository notices. `entry.test.tsx`: BR-58 `viewer sees "No repository connected" without Connect`; BR-22 wizard lands on Repository and board.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- runs run-detail entry setup checklist`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(web): project wizard without a repository step and per-project notices`.
 
 ### Task 20: E2E mock: project Connections page, connect, disconnect and provider users
 
@@ -871,9 +871,9 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Consumes: Task 15 MSW scenarios (a missing scenario is a Task 15 defect, not added here).
 - Covers: `project-connections.spec.ts` TC-1.1, TC-1.2 (BR-1), TC-2.1–TC-2.7 (BR-2, `setInputFiles`), TC-8.1–TC-8.6 (BR-8), TC-9.1 (BR-9), TC-12.1, TC-12.2 (BR-12), TC-16.1, TC-16.2 (BR-16), TC-20.4 (BR-20), TC-21.1, TC-21.2 (BR-21), TC-32.2, TC-32.3 (BR-32), TC-36.1, TC-36.2 (BR-36), TC-45.1, TC-45.2 (BR-45), TC-48.3 (BR-48), TC-49.1–TC-49.4 (BR-49); `provider-return.spec.ts` TC-3.1, TC-3.2 (BR-3); `user-mappings.spec.ts` TC-26.1, TC-26.2 (BR-26); `connect-methods.spec.ts` and `connections-unavailable.spec.ts` retargeted to the project page with every other assertion kept.
 
-- [ ] **Step 1: Write** the cases, one `test()` per TC id.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/project-connections.spec.ts e2e/mock/provider-return.spec.ts e2e/mock/connect-methods.spec.ts e2e/mock/connections-unavailable.spec.ts e2e/mock/user-mappings.spec.ts` after `vite build --mode mock` (tests-and-e2e.md §3a); expect PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for the project Connections page`.
+- [x] **Step 1: Write** the cases, one `test()` per TC id.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/project-connections.spec.ts e2e/mock/provider-return.spec.ts e2e/mock/connect-methods.spec.ts e2e/mock/connections-unavailable.spec.ts e2e/mock/user-mappings.spec.ts` after `vite build --mode mock` (tests-and-e2e.md §3a); expect PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for the project Connections page`.
 
 ### Task 21: E2E mock: Repository and board sections and the wizard
 
@@ -889,9 +889,9 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 
 - Covers: `repo-board-sections.spec.ts` TC-6.1–TC-6.8 (BR-6), TC-17.1, TC-17.2 (BR-17), TC-18.1, TC-18.2 (BR-18), TC-19.1 (BR-19), TC-20.1, TC-20.2, TC-20.3, TC-20.5 (BR-20), TC-32.1 (BR-32), TC-41.1–TC-41.5 (BR-41), TC-42.1 (BR-42), TC-43.1 (BR-43), TC-46.1, TC-46.2 (BR-46), TC-47.1 (BR-47), TC-48.1, TC-48.2, TC-48.4, TC-48.5, TC-48.6 (BR-48), TC-50.1, TC-50.2 (BR-50), TC-51.1–TC-51.3 (BR-51), TC-52.1, TC-52.2 (BR-52), TC-53.1–TC-53.3 (BR-53); `setup-repo-board.spec.ts` TC-22.1, TC-22.2 (BR-22; the old repo-step cases are rewritten to the name-only wizard); `setup.spec.ts` drops the repo step.
 
-- [ ] **Step 1: Write** the cases, one `test()` per TC id.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/repo-board-sections.spec.ts e2e/mock/setup-repo-board.spec.ts e2e/mock/setup.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for Repository and board sections and the wizard`.
+- [x] **Step 1: Write** the cases, one `test()` per TC id.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/repo-board-sections.spec.ts e2e/mock/setup-repo-board.spec.ts e2e/mock/setup.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for Repository and board sections and the wizard`.
 
 ### Task 22: E2E mock: roles, menus, notices and the retired org page
 
@@ -912,9 +912,9 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 
 - Covers: `desk-access.spec.ts` TC-24.1, TC-24.2 (BR-24), TC-27.1–TC-27.3 (BR-27), TC-54.1–TC-54.5 (BR-54, no connection data requested for member and viewer), TC-55.1–TC-55.3 (BR-55), TC-57.1–TC-57.4 (BR-57), TC-58.1–TC-58.3 (BR-58); `connection-missing.spec.ts` TC-42.2 (BR-42), TC-43.2, TC-43.3 (BR-43) and its BR-12 rows retargeted; `org-settings`, `side-nav`, `nav-shell`, `top-bar`, `org-switch`, `drawer` TC-23.1, TC-23.2 (BR-23) drop the Connections item with every other assertion kept. Rules marked "Not e2e" in the spec (BR-4, 5, 7, 10, 11, 13, 14, 15, 25, 28–31, 33–35, 37–40, 44, 56) are proved by the tests named in Tasks 6–13.
 
-- [ ] **Step 1: Write** the cases, one `test()` per TC id.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/desk-access.spec.ts e2e/mock/connection-missing.spec.ts e2e/mock/org-settings.spec.ts e2e/mock/side-nav.spec.ts e2e/mock/nav-shell.spec.ts e2e/mock/top-bar.spec.ts e2e/mock/org-switch.spec.ts e2e/mock/drawer.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for roles, menus and notices on project connections`.
+- [x] **Step 1: Write** the cases, one `test()` per TC id.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/desk-access.spec.ts e2e/mock/connection-missing.spec.ts e2e/mock/org-settings.spec.ts e2e/mock/side-nav.spec.ts e2e/mock/nav-shell.spec.ts e2e/mock/top-bar.spec.ts e2e/mock/org-switch.spec.ts e2e/mock/drawer.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for roles, menus and notices on project connections`.
 
 ### Task 23: Retire the org connection routes; local specs to the new URLs
 
@@ -953,11 +953,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 
 - Produces: the `connections` group is gone from `routes`; the 11 retired keys leave `routeAccess` (142 → 131); the org handlers, `sync` and the GitHub installation linking are removed; the web's org `connectionsKey`/`connectionsQuery`, org mutations, org MSW handlers and `githubSync.ts` are removed; the callback stays registered by `route-entry.ts`. Local specs and `helpers.ts` call the project routes mechanically; the rewritten access cases (connections.spec TC-3.3, connections-sync-access) keep their strength; no new local case.
 
-- [ ] **Step 1: Write failing tests.** `authz.int.test.ts`: BR-23 `each retired org path answers 404`. `route-access.test.ts`: 131 keys.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test -- route` and `pnpm --filter @agentdesk/api test:integration -- authz`; expect FAIL.
-- [ ] **Step 3: Implement** the removals and the mechanical local-spec updates.
-- [ ] **Step 4: Run** the Step 2 commands, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/web typecheck`; with the stack up, `pnpm --filter @agentdesk/web exec playwright test e2e/local/connections.spec.ts e2e/local/trigger-mode.spec.ts` (if the stack cannot start, say so in the PR and list the specs as written, not run); expect PASS.
-- [ ] **Step 5: Commit** `refactor(api): retire org connection routes`.
+- [x] **Step 1: Write failing tests.** `authz.int.test.ts`: BR-23 `each retired org path answers 404`. `route-access.test.ts`: 131 keys.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test -- route` and `pnpm --filter @agentdesk/api test:integration -- authz`; expect FAIL.
+- [x] **Step 3: Implement** the removals and the mechanical local-spec updates.
+- [x] **Step 4: Run** the Step 2 commands, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/web typecheck`; with the stack up, `pnpm --filter @agentdesk/web exec playwright test e2e/local/connections.spec.ts e2e/local/trigger-mode.spec.ts` (if the stack cannot start, say so in the PR and list the specs as written, not run); expect PASS.
+- [x] **Step 5: Commit** `refactor(api): retire org connection routes`.
 
 ### Task 24: ADR 0052 and docs
 
@@ -977,9 +977,9 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 
 - Produces: ADR-0052 "Project-scoped connections and per-project GitHub Apps" (amends ADR-0036 and ADR-0039: the five permissions are project level, no role migration; amends ADR-0045: SDK 2.1.0 seams); "Amended by ADR-0052" lines in 0036, 0039 and 0045 are out of the spec tree (see OPEN). Runbooks: each project connects its own GitHub App (App ID, slug, .pem, optional client id, client secret and webhook secret), the four deployment keys are gone, old provider webhooks must be deleted by hand, comments on a webhook side before re-registration are missed, rollback is forward-only.
 
-- [ ] **Step 1: Write** the ADR and the doc edits.
-- [ ] **Step 2: Run** `pnpm exec prettier --check` on the changed files; expect PASS.
-- [ ] **Step 3: Commit** `docs(adr): project-scoped connections and per-project GitHub Apps (ADR-0052)`.
+- [x] **Step 1: Write** the ADR and the doc edits.
+- [x] **Step 2: Run** `pnpm exec prettier --check` on the changed files; expect PASS.
+- [x] **Step 3: Commit** `docs(adr): project-scoped connections and per-project GitHub Apps (ADR-0052)`.
 
 ---
 

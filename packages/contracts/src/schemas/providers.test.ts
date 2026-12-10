@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ConnectionHealth, Provider, TicketSide } from '../enums';
-import { ProviderDto } from './providers';
+import { ProviderDto, SECRET_FILE_MAX_BYTES } from './providers';
 
 const base = {
   displayName: 'Provider',
@@ -45,6 +45,40 @@ describe('ProviderDto', () => {
       { ...base, id: 'fake-directory', capabilities: { code: false, board: false, directory: true } },
     ];
     for (const p of six) expect(ProviderDto.safeParse(p).success, p.id).toBe(true);
+  });
+
+  it('a redirect method with a secret-file setup field parses', () => {
+    const provider = {
+      ...base,
+      id: 'github',
+      connect: [
+        {
+          id: 'app',
+          kind: 'redirect',
+          label: 'App',
+          description: 'd',
+          actsAsPerson: false,
+          setup: [
+            {
+              key: 'appId',
+              label: 'App ID',
+              type: 'text',
+              pattern: '^[0-9]+$',
+              messages: { invalid: 'Enter the ID.' },
+            },
+            { key: 'privateKey', label: 'Key', type: 'secret-file', accept: '.pem', maxBytes: SECRET_FILE_MAX_BYTES },
+            { key: 'clientSecret', label: 'Secret', type: 'secret', optional: true },
+          ],
+        },
+      ],
+    };
+    expect(ProviderDto.safeParse(provider).success).toBe(true);
+    expect(SECRET_FILE_MAX_BYTES).toBe(16384);
+    const badSetup: unknown = {
+      ...provider,
+      connect: [{ ...provider.connect[0], setup: [{ key: 'k', label: 'K', type: 'number' }] }],
+    };
+    expect(ProviderDto.safeParse(badSetup).success).toBe(false);
   });
 
   it('rejects an unknown field type, a missing capabilities block and a bad id', () => {

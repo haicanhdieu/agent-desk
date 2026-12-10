@@ -41,10 +41,10 @@ describe('toChecklistSteps', () => {
     expect(steps.map((s) => s.href)).toEqual(Array(4).fill('/o/acme/projects/new/repo'));
   });
 
-  it('BR-15: with a focus project the agent and rule steps open that project setup, the first two the wizard', () => {
+  it('BR-15: with a focus project the agent and rule steps open that project setup, "Create a project" the wizard, and "Connect a code host" that project Connections page', () => {
     const steps = toChecklistSteps(dto(P, [true, true, false, false]), 'acme');
     expect(steps.map((s) => s.href)).toEqual([
-      '/o/acme/projects/new/repo',
+      `/o/acme/p/${P}/desk/connections`,
       '/o/acme/projects/new/repo',
       `/o/acme/p/${P}/desk/agent`,
       `/o/acme/p/${P}/desk/rules`,

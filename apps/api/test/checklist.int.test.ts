@@ -78,7 +78,9 @@ describe('org checklist', () => {
 
   it('BR-13, BR-14: each step turns done as the owner does it, and the org completes with one full project', async () => {
     const connectionId = await installFake(t, owner);
-    expect(done(await read())).toEqual(['connect_code_host']);
+    // A connection is owned by a project (ADR-0052): installFake seeds a placeholder owner, which counts as the project
+    // until makeProject hands the connection to the real one and removes it.
+    expect(done(await read())).toEqual(['connect_code_host', 'create_project']);
 
     const { projectId } = await makeProject(t, owner, connectionId);
     const afterProject = await read();

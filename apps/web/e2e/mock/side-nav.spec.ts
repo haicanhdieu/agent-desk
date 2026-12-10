@@ -59,8 +59,8 @@ test('TC-44.2: a webhook-mode project shows no "Send test ping", "Manage install
   await expect(page.getByRole('link', { name: 'Manage installation' })).toHaveCount(0);
   await expect(page.getByText('Manage installation')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Check now' })).toHaveCount(0);
-  // No empty action row is drawn where the buttons were: the panel has no button at all.
-  await expect(connection.getByRole('button')).toHaveCount(0);
+  // No empty action row is drawn where the buttons were: the only buttons are the sections' own Change and Clear.
+  await expect(connection.getByRole('button').filter({ hasNotText: /^(Change|Clear)$/ })).toHaveCount(0);
 });
 
 test('TC-44.4: a polling-mode project shows "Check now" but no "Send test ping" or "Manage installation"', async ({
@@ -332,7 +332,7 @@ test.describe('BR-35: the platform org menu while the org read loads, fails or f
  */
 const ALICE_SLUG = ORG;
 const orgMenu = (page: Page): Locator => page.getByRole('navigation', { name: 'Organization menu' });
-const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
+const FULL_ORG_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
 const settingsHeading = (page: Page): Locator => orgMenu(page).getByText('Settings', { exact: true });
 
 async function openOrgAs(page: Page, scenario: TenantAdminScenario, path = `/o/${ALICE_SLUG}/projects`): Promise<void> {
@@ -341,7 +341,7 @@ async function openOrgAs(page: Page, scenario: TenantAdminScenario, path = `/o/$
 }
 
 test.describe('BR-17: owner and admin org menu', () => {
-  test('TC-17.1: an owner, then an org admin, see Projects and a Settings group of Members, Invitations, Connections, Audit log, General, Resources', async ({
+  test('TC-17.1: an owner, then an org admin, see Projects and a Settings group of Members, Invitations, Audit log, General, Resources', async ({
     page,
   }) => {
     for (const scenario of ['twoOwners', 'admin'] as const) {
@@ -502,7 +502,15 @@ const projectMenu = (page: Page): Locator => page.getByRole('navigation', { name
 const runsUrl = (project = P1) => `/o/${ORG}/p/${project}/runs`;
 const deskUrl = (page: string, project = P1) => `/o/${ORG}/p/${project}/desk/${page}`;
 const WARNING = 'The setup script has not passed a test yet';
-const CONFIGURE = ['Routing rules', 'Skills', 'Workspace setup', 'Agents', 'Repository and board', 'Limits'];
+const CONFIGURE = [
+  'Routing rules',
+  'Skills',
+  'Workspace setup',
+  'Agents',
+  'Connections',
+  'Repository and board',
+  'Limits',
+];
 const ACCESS = ['Members', 'Audit log'];
 const OWNER_MENU = ['All projects', 'Runs', ...CONFIGURE, ...ACCESS, 'Delete project', 'Open repository'];
 /** Each Agent destination has its own h1; other menu items keep their name. */

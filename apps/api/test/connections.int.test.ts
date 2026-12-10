@@ -1,18 +1,23 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { connections, withOrg } from '@agentdesk/db';
-import type { PluginHost } from '@agentdesk/core';
+import { auditLog, connections, withOrg } from '@agentdesk/db';
+import { connectionSecretName, type PluginHost } from '@agentdesk/core';
+import type { ConnectionDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { signState } from '../src/connections/install-state';
 import { ProjectSchedules } from '../src/projects/project-schedules';
 import { createTestApp, type TestApp } from './helpers/app';
-import { createOrg, grant, inviteAndLogin, revoke, userIdOf } from './helpers/auth';
+import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
-import { freshStateDir } from './helpers/fixtures';
+import { freshStateDir, installCallbackPath } from './helpers/fixtures';
+
+// Project connections (ADR-0036, project level): list, connect, connection requests, credential, disconnect and the
+// install callback. A connection belongs to one project; a project admin manages its own, an org admin any.
 
 let t: TestApp;
-let alice: string;
-let bob: string;
+let host: PluginHost;
+
 beforeAll(async () => {
   t = await createTestApp({
     env: {
@@ -21,572 +26,950 @@ beforeAll(async () => {
     },
     wideFakeRepos: true,
   });
-  const aliceOrg = (await createOrg(t, 'Alice', 'alice')).id;
-  const bobOrg = (await createOrg(t, 'Bob', 'bob')).id;
-  alice = await inviteAndLogin(t, aliceOrg, 'alice', 'owner', { type: 'org' });
-  bob = await inviteAndLogin(t, bobOrg, 'bob', 'owner', { type: 'org' });
+  host = t.app.get<PluginHost>(PLUGIN_HOST);
 });
 afterAll(async () => {
   await t.close();
 });
 
-async function install(cookie: string) {
-  return t.app.inject({ method: 'POST', url: '/api/connections/fake/install', headers: { cookie } });
+const PEM = '-----BEGIN PRIVATE KEY-----\nMIIfake\n-----END PRIVATE KEY-----';
+const APP = { appId: '123', privateKey: PEM };
+const BOARD_FIELDS = {
+  site: 'https://fake-board.example.test',
+  email: 'kim@example.test',
+  apiKey: 'fake-secret-board1',
+};
+
+const api = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, cookie: string, payload?: object) =>
+  t.app.inject({ method, url, headers: { cookie }, ...(payload === undefined ? {} : { payload }) });
+
+const base = (projectId: string) => `/api/projects/${projectId}`;
+const problemOf = (body: string): { pointer: string; detail: string }[] =>
+  (JSON.parse(body) as { errors?: { pointer: string; detail: string }[] }).errors ?? [];
+
+/** Raw SQL under the org's row-level security, as the app role. */
+async function sql<R extends Record<string, unknown> = Record<string, unknown>>(
+  orgId: string,
+  text: string,
+  params: unknown[] = [],
+): Promise<R[]> {
+  const c = await t.db.pool.connect();
+  try {
+    await c.query('begin');
+    await c.query("select set_config('app.org_id', $1, true)", [orgId]);
+    const res = await c.query<R>(text, params);
+    await c.query('commit');
+    return res.rows;
+  } finally {
+    c.release();
+  }
 }
 
-/** The path and query the provider sends the browser back to after the install (the fake plugin names it `redirect_uri`). */
-function callbackPath(installUrl: string): string {
-  const url = new URL(installUrl);
-  return `${new URL(url.searchParams.get('redirect_uri') ?? '').pathname}?state=${encodeURIComponent(url.searchParams.get('state') ?? '')}`;
+interface Cast {
+  orgId: string;
+  slug: string;
+  p1: string;
+  p2: string;
+  owner: string;
+  /** Org-level admin. */
+  admin: string;
+  member: string;
+  viewer: string;
+  /** Admin on P1 only. */
+  adminP1: string;
+  /** A person with no relation to this org. */
+  stranger: string;
 }
 
-describe('connections', () => {
-  it('fake install round-trip creates a connection visible in the list and its repos', async () => {
-    const res = await install(alice);
-    expect(res.statusCode).toBe(201);
-    const { url } = expectContract('connections.install', res) as { url: string };
+async function newProject(cookie: string, name: string): Promise<string> {
+  const res = await api('POST', '/api/projects', cookie, { name });
+  expect(res.statusCode, res.body).toBe(201);
+  return (res.json() as ProjectDto).id;
+}
+
+async function buildCast(slug: string): Promise<Cast> {
+  const org = await createOrg(t, slug, slug);
+  const owner = await inviteAndLogin(t, org.id, `${slug}-o`, 'owner', { type: 'org' });
+  const p1 = await newProject(owner, 'P1');
+  const p2 = await newProject(owner, 'P2');
+  const other = await createOrg(t, `${slug}-x`, `${slug}-x`);
+  return {
+    orgId: org.id,
+    slug,
+    p1,
+    p2,
+    owner,
+    admin: await inviteAndLogin(t, org.id, `${slug}-a`, 'admin', { type: 'org' }),
+    member: await inviteAndLogin(t, org.id, `${slug}-m`, 'member', { type: 'org' }),
+    viewer: await inviteAndLogin(t, org.id, `${slug}-v`, 'viewer', { type: 'org' }),
+    adminP1: await inviteAndLogin(t, org.id, `${slug}-p`, 'admin', { type: 'project', projectIds: [p1] }),
+    stranger: await inviteAndLogin(t, other.id, `${slug}-s`, 'owner', { type: 'org' }),
+  };
+}
+
+const startApp = (
+  cookie: string,
+  projectId: string,
+  extra: Record<string, unknown> = {},
+  setup: Record<string, string> = APP,
+) =>
+  api('POST', `${base(projectId)}/connection-requests`, cookie, { provider: 'fake', method: 'app', setup, ...extra });
+
+const returnPath = (start: { json(): unknown }, account = '1') =>
+  `${installCallbackPath((start.json() as { url: string }).url)}&account=${account}`;
+
+/** Starts an App connect and completes the callback as the provider would; returns the redirect location. */
+async function connectApp(
+  cookie: string,
+  projectId: string,
+  o: { account?: string; connectionId?: string; setup?: typeof APP } = {},
+): Promise<URL> {
+  const started = await startApp(cookie, projectId, o.connectionId ? { connectionId: o.connectionId } : {}, o.setup);
+  expect(started.statusCode, started.body).toBe(201);
+  const cb = await api('GET', returnPath(started, o.account ?? '1'), cookie);
+  expect(cb.statusCode, cb.body).toBe(302);
+  return new URL(String(cb.headers['location']));
+}
+
+const connectionOf = (location: URL): string => location.searchParams.get('connection') ?? '';
+
+const listOf = async (cookie: string, projectId: string): Promise<ProjectConnectionItemDto[]> =>
+  expectContract(
+    'projectConnections.list',
+    await api('GET', `${base(projectId)}/connections`, cookie),
+  ) as ProjectConnectionItemDto[];
+
+const rowsOf = (orgId: string) =>
+  withOrg(t.db, orgId, (tx) =>
+    tx
+      .select({ id: connections.id, owner: connections.ownerProjectId, status: connections.status })
+      .from(connections)
+      .where(eq(connections.orgId, orgId)),
+  );
+
+describe('audit of the connection routes drops what a plugin names (BR-11, BR-37)', () => {
+  it('fields and setup never reach the audit, whatever their keys are called', async () => {
+    const c = await buildCast('cn-audit');
+    const made = await api('POST', `${base(c.p1)}/connections`, c.owner, {
+      provider: 'fake-board',
+      method: 'key',
+      fields: {
+        site: 'https://audit-site.example.test',
+        email: 'audit-kim@example.test',
+        apiKey: 'fake-secret-board1',
+      },
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const id = (made.json() as ConnectionDto).id;
+    const put = await api('PUT', `${base(c.p1)}/connections/${id}/credential`, c.owner, {
+      method: 'key',
+      fields: {
+        site: 'https://audit-site.example.test',
+        email: 'audit-kim@example.test',
+        apiKey: 'fake-secret-board2',
+      },
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    const started = await startApp(c.owner, c.p1, {}, { appId: '4242', privateKey: 'MIIauditsecretkey' });
+    expect(started.statusCode, started.body).toBe(201);
+    const rows = await sql<{ action: string; payload: unknown }>(
+      c.orgId,
+      "select action, payload from audit_log where org_id = $1 and action like '% projectConnections.%'",
+      [c.orgId],
+    );
+    expect(rows.map((r) => r.action).sort()).toEqual([
+      'POST projectConnections.connect',
+      'POST projectConnections.requestsCreate',
+      'PUT projectConnections.credentialUpdate',
+    ]);
+    const text = JSON.stringify(rows);
+    for (const value of [
+      'audit-kim@example.test',
+      'audit-site.example.test',
+      'fake-secret-board',
+      '4242',
+      'MIIauditsecretkey',
+    ]) {
+      expect(text).not.toContain(value);
+    }
+  });
+});
+
+describe('the connect flow and the list (BR-3, BR-16, BR-49)', () => {
+  it('BR-16 list returns only owned rows with capabilities, usedBy and displayValues', async () => {
+    const c = await buildCast('cn-list');
+    const app = connectionOf(await connectApp(c.owner, c.p1));
+    const token = await api('POST', `${base(c.p1)}/connections`, c.owner, {
+      provider: 'fake',
+      method: 'token',
+      fields: { token: 'fake-secret-list1' },
+    });
+    expect(token.statusCode, token.body).toBe(201);
+    const other = connectionOf(await connectApp(c.owner, c.p2));
+
+    const items = await listOf(c.owner, c.p1);
+    expect(items.map((i) => i.id).sort()).toEqual([app, (token.json() as ConnectionDto).id].sort());
+    expect(items.map((i) => i.id)).not.toContain(other);
+    const appItem = items.find((i) => i.id === app);
+    expect(appItem).toMatchObject({
+      provider: 'fake',
+      health: 'working',
+      capabilities: { code: true, board: true },
+      usedBy: { code: false, board: false },
+      displayValues: [{ label: 'App ID', value: '123' }],
+    });
+    expect(JSON.stringify(items)).not.toContain('MIIfake');
+
+    const set = await api('PATCH', base(c.p1), c.owner, { repository: { connectionId: app, path: 'dev/demo' } });
+    expect(set.statusCode, set.body).toBe(200);
+    expect((await listOf(c.owner, c.p1)).find((i) => i.id === app)?.usedBy).toEqual({ code: true, board: false });
+    expect((await listOf(c.owner, c.p2)).map((i) => i.id)).toEqual([other]);
+  });
+
+  it('BR-3 callback lands on /o/<org>/p/<project>/desk/connections with the new row', async () => {
+    const c = await buildCast('cn-land');
+    const started = await startApp(c.owner, c.p1);
+    expect(started.statusCode, started.body).toBe(201);
+    const { url } = expectContract('projectConnections.requestsCreate', started) as { url: string };
     const redirect = new URL(new URL(url).searchParams.get('redirect_uri') ?? '');
     expect(redirect.origin + redirect.pathname).toBe(`${t.config.PUBLIC_ORIGIN}/api/connections/fake/callback`);
+    // The entered values wait in the SecretStore, not in the database, until the install returns.
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toEqual(APP);
 
-    const cb = await t.app.inject({ method: 'GET', url: callbackPath(url), headers: { cookie: alice } });
+    const cb = await api('GET', returnPath(started), c.owner);
     expect(cb.statusCode).toBe(302);
     const location = new URL(String(cb.headers['location']));
     expect(location.origin).toBe(t.config.PUBLIC_ORIGIN);
-    expect(location.pathname).toBe('/o/alice/settings/connections');
+    expect(location.pathname).toBe(`/o/${c.slug}/p/${c.p1}/desk/connections`);
     expect(location.searchParams.get('connected')).toBe('fake');
-    const connectionId = location.searchParams.get('connection');
-    expect(connectionId).toMatch(/^[0-9a-f-]{36}$/);
-
-    const list = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: alice } });
-    const conns = expectContract('connections.list', list) as { id: string; provider: string; health: string }[];
-    expect(conns.map((c) => c.id)).toEqual([connectionId]);
-    expect(conns[0]).toMatchObject({ provider: 'fake', health: 'working' });
-
-    const repos = await t.app.inject({
-      method: 'GET',
-      url: `/api/connections/${connectionId}/repos`,
-      headers: { cookie: alice },
-    });
-    const parsedRepos = expectContract('connections.repos', repos) as { repoPath: string }[];
-    expect(parsedRepos.length).toBeGreaterThan(0);
-
-    // Connecting again upserts: still one connection.
-    const again = await install(alice);
-    await t.app.inject({
-      method: 'GET',
-      url: callbackPath((again.json() as { url: string }).url),
-      headers: { cookie: alice },
-    });
-    const list2 = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: alice } });
-    expect(list2.json()).toHaveLength(1);
-  });
-
-  it('a reconnect keeps the connection webhook secret (R1-5)', async () => {
-    const orgId = (await createOrg(t, 'Secret Keep', 'secret-keep')).id;
-    const cookie = await inviteAndLogin(t, orgId, 'secret-keep', 'owner', { type: 'org' });
-    const host = t.app.get<PluginHost>(PLUGIN_HOST);
-    const connect = async () => {
-      const u = (await install(cookie)).json() as { url: string };
-      await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie } });
-    };
-    await connect();
-    const [row] = await withOrg(t.db, orgId, (tx) => tx.select({ id: connections.id }).from(connections));
-    const first = await host.webhookSecret(orgId, row?.id ?? '');
-    expect(first).toMatch(/^[0-9a-f]{64}$/);
-    await connect();
-    expect(await host.webhookSecret(orgId, row?.id ?? '')).toBe(first);
+    const id = connectionOf(location);
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await listOf(c.owner, c.p1)).map((i) => i.id)).toEqual([id]);
+    expect(await rowsOf(c.orgId)).toEqual([{ id, owner: c.p1, status: 'active' }]);
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
+    expect(await host.webhookSecret(c.orgId, id)).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('a provider that refuses the redirect lands back on Connections with connectError, and saves nothing', async () => {
-    const orgId = (await createOrg(t, 'Refused', 'refused')).id;
-    const cookie = await inviteAndLogin(t, orgId, 'refused', 'owner', { type: 'org' });
-    const u = (await install(cookie)).json() as { url: string };
-    const cb = await t.app.inject({
-      method: 'GET',
-      url: `${callbackPath(u.url)}&account=not-a-number`,
-      headers: { cookie },
-    });
+    const c = await buildCast('cn-refused');
+    const started = await startApp(c.owner, c.p1);
+    const cb = await api(
+      'GET',
+      `${installCallbackPath((started.json() as { url: string }).url)}&account=not-a-number`,
+      c.owner,
+    );
     expect(cb.statusCode).toBe(302);
     expect(String(cb.headers['location'])).toBe(
-      `${t.config.PUBLIC_ORIGIN}/o/refused/settings/connections?connectError=fake`,
+      `${t.config.PUBLIC_ORIGIN}/o/${c.slug}/p/${c.p1}/desk/connections?connectError=fake`,
     );
-    const list = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } });
-    expect(list.json()).toEqual([]);
+    expect(await listOf(c.owner, c.p1)).toEqual([]);
+    expect(await rowsOf(c.orgId)).toEqual([]);
   });
 
-  describe('sync (no sign-in token: it answers the org connections)', () => {
-    it('answers the org connections and is idempotent', async () => {
-      const orgId = (await createOrg(t, 'Sync One', 'sync-one')).id;
-      const cookie = await inviteAndLogin(t, orgId, 'sync-one', 'owner', { type: 'org' });
-      const first = await t.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie } });
-      expect(first.statusCode).toBe(201);
-      expect(expectContract('connections.sync', first)).toEqual([]);
-      const u = (await install(cookie)).json() as { url: string };
-      await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie } });
-      const second = await t.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie } });
-      const third = await t.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie } });
-      expect(expectContract('connections.sync', second)).toHaveLength(1);
-      expect(expectContract('connections.sync', third)).toHaveLength(1);
-    });
-
-    it('only connection:create at org level may call it: a member, a project-only admin and another org see nothing', async () => {
-      const orgA = (await createOrg(t, 'Sync A', 'sync-a')).id;
-      const orgB = (await createOrg(t, 'Sync B', 'sync-b')).id;
-      const ownerA = await inviteAndLogin(t, orgA, 'sync-owner-a', 'owner', { type: 'org' });
-      const u = (await install(ownerA)).json() as { url: string };
-      await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: ownerA } });
-      const connectionA =
-        (
-          (await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: ownerA } })).json() as {
-            id: string;
-          }[]
-        )[0]?.id ?? '';
-      const project = await t.app.inject({
-        method: 'POST',
-        url: '/api/projects',
-        headers: { cookie: ownerA },
-        payload: { connectionId: connectionA, repoPath: 'dev/demo', triggerMode: 'webhook' },
-      });
-      expect(project.statusCode).toBe(201);
-      const projectId = (project.json() as { id: string }).id;
-
-      const memberB = await inviteAndLogin(t, orgB, 'sync-member-b', 'member', { type: 'org' });
-      const viewerB = await inviteAndLogin(t, orgB, 'sync-viewer-b', 'viewer', { type: 'org' });
-      const projectAdminA = await inviteAndLogin(t, orgA, 'sync-padmin-a', 'admin', {
-        type: 'project',
-        projectIds: [projectId],
-      });
-      const sync = (cookie: string) =>
-        t.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie } });
-      for (const cookie of [memberB, viewerB, projectAdminA]) expect((await sync(cookie)).statusCode).toBe(403);
-
-      // Cross-tenant: org B's owner syncs and sees none of org A's rows.
-      const ownerB = await inviteAndLogin(t, orgB, 'sync-owner-b', 'owner', { type: 'org' });
-      const linkedB = await sync(ownerB);
-      expect(linkedB.statusCode).toBe(201);
-      expect(linkedB.json()).toEqual([]);
-      const reposOfA = await t.app.inject({
-        method: 'GET',
-        url: `/api/connections/${connectionA}/repos`,
-        headers: { cookie: ownerB },
-      });
-      expect(reposOfA.statusCode).toBe(404);
-    });
+  it('a reconnect keeps the connection webhook secret', async () => {
+    const c = await buildCast('cn-secret');
+    const id = connectionOf(await connectApp(c.owner, c.p1));
+    const first = await host.webhookSecret(c.orgId, id);
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(connectionOf(await connectApp(c.owner, c.p1, { connectionId: id }))).toBe(id);
+    expect(await host.webhookSecret(c.orgId, id)).toBe(first);
   });
 
-  it('other orgs cannot see or use the connection (404, empty list)', async () => {
-    const list = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: bob } });
-    expect(expectContract('connections.list', list)).toEqual([]);
-    const aliceList = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: alice } });
-    const id = (aliceList.json() as { id: string }[])[0]?.id;
-    const repos = await t.app.inject({
-      method: 'GET',
-      url: `/api/connections/${id}/repos`,
-      headers: { cookie: bob },
-    });
-    expect(repos.statusCode).toBe(404);
+  it('a webhook secret the plugin gives is the one stored', async () => {
+    const c = await buildCast('cn-hooksecret');
+    const secret = 'abcdef0123456789abcdef0123456789';
+    const connect = host.registry.get('fake')?.runtime().connect;
+    if (!connect) throw new Error('fake plugin missing');
+    const real = connect.completeConnect.bind(connect);
+    const spy = vi
+      .spyOn(connect, 'completeConnect')
+      .mockImplementation(async (i) => ({ ...(await real(i)), webhookSecret: secret }));
+    try {
+      const id = connectionOf(await connectApp(c.owner, c.p1));
+      expect(await host.webhookSecret(c.orgId, id)).toBe(secret);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
+  it('BR-36 a new connection has no mappings', async () => {
+    const c = await buildCast('cn-nomap');
+    const id = connectionOf(await connectApp(c.owner, c.p1));
+    const res = await api('GET', `${base(c.p1)}/connections/${id}/user-mappings`, c.owner);
+    expect(res.statusCode, res.body).toBe(200);
+    expect((res.json() as { total: number }).total).toBe(0);
+  });
+
+  it('BR-15 a project connect over a provider with no setup step stores no pending setup and needs no setup', async () => {
+    const c = await buildCast('cn-agnostic');
+    const board = await api('POST', `${base(c.p1)}/connections`, c.owner, {
+      provider: 'fake-board',
+      method: 'key',
+      fields: BOARD_FIELDS,
+    });
+    expect(board.statusCode, board.body).toBe(201);
+    const dto = expectContract('projectConnections.connect', board) as ConnectionDto;
+    expect(dto).toMatchObject({
+      provider: 'fake-board',
+      health: 'working',
+      capabilities: { code: false, board: true },
+    });
+    expect(board.body).not.toContain(BOARD_FIELDS.apiKey);
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake-board')).toBeNull();
+    expect((await rowsOf(c.orgId)).find((r) => r.id === dto.id)?.owner).toBe(c.p1);
+    expect(await t.secrets.get(connectionSecretName(c.orgId, dto.id))).toEqual({ apiKey: BOARD_FIELDS.apiKey });
+    // A redirect method with no setup fields is not asked for any.
+    const github = await api('POST', `${base(c.p1)}/connection-requests`, c.owner, {
+      provider: 'github',
+      method: 'nope',
+    });
+    expect(github.statusCode).toBe(400);
+  });
+
+  // BR-15: the setup step is the plugin's, never a provider name in the API. Every installed plugin that declares no
+  // setup field on any method is asked for none and keeps no pending Secret.
+  it('BR-15 every installed plugin with no setup step is asked for no setup and keeps no pending Secret', async () => {
+    const c = await buildCast('cn-nosetup');
+    const plain = host.registry
+      .list()
+      .filter((p) => p.manifest.connect.every((m) => m.kind !== 'redirect' || (m.setup ?? []).length === 0));
+    // At least the fake board provider has no setup step; a plugin installed later joins the loop by itself.
+    expect(plain.map((p) => p.manifest.id)).toContain('fake-board');
+    for (const provider of plain) {
+      const id = provider.manifest.id;
+      for (const method of provider.manifest.connect) {
+        // A request for the method never asks for setup values: it is refused (no redirect) or has nothing to ask.
+        const res = await api('POST', `${base(c.p1)}/connection-requests`, c.owner, {
+          provider: id,
+          method: method.id,
+        });
+        expect(
+          problemOf(res.body).filter((e) => e.pointer.startsWith('/setup')),
+          `${id}/${method.id}`,
+        ).toEqual([]);
+      }
+      expect(await host.readConnectSetup(c.orgId, c.p1, id)).toBeNull();
+    }
+    expect(t.secrets.names().filter((n) => n.includes(c.p1))).toEqual([]);
+  });
+
+  it('BR-12 an old platform-App connection (no App of its own) reads needs_reconnect', async () => {
+    const c = await buildCast('cn-platform');
+    // A GitHub App connection saved before the project's own App: no App id or key in its config, status still active.
+    const [seeded] = await sql<{ id: string }>(
+      c.orgId,
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, config, status, owner_project_id)
+       values ($1, 'github', '{"code":true,"board":true}'::jsonb, 'inst-1', 'acme', '{}'::jsonb, 'active', $2) returning id`,
+      [c.orgId, c.p1],
+    );
+    // The first use finds no App of its own: the plugin asks for reauthorization and the row is marked.
+    const used = await api('GET', `${base(c.p1)}/connections/${seeded?.id}/repos`, c.owner);
+    expect(used.statusCode, used.body).not.toBe(200);
+    const items = await listOf(c.owner, c.p1);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ provider: 'github', health: 'needs_reconnect' });
+  });
+});
+
+describe('connection requests validate the setup (BR-2)', () => {
+  it('BR-2 a missing setup field answers 400 /setup/<key> and stores nothing', async () => {
+    const c = await buildCast('cn-setup');
+    const missing = await startApp(c.owner, c.p1, {}, { appId: '123' } as typeof APP);
+    expect(missing.statusCode).toBe(400);
+    expect(problemOf(missing.body).map((e) => e.pointer)).toEqual(['/setup/privateKey']);
+    const none = await api('POST', `${base(c.p1)}/connection-requests`, c.owner, { provider: 'fake', method: 'app' });
+    expect(none.statusCode).toBe(400);
+    expect(
+      problemOf(none.body)
+        .map((e) => e.pointer)
+        .sort(),
+    ).toEqual(['/setup/appId', '/setup/privateKey']);
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
+    expect(t.secrets.names().filter((n) => n.includes(c.p1))).toEqual([]);
+  });
+
+  it('BR-2 a value that does not match the declared pattern answers 400 on that field and stores nothing', async () => {
+    const c = await buildCast('cn-pattern');
+    const res = await startApp(c.owner, c.p1, {}, { ...APP, appId: 'abc' });
+    expect(res.statusCode).toBe(400);
+    expect(problemOf(res.body).map((e) => e.pointer)).toEqual(['/setup/appId']);
+    expect(res.body).not.toContain('MIIfake');
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
+  });
+
+  it('BR-2 a pattern failure says the plugin\'s own invalid text (GitHub: "Enter the numeric App ID.")', async () => {
+    const c = await buildCast('cn-pattern-msg');
+    const res = await startApp(c.owner, c.p1, { provider: 'github' }, { ...APP, appId: 'abc', slug: 'my-app' });
+    expect(res.statusCode, res.body).toBe(400);
+    const issue = problemOf(res.body).find((e) => e.pointer === '/setup/appId');
+    expect(issue?.detail).toBe('Enter the numeric App ID.');
+  });
+
+  it('a field the plugin refuses answers 400 /setup/<field> with no secret in the body (the slug case runs on GitHub in connections-token)', async () => {
+    const c = await buildCast('cn-slug');
+    const fake = host.registry.get('fake');
+    // The error the real plugin raises when the entered value is not the one the provider has.
+    const real = await fake
+      ?.runtime()
+      .connect.startConnect({ methodId: 'app', state: 's', redirectUri: 'r', setup: { appId: 'abc', privateKey: PEM } })
+      .catch((e: unknown) => e);
+    expect(real).toBeInstanceOf(Error);
+    const spy = vi
+      .spyOn(fake?.runtime().connect ?? ({} as never), 'startConnect')
+      .mockRejectedValue(Object.assign(real as Error, { field: 'privateKey', reason: 'setup_field_invalid' }));
+    try {
+      const res = await startApp(c.owner, c.p1);
+      expect(res.statusCode).toBe(400);
+      expect(problemOf(res.body).map((e) => e.pointer)).toEqual(['/setup/privateKey']);
+      expect(res.body).not.toContain('MIIfake');
+      expect(res.body).not.toContain(PEM);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('an unknown provider is a 404 and an unknown or form method for a redirect start is a 400', async () => {
+    const c = await buildCast('cn-unknown');
+    expect((await api('POST', `${base(c.p1)}/connection-requests`, c.owner, { provider: 'nope' })).statusCode).toBe(
+      404,
+    );
+    expect((await startApp(c.owner, c.p1, { method: 'token' })).statusCode).toBe(400);
+    expect((await startApp(c.owner, c.p1, { method: 'nope' })).statusCode).toBe(400);
+    expect(
+      (await api('POST', `${base(c.p1)}/connections`, c.owner, { provider: 'fake', method: 'app', fields: {} }))
+        .statusCode,
+    ).toBe(400);
+  });
+
+  it('an unknown connection id for a reconnect is a 404', async () => {
+    const c = await buildCast('cn-recon404');
+    const res = await startApp(c.owner, c.p1, { connectionId: randomUUID() });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('the install callback (BR-13, review focus)', () => {
   it('callback with a tampered, malformed or expired state is a 400', async () => {
-    const res = await install(alice);
-    const state = new URL((res.json() as { url: string }).url).searchParams.get('state') ?? '';
+    const c = await buildCast('cn-state');
+    const started = await startApp(c.owner, c.p1);
+    const state = new URL((started.json() as { url: string }).url).searchParams.get('state') ?? '';
     const [payload = '', sig = ''] = state.split('.');
-    const forgedPayload = Buffer.from(JSON.stringify({ orgId: 'x', userId: 'y', exp: Date.now() + 60_000 })).toString(
-      'base64url',
+    const forged = Buffer.from(
+      JSON.stringify({ orgId: 'x', userId: 'y', projectId: c.p1, exp: Date.now() + 60_000 }),
+    ).toString('base64url');
+    const expired = signState(
+      t.config.BETTER_AUTH_SECRET,
+      { orgId: c.orgId, userId: await userIdOf(t, 'cn-state-o'), projectId: c.p1 },
+      new Date(Date.now() - 3600_000),
     );
-    const cases = [`${payload}.${sig.slice(0, -2)}AA`, `${forgedPayload}.${sig}`, 'garbage', ''];
-    for (const s of cases) {
-      const cb = await t.app.inject({
-        method: 'GET',
-        url: `/api/connections/fake/callback?state=${encodeURIComponent(s)}`,
-        headers: { cookie: alice },
-      });
+    for (const s of [`${payload}.${sig.slice(0, -2)}AA`, `${forged}.${sig}`, 'garbage', '', expired]) {
+      const cb = await api('GET', `/api/connections/fake/callback?state=${encodeURIComponent(s)}`, c.owner);
       expect(cb.statusCode, `state ${s}`).toBe(400);
     }
-    const noState = await t.app.inject({
-      method: 'GET',
-      url: '/api/connections/fake/callback',
-      headers: { cookie: alice },
-    });
-    expect(noState.statusCode).toBe(400);
-  });
-
-  it('rejects an expired state', async () => {
-    const state = signState(t.config.BETTER_AUTH_SECRET, { orgId: 'o', userId: 'u' }, new Date(Date.now() - 3600_000));
-    const cb = await t.app.inject({
-      method: 'GET',
-      url: `/api/connections/fake/callback?state=${encodeURIComponent(state)}`,
-      headers: { cookie: alice },
-    });
-    expect(cb.statusCode).toBe(400);
+    expect((await api('GET', '/api/connections/fake/callback', c.owner)).statusCode).toBe(400);
+    expect((await api('GET', '/api/connections/fake/callback?state=a&state=b', c.owner)).statusCode).toBe(400);
+    expect(await rowsOf(c.orgId)).toEqual([]);
   });
 
   it("a state minted for one provider is refused on another provider's callback", async () => {
-    const u = (await install(alice)).json() as { url: string };
-    const state = new URL(u.url).searchParams.get('state') ?? '';
-    const cb = await t.app.inject({
-      method: 'GET',
-      url: `/api/connections/github/callback?state=${encodeURIComponent(state)}`,
-      headers: { cookie: alice },
-    });
+    const c = await buildCast('cn-prov');
+    const started = await startApp(c.owner, c.p1);
+    const state = new URL((started.json() as { url: string }).url).searchParams.get('state') ?? '';
+    const cb = await api('GET', `/api/connections/github/callback?state=${encodeURIComponent(state)}`, c.owner);
     expect(cb.statusCode).toBe(400);
   });
 
-  it('install for an unknown provider is a 404', async () => {
-    const res = await t.app.inject({
-      method: 'POST',
-      url: '/api/connections/nope/install',
-      headers: { cookie: alice },
-    });
-    expect(res.statusCode).toBe(404);
-  });
-
-  it('state is bound to its user: another user redeeming it gets 403, the owner can replay idempotently', async () => {
-    const res = await install(alice);
-    const path = callbackPath((res.json() as { url: string }).url);
-    const stolen = await t.app.inject({ method: 'GET', url: path, headers: { cookie: bob } });
+  it('a state is bound to its user: another user redeeming it gets 403 and saves nothing', async () => {
+    const c = await buildCast('cn-user');
+    const started = await startApp(c.owner, c.p1);
+    const stolen = await api('GET', returnPath(started), c.admin);
     expect(stolen.statusCode).toBe(403);
-    expect((await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: bob } })).json()).toEqual(
-      [],
-    );
-    const first = await t.app.inject({ method: 'GET', url: path, headers: { cookie: alice } });
-    const replay = await t.app.inject({ method: 'GET', url: path, headers: { cookie: alice } });
-    expect(first.statusCode).toBe(302);
-    expect(replay.statusCode).toBe(302);
-    expect(first.headers['location']).toBe(replay.headers['location']);
-    const list = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: alice } });
-    expect(list.json()).toHaveLength(1);
+    expect(await rowsOf(c.orgId)).toEqual([]);
   });
 
   it('a state signed for an org the user is not a member of is 403', async () => {
-    const org = await t.db.pool.query("select id from organization where slug = 'alice'");
-    const bobId = await t.db.pool.query('select id from "user" where handle = \'bob\'');
-    const state = signState(t.config.BETTER_AUTH_SECRET, { orgId: org.rows[0].id, userId: bobId.rows[0].id });
-    const cb = await t.app.inject({
-      method: 'GET',
-      url: `/api/connections/fake/callback?state=${encodeURIComponent(state)}`,
-      headers: { cookie: bob },
+    const c = await buildCast('cn-foreign');
+    const state = signState(t.config.BETTER_AUTH_SECRET, {
+      orgId: c.orgId,
+      userId: await userIdOf(t, 'cn-foreign-s'),
+      projectId: c.p1,
     });
+    const cb = await api('GET', `/api/connections/fake/callback?state=${encodeURIComponent(state)}`, c.stranger);
     expect(cb.statusCode).toBe(403);
+    expect(await rowsOf(c.orgId)).toEqual([]);
   });
 
-  it('rejects repeated query parameters (array values) on the callback', async () => {
-    const cb = await t.app.inject({
-      method: 'GET',
-      url: '/api/connections/fake/callback?state=a&state=b',
-      headers: { cookie: alice },
+  it('BR-13 project admin of P1 redeeming a P2 state is refused, nothing saved', async () => {
+    const c = await buildCast('cn-br13');
+    const state = signState(t.config.BETTER_AUTH_SECRET, {
+      orgId: c.orgId,
+      userId: await userIdOf(t, 'cn-br13-p'),
+      provider: 'fake',
+      methodId: 'app',
+      projectId: c.p2,
     });
-    expect(cb.statusCode).toBe(400);
+    const cb = await api(
+      'GET',
+      `/api/connections/fake/callback?state=${encodeURIComponent(state)}&account=1`,
+      c.adminP1,
+    );
+    expect(cb.statusCode).toBe(403);
+    expect(await rowsOf(c.orgId)).toEqual([]);
   });
 
-  it('two orgs can both connect the fake provider (org-specific rows)', async () => {
-    const carolOrg = (await createOrg(t, 'Carol', 'carol')).id;
-    const daveOrg = (await createOrg(t, 'Dave', 'dave')).id;
-    const carol = await inviteAndLogin(t, carolOrg, 'carol', 'owner', { type: 'org' });
-    const dave = await inviteAndLogin(t, daveOrg, 'dave', 'owner', { type: 'org' });
-    for (const cookie of [carol, dave]) {
-      const u = (await install(cookie)).json() as { url: string };
-      const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie } });
-      expect(cb.statusCode).toBe(302);
-      const list = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie } });
-      expect(list.json()).toHaveLength(1);
-    }
-  });
-
-  it('a successful callback resumes revoked polling projects; a failed unpause keeps token_revoked for retry', async () => {
-    const erinOrg = (await createOrg(t, 'Erin', 'erin')).id;
-    const erin = await inviteAndLogin(t, erinOrg, 'erin', 'owner', { type: 'org' });
-    const complete = async () => {
-      const u = (await install(erin)).json() as { url: string };
-      const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: erin } });
-      expect(cb.statusCode).toBe(302);
-      return new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
-    };
-    const connectionId = await complete();
-    const mk = async (repoPath: string, triggerMode: string) => {
-      const res = await t.app.inject({
-        method: 'POST',
-        url: '/api/projects',
-        headers: { cookie: erin },
-        payload: { connectionId, repoPath, triggerMode, pollIntervalSeconds: 300 },
+  it('member and viewer callbacks are refused', async () => {
+    const c = await buildCast('cn-lower');
+    for (const [handle, cookie] of [
+      ['cn-lower-m', c.member],
+      ['cn-lower-v', c.viewer],
+    ] as const) {
+      const state = signState(t.config.BETTER_AUTH_SECRET, {
+        orgId: c.orgId,
+        userId: await userIdOf(t, handle),
+        provider: 'fake',
+        methodId: 'app',
+        projectId: c.p1,
       });
-      expect(res.statusCode).toBe(201);
-      return (res.json() as { id: string }).id;
-    };
-    const failing = await mk('dev/demo', 'polling');
-    const revoked = await mk('dev/demo-2', 'polling');
-    const healthy = await mk('dev/demo-3', 'polling');
-    const webhook = await mk('dev/demo-4', 'webhook');
-    const orgId = erinOrg;
-    const sql = async (text: string, params: unknown[] = []) => {
-      const c = await t.db.pool.connect();
-      try {
-        await c.query('begin');
-        await c.query("select set_config('app.org_id', $1, true)", [orgId]);
-        const res = await c.query(text, params);
-        await c.query('commit');
-        return res.rows;
-      } finally {
-        c.release();
-      }
-    };
-    await sql(
-      "update poll_cursors set paused_reason = 'token_revoked', last_error = 'x', failures = 2 where project_id = any($1)",
-      [[failing, revoked]],
+      const cb = await api(
+        'GET',
+        `/api/connections/fake/callback?state=${encodeURIComponent(state)}&account=1`,
+        cookie,
+      );
+      expect(cb.statusCode, handle).toBe(403);
+    }
+    expect(await rowsOf(c.orgId)).toEqual([]);
+  });
+
+  it('a callback after another start overwrote the pending setup saves nothing for a foreign installation', async () => {
+    const c = await buildCast('cn-overwrite');
+    const first = await startApp(c.owner, c.p1, {}, { ...APP, appId: '111' });
+    const second = await startApp(c.owner, c.p1, {}, { ...APP, appId: '222' });
+    expect(first.statusCode).toBe(201);
+    expect(second.statusCode).toBe(201);
+    // One slot per project and provider: only the last start's values wait there.
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toMatchObject({ appId: '222' });
+    // The installation the first start led to is not one of the App now in the slot: the provider refuses it.
+    const cb = await api(
+      'GET',
+      `${installCallbackPath((first.json() as { url: string }).url)}&account=not-a-number`,
+      c.owner,
     );
-    await sql(
-      "insert into poll_cursors (project_id, org_id, since, paused_reason) values ($1, $2, now(), 'token_revoked')",
-      [webhook, orgId],
+    expect(cb.statusCode).toBe(302);
+    expect(String(cb.headers['location'])).toContain('connectError=fake');
+    expect(await rowsOf(c.orgId)).toEqual([]);
+    // The values were not spent by the refusal: the second start still completes with its own App.
+    const ok = await api('GET', returnPath(second), c.owner);
+    expect(ok.statusCode).toBe(302);
+    expect((await listOf(c.owner, c.p1))[0]?.displayValues).toEqual([{ label: 'App ID', value: '222' }]);
+  });
+
+  it('a replayed callback after completion is harmless', async () => {
+    const c = await buildCast('cn-replay');
+    const started = await startApp(c.owner, c.p1);
+    const path = returnPath(started);
+    const first = await api('GET', path, c.owner);
+    expect(first.statusCode).toBe(302);
+    const before = await listOf(c.owner, c.p1);
+    const replay = await api('GET', path, c.owner);
+    expect(replay.statusCode).toBe(302);
+    const after = await listOf(c.owner, c.p1);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toEqual(before[0]);
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
+  });
+
+  it('R1-1 deleting a project removes the pending connect setup Secret of a start that never returned', async () => {
+    const c = await buildCast('cn-setup-del');
+    expect((await startApp(c.owner, c.p1)).statusCode).toBe(201);
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).not.toBeNull();
+    const gone = await api('DELETE', `/api/projects/${c.p1}`, c.owner);
+    expect(gone.statusCode, gone.body).toBe(204);
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
+  });
+
+  it('R1-6 BR-37 a completed callback writes a project audit row without values', async () => {
+    const c = await buildCast('cn-audit-cb');
+    const cb = await api('GET', returnPath(await startApp(c.owner, c.p1)), c.owner);
+    expect(cb.statusCode).toBe(302);
+    const rows = await withOrg(t.db, c.orgId, (tx) =>
+      tx.select().from(auditLog).where(eq(auditLog.action, 'connection.connected')),
     );
-    const reasonOf = async (id: string) =>
-      (await sql('select paused_reason from poll_cursors where project_id = $1', [id]))[0]?.paused_reason ?? null;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.projectIds).toEqual([c.p1]);
+    expect(JSON.stringify(rows[0]?.payload)).not.toContain('MIIfake');
+  });
+
+  it('R1-6 BR-37 a refused callback writes a project audit row and keeps the pending values', async () => {
+    const c = await buildCast('cn-audit-refused');
+    const started = await startApp(c.owner, c.p1);
+    const cb = await api(
+      'GET',
+      `${installCallbackPath((started.json() as { url: string }).url)}&account=not-a-number`,
+      c.owner,
+    );
+    expect(String(cb.headers['location'])).toContain('connectError=fake');
+    const rows = await withOrg(t.db, c.orgId, (tx) =>
+      tx.select().from(auditLog).where(eq(auditLog.action, 'connection.connect_refused')),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.projectIds).toEqual([c.p1]);
+  });
+
+  it('BR-56 the same account again refreshes the row and keeps its sides; another account makes a second row', async () => {
+    const c = await buildCast('cn-same');
+    const id = connectionOf(await connectApp(c.owner, c.p1));
+    const set = await api('PATCH', base(c.p1), c.owner, { repository: { connectionId: id, path: 'dev/demo' } });
+    expect(set.statusCode, set.body).toBe(200);
+    expect(connectionOf(await connectApp(c.owner, c.p1))).toBe(id);
+    const items = await listOf(c.owner, c.p1);
+    expect(items.map((i) => i.id)).toEqual([id]);
+    expect(items[0]?.usedBy).toEqual({ code: true, board: false });
+    const second = connectionOf(await connectApp(c.owner, c.p1, { account: '2' }));
+    expect(second).not.toBe(id);
+    expect(await listOf(c.owner, c.p1)).toHaveLength(2);
+  });
+
+  it('two projects can each connect the same account (project-specific rows)', async () => {
+    const c = await buildCast('cn-two');
+    const a = connectionOf(await connectApp(c.owner, c.p1));
+    const b = connectionOf(await connectApp(c.owner, c.p2));
+    expect(a).not.toBe(b);
+    expect((await rowsOf(c.orgId)).map((r) => r.owner).sort()).toEqual([c.p1, c.p2].sort());
+  });
+
+  it('BR-7 after reconnect the list shows the new display values', async () => {
+    const c = await buildCast('cn-recon');
+    const id = connectionOf(await connectApp(c.owner, c.p1));
+    expect((await listOf(c.owner, c.p1))[0]?.displayValues).toEqual([{ label: 'App ID', value: '123' }]);
+    const again = connectionOf(await connectApp(c.owner, c.p1, { connectionId: id, setup: { ...APP, appId: '456' } }));
+    expect(again).toBe(id);
+    expect((await listOf(c.owner, c.p1))[0]?.displayValues).toEqual([{ label: 'App ID', value: '456' }]);
+  });
+
+  it('a successful callback resumes the revoked polling of the connection owner; a failed unpause keeps token_revoked for retry', async () => {
+    const c = await buildCast('cn-resume');
+    const id = connectionOf(await connectApp(c.owner, c.p1));
+    const set = await api('PATCH', base(c.p1), c.owner, {
+      repository: { connectionId: id, path: 'dev/demo' },
+      codeTriggerMode: 'polling',
+      codePollIntervalSeconds: 300,
+    });
+    expect(set.statusCode, set.body).toBe(200);
+    await sql(
+      c.orgId,
+      "update poll_cursors set paused_reason = 'token_revoked', last_error = 'x', failures = 2 where project_id = $1",
+      [c.p1],
+    );
+    const reasonOf = async () =>
+      (
+        await sql<{ paused_reason: string | null }>(
+          c.orgId,
+          'select paused_reason from poll_cursors where project_id = $1',
+          [c.p1],
+        )
+      )[0]?.paused_reason ?? null;
 
     const schedules = t.app.get(ProjectSchedules);
-    const real = schedules.unpause.bind(schedules);
-    const spy = vi.spyOn(schedules, 'unpause').mockImplementation(async (id) => {
-      if (id === failing) throw new Error('temporal down');
-      await real(id);
-    });
-    t.temporal.reset();
-    await complete();
-    expect(await reasonOf(failing)).toBe('token_revoked');
-    expect(await reasonOf(revoked)).toBeNull();
-    expect(await reasonOf(healthy)).toBeNull();
-    expect(await reasonOf(webhook)).toBe('token_revoked');
-    expect(t.temporal.callsOfKind('scheduleUnpause').map((c) => c.scheduleId)).toEqual([`poll-${revoked}`]);
-    expect((await sql('select last_error, failures from poll_cursors where project_id = $1', [revoked]))[0]).toEqual({
-      last_error: null,
-      failures: 0,
-    });
+    const spy = vi.spyOn(schedules, 'unpause').mockRejectedValue(new Error('temporal down'));
+    await connectApp(c.owner, c.p1);
+    expect(await reasonOf()).toBe('token_revoked');
 
-    // Temporal is back: the next callback retries the one that kept its reason.
     spy.mockRestore();
     t.temporal.reset();
-    await complete();
-    expect(await reasonOf(failing)).toBeNull();
-    expect(t.temporal.callsOfKind('scheduleUnpause').map((c) => c.scheduleId)).toEqual([`poll-${failing}`]);
+    await connectApp(c.owner, c.p1);
+    expect(await reasonOf()).toBeNull();
+    expect(t.temporal.callsOfKind('scheduleUnpause').map((x) => x.scheduleId)).toEqual([`poll-${c.p1}`]);
+    expect(
+      (await sql(c.orgId, 'select last_error, failures from poll_cursors where project_id = $1', [c.p1]))[0],
+    ).toEqual({ last_error: null, failures: 0 });
   });
 
-  it('a reconnected code connection resumes the code cursor of a mixed project and leaves the board cursor paused', async () => {
-    const fayOrg = (await createOrg(t, 'Fay', 'fay')).id;
-    const fay = await inviteAndLogin(t, fayOrg, 'fay', 'owner', { type: 'org' });
-    const u = (await install(fay)).json() as { url: string };
-    const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: fay } });
-    const codeConnectionId = new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
-    const board = await t.app.inject({
-      method: 'POST',
-      url: '/api/connections/fake-board',
-      headers: { cookie: fay },
-      payload: {
-        method: 'key',
-        fields: { site: 'https://fake-board.example.test', email: 'fay@example.test', apiKey: 'fake-secret-board1' },
-      },
-    });
-    expect(board.statusCode, board.body).toBeLessThan(300);
-    const created = await t.app.inject({
-      method: 'POST',
-      url: '/api/projects',
-      headers: { cookie: fay },
-      payload: {
-        codeConnectionId,
-        repoPath: 'dev/demo',
-        boardConnectionId: (board.json() as { id: string }).id,
-        boardPath: 'dev/demo',
-        triggerMode: 'polling',
-        pollIntervalSeconds: 300,
-      },
-    });
-    expect(created.statusCode, created.body).toBe(201);
-    const projectId = (created.json() as { id: string }).id;
-    const sql = async (text: string, params: unknown[] = []) => {
-      const c = await t.db.pool.connect();
-      try {
-        await c.query('begin');
-        await c.query("select set_config('app.org_id', $1, true)", [fayOrg]);
-        const res = await c.query(text, params);
-        await c.query('commit');
-        return res.rows;
-      } finally {
-        c.release();
-      }
-    };
-    await sql("update poll_cursors set paused_reason = 'token_revoked' where project_id = $1 and side = 'board'", [
-      projectId,
-    ]);
-    await sql("update poll_cursors set paused_reason = 'token_revoked' where project_id = $1 and side = 'code'", [
-      projectId,
-    ]);
-    const reasonOf = async (side: string) =>
-      (await sql('select paused_reason from poll_cursors where project_id = $1 and side = $2', [projectId, side]))[0]
-        ?.paused_reason ?? null;
-
-    t.temporal.reset();
-    const again = await t.app.inject({
-      method: 'GET',
-      url: callbackPath(((await install(fay)).json() as { url: string }).url),
-      headers: { cookie: fay },
-    });
-    expect(again.statusCode).toBe(302);
-    expect(await reasonOf('code')).toBeNull();
-    expect(await reasonOf('board')).toBe('token_revoked');
-    expect(t.temporal.callsOfKind('scheduleUnpause').map((c) => c.scheduleId)).toEqual([`poll-${projectId}`]);
-  });
-
-  it('resumes a cursor only when its own side is Polling, whatever the other side is (BR-7)', async () => {
-    const gusOrg = (await createOrg(t, 'Gus', 'gus')).id;
-    const gus = await inviteAndLogin(t, gusOrg, 'gus', 'owner', { type: 'org' });
-    const u = (await install(gus)).json() as { url: string };
-    const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: gus } });
-    const codeConnectionId = new URL(String(cb.headers['location'])).searchParams.get('connection') ?? '';
-    const board = await t.app.inject({
-      method: 'POST',
-      url: '/api/connections/fake-board',
-      headers: { cookie: gus },
-      payload: {
-        method: 'key',
-        fields: { site: 'https://fake-board.example.test', email: 'gus@example.test', apiKey: 'fake-secret-board1' },
-      },
-    });
-    expect(board.statusCode, board.body).toBeLessThan(300);
-    const created = await t.app.inject({
-      method: 'POST',
-      url: '/api/projects',
-      headers: { cookie: gus },
-      payload: {
-        codeConnectionId,
-        repoPath: 'dev/demo',
-        boardConnectionId: (board.json() as { id: string }).id,
-        boardPath: 'dev/demo',
-        triggerMode: 'polling',
-        pollIntervalSeconds: 300,
-      },
-    });
-    expect(created.statusCode, created.body).toBe(201);
-    const projectId = (created.json() as { id: string }).id;
-    const sql = async (text: string, params: unknown[] = []) => {
-      const c = await t.db.pool.connect();
-      try {
-        await c.query('begin');
-        await c.query("select set_config('app.org_id', $1, true)", [gusOrg]);
-        const res = await c.query(text, params);
-        await c.query('commit');
-        return res.rows;
-      } finally {
-        c.release();
-      }
-    };
-    await sql("update poll_cursors set paused_reason = 'token_revoked' where project_id = $1 and side = 'code'", [
-      projectId,
-    ]);
-    const codeReason = async () =>
-      (await sql("select paused_reason from poll_cursors where project_id = $1 and side = 'code'", [projectId]))[0]
-        ?.paused_reason ?? null;
-    const reconnectCode = async () => {
-      const again = await t.app.inject({
-        method: 'GET',
-        url: callbackPath(((await install(gus)).json() as { url: string }).url),
-        headers: { cookie: gus },
-      });
-      expect(again.statusCode).toBe(302);
-    };
-
-    // The code side is Webhook (the board side is Polling): its cursor is not resumed.
-    await sql('update projects set code_trigger_mode = $2 where id = $1', [projectId, 'webhook']);
-    await reconnectCode();
-    expect(await codeReason()).toBe('token_revoked');
-
-    // The code side is Polling while the board side is Webhook: its cursor resumes.
-    await sql('update projects set code_trigger_mode = $2, trigger_mode = $3 where id = $1', [
-      projectId,
-      'polling',
-      'webhook',
-    ]);
-    await reconnectCode();
-    expect(await codeReason()).toBeNull();
-  });
-});
-
-describe('connections: permission (BR-16, connection:create re-check on the callback)', () => {
-  const connectionRows = (orgId: string) =>
-    withOrg(t.db, orgId, (tx) =>
-      tx
-        .select({ id: connections.id, linkedByUserId: connections.linkedByUserId })
-        .from(connections)
-        .where(eq(connections.orgId, orgId)),
-    );
-
-  it('TC-16.1 to TC-16.3: a member gets 403 on list, install and sync and no connection is created', async () => {
-    const orgId = (await createOrg(t, 'Perm One', 'perm-one')).id;
-    const member = await inviteAndLogin(t, orgId, 'perm-member', 'member', { type: 'org' });
-    const list = await t.app.inject({ method: 'GET', url: '/api/connections', headers: { cookie: member } });
-    const inst = await install(member);
-    const sync = await t.app.inject({ method: 'POST', url: '/api/connections/fake/sync', headers: { cookie: member } });
-    expect([list.statusCode, inst.statusCode, sync.statusCode]).toEqual([403, 403, 403]);
-    expect(await connectionRows(orgId)).toEqual([]);
-  });
-
-  it('the callback refuses a state minted for an org owner once the owner role is replaced by a project member role', async () => {
-    const orgId = (await createOrg(t, 'Perm Two', 'perm-two')).id;
-    const owner = await inviteAndLogin(t, orgId, 'perm-owner', 'owner', { type: 'org' });
-    const first = (await install(owner)).json() as { url: string };
-    const done = await t.app.inject({ method: 'GET', url: callbackPath(first.url), headers: { cookie: owner } });
-    const connectionId = new URL(String(done.headers['location'])).searchParams.get('connection') ?? '';
-    const project = await t.app.inject({
-      method: 'POST',
-      url: '/api/projects',
-      headers: { cookie: owner },
-      payload: { connectionId, repoPath: 'dev/demo-3', triggerMode: 'webhook' },
-    });
-    expect(project.statusCode).toBe(201);
-    const p1 = (project.json() as { id: string }).id;
-    const before = await connectionRows(orgId);
-    expect(before).toHaveLength(1);
-
-    const dan = await inviteAndLogin(t, orgId, 'perm-dan', 'owner', { type: 'org' });
-    const u = (await install(dan)).json() as { url: string };
-    const danId = await userIdOf(t, 'perm-dan');
-    const ownerGrant = await grant(t, orgId, danId, 'owner', { type: 'org' });
-    await revoke(t, orgId, ownerGrant.id);
-    await grant(t, orgId, danId, 'member', { type: 'project', projectId: p1 });
-
-    const cb = await t.app.inject({ method: 'GET', url: callbackPath(u.url), headers: { cookie: dan } });
-    expect(cb.statusCode).toBe(403);
-    expect(await connectionRows(orgId)).toEqual(before);
-  });
-
-  it('the callback refuses a state for an org where the user cannot create connections, even if the active org allows it', async () => {
-    const activeOrg = (await createOrg(t, 'Perm Active', 'perm-active')).id;
-    const stateOrg = (await createOrg(t, 'Perm State', 'perm-state')).id;
-    await inviteAndLogin(t, activeOrg, 'perm-two', 'owner', { type: 'org' });
-    const cookie = await inviteAndLogin(t, stateOrg, 'perm-two', 'member', { type: 'org' });
-    const state = signState(t.config.BETTER_AUTH_SECRET, { orgId: stateOrg, userId: await userIdOf(t, 'perm-two') });
-    const cb = await t.app.inject({
-      method: 'GET',
-      url: `/api/connections/fake/callback?state=${encodeURIComponent(state)}`,
-      headers: { cookie },
-    });
-    expect(cb.statusCode).toBe(403);
-    expect(await connectionRows(stateOrg)).toEqual([]);
-  });
-});
-
-describe('the landing page completion route is gone', () => {
-  it('POST /api/connections/:provider/callback is unknown (404), signed in or not', async () => {
+  it('the landing page completion route is gone: POST on the callback is a 404', async () => {
+    const c = await buildCast('cn-gone');
     const body = { state: 'x', params: {} };
-    const signedIn = await t.app.inject({
-      method: 'POST',
-      url: '/api/connections/fake/callback',
-      headers: { cookie: alice },
-      payload: body,
+    expect((await api('POST', '/api/connections/fake/callback', c.owner, body)).statusCode).toBe(404);
+    expect(
+      (await t.app.inject({ method: 'POST', url: '/api/connections/fake/callback', payload: body })).statusCode,
+    ).toBe(404);
+  });
+});
+
+describe('credential update and repositories (project routes)', () => {
+  it('PUT credential replaces the token of a form connection on the same account and answers the connection', async () => {
+    const c = await buildCast('cn-cred');
+    const made = await api('POST', `${base(c.p1)}/connections`, c.owner, {
+      provider: 'fake',
+      method: 'token',
+      fields: { token: 'fake-secret-cred1' },
     });
-    expect(signedIn.statusCode).toBe(404);
-    const anonymous = await t.app.inject({ method: 'POST', url: '/api/connections/fake/callback', payload: body });
-    expect(anonymous.statusCode).toBe(404);
+    const id = (made.json() as ConnectionDto).id;
+    const put = await api('PUT', `${base(c.p1)}/connections/${id}/credential`, c.owner, {
+      method: 'token',
+      fields: { token: 'fake-secret-cred1' },
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    expect((expectContract('projectConnections.credentialUpdate', put) as ConnectionDto).id).toBe(id);
+    expect(put.body).not.toContain('fake-secret-cred1');
+    // Another account behind the new token is not this connection.
+    const other = await api('PUT', `${base(c.p1)}/connections/${id}/credential`, c.owner, {
+      method: 'token',
+      fields: { token: 'fake-secret-cred2' },
+    });
+    expect(other.statusCode).toBe(409);
+    expect(await t.secrets.get(connectionSecretName(c.orgId, id))).toEqual({ token: 'fake-secret-cred1' });
   });
 
-  it('an install returns to the API callback, never a web landing page', async () => {
-    const u = (await install(alice)).json() as { url: string };
-    const redirect = new URL(new URL(u.url).searchParams.get('redirect_uri') ?? '');
-    expect(redirect.origin + redirect.pathname).toBe(`${t.config.PUBLIC_ORIGIN}/api/connections/fake/callback`);
+  it('repos and boards answer for an owned connection and 404 for another project connection', async () => {
+    const c = await buildCast('cn-repos');
+    const mine = connectionOf(await connectApp(c.owner, c.p1));
+    const theirs = connectionOf(await connectApp(c.owner, c.p2));
+    const repos = await api('GET', `${base(c.p1)}/connections/${mine}/repos`, c.owner);
+    expect((expectContract('projectConnections.repos', repos) as unknown[]).length).toBeGreaterThan(0);
+    expect((await api('GET', `${base(c.p1)}/connections/${mine}/boards`, c.owner)).statusCode).toBe(200);
+    expect((await api('GET', `${base(c.p1)}/connections/${theirs}/repos`, c.owner)).statusCode).toBe(404);
+    expect((await api('GET', `${base(c.p1)}/connections/${theirs}/boards`, c.owner)).statusCode).toBe(404);
+    expect((await api('GET', `${base(c.p1)}/connections/${randomUUID()}/repos`, c.owner)).statusCode).toBe(404);
+  });
+});
+
+describe('disconnect (BR-8, BR-20, BR-21, BR-45)', () => {
+  /** A project with a fake connection (repository and board) and a fake-board connection (board). */
+  async function twoConnections(c: Cast, projectId = c.p1) {
+    const both = connectionOf(await connectApp(c.owner, projectId));
+    const board = await api('POST', `${base(projectId)}/connections`, c.owner, {
+      provider: 'fake-board',
+      method: 'key',
+      fields: BOARD_FIELDS,
+    });
+    expect(board.statusCode, board.body).toBe(201);
+    return { both, board: (board.json() as ConnectionDto).id };
+  }
+  const sidesOf = async (c: Cast, projectId = c.p1) => {
+    const res = await api('GET', base(projectId), c.owner);
+    const p = res.json() as ProjectDto;
+    return { code: p.codeConnectionId, board: p.boardConnectionId };
+  };
+  const cursorSides = async (c: Cast, projectId = c.p1) =>
+    (
+      await sql<{ side: string }>(c.orgId, 'select side from poll_cursors where project_id = $1 order by side', [
+        projectId,
+      ])
+    ).map((r) => r.side);
+
+  it('a connection that serves the repository only clears the repository, its cursor and its Secrets', async () => {
+    const c = await buildCast('cn-d-repo');
+    const { both, board } = await twoConnections(c);
+    expect(
+      (
+        await api('PATCH', base(c.p1), c.owner, {
+          repository: { connectionId: both, path: 'dev/demo' },
+          board: { connectionId: board, path: 'dev/demo' },
+        })
+      ).statusCode,
+    ).toBe(200);
+    const gone = await api('DELETE', `${base(c.p1)}/connections/${both}`, c.owner);
+    expect(gone.statusCode).toBe(204);
+    expect(await sidesOf(c)).toEqual({ code: null, board });
+    // A board is polled only while a repository is set (BR-43): its cursor goes with the repository's.
+    expect(await cursorSides(c)).toEqual([]);
+    expect((await listOf(c.owner, c.p1)).map((i) => i.id)).toEqual([board]);
+    expect(t.secrets.names().some((n) => n.includes(both))).toBe(false);
+    expect(await host.webhookSecret(c.orgId, both)).toBeNull();
+    expect(await rowsOf(c.orgId)).not.toContainEqual(expect.objectContaining({ id: both }));
+  });
+
+  it('a connection that serves the board only clears the board and keeps the repository', async () => {
+    const c = await buildCast('cn-d-board');
+    const { both, board } = await twoConnections(c);
+    await api('PATCH', base(c.p1), c.owner, {
+      repository: { connectionId: both, path: 'dev/demo' },
+      board: { connectionId: board, path: 'dev/demo' },
+    });
+    expect((await api('DELETE', `${base(c.p1)}/connections/${board}`, c.owner)).statusCode).toBe(204);
+    expect(await sidesOf(c)).toEqual({ code: both, board: null });
+    expect(await cursorSides(c)).toEqual(['code']);
+    expect(t.secrets.names().some((n) => n.includes(board))).toBe(false);
+  });
+
+  it('BR-45 one connection serving both sides clears both', async () => {
+    const c = await buildCast('cn-d-both');
+    const both = connectionOf(await connectApp(c.owner, c.p1));
+    expect(
+      (
+        await api('PATCH', base(c.p1), c.owner, {
+          repository: { connectionId: both, path: 'dev/demo' },
+          board: { connectionId: both, path: 'dev/demo-2' },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect((await listOf(c.owner, c.p1))[0]?.usedBy).toEqual({ code: true, board: true });
+    expect((await api('DELETE', `${base(c.p1)}/connections/${both}`, c.owner)).statusCode).toBe(204);
+    expect(await sidesOf(c)).toEqual({ code: null, board: null });
+    expect(await cursorSides(c)).toEqual([]);
+    expect(await listOf(c.owner, c.p1)).toEqual([]);
+  });
+
+  it('a failing Secret delete still updates the poll schedules of the cleared sides', async () => {
+    const c = await buildCast('cn-d-secret-fails');
+    const both = connectionOf(await connectApp(c.owner, c.p1));
+    expect(
+      (
+        await api('PATCH', base(c.p1), c.owner, {
+          repository: { connectionId: both, path: 'dev/demo' },
+          board: { connectionId: both, path: 'dev/demo-2' },
+        })
+      ).statusCode,
+    ).toBe(200);
+    t.temporal.reset();
+    const spy = vi.spyOn(host, 'deleteConnectionSecrets').mockRejectedValue(new Error('secret store is down'));
+    try {
+      const gone = await api('DELETE', `${base(c.p1)}/connections/${both}`, c.owner);
+      expect(gone.statusCode, gone.body).toBe(204);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await sidesOf(c)).toEqual({ code: null, board: null });
+    expect(t.temporal.callsOfKind('scheduleDelete').map((x) => x.scheduleId)).toEqual([`poll-${c.p1}`]);
+  });
+
+  it('BR-21 connections of different providers: each disconnect clears only what it served', async () => {
+    const c = await buildCast('cn-d-diff');
+    const { both, board } = await twoConnections(c);
+    await api('PATCH', base(c.p1), c.owner, {
+      repository: { connectionId: both, path: 'dev/demo' },
+      board: { connectionId: board, path: 'dev/demo' },
+    });
+    expect((await api('DELETE', `${base(c.p1)}/connections/${board}`, c.owner)).statusCode).toBe(204);
+    expect(await sidesOf(c)).toEqual({ code: both, board: null });
+    expect((await api('DELETE', `${base(c.p1)}/connections/${both}`, c.owner)).statusCode).toBe(204);
+    expect(await sidesOf(c)).toEqual({ code: null, board: null });
+  });
+
+  it('keeps run history: a run of the project is still there after its connection is gone', async () => {
+    const c = await buildCast('cn-d-hist');
+    const both = connectionOf(await connectApp(c.owner, c.p1));
+    await api('PATCH', base(c.p1), c.owner, { repository: { connectionId: both, path: 'dev/demo' } });
+    const [agent] = await sql<{ id: string }>(c.orgId, 'select id from agents where project_id = $1', [c.p1]);
+    const [run] = await sql<{ id: string }>(
+      c.orgId,
+      `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, status, trigger_source)
+       values ($1, $2, $3, 'fix', 'fix', '1', 'issue', 'main', 'succeeded', 'manual') returning id`,
+      [c.orgId, c.p1, agent?.id],
+    );
+    expect((await api('DELETE', `${base(c.p1)}/connections/${both}`, c.owner)).statusCode).toBe(204);
+    expect(await sql(c.orgId, 'select id from runs where id = $1', [run?.id])).toHaveLength(1);
+  });
+
+  it.each(['queued', 'starting', 'running', 'idle', 'paused'])(
+    'BR-20 a run %s answers 409 on DELETE and changes nothing',
+    async (status) => {
+      const c = await buildCast(`cn-d-${status}`);
+      const both = connectionOf(await connectApp(c.owner, c.p1));
+      await api('PATCH', base(c.p1), c.owner, { repository: { connectionId: both, path: 'dev/demo' } });
+      const [agent] = await sql<{ id: string }>(c.orgId, 'select id from agents where project_id = $1', [c.p1]);
+      await sql(
+        c.orgId,
+        `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, status, trigger_source)
+         values ($1, $2, $3, 'fix', 'fix', '1', 'issue', 'main', $4, 'manual')`,
+        [c.orgId, c.p1, agent?.id, status],
+      );
+      const res = await api('DELETE', `${base(c.p1)}/connections/${both}`, c.owner);
+      expect(res.statusCode, res.body).toBe(409);
+      expect(res.json()).toMatchObject({ type: 'runs-in-progress', status: 409, runsInProgress: 1 });
+      expect(await sidesOf(c)).toEqual({ code: both, board: null });
+      expect((await listOf(c.owner, c.p1)).map((i) => i.id)).toEqual([both]);
+      expect(await host.webhookSecret(c.orgId, both)).not.toBeNull();
+    },
+  );
+
+  it('a Not used connection deletes with no 409, even while a run is in progress', async () => {
+    const c = await buildCast('cn-d-unused');
+    const used = connectionOf(await connectApp(c.owner, c.p1));
+    const unused = connectionOf(await connectApp(c.owner, c.p1, { account: '2' }));
+    await api('PATCH', base(c.p1), c.owner, { repository: { connectionId: used, path: 'dev/demo' } });
+    const [agent] = await sql<{ id: string }>(c.orgId, 'select id from agents where project_id = $1', [c.p1]);
+    await sql(
+      c.orgId,
+      `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, status, trigger_source)
+       values ($1, $2, $3, 'fix', 'fix', '1', 'issue', 'main', 'running', 'manual')`,
+      [c.orgId, c.p1, agent?.id],
+    );
+    expect((await api('DELETE', `${base(c.p1)}/connections/${unused}`, c.owner)).statusCode).toBe(204);
+    expect((await listOf(c.owner, c.p1)).map((i) => i.id)).toEqual([used]);
+  });
+
+  it('a stopped or finished run does not block a disconnect', async () => {
+    const c = await buildCast('cn-d-done');
+    const both = connectionOf(await connectApp(c.owner, c.p1));
+    await api('PATCH', base(c.p1), c.owner, { repository: { connectionId: both, path: 'dev/demo' } });
+    const [agent] = await sql<{ id: string }>(c.orgId, 'select id from agents where project_id = $1', [c.p1]);
+    await sql(
+      c.orgId,
+      `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, status, trigger_source)
+       values ($1, $2, $3, 'fix', 'fix', '1', 'issue', 'main', 'cancelled', 'manual')`,
+      [c.orgId, c.p1, agent?.id],
+    );
+    expect((await api('DELETE', `${base(c.p1)}/connections/${both}`, c.owner)).statusCode).toBe(204);
+  });
+
+  it('a connection of another project is a 404 and stays', async () => {
+    const c = await buildCast('cn-d-other');
+    const theirs = connectionOf(await connectApp(c.owner, c.p2));
+    expect((await api('DELETE', `${base(c.p1)}/connections/${theirs}`, c.owner)).statusCode).toBe(404);
+    expect((await listOf(c.owner, c.p2)).map((i) => i.id)).toEqual([theirs]);
+  });
+});
+
+describe('connections: permission (BR-24, BR-54, connection:create re-check on the callback)', () => {
+  it('a member and a viewer get 403 on every connection route before any id lookup, and nothing is created', async () => {
+    const c = await buildCast('cn-perm');
+    const id = randomUUID();
+    for (const cookie of [c.member, c.viewer]) {
+      const calls: [Parameters<typeof api>[0], string, object?][] = [
+        ['GET', `${base(c.p1)}/connections`],
+        [
+          'POST',
+          `${base(c.p1)}/connections`,
+          { provider: 'fake', method: 'token', fields: { token: 'fake-secret-x' } },
+        ],
+        ['POST', `${base(c.p1)}/connection-requests`, { provider: 'fake', method: 'app', setup: APP }],
+        ['PUT', `${base(c.p1)}/connections/${id}/credential`, { fields: { token: 'fake-secret-x' } }],
+        ['DELETE', `${base(c.p1)}/connections/${id}`],
+        ['GET', `${base(c.p1)}/connections/${id}/repos`],
+        ['GET', `${base(c.p1)}/connections/${id}/boards`],
+      ];
+      for (const [method, url, body] of calls)
+        expect((await api(method, url, cookie, body)).statusCode, `${method} ${url}`).toBe(403);
+    }
+    expect(await rowsOf(c.orgId)).toEqual([]);
+  });
+
+  it('a project admin may manage P1 and gets 404 on P2; an org admin may manage both; another org sees 404', async () => {
+    const c = await buildCast('cn-scope');
+    const mine = connectionOf(await connectApp(c.adminP1, c.p1));
+    expect((await listOf(c.adminP1, c.p1)).map((i) => i.id)).toEqual([mine]);
+    const theirs = connectionOf(await connectApp(c.admin, c.p2));
+    expect((await listOf(c.admin, c.p1)).map((i) => i.id)).toEqual([mine]);
+    expect((await listOf(c.admin, c.p2)).map((i) => i.id)).toEqual([theirs]);
+    expect((await api('GET', `${base(c.p2)}/connections`, c.adminP1)).statusCode).toBe(404);
+    expect((await startApp(c.adminP1, c.p2)).statusCode).toBe(404);
+    expect((await api('DELETE', `${base(c.p2)}/connections/${theirs}`, c.adminP1)).statusCode).toBe(404);
+    expect((await api('GET', `${base(c.p1)}/connections`, c.stranger)).statusCode).toBe(404);
+    expect((await api('DELETE', `${base(c.p1)}/connections/${mine}`, c.stranger)).statusCode).toBe(404);
+  });
+
+  it('the callback refuses a state minted for an owner once the owner is only a project member', async () => {
+    const c = await buildCast('cn-demoted');
+    const dan = await inviteAndLogin(t, c.orgId, 'cn-demoted-dan', 'member', { type: 'project', projectIds: [c.p1] });
+    const state = signState(t.config.BETTER_AUTH_SECRET, {
+      orgId: c.orgId,
+      userId: await userIdOf(t, 'cn-demoted-dan'),
+      provider: 'fake',
+      methodId: 'app',
+      projectId: c.p1,
+    });
+    const cb = await api('GET', `/api/connections/fake/callback?state=${encodeURIComponent(state)}&account=1`, dan);
+    expect(cb.statusCode).toBe(403);
+    expect(await rowsOf(c.orgId)).toEqual([]);
   });
 });

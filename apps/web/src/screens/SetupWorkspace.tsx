@@ -84,7 +84,7 @@ export function SetupWorkspace({
       projectName={projectName}
       exitHref={exitHref}
       steps={setupSteps({ repo, credential: credentialDetail, withWorkspace: true })}
-      current={2}
+      current={1}
       stepLabel="Step 3 of 5, optional"
       title="Prepare the workspace"
       intro={

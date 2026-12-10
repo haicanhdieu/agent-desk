@@ -271,7 +271,7 @@ test.describe('BR-5: A adds an org member to P1', () => {
 
       // A Member cancels the runs they own (run:cancel is `own`): D starts a run on P1, its page offers Cancel run.
       // A comment starts a run for the person its provider user is mapped to (#440): the owner maps D first.
-      await mapActor(o, cast.connectionId, d);
+      await mapActor(o, cast.p1, cast.connectionId, d);
       const started = await startRunOnP1(d, (id) => {
         runId = id;
       });

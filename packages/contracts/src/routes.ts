@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { Provider } from './enums';
 import { AuditEntryDto } from './schemas/audit';
 import { SignInMethodsDto } from './schemas/auth-methods';
 import {
@@ -54,12 +53,12 @@ import {
 } from './schemas/agents';
 import {
   BoardDto,
-  ConnectFormRequest,
   ConnectionDto,
-  InstallRequest,
-  InstallResponse,
-  ReconnectRequest,
-  ReconnectResponse,
+  ConnectionRequestBody,
+  ConnectStartResponse,
+  CredentialUpdateRequest,
+  ProjectConnectFormRequest,
+  ProjectConnectionItemDto,
   RepoDto,
 } from './schemas/connections';
 import { ProviderDto } from './schemas/providers';
@@ -141,8 +140,8 @@ export interface RouteDef {
   response: z.ZodType;
 }
 
-const connectionParams = z.object({ connectionId: z.uuid() });
 const projectParams = z.object({ projectId: z.uuid() });
+const projectConnectionParams = z.object({ projectId: z.uuid(), connectionId: z.uuid() });
 const projectMemberParams = z.object({ projectId: z.uuid(), userId: MemberUserId });
 const runParams = z.object({ runId: z.uuid() });
 const ruleParams = z.object({ ruleId: z.uuid() });
@@ -166,80 +165,83 @@ export const routes = {
   providers: {
     list: { method: 'GET', path: '/api/providers', response: z.array(ProviderDto) },
   },
-  connections: {
-    list: { method: 'GET', path: '/api/connections', response: z.array(ConnectionDto) },
-    install: {
-      method: 'POST',
-      path: '/api/connections/:provider/install',
-      params: z.object({ provider: Provider }),
-      body: InstallRequest,
-      response: InstallResponse,
+  /** A project's own connections; every route is guarded at project level (ADR-0036, amended by ADR-0052). */
+  projectConnections: {
+    list: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connections',
+      params: projectParams,
+      response: z.array(ProjectConnectionItemDto),
     },
-    /** 201: connects with a form method (the person's fields, e.g. a token); the secret goes to the SecretStore. */
-    connectForm: {
+    /** 201: connects with a form method; the secret goes to the SecretStore. */
+    connect: {
       method: 'POST',
-      path: '/api/connections/:provider',
-      params: z.object({ provider: Provider }),
-      body: ConnectFormRequest,
+      path: '/api/projects/:projectId/connections',
+      params: projectParams,
+      body: ProjectConnectFormRequest,
       response: ConnectionDto,
     },
-    reconnect: {
+    /** 201: starts a redirect connect, or a reconnect when `connectionId` is given. */
+    requestsCreate: {
       method: 'POST',
-      path: '/api/connections/:connectionId/reconnect',
-      params: z.object({ connectionId: z.uuid() }),
-      body: ReconnectRequest,
-      response: ReconnectResponse,
+      path: '/api/projects/:projectId/connection-requests',
+      params: projectParams,
+      body: ConnectionRequestBody,
+      response: ConnectStartResponse,
     },
-    boards: {
-      method: 'GET',
-      path: '/api/connections/:connectionId/boards',
-      params: z.object({ connectionId: z.uuid() }),
-      response: z.array(BoardDto),
+    credentialUpdate: {
+      method: 'PUT',
+      path: '/api/projects/:projectId/connections/:connectionId/credential',
+      params: projectConnectionParams,
+      body: CredentialUpdateRequest,
+      response: ConnectionDto,
     },
-    /**
-     * 201: links the installations the caller's own provider account can already see (the app was installed before
-     * this org had a connection, so the provider never redirects back). Returns the org's connections; idempotent.
-     */
-    sync: {
-      method: 'POST',
-      path: '/api/connections/:provider/sync',
-      params: z.object({ provider: Provider }),
-      response: z.array(ConnectionDto),
+    remove: {
+      method: 'DELETE',
+      path: '/api/projects/:projectId/connections/:connectionId',
+      params: projectConnectionParams,
+      response: empty,
     },
     repos: {
       method: 'GET',
-      path: '/api/connections/:connectionId/repos',
-      params: z.object({ connectionId: z.uuid() }),
+      path: '/api/projects/:projectId/connections/:connectionId/repos',
+      params: projectConnectionParams,
       response: z.array(RepoDto),
+    },
+    boards: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connections/:connectionId/boards',
+      params: projectConnectionParams,
+      response: z.array(BoardDto),
+    },
+    /** At most 50 provider users matching `search`; not paged. */
+    providerUsers: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connections/:connectionId/provider-users',
+      params: projectConnectionParams,
+      query: ProviderUsersQuery,
+      response: ProviderUsersResponse,
     },
     userMappingsList: {
       method: 'GET',
-      path: '/api/connections/:connectionId/user-mappings',
-      params: connectionParams,
+      path: '/api/projects/:projectId/connections/:connectionId/user-mappings',
+      params: projectConnectionParams,
       query: PageQuery,
       response: UserMappingsPage,
     },
     /** 201. Errors carry a machine code in `errors[].detail`: user_not_member, already_mapped, provider_user_unmappable, provider_user_not_found. */
     userMappingsCreate: {
       method: 'POST',
-      path: '/api/connections/:connectionId/user-mappings',
-      params: connectionParams,
+      path: '/api/projects/:projectId/connections/:connectionId/user-mappings',
+      params: projectConnectionParams,
       body: CreateUserMappingRequest,
       response: UserMappingDto,
     },
     userMappingsRemove: {
       method: 'DELETE',
-      path: '/api/connections/:connectionId/user-mappings/:mappingId',
-      params: z.object({ connectionId: z.uuid(), mappingId: z.uuid() }),
+      path: '/api/projects/:projectId/connections/:connectionId/user-mappings/:mappingId',
+      params: z.object({ projectId: z.uuid(), connectionId: z.uuid(), mappingId: z.uuid() }),
       response: empty,
-    },
-    /** At most 50 provider users matching `search`; not paged. */
-    providerUsers: {
-      method: 'GET',
-      path: '/api/connections/:connectionId/provider-users',
-      params: connectionParams,
-      query: ProviderUsersQuery,
-      response: ProviderUsersResponse,
     },
   },
   projects: {
@@ -269,7 +271,10 @@ export const routes = {
     },
     /**
      * 202: asks for a poll now instead of waiting for the next scheduled one; the result shows up in `connection`.
-     * 409 (problem `detail` says why) when the project is not polling, polling is paused, or it is backing off.
+     * On a Webhook side whose hook is missing or failed it registers that side's hook again (the same registration as
+     * saving the side as Webhook, on the side's own mode) and answers 202; nothing is polled for it.
+     * 409 (problem `detail` says why) when the provider refuses the registration (its reason is in `detail`), when no
+     * side is polling and no hook needs registering, polling is paused, or it is backing off.
      */
     pollNow: {
       method: 'POST',

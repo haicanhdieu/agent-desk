@@ -38,16 +38,53 @@ export async function seedOrg(
       if (!row) throw new Error('seed insert returned no row');
       return row.id;
     };
-    const connectionId = await one(
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'fake', '{"code":true,"board":true}', $2, 'acct') returning id`,
-      [orgId, o.externalId],
-    );
-    const projectId = await one(
-      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-       values ($1, 'demo', $2, $3, $3) returning id`,
-      [orgId, o.repoPath, connectionId],
-    );
+    // Upgrade tests seed a database that predates the owner column (connection first, shared by both projects).
+    const owned =
+      (
+        await client.query(
+          `select 1 from information_schema.columns
+           where table_name = 'connections' and column_name = 'owner_project_id'`,
+        )
+      ).rowCount === 1;
+    const seedProject = async (
+      name: string,
+      repoPath: string,
+      externalId: string,
+      shared: string | null,
+    ): Promise<{ projectId: string; connectionId: string }> => {
+      if (!owned) {
+        const connectionId =
+          shared ??
+          (await one(
+            `insert into connections (org_id, provider, capabilities, external_id, account_name)
+             values ($1, 'fake', '{"code":true,"board":true}', $2, 'acct') returning id`,
+            [orgId, externalId],
+          ));
+        const projectId = await one(
+          `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+           values ($1, $2, $3, $4, $4) returning id`,
+          [orgId, name, repoPath, connectionId],
+        );
+        return { projectId, connectionId };
+      }
+      const projectId = await one(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, $2, '', null, null) returning id`,
+        [orgId, name],
+      );
+      const connectionId = await one(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake', '{"code":true,"board":true}', $2, 'acct', $3) returning id`,
+        [orgId, externalId, projectId],
+      );
+      await client.query(
+        `update projects set repo_path = $2, board_path = $2, code_connection_id = $3, board_connection_id = $3
+         where id = $1`,
+        [projectId, repoPath, connectionId],
+      );
+      return { projectId, connectionId };
+    };
+    const { projectId, connectionId } = await seedProject('demo', o.repoPath, o.externalId, null);
     const agentId = await one(
       `insert into agents (org_id, project_id, name, model) values ($1, $2, 'a1', 'm') returning id`,
       [orgId, projectId],
@@ -101,10 +138,11 @@ export async function seedOrg(
       [orgId, projectId],
     );
     await client.query(`insert into audit_log (org_id, action) values ($1, 'seed')`, [orgId]);
-    const secondProjectId = await one(
-      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-       values ($1, 'demo-2', $2, $3, $3) returning id`,
-      [orgId, `${o.repoPath}-2`, connectionId],
+    const { projectId: secondProjectId } = await seedProject(
+      'demo-2',
+      `${o.repoPath}-2`,
+      `${o.externalId}-2`,
+      connectionId,
     );
     // A user and the RBAC rows. The user table has no org_id, so the user id is derived from the org id.
     const userId = `u-${orgId}`;

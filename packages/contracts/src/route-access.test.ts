@@ -20,14 +20,7 @@ const platform = (permission: Extract<RouteAccess, { scope: 'platform' }>['permi
 });
 
 const expected: Record<RouteKey, RouteAccess> = {
-  'connections.list': org('connection:read'),
-  'connections.install': org('connection:create'),
-  'connections.sync': org('connection:create'),
-  'connections.repos': org('connection:read'),
   'providers.list': { scope: 'user' },
-  'connections.connectForm': org('connection:create'),
-  'connections.reconnect': org('connection:create'),
-  'connections.boards': org('connection:read'),
   'projects.list': { scope: 'project-list', permission: 'project:read' },
   'projects.create': org('project:create'),
   'projects.get': project('project:read'),
@@ -147,10 +140,17 @@ const expected: Record<RouteKey, RouteAccess> = {
   'resources.orgResourceAllocationsList': org('resource-allocation:read'),
   'resources.orgResourceAllocationsUpdate': org('resource-allocation:update'),
   'resources.projectResources': project('project:update'),
-  'connections.userMappingsList': org('connection-user-mapping:read'),
-  'connections.userMappingsCreate': org('connection-user-mapping:create'),
-  'connections.userMappingsRemove': org('connection-user-mapping:delete'),
-  'connections.providerUsers': org('connection-user-mapping:create'),
+  'projectConnections.list': project('connection:read'),
+  'projectConnections.connect': project('connection:create'),
+  'projectConnections.requestsCreate': project('connection:create'),
+  'projectConnections.credentialUpdate': project('connection:create'),
+  'projectConnections.remove': project('connection:create'),
+  'projectConnections.repos': project('connection:read'),
+  'projectConnections.boards': project('connection:read'),
+  'projectConnections.providerUsers': project('connection-user-mapping:create'),
+  'projectConnections.userMappingsList': project('connection-user-mapping:read'),
+  'projectConnections.userMappingsCreate': project('connection-user-mapping:create'),
+  'projectConnections.userMappingsRemove': project('connection-user-mapping:delete'),
 };
 
 const flat = flattenRoutes(routes);
@@ -183,9 +183,17 @@ describe('routeAccess', () => {
     }
   });
 
-  it('providers.list is user scope and connections.connectForm is org connection:create', () => {
+  it('providers.list is user scope and projectConnections.connect is project connection:create', () => {
     expect(routeAccess['providers.list']).toEqual({ scope: 'user' });
-    expect(routeAccess['connections.connectForm']).toEqual({ scope: 'org', permission: 'connection:create' });
+    expect(routeAccess['projectConnections.connect']).toEqual({
+      scope: 'project',
+      permission: 'connection:create',
+      param: 'projectId',
+    });
+  });
+
+  it('has no org connection route left', () => {
+    expect(Object.keys(routeAccess).filter((k) => k.startsWith('connections.'))).toEqual([]);
   });
 
   it('names a project param that the path carries', () => {

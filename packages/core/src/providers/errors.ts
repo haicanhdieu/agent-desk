@@ -80,6 +80,8 @@ function reasonError(e: PluginError, name: string): Error | null {
       return new SkillNotFoundError(name);
     case 'repo_file_unreadable':
       return new RepoFileError('unreadable');
+    case 'setup_field_invalid':
+      return null;
     case undefined:
       return null;
   }

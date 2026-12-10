@@ -9,8 +9,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const CodeAndBoard: Story = {};
+export const RepositoryAndBoard: Story = {};
 export const BoardOnly: Story = { args: { providerName: 'Jira', capabilities: { code: false, board: true } } };
-export const CodeOnly: Story = { args: { providerName: 'Fake', capabilities: { code: true, board: false } } };
+export const RepositoryOnly: Story = { args: { providerName: 'Fake', capabilities: { code: true, board: false } } };
 /** A provider that offers neither shows an empty list, never a placeholder chip. */
 export const None: Story = { args: { providerName: 'Nothing', capabilities: { code: false, board: false } } };

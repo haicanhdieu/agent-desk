@@ -875,11 +875,6 @@ describe('OIDC sign-in (ADR 0047)', () => {
     const withMethods = await createTestApp({
       secretsAtBoot: { 'oidc-okta': { value: 'okta-secret' } },
       env: {
-        // The GITHUB_* keys are all-or-none (parseConfig); only the OAuth pair matters to this route.
-        GITHUB_APP_ID: '1',
-        GITHUB_APP_SLUG: 'agentdesk-test',
-        GITHUB_PRIVATE_KEY: 'test-private-key',
-        GITHUB_WEBHOOK_SECRET: 'test-webhook-secret',
         GITHUB_CLIENT_ID: 'cid',
         GITHUB_CLIENT_SECRET: 'csecret',
         AUTH_OIDC_PROVIDERS: JSON.stringify([

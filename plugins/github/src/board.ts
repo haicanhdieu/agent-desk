@@ -92,7 +92,7 @@ export function createBoardPart(deps: PluginDeps, client: GithubClient): BoardPa
     number: number,
   ): Promise<string[]> {
     try {
-      const res = await client.request(client.authFor(ctx), 'POST', '/graphql', {
+      const res = await client.request(client.authOf(ctx), 'POST', '/graphql', {
         body: { query: CLOSING_ISSUES_QUERY, variables: { owner, repo, number } },
       });
       const parsed = ClosingIssuesResponse.parse(res.data);
@@ -107,7 +107,7 @@ export function createBoardPart(deps: PluginDeps, client: GithubClient): BoardPa
   }
 
   async function listRepos(ctx: ConnectionContext): Promise<ApiResult[]> {
-    const auth = client.authFor(ctx);
+    const auth = client.authOf(ctx);
     const pages: ApiResult[] = [];
     const first = auth.kind === 'bearer' ? '/user/repos' : '/installation/repositories';
     let next: string | undefined = first;
@@ -121,7 +121,7 @@ export function createBoardPart(deps: PluginDeps, client: GithubClient): BoardPa
 
   return {
     async listBoards(ctx) {
-      const isToken = client.authFor(ctx).kind === 'bearer';
+      const isToken = client.authOf(ctx).kind === 'bearer';
       const repos = (await listRepos(ctx)).flatMap((res) =>
         isToken ? client.parse(RepoList, res.data) : client.parse(InstallationRepos, res.data).repositories,
       );
@@ -130,7 +130,7 @@ export function createBoardPart(deps: PluginDeps, client: GithubClient): BoardPa
 
     async pollEvents(ctx, { boardPath, cursor }): Promise<PollResult> {
       const { owner, repo } = splitRepoPath(boardPath);
-      const auth = client.authFor(ctx);
+      const auth = client.authOf(ctx);
       const events: TicketEvent[] = [];
       let since = cursor.since;
       let etag: string | null = cursor.etag;
@@ -179,7 +179,7 @@ export function createBoardPart(deps: PluginDeps, client: GithubClient): BoardPa
     async getTicket(ctx, { boardPath, ref }) {
       const { owner, repo } = splitRepoPath(boardPath);
       const number = ticketNumber(ref);
-      const res = await client.request(client.authFor(ctx), 'GET', `/repos/${owner}/${repo}/issues/${number}`);
+      const res = await client.request(client.authOf(ctx), 'GET', `/repos/${owner}/${repo}/issues/${number}`);
       const t = client.parse(IssueBody, res.data);
       const kind = t.pull_request !== undefined ? 'pr' : 'issue';
       const linkedRefs =
@@ -205,7 +205,7 @@ export function createBoardPart(deps: PluginDeps, client: GithubClient): BoardPa
       const { owner, repo } = splitRepoPath(boardPath);
       const number = ticketNumber(ref);
       const res = await client.request(
-        client.authFor(ctx),
+        client.authOf(ctx),
         'POST',
         `/repos/${owner}/${repo}/issues/${number}/comments`,
         {

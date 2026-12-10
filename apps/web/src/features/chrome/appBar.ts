@@ -6,25 +6,23 @@ import { canInvite } from '../access/queries';
 export const ORG_SETTINGS_ORDER = [
   'members',
   'invitations',
-  'connections',
   'audit',
   'general',
   'resources',
 ] as const satisfies readonly OrgSettingsTabKey[];
 
-/** Whether the access may open each tab; the three org-level permissions only count from an org-scope grant (`can`). */
-function allowed(access: Access): Record<OrgSettingsTabKey, boolean> {
+/** Whether the access may open each tab; the org-level permissions only count from an org-scope grant (`can`). Connections belong to a project, so they have no org tab. */
+function allowed(access: Access): Record<(typeof ORG_SETTINGS_ORDER)[number], boolean> {
   return {
     general: can(access, 'org:update'),
     members: can(access, 'member:read'),
     invitations: canInvite(access),
-    connections: can(access, 'connection:read'),
     audit: can(access, 'audit:read'),
     resources: can(access, 'resource-allocation:read'),
   };
 }
 
-/** href per tab the access may open: general (org:update), members (member:read), invitations (canInvite), connections (connection:read), audit (audit:read); org-scope checks via can(). */
+/** href per tab the access may open: general (org:update), members (member:read), invitations (canInvite), audit (audit:read), resources; org-scope checks via can(). */
 export function orgSettingsTabs(slug: string, access: Access): Partial<Record<OrgSettingsTabKey, string>> {
   const ok = allowed(access);
   const base = `/o/${encodeURIComponent(slug)}/settings`;
@@ -37,7 +35,7 @@ export function canOpenSettings(access: Access): boolean {
   return firstSettingsTab(access) !== null;
 }
 
-/** The first of members, invitations, connections, audit, general, resources that the access may open. */
+/** The first of members, invitations, audit, general, resources that the access may open. */
 export function firstSettingsTab(access: Access): OrgSettingsTabKey | null {
   const ok = allowed(access);
   return ORG_SETTINGS_ORDER.find((key) => ok[key]) ?? null;

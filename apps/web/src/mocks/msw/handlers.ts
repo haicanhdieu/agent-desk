@@ -6,6 +6,7 @@ import {
   ORG_SUSPENDED_PROBLEM_TYPE,
   PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
   PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
+  ProblemSchema,
   can,
   holdsAnywhere,
   routeAccess,
@@ -56,12 +57,25 @@ import {
   testAgent,
   updateAgent,
 } from './agentsApi';
-import { connectWithForm, listProviders, reconnectConnection, webhookMock } from './connections';
+import {
+  RunsInProgress,
+  applyProjectSide,
+  boardListOf,
+  connectProjectForm,
+  listProjectConnections,
+  listProviders,
+  noRepository,
+  projectConnectionOf,
+  removeProjectConnection,
+  repoListOf,
+  replaceProjectCredential,
+  startProjectConnection,
+  webhookMock,
+} from './connections';
 import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
 import { signInMethods } from './profile';
 import type { MockRun } from '../dto/runs';
 import { assignmentFixtures, roleFixtures } from '../dto/access';
-import { boardFixtures } from '../dto/boards';
 import { ids, MOCK_NOW } from '../dto/ids';
 import { providerUserFixtures, unmappableProviderUsers, userMappingFixtures } from '../dto/userMappings';
 import { checklistFixtures } from '../dto/invitations';
@@ -842,74 +856,62 @@ type Impl = {
 };
 
 const impl: Impl = {
-  'connections.list': () => {
-    const { orgId } = session();
-    return db().connections.filter((c) => c.orgId === orgId);
-  },
-  // The mock provider has nothing installed beyond what the org already has linked.
-  'connections.sync': () => {
-    const { orgId } = session();
-    const failing = db().githubSyncScenario;
-    if (failing === 'reauth') {
-      throw new Problem({
-        status: 409,
-        title: 'Conflict',
-        type: PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
-        detail: 'Your account at the provider must be connected again.',
-      });
-    }
-    if (failing === 'unavailable') {
-      throw new Problem({
-        status: 503,
-        title: 'Service Unavailable',
-        type: PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
-        detail: 'The provider is not available right now. Try again later.',
-      });
-    }
-    return db().connections.filter((c) => c.orgId === orgId);
-  },
-  'connections.install': ({ params }) => {
-    session();
-    // The real API returns the provider's install page; the fake provider has none, so it gets a placeholder https URL
-    // (the app only follows absolute https install URLs).
-    return {
-      url:
-        params.provider === 'github'
-          ? 'https://github.com/apps/agent-desk/installations/new'
-          : 'https://fake-provider.invalid/install',
-    };
-  },
   'providers.list': () => {
     session();
     return listProviders();
   },
-  'connections.connectForm': ({ params, body }) => {
+  // Project connection routes: a project sees its own connections and the org's older seeds (connections.ts).
+  'projectConnections.list': ({ params }) => {
     const { orgId } = session();
-    return connectWithForm(orgId, params.provider, body);
+    return listProjectConnections(orgId, projectRow(params.projectId));
   },
-  'connections.reconnect': ({ params, body }) => {
+  'projectConnections.connect': ({ params, body }) => {
     const { orgId } = session();
-    return reconnectConnection(orgId, params.connectionId, body);
+    return connectProjectForm(orgId, projectRow(params.projectId), body);
   },
-  'connections.boards': ({ params }) => {
+  'projectConnections.requestsCreate': ({ params, body }) => {
     const { orgId } = session();
-    if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
-    return boardFixtures[params.connectionId] ?? [];
+    return startProjectConnection(orgId, projectRow(params.projectId), body);
   },
-  'connections.repos': ({ params }) => {
+  'projectConnections.credentialUpdate': ({ params, body }) => {
     const { orgId } = session();
-    if (!db().connections.some((c) => c.id === params.connectionId && c.orgId === orgId)) throw notFound('Connection');
-    return db().repos[params.connectionId] ?? [];
+    return replaceProjectCredential(orgId, projectRow(params.projectId), params.connectionId, body);
   },
-  'connections.userMappingsList': ({ params, query }) => {
+  'projectConnections.remove': ({ params }) => {
+    const { orgId } = session();
+    return removeProjectConnection(orgId, projectRow(params.projectId), params.connectionId);
+  },
+  'projectConnections.repos': ({ params }) => {
+    const { orgId } = session();
+    projectConnectionOf(orgId, projectRow(params.projectId).id, params.connectionId);
+    return repoListOf(params.connectionId);
+  },
+  'projectConnections.boards': ({ params }) => {
+    const { orgId } = session();
+    projectConnectionOf(orgId, projectRow(params.projectId).id, params.connectionId);
+    return boardListOf(params.connectionId);
+  },
+  'projectConnections.providerUsers': ({ params, query }) => {
+    projectRow(params.projectId);
+    connectionOfOrg(params.connectionId);
+    refuseDirectory();
+    const q = (query.search ?? '').trim().toLowerCase();
+    const items = providerUserFixtures.filter(
+      (u) => q === '' || u.login.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q),
+    );
+    return { items: items.slice(0, 50) };
+  },
+  'projectConnections.userMappingsList': ({ params, query }) => {
+    projectRow(params.projectId);
     connectionOfOrg(params.connectionId);
     return slicePage(
       userMappings.filter((m) => m.connectionId === params.connectionId),
       query,
     );
   },
-  'connections.userMappingsCreate': ({ params, body }) => {
+  'projectConnections.userMappingsCreate': ({ params, body }) => {
     const { orgId } = session();
+    projectRow(params.projectId);
     connectionOfOrg(params.connectionId);
     const member = db().members[orgId]?.find((m) => m.userId === body.userId);
     if (!member) throw mappingRefusal(422, '/userId', 'user_not_member');
@@ -937,22 +939,14 @@ const impl: Impl = {
     userMappings = [...userMappings, row];
     return row;
   },
-  'connections.userMappingsRemove': ({ params }) => {
+  'projectConnections.userMappingsRemove': ({ params }) => {
+    projectRow(params.projectId);
     connectionOfOrg(params.connectionId);
     if (!userMappings.some((m) => m.id === params.mappingId && m.connectionId === params.connectionId)) {
       throw notFound('Mapping');
     }
     userMappings = userMappings.filter((m) => m.id !== params.mappingId);
     return null;
-  },
-  'connections.providerUsers': ({ params, query }) => {
-    connectionOfOrg(params.connectionId);
-    refuseDirectory();
-    const q = (query.search ?? '').trim().toLowerCase();
-    const items = providerUserFixtures.filter(
-      (u) => q === '' || u.login.toLowerCase().includes(q) || u.displayName.toLowerCase().includes(q),
-    );
-    return { items: items.slice(0, 50) };
   },
 
   'projects.list': ({ query }) => {
@@ -969,45 +963,20 @@ const impl: Impl = {
   },
   'projects.create': ({ body }) => {
     const { orgId } = session();
-    // `connectionId` is the deprecated alias of `codeConnectionId`; the schema guarantees exactly one.
-    const codeConnectionId = body.codeConnectionId ?? body.connectionId;
-    const conn = db().connections.find((c) => c.id === codeConnectionId && c.orgId === orgId);
-    if (!conn) throw invalid('/connectionId', 'Unknown connection.');
-    const boardConn =
-      body.boardConnectionId === undefined
-        ? conn
-        : db().connections.find((c) => c.id === body.boardConnectionId && c.orgId === orgId);
-    if (!boardConn) throw invalid('/boardConnectionId', 'Unknown connection.');
-    // As the API: a named board must be one the board connection lists (a 400 on `/boardPath`).
-    if (
-      body.boardConnectionId !== undefined &&
-      !(boardFixtures[boardConn.id] ?? []).some((b) => b.path === body.boardPath)
-    ) {
-      throw invalid('/boardPath', 'board is not accessible through this connection');
-    }
-    if (!(db().repos[conn.id] ?? []).some((r) => r.repoPath === body.repoPath)) {
-      throw invalid('/repoPath', 'The connection cannot see this repository.');
-    }
-    if (db().projects.some((p) => p.orgId === orgId && p.repoPath === body.repoPath)) {
-      throw conflict('Project already exists', [{ pointer: '/repoPath', detail: 'A project already uses this repo.' }]);
-    }
-    const branch = (db().repos[conn.id] ?? []).find((r) => r.repoPath === body.repoPath)?.defaultBranch ?? null;
-    const home =
-      conn.provider === 'github' ? `https://github.com/${body.repoPath}` : `https://fake.invalid/${body.repoPath}`;
+    // A new project has no repository and no board; both sides are set later.
     const row: ProjectRow = {
       id: mockDb.nextId(),
       orgId,
-      name: body.name ?? body.repoPath.split('/').at(-1) ?? body.repoPath,
-      repoPath: body.repoPath,
-      repoUrl: conn.provider === 'github' ? home : null,
-      skillFileBaseUrl: branch === null ? null : `${home}/${conn.provider === 'github' ? 'blob' : '-/blob'}/${branch}/`,
-      defaultBranch: branch,
-      codeProvider: conn.provider,
-      codeConnectionId: conn.id,
-      // The board the person picked; the code host's own when none is named.
-      boardConnectionId: boardConn.id,
-      boardProvider: boardConn.provider,
-      boardPath: body.boardPath ?? body.repoPath,
+      name: body.name ?? 'New project',
+      repoPath: null,
+      repoUrl: null,
+      skillFileBaseUrl: null,
+      defaultBranch: null,
+      codeProvider: null,
+      codeConnectionId: null,
+      boardConnectionId: null,
+      boardProvider: null,
+      boardPath: null,
       codeHealth: 'working',
       boardHealth: 'working',
       boardAccountName: null,
@@ -1082,12 +1051,18 @@ const impl: Impl = {
   'projects.update': ({ params, body }) => {
     const row = projectRow(params.projectId);
     if (body.runnerSize) assertRunnerFits(body.runnerSize);
+    // As the API: a named repository or board must be one its connection lists (a 400 on `/repository` or `/board`);
+    // changing or clearing a set side while runs are in progress is a 409. `null` clears the side.
+    const { repository, board, ...rest } = body;
+    const { orgId } = session();
+    if (repository !== undefined) applyProjectSide(orgId, row, 'code', repository);
+    if (board !== undefined) applyProjectSide(orgId, row, 'board', board);
     // A Webhook the provider refuses: 400 pointing at the side, the saved mode stays (trigger mode per side).
     if (webhookMock.saveFailsOnce && (body.triggerMode === 'webhook' || body.codeTriggerMode === 'webhook')) {
       webhookMock.saveFailsOnce = false;
       throw invalid(body.triggerMode === 'webhook' ? '/triggerMode' : '/codeTriggerMode', 'no_permission');
     }
-    Object.assign(row, Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
+    Object.assign(row, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     if (row.triggerMode === 'polling' && trig.polling.lastCheckedAt === null) {
       // Switching to polling runs a first check right away on the server.
@@ -1144,8 +1119,31 @@ const impl: Impl = {
     const row = projectRow(params.projectId);
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     const reason = trig.polling.pausedReason;
-    if (row.triggerMode !== 'polling')
-      throw new Problem({ status: 409, title: 'Conflict', type: 'conflict', detail: 'This project uses webhooks.' });
+    // As the API: on a Webhook side whose hook is missing Check now is "Register again" (each side on its own mode).
+    // The provider accepts by default; `refuseRegister` makes it refuse with its reason (409). With no side polling
+    // and no hook to register there is nothing to do (409).
+    const mixed = row.codeConnectionId !== row.boardConnectionId;
+    const modes = mixed ? [row.triggerMode, row.codeTriggerMode] : [row.triggerMode];
+    const webhookSide = modes.includes('webhook');
+    if (webhookSide && webhookMock.missingHook) {
+      if (webhookMock.refuseRegister) {
+        throw new Problem({
+          status: 409,
+          title: 'Conflict',
+          type: 'conflict',
+          detail: 'Webhook could not be registered (no_permission).',
+        });
+      }
+      webhookMock.missingHook = false;
+      if (!modes.includes('polling')) return null;
+    } else if (!modes.includes('polling')) {
+      throw new Problem({
+        status: 409,
+        title: 'Conflict',
+        type: 'conflict',
+        detail: 'This project uses webhooks, so there is nothing to poll. Switch to polling to check on demand.',
+      });
+    }
     if (reason)
       throw new Problem({ status: 409, title: 'Conflict', type: 'conflict', detail: `Polling is paused: ${reason}` });
     trig.polling.lastCheckedAt = new Date().toISOString();
@@ -1213,6 +1211,8 @@ const impl: Impl = {
     ),
   'skills.get': ({ params }) => skillOf(projectRow(params.projectId).id, params.name),
   'skills.put': ({ params, body }) => {
+    // Skills live in the repository: without one, the write is refused (409).
+    if (projectRow(params.projectId).codeConnectionId === null) throw noRepository();
     const list = skillsOf(projectRow(params.projectId).id);
     const existing = list.find((s) => s.name === params.name);
     if (existing && body.sha !== existing.sha) {
@@ -1235,6 +1235,7 @@ const impl: Impl = {
     return { kind: 'commit', commitSha: sha, targetBranch: projectRow(params.projectId).defaultBranch ?? 'main' };
   },
   'skills.remove': ({ params }) => {
+    if (projectRow(params.projectId).codeConnectionId === null) throw noRepository();
     const projectId = projectRow(params.projectId).id;
     skillOf(projectId, params.name);
     if (db().skillReviewRequired) return changeRequestFor(projectRow(projectId), 'delete', params.name);
@@ -1426,7 +1427,8 @@ const impl: Impl = {
     }
     return rule;
   },
-  'rules.promptPreview': ({ params }) => promptPreviewFixture(projectRow(params.projectId).repoPath),
+  'rules.promptPreview': ({ params }) =>
+    promptPreviewFixture(projectRow(params.projectId).repoPath ?? 'the repository'),
   'rules.remove': ({ params }) => {
     const rule = ruleOf(params.ruleId);
     db().rules = db().rules.filter((r) => r.id !== rule.id);
@@ -1557,6 +1559,8 @@ const impl: Impl = {
   'runs.resume': ({ params }) => {
     const { user } = session();
     const run = runOf(params.runId);
+    // A project whose repository was cleared cannot resume a run.
+    if (db().projects.some((p) => p.id === run.projectId && p.codeConnectionId === null)) throw noRepository();
     // As the API: 409 with a plain message when the run cannot be resumed, is already being resumed, or has no
     // credential to resume with.
     if (run.status === 'queued' || run.status === 'starting') throw conflict('This run is already being resumed');
@@ -1746,11 +1750,11 @@ const impl: Impl = {
 
 // As the API answers (Nest: 201 for a POST without @HttpCode).
 const STATUS: Partial<Record<RouteKey, number>> = {
-  'connections.install': 201,
-  'connections.sync': 201,
-  'connections.connectForm': 201,
-  'connections.userMappingsCreate': 201,
-  'connections.userMappingsRemove': 204,
+  'projectConnections.connect': 201,
+  'projectConnections.requestsCreate': 201,
+  'projectConnections.userMappingsCreate': 201,
+  'projectConnections.remove': 204,
+  'projectConnections.userMappingsRemove': 204,
   'projects.create': 201,
   'projectEnv.createVar': 201,
   'projectEnv.createSecret': 201,
@@ -1874,9 +1878,21 @@ function contractHandler<K extends JsonKey>(key: K, run: Impl[K]): HttpHandler {
       const [body, status] = answer instanceof WithStatus ? [answer.body, answer.status] : [answer, STATUS[key]];
       return jsonResponse(def.response.parse(body), status);
     } catch (e) {
+      if (e instanceof RunsInProgress) return withRunsInProgress(problemResponse(e.init), e.runsInProgress);
       if (e instanceof Problem) return problemResponse(e.init);
       throw e;
     }
+  });
+}
+
+/** The 409 of a change refused for runs in progress: the problem plus how many (`ProblemSchema.runsInProgress`). */
+async function withRunsInProgress(response: Response, runsInProgress: number): Promise<Response> {
+  const body: unknown = await response.json();
+  const headers = new Headers(response.headers);
+  headers.delete('content-length');
+  return new Response(JSON.stringify({ ...ProblemSchema.parse(body), runsInProgress }), {
+    status: response.status,
+    headers,
   });
 }
 

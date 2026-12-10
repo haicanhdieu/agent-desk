@@ -89,6 +89,35 @@ describe('ProjectDto runner size and derived concurrency', () => {
   });
 });
 
+describe('ProjectDto nullable sides', () => {
+  it('ProjectDto parses with all four side fields null', () => {
+    const r = ProjectDto.safeParse({
+      ...project,
+      codeConnectionId: null,
+      repoPath: null,
+      boardConnectionId: null,
+      boardPath: null,
+      boardProvider: null,
+      codeProvider: null,
+    });
+    expect(r.success).toBe(true);
+  });
+});
+
+describe('UpdateProjectRequest repository and board', () => {
+  const ID = '00000000-0000-4000-8000-000000000002';
+
+  it('accepts repository null, board null and a full target', () => {
+    expect(UpdateProjectRequest.safeParse({ repository: null }).success).toBe(true);
+    expect(UpdateProjectRequest.safeParse({ board: null }).success).toBe(true);
+    expect(UpdateProjectRequest.safeParse({ repository: { connectionId: ID, path: 'acme/app' } }).success).toBe(true);
+  });
+
+  it('refuses repository with path ""', () => {
+    expect(UpdateProjectRequest.safeParse({ repository: { connectionId: ID, path: '' } }).success).toBe(false);
+  });
+});
+
 describe('UpdateProjectRequest runner size', () => {
   it('update project request no longer accepts maxConcurrentRuns', () => {
     const r = UpdateProjectRequest.safeParse({ maxConcurrentRuns: 3, name: 'x' });
@@ -120,29 +149,25 @@ describe('ProjectDto board fields', () => {
 describe('CreateProjectRequest', () => {
   const ID = '00000000-0000-4000-8000-000000000002';
   const ID2 = '00000000-0000-4000-8000-000000000003';
-  const common = { repoPath: 'acme/app', triggerMode: 'webhook' } as const;
-
-  it('accepts the legacy connectionId shape and the new four-field shape', () => {
-    expect(CreateProjectRequest.safeParse({ ...common, connectionId: ID }).success).toBe(true);
-    expect(
-      CreateProjectRequest.safeParse({
-        ...common,
-        codeConnectionId: ID,
-        boardConnectionId: ID2,
-        boardPath: 'acme/board',
-      }).success,
-    ).toBe(true);
-    expect(CreateProjectRequest.safeParse({ ...common, codeConnectionId: ID }).success).toBe(true);
+  it('CreateProjectRequest strips codeConnectionId, connectionId, repoPath, boardConnectionId, boardPath', () => {
+    const r = CreateProjectRequest.safeParse({
+      name: 'app',
+      triggerMode: 'webhook',
+      codeConnectionId: ID,
+      connectionId: ID,
+      repoPath: 'acme/app',
+      boardConnectionId: ID2,
+      boardPath: 'acme/board',
+    });
+    expect(r.success && r.data).toEqual({ name: 'app', triggerMode: 'webhook' });
   });
 
-  it('CreateProjectRequest without triggerMode parses', () => {
-    expect(CreateProjectRequest.safeParse({ repoPath: 'acme/app', codeConnectionId: ID }).success).toBe(true);
+  it('CreateProjectRequest parses with no fields at all', () => {
+    expect(CreateProjectRequest.safeParse({}).success).toBe(true);
   });
 
   it('accepts codeTriggerMode and codePollIntervalSeconds', () => {
     const r = CreateProjectRequest.safeParse({
-      repoPath: 'acme/app',
-      codeConnectionId: ID,
       codeTriggerMode: 'polling',
       codePollIntervalSeconds: 900,
     });
@@ -151,27 +176,10 @@ describe('CreateProjectRequest', () => {
   });
 
   it('refuses codePollIntervalSeconds 120', () => {
-    expect(
-      CreateProjectRequest.safeParse({ repoPath: 'acme/app', codeConnectionId: ID, codePollIntervalSeconds: 120 })
-        .success,
-    ).toBe(false);
+    expect(CreateProjectRequest.safeParse({ codePollIntervalSeconds: 120 }).success).toBe(false);
     expect(UpdateProjectRequest.safeParse({ codePollIntervalSeconds: 120 }).success).toBe(false);
     expect(UpdateProjectRequest.safeParse({ codeTriggerMode: 'polling', codePollIntervalSeconds: 600 }).success).toBe(
       true,
-    );
-  });
-
-  it('rejects both ids at once and neither id', () => {
-    expect(CreateProjectRequest.safeParse({ ...common, connectionId: ID, codeConnectionId: ID }).success).toBe(false);
-    expect(CreateProjectRequest.safeParse({ ...common }).success).toBe(false);
-  });
-
-  it('rejects a board id without a board path and a board path without a board id', () => {
-    expect(CreateProjectRequest.safeParse({ ...common, codeConnectionId: ID, boardConnectionId: ID2 }).success).toBe(
-      false,
-    );
-    expect(CreateProjectRequest.safeParse({ ...common, codeConnectionId: ID, boardPath: 'acme/board' }).success).toBe(
-      false,
     );
   });
 });

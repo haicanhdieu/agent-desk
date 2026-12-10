@@ -218,7 +218,7 @@ erDiagram
 | ----- | ---- | ---- | ------- | ----------- | ------ | ----- |
 | owner_project_id | uuid | yes (until 0067) | none | FK `projects(id)` ON DELETE CASCADE (safety net; code deletes Secrets first); index `connections_owner_project_idx` | added | One project per connection; same-org is guaranteed by `withOrg` and the service, not by the DB. |
 | unique key | index | | | `UNIQUE (org_id, owner_project_id, provider, external_id)` | changed from `connections_org_provider_external_id_key (org, provider, external_id)` | Plain unique, no owner-null partial index. `connections_provider_external_id_idx` is kept. |
-| `connections_owner_set_check` | check | | | `CHECK (owner_project_id IS NOT NULL) NOT VALID` | added | Blocks new owner-null rows while tolerating legacy rows until the copy step ends. 0067 validates it, sets NOT NULL and drops the check. |
+| `connections_require_owner_trigger` | trigger | | | `BEFORE INSERT` on `connections`, raises `23514` when `owner_project_id` is null | added | A BEFORE INSERT trigger blocks new owner-null rows while a legacy owner-null row can still be updated until the copy step ends (a NOT VALID check is enforced on UPDATE). 0067 sets NOT NULL and drops it. |
 
 Non-secret App values (`appId`, `slug`) are stored in `connections.config`; `privateKey`, `clientId` and `clientSecret` in the connection credential Secret; `webhookSecret` in the connection webhook Secret. Secret names `org-<org>-connection-<id>[-webhook]` are unchanged.
 
@@ -242,10 +242,10 @@ RLS: unchanged.
 
 - 0065 backfill (per org with `set_config('app.org_id', org, true)` like 0063): a connection referenced (code or board) by exactly one project gets that project as owner. Referenced by several or by none: untouched here (the code step handles them). Idempotent.
 - 0066: `CREATE OR REPLACE FUNCTION resolve_project(text,text,text,text)`, strict: `AND c.owner_project_id = p.id`; owner `agentdesk_owner` and the grant to `agentdesk_app` are re-asserted. A project with a null side never matches on it.
-- 0067 (a later release, after the step ran everywhere): `VALIDATE CONSTRAINT connections_owner_set_check`, `ALTER owner_project_id SET NOT NULL`, drop the check.
+- 0067 (a later release, after the step ran everywhere): `ALTER owner_project_id SET NOT NULL` (fails with 23502 while an owner-null row is left), then drop the trigger and its function.
 - Tables checked, no change: runs, inbound_events, poll_cursors (keyed project and side), webhook_targets and provider_user_mappings (cascade from connection), agents, project_env_vars, roles, role_permissions.
 
-#### Copy step (apps/api bootstrap, before listen, under `pg_advisory_lock`; `migrate.ts` has no SecretStore)
+#### Copy step (apps/api bootstrap, after listen; every route but `/healthz` answers 503 until it ends, under `pg_advisory_lock`; `migrate.ts` has no SecretStore)
 
 Per org under `withOrg`, per owner-null connection C (idempotent, resumable), with refs = projects that link C (code or board):
 
@@ -309,7 +309,7 @@ packages/db/
 │   └── meta/_journal.json and generated snapshot # M  drizzle-kit output
 ├── src/schema/app.ts                             # M  connections.ownerProjectId, nullable project connection columns, new indexes and checks
 └── test/                                         # M  migration, RLS and backfill tests (existing files extended)
-    └── connection-owner.migration.test.ts        # A  0065, 0066, 0067 on existing data
+    └── connection-owner.migration.int.test.ts        # A  0065, 0066, 0067 on existing data
 
 packages/contracts/src/
 ├── access.ts                                     # M  move permission levels
@@ -333,7 +333,7 @@ apps/api/src/
 │   ├── connections.controller.ts                 # M  project routes
 │   ├── connections.service.ts                    # M  owner upsert, callback with projectId, redirect to the project Connections page
 │   └── install-state.ts                          # M  state carries projectId
-├── bootstrap.ts                                  # M  runs the step under the advisory lock before listen
+├── bootstrap.ts                                  # M  runs the step under the advisory lock after listen; routes but `/healthz` answer 503 until it ends
 ├── user-mappings/*                               # M  moved under the project (existing controller and service files)
 ├── projects/projects.service.ts                  # M  PATCH sides with ownership and capability checks, create, delete cleanup
 ├── projects/project-schedules.ts                 # M  schedule sync per set side
@@ -455,6 +455,7 @@ The architecture area also lists, without exact paths: stories for every changed
 - Plugins `gitlab`, `jira`, `trello`: checked, no change (generic seams only).
 - Sensitive paths: secrets and tokens, webhooks, auth, RLS/`withOrg`, migrations, run Job token mint. `review:sensitive` and a high-effort security review.
 - A board switch makes older runs read as the new provider (runs derive the provider by join). Accepted.
+- Agent call: the check that the installing person can see the installation (GitHub OAuth) runs only when the App has a client id and secret. Without them the callback trusts `installation_id` from the query; the risk is bounded because the callback first fetches that installation with the App's own key, which refuses an id that is not an installation of this App, so a person can only attach an installation of an App whose private key they already supplied.
 
 ## UI and Storybook
 
@@ -572,7 +573,7 @@ Each row's behaviour is the rule's own text, shortened; the rule text in `## Bus
 | BR-22 | Wizard creates a project with no repository and no board and lands on Repository and board with connect-first sections | contract, integration, e2e | Contracts test: `CreateProjectRequest` connection fields rejected or stripped as the schema says; `projects.int` create gives both sides null; wizard tests; mock wizard landing | mock |
 | BR-23 | No org Connections entry; old address not found | integration, e2e | "Routes are gone" test: each retired org path answers 404; mock e2e org-settings, side-nav, nav-shell, top-bar, org-switch, drawer drop the Connections item (every other assertion kept) | mock |
 | BR-24 | Org owner or admin acts on any project's pages | contract, integration, e2e | `packages/contracts/src/access.test.ts` (levels move org to project, role rows unchanged), `apps/api/test/authz.int.test.ts`, `scope.int.test.ts`, `authorize.test.ts` and `route-entry.test.ts` matrix rows; mock `desk-access.spec.ts` with the org admin fixture: both pages and their actions shown; org admin acts on project pages; project admin allowed on P1, 404 on P2; existing cases (connections.spec TC-3.3, connections-sync-access, connections.int sync and callback re-check) rewritten at the same strength, never deleted | mock |
-| BR-25 | After the release every project keeps its links with its own copy, Secrets and mappings | integration | `packages/db/test/migrate.int.test.ts` and `connection-owner.migration.test.ts` (0065 on old-schema data, 0066 guard, 0067 on data with no null owners and failing loudly with one) and `apps/api/test/connection-ownership-migration.int.test.ts` (real Postgres as `agentdesk_app`, MemorySecretStore): M1 shared connection used as code by P1, board by P2, both by P3, plus repo-only and board-only projects, each repointed on its own side only; one owned row for a project using one connection on both sides; M2 Secrets copied and independent; M3 mappings copied per project; M4 single project assigned in place; M5 unlinked deleted with Secrets; M6 idempotent; M7 Secrets written before the transaction, failure leaves old row and links intact, re-run reuses the deterministic id; M8 other orgs untouched and RLS; M10 history unchanged; M11 two replicas serialised; M12 bootstrap does not serve before the step ends | — |
+| BR-25 | After the release every project keeps its links with its own copy, Secrets and mappings | integration | `packages/db/test/migrate.int.test.ts` and `connection-owner.migration.int.test.ts` (0065 on old-schema data, 0066 guard, 0067 on data with no null owners and failing loudly with one) and `apps/api/test/connection-ownership-migration.int.test.ts` (real Postgres as `agentdesk_app`, MemorySecretStore): M1 shared connection used as code by P1, board by P2, both by P3, plus repo-only and board-only projects, each repointed on its own side only; one owned row for a project using one connection on both sides; M2 Secrets copied and independent; M3 mappings copied per project; M4 single project assigned in place; M5 unlinked deleted with Secrets; M6 idempotent; M7 Secrets written before the transaction, failure leaves old row and links intact, re-run reuses the deterministic id; M8 other orgs untouched and RLS; M10 history unchanged; M11 two replicas serialised; M12 `runBootSteps` resolves only when the step ends and rejects when it throws; `wireBoot` answers 503 (except `/healthz`) until the step ends, stops retrying on close and exits 1 on a failed step (`apps/api/test/boot-steps.test.ts`) | — |
 | BR-26 | Mappings are opened from the connection on the Connections page and apply to that connection only | integration, e2e | `apps/api/test/user-mappings.int.test.ts` and `packages/db/test/provider-user-mappings.int.test.ts` (project scope); moved people route test; mock `user-mappings.spec.ts` at the project page | mock |
 | BR-27 | Failed token refresh keeps the run; "Git access needs reconnecting"; next refresh after reconnect restores git | integration, component/story | Worker int: refresh failure keeps the run running; after reconnect the next refresh restores git; web run page shows "Git access needs reconnecting" with who can fix it | mock |
 | BR-28 | Key or App replaced mid-run: no restart; next refresh uses the new App | integration | `apps/worker/test/run.activities.int.test.ts` | — |
@@ -587,7 +588,7 @@ Each row's behaviour is the rule's own text, shortened; the rule text in `## Bus
 | BR-37 | Connection and section changes are in the project audit without secrets, not the org audit | integration | `apps/api/test/audit.int.test.ts`, `audit-changes.int.test.ts`; audit redaction keys re-keyed; web `describeAction` test | — |
 | BR-38 | Finished or stopped runs keep their own ticket and repo links after a switch | integration | `apps/api/test` | — |
 | BR-39 | Switch versus run creation: one wins, never a mix | integration | `apps/api/test/projects.int.test.ts`: two parallel calls | — |
-| BR-40 | Copied webhook sides re-registered at worker boot | integration | `apps/worker/test/webhook-check-boot.test.ts`: new per-connection URL with the copied webhook Secret, once per project, already registered untouched, idempotent; `webhook-check-upgrade.int` and `webhook-check.replay.test.ts` still pass | — |
+| BR-40 | Copied webhook sides re-registered at worker boot | integration | `apps/worker/test/webhook-check-boot.int.test.ts`: new per-connection URL with the copied webhook Secret, once per project, already registered untouched, idempotent; `webhook-check-upgrade.int` and `webhook-check.replay.test.ts` still pass | — |
 | BR-41 | Not yet registered or failed webhook side: "hook is not working", Register again, Switch to polling | component/story, integration, e2e | Web component and mock e2e: pending shows "Setting up the webhook", not registered or failed shows the warning with both actions; worker int: failed registration keeps the side Webhook with the reason and retries next boot | mock |
 | BR-42 | Repository and no board: no board polling, hook or intake, nothing recorded; "No board set. No tickets will be picked up."; PR commands still run | integration, component/story, e2e | Shape matrix, repo-only: zero rows in runs, inbound_events and ignored events for the board; PR-comment command on the repo still starts a run; Board section copy; mock `repo-board-sections.spec.ts` | mock |
 | BR-43 | Board and no repository: nothing runs, polls, registers, records or replies; "No repository set. Runs cannot start." | integration, component/story, e2e | Shape matrix, board-only: no poll schedule, no webhook registration, no reply, nothing recorded (zero rows, no Temporal schedule or workflow, no webhook_targets row, no outbound plugin call), run create 409 "no repository connected"; Repository section copy; mock `repo-board-sections.spec.ts` | mock |
@@ -677,7 +678,7 @@ Each row's behaviour is the rule's own text, shortened; the rule text in `## Bus
 - Agent call: reconnect is `PUT .../connections/:connectionId/credential` for forms and `POST .../connection-requests` with `connectionId` for redirects (architecture).
 - Agent call: the copy step runs in the api bootstrap under `pg_advisory_lock`, with deterministic copy ids (architecture: `migrate.ts` has no SecretStore; re-runs are safe).
 - Agent call: a copy fails loud, aborting bootstrap on a SecretStore error, rather than skipping (architecture).
-- Agent call: `NOT VALID` owner check now and NOT NULL in 0067 in a later release (architecture: a migration cannot wait for code).
+- Agent call: a BEFORE INSERT owner trigger now and NOT NULL in 0067 in a later release (architecture: a migration cannot wait for code).
 - Agent call: `resolve_project` becomes strict on the owner (architecture).
 - Agent call: "retire the old row" means delete old rows and Secrets; no table or column is dropped (architecture).
 - Agent call: old provider hooks are left in place (architecture: the SDK has no unregister; they answer 401 or 404).
@@ -722,6 +723,7 @@ Each row's behaviour is the rule's own text, shortened; the rule text in `## Bus
 - Agent call: BR-57 and BR-58 get mock e2e by extending `desk-access.spec.ts`; the other rules without e2e have a stated reason under "Not provable by e2e" (crafted provider or state calls, timed races, or no screen).
 - Agent call: `…/user-mappings/:mappingId` keeps three nested ids, a recorded exception to backend.md §12's SHOULD of two (the project id must stay in the path for scope); the connections, repos and boards lists stay unpaged as today (small per-project list; provider lists returned whole, DTOs unchanged).
 - Agent call: every e2e in this spec is a mock Playwright spec on MSW stubs; no rule has a local e2e env; rules whose behaviour needs the full stack (BR-4, BR-5, BR-44, BR-56) are under "Not provable by e2e" with their lowest proving layer, and moved local specs are only updated mechanically to the new URLs (human at gate B: "add e2e that use mock stub only, ignore local which require full stack started for testing").
+- Agent call (amendment, migration 0068, Advisor D6): BR-10 needs the repository a run started in, which was not stored. Migration `0068_run_repository.sql` adds nullable `runs.code_connection_id` (uuid, no foreign key) and `runs.repo_path` (text), backfilled for started runs from their project's current code side. The worker sets both once, at the run's first start, only where null. Resume compares the stored pair with the project's current code side before any token is minted and fails non-retryable with the BR-10 reason when they differ or the current side is null; a run with no stamp (never started) has no check. The bootstrap copy step repoints `runs.code_connection_id` from the source connection to the copy in the same transaction as the project repoint, so a copied project's runs still match.
 
 ## Open questions
 

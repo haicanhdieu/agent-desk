@@ -26,7 +26,8 @@ export function toChecklistSteps(dto: OrgChecklistDto, org: string): ChecklistSt
   const wizard = `${orgPath}/projects/new/repo`;
   const project = dto.projectId === null ? null : `${orgPath}/p/${encodeURIComponent(dto.projectId)}`;
   const hrefs: Record<ChecklistStepKey, string> = {
-    connect_code_host: wizard,
+    // The connection belongs to a project: with none yet, the wizard creates it first.
+    connect_code_host: project === null ? wizard : `${project}/desk/connections`,
     create_project: wizard,
     add_agent: project === null ? wizard : `${project}/desk/agent`,
     add_rule: project === null ? wizard : `${project}/desk/rules`,

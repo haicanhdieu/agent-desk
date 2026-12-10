@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import pg, { type QueryResultRow } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -45,6 +46,8 @@ async function asOrg(orgId: string, text: string, params: unknown[] = []): Promi
 
 async function seedProject(orgId: string, name: string): Promise<string> {
   return withOrg(t.db, orgId, async (tx) => {
+    const [project] = await tx.insert(projects).values({ orgId, name, repoPath: '' }).returning({ id: projects.id });
+    const projectId = project?.id ?? '';
     const [conn] = await tx
       .insert(connections)
       .values({
@@ -53,19 +56,19 @@ async function seedProject(orgId: string, name: string): Promise<string> {
         capabilities: { code: true, board: true },
         externalId: randomUUID(),
         accountName: 'dev',
+        ownerProjectId: projectId,
       })
       .returning({ id: connections.id });
-    const [project] = await tx
-      .insert(projects)
-      .values({
-        orgId,
-        name,
+    await tx
+      .update(projects)
+      .set({
         repoPath: `dev/${name.toLowerCase()}`,
-        codeConnectionId: conn?.id ?? '',
-        boardConnectionId: conn?.id ?? '',
+        boardPath: `dev/${name.toLowerCase()}`,
+        codeConnectionId: conn?.id ?? null,
+        boardConnectionId: conn?.id ?? null,
       })
-      .returning({ id: projects.id });
-    return project?.id ?? '';
+      .where(eq(projects.id, projectId));
+    return projectId;
   });
 }
 

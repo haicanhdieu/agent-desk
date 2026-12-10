@@ -152,3 +152,24 @@ describe('ProblemFilter provider errors', () => {
     expect(dump).toContain('ProviderUnavailableError');
   });
 });
+
+describe('ProblemFilter runs in progress', () => {
+  it('spreads a numeric runsInProgress of the exception into the problem body', () => {
+    const { logger } = capturingLogger();
+    const { host: h, sent } = host();
+    const exception = Object.assign(new ConflictException('3 runs are still in progress.'), {
+      problemType: 'https://agentdesk.dev/problems/runs-in-progress',
+      runsInProgress: 3,
+    });
+    new ProblemFilter(logger).catch(exception, h);
+    expect(sent.status).toBe(409);
+    expect(sent.body).toMatchObject({ status: 409, runsInProgress: 3 });
+  });
+
+  it('adds no runsInProgress when the exception does not carry a number', () => {
+    const { logger } = capturingLogger();
+    const { host: h, sent } = host();
+    new ProblemFilter(logger).catch(new ConflictException('plain'), h);
+    expect(sent.body).not.toHaveProperty('runsInProgress');
+  });
+});

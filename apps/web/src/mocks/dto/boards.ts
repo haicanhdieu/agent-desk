@@ -1,5 +1,5 @@
 import type { BoardDto, ConnectionDto, RepoDto } from '@agentdesk/contracts';
-import { connectionShowcase } from './connections';
+import { connectionShowcase, projectConnectionItems } from './connections';
 import { ids } from './ids';
 
 const setupId = (n: number) => `c0000000-0000-4000-8000-${String(200 + n).padStart(12, '0')}`;
@@ -9,6 +9,7 @@ const base = {
   connectedBy: 'Kim Hale',
   createdAt: '2026-10-20T10:00:00.000Z',
   webhook: { delivery: 'none', available: false, reason: null },
+  displayValues: [] as ConnectionDto['displayValues'],
 } as const;
 
 /**
@@ -106,4 +107,23 @@ export const setupRepoFixtures: Record<string, RepoDto[]> = {
   [setupConnections.githubWorking.id]: setupRepos.harbor,
   [setupConnections.githubCodeOnly.id]: setupRepos.harbor,
   [setupConnections.gitlabWorking.id]: [repo('harbor-labs/invoicer-api')],
+};
+
+/**
+ * What the pickers of a project's connections list, by connection id: a list, an empty list ("No repositories
+ * found") or `null` for a request that fails.
+ */
+export const projectRepoLists: Record<string, RepoDto[] | null> = {
+  [projectConnectionItems.githubBoth.id]: setupRepos.harbor,
+  [projectConnectionItems.githubRepositoryOnly.id]: setupRepos.harbor,
+  [projectConnectionItems.githubNotUsed.id]: [],
+  [projectConnectionItems.githubNeedsReconnect.id]: null,
+};
+
+export const projectBoardLists: Record<string, BoardDto[] | null> = {
+  [projectConnectionItems.githubBoth.id]: setupBoards.github,
+  [projectConnectionItems.jiraBoardOnly.id]: setupBoards.jira,
+  [projectConnectionItems.githubRepositoryOnly.id]: setupBoards.github,
+  [projectConnectionItems.githubNotUsed.id]: [],
+  [projectConnectionItems.githubNeedsReconnect.id]: null,
 };

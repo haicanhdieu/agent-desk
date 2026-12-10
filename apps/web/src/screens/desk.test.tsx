@@ -11,6 +11,10 @@ import { vi } from 'vitest';
 import { toModelList, type PaginationProps } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
 import { projectResourceFixtures } from '@/mocks/dto/resources';
+import { projectConnectionItems } from '@/mocks/dto/connections';
+import { providerFixtures } from '@/mocks/dto/providers';
+import type { SidePickerProps } from '@/components/SidePicker';
+import type { SectionView } from './DeskAgentPanels';
 
 const skillNames = skills.map((s) => s.name);
 const github = [{ term: 'Repository', value: 'harbor-labs/invoicer-api' }];
@@ -721,6 +725,207 @@ describe('DeskAgent', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('req_1');
       await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
       expect(onRetry).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('Repository and board sections', () => {
+    const { githubBoth, jiraBoardOnly } = projectConnectionItems;
+    const pickerOf = (side: 'code' | 'board', over: Partial<SidePickerProps> = {}): SidePickerProps => ({
+      side,
+      connections: [githubBoth, jiraBoardOnly],
+      providers: providerFixtures,
+      value: { connectionId: null, path: null },
+      items: { state: 'idle', list: [] },
+      onConnectionChange: vi.fn(),
+      onPathChange: vi.fn(),
+      ...over,
+    });
+    const notSet = (side: 'code' | 'board', over: Partial<SectionView> = {}): SectionView => ({
+      state: 'not_set',
+      picker: pickerOf(side),
+      saving: false,
+      mappingCount: 0,
+      ...over,
+    });
+    const set = (side: 'code' | 'board', provider: string, account: string, path: string): SectionView => ({
+      state: 'set',
+      summary: { provider, account, path, health: 'working' },
+      picker: pickerOf(side, { value: { connectionId: githubBoth.id, path } }),
+      saving: false,
+      mappingCount: 3,
+    });
+    const panel = (over: Partial<NonNullable<React.ComponentProps<typeof DeskAgent>['connectionPanel']>> = {}) => ({
+      repository: notSet('code'),
+      board: notSet('board'),
+      sameConnection: false,
+      connectionsHref: '/o/harbor-labs/p/invoicer-api/desk/connections',
+      onSave: vi.fn(),
+      onClear: vi.fn(),
+      onSwitchToPolling: vi.fn(),
+      onRegisterAgain: vi.fn(),
+      ...over,
+    });
+    const open = (connectionPanel = panel()) =>
+      render(<DeskAgent {...base} tab="github" connectionPanel={connectionPanel} />);
+    const section = (name: string) => screen.getByRole('heading', { level: 2, name }).closest('section')!;
+
+    it.each([
+      ['repository only', 'set', 'not_set'],
+      ['board only', 'not_set', 'set'],
+      ['the same plugin for both', 'set', 'set'],
+      ['a different plugin for each', 'set', 'set'],
+      ['neither', 'not_set', 'not_set'],
+    ] as const)('BR-6: %s shows each section in its own state', (_name, repository, board) => {
+      const view = (side: 'code' | 'board', state: 'set' | 'not_set') =>
+        state === 'set'
+          ? set(
+              side,
+              side === 'code' ? 'GitHub' : _name === 'a different plugin for each' ? 'Jira' : 'GitHub',
+              'harbor-labs',
+              'x/y',
+            )
+          : notSet(side);
+      open(panel({ repository: view('code', repository), board: view('board', board) }));
+      const repo = within(section('Repository'));
+      const brd = within(section('Board'));
+      if (repository === 'set') expect(repo.getByRole('button', { name: 'Change' })).toBeInTheDocument();
+      else expect(repo.getByText('No repository set. Runs cannot start.')).toBeInTheDocument();
+      if (board === 'set') expect(brd.getByRole('button', { name: 'Change' })).toBeInTheDocument();
+      else expect(brd.getByText('No board set. No tickets will be picked up.')).toBeInTheDocument();
+    });
+
+    it('BR-50: connect first says so with Open Connections and no picker', () => {
+      open(panel({ repository: { ...notSet('code'), state: 'connect_first' } }));
+      const repo = within(section('Repository'));
+      expect(repo.getByText('Connect a repository plugin first.')).toBeInTheDocument();
+      expect(repo.getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
+        'href',
+        '/o/harbor-labs/p/invoicer-api/desk/connections',
+      );
+      expect(repo.queryByLabelText('Connected plugin')).toBeNull();
+      expect(repo.queryByRole('button', { name: 'Save repository' })).toBeNull();
+    });
+
+    it('BR-48: Clear asks first, then reports the clear', async () => {
+      const onClear = vi.fn();
+      open(panel({ repository: set('code', 'GitHub', 'harbor-labs', 'harbor-labs/invoicer-api'), onClear }));
+      await userEvent.click(within(section('Repository')).getByRole('button', { name: 'Clear' }));
+      const dialog = screen.getByRole('dialog', { name: 'Clear the repository?' });
+      expect(onClear).not.toHaveBeenCalled();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Clear' }));
+      expect(onClear).toHaveBeenCalledWith('code');
+    });
+
+    it('BR-20: a refused save keeps the picker open with the choice and says why', () => {
+      const chosen = pickerOf('code', {
+        value: { connectionId: githubBoth.id, path: 'harbor-labs/invoicer-api' },
+        items: { state: 'ready', list: [{ path: 'harbor-labs/invoicer-api', label: 'harbor-labs/invoicer-api' }] },
+      });
+      open(
+        panel({
+          repository: {
+            ...set('code', 'GitHub', 'harbor-labs', 'harbor-labs/old'),
+            picker: chosen,
+            refusal: { runsInProgress: 2, runsHref: '/o/harbor-labs/p/invoicer-api/runs' },
+          },
+        }),
+      );
+      // The refusal opens the picker again with the choice kept; Save is on.
+      const repo = within(section('Repository'));
+      expect(repo.getByRole('alert')).toHaveTextContent(
+        '2 runs are still in progress. Wait for them to finish or stop them, then try again.',
+      );
+      expect(repo.getByRole('link', { name: 'View runs in progress' })).toBeInTheDocument();
+      expect(repo.getByRole('radio', { name: 'harbor-labs/invoicer-api' })).toBeChecked();
+      expect(repo.getByRole('button', { name: 'Save repository' })).toBeEnabled();
+    });
+
+    it('BR-53: Save stays off until a repository is picked', () => {
+      open(panel());
+      expect(within(section('Repository')).getByRole('button', { name: 'Save repository' })).toBeDisabled();
+    });
+
+    it('BR-41: a webhook that is still being set up says so; one that is not working offers to register again', async () => {
+      const onRegisterAgain = vi.fn();
+      const onSwitchToPolling = vi.fn();
+      const { rerender } = open(
+        panel({ board: { ...set('board', 'Jira', 'harbor-labs', 'ACME'), webhook: 'pending' } }),
+      );
+      expect(within(section('Board')).getByText('Setting up the webhook')).toBeInTheDocument();
+      rerender(
+        <DeskAgent
+          {...base}
+          tab="github"
+          connectionPanel={panel({
+            board: { ...set('board', 'Jira', 'harbor-labs', 'ACME'), webhook: { reason: 'GitHub refused the hook' } },
+            onRegisterAgain,
+            onSwitchToPolling,
+          })}
+        />,
+      );
+      const brd = within(section('Board'));
+      expect(brd.getByText('Jira: hook is not working')).toBeInTheDocument();
+      expect(brd.getByText(/Comments on this board do not start runs\./)).toBeInTheDocument();
+      expect(brd.getByText(/GitHub refused the hook/)).toBeInTheDocument();
+      await userEvent.click(brd.getByRole('button', { name: 'Register again' }));
+      expect(onRegisterAgain).toHaveBeenCalledWith('board');
+      await userEvent.click(brd.getByRole('button', { name: 'Switch to polling' }));
+      expect(onSwitchToPolling).toHaveBeenCalledWith('board');
+    });
+
+    it('BR-41: a read-only view of a hook that is not working shows the warning and no action buttons', () => {
+      open(
+        panel({
+          board: {
+            ...set('board', 'Jira', 'harbor-labs', 'ACME'),
+            webhook: { reason: 'GitHub refused the hook' },
+            trigger: {
+              mode: 'webhook',
+              interval: '5 min',
+              modes: ['webhook', 'polling'],
+              registration: { status: 'failed', reason: 'GitHub refused the hook' },
+              readOnly: true,
+            },
+          },
+        }),
+      );
+      const brd = within(section('Board'));
+      expect(brd.getByText('Jira: hook is not working')).toBeInTheDocument();
+      expect(brd.getByText(/GitHub refused the hook/)).toBeInTheDocument();
+      expect(brd.queryByRole('button', { name: 'Register again' })).toBeNull();
+      expect(brd.queryByRole('button', { name: 'Switch to polling' })).toBeNull();
+    });
+
+    it('BR-36: a section with nobody mapped says "No people mapped yet"', () => {
+      open(
+        panel({
+          repository: { ...set('code', 'GitHub', 'harbor-labs', 'harbor-labs/invoicer-api'), mappingCount: 0 },
+          board: set('board', 'Jira', 'harbor-labs', 'ACME'),
+        }),
+      );
+      expect(within(section('Repository')).getByText('No people mapped yet')).toBeInTheDocument();
+      expect(within(section('Board')).queryByText('No people mapped yet')).toBeNull();
+    });
+
+    it('Change opens the picker on a set section; Cancel closes it again', async () => {
+      open(panel({ repository: set('code', 'GitHub', 'harbor-labs', 'harbor-labs/invoicer-api') }));
+      const repo = within(section('Repository'));
+      expect(repo.queryByLabelText('Connected plugin')).toBeNull();
+      await userEvent.click(repo.getByRole('button', { name: 'Change' }));
+      expect(repo.getByLabelText('Connected plugin')).toBeInTheDocument();
+      await userEvent.click(repo.getByRole('button', { name: 'Cancel' }));
+      expect(repo.queryByLabelText('Connected plugin')).toBeNull();
+    });
+
+    it('Save reports the picked repository', async () => {
+      const onSave = vi.fn();
+      const picker = pickerOf('code', {
+        value: { connectionId: githubBoth.id, path: 'harbor-labs/invoicer-api' },
+        items: { state: 'ready', list: [{ path: 'harbor-labs/invoicer-api', label: 'harbor-labs/invoicer-api' }] },
+      });
+      open(panel({ repository: notSet('code', { picker }), onSave }));
+      await userEvent.click(within(section('Repository')).getByRole('button', { name: 'Save repository' }));
+      expect(onSave).toHaveBeenCalledWith('code', { connectionId: githubBoth.id, path: 'harbor-labs/invoicer-api' });
     });
   });
 

@@ -9,8 +9,6 @@ import {
   addFakeBoardTicket,
   asPlatformAdmin,
   commentOnFakeBoard,
-  connectFake,
-  connectFakeBoard,
   createOrg,
   createProjectWith,
   inviteAndSignIn,
@@ -81,13 +79,10 @@ test.beforeAll(async ({ browser, request }) => {
     };
     const owner = await person('owner', 'owner');
     // Given: a project whose code is on `fake` and whose board is on `fake-board`.
-    const code = await connectFake(owner.page, 'app', accountNo());
-    const board = await connectFakeBoard(owner.page, { email: `tr-${TAG}@board.test` });
-    const { projectId } = await createProjectWith(owner.page, {
-      code,
+    const { projectId, board } = await createProjectWith(owner.page, {
+      connect: { method: 'app', account: accountNo() },
       repo: REPO_P1,
-      board,
-      boardPath: BOARD_PATH,
+      board: { path: BOARD_PATH, fields: { email: `tr-${TAG}@board.test` } },
       triggerMode: 'webhook',
       codeTriggerMode: 'webhook',
     });
@@ -121,6 +116,7 @@ test.beforeAll(async ({ browser, request }) => {
     const mem = await person('member', 'mem');
     const boardUser = newProviderUser();
     await mapProviderUser(owner.page.request, {
+      projectId,
       connectionId: board.id,
       providerUserId: boardUser.providerUserId,
       login: boardUser.providerLogin,

@@ -234,26 +234,36 @@ describe('production refuses dev-only settings', () => {
 });
 
 describe('BOT_NAME', () => {
-  const github = {
-    GITHUB_APP_ID: '1',
-    GITHUB_APP_SLUG: 'agent-desk-devlocal',
-    GITHUB_PRIVATE_KEY: 'pem',
-    GITHUB_WEBHOOK_SECRET: 'w',
-    GITHUB_CLIENT_ID: 'c',
-    GITHUB_CLIENT_SECRET: 's',
-  };
-
-  it('defaults to the app login <slug>[bot] so the desk recognises its own comments', () => {
-    expect(parseConfig({ ...base, ...github }).BOT_NAME).toBe('agent-desk-devlocal[bot]');
-    expect(parseConfig({ ...base, ...github, BOT_NAME: '' }).BOT_NAME).toBe('agent-desk-devlocal[bot]');
-  });
-
-  it('an explicit BOT_NAME wins over the slug', () => {
-    expect(parseConfig({ ...base, ...github, BOT_NAME: 'custom[bot]' }).BOT_NAME).toBe('custom[bot]');
-  });
-
-  it('keeps the generic default when no GitHub app is configured', () => {
+  it('defaults to agentdesk[bot], also when blank', () => {
     expect(parseConfig(base).BOT_NAME).toBe('agentdesk[bot]');
+    expect(parseConfig({ ...base, BOT_NAME: '' }).BOT_NAME).toBe('agentdesk[bot]');
+  });
+
+  it('an explicit BOT_NAME wins', () => {
+    expect(parseConfig({ ...base, BOT_NAME: 'custom[bot]' }).BOT_NAME).toBe('custom[bot]');
+  });
+});
+
+describe('deployment GitHub App keys', () => {
+  it('GITHUB_APP_* keys are not read and a partial set no longer fails', () => {
+    const cfg = parseConfig({
+      ...base,
+      GITHUB_APP_ID: '1',
+      GITHUB_APP_SLUG: 'agent-desk-devlocal',
+      GITHUB_PRIVATE_KEY: 'pem',
+      GITHUB_WEBHOOK_SECRET: 'w',
+    });
+    expect(cfg).not.toHaveProperty('GITHUB_APP_ID');
+    expect(cfg).not.toHaveProperty('GITHUB_APP_SLUG');
+    expect(cfg).not.toHaveProperty('GITHUB_PRIVATE_KEY');
+    expect(cfg).not.toHaveProperty('GITHUB_WEBHOOK_SECRET');
+    expect(cfg.BOT_NAME).toBe('agentdesk[bot]');
+  });
+
+  it('keeps the sign-in client keys', () => {
+    const cfg = parseConfig({ ...base, GITHUB_CLIENT_ID: 'c', GITHUB_CLIENT_SECRET: 's' });
+    expect(cfg.GITHUB_CLIENT_ID).toBe('c');
+    expect(cfg.GITHUB_CLIENT_SECRET).toBe('s');
   });
 });
 

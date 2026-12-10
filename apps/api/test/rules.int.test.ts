@@ -457,6 +457,28 @@ describe('prompt preview', () => {
     expect(dto.systemLines.at(-1)).toContain('agentdesk-status');
   });
 
+  it('a project with no repository previews the sample repository', async () => {
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: alice },
+      payload: { name: 'no-repository-preview' },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const id = (created.json() as { id: string }).id;
+    const [row] = await withOrg(t.db, orgId, (tx) =>
+      tx.select({ repoPath: projects.repoPath }).from(projects).where(eq(projects.id, id)),
+    );
+    expect(row?.repoPath).toBe('');
+    const res = await preview(id);
+    expect(res.statusCode, res.body).toBe(200);
+    const dto = expectContract('rules.promptPreview', res) as { systemLines: string[] };
+    expect(dto.systemLines).toEqual(
+      renderPromptTemplate(DEFAULT_TICKET_PROMPT_TEMPLATE, PROMPT_PREVIEW_VALUES).split('\n'),
+    );
+    expect(dto.systemLines[0]).toContain(`in ${PROMPT_PREVIEW_VALUES.repository}.`);
+  });
+
   it('with a saved template the lines are the rendered saved text', async () => {
     await asOwner('insert into platform_prompt_templates (purpose, template, updated_by) values ($1, $2, $3)', [
       'ticket-execution',

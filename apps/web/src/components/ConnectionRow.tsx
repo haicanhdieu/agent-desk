@@ -1,22 +1,30 @@
-import type { ConnectionDto, ProviderDto } from '@agentdesk/contracts';
+import type { ConnectionDto, ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
 import { Button, Icon, IconButton, InlineStatus, Popover } from '@/ds';
-import { webhookReasonCopy } from '@/mocks/connection';
+import { usedForLabel, webhookReasonCopy } from '@/mocks/connection';
 import { CapabilityChips } from './CapabilityChips';
 import { ProviderMark } from './ProviderMark';
+import { unavailableMessage } from './ProjectNotices';
 import { useRowMenu } from './useRowMenu';
 import styles from './ConnectionRow.module.css';
 
 export interface ConnectionRowProps {
-  connection: ConnectionDto;
+  /** A project's connection (with what it is used for); a bare connection draws the capability chips instead. */
+  connection: ConnectionDto | ProjectConnectionItemDto;
   /** The provider's catalog entry; null when its plugin is not installed on this deployment. */
   provider: ProviderDto | null;
-  /** Whether the viewer may reconnect it (the permission to manage connections). */
+  /** Whether the viewer may reconnect and disconnect it (the permission to manage connections). */
   canManage: boolean;
   onReconnect: (connection: ConnectionDto) => void;
   /** What the connection says about webhooks; defaults to `connection.webhook`. */
   webhook?: ConnectionDto['webhook'];
   /** Opens the connection's Provider users page. Given only to viewers who may read mappings; shown for a working connection. */
   onProviderUsers?: (connection: ConnectionDto) => void;
+  /** Whether the viewer may open Provider users (the mapping permission); default true when `onProviderUsers` is given. */
+  canMapUsers?: boolean;
+  /** Opens the Disconnect confirm. Shown with `canManage`. */
+  onDisconnect?: (connection: ConnectionDto) => void;
+  /** How many people are mapped on this connection; 0 says "No people mapped yet". Left out: nothing is said. */
+  mappingCount?: number;
 }
 
 /** The line about webhooks of a connection: off with the reason, sent by the app, or nothing (one hook per target). */
@@ -40,8 +48,9 @@ const HEALTH = {
 const nameOf = (id: string) => `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
 
 /**
- * One connection of the organization: the tool, its account, what it is used for, how it was made and who it acts as,
- * its health, and (for a viewer who may manage connections) Reconnect. As a list item; text only, never HTML.
+ * One connection of a project: the plugin, its account, what it is used for, its display values, how it was made and
+ * who it acts as, its health, and (for a viewer who may manage connections) Reconnect and Disconnect. As a list item;
+ * text only, never HTML.
  */
 export function ConnectionRow({
   connection,
@@ -50,16 +59,21 @@ export function ConnectionRow({
   onReconnect,
   webhook,
   onProviderUsers,
+  canMapUsers = true,
+  onDisconnect,
+  mappingCount,
 }: ConnectionRowProps) {
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
   const name = provider?.displayName ?? nameOf(connection.provider);
   const health = HEALTH[connection.health];
   const canReconnect = canManage && provider !== null && connection.health !== 'unavailable';
-  const canProviderUsers = onProviderUsers !== undefined && connection.health === 'working';
-  const hasMenu = canReconnect || canProviderUsers;
+  const canProviderUsers = onProviderUsers !== undefined && canMapUsers && connection.health === 'working';
+  const canDisconnect = canManage && onDisconnect !== undefined;
+  const hasMenu = canReconnect || canProviderUsers || canDisconnect;
   const label = `Actions for ${name} connection`;
   const madeWith = [connection.method?.label, connection.actingAs && `as ${connection.actingAs}`].filter(Boolean);
   const hookLine = connection.health === 'working' ? webhookLine(webhook ?? connection.webhook, name) : null;
+  const usedBy = 'usedBy' in connection ? connection.usedBy : undefined;
 
   return (
     <li className={styles.row} aria-label={`${name} connection`}>
@@ -70,15 +84,27 @@ export function ConnectionRow({
           <span className={styles.account} data-label="Account">
             {connection.accountName}
           </span>
-          <span data-label="Tools">
-            <CapabilityChips capabilities={connection.capabilities} providerName={name} />
-          </span>
+          {usedBy ? (
+            <span data-label="Used for">
+              <span className={styles.phoneHide}>Used for: </span>
+              {usedForLabel(usedBy)}
+            </span>
+          ) : (
+            <span data-label="Tools">
+              <CapabilityChips capabilities={connection.capabilities} providerName={name} />
+            </span>
+          )}
         </div>
         {madeWith.length > 0 && (
           <span className={styles.method} data-label="Made with">
             {madeWith.join(', ')}
           </span>
         )}
+        {connection.displayValues.map((v) => (
+          <span key={v.label} className={styles.detail}>
+            {`${v.label}: ${v.value}`}
+          </span>
+        ))}
         {connection.health === 'needs_reconnect' && (
           <span className={styles.detailWarn}>
             {name} no longer accepts this connection. Reconnect it to keep runs starting.
@@ -86,13 +112,13 @@ export function ConnectionRow({
         )}
         {connection.health === 'unavailable' && (
           <span className={styles.detail}>
-            {name} is not installed on this deployment. Its projects keep their history; runs cannot start until an
-            operator adds it back.
+            {provider === null ? unavailableMessage(name) : `${name} did not answer. Agent Desk will check again.`}
           </span>
         )}
         {connection.health === 'working' && connection.connectedBy !== null && (
           <span className={styles.detail}>Connected by {connection.connectedBy}</span>
         )}
+        {mappingCount === 0 && <span className={styles.detail}>No people mapped yet</span>}
         {hookLine && <span className={styles.detail}>{hookLine}</span>}
       </div>
       <span className={styles.status} data-label="Status">
@@ -112,6 +138,19 @@ export function ConnectionRow({
             onClose={closeMenu}
             style={{ position: 'fixed', top: menuAt?.top, right: menuAt?.right, padding: 6, gap: 2 }}
           >
+            {canReconnect && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={styles.menuAction}
+                onClick={() => {
+                  closeMenu();
+                  onReconnect(connection);
+                }}
+              >
+                Reconnect
+              </Button>
+            )}
             {canProviderUsers && (
               <Button
                 variant="ghost"
@@ -125,17 +164,17 @@ export function ConnectionRow({
                 Provider users
               </Button>
             )}
-            {canReconnect && (
+            {canDisconnect && (
               <Button
                 variant="ghost"
                 size="sm"
                 className={styles.menuAction}
                 onClick={() => {
                   closeMenu();
-                  onReconnect(connection);
+                  onDisconnect(connection);
                 }}
               >
-                Reconnect
+                Disconnect
               </Button>
             )}
           </Popover>

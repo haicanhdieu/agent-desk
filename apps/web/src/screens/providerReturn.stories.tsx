@@ -19,7 +19,11 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const link = { what: 'account link', restartHref: '/profile', restartLabel: 'Back to Profile' };
-const connect = { what: 'connection', restartHref: '/', restartLabel: 'Back to Agent Desk' };
+const connect = {
+  what: 'connection',
+  restartHref: '/o/harbor-labs/p/invoicer-api/desk/connections',
+  restartLabel: 'Back to Connections',
+};
 
 export const Working: Story = {
   name: 'Finishing an account link',

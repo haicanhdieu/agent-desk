@@ -2,7 +2,6 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
   AgentDto,
-  ProjectDto,
   RuleDto,
   type AllocationLimits,
   type ResourceVector,
@@ -26,7 +25,7 @@ import {
   touchPodFile,
   waitForStatus,
 } from './helpers';
-import { installFake } from './rbac-cast';
+import { createFakeProject } from './rbac-cast';
 
 /*
  * Local end-to-end for runs that come back (spec 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements":
@@ -79,7 +78,6 @@ interface Org {
   id: string;
   name: string;
   owner: Owner;
-  connectionId: string;
   projects: Project[];
   runs: string[];
 }
@@ -93,8 +91,7 @@ async function newOrg(browser: Browser, limits: AllocationLimits): Promise<Org> 
   const page = await ctx.newPage();
   await inviteAndSignIn(page, pa, created.id, `${name}-own`, 'owner', { type: 'org' });
   const owner: Owner = { ctx, page, api: ctx.request };
-  const connectionId = await installFake({ api: owner.api });
-  return { id: created.id, name, owner, connectionId, projects: [], runs: [] };
+  return { id: created.id, name, owner, projects: [], runs: [] };
 }
 
 /** A project of the org with a credential, the rule `/e2e-run`, a runner size and, when given, its own limits. */
@@ -106,15 +103,7 @@ async function newProject(
 ): Promise<Project> {
   const repo = REPOS[org.projects.length];
   expect(repo, 'a repo is left on the fake board').toBeTruthy();
-  const dto = ProjectDto.parse(
-    await ok(
-      await org.owner.api.post('/api/projects', {
-        data: { connectionId: org.connectionId, repoPath: repo, triggerMode: 'webhook' },
-      }),
-      201,
-      `create project ${repo}`,
-    ),
-  );
+  const dto = await createFakeProject(org.owner, { repoPath: repo ?? '', triggerMode: 'webhook' });
   await setRunnerSize(org.owner.api, dto.id, size);
   if (limits) await seedProjectLimits(org.owner.api, org.id, dto.id, limits);
   const agent = AgentDto.parse(await ok(await org.owner.api.get(`/api/projects/${dto.id}/agent`), 200, 'agent'));

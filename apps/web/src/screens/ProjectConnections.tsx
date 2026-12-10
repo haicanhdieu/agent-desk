@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import type { ConnectionDto, ProviderDto } from '@agentdesk/contracts';
-import { Button, Skeleton } from '@/ds';
+import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
+import { Skeleton } from '@/ds';
 import { ConnectionRow } from '@/components/ConnectionRow';
 import { EmptyState } from '@/components/EmptyState';
 import { PageHeader } from '@/components/PageHeader';
@@ -10,49 +10,59 @@ import cardStyles from '@/components/ProviderCard.module.css';
 import rowStyles from '@/components/ConnectionRow.module.css';
 import styles from './Screens.module.css';
 
-export interface OrgConnectionsProps {
-  state: 'loading' | 'error' | 'forbidden' | 'ready';
-  /** The providers installed on this deployment, in the order the Available tools list them. */
+export interface ProjectConnectionsProps {
+  state: 'loading' | 'error' | 'ready';
+  /** This project's connections, each with what it is used for. */
+  connections: ProjectConnectionItemDto[];
+  /** The providers installed on this deployment, in the order Available plugins lists them. */
   providers: ProviderDto[];
-  connections: ConnectionDto[];
-  /** Whether the viewer may connect and reconnect tools; without it the page only shows them. */
-  canConnect: boolean;
+  /** Whether the viewer may connect, reconnect and disconnect (`connection:create` on this project). */
+  canManage: boolean;
+  /** Whether the viewer may open Provider users (`connection-user-mapping:read` on this project). */
+  canMapUsers: boolean;
+  /** The provider whose connect is in flight (its button is busy). */
+  connecting?: string | undefined;
+  onConnect: (provider: string) => void;
+  onReconnect: (id: string) => void;
+  onDisconnect: (id: string) => void;
+  /** Where a working connection's Provider users page is. */
+  providerUsersHref: (id: string) => string;
+  /** Follows an address; defaults to a full page load. The route passes the router's navigate. */
+  navigate?: ((href: string) => void) | undefined;
+  onRetry: () => void;
   /** The support reference of a failed load. */
   requestId?: string | undefined;
-  onRetry: () => void;
-  onConnect: (provider: ProviderDto) => void;
-  onReconnect: (connection: ConnectionDto) => void;
-  /** Opens a working connection's Provider users page; given only to viewers who may read mappings. */
-  onProviderUsers?: ((connection: ConnectionDto) => void) | undefined;
-  /** The provider whose connect is in flight (its button is busy). */
-  connectingProviderId?: string | undefined;
-  /** The no-access page's way out; omitted, the page has no button. */
-  projectsHref?: string | undefined;
+  /** How many people are mapped on each connection, by id; a connection with 0 says "No people mapped yet". */
+  mappingCounts?: Readonly<Record<string, number>> | undefined;
   /** Stories only: render this connection's row menu open. */
   openMenuConnectionId?: string | undefined;
-  /** The layer over the page: the connect dialog. */
+  /** The layer over the page: the connect or disconnect dialog. */
   children?: ReactNode;
 }
 
 /**
- * Settings, Connections: the tools the organization is connected to, then the tools it can connect. Presentational:
- * the route owns the data, the permission and the connect flow.
+ * The project's Connections page: the plugins the project is connected to, then the plugins it can connect.
+ * Presentational: the route owns the data, the permission and the connect flow. A user without access never sees this
+ * screen (the route shows its no-access view).
  */
-export function OrgConnections({
+export function ProjectConnections({
   state,
-  providers,
   connections,
-  canConnect,
-  requestId,
-  onRetry,
+  providers,
+  canManage,
+  canMapUsers,
+  connecting,
   onConnect,
   onReconnect,
-  onProviderUsers,
-  connectingProviderId,
-  projectsHref,
+  onDisconnect,
+  providerUsersHref,
+  navigate = (href) => window.location.assign(href),
+  onRetry,
+  requestId,
+  mappingCounts,
   openMenuConnectionId,
   children,
-}: OrgConnectionsProps) {
+}: ProjectConnectionsProps) {
   const listRef = useRef<HTMLUListElement>(null);
   const opened = useRef(false);
   const menuFor = state === 'ready' ? openMenuConnectionId : undefined;
@@ -69,24 +79,6 @@ export function OrgConnections({
     button.click();
   }, [menuFor, connections, providers]);
 
-  if (state === 'forbidden') {
-    return (
-      <main id="main" className={styles.emptyNotice}>
-        <div className={styles.emptyNoticeCol}>
-          <h1>You don&apos;t have access</h1>
-          <p className="muted">Ask an owner of this organization to give you access.</p>
-          {projectsHref !== undefined && (
-            <div className={styles.welcomeActions}>
-              <Button variant="primary" href={projectsHref}>
-                Go to projects
-              </Button>
-            </div>
-          )}
-        </div>
-      </main>
-    );
-  }
-
   return (
     <>
       <main className={styles.shellMain} id="main">
@@ -94,8 +86,11 @@ export function OrgConnections({
           title="Connections"
           meta={
             <span className="muted">
-              Tools this organization works with.
-              <span className={rowStyles.phoneHide}> A project picks one repository and one board from them.</span>
+              Plugins this project is connected to.
+              <span className={rowStyles.phoneHide}>
+                {' '}
+                Pick the repository and board from them on Repository and board.
+              </span>
             </span>
           }
         />
@@ -127,8 +122,8 @@ export function OrgConnections({
               </h2>
               {connections.length === 0 ? (
                 <EmptyState
-                  title="No tools connected yet"
-                  body="Connect a tool below. Projects pick their repository and board from the tools you connect."
+                  title="No plugins connected yet"
+                  body="Connect a plugin below. Then pick this project's repository and board."
                 />
               ) : (
                 <ul ref={listRef} className={rowStyles.list}>
@@ -137,9 +132,13 @@ export function OrgConnections({
                       key={c.id}
                       connection={c}
                       provider={providers.find((p) => p.id === c.provider) ?? null}
-                      canManage={canConnect}
-                      onReconnect={onReconnect}
-                      {...(onProviderUsers !== undefined && { onProviderUsers })}
+                      canManage={canManage}
+                      canMapUsers={canMapUsers}
+                      onReconnect={(row) => onReconnect(row.id)}
+                      onDisconnect={(row) => onDisconnect(row.id)}
+                      // The row menu hands back a callback, not a link: the page follows the address it is given.
+                      onProviderUsers={(row) => navigate(providerUsersHref(row.id))}
+                      {...(mappingCounts?.[c.id] !== undefined && { mappingCount: mappingCounts[c.id] })}
                     />
                   ))}
                 </ul>
@@ -147,16 +146,16 @@ export function OrgConnections({
             </section>
             <section className={rowStyles.section} aria-labelledby="connections-available">
               <h2 id="connections-available" className={rowStyles.sectionTitle}>
-                Available tools
+                Available plugins
               </h2>
               <ul className={cardStyles.grid}>
                 {providers.map((p) => (
                   <ProviderCard
                     key={p.id}
                     provider={p}
-                    canConnect={canConnect}
-                    connecting={connectingProviderId === p.id}
-                    onConnect={onConnect}
+                    canConnect={canManage}
+                    connecting={connecting === p.id}
+                    onConnect={(provider) => onConnect(provider.id)}
                   />
                 ))}
               </ul>

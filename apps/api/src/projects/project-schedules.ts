@@ -23,6 +23,8 @@ import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 
 export interface ScheduledProject {
   id: string;
+  codeConnectionId: string | null;
+  boardConnectionId: string | null;
   triggerMode: string;
   pollIntervalSeconds: number;
   codeTriggerMode: string;
@@ -40,9 +42,16 @@ export class ProjectSchedules {
    */
   async sync(orgId: string, project: ScheduledProject, opts: { exists?: boolean } = {}): Promise<void> {
     const scheduleId = pollScheduleId(project.id);
+    // Only a side that is set and on Polling counts. The board is polled only while a repository is set (without one no
+    // run can start); one connection serving both sides is polled once, as the board.
+    const shared = project.codeConnectionId !== null && project.codeConnectionId === project.boardConnectionId;
     const intervals = [
-      ...(project.triggerMode === 'polling' ? [project.pollIntervalSeconds] : []),
-      ...(project.codeTriggerMode === 'polling' ? [project.codePollIntervalSeconds] : []),
+      ...(project.boardConnectionId !== null && project.codeConnectionId !== null && project.triggerMode === 'polling'
+        ? [project.pollIntervalSeconds]
+        : []),
+      ...(project.codeConnectionId !== null && !shared && project.codeTriggerMode === 'polling'
+        ? [project.codePollIntervalSeconds]
+        : []),
     ];
     if (intervals.length === 0) {
       await this.remove(project.id);

@@ -50,6 +50,8 @@ afterAll(async () => {
 
 async function seedProject(orgId: string, name: string): Promise<string> {
   return withOrg(t.db, orgId, async (tx) => {
+    const [project] = await tx.insert(projects).values({ orgId, name, repoPath: '' }).returning({ id: projects.id });
+    const projectId = project?.id ?? '';
     const [conn] = await tx
       .insert(connections)
       .values({
@@ -58,19 +60,19 @@ async function seedProject(orgId: string, name: string): Promise<string> {
         capabilities: { code: true, board: true },
         externalId: randomUUID(),
         accountName: 'dev',
+        ownerProjectId: projectId,
       })
       .returning({ id: connections.id });
-    const [project] = await tx
-      .insert(projects)
-      .values({
-        orgId,
-        name,
+    await tx
+      .update(projects)
+      .set({
         repoPath: `dev/${name.toLowerCase()}`,
-        codeConnectionId: conn?.id ?? '',
-        boardConnectionId: conn?.id ?? '',
+        boardPath: `dev/${name.toLowerCase()}`,
+        codeConnectionId: conn?.id ?? null,
+        boardConnectionId: conn?.id ?? null,
       })
-      .returning({ id: projects.id });
-    return project?.id ?? '';
+      .where(eq(projects.id, projectId));
+    return projectId;
   });
 }
 
@@ -485,6 +487,92 @@ async function projectEntries(
   expect(res.statusCode, res.body).toBe(200);
   return expectContract('projects.audit', res) as Page<AuditEntryDto>;
 }
+
+describe('project connections audit (BR-37, BR-11)', () => {
+  const send = (method: 'POST' | 'DELETE', url: string, cookie: string, payload?: object) =>
+    t.app.inject({ method, url, headers: { cookie }, ...(payload === undefined ? {} : { payload }) });
+
+  it('BR-37 connect, reconnect and disconnect are in the project audit without values', async () => {
+    const f = await buildProjectCast('pc-audit');
+    const secret = 'fake-secret-auditone';
+    const key = 'MIIauditprivatekey';
+    // Connect by form, and reconnect by redirect with the setup values, then disconnect.
+    const made = await send('POST', `/api/projects/${f.p1}/connections`, f.a, {
+      provider: 'fake',
+      method: 'token',
+      fields: { token: secret },
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const connectionId = (made.json() as { id: string }).id;
+    const started = await send('POST', `/api/projects/${f.p1}/connection-requests`, f.a, {
+      provider: 'fake',
+      method: 'app',
+      setup: { appId: '77', privateKey: key },
+    });
+    expect(started.statusCode, started.body).toBe(201);
+    const gone = await send('DELETE', `/api/projects/${f.p1}/connections/${connectionId}`, f.a);
+    expect(gone.statusCode, gone.body).toBe(204);
+
+    const page = await projectEntries(f, f.p1, f.a);
+    const actions = page.items.map((e) => e.action);
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        'POST projectConnections.connect',
+        'POST projectConnections.requestsCreate',
+        'DELETE projectConnections.remove',
+      ]),
+    );
+    // Another project's audit does not carry them.
+    const other = await projectEntries(f, f.p2, f.o);
+    expect(other.items.map((e) => e.action)).not.toContain('POST projectConnections.connect');
+    // BR-11: no value anywhere in the project audit.
+    const text = JSON.stringify(page);
+    for (const value of [secret, key]) expect(text).not.toContain(value);
+    const rows = await withOrg(t.db, f.orgId, (tx) => tx.select().from(auditLog).where(eq(auditLog.orgId, f.orgId)));
+    const raw = JSON.stringify(rows);
+    // The request's `setup` is dropped whole, whatever its keys are called.
+    for (const value of [secret, key, '"appId"']) expect(raw).not.toContain(value);
+    // Each row is tagged to the project it happened in, and to no other.
+    const tagged = rows.filter((r) => r.action.includes(' projectConnections.'));
+    expect(tagged.map((r) => r.action).sort()).toEqual([
+      'DELETE projectConnections.remove',
+      'POST projectConnections.connect',
+      'POST projectConnections.requestsCreate',
+    ]);
+    for (const row of tagged) expect(row.projectIds, row.action).toEqual([f.p1]);
+  });
+
+  it('BR-11 no secret in any response body of the connection routes', async () => {
+    const f = await buildProjectCast('pc-body');
+    const secret = 'fake-secret-bodyone';
+    const key = 'MIIbodyprivatekey';
+    const made = await send('POST', `/api/projects/${f.p1}/connections`, f.a, {
+      provider: 'fake',
+      method: 'token',
+      fields: { token: secret },
+    });
+    const started = await send('POST', `/api/projects/${f.p1}/connection-requests`, f.a, {
+      provider: 'fake',
+      method: 'app',
+      setup: { appId: '78', privateKey: key },
+    });
+    const list = await t.app.inject({
+      method: 'GET',
+      url: `/api/projects/${f.p1}/connections`,
+      headers: { cookie: f.a },
+    });
+    const bad = await send('POST', `/api/projects/${f.p1}/connection-requests`, f.a, {
+      provider: 'fake',
+      method: 'app',
+      setup: { appId: 'not-a-number', privateKey: key },
+    });
+    for (const res of [made, started, list, bad]) {
+      expect(res.body).not.toContain(secret);
+      expect(res.body).not.toContain(key);
+    }
+    expect(bad.statusCode).toBe(400);
+  });
+});
 
 describe('projects.audit', () => {
   it('BR-16 lists the rows tagged with the project newest first by time then id, paged with a total', async () => {

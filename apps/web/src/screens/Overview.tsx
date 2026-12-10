@@ -18,9 +18,7 @@ const groupsFor = (providerName: string): { heading: string; items: { board: Boa
   {
     heading: 'First-run setup',
     items: [
-      { board: 'Setup1', label: '1. Connect repository, webhook' },
-      { board: 'Setup1Polling', label: '1. Connect repository, polling, first check' },
-      { board: 'Setup1PollingOk', label: '1. Connect repository, polling connected' },
+      { board: 'Setup1NameOnly', label: '1. Name the project' },
       { board: 'Setup2DefaultAgent', label: '2. Agent' },
       { board: 'Setup3', label: '3. Skills from templates' },
       { board: 'Setup4', label: '4. First rule' },

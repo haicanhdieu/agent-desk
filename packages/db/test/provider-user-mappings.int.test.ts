@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connections, createDb, providerUserMappings, user, withOrg, type Db } from '../src';
+import { connections, createDb, projects, providerUserMappings, user, withOrg, type Db } from '../src';
 import { makeProviderUserMapping, startPg, type TestPg } from './helpers/pg';
 import { ORG_A, ORG_B, seedOrg, type SeededOrg } from './helpers/seed';
 
@@ -24,10 +24,16 @@ const newUser = async (): Promise<string> => {
 
 const newConnection = async (orgId: string): Promise<string> =>
   withOrg(db, orgId, async (tx) => {
+    const [owner] = await tx
+      .insert(projects)
+      .values({ orgId, name: `owner-${randomUUID()}`, repoPath: '' })
+      .returning({ id: projects.id });
+    if (!owner) throw new Error('no owner project');
     const [row] = await tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: owner.id,
         provider: 'fake',
         capabilities: { code: true, board: true },
         externalId: `x-${randomUUID()}`,
@@ -221,5 +227,54 @@ describe('provider_user_mappings', () => {
     const asB = await withOrg(db, ORG_B, (tx) => tx.select().from(providerUserMappings));
     expect(asB.every((r) => r.orgId === ORG_B)).toBe(true);
     expect(asB.map((r) => r.providerUserId)).toContain('p-b');
+  });
+});
+
+describe('provider_user_mappings under a project', () => {
+  it("mappings of another project's connection are not visible under withOrg plus the project filter", async () => {
+    const owned = async (): Promise<{ projectId: string; connectionId: string }> =>
+      withOrg(db, ORG_A, async (tx) => {
+        const [project] = await tx
+          .insert(projects)
+          .values({ orgId: ORG_A, name: `p-${randomUUID()}`, repoPath: '' })
+          .returning({ id: projects.id });
+        if (!project) throw new Error('no project');
+        const [row] = await tx
+          .insert(connections)
+          .values({
+            orgId: ORG_A,
+            ownerProjectId: project.id,
+            provider: 'fake',
+            capabilities: { code: true, board: true },
+            externalId: `x-${randomUUID()}`,
+            accountName: 'acct',
+          })
+          .returning({ id: connections.id });
+        if (!row) throw new Error('no connection');
+        return { projectId: project.id, connectionId: row.id };
+      });
+    const p1 = await owned();
+    const p2 = await owned();
+    const mine = await makeProviderUserMapping(db, ORG_A, {
+      connectionId: p1.connectionId,
+      providerUserId: 'p-scope',
+      userId: a.userId,
+    });
+    const theirs = await makeProviderUserMapping(db, ORG_A, {
+      connectionId: p2.connectionId,
+      providerUserId: 'p-scope',
+      userId: a.userId,
+    });
+
+    const visibleTo = (projectId: string) =>
+      withOrg(db, ORG_A, (tx) =>
+        tx
+          .select({ id: providerUserMappings.id })
+          .from(providerUserMappings)
+          .innerJoin(connections, eq(connections.id, providerUserMappings.connectionId))
+          .where(eq(connections.ownerProjectId, projectId)),
+      );
+    expect((await visibleTo(p1.projectId)).map((r) => r.id)).toEqual([mine.id]);
+    expect((await visibleTo(p2.projectId)).map((r) => r.id)).toEqual([theirs.id]);
   });
 });

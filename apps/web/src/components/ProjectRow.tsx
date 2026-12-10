@@ -21,6 +21,11 @@ export interface ProjectRowProps {
   onDelete?: () => void;
   /** The project's board, "{Provider} · {board}", drawn under the repository when its tool differs from the code host. */
   board?: { provider: string; name: string };
+  /**
+   * The project's Connections page, for the "Connect" link on a row with no repository. Given only to a project admin
+   * (`connection:create` on this project); without it the row says "No repository connected" and nothing more.
+   */
+  connectHref?: string;
 }
 
 export function ProjectRow({
@@ -32,8 +37,10 @@ export function ProjectRow({
   onSwitchToPolling,
   onDelete,
   board,
+  connectHref,
 }: ProjectRowProps) {
   const { tone, mode, text } = p.connection;
+  const noRepository = p.repo === '';
   const { menuAt, open, moreRef, toggleMenu, closeMenu } = useRowMenu();
 
   return (
@@ -42,16 +49,30 @@ export function ProjectRow({
         <AppLink href={href} className={styles.name}>
           {p.name}
         </AppLink>
-        <span className={styles.repo} title={p.repo}>
-          {p.repo}
-        </span>
+        {noRepository ? (
+          <span className={styles.repo}>
+            No repository connected
+            {connectHref !== undefined && (
+              <>
+                {' '}
+                <AppLink href={connectHref} aria-label={`Connect a repository for ${p.name}`}>
+                  Connect
+                </AppLink>
+              </>
+            )}
+          </span>
+        ) : (
+          <span className={styles.repo} title={p.repo}>
+            {p.repo}
+          </span>
+        )}
         {board && (
           <span className={styles.repo} title={`${board.provider} · ${board.name}`}>
             {board.provider} · {board.name}
           </span>
         )}
       </td>
-      <td className={styles.connection} data-label="GitHub">
+      <td className={styles.connection} data-label="Connection">
         {tone === 'ok' && (
           <span className={styles.okRow}>
             <span title="status: succeeded" className={styles.glyph}>

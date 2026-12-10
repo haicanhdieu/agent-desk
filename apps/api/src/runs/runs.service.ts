@@ -91,8 +91,10 @@ interface ProjectLimits {
   idleEndSeconds: number;
   pausedKeepSeconds: number;
   /** The providers behind the project's board and code connections: the run's ticket and change request come from one. */
-  boardProvider: string;
-  codeProvider: string;
+  boardProvider: string | null;
+  codeProvider: string | null;
+  /** The provider of each repository connection a run of the project was stamped with (a run keeps its own, BR-38). */
+  stampedCodeProviders: ReadonlyMap<string, string>;
 }
 
 @Injectable()
@@ -142,6 +144,12 @@ export class RunsService {
     queuePosition: number | null,
   ): Omit<RunListItem, 'ticketRunCount' | 'linkedTickets' | 'usage'> {
     const ticketSide = TicketSide.parse(row.ticketSide);
+    // The run's own repository connection when it has started (its stamp), else the project's current one. The stamp has
+    // no foreign key: when its connection was deleted (a disconnect), the project's current provider stands in.
+    const codeProvider =
+      (row.codeConnectionId === null ? undefined : limits?.stampedCodeProviders.get(row.codeConnectionId)) ??
+      limits?.codeProvider ??
+      UNKNOWN_PROVIDER;
     return {
       id: row.id,
       number: row.number,
@@ -194,11 +202,11 @@ export class RunsService {
       waitReason: waitReasonOf(row.waitReason),
       queuePosition,
       ticketSide,
-      ticketProvider: (ticketSide === 'code' ? limits?.codeProvider : limits?.boardProvider) ?? UNKNOWN_PROVIDER,
+      ticketProvider: (ticketSide === 'code' ? codeProvider : limits?.boardProvider) ?? UNKNOWN_PROVIDER,
       // Stored together by the worker; one without the other is no change request.
       changeRequest:
         row.changeRequestRef !== null && row.changeRequestUrl !== null
-          ? { ref: row.changeRequestRef, url: row.changeRequestUrl, provider: limits?.codeProvider ?? UNKNOWN_PROVIDER }
+          ? { ref: row.changeRequestRef, url: row.changeRequestUrl, provider: codeProvider }
           : null,
     };
   }
@@ -277,10 +285,21 @@ export class RunsService {
         codeProvider: code.provider,
       })
       .from(projects)
-      .innerJoin(board, eq(board.id, projects.boardConnectionId))
-      .innerJoin(code, eq(code.id, projects.codeConnectionId))
+      // A side that was cleared has no connection: its runs still read, with an unknown provider.
+      .leftJoin(board, eq(board.id, projects.boardConnectionId))
+      .leftJoin(code, eq(code.id, projects.codeConnectionId))
       .where(inArray(projects.id, ids));
-    for (const p of found) out.set(p.id, p);
+    // A started run keeps the repository connection it started on (its stamp), whatever the project uses now (BR-38).
+    const stamps = [...new Set(rows.flatMap((r) => (r.codeConnectionId === null ? [] : [r.codeConnectionId])))];
+    const stamped = new Map<string, string>();
+    if (stamps.length > 0) {
+      const own = await tx
+        .select({ id: connections.id, provider: connections.provider })
+        .from(connections)
+        .where(inArray(connections.id, stamps));
+      for (const c of own) stamped.set(c.id, c.provider);
+    }
+    for (const p of found) out.set(p.id, { ...p, stampedCodeProviders: stamped });
     return out;
   }
 
@@ -634,6 +653,23 @@ export class RunsService {
   }
 
   /**
+   * A started run resumes only on the repository it started in (BR-10): refused when the project's repository switched
+   * or was disconnected. A run that never started has no stamp and no check. The worker checks again before any token.
+   */
+  private async requireSameRepository(org: OrgContext, run: RunRow): Promise<void> {
+    if (run.codeConnectionId === null || run.repoPath === null) return;
+    const [project] = await withOrg(this.db, org.orgId, (tx) =>
+      tx
+        .select({ codeConnectionId: projects.codeConnectionId, repoPath: projects.repoPath })
+        .from(projects)
+        .where(eq(projects.id, run.projectId))
+        .limit(1),
+    );
+    if (project?.codeConnectionId === run.codeConnectionId && project.repoPath === run.repoPath) return;
+    throw new ConflictException("this run's repository is no longer the project's");
+  }
+
+  /**
    * Resume is a workflow update that is accepted at once (the pod starts afterwards). The DB status and the agent row
    * are cheap pre-checks; the workflow's own validator decides, so a second press while resuming is a 409.
    */
@@ -651,6 +687,7 @@ export class RunsService {
       )
     )
       throw new ConflictException('Only a paused run, or a finished run whose session is still kept, can be resumed');
+    await this.requireSameRepository(org, run);
     const agentId = run.agentId;
     const agent =
       agentId === null

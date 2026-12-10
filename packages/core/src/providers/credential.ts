@@ -8,6 +8,11 @@ export function connectionWebhookSecretName(orgId: string, connectionId: string)
   return `org-${orgId}-connection-${connectionId}-webhook`;
 }
 
+/** Name of the Secret holding the setup values a project typed before the provider redirect, until the connection is made. */
+export function connectSetupSecretName(orgId: string, projectId: string, provider: string): string {
+  return `org-${orgId}-connect-setup-${projectId}-${provider}`;
+}
+
 /** A credential counts as expiring this long before it does, so a call does not start with a token about to lapse. */
 export const REFRESH_WINDOW_MS = 60_000;
 

@@ -20,8 +20,12 @@ describe('UserMappingsService.providerUsers', () => {
       load: () => Promise.resolve({ row: { externalId: 'connecting-member-id' }, directory: () => directory }),
     } as unknown as PluginHost;
     const service = new UserMappingsService({} as unknown as Db, host);
+    // the owner check reads the database; it has its own integration tests
+    const owner = vi.spyOn(service, 'requireConnection').mockResolvedValue();
 
-    await service.providerUsers('org-1', 'conn-1', ' jane ');
+    await service.providerUsers('org-1', 'project-1', 'conn-1', ' jane ');
+
+    expect(owner).toHaveBeenCalledWith('org-1', 'project-1', 'conn-1');
 
     expect(listUsers).toHaveBeenCalledWith(expect.objectContaining({ scope: '', search: 'jane' }));
   });

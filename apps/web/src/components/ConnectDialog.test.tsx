@@ -19,10 +19,15 @@ const props = (over: Partial<ConnectDialogProps> = {}): ConnectDialogProps => ({
   fieldErrors: {},
   formError: null,
   onSubmit: vi.fn(),
-  onRedirect: vi.fn(),
+  onStart: vi.fn(),
   onClose: vi.fn(),
   ...over,
 });
+
+const pem = '-----BEGIN RSA PRIVATE KEY-----\r\nabc\r\n-----END RSA PRIVATE KEY-----\r\n';
+const pemFile = (name = 'harbor-desk.private-key.pem', text = pem) => new File([text], name, { type: 'text/plain' });
+const appDialog = (over: Partial<ConnectDialogProps> = {}) =>
+  props({ provider: github, initialMethod: 'app', ...over });
 
 const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
 
@@ -40,20 +45,122 @@ describe('ConnectDialog', () => {
     render(<ConnectDialog {...props({ provider: github })} />);
     const group = screen.getByRole('radiogroup', { name: 'How should Agent Desk connect?' });
     expect(group).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Install the GitHub App' })).toBeChecked();
-    await userEvent.click(screen.getByRole('radio', { name: 'Use a personal access token' }));
+    expect(screen.getByRole('radio', { name: 'GitHub App' })).toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: 'Personal access token' }));
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(field('Personal access token')).toHaveAttribute('type', 'password');
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
-  it('goes to the provider for a redirect method: Continue calls onRedirect with the method id', async () => {
-    const onRedirect = vi.fn();
+  it('BR-15: a redirect method with no setup has no fields step: Continue starts it at once', async () => {
+    const onStart = vi.fn();
     const onSubmit = vi.fn();
-    render(<ConnectDialog {...props({ provider: github, onRedirect, onSubmit })} />);
+    render(<ConnectDialog {...props({ provider: provider('fake'), onStart, onSubmit })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(onRedirect).toHaveBeenCalledWith('app');
+    expect(onStart).toHaveBeenCalledWith({ provider: 'fake', method: 'install', setup: {} });
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('BR-1: a setup method shows the fields step, the file name after picking, and calls onStart with the setup', async () => {
+    const onStart = vi.fn();
+    render(<ConnectDialog {...props({ provider: github, onStart })} />);
+    expect(screen.getByRole('radio', { name: 'GitHub App' })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onStart).not.toHaveBeenCalled();
+    await userEvent.type(field('App ID'), '123456');
+    await userEvent.type(field('App slug'), 'harbor-desk');
+    await userEvent.upload(field('Private key'), pemFile());
+    expect(await screen.findByText('harbor-desk.private-key.pem')).toBeInTheDocument();
+    expect(field('Private key')).toHaveAccessibleDescription(/harbor-desk\.private-key\.pem/);
+    expect(screen.getByRole('button', { name: 'Continue to GitHub' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
+    expect(onStart).toHaveBeenCalledWith({
+      provider: 'github',
+      method: 'app',
+      setup: {
+        appId: '123456',
+        slug: 'harbor-desk',
+        privateKey: pem,
+        clientId: '',
+        clientSecret: '',
+        webhookSecret: '',
+      },
+    });
+  });
+
+  it('says the key is stored encrypted and never shown again', () => {
+    render(<ConnectDialog {...appDialog()} />);
+    expect(field('Private key')).toHaveAccessibleDescription(/Stored encrypted\. It is never shown again\./);
+  });
+
+  it('BR-2: a missing file, a non-numeric App ID, a non-PEM file and an oversized file give the declared messages', async () => {
+    const onStart = vi.fn();
+    render(<ConnectDialog {...appDialog({ onStart })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
+    expect(screen.getByText('Enter the numeric App ID.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the App slug.')).toBeInTheDocument();
+    expect(screen.getByText('Choose the private key file (.pem) for this App.')).toBeInTheDocument();
+
+    await userEvent.type(field('App ID'), '12ab');
+    await userEvent.type(field('App slug'), 'harbor-desk');
+    await userEvent.upload(field('Private key'), pemFile('notes.pem', 'hello'));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
+    expect(screen.getByText('Enter the numeric App ID.')).toBeInTheDocument();
+    expect(
+      screen.getByText('This file is not a PEM private key. Choose the .pem file GitHub gave you.'),
+    ).toBeInTheDocument();
+    // The file is cleared; App ID and slug stay.
+    expect(screen.queryByText('notes.pem')).toBeNull();
+    expect(field('App ID')).toHaveValue('12ab');
+    expect(field('App slug')).toHaveValue('harbor-desk');
+
+    await userEvent.clear(field('App ID'));
+    await userEvent.type(field('App ID'), '123456');
+    await userEvent.upload(field('Private key'), pemFile('big.pem', `${pem}${' '.repeat(16384)}`));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
+    expect(
+      screen.getByText('This file is not a PEM private key. Choose the .pem file GitHub gave you.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('big.pem')).toBeNull();
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('accepts a PEM with CRLF line ends', async () => {
+    const onStart = vi.fn();
+    render(<ConnectDialog {...appDialog({ onStart })} />);
+    await userEvent.type(field('App ID'), '1');
+    await userEvent.type(field('App slug'), 's');
+    await userEvent.upload(field('Private key'), pemFile());
+    await userEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
+    expect(onStart).toHaveBeenCalledOnce();
+  });
+
+  it('clears the file but keeps the text fields when the server refuses the key', async () => {
+    const { rerender } = render(<ConnectDialog {...appDialog()} />);
+    await userEvent.type(field('App ID'), '123456');
+    await userEvent.type(field('App slug'), 'harbor-desk');
+    await userEvent.upload(field('Private key'), pemFile());
+    expect(await screen.findByText('harbor-desk.private-key.pem')).toBeInTheDocument();
+    rerender(<ConnectDialog {...appDialog({ fieldErrors: { slug: 'This slug does not match the App ID.' } })} />);
+    expect(screen.getByText('This slug does not match the App ID.')).toBeInTheDocument();
+    expect(screen.queryByText('harbor-desk.private-key.pem')).toBeNull();
+    expect(field('App ID')).toHaveValue('123456');
+    expect(field('App slug')).toHaveValue('harbor-desk');
+  });
+
+  it('BR-7: a reconnect opens on the fields with every non-secret field empty', () => {
+    render(<ConnectDialog {...appDialog()} />);
+    expect(field('App ID')).toHaveValue('');
+    expect(field('App slug')).toHaveValue('');
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+  });
+
+  it('while redirecting: fields read only, the button says Continuing to GitHub…', () => {
+    render(<ConnectDialog {...appDialog({ saving: true })} />);
+    expect(field('App ID')).toHaveAttribute('readonly');
+    const busy = screen.getByRole('button', { name: 'Continuing to GitHub…' });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute('aria-busy', 'true');
   });
 
   it('submits the method and what was typed', async () => {

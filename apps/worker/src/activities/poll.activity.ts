@@ -92,16 +92,17 @@ type PollResult = Awaited<ReturnType<BoundBoard['pollEvents']>>;
 
 interface Loaded {
   project: {
-    boardConnectionId: string;
-    codeConnectionId: string;
+    /** Null when the project has no board connection. */
+    boardConnectionId: string | null;
+    /** Null when the project has no repository connection. */
+    codeConnectionId: string | null;
     boardPath: string;
     repoPath: string;
-    provider: Provider;
     pollIntervalSeconds: number;
     codePollIntervalSeconds: number;
   };
   /** The board side's cursor; absent when this call does not poll the board. */
-  board?: { cursor: PollCursorRow };
+  board?: { provider: Provider; cursor: PollCursorRow };
   /** Only a mixed project (board and code on different connections) polls the code connection, when this call polls it. */
   code?: { provider: Provider; cursor: PollCursorRow };
 }
@@ -112,7 +113,7 @@ type PollCursorRow = typeof pollCursors.$inferSelect;
 
 async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeof NO_RUNNABLE_PROJECT> {
   return withOrg(db, input.orgId, async (tx) => {
-    const rows = await tx
+    const [row] = await tx
       .select({
         boardConnectionId: projects.boardConnectionId,
         codeConnectionId: projects.codeConnectionId,
@@ -122,25 +123,28 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
         codeTriggerMode: projects.codeTriggerMode,
         pollIntervalSeconds: projects.pollIntervalSeconds,
         codePollIntervalSeconds: projects.codePollIntervalSeconds,
-        provider: connections.provider,
       })
       .from(projects)
-      .innerJoin(connections, eq(connections.id, projects.boardConnectionId))
       .where(eq(projects.id, input.projectId))
       .limit(1);
-    const row = rows[0];
     if (!row) return NO_RUNNABLE_PROJECT;
+    const providerOf = async (connectionId: string | null): Promise<string | undefined> =>
+      connectionId === null
+        ? undefined
+        : (
+            await tx
+              .select({ provider: connections.provider })
+              .from(connections)
+              .where(eq(connections.id, connectionId))
+          )[0]?.provider;
+    // A side that is not set (null connection) is never polled; a connection that is gone has nothing to poll either.
+    const boardProvider = await providerOf(row.boardConnectionId);
     const mixed = row.codeConnectionId !== row.boardConnectionId;
-    const codeProvider = mixed
-      ? (
-          await tx
-            .select({ provider: connections.provider })
-            .from(connections)
-            .where(eq(connections.id, row.codeConnectionId))
-        )[0]?.provider
-      : undefined;
-    // A mixed project whose code connection is gone has nothing to poll on that side.
-    const available: PollSide[] = mixed && codeProvider !== undefined ? ['board', 'code'] : ['board'];
+    const codeProvider = mixed ? await providerOf(row.codeConnectionId) : undefined;
+    const available: PollSide[] = [
+      ...(boardProvider !== undefined ? (['board'] as const) : []),
+      ...(mixed && codeProvider !== undefined ? (['code'] as const) : []),
+    ];
     // The schedule polls the sides in Polling mode; a final poll polls the named sides. A project with one connection
     // has one mode and its board poll covers both sides, so there either side names the board.
     const sides = available.filter((side) =>
@@ -163,11 +167,12 @@ async function load(db: Db, input: PollInput, now: Date): Promise<Loaded | typeo
         codeConnectionId: row.codeConnectionId,
         boardPath: row.boardPath,
         repoPath: row.repoPath,
-        provider: Provider.parse(row.provider),
         pollIntervalSeconds: row.pollIntervalSeconds,
         codePollIntervalSeconds: row.codePollIntervalSeconds,
       },
-      ...(boardCursor ? { board: { cursor: boardCursor } } : {}),
+      ...(boardProvider !== undefined && boardCursor
+        ? { board: { provider: Provider.parse(boardProvider), cursor: boardCursor } }
+        : {}),
       ...(codeProvider !== undefined && codeCursor
         ? { code: { provider: Provider.parse(codeProvider), cursor: codeCursor } }
         : {}),
@@ -210,10 +215,10 @@ async function pollSide(
   let result: PollResult;
   try {
     // The host marks the connection revoked on a reauth; a plugin that was removed cannot be loaded (back-off).
-    const bound = await deps.host.load(
-      input.orgId,
-      side === 'board' ? project.boardConnectionId : project.codeConnectionId,
-    );
+    const connectionId = side === 'board' ? project.boardConnectionId : project.codeConnectionId;
+    // `load` only offers a side that has a connection, so this is a type guard, not a path.
+    if (connectionId === null) return 'skipped';
+    const bound = await deps.host.load(input.orgId, connectionId);
     if (!bound) return failBackoff();
     result =
       side === 'board'
@@ -324,14 +329,20 @@ export async function pollOnce(deps: PollDeps, input: PollInput): Promise<PollOu
     return outcome;
   };
   const boardOutcome = loaded.board
-    ? await run('board', loaded.board.cursor, project.provider, project.pollIntervalSeconds)
+    ? await run('board', loaded.board.cursor, loaded.board.provider, project.pollIntervalSeconds)
     : undefined;
+  // A board whose connection needs a reconnect has paused only itself: the repository side is its own connection and
+  // keeps taking pull request commands (BR-46). Any other board pause (a rate limit) holds the whole tick.
+  const boardNeedsReconnect =
+    typeof boardOutcome === 'object' && 'pause' in boardOutcome && boardOutcome.pause === 'token_revoked';
   // The code side keeps its own cursor, back-off and rate-limit window. When the board is polled too, the code outcome
   // never pauses the schedule: the board keeps ticking while the code host is limited or failing. When it is the only
   // polled side, its pause is the schedule's pause.
-  if (loaded.code && !(boardOutcome !== undefined && isPause(boardOutcome))) {
+  if (loaded.code && !(boardOutcome !== undefined && isPause(boardOutcome) && !boardNeedsReconnect)) {
+    // (`boardOutcome` is a pause here only when it needs a reconnect.)
     const codeOutcome = await run('code', loaded.code.cursor, loaded.code.provider, project.codePollIntervalSeconds);
     if (boardOutcome === undefined) return codeOutcome;
+    if (boardNeedsReconnect) return isPause(codeOutcome) ? boardOutcome : 'ok';
   }
   return boardOutcome ?? 'ok';
 }

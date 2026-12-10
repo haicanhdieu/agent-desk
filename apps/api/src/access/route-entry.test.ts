@@ -24,11 +24,18 @@ describe('routeEntryFor', () => {
     expect(routeEntryFor('HEAD', '/api/projects/:projectId')).toMatchObject({ kind: 'route', key: 'projects.get' });
     expect(routeEntryFor('HEAD', '/api/runs/:runId/cancel')).toEqual({ kind: 'unknown' });
   });
-  it('maps the install callback to connections.install', () => {
+  it('maps the install callback to a user-scope entry: the project is only in the signed state', () => {
     expect(routeEntryFor('GET', '/api/connections/:provider/callback')).toEqual({
       kind: 'route',
-      key: 'connections.install',
-      entry: routeAccess['connections.install'],
+      key: 'projectConnections.requestsCreate',
+      entry: { scope: 'user' },
+    });
+  });
+  it('mounts the project connection request route with its project-level entry', () => {
+    expect(routeEntryFor('POST', '/api/projects/:projectId/connection-requests')).toEqual({
+      kind: 'route',
+      key: 'projectConnections.requestsCreate',
+      entry: { scope: 'project', permission: 'connection:create', param: 'projectId' },
     });
   });
   it('treats the removed account link callback as unknown', () => {

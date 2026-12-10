@@ -1,6 +1,7 @@
 import { setupWorker } from 'msw/browser';
 import { z } from 'zod';
 import { autoResumeEventFixtures, autoResumeRunFixtures } from '../dto/autoResumeRuns';
+import { ids } from '../dto/ids';
 import { lifecycleEventFixtures, lifecycleRunFixtures } from '../dto/lifecycleRuns';
 import { AGENT_MODELS_SCENARIO_KEY, type AgentModelsScenario } from './agentModels';
 import { AGENT_SCENARIO_KEY, parseAgentScenario } from './agentScenarios';
@@ -10,13 +11,14 @@ import { mockDb } from './db';
 import { applyMockLists, MOCK_LISTS_KEY, mockListHandlers, parseMockLists } from './e2eLists';
 import { handlers, PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from './handlers';
 import { HOLD_KEY, holdHandlers, parseHoldConfig, type HeldRead, type ReadMode } from './holdScenarios';
-import { GITHUB_SYNC_SCENARIO_KEY, GithubSyncScenario } from './githubSync';
 import { PR_STATES_SCENARIO_KEY } from './prStates';
 import { PROFILE_SCENARIO_KEY, parseProfileScenario } from './profile';
 import {
   BOARD_SETUP_SCENARIO_KEY,
   LEGACY_RECONNECT_SCENARIO_KEY,
+  PROJECT_CONNECTIONS_SCENARIO_KEY,
   StoredBoardSetupScenario,
+  StoredProjectConnectionsScenario,
   UNINSTALLED_PROVIDER_SCENARIO_KEY,
 } from './connections';
 import { SKILL_LINK_GAPS_KEY, SKILL_REVIEW_KEY } from './skillReview';
@@ -142,6 +144,18 @@ function loadUninstalledProvider(): void {
     if (sessionStorage.getItem(UNINSTALLED_PROVIDER_SCENARIO_KEY) === '1') scenarios.connectionsUninstalledProvider();
   } catch {
     // Storage blocked: every provider stays installed.
+  }
+}
+
+/** A stored project connections scenario (TC-12.1 and the Connections page specs) seeds the default project's connections and sides; anything else is ignored. */
+function loadProjectConnections(): void {
+  try {
+    const raw = sessionStorage.getItem(PROJECT_CONNECTIONS_SCENARIO_KEY);
+    if (raw === null) return;
+    const parsed = StoredProjectConnectionsScenario.safeParse(raw);
+    if (parsed.success) scenarios.projectConnections(parsed.data, ids.project.invoicerApi);
+  } catch {
+    // Storage blocked: the project keeps its seeded connections.
   }
 }
 
@@ -287,22 +301,9 @@ function loadHold(): void {
   window.__mockRead = hold.setRead;
 }
 
-function loadGithubSync(): void {
-  try {
-    const raw = sessionStorage.getItem(GITHUB_SYNC_SCENARIO_KEY);
-    if (raw === null) return;
-    const parsed = GithubSyncScenario.safeParse(raw);
-    if (parsed.success) scenarios.githubSync(parsed.data);
-  } catch {
-    // Storage blocked: sync answers normally.
-  }
-}
-
 function saveAuth(): void {
   try {
     sessionStorage.setItem(AUTH_KEY, JSON.stringify(mockDb.auth));
-    // The GitHub sign-in reloads the page; once it has cleared the sync failure, the reload must not bring it back.
-    if (mockDb.state.githubSyncScenario === undefined) sessionStorage.removeItem(GITHUB_SYNC_SCENARIO_KEY);
   } catch {
     // Storage blocked: auth state just won't survive a reload.
   }
@@ -322,12 +323,12 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadBoardSetup();
     loadUninstalledProvider();
     loadLegacyReconnect();
+    loadProjectConnections();
     loadProjectConnectionMissing();
     loadAgentModels();
     loadAgents();
     loadPrStates();
     loadProfile();
-    loadGithubSync();
     loadSkillReview();
     loadSkillLinkGaps();
     // Runs in the terminal lifecycle states (pausing, crashed, resume failed, resumed), for the mocked e2e specs.

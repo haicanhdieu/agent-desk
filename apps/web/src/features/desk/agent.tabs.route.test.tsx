@@ -152,9 +152,11 @@ describe('Repository and board destination', () => {
     const area = await screen.findByRole('region', { name: 'Repository and board' });
     expect(within(area).getByText('Where agents write code.')).toBeInTheDocument();
     expect(within(area).getByText('Where commands come from.')).toBeInTheDocument();
-    expect(within(area).getByText('GitHub, harbor-labs')).toBeInTheDocument();
+    expect(within(area).getAllByText('GitHub').length).toBeGreaterThan(0);
+    expect(within(area).getAllByText('harbor-labs').length).toBeGreaterThan(0);
     expect(within(area).getByText('harbor-labs/invoicer-api')).toBeInTheDocument();
-    expect(within(area).getByText('Jira, ops-bot')).toBeInTheDocument();
+    expect(within(area).getByText('Jira')).toBeInTheDocument();
+    expect(within(area).getByText('ops-bot')).toBeInTheDocument();
     expect(within(area).getByText('OPS')).toBeInTheDocument();
     expect(within(area).getByText('Needs reconnect')).toBeInTheDocument();
     expect(within(area).getByRole('radio', { name: 'Webhook' })).toBeInTheDocument();
@@ -235,6 +237,31 @@ describe('Repository and board destination, trigger mode per side', () => {
     await waitFor(() => expect(sent[0]?.body).toEqual({ triggerMode: 'polling', pollIntervalSeconds: 600 }));
   });
 
+  it('Register again on a failed Webhook side asks the API to check, then the warning clears (TC-41.1)', async () => {
+    let registered = false;
+    serveConnection(() =>
+      sideDto({
+        registration: registered
+          ? { status: 'registered', reason: null, checkedAt: '2026-11-12T14:05:00.000Z' }
+          : { status: 'failed', reason: 'no_permission', checkedAt: '2026-11-12T14:00:00.000Z' },
+        code: null,
+      }),
+    );
+    let asked = 0;
+    server.use(
+      routeHandler('projects.pollNow', async () => {
+        asked += 1;
+        registered = true;
+        return new Response(null, { status: 202 });
+      }),
+    );
+    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    expect(await screen.findByText('GitHub: hook is not working')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Register again' }));
+    await waitFor(() => expect(screen.queryByText('GitHub: hook is not working')).not.toBeInTheDocument());
+    expect(asked).toBe(1);
+  });
+
   it('a 400 with /codeTriggerMode shows the error under the Repository row and restores the saved mode', async () => {
     serveConnection(() => ({ ...sideDto(), code: pollingSide() }));
     const { user } = await open(
@@ -274,7 +301,7 @@ describe('Repository and board destination, trigger mode per side', () => {
       code: null,
     }));
     await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
-    expect(await screen.findByText('No webhook on GitHub')).toBeInTheDocument();
+    expect(await screen.findByText('GitHub: hook is not working')).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Polling' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Switch to polling' })).not.toBeInTheDocument();
   });
@@ -493,5 +520,39 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
     act(() => setViewportWidth(1280));
     expect(screen.getByLabelText('Name')).toHaveValue('Typed name');
     expect(screen.getByLabelText('Subscription token')).toHaveValue('fake-token-0123456789');
+  });
+});
+
+describe('Repository and board destination, gating with connection:read', () => {
+  const withoutConnectionRead = () => {
+    const access = tenantAccessFixtures.admin;
+    server.use(
+      routeHandler('me.access', async () =>
+        Response.json({
+          ...access,
+          assignments: access.assignments.map((a) => ({
+            ...a,
+            permissions: a.permissions.filter((l) => l.permission !== 'connection:read'),
+          })),
+        }),
+      ),
+    );
+  };
+
+  it('without connection:read the item is gone, ?tab=github shows Agents and no connection is read', async () => {
+    withoutConnectionRead();
+    const gets = logGets();
+    await open(`${agentPage}?tab=github`);
+    expect(within(menu()).queryByRole('link', { name: 'Repository and board' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Agents list' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Repository and board' })).not.toBeInTheDocument();
+    expect(gets.filter((p) => p === `/api/projects/${projectId}/connections`)).toEqual([]);
+  });
+
+  it('with connection:read the item opens the panel and the project connections are read', async () => {
+    const gets = logGets();
+    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    await screen.findByRole('region', { name: 'Repository and board' });
+    await waitFor(() => expect(gets).toContain(`/api/projects/${projectId}/connections`));
   });
 });

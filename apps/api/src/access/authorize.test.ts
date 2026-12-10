@@ -67,7 +67,6 @@ const table: [RouteKey, ...PreTarget[]][] = [
   // project-list: held somewhere
   ['projects.list', A, A, A, A, F],
   // org: held somewhere and can() at org scope
-  ['connections.list', F, F, F, A, F],
   ['projects.create', F, F, F, A, F],
   // project: held somewhere then the target is looked up
   ['runs.get', N, N, N, N, F],
@@ -76,6 +75,10 @@ const table: [RouteKey, ...PreTarget[]][] = [
   // Desk configuration reads: a viewer or member holds none (issue 216)
   ['agents.get', F, F, N, N, F],
   ['setupScript.get', F, F, N, N, F],
+  // project connection routes: a project-scope admin holds the permission somewhere, a member or viewer never
+  ['projectConnections.list', F, F, N, N, F],
+  ['projectConnections.connect', F, F, N, N, F],
+  ['projectConnections.userMappingsList', F, F, N, N, F],
   // org-admin: any of anyOf held somewhere
   ['assignments.create', F, F, A, A, F],
   ['roles.list', F, F, A, A, F],
@@ -94,7 +97,7 @@ describe('preTargetDecision', () => {
   );
 
   it('a project-scope grant does not satisfy an org-level permission', () => {
-    expect(preTargetDecision(entryOf('connections.list'), cast['project admin on P1']!)).toBe('forbidden');
+    expect(preTargetDecision(entryOf('projects.create'), cast['project admin on P1']!)).toBe('forbidden');
   });
 
   it('an own-only line counts as held somewhere for a project route', () => {
@@ -103,7 +106,7 @@ describe('preTargetDecision', () => {
 
   it('a grant whose lines are all unknown to the entry never allows', () => {
     const empty = access(grant('custom', ORG, []));
-    for (const key of ['projects.list', 'connections.list', 'runs.get', 'assignments.create'] as const) {
+    for (const key of ['projects.list', 'projects.create', 'runs.get', 'assignments.create'] as const) {
       expect(preTargetDecision(entryOf(key), empty)).toBe('forbidden');
     }
   });
@@ -127,6 +130,12 @@ describe('targetDecision', () => {
   it('is forbidden for a visible project where the caller lacks the permission', () => {
     expect(targetDecision(entry('rule:update'), viewerAdminOnP1, { projectId: P2 })).toBe('forbidden');
     expect(targetDecision(entry('rule:update'), viewerAdminOnP1, { projectId: P1 })).toBe('allow');
+  });
+
+  it('a project-scope admin grant allows connection:read on its project and not on another', () => {
+    const admin = cast['project admin on P1']!;
+    expect(targetDecision(entry('connection:read'), admin, { projectId: P1 })).toBe('allow');
+    expect(targetDecision(entry('connection:read'), admin, { projectId: P2 })).toBe('not-found');
   });
 
   it('is forbidden for a member on a run someone else owns', () => {

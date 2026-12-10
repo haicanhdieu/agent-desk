@@ -58,21 +58,30 @@ export class UserMappingsService {
     @Inject(PLUGIN_HOST) private readonly host: PluginHost,
   ) {}
 
-  /** The connection exists in the org (404 otherwise, also for another org's id). */
-  private async requireConnection(orgId: string, connectionId: string): Promise<void> {
+  /**
+   * The connection exists in the org and is owned by the route's project (404 otherwise, also for another org's id
+   * and for another project's connection).
+   */
+  async requireConnection(orgId: string, projectId: string, connectionId: string): Promise<void> {
     const found = await withOrg(this.db, orgId, async (tx) => {
       const [row] = await tx
         .select({ id: connections.id })
         .from(connections)
-        .where(and(eq(connections.orgId, orgId), eq(connections.id, connectionId)))
+        .where(
+          and(
+            eq(connections.orgId, orgId),
+            eq(connections.id, connectionId),
+            eq(connections.ownerProjectId, projectId),
+          ),
+        )
         .limit(1);
       return row !== undefined;
     });
     if (!found) throw new NotFoundException('Connection not found');
   }
 
-  async list(orgId: string, connectionId: string, q: PageQuery): Promise<Page<UserMappingDto>> {
-    await this.requireConnection(orgId, connectionId);
+  async list(orgId: string, projectId: string, connectionId: string, q: PageQuery): Promise<Page<UserMappingDto>> {
+    await this.requireConnection(orgId, projectId, connectionId);
     const { limit, offset } = pageWindow(q);
     return withOrg(this.db, orgId, async (tx) => {
       const where = and(eq(providerUserMappings.orgId, orgId), eq(providerUserMappings.connectionId, connectionId));
@@ -118,9 +127,11 @@ export class UserMappingsService {
   async create(
     orgId: string,
     actorUserId: string,
+    projectId: string,
     connectionId: string,
     body: CreateUserMappingRequest,
   ): Promise<UserMappingDto> {
+    await this.requireConnection(orgId, projectId, connectionId);
     const bound = await this.host.load(orgId, connectionId);
     if (!bound) throw new NotFoundException('Connection not found');
     const notMember = unprocessable('/userId', USER_NOT_MEMBER);
@@ -167,6 +178,7 @@ export class UserMappingsService {
           targetType: 'connection',
           targetId: connectionId,
           payload: { mappingId: row.id, providerUserId: row.providerUserId, userId: row.userId },
+          projectIds: [projectId],
         });
         return toDto(row, who);
       });
@@ -181,8 +193,14 @@ export class UserMappingsService {
   }
 
   /** 404 for an unknown connection, and for a mapping of another org or another connection. */
-  async remove(orgId: string, actorUserId: string, connectionId: string, mappingId: string): Promise<void> {
-    await this.requireConnection(orgId, connectionId);
+  async remove(
+    orgId: string,
+    actorUserId: string,
+    projectId: string,
+    connectionId: string,
+    mappingId: string,
+  ): Promise<void> {
+    await this.requireConnection(orgId, projectId, connectionId);
     await withOrg(this.db, orgId, async (tx) => {
       const [row] = await tx
         .delete(providerUserMappings)
@@ -203,12 +221,19 @@ export class UserMappingsService {
         targetType: 'connection',
         targetId: connectionId,
         payload: { mappingId: row.id, providerUserId: row.providerUserId, userId: row.userId },
+        projectIds: [projectId],
       });
     });
   }
 
   /** At most 50 people the provider lists for `search`; bots and app accounts are never returned by a directory. */
-  async providerUsers(orgId: string, connectionId: string, search: string | undefined): Promise<ProviderUsersResponse> {
+  async providerUsers(
+    orgId: string,
+    projectId: string,
+    connectionId: string,
+    search: string | undefined,
+  ): Promise<ProviderUsersResponse> {
+    await this.requireConnection(orgId, projectId, connectionId);
     const bound = await this.host.load(orgId, connectionId);
     if (!bound) throw new NotFoundException('Connection not found');
     const directory = bound.directory();

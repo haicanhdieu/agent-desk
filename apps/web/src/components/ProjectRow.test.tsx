@@ -30,3 +30,28 @@ describe('ProjectRow warning row', () => {
     expect(screen.queryByRole('link', { name: /Switch to polling/ })).toBeNull();
   });
 });
+
+describe('ProjectRow without a repository', () => {
+  const bare = { ...warning, repo: '' };
+
+  it('shows "No repository connected" and a Connect link when connectHref is given', () => {
+    renderRow({ project: bare, connectHref: '/o/harbor/p/api/desk/connections' });
+    expect(screen.getByText('No repository connected')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: `Connect a repository for ${bare.name}` })).toHaveAttribute(
+      'href',
+      '/o/harbor/p/api/desk/connections',
+    );
+  });
+
+  it('BR-58: a viewer sees the text and no Connect link', () => {
+    renderRow({ project: bare });
+    expect(screen.getByText('No repository connected')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Connect/ })).toBeNull();
+  });
+
+  it('names the status column "Connection"', () => {
+    renderRow();
+    expect(document.querySelector('[data-label="Connection"]')).not.toBeNull();
+    expect(document.querySelector('[data-label="GitHub"]')).toBeNull();
+  });
+});

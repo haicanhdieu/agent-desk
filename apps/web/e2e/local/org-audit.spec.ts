@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { AuditEntryDto, MemberDto, OrgDto, ProjectDto, pageOf } from '@agentdesk/contracts';
+import { AuditEntryDto, MemberDto, OrgDto, pageOf } from '@agentdesk/contracts';
 import {
   API,
   acceptViaApi,
@@ -11,7 +11,7 @@ import {
   type InviteScope,
   type RoleKey,
 } from './helpers';
-import { REPO_P1, REPO_P2, disposeSecondOrg, installFake, roleIdsOf, secondOrg, type Actor } from './rbac-cast';
+import { REPO_P1, REPO_P2, disposeSecondOrg, createFakeProject, roleIdsOf, secondOrg, type Actor } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
@@ -381,15 +381,8 @@ async function pendingInvitation(w: World, email: string, role: RoleKey): Promis
 
 /** Two projects of the world's org on the fake connection, made as O; `both` is their names sorted, as the log lists them. */
 async function twoProjects(w: World): Promise<{ ids: string[]; names: string[]; both: string }> {
-  const connectionId = await installFake(w.o);
   const create = async (repoPath: string): Promise<{ id: string; name: string }> =>
-    ProjectDto.parse(
-      await ok(
-        await w.o.api.post('/api/projects', { data: { connectionId, repoPath, triggerMode: 'webhook' } }),
-        201,
-        `create project ${repoPath}`,
-      ),
-    );
+    createFakeProject(w.o, { repoPath, triggerMode: 'webhook' });
   const projects = [await create(REPO_P1), await create(REPO_P2)];
   const names = projects.map((p) => p.name).sort((x, y) => x.localeCompare(y));
   return { ids: projects.map((p) => p.id), names, both: names.join(', ') };

@@ -31,18 +31,23 @@ beforeAll(async () => {
   db = createDb(pgx.appUrl);
   await inOrg(async (c) => {
     await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'wire', 'wire', now())`, [ORG]);
-    const conn = await c.query<{ id: string }>(
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'fake', '{"code":true,"board":true}', 'fake-wire', 'dev') returning id`,
-      [ORG],
-    );
-    const connectionId = conn.rows[0]?.id ?? '';
     const project = await c.query<{ id: string }>(
       `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-       values ($1, 'wire-p', 'dev/wire', $2, $2) returning id`,
-      [ORG, connectionId],
+       values ($1, 'wire-p', '', null, null) returning id`,
+      [ORG],
     );
     projectId = project.rows[0]?.id ?? '';
+    const conn = await c.query<{ id: string }>(
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+       values ($1, 'fake', '{"code":true,"board":true}', 'fake-wire', 'dev', $2) returning id`,
+      [ORG, projectId],
+    );
+    const connectionId = conn.rows[0]?.id ?? '';
+    await c.query(
+      `update projects set repo_path = 'dev/wire', board_path = 'dev/wire', code_connection_id = $2,
+         board_connection_id = $2 where id = $1`,
+      [projectId, connectionId],
+    );
     const run = await c.query<{ id: string }>(
       `insert into runs (org_id, project_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref, trigger_source,
                          status, reserved_cpu_millicores, reserved_memory_mib)

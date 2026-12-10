@@ -1,6 +1,12 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { ConnectionDto, ProjectConnectionDto, ProjectDto, RunListResponse } from '@agentdesk/contracts';
+import {
+  ConnectionDto,
+  ConnectStartResponse,
+  ProjectConnectionDto,
+  ProjectDto,
+  RunListResponse,
+} from '@agentdesk/contracts';
 import { z } from 'zod';
 import {
   AMPLE_LIMITS,
@@ -8,13 +14,12 @@ import {
   FAKE_BOARD_SITE,
   addFakeBoardTicket,
   asPlatformAdmin,
-  connectFake,
-  connectFakeBoard,
   createOrg,
   createProjectWith,
   fakeBoardExternalId,
   finishFakeAuthorize,
   inviteAndSignIn,
+  listConnections,
   mapProviderUser,
   newProviderUser,
   ok,
@@ -66,7 +71,6 @@ interface World {
   memberHandle: string;
   /** The member's provider user on the connection a comment of that provider comes from. */
   memberAccounts: Record<'fake' | 'fake-board', { providerUserId: string; providerLogin: string }>;
-  viewer: Actor;
   /** P1: the board connection is `fake-board`, saved with `secret`. */
   p1: Board & { email: string; secret: string; codeSecret: string };
   /** P2: a second `fake` app-install connection, `account` is its fake account number. */
@@ -111,7 +115,7 @@ test.beforeAll(async ({ browser, request }) => {
   const join = async (
     who: string,
     orgId: string,
-    roleKey: 'admin' | 'member' | 'viewer',
+    roleKey: 'admin' | 'member',
   ): Promise<Actor & { handle: string; userId: string }> => {
     const ctx = await browser.newContext();
     contexts.push(ctx);
@@ -126,38 +130,43 @@ test.beforeAll(async ({ browser, request }) => {
     await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
     const admin = await join('admin', org.id, 'admin');
     const member = await join('member', org.id, 'member');
-    const viewer = await join('viewer', org.id, 'viewer');
 
     // P1: code on `fake`, board on `fake-board` with a known secret.
     const email = `health-${tag}@board.test`;
     const secret = `fake-secret-health-${randomBytes(6).toString('hex')}`;
     const codeAccount = randomInt(100_000, 999_999);
-    const code = await connectFake(admin.page, 'app', codeAccount);
-    const board = await connectFakeBoard(admin.page, { site: FAKE_BOARD_SITE, email, apiKey: secret });
     const p1 = await createProjectWith(admin.page, {
-      code,
+      connect: { method: 'app', account: codeAccount },
       repo: 'dev/demo',
-      board,
-      boardPath: 'dev/demo-2',
+      board: { path: 'dev/demo-2', fields: { site: FAKE_BOARD_SITE, email, apiKey: secret } },
       // Webhook deliveries reach a side only when it is saved Webhook: both sides, explicitly.
       triggerMode: 'webhook',
       codeTriggerMode: 'webhook',
     });
+    const board = p1.board;
     // The code side is an app install: its webhook is the app's own, so it records no hook of its own to wait for.
     await waitForSideRegistration(admin.page, p1.projectId, 'board', 'registered');
     await giveAgent(admin.page, p1.projectId);
 
     // P2: a second app-install connection (the provider has no person connect method any more).
     const account = randomInt(100_000, 999_999);
-    const person = await connectFake(admin.page, 'app', account);
-    const p2 = await createProjectWith(admin.page, { code: person, repo: 'dev/demo-3', triggerMode: 'webhook' });
+    const p2 = await createProjectWith(admin.page, {
+      connect: { method: 'app', account },
+      repo: 'dev/demo-3',
+      triggerMode: 'webhook',
+    });
+    const person = p2.code;
     await giveAgent(admin.page, p2.projectId, 'code-review');
 
     // A comment starts a run only as a provider user mapped to the member on the connection it comes from. Mapped now,
     // while both connections work: the tests below revoke them.
-    const mapMember = async (connectionId: string): Promise<{ providerUserId: string; providerLogin: string }> => {
+    const mapMember = async (
+      projectId: string,
+      connectionId: string,
+    ): Promise<{ providerUserId: string; providerLogin: string }> => {
       const account = newProviderUser();
       await mapProviderUser(admin.page.request, {
+        projectId,
         connectionId,
         providerUserId: account.providerUserId,
         login: account.providerLogin,
@@ -165,7 +174,10 @@ test.beforeAll(async ({ browser, request }) => {
       });
       return account;
     };
-    const memberAccounts = { 'fake-board': await mapMember(board.id), fake: await mapMember(person.id) };
+    const memberAccounts = {
+      'fake-board': await mapMember(p1.projectId, board.id),
+      fake: await mapMember(p2.projectId, person.id),
+    };
 
     world = {
       memberAccounts,
@@ -174,7 +186,6 @@ test.beforeAll(async ({ browser, request }) => {
       admin,
       member,
       memberHandle: member.handle,
-      viewer,
       p1: {
         connection: board,
         projectId: p1.projectId,
@@ -206,55 +217,32 @@ test.afterAll(async () => {
   // Leave nothing revoked behind on the machine's fake provider.
   await restoreConnection(done.admin.page, done.p1.externalId).catch(() => null);
   await restoreConnection(done.admin.page, done.p2.externalId).catch(() => null);
-  await Promise.all([done.admin, done.member, done.viewer].map((a) => a.ctx.close().catch(() => null)));
+  await Promise.all([done.admin, done.member].map((a) => a.ctx.close().catch(() => null)));
   await done.pa.dispose();
 });
 
-const connectionsUrl = (): string => `/o/${w().slug}/settings/connections`;
-const projectUrl = (projectId: string): string => `/o/${w().slug}/p/${projectId}/runs`;
-const connected = (page: Page): Locator => page.getByRole('region', { name: 'Connected' });
-/** The rows of one provider under "Connected" (the row is named "<Provider> connection"). */
-const rows = (page: Page, name: string): Locator =>
-  connected(page).getByRole('listitem', { name: `${name} connection`, exact: true });
-const dialogOf = (page: Page, name: string): Locator =>
-  page.getByRole('dialog', { name: `Connect ${name}`, exact: true });
-const needsReconnectText = (provider: string): string =>
-  `${provider} no longer accepts this connection. Reconnect it to keep runs starting.`;
-/** The project banner for a connection that needs a person. */
-const reconnectBanner = (page: Page): Locator => page.getByRole('status').filter({ hasText: 'Needs reconnect' });
-
-async function openConnections(page: Page): Promise<void> {
-  await page.goto(connectionsUrl());
-  await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Connected' })).toBeVisible();
-}
-
-/** The connection row of the board connection (`fake-board`, by its account email) or of a `fake` account. */
-const boardRow = (page: Page): Locator => rows(page, 'Fake Board').filter({ hasText: w().p1.email });
-const personRow = (page: Page): Locator => rows(page, 'Fake').filter({ hasText: `Fake account ${w().p2.account}` });
-
-/** The API's view of a connection's health, polled until `health` (the stack checks a connection when it is read). */
 /**
  * A connection reads Needs reconnect once a call to its provider is refused. A project saved Webhook on both sides makes
- * no such call by itself (only a Polling side is polled), so the case lets the provider be asked, as the setup wizard
- * does when it lists the repositories or boards of the connection, and the refusal is recorded.
+ * no such call by itself (only a Polling side is polled), so the case lets the provider be asked, as the Repository and
+ * board sections do when they list the repositories or boards of the connection, and the refusal is recorded.
  */
-async function noticeRevocation(page: Page, id: string, list: 'boards' | 'repos'): Promise<void> {
-  const res = await page.request.get(`/api/connections/${id}/${list}`);
+async function noticeRevocation(page: Page, projectId: string, id: string, list: 'boards' | 'repos'): Promise<void> {
+  const res = await page.request.get(`/api/projects/${projectId}/connections/${id}/${list}`);
   expect(res.ok(), 'the revoked connection is refused by its provider').toBe(false);
 }
 
-async function waitForHealth(page: Page, id: string, health: ConnectionDto['health']): Promise<void> {
+/** The API's view of a connection's health, polled until `health` (the stack checks a connection when it is read). */
+async function waitForHealth(
+  page: Page,
+  projectId: string,
+  id: string,
+  health: ConnectionDto['health'],
+): Promise<void> {
   await expect
-    .poll(
-      async () => {
-        const list = z
-          .array(ConnectionDto)
-          .parse(await ok(await page.request.get('/api/connections'), 200, 'connections'));
-        return list.find((c) => c.id === id)?.health;
-      },
-      { timeout: 30_000, intervals: [500, 1000, 2000] },
-    )
+    .poll(async () => (await listConnections(page, projectId)).find((c) => c.id === id)?.health, {
+      timeout: 30_000,
+      intervals: [500, 1000, 2000],
+    })
     .toBe(health);
 }
 
@@ -280,13 +268,10 @@ async function sideProject(code: Mode, board: Mode): Promise<SideProject> {
   const account = randomInt(100_000, 999_999);
   const email = `health-side-${randomBytes(3).toString('hex')}@board.test`;
   const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
-  const codeConn = await connectFake(admin.page, 'app', account);
-  const boardConn = await connectFakeBoard(admin.page, { email, apiKey });
-  const { projectId } = await createProjectWith(admin.page, {
-    code: codeConn,
+  const { projectId, board: boardConn } = await createProjectWith(admin.page, {
+    connect: { method: 'app', account },
     repo: SIDE_REPO,
-    board: boardConn,
-    boardPath: SIDE_BOARD,
+    board: { path: SIDE_BOARD, fields: { email, apiKey } },
     triggerMode: board,
     codeTriggerMode: code,
   });
@@ -309,7 +294,7 @@ async function sideProject(code: Mode, board: Mode): Promise<SideProject> {
 
 /** Reconnects the board connection with its saved key: the webhook check runs again for its Webhook sides. */
 async function reconnectBoardByKey(p: SideProject): Promise<void> {
-  const res = await w().admin.page.request.post(`/api/connections/${p.boardId}/reconnect`, {
+  const res = await w().admin.page.request.put(`/api/projects/${p.id}/connections/${p.boardId}/credential`, {
     data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey } },
   });
   expect([200, 201], await res.text()).toContain(res.status());
@@ -603,18 +588,6 @@ async function postedOn(page: Page, boardPath: string, ticketRef: string): Promi
   return PostedList.parse(await ok(res, 200, 'posted comments')).map((c) => c.body);
 }
 
-/** Presses Reconnect on a `fake-board` row and completes the same form again. */
-async function reconnectBoard(page: Page): Promise<void> {
-  await openConnections(page);
-  await boardRow(page).getByRole('button', { name: 'Reconnect', exact: true }).click();
-  const dialog = dialogOf(page, 'Fake Board');
-  await dialog.getByLabel('Site', { exact: true }).fill(FAKE_BOARD_SITE);
-  await dialog.getByLabel('Email', { exact: true }).fill(w().p1.email);
-  await dialog.getByLabel('API key', { exact: true }).fill(w().p1.secret);
-  await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
-  await expect(dialog).toBeHidden();
-}
-
 test('TC-11.2: a saved secret appears nowhere in the run log or the transcript of a run on that connection', async () => {
   const { admin, p1, member } = w();
   const ticketRef = await newTicket(admin.page, 'fake-board', p1.boardPath, 'secret');
@@ -649,27 +622,14 @@ test('TC-11.2: a saved secret appears nowhere in the run log or the transcript o
   expect(JSON.stringify(events)).not.toContain(p1.secret);
 });
 
-test('TC-4.1: a revoked connection shows Needs reconnect with a Reconnect button, and its project a banner', async () => {
-  const { admin, p1 } = w();
-  await revokeConnection(admin.page, p1.externalId);
-  await noticeRevocation(admin.page, p1.connection.id, 'boards');
-  await waitForHealth(admin.page, p1.connection.id, 'needs_reconnect');
-
-  await openConnections(admin.page);
-  const row = boardRow(admin.page);
-  await expect(row).toContainText('Needs reconnect');
-  await expect(row).toContainText(needsReconnectText('Fake Board'));
-  await expect(row.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
-
-  await admin.page.goto(projectUrl(p1.projectId));
-  const banner = reconnectBanner(admin.page);
-  await expect(banner).toBeVisible();
-  await expect(banner).toContainText(needsReconnectText('Fake Board'));
-  await expect(banner.getByRole('link', { name: 'Open Connections' })).toBeVisible();
-});
-
 test('TC-4.2: a command comment on a project whose connection is revoked starts no run and posts no reply', async () => {
   const { admin, p1 } = w();
+  // The provider revokes the board connection; the project's connection list reads Needs reconnect (TC-4.1 and TC-5.3
+  // drove the retired org page; the project Connections page is covered by the mock specs of tasks 20 to 22).
+  await revokeConnection(admin.page, p1.externalId);
+  await noticeRevocation(admin.page, p1.projectId, p1.connection.id, 'boards');
+  await waitForHealth(admin.page, p1.projectId, p1.connection.id, 'needs_reconnect');
+
   const before = await runCount(admin.page, p1.projectId);
   const ticketRef = await newTicket(admin.page, 'fake-board', p1.boardPath, 'revoked');
   const result = await comment(admin.page, {
@@ -686,55 +646,17 @@ test('TC-4.2: a command comment on a project whose connection is revoked starts 
   expect(await postedOn(admin.page, p1.boardPath, ticketRef)).toEqual([]);
 });
 
-test('TC-4.3: a viewer is offered no Reconnect button and cannot read the connections', async () => {
-  const { viewer } = w();
-  await viewer.page.goto(connectionsUrl());
-  await expect(viewer.page.getByRole('heading', { name: "You don't have access", level: 1 })).toBeVisible();
-  await expect(viewer.page.getByRole('button', { name: 'Reconnect' })).toHaveCount(0);
-  const res = await viewer.page.request.get('/api/connections');
-  expect(res.status(), await res.text()).toBe(403);
-});
-
-test('TC-5.3: the row menu of a Needs reconnect connection has the single item Reconnect, and no run starts meanwhile', async () => {
-  const { admin, p1 } = w();
-  await openConnections(admin.page);
-  await boardRow(admin.page).getByRole('button', { name: 'Actions for Fake Board connection' }).click();
-  const menu = admin.page.getByRole('dialog', { name: 'Actions for Fake Board connection' });
-  await expect(menu.getByRole('button')).toHaveText(['Reconnect']);
-  await admin.page.keyboard.press('Escape');
-
-  // Still revoked and not reconnected: the project starts nothing.
-  const before = await runCount(admin.page, p1.projectId);
-  const ticketRef = await newTicket(admin.page, 'fake-board', p1.boardPath, 'menu');
-  const result = await comment(admin.page, {
-    provider: 'fake-board',
-    projectId: p1.projectId,
-    boardPath: p1.boardPath,
-    ticketRef,
-    body: '/code-build --fake-done',
-  });
-  expect(result.runId, `comment status ${result.status}`).toBeUndefined();
-  expect(await runCount(admin.page, p1.projectId)).toBe(before);
-});
-
-test('TC-5.1: reconnecting shows the connection as Working and clears the project banner', async () => {
+test('TC-5.2: after the reconnect a command comment starts a run again', async () => {
   const { admin, p1 } = w();
   // The person who owns the account has granted access again at the provider; Agent Desk learns it by the reconnect.
   await restoreConnection(admin.page, p1.externalId);
-  await reconnectBoard(admin.page);
+  const reconnect = await admin.page.request.put(
+    `/api/projects/${p1.projectId}/connections/${p1.connection.id}/credential`,
+    { data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p1.email, apiKey: p1.secret } } },
+  );
+  expect([200, 201], await reconnect.text()).toContain(reconnect.status());
+  await waitForHealth(admin.page, p1.projectId, p1.connection.id, 'working');
 
-  const row = boardRow(admin.page);
-  await expect(row).toContainText('Working');
-  await expect(row).not.toContainText('Needs reconnect');
-  await waitForHealth(admin.page, p1.connection.id, 'working');
-
-  await admin.page.goto(projectUrl(p1.projectId));
-  await expect(admin.page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
-  await expect(reconnectBanner(admin.page)).toHaveCount(0);
-});
-
-test('TC-5.2: after the reconnect a command comment starts a run again', async () => {
-  const { admin, p1 } = w();
   const ticketRef = await newTicket(admin.page, 'fake-board', p1.boardPath, 'reconnected');
   const result = await comment(admin.page, {
     provider: 'fake-board',
@@ -746,20 +668,13 @@ test('TC-5.2: after the reconnect a command comment starts a run again', async (
   expect(result.runId, `comment status ${result.status}`).toBeTruthy();
 });
 
-test('TC-41.1: a connection shows Needs reconnect when access is lost at the provider', async () => {
-  const { admin, p2 } = w();
-  await openConnections(admin.page);
-  await expect(personRow(admin.page)).toContainText('Working');
-
-  await revokeConnection(admin.page, p2.externalId);
-  await noticeRevocation(admin.page, p2.connection.id, 'repos');
-  await waitForHealth(admin.page, p2.connection.id, 'needs_reconnect');
-  await openConnections(admin.page);
-  await expect(personRow(admin.page)).toContainText('Needs reconnect');
-});
-
 test('TC-41.2: a command comment starts no run until an admin reconnects the connection', async () => {
   const { admin, p2 } = w();
+  // Access is lost at the provider (TC-41.1 drove the retired org page).
+  await revokeConnection(admin.page, p2.externalId);
+  await noticeRevocation(admin.page, p2.projectId, p2.connection.id, 'repos');
+  await waitForHealth(admin.page, p2.projectId, p2.connection.id, 'needs_reconnect');
+
   const before = await runCount(admin.page, p2.projectId);
   const ticketRef = await newTicket(admin.page, 'fake', p2.boardPath, 'person');
   const refused = await comment(admin.page, {
@@ -774,15 +689,23 @@ test('TC-41.2: a command comment starts no run until an admin reconnects the con
 
   // The admin reconnects it by the app install again, and the same comment now starts a run.
   await restoreConnection(admin.page, p2.externalId);
-  await openConnections(admin.page);
-  await personRow(admin.page).getByRole('button', { name: 'Reconnect', exact: true }).click();
-  const dialog = dialogOf(admin.page, 'Fake');
-  const way = dialog.getByRole('radio', { name: 'App install' });
-  if ((await way.count()) > 0) await way.check();
-  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+  const start = ConnectStartResponse.parse(
+    await ok(
+      await admin.page.request.post(`/api/projects/${p2.projectId}/connection-requests`, {
+        data: {
+          provider: 'fake',
+          method: 'app',
+          connectionId: p2.connection.id,
+          setup: { appId: '1', privateKey: 'fake-private-key' },
+        },
+      }),
+      201,
+      'start the reconnect',
+    ),
+  );
+  await admin.page.goto(start.url);
   await finishFakeAuthorize(admin.page, p2.account);
-  await expect(personRow(admin.page)).toContainText('Working');
-  await waitForHealth(admin.page, p2.connection.id, 'working');
+  await waitForHealth(admin.page, p2.projectId, p2.connection.id, 'working');
 
   const again = await comment(admin.page, {
     provider: 'fake',

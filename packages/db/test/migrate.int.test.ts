@@ -76,6 +76,27 @@ describe('migration 0060: trigger mode per side and webhook targets', () => {
         [org, externalId],
       )
     )[0]?.id ?? '';
+  /** A connection for the migrated schema: owned by a fresh side-less project (migration 0065 requires an owner). */
+  const ownedConn = async (org: string, externalId: string) => {
+    const owned = (
+      await owner<{ id: string }>(
+        org,
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, $2, '', null, null) returning id`,
+        [org, `owner-${externalId}`],
+      )
+    )[0]?.id;
+    return (
+      (
+        await owner<{ id: string }>(
+          org,
+          `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+           values ($1, 'fake', '{"code":true,"board":true}', $2, 'acct', $3) returning id`,
+          [org, externalId, owned],
+        )
+      )[0]?.id ?? ''
+    );
+  };
   const project = async (org: string, name: string, codeConn: string, boardConn: string, mode: string, poll: number) =>
     (
       await owner<{ id: string }>(
@@ -128,7 +149,7 @@ describe('migration 0060: trigger mode per side and webhook targets', () => {
   });
 
   it('new projects default to polling on both sides', async () => {
-    const c = await conn(orgA, 'a3');
+    const c = await ownedConn(orgA, 'a3');
     const rows = await owner<{ trigger_mode: string; code_trigger_mode: string }>(
       orgA,
       `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
@@ -144,7 +165,7 @@ describe('migration 0060: trigger mode per side and webhook targets', () => {
       `select conname from pg_constraint where conname = 'projects_one_trigger_per_connection_check'`,
     );
     expect(err).toHaveLength(1);
-    const c = await conn(orgA, 'a4');
+    const c = await ownedConn(orgA, 'a4');
     const failed = await code(
       owner(
         orgA,
@@ -157,8 +178,8 @@ describe('migration 0060: trigger mode per side and webhook targets', () => {
   });
 
   it('mixed project accepts different modes', async () => {
-    const a = await conn(orgA, 'a5');
-    const b = await conn(orgA, 'a6');
+    const a = await ownedConn(orgA, 'a5');
+    const b = await ownedConn(orgA, 'a6');
     const rows = await owner<{ trigger_mode: string; code_trigger_mode: string }>(
       orgA,
       `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, trigger_mode, code_trigger_mode)
@@ -726,15 +747,20 @@ describe('bootstrap and migrations', () => {
     try {
       await client.query('begin');
       await client.query("select set_config('app.org_id', $1, true)", [orgId]);
-      const conn = await client.query<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'fake', '{"code":true,"board":true}', 'acct-owner-null', 'demo') returning id`,
-        [orgId],
-      );
       const proj = await client.query<{ id: string }>(
         `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-         values ($1, 'demo', 'dev/owner-null', $2, $2) returning id`,
-        [orgId, conn.rows[0]?.id],
+         values ($1, 'demo', '', null, null) returning id`,
+        [orgId],
+      );
+      const conn = await client.query<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake', '{"code":true,"board":true}', 'acct-owner-null', 'demo', $2) returning id`,
+        [orgId, proj.rows[0]?.id],
+      );
+      await client.query(
+        `update projects set repo_path = 'dev/owner-null', board_path = 'dev/owner-null',
+           code_connection_id = $2, board_connection_id = $2 where id = $1`,
+        [proj.rows[0]?.id, conn.rows[0]?.id],
       );
       await client.query(
         `insert into runs (org_id, project_id, skill_name, ticket_ref, ticket_kind, checkout_ref, status,
@@ -876,16 +902,20 @@ describe('bootstrap and migrations', () => {
       try {
         await client.query('begin');
         await client.query("select set_config('app.org_id', $1, true)", [orgId]);
-        const conn = await client.query<{ id: string }>(
-          `insert into connections (org_id, provider, capabilities, external_id, account_name)
-           values ($1, 'fake', '{"code":true,"board":true}', 'acct-1', 'demo') returning id`,
-          [orgId],
-        );
-        const connId = conn.rows[0]?.id;
         const proj = await client.query<{ id: string }>(
           `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-           values ($1, 'demo', 'dev/demo', $2, $2) returning id`,
-          [orgId, connId],
+           values ($1, 'demo', '', null, null) returning id`,
+          [orgId],
+        );
+        const conn = await client.query<{ id: string }>(
+          `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+           values ($1, 'fake', '{"code":true,"board":true}', 'acct-1', 'demo', $2) returning id`,
+          [orgId, proj.rows[0]?.id],
+        );
+        await client.query(
+          `update projects set repo_path = 'dev/demo', board_path = 'dev/demo',
+             code_connection_id = $2, board_connection_id = $2 where id = $1`,
+          [proj.rows[0]?.id, conn.rows[0]?.id],
         );
         projectId = proj.rows[0]?.id ?? '';
         await client.query('commit');
@@ -3444,6 +3474,66 @@ describe('applied migrations are immutable', () => {
     for (const [sha, file] of expected) {
       const body = await readFile(new URL(`../migrations/${file}`, import.meta.url));
       expect([file, createHash('sha256').update(body).digest('hex')]).toEqual([file, sha]);
+    }
+  });
+});
+
+describe('migrations 0065 and 0066 on old-schema data', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const ids = { project: '', connection: '' };
+
+  beforeAll(async () => {
+    old = await startPgAt('0064_drop_linked_accounts');
+    await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+      orgId,
+    ]);
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const c = await client.query<{ id: string }>(
+        `insert into connections (org_id, provider, capabilities, external_id, account_name)
+         values ($1, 'fake', '{"code":true,"board":true}', 'old-acct', 'acct') returning id`,
+        [orgId],
+      );
+      ids.connection = c.rows[0]?.id ?? '';
+      const p = await client.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'p', 'old/repo', $2, $2) returning id`,
+        [orgId, ids.connection],
+      );
+      ids.project = p.rows[0]?.id ?? '';
+      await client.query('commit');
+    } finally {
+      await client.end();
+    }
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('the journal applies 0065 and 0066, gives the connection its project as owner and still resolves it', async () => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const owner = await client.query<{ owner_project_id: string | null }>(
+        'select owner_project_id from connections where id = $1',
+        [ids.connection],
+      );
+      expect(owner.rows).toEqual([{ owner_project_id: ids.project }]);
+      const resolved = await client.query<{ project_id: string }>(
+        `select project_id from resolve_project('fake', 'old-acct', 'old/repo', 'code')`,
+      );
+      expect(resolved.rows).toEqual([{ project_id: ids.project }]);
+      await client.query('commit');
+    } finally {
+      await client.end();
     }
   });
 });

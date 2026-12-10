@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { ConnectionHealth, Provider, TriggerMode, WebhookDelivery, WebhookReason } from '../enums';
 import { Id, Timestamp } from './common';
 
+/** A labelled, non-secret value a plugin shows about a connection (for example an App ID). */
+export const DisplayValueDto = z.object({ label: z.string(), value: z.string() });
+export type DisplayValueDto = z.infer<typeof DisplayValueDto>;
+
 export const ConnectionDto = z.object({
   id: Id,
   provider: Provider,
@@ -20,9 +24,17 @@ export const ConnectionDto = z.object({
   manageUrl: z.string().nullable(),
   /** How the connection's provider delivers webhooks, whether they can work now, and why not. */
   webhook: z.object({ delivery: WebhookDelivery, available: z.boolean(), reason: WebhookReason.nullable() }),
+  /** Labelled, non-secret values the plugin shows about the connection; empty when it gives none. */
+  displayValues: z.array(DisplayValueDto),
   createdAt: Timestamp,
 });
 export type ConnectionDto = z.infer<typeof ConnectionDto>;
+
+/** A project's connection with what the project uses it for. */
+export const ProjectConnectionItemDto = ConnectionDto.extend({
+  usedBy: z.object({ code: z.boolean(), board: z.boolean() }),
+});
+export type ProjectConnectionItemDto = z.infer<typeof ProjectConnectionItemDto>;
 
 export const InstallResponse = z.object({ url: z.string() });
 export type InstallResponse = z.infer<typeof InstallResponse>;
@@ -38,6 +50,30 @@ export const ConnectFormRequest = z.object({
   fields: z.record(z.string(), z.string().max(4096)),
 });
 export type ConnectFormRequest = z.infer<typeof ConnectFormRequest>;
+
+const projectFieldValues = z.record(z.string(), z.string().max(16384));
+
+export const ProjectConnectFormRequest = z.object({
+  provider: Provider,
+  method: z.string().min(1),
+  fields: projectFieldValues,
+});
+export type ProjectConnectFormRequest = z.infer<typeof ProjectConnectFormRequest>;
+
+/** Starts a redirect connect (`setup` holds the method's setup fields) or, with `connectionId`, a reconnect. */
+export const ConnectionRequestBody = z.object({
+  provider: Provider,
+  method: z.string().min(1).optional(),
+  setup: projectFieldValues.optional(),
+  connectionId: Id.optional(),
+});
+export type ConnectionRequestBody = z.infer<typeof ConnectionRequestBody>;
+
+export const CredentialUpdateRequest = z.object({
+  method: z.string().min(1).optional(),
+  fields: projectFieldValues,
+});
+export type CredentialUpdateRequest = z.infer<typeof CredentialUpdateRequest>;
 
 export const ReconnectRequest = ConnectFormRequest.partial();
 export type ReconnectRequest = z.infer<typeof ReconnectRequest>;

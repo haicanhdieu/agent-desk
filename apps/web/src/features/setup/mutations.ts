@@ -5,7 +5,6 @@ import {
   type AgentDto,
   type AgentKind,
   type AgentTestStatus,
-  type ConnectionDto,
   type CreateProjectRequest,
   type CreateRuleRequest,
   type CredentialType,
@@ -13,20 +12,16 @@ import {
   type RunnerSize,
   type SetupScriptDto,
   type SetupStep,
-  type TriggerMode,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { WHOLE_SET } from '@/app/pagination';
-import type { PollInterval } from '@/mocks/types';
 import { api } from '../api';
 import { agentsKey, deskQueries, rulesKey, skillsKey } from '../desk/queries';
 import { checklistKey } from '../onboarding/checklist';
 import { projectsListKey, projectsQueries } from '../projects/queries';
 import { setupQueries as scriptQueries, versionsKey } from '../setup-script/queries';
-import { pollSeconds } from './map';
-import { setupQueries } from './queries';
 import { stepIndex } from './steps';
 import { SKILL_TEMPLATES } from './templates';
 
@@ -84,34 +79,6 @@ export type RepoStepInput =
         'name' | 'triggerMode' | 'pollIntervalSeconds' | 'codeTriggerMode' | 'codePollIntervalSeconds'
       >;
     };
-
-/** One group's pick, as step 1 sends it. */
-export interface GroupPick {
-  side: 'both' | 'code' | 'board';
-  mode: TriggerMode;
-  interval: PollInterval;
-}
-
-/**
- * The trigger fields of the create or update body. The board's group, or the one group of a single connection, is
- * `triggerMode`/`pollIntervalSeconds`; the repository's own group (a different connection) is the `code…` pair.
- */
-export function triggerSettingsOf(
-  groups: readonly GroupPick[],
-): Pick<CreateProjectRequest, 'triggerMode' | 'pollIntervalSeconds' | 'codeTriggerMode' | 'codePollIntervalSeconds'> {
-  const board = groups.find((g) => g.side !== 'code');
-  const code = groups.find((g) => g.side === 'code');
-  return {
-    ...(board && {
-      triggerMode: board.mode,
-      ...(board.mode === 'polling' && { pollIntervalSeconds: pollSeconds(board.interval) }),
-    }),
-    ...(code && {
-      codeTriggerMode: code.mode,
-      ...(code.mode === 'polling' && { codePollIntervalSeconds: pollSeconds(code.interval) }),
-    }),
-  };
-}
 
 /** Step `repo`: creates the project (connection, repository, trigger mode), or updates it when revisited. */
 export function useSaveRepoStep(org: string) {
@@ -415,39 +382,6 @@ export function useSaveRulesStep(org: string) {
         qc.invalidateQueries({ queryKey: checklistKey(org) }),
       ]);
       return finishStep(qc, org, project, 'ready');
-    },
-  });
-}
-
-export type ConnectOutcome = { kind: 'linked'; connection: ConnectionDto } | { kind: 'install'; url: string };
-
-/**
- * Connects a provider. An app already installed there never redirects back, so first link what the user's own
- * account can see; only when that adds no new connection (or the lookup fails), ask for the install page (a
- * full-page navigation away). A connection the org could already use does not count: the user may be asking to
- * change which repositories the app can access.
- */
-export function useInstallConnection(org: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (provider: string): Promise<ConnectOutcome> => {
-      const usable = (c: ConnectionDto) => c.provider === provider && c.status === 'active' && c.capabilities.code;
-      let linked: ConnectionDto | undefined;
-      try {
-        const known = new Set((await api.connections.list()).filter(usable).map((c) => c.id));
-        linked = (await api.connections.sync({ params: { provider } })).find((c) => usable(c) && !known.has(c.id));
-      } catch {
-        // The lookup is a shortcut; when it fails the install page is still the way to connect.
-      }
-      if (linked) {
-        await Promise.all([
-          qc.invalidateQueries({ queryKey: setupQueries.connections(org).queryKey }),
-          qc.invalidateQueries({ queryKey: checklistKey(org) }),
-        ]);
-        return { kind: 'linked', connection: linked };
-      }
-      const { url } = await api.connections.install({ params: { provider }, body: {} });
-      return { kind: 'install', url };
     },
   });
 }

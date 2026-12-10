@@ -14,7 +14,6 @@ import {
   IgnoredEventDto,
   ProjectDto,
   RuleDto,
-  ReconnectResponse,
   RunListResponse,
   pageOf,
   AuditEntryDto,
@@ -23,41 +22,40 @@ import {
 import {
   AMPLE_LIMITS,
   API,
-  FAKE_BOARD_SITE,
   REPO,
-  REPO_RADIO,
-  addFakeBoardTicket,
-  fakeBoardExternalId,
-  finishFakeAuthorize,
-  mapProviderUser,
-  newProviderUser,
-  asPlatformAdmin,
   connectFake,
-  connectFakeBoard,
+  createBareProject,
   createOrg,
   createProjectWith,
   inviteAndSignIn,
+  mapProviderUser,
+  newProviderUser,
+  asPlatformAdmin,
   ok,
   openAgent,
   providerNameOf,
   scriptWebhookOutcome,
   seedOrgLimits,
   seedProjectLimits,
+  setProjectSides,
   setRunnerSize,
   waitForSideRegistration,
 } from './helpers';
 
 /*
- * Local end-to-end for the trigger mode of each side (spec "E2E requirements": BR-1, BR-3 to BR-7, BR-15 to BR-18,
- * BR-20, BR-21, BR-25 to BR-28, BR-30, BR-31). Every case builds its own connection (a random fake account, so its hooks
- * are counted on their own) and its own project, and talks to the fake provider through the dev routes: a scripted
- * webhook outcome (`POST /dev/fake/connections/:externalId/webhook-outcome`) and the hooks it recorded
+ * Local end-to-end for the trigger mode of each side (spec "E2E requirements": BR-7, BR-15 to BR-18, BR-20, BR-21,
+ * BR-25 to BR-28, BR-30, BR-31). Every case builds its own project, which connects its own fake connection (a random
+ * fake account, so its hooks are counted on their own), and talks to the fake provider through the dev routes: a
+ * scripted webhook outcome (`POST /dev/fake/connections/:externalId/webhook-outcome`) and the hooks it recorded
  * (`GET /dev/fake/hooks`). A webhook delivery is a signed POST to `/webhooks/fake`, as a provider sends it.
  *
+ * Connections belong to a project (ADR-0052), so the cases that drove the retired org Connections page, the retired
+ * wizard repository step, or two projects on one connection are not here; the mock specs of tasks 20 to 22 cover the
+ * Connections page, the Repository and board sections and the wizard.
+ *
  * Open questions of the spec (E2E Q1 to Q6): the audit log's row labels are not fixed, so TC-21.x assert the changed
- * field, its old value and its new value through the project audit API; TC-3.4 (no connection yet) is a mock case;
- * `failed:unavailable` stands for an unreachable provider (TC-27.3); TC-26.2 asserts that no project gets two runs;
- * TC-20.2 asserts that the Check now control is absent.
+ * field, its old value and its new value through the project audit API; `failed:unavailable` stands for an unreachable
+ * provider (TC-27.3); TC-20.2 asserts that the Check now control is absent.
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -122,6 +120,8 @@ test.afterAll(async () => {
 // ---- Building blocks ----
 
 interface Conn {
+  /** The project that owns the connection. */
+  projectId: string;
   dto: ConnectionDto;
   /** The connection's handle at the fake provider, the key of its hooks and scripted outcomes. */
   externalId: string;
@@ -135,10 +135,11 @@ interface Commenter {
   id: string;
 }
 
-/** Maps the org owner to a new provider user on the connection; a comment starts a run only as a mapped provider user. */
-async function mapOwner(connectionId: string): Promise<Commenter> {
+/** Maps the org owner to a new provider user on the project's connection; a comment starts a run only as a mapped provider user. */
+async function mapOwner(projectId: string, connectionId: string): Promise<Commenter> {
   const { providerUserId, providerLogin } = newProviderUser();
   await mapProviderUser(w().page.request, {
+    projectId,
     connectionId,
     providerUserId,
     login: providerLogin,
@@ -147,11 +148,9 @@ async function mapOwner(connectionId: string): Promise<Commenter> {
   return { login: providerLogin, id: providerUserId };
 }
 
-/** A new per-target (`person`) or app-level (`app`) fake connection on a random account. */
-async function freshConn(method: 'person' | 'app' = 'app'): Promise<Conn> {
-  const account = randomInt(100_000, 999_999);
-  const dto = await connectFake(w().page, method, account);
-  return { dto, externalId: `fake-${account}`, account, commenter: await mapOwner(dto.id) };
+/** The project's connection as a case sees it. */
+function connOf(projectId: string, dto: ConnectionDto, account: number, commenter: Commenter): Conn {
+  return { projectId, dto, externalId: `fake-${account}`, account, commenter };
 }
 
 interface Proj {
@@ -165,18 +164,22 @@ interface ProjectOptions {
   runnable?: boolean;
   repo?: string;
   interval?: 300 | 600 | 900 | 1800;
+  /** The fake account to connect (a random one when left out). */
+  account?: number;
 }
 
-/** A project on one connection, saved on `mode` (Polling when left out) on both sides. */
-async function projectOn(conn: Conn, opts: ProjectOptions = {}): Promise<Proj> {
+/** A project on its own app-install connection, saved on `mode` (Polling when left out) on both sides. */
+async function projectOn(opts: ProjectOptions = {}): Promise<Proj> {
   const repo = opts.repo ?? REPO;
-  const { projectId } = await createProjectWith(w().page, {
-    code: conn.dto,
+  const account = opts.account ?? randomInt(100_000, 999_999);
+  const { projectId, code } = await createProjectWith(w().page, {
+    connect: { method: 'app', account },
     repo,
     ...(opts.mode ? { triggerMode: opts.mode, codeTriggerMode: opts.mode } : {}),
     ...(opts.interval ? { pollIntervalSeconds: opts.interval, codePollIntervalSeconds: opts.interval } : {}),
   });
   projectIds.push(projectId);
+  const conn = connOf(projectId, code, account, await mapOwner(projectId, code.id));
   if (opts.runnable) await makeRunnable(projectId);
   if (opts.mode === 'webhook') await waitForSideRegistration(w().page, projectId, 'board', 'registered');
   return { id: projectId, conn, repo };
@@ -327,104 +330,6 @@ async function expectNoRun(projectId: string, ticketNumber: number): Promise<voi
   expect(await runsFor(projectId, ticketNumber), 'no run').toEqual([]);
 }
 
-// Two projects cannot share a repository on one connection, so the cases that need two projects on one board put
-// the board on the fake board and give each project its own repository.
-
-interface BoardSide {
-  code: Conn;
-  board: ConnectionDto;
-  /** The board connection's handle at the fake board, the key of its hooks. */
-  boardExternalId: string;
-  /** The provider user mapped to the owner on the board connection. */
-  author: Commenter;
-}
-
-async function boardSide(): Promise<BoardSide> {
-  const { page } = w();
-  const code = await freshConn();
-  const email = `tm-${TAG}-${randomBytes(3).toString('hex')}@board.test`;
-  const board = await connectFakeBoard(page, { email });
-  return {
-    code,
-    board,
-    boardExternalId: fakeBoardExternalId(FAKE_BOARD_SITE, email),
-    author: await mapOwner(board.id),
-  };
-}
-
-/** A project with its code on `repo` and its board on the shared fake board path; the code side stays Polling. */
-async function boardProject(s: BoardSide, repo: string, mode?: 'webhook'): Promise<string> {
-  const { projectId } = await createProjectWith(w().page, {
-    code: s.code.dto,
-    repo,
-    board: s.board,
-    boardPath: BOARD_PATH,
-    ...(mode ? { triggerMode: mode } : {}),
-  });
-  projectIds.push(projectId);
-  await makeRunnable(projectId);
-  if (mode) await waitForSideRegistration(w().page, projectId, 'board', 'registered');
-  return projectId;
-}
-
-/** Project limits for several projects in one call (the route sets the rows it is given). */
-async function seedLimitsFor(ids: string[]): Promise<void> {
-  const { page, orgId } = w();
-  await ok(
-    await page.request.put(`/api/orgs/${orgId}/resource-allocations`, {
-      data: { rows: ids.map((projectId) => ({ projectId, limits: AMPLE_LIMITS })) },
-    }),
-    200,
-    'seed project limits',
-  );
-}
-
-/** Saves a mode on the board side only. */
-async function saveBoardMode(projectId: string, mode: 'polling' | 'webhook'): Promise<APIResponse> {
-  return w().page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: mode } });
-}
-
-/** A command comment on a new ticket of the fake board, delivered as the board's signed webhook. */
-async function boardWebhookComment(s: BoardSide): Promise<{ ticketRef: string; res: APIResponse }> {
-  const { page } = w();
-  const ticketRef = await addFakeBoardTicket(page, BOARD_PATH);
-  const stored = await page.request.post('/dev/fake/comments', {
-    data: {
-      provider: 'fake-board',
-      repoPath: BOARD_PATH,
-      ticketRef,
-      body: TRIGGER,
-      author: s.author.login,
-      authorId: s.author.id,
-      deliver: 'poll',
-    },
-  });
-  const { commentId } = CommentStored.parse(await ok(stored, 201, 'fake board comment'));
-  const payload = Buffer.from(
-    JSON.stringify({
-      deliveryId: `e2e-${randomUUID()}`,
-      commentId,
-      repoPath: BOARD_PATH,
-      ticketRef,
-      ticketKind: 'issue',
-      body: TRIGGER,
-      author: s.author.login,
-      authorId: s.author.id,
-      authorTrusted: true,
-      createdAt: new Date().toISOString(),
-      externalId: s.boardExternalId,
-    }),
-  );
-  const res = await page.request.post(`${API}/webhooks/fake-board`, {
-    data: payload,
-    headers: {
-      'content-type': 'application/json',
-      'x-fake-board-signature': createHmac('sha256', WEBHOOK_SECRET).update(payload).digest('hex'),
-    },
-  });
-  return { ticketRef, res };
-}
-
 async function ignoredFor(projectId: string): Promise<IgnoredEventDto[]> {
   return pageOf(IgnoredEventDto).parse(
     await ok(await w().page.request.get(`/api/projects/${projectId}/ignored?pageSize=100`), 200, 'ignored list'),
@@ -448,7 +353,6 @@ const modeControl = (page: Page, name = 'Board trigger mode'): Locator =>
   page.getByRole('radiogroup', { name, exact: true });
 const modeRadio = (page: Page, mode: 'Webhook' | 'Polling', name?: string): Locator =>
   modeControl(page, name).getByRole('radio', { name: mode, exact: true });
-const intervalControl = (page: Page): Locator => page.getByRole('radiogroup', { name: 'Check every', exact: true });
 const checkNow = (page: Page): Locator => page.getByRole('button', { name: 'Check now', exact: true });
 
 const openDesk = async (projectId: string): Promise<Page> => {
@@ -471,165 +375,19 @@ async function pickMode(
   return answered;
 }
 
-const setupGroup = (page: Page, side: 'both' | 'repository' | 'board' = 'both'): Locator =>
-  page.getByRole('radiogroup', {
-    name: `How Agent Desk hears about new comments${side === 'both' ? '' : ` on the ${side}`}`,
-    exact: true,
-  });
+// ---- BR-5 and BR-6: a refused Webhook is still offered; Polling is the default ----
 
-/** Opens setup step 1 on a connection and picks the repository and the board of it. */
-async function openSetup(conn: Conn): Promise<Page> {
-  const { page, slug } = w();
-  await page.goto(`/o/${slug}/projects/new/repo?connection=${conn.dto.id}`);
-  await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible({ timeout: 30_000 });
-  // The org holds many connections: the Board section does not follow `?connection=`, so both sections are set.
-  for (const section of ['Repository', 'Board']) {
-    await page.getByRole('region', { name: section }).getByLabel('Connection').selectOption(conn.dto.id);
-  }
-  return page;
-}
-
-async function pickRepoAndBoard(page: Page, repo: RegExp = REPO_RADIO): Promise<void> {
-  await page.getByRole('region', { name: 'Repository' }).getByRole('radio', { name: repo }).check();
-  await page.getByRole('region', { name: 'Board' }).getByRole('radio', { name: repo }).check();
-}
-
-/** The project created on a connection by the setup (its newest). */
-async function projectCreatedOn(conn: Conn): Promise<ProjectDto | undefined> {
-  const list = pageOf(ProjectDto).parse(
-    await ok(await w().page.request.get('/api/projects?pageSize=100'), 200, 'projects'),
-  );
-  const mine = list.items.filter((p) => p.codeConnectionId === conn.dto.id);
-  for (const p of mine) if (!projectIds.includes(p.id)) projectIds.push(p.id);
-  return mine[0];
-}
-
-/** Reconnects a connection as its admin does (the Reconnect action), through the provider's consent page. */
-async function reconnect(conn: Conn): Promise<void> {
-  const { page } = w();
-  const res = await page.request.post(`/api/connections/${conn.dto.id}/reconnect`, { data: {} });
-  const answer = ReconnectResponse.parse(JSON.parse(await res.text()) as unknown);
-  if (answer.kind === 'redirect') {
-    await page.goto(answer.url);
-    await finishFakeAuthorize(page, conn.account);
-  }
-}
-
-/** Records a connection-wide skip on a connection (a refused Webhook save does it), then returns. */
-async function recordConnectionSkip(conn: Conn, reason: string): Promise<void> {
-  await scriptWebhookOutcome(w().page, conn.externalId, `skipped:${reason}:connection`);
-  const probe = await projectOn(conn, { repo: 'dev/demo-3' });
-  const res = await saveMode(probe.id, 'webhook');
-  expect(res.status(), await res.text()).toBe(400);
-}
-
-// ---- BR-1: one Trigger mode row for a same-connection project ----
-
-test.describe('BR-1: one Trigger mode row for a same-connection project', () => {
-  test('TC-1.1: a same-connection project shows one Trigger mode row in the Board section and one Check every', async () => {
-    const p = await projectOn(await freshConn(), { interval: 600 });
-    const page = await openDesk(p.id);
-
-    await expect(page.getByText('Trigger mode', { exact: true })).toHaveCount(1);
-    await expect(page.getByRole('radiogroup', { name: /trigger mode$/i })).toHaveCount(1);
-    await expect(intervalControl(page)).toHaveCount(1);
-    await expect(intervalControl(page).getByRole('radio', { name: '10 min', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(
-      page.getByText(
-        'Covers the repository and the board. Webhook is near-instant. Polling works without a public URL; runs start up to one interval later.',
-        { exact: true },
-      ),
-    ).toBeVisible();
-    const repository = page
-      .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'Repository', exact: true }) });
-    const board = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Board', exact: true }) });
-    await expect(repository.getByText('Trigger mode', { exact: true })).toHaveCount(0);
-    await expect(board.getByText('Trigger mode', { exact: true })).toHaveCount(1);
-  });
-
-  test('TC-1.2: changing Check every to 30 min runs both sides on 30 min and no second interval appears', async () => {
-    const p = await projectOn(await freshConn(), { interval: 600 });
-    const page = await openDesk(p.id);
-
-    const answered = page.waitForResponse(isProjectPatch);
-    await intervalControl(page).getByRole('radio', { name: '30 min', exact: true }).click();
-    expect((await answered).status(), 'the interval save is accepted').toBe(200);
-
-    await page.reload();
-    await expect(intervalControl(page)).toHaveCount(1);
-    await expect(intervalControl(page).getByRole('radio', { name: '30 min', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    const saved = await readProject(p.id);
-    expect(saved.pollIntervalSeconds, 'the board side runs on 30 min').toBe(1800);
-    expect(saved.codePollIntervalSeconds, 'the repository side runs on 30 min').toBe(1800);
-  });
-});
-
-// ---- BR-3: setup step 1 mode groups ----
-
-test.describe('BR-3: setup step 1 mode groups', () => {
-  test('TC-3.3: a repository and a board from different connections show a mode group per section, each with its modes', async () => {
-    const { page } = w();
-    const code = await freshConn();
-    const board = await connectFakeBoard(page, { email: `tm-${TAG}-${randomBytes(3).toString('hex')}@board.test` });
-    await openSetup(code);
-    await page.getByRole('region', { name: 'Board' }).getByLabel('Connection').selectOption(board.id);
-    await page.getByRole('region', { name: 'Repository' }).getByRole('radio', { name: REPO_RADIO }).check();
-    await page.getByRole('region', { name: 'Board' }).getByRole('radio').first().check();
-
-    await expect(setupGroup(page, 'repository')).toBeVisible();
-    await expect(setupGroup(page, 'board')).toBeVisible();
-    await expect(setupGroup(page)).toHaveCount(0);
-    for (const side of ['repository', 'board'] as const) {
-      await expect(setupGroup(page, side).getByRole('radio', { name: 'Webhook', exact: true })).toBeVisible();
-      await expect(setupGroup(page, side).getByRole('radio', { name: 'Polling', exact: true })).toBeVisible();
-    }
-  });
-});
-
-// ---- BR-4 and BR-5: which modes are offered ----
-
-test.describe('BR-4 and BR-5: the modes a side offers', () => {
-  test('TC-4.1: a connection with a recorded connection-wide skip offers Polling only, with the reason and the fix', async () => {
-    const conn = await freshConn();
-    await recordConnectionSkip(conn, 'secret_missing');
-    try {
-      const page = await openSetup(conn);
-      await pickRepoAndBoard(page);
-
-      // One mode left: the group shows as text, with no Webhook option.
-      await expect(page.getByText('How Agent Desk hears about new comments', { exact: true })).toBeVisible();
-      await expect(page.getByRole('radio', { name: 'Webhook', exact: true })).toHaveCount(0);
-      await expect(
-        page.getByText('Webhook is not available for this connection: webhooks are not set up on this deployment.'),
-      ).toBeVisible();
-      await expect(page.getByText('Ask your operator to set them up, or use Polling.')).toBeVisible();
-    } finally {
-      await scriptWebhookOutcome(w().page, conn.externalId, 'registered');
-    }
-  });
-
-  test('TC-5.1: a connection that can carry hooks offers Webhook and Polling in the mode group', async () => {
-    const page = await openSetup(await freshConn());
-    await pickRepoAndBoard(page);
-
-    await expect(setupGroup(page).getByRole('radio', { name: 'Webhook', exact: true })).toBeVisible();
-    await expect(setupGroup(page).getByRole('radio', { name: 'Polling', exact: true })).toBeVisible();
-  });
-
+test.describe('BR-5: Webhook stays offered after a refusal', () => {
   test('TC-5.2: after a refused Webhook save on the repository, Webhook is still offered with the last failure', async () => {
     const { page } = w();
-    const code = await freshConn();
-    const board = await connectFakeBoard(page, { email: `tm-${TAG}-${randomBytes(3).toString('hex')}@board.test` });
-    const { projectId } = await createProjectWith(page, { code: code.dto, repo: REPO, board, boardPath: BOARD_PATH });
+    const account = randomInt(100_000, 999_999);
+    const { projectId } = await createProjectWith(page, {
+      connect: { method: 'app', account },
+      repo: REPO,
+      board: { path: BOARD_PATH },
+    });
     projectIds.push(projectId);
-    await scriptWebhookOutcome(page, code.externalId, 'skipped:no_permission');
+    await scriptWebhookOutcome(page, `fake-${account}`, 'skipped:no_permission');
     const refused = await page.request.patch(`/api/projects/${projectId}`, { data: { codeTriggerMode: 'webhook' } });
     expect(refused.status(), await refused.text()).toBe(400);
 
@@ -643,37 +401,16 @@ test.describe('BR-4 and BR-5: the modes a side offers', () => {
   });
 });
 
-// ---- BR-6: Polling is the default ----
-
 test.describe('BR-6: Polling is the default', () => {
   test('TC-6.2: a project created without a mode is Polling on both sides and adds no hook', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn);
+    const p = await projectOn();
     const saved = await readProject(p.id);
     expect(saved.triggerMode, 'the board side').toBe('polling');
     expect(saved.codeTriggerMode, 'the repository side').toBe('polling');
 
     const page = await openDesk(p.id);
     await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
-    expect(await hooksOf(conn), 'no hook').toEqual([]);
-  });
-
-  test('TC-6.3: pressing Continue in setup without changing a mode creates the project on Polling and adds no hook', async () => {
-    const conn = await freshConn();
-    const page = await openSetup(conn);
-    await pickRepoAndBoard(page);
-    await expect(setupGroup(page).getByRole('radio', { name: 'Polling', exact: true })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await page.getByRole('button', { name: 'Continue' }).click();
-    await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible({ timeout: 30_000 });
-
-    const created = await projectCreatedOn(conn);
-    expect(created, 'the project exists').toBeDefined();
-    expect(created?.triggerMode).toBe('polling');
-    expect(created?.codeTriggerMode).toBe('polling');
-    expect(await hooksOf(conn), 'no hook').toEqual([]);
+    expect(await hooksOf(p.conn), 'no hook').toEqual([]);
   });
 });
 
@@ -681,11 +418,10 @@ test.describe('BR-6: Polling is the default', () => {
 
 test.describe('BR-7: 400 when Webhook cannot be carried', () => {
   test.describe.configure({ mode: 'serial' });
-  let conn: Conn | undefined;
 
   test('TC-7.1: saving Webhook on a connection with a recorded skip answers 400 on /triggerMode and changes nothing', async () => {
-    conn = await freshConn();
-    const p = await projectOn(conn);
+    const p = await projectOn();
+    const conn = p.conn;
     await scriptWebhookOutcome(w().page, conn.externalId, 'skipped:secret_missing:connection');
 
     const res = await saveMode(p.id, 'webhook');
@@ -705,39 +441,25 @@ test.describe('BR-7: 400 when Webhook cannot be carried', () => {
 
   test('TC-7.2: saving codeTriggerMode webhook on a mixed project whose code connection has the skip answers 400 on /codeTriggerMode', async () => {
     const { page } = w();
-    const code = await freshConn();
-    const board = await connectFakeBoard(page, { email: `tm-${TAG}-${randomBytes(3).toString('hex')}@board.test` });
-    const { projectId } = await createProjectWith(page, { code: code.dto, repo: REPO, board, boardPath: BOARD_PATH });
+    const account = randomInt(100_000, 999_999);
+    const { projectId } = await createProjectWith(page, {
+      connect: { method: 'app', account },
+      repo: REPO,
+      board: { path: BOARD_PATH },
+    });
     projectIds.push(projectId);
-    await scriptWebhookOutcome(page, code.externalId, 'skipped:secret_missing:connection');
+    await scriptWebhookOutcome(page, `fake-${account}`, 'skipped:secret_missing:connection');
 
     const res = await page.request.patch(`/api/projects/${projectId}`, { data: { codeTriggerMode: 'webhook' } });
     const text = await res.text();
     expect(res.status(), text).toBe(400);
     expect(Reason.parse(JSON.parse(text)).errors[0]?.pointer).toBe('/codeTriggerMode');
     expect((await readProject(projectId)).triggerMode, 'the board side is unchanged').toBe('polling');
-    expect(await hooksOf(code)).toEqual([]);
-  });
-
-  test('TC-7.3: Webhook is not offered on the connection until it is reconnected after the marker is cleared', async () => {
-    if (!conn) throw new Error('TC-7.1 did not run first');
-    // Another board than the one TC-7.1 saved on: the skip is the connection's, so it applies to every board.
-    const other = /^dev\/demo-2(?![\w-])/;
-    const page = await openSetup(conn);
-    await pickRepoAndBoard(page, other);
-    await expect(page.getByText('How Agent Desk hears about new comments', { exact: true })).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Webhook', exact: true })).toHaveCount(0);
-
-    await scriptWebhookOutcome(page, conn.externalId, 'registered');
-    await reconnect(conn);
-    await openSetup(conn);
-    await pickRepoAndBoard(page, other);
-    await expect(setupGroup(page).getByRole('radio', { name: 'Webhook', exact: true })).toBeVisible();
+    expect(await hooksOf({ externalId: `fake-${account}` })).toEqual([]);
   });
 
   test('TC-7.4: saving Webhook on a connection that can carry hooks answers 200', async () => {
-    const conn7 = await freshConn();
-    const p = await projectOn(conn7);
+    const p = await projectOn();
 
     const res = await saveMode(p.id, 'webhook');
     expect(res.status(), await res.text()).toBe(200);
@@ -749,7 +471,7 @@ test.describe('BR-7: 400 when Webhook cannot be carried', () => {
 
 test.describe('BR-15: a comment on a Polling side starts a run after its next poll', () => {
   test('TC-15.1: a comment on a Polling side starts a run after Check now', async () => {
-    const p = await projectOn(await freshConn(), { runnable: true });
+    const p = await projectOn({ runnable: true });
     const ticket = await newIssue();
     await storeComment(p.conn, ticket);
 
@@ -766,7 +488,7 @@ test.describe('BR-15: a comment on a Polling side starts a run after its next po
   });
 
   test('TC-15.2: before any poll a comment on a Polling side has started no run', async () => {
-    const p = await projectOn(await freshConn(), { runnable: true });
+    const p = await projectOn({ runnable: true });
     const ticket = await newIssue();
     await storeComment(p.conn, ticket);
 
@@ -778,8 +500,8 @@ test.describe('BR-15: a comment on a Polling side starts a run after its next po
 
 test.describe('BR-16: a webhook delivered to a Polling side is ignored', () => {
   test('TC-16.1: a signed webhook for a Polling side starts no run and is listed as "side uses polling"', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn, { runnable: true });
+    const p = await projectOn({ runnable: true });
+    const conn = p.conn;
     const { ticketNumber, res } = await webhookComment(conn);
     expect(res.status(), await res.text()).toBeLessThan(300);
 
@@ -795,8 +517,8 @@ test.describe('BR-16: a webhook delivered to a Polling side is ignored', () => {
   });
 
   test('TC-16.2: a webhook with a bad signature answers 401 and lists nothing as ignored', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn, { runnable: true });
+    const p = await projectOn({ runnable: true });
+    const conn = p.conn;
     const ticketNumber = await newIssue();
     const commentId = await storeComment(conn, ticketNumber);
 
@@ -810,8 +532,8 @@ test.describe('BR-16: a webhook delivered to a Polling side is ignored', () => {
 
 test.describe('BR-17: a Webhook side runs from the webhook', () => {
   test('TC-17.1: a signed webhook for a Webhook side starts exactly one run', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn, { mode: 'webhook', runnable: true });
+    const p = await projectOn({ mode: 'webhook', runnable: true });
+    const conn = p.conn;
     const { ticketNumber, res } = await webhookComment(conn);
     expect(res.status(), await res.text()).toBeLessThan(300);
 
@@ -824,8 +546,8 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
   let saved: { p: Proj } | undefined;
 
   test('TC-18.1: picking Webhook shows "Setting up the webhook…" with the controls disabled, then Webhook with one hook', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn, { runnable: true });
+    const p = await projectOn({ runnable: true });
+    const conn = p.conn;
     saved = { p };
     const page = await openDesk(p.id);
     // The fake answers at once: hold the save back so the pending state can be seen.
@@ -858,26 +580,9 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
     await expect.poll(async () => (await runsFor(saved?.p.id ?? '', ticketNumber)).length, { timeout: 30_000 }).toBe(1);
   });
 
-  test('TC-18.3: setup with Webhook picked on the Board group creates the project on Webhook with one hook and waits for the first comment', async () => {
-    const conn = await freshConn();
-    const page = await openSetup(conn);
-    await pickRepoAndBoard(page);
-    await setupGroup(page).getByRole('radio', { name: 'Webhook', exact: true }).click();
-    await page.getByRole('button', { name: 'Continue' }).click();
-    // The project is created and setup moves on; step 1 of the saved project shows what the hook did.
-    await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('link', { name: 'Back', exact: true }).click();
-
-    await expect(page.getByText('Waiting for the first comment', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText('Webhook set up. Waiting for the first comment.')).toBeVisible();
-    const created = await projectCreatedOn(conn);
-    expect(created?.triggerMode, 'the project is on Webhook').toBe('webhook');
-    expect(await hooksOf(conn), 'one hook for the board').toEqual([REPO]);
-  });
-
   test('TC-18.4: Webhook on an app-level connection is saved at once with no hook, and a signed webhook starts a run', async () => {
-    const conn = await freshConn('app');
-    const p = await projectOn(conn, { runnable: true });
+    const p = await projectOn({ runnable: true });
+    const conn = p.conn;
     const page = await openDesk(p.id);
 
     const res = await pickMode(page, 'Webhook');
@@ -896,7 +601,7 @@ test.describe('BR-18: saving Webhook adds the hook', () => {
 
 test.describe('BR-20: Check now', () => {
   test('TC-20.2: a project with both sides on Webhook offers no Check now and the poll route answers 409', async () => {
-    const p = await projectOn(await freshConn(), { mode: 'webhook' });
+    const p = await projectOn({ mode: 'webhook' });
     const page = await openDesk(p.id);
 
     await expect(modeRadio(page, 'Webhook')).toHaveAttribute('aria-checked', 'true');
@@ -910,7 +615,7 @@ test.describe('BR-20: Check now', () => {
 
 test.describe('BR-21: the audit log shows the side, the old and the new value', () => {
   test('TC-21.2: saving Webhook is audited as a mode change from polling to webhook, with no entry for the hook result', async () => {
-    const p = await projectOn(await freshConn());
+    const p = await projectOn();
     const res = await saveMode(p.id, 'webhook');
     expect(res.status(), await res.text()).toBe(200);
 
@@ -923,8 +628,8 @@ test.describe('BR-21: the audit log shows the side, the old and the new value', 
   });
 
   test('TC-21.3: a Webhook save the provider refuses leaves no audit entry', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn);
+    const p = await projectOn();
+    const conn = p.conn;
     await scriptWebhookOutcome(w().page, conn.externalId, 'failed:unavailable');
     const before = (await auditOf(p.id)).length;
 
@@ -944,7 +649,7 @@ test.describe('BR-25: a comment posted shortly before the switch to Webhook', ()
   let pending: { p: Proj; ticket: number } | undefined;
 
   test('TC-25.1: a comment posted before the switch starts exactly one run, without a further poll', async () => {
-    const p = await projectOn(await freshConn(), { runnable: true });
+    const p = await projectOn({ runnable: true });
     const ticket = await newIssue();
     await storeComment(p.conn, ticket);
     pending = { p, ticket };
@@ -970,36 +675,12 @@ test.describe('BR-25: a comment posted shortly before the switch to Webhook', ()
 
 test.describe('BR-26: one hook per path and one run per comment', () => {
   test.describe.configure({ mode: 'serial' });
-  let shared: { s: BoardSide; p1: string; p2: string } | undefined;
-
-  test('TC-26.1: two projects saving Webhook on the same board leave one hook', async () => {
-    const s = await boardSide();
-    const p1 = await boardProject(s, 'dev/demo-2');
-    const p2 = await boardProject(s, 'dev/demo-3');
-    await seedLimitsFor([p1, p2]);
-    shared = { s, p1, p2 };
-
-    for (const id of [p1, p2]) {
-      const res = await saveBoardMode(id, 'webhook');
-      expect(res.status(), await res.text()).toBe(200);
-    }
-    expect(await hooksOf({ externalId: s.boardExternalId }), 'one hook for the board').toEqual([BOARD_PATH]);
-  });
-
-  test('TC-26.2: one signed webhook for the board starts one run in each project and none gets two', async () => {
-    if (!shared) throw new Error('TC-26.1 did not run first');
-    const { s, p1, p2 } = shared;
-    const { ticketRef, res } = await boardWebhookComment(s);
-    expect(res.status(), await res.text()).toBeLessThan(300);
-
-    // Inbound dedupe is per project (R3): each project gets its own run and none gets two.
-    await expectOneRun(p1, ticketRef);
-    await expectOneRun(p2, ticketRef);
-  });
+  // TC-26.1 and TC-26.2 (two projects on one board) cannot exist now: a connection belongs to one project, so two
+  // projects never share a board connection. One hook per path inside a project is TC-26.3 and TC-26.4.
 
   test('TC-26.3: saving Webhook again after Polling keeps one hook and one comment starts one run', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn, { mode: 'webhook', runnable: true });
+    const p = await projectOn({ mode: 'webhook', runnable: true });
+    const conn = p.conn;
     expect((await saveMode(p.id, 'polling')).status()).toBe(200);
     expect((await saveMode(p.id, 'webhook')).status()).toBe(200);
     await waitForSideRegistration(w().page, p.id, 'board', 'registered');
@@ -1011,12 +692,13 @@ test.describe('BR-26: one hook per path and one run per comment', () => {
   });
 
   test('TC-26.4: a hook left from an earlier project does not stop a new save, and one hook remains', async () => {
-    const conn = await freshConn();
-    const earlier = await projectOn(conn, { mode: 'webhook' });
+    const earlier = await projectOn({ mode: 'webhook' });
+    const conn = earlier.conn;
     expect((await deleteProject(earlier.id)).status()).toBeLessThan(300);
     expect(await hooksOf(conn), 'the hook outlives its project').toEqual([REPO]);
 
-    const p = await projectOn(conn);
+    // The same fake account, connected again on a new project: its hook is the one the earlier project left.
+    const p = await projectOn({ account: conn.account });
     const res = await saveMode(p.id, 'webhook');
     expect(res.status(), await res.text()).toBe(200);
     expect(await hooksOf(conn), 'still one hook').toEqual([REPO]);
@@ -1029,8 +711,8 @@ const NO_PERMISSION = 'Could not set up the webhook: the account cannot add webh
 
 test.describe('BR-27: a provider refusal keeps the previous mode', () => {
   test('TC-27.1: a refused Webhook pick shows the reason under the row and the side stays Polling with no hook', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn);
+    const p = await projectOn();
+    const conn = p.conn;
     await scriptWebhookOutcome(w().page, conn.externalId, 'skipped:no_permission');
     const page = await openDesk(p.id);
 
@@ -1043,8 +725,8 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
   });
 
   test('TC-27.2: a rate-limited Webhook pick shows the limit and keeps Polling', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn);
+    const p = await projectOn();
+    const conn = p.conn;
     await scriptWebhookOutcome(w().page, conn.externalId, 'rate_limited:60');
     const provider = await providerNameOf(w().page, 'fake');
     const page = await openDesk(p.id);
@@ -1057,8 +739,8 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
   });
 
   test('TC-27.3: a Webhook pick the provider fails on shows the refusal and keeps Polling', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn);
+    const p = await projectOn();
+    const conn = p.conn;
     await scriptWebhookOutcome(w().page, conn.externalId, 'failed:unavailable');
     const provider = await providerNameOf(w().page, 'fake');
     const page = await openDesk(p.id);
@@ -1071,8 +753,8 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
   });
 
   test('TC-27.4: on a Webhook project, Polling and then a refused Webhook pick keeps Polling', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn, { mode: 'webhook' });
+    const p = await projectOn({ mode: 'webhook' });
+    const conn = p.conn;
     const page = await openDesk(p.id);
     expect((await pickMode(page, 'Polling')).status()).toBe(200);
     await scriptWebhookOutcome(page, conn.externalId, 'failed:unavailable');
@@ -1084,43 +766,6 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
     );
     await expect(modeRadio(page, 'Polling')).toHaveAttribute('aria-checked', 'true');
   });
-
-  test.describe('setup', () => {
-    test.describe.configure({ mode: 'serial' });
-    let conn: Conn | undefined;
-
-    test('TC-27.5: a refused Webhook in setup creates no project, shows the reason under the Board group and keeps every pick', async () => {
-      conn = await freshConn();
-      await scriptWebhookOutcome(w().page, conn.externalId, 'skipped:no_permission');
-      const page = await openSetup(conn);
-      await pickRepoAndBoard(page);
-      await setupGroup(page).getByRole('radio', { name: 'Webhook', exact: true }).click();
-      await page.getByRole('button', { name: 'Continue' }).click();
-
-      await expect(page.getByRole('alert')).toContainText(NO_PERMISSION, { timeout: 30_000 });
-      expect(await projectCreatedOn(conn), 'no project is created').toBeUndefined();
-      await expect(
-        page.getByRole('region', { name: 'Repository' }).getByRole('radio', { name: REPO_RADIO }),
-      ).toBeChecked();
-      await expect(page.getByRole('region', { name: 'Board' }).getByRole('radio', { name: REPO_RADIO })).toBeChecked();
-      await expect(setupGroup(page).getByRole('radio', { name: 'Webhook', exact: true })).toHaveAttribute(
-        'aria-checked',
-        'true',
-      );
-    });
-
-    test('TC-27.6: picking Polling after the refusal and pressing Continue creates the project on Polling', async () => {
-      if (!conn) throw new Error('TC-27.5 did not run first');
-      const page = w().page;
-      await setupGroup(page).getByRole('radio', { name: 'Polling', exact: true }).click();
-      await page.getByRole('button', { name: 'Continue' }).click();
-      await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible({ timeout: 30_000 });
-
-      const created = await projectCreatedOn(conn);
-      expect(created?.triggerMode).toBe('polling');
-      expect(created?.codeTriggerMode).toBe('polling');
-    });
-  });
 });
 
 test.describe('BR-28: fixing the cause and saving Webhook again', () => {
@@ -1128,8 +773,8 @@ test.describe('BR-28: fixing the cause and saving Webhook again', () => {
   let state: { conn: Conn; p: Proj } | undefined;
 
   test('TC-28.2: picking Webhook again without a fix shows the refusal again and keeps Polling', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn);
+    const p = await projectOn();
+    const conn = p.conn;
     state = { conn, p };
     await scriptWebhookOutcome(w().page, conn.externalId, 'skipped:no_permission');
     const page = await openDesk(p.id);
@@ -1161,23 +806,32 @@ test.describe('BR-28: fixing the cause and saving Webhook again', () => {
 
 test.describe('BR-30: connecting adds no hook until a Webhook is saved', () => {
   test.describe.configure({ mode: 'serial' });
-  let state: { conn: Conn; p?: Proj } | undefined;
+  let state: { conn: Conn; projectId: string; connection: ConnectionDto } | undefined;
 
   test('TC-30.1: a newly connected fake connection has no hook', async () => {
-    const conn = await freshConn();
-    state = { conn };
+    const { page } = w();
+    const account = randomInt(100_000, 999_999);
+    const { projectId } = await createBareProject(page);
+    projectIds.push(projectId);
+    const connection = await connectFake(page, projectId, 'app', account);
+    const conn = connOf(projectId, connection, account, await mapOwner(projectId, connection.id));
+    state = { conn, projectId, connection };
     expect(await hooksOf(conn)).toEqual([]);
   });
 
   test('TC-30.2: a project created on Polling on it still has no hook', async () => {
     if (!state) throw new Error('TC-30.1 did not run first');
-    state.p = await projectOn(state.conn);
+    // The project has its connection; its repository and board are the same fake repo on it.
+    await setProjectSides(w().page, state.projectId, {
+      repository: { connection: state.connection, path: REPO },
+      board: { connection: state.connection, path: REPO },
+    });
     expect(await hooksOf(state.conn)).toEqual([]);
   });
 
   test('TC-30.3: saving Webhook on its board adds exactly one hook, for that board', async () => {
-    if (!state?.p) throw new Error('TC-30.2 did not run first');
-    const res = await saveMode(state.p.id, 'webhook');
+    if (!state) throw new Error('TC-30.2 did not run first');
+    const res = await saveMode(state.projectId, 'webhook');
     expect(res.status(), await res.text()).toBe(200);
     expect(await hooksOf(state.conn)).toEqual([REPO]);
   });
@@ -1187,36 +841,11 @@ test.describe('BR-30: connecting adds no hook until a Webhook is saved', () => {
 
 test.describe('BR-31: hooks are kept when a side switches to Polling or its project is deleted', () => {
   test.describe.configure({ mode: 'serial' });
-  let shared: { s: BoardSide; p1: string; p2: string } | undefined;
-
-  test('TC-31.1: after P1 switches to Polling the hook stays, P2 gets the run and P1 lists the delivery as ignored', async () => {
-    const s = await boardSide();
-    const p1 = await boardProject(s, 'dev/demo-2', 'webhook');
-    const p2 = await boardProject(s, 'dev/demo-3', 'webhook');
-    await seedLimitsFor([p1, p2]);
-    shared = { s, p1, p2 };
-    expect((await saveBoardMode(p1, 'polling')).status()).toBe(200);
-    expect(await hooksOf({ externalId: s.boardExternalId }), 'the hook stays').toEqual([BOARD_PATH]);
-
-    const { ticketRef, res } = await boardWebhookComment(s);
-    expect(res.status(), await res.text()).toBeLessThan(300);
-    await expectOneRun(p2, ticketRef);
-    expect(await runsFor(p1, ticketRef), 'P1 starts nothing').toEqual([]);
-    expect(
-      (await ignoredFor(p1)).filter((e) => e.detail === 'side uses polling'),
-      'P1 lists the delivery as ignored',
-    ).not.toHaveLength(0);
-  });
-
-  test('TC-31.2: after P2 switches to Polling too, one hook remains', async () => {
-    if (!shared) throw new Error('TC-31.1 did not run first');
-    expect((await saveBoardMode(shared.p2, 'polling')).status()).toBe(200);
-    expect(await hooksOf({ externalId: shared.s.boardExternalId })).toEqual([BOARD_PATH]);
-  });
+  // TC-31.1 and TC-31.2 (two projects on one board) cannot exist now: a connection belongs to one project.
 
   test('TC-31.3: deleting a Webhook project keeps the hook and a later delivery starts no run', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn, { mode: 'webhook', runnable: true });
+    const p = await projectOn({ mode: 'webhook', runnable: true });
+    const conn = p.conn;
     expect((await deleteProject(p.id)).status()).toBeLessThan(300);
     expect(await hooksOf(conn), 'the hook stays').toEqual([REPO]);
 
@@ -1232,8 +861,8 @@ test.describe('BR-31: hooks are kept when a side switches to Polling or its proj
   });
 
   test('TC-31.4: on Polling after Webhook a comment starts a run only from the poll', async () => {
-    const conn = await freshConn();
-    const p = await projectOn(conn, { mode: 'webhook', runnable: true });
+    const p = await projectOn({ mode: 'webhook', runnable: true });
+    const conn = p.conn;
     expect((await saveMode(p.id, 'polling')).status()).toBe(200);
     const ticket = await newIssue();
     await storeComment(conn, ticket);

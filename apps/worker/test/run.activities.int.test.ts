@@ -13,6 +13,7 @@ import {
   FileSecretStore,
   MemorySecretStore,
   ProviderReauthRequiredError,
+  connectionSecretName,
   cpuQuantityToMillicores,
   gateWorkflowId,
   memoryQuantityToMiB,
@@ -27,6 +28,7 @@ import {
 import {
   connections,
   createDb,
+  projects,
   runEvents,
   runs,
   runTranscriptEntries,
@@ -249,16 +251,21 @@ beforeAll(async () => {
   await c.query(`insert into organization (id, name, slug, created_at) values ($1, 'Acme', 'acme', now())`, [ORG]);
   await c.end();
   projectId = await asOwner(async (cl) => {
-    const conn = await cl.query<{ id: string }>(
-      `insert into connections (org_id, provider, capabilities, external_id, account_name)
-       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
-      [ORG, `fake-${ORG}`],
-    );
     const proj = await cl.query<{ id: string }>(
       `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id, max_concurrent_runs,
          timeout_seconds)
-       values ($1, 'demo', 'dev/demo', $2, $2, 3, 900) returning id`,
-      [ORG, conn.rows[0]?.id],
+       values ($1, 'demo', '', null, null, 3, 900) returning id`,
+      [ORG],
+    );
+    const conn = await cl.query<{ id: string }>(
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+       values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+      [ORG, `fake-${ORG}`, proj.rows[0]?.id],
+    );
+    await cl.query(
+      `update projects set repo_path = 'dev/demo', board_path = 'dev/demo', code_connection_id = $2,
+         board_connection_id = $2 where id = $1`,
+      [proj.rows[0]?.id, conn.rows[0]?.id],
     );
     const pid = proj.rows[0]?.id ?? '';
     await cl.query(
@@ -762,10 +769,15 @@ describe('createRunSecretAndJob', () => {
   it('ignores a mapping on another connection of the org and one in another org', async () => {
     const ownerId = await makeOwner();
     const otherConnection = await asOwner(async (c) => {
+      const owning = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+         values ($1, 'other-conn-owner', '', null, null) returning id`,
+        [ORG],
+      );
       const r = await c.query<{ id: string }>(
-        `insert into connections (org_id, provider, capabilities, external_id, account_name)
-         values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev') returning id`,
-        [ORG, `fake-other-${randomUUID()}`],
+        `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+         values ($1, 'fake', '{"code":true,"board":true}', $2, 'dev', $3) returning id`,
+        [ORG, `fake-other-${randomUUID()}`, owning.rows[0]?.id],
       );
       return r.rows[0]?.id ?? '';
     });
@@ -780,18 +792,23 @@ describe('createRunSecretAndJob', () => {
       otherOrg,
       `b-${otherOrg}`,
     ]);
-    const [otherOrgRow] = await withOrg(db, otherOrg, (tx) =>
-      tx
+    const [otherOrgRow] = await withOrg(db, otherOrg, async (tx) => {
+      const [owning] = await tx
+        .insert(projects)
+        .values({ orgId: otherOrg, name: 'other-org-owner', repoPath: '' })
+        .returning({ id: projects.id });
+      return tx
         .insert(connections)
         .values({
           orgId: otherOrg,
+          ownerProjectId: owning?.id,
           provider: 'fake',
           externalId: `fake-${otherOrg}`,
           accountName: 'dev',
           capabilities: { code: true, board: true },
         })
-        .returning({ id: connections.id }),
-    );
+        .returning({ id: connections.id });
+    });
     const otherOrgConnection = otherOrgRow?.id ?? '';
     await makeProviderUserMapping(db, otherOrg, {
       connectionId: otherOrgConnection,
@@ -1303,17 +1320,27 @@ describe('createRunSecretAndJob prompt', () => {
 
     it('an empty repository fails non-retryably and creates no Secret or Job', async () => {
       const runId = await seedRun('x');
-      await asOwner((c) => c.query(`update projects set repo_path = '' where id = $1`, [projectId]));
+      // projects_code_side_check makes an empty repo_path and a code connection mutually exclusive: the empty
+      // repository state is a null code side.
+      await asOwner((c) =>
+        c.query(`update projects set repo_path = '', code_connection_id = null where id = $1`, [projectId]),
+      );
       try {
         const err = await createRunActivities(deps())
           .createRunSecretAndJob(await ctxFor(runId))
           .catch((e: unknown) => e);
         expect(err).toBeInstanceOf(ApplicationFailure);
         expect((err as ApplicationFailure).nonRetryable).toBe(true);
+        expect((err as ApplicationFailure).message).toBe('no repository connected');
         expect(await kube.readSecret(`run-${runId}`)).toBeNull();
         expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
       } finally {
-        await asOwner((c) => c.query(`update projects set repo_path = 'dev/demo' where id = $1`, [projectId]));
+        await asOwner((c) =>
+          c.query(
+            `update projects set repo_path = 'dev/demo', code_connection_id = board_connection_id where id = $1`,
+            [projectId],
+          ),
+        );
       }
     });
 
@@ -2805,23 +2832,28 @@ describe('run activities on the plugin host', () => {
 
   beforeAll(async () => {
     await asOwner(async (c) => {
+      const proj = await c.query<{ id: string }>(
+        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id,
+           max_concurrent_runs, timeout_seconds)
+         values ($1, 'split', '', '', null, null, 3, 900) returning id`,
+        [ORG],
+      );
+      splitProject = proj.rows[0]?.id ?? '';
       const conn = async (externalId: string, caps: string) =>
         (
           await c.query<{ id: string }>(
-            `insert into connections (org_id, provider, capabilities, external_id, account_name)
-             values ($1, 'fake', $2, $3, 'dev') returning id`,
-            [ORG, caps, externalId],
+            `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+             values ($1, 'fake', $2, $3, 'dev', $4) returning id`,
+            [ORG, caps, externalId, splitProject],
           )
         ).rows[0]?.id ?? '';
       codeConnection = await conn(`split-code-${ORG}`, '{"code":true,"board":false}');
       boardConnection = await conn(`split-board-${ORG}`, '{"code":false,"board":true}');
-      const proj = await c.query<{ id: string }>(
-        `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id,
-           max_concurrent_runs, timeout_seconds)
-         values ($1, 'split', 'dev/demo', 'board/demo', $2, $3, 3, 900) returning id`,
-        [ORG, codeConnection, boardConnection],
+      await c.query(
+        `update projects set repo_path = 'dev/demo', board_path = 'board/demo', code_connection_id = $2,
+           board_connection_id = $3 where id = $1`,
+        [splitProject, codeConnection, boardConnection],
       );
-      splitProject = proj.rows[0]?.id ?? '';
     });
   });
 
@@ -2988,6 +3020,274 @@ describe('run activities on the plugin host', () => {
       expect((err as ApplicationFailure).nonRetryable).toBe(true);
     }
     expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+  });
+
+  describe('the repository a run started in', () => {
+    const REASON = "this run's repository is no longer the project's";
+    const setCodeSide = (connectionId: string | null, repoPath: string) =>
+      asOwner((c) =>
+        c.query('update projects set code_connection_id = $2, repo_path = $3 where id = $1', [
+          splitProject,
+          connectionId,
+          repoPath,
+        ]),
+      );
+    const stampOf = async (runId: string) => {
+      const row = (await load(runId)).run;
+      return { codeConnectionId: row?.codeConnectionId ?? null, repoPath: row?.repoPath ?? null };
+    };
+    const otherConnection = async (): Promise<string> =>
+      asOwner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+           values ($1, 'fake', '{"code":true,"board":false}', $2, 'other', $3) returning id`,
+          [ORG, `other-code-${Math.random()}`, splitProject],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+    afterEach(() => setCodeSide(codeConnection, 'dev/demo'));
+
+    /** Starts the run, then parks it as the workflow does, so only the resume is left to try. */
+    const startedAndParked = async () => {
+      const runId = await seedSplitRun('board', 'FB-10');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      await acts.deleteJob(ctx);
+      seen.mints.length = 0;
+      return { runId, ctx, acts };
+    };
+
+    it('the first start records the code connection and repository of the project on the run, once', async () => {
+      const runId = await seedSplitRun('board', 'FB-10');
+      const ctx = await ctxFor(runId);
+      expect(await stampOf(runId)).toEqual({ codeConnectionId: null, repoPath: null });
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx);
+      expect(await stampOf(runId)).toEqual({ codeConnectionId: codeConnection, repoPath: 'dev/demo' });
+      // A retried first start after the project moved on keeps the first stamp.
+      const other = await otherConnection();
+      await setCodeSide(other, 'dev/other');
+      await acts.createRunSecretAndJob(ctx).catch(() => undefined);
+      expect(await stampOf(runId)).toEqual({ codeConnectionId: codeConnection, repoPath: 'dev/demo' });
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
+
+    it('the same repository re-selected resumes and mints from it', async () => {
+      const { runId, ctx, acts } = await startedAndParked();
+      // Disconnected and selected again: the same connection and path are the same repository.
+      await setCodeSide(null, '');
+      await setCodeSide(codeConnection, 'dev/demo');
+      await acts.createRunSecretAndJob(ctx, { resume: true });
+      expect(seen.mints).toEqual([{ connectionId: codeConnection, repoPath: 'dev/demo' }]);
+      expect((await kube.podEnv(`run-${runId}`))?.RUN_MODE).toBe('resume');
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
+
+    it.each([
+      ['another connection', async () => setCodeSide(await otherConnection(), 'dev/demo')],
+      ['another path on the same connection', () => setCodeSide(codeConnection, 'dev/other')],
+      ['no repository connected any more', () => setCodeSide(null, '')],
+    ])('a resume after %s is refused with the reason, nothing minted and nothing created', async (_name, change) => {
+      const { runId, ctx, acts } = await startedAndParked();
+      await change();
+      const err = await acts.createRunSecretAndJob(ctx, { resume: true }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect((err as ApplicationFailure).message).toBe(REASON);
+      expect(seen.mints).toEqual([]);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+      await acts.deleteRunVolume(ctx);
+    });
+
+    it('a run that never started has no stamp and so no check', async () => {
+      const runId = await seedSplitRun('board', 'FB-11');
+      const ctx = await ctxFor(runId);
+      const other = await otherConnection();
+      await setCodeSide(other, 'dev/other');
+      const acts = createRunActivities(deps());
+      await acts.createRunSecretAndJob(ctx, { resume: true });
+      expect(seen.mints).toEqual([{ connectionId: other, repoPath: 'dev/other' }]);
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+    });
+  });
+
+  describe("a project's own connections", () => {
+    /** A second project of the org with its own code and board connections and its own repository. */
+    const secondProject = async (name: string) =>
+      asOwner(async (c) => {
+        const p = await c.query<{ id: string }>(
+          `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id,
+             max_concurrent_runs, timeout_seconds)
+           values ($1, $2, '', '', null, null, 3, 900) returning id`,
+          [ORG, name],
+        );
+        const id = p.rows[0]?.id ?? '';
+        const conn = async (externalId: string, caps: string) =>
+          (
+            await c.query<{ id: string }>(
+              `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+               values ($1, 'fake', $2, $3, 'dev', $4) returning id`,
+              [ORG, caps, externalId, id],
+            )
+          ).rows[0]?.id ?? '';
+        const code = await conn(`${name}-code-${ORG}`, '{"code":true,"board":false}');
+        const board = await conn(`${name}-board-${ORG}`, '{"code":false,"board":true}');
+        await c.query(
+          `update projects set repo_path = $2, board_path = $3, code_connection_id = $4, board_connection_id = $5
+           where id = $1`,
+          [id, `dev/${name}`, `board/${name}`, code, board],
+        );
+        return { id, code, board, repoPath: `dev/${name}`, boardPath: `board/${name}` };
+      });
+    const runIn = (project: string, side: 'board' | 'code', ticketRef: string): Promise<string> =>
+      asOwner(async (c) => {
+        const r = await c.query<{ id: string }>(
+          `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, ticket_number,
+             checkout_ref, args, status, trigger_source, ticket_side, ticket_url)
+           values ($1, $2, $3, 'fix', 'fix', $4, $5, $6, 'main', 'x', 'starting', 'manual', $7, '${TICKET_URL}') returning id`,
+          [ORG, project, AGENT, ticketRef, side === 'code' ? 'pr' : 'issue', side === 'code' ? 12 : null, side],
+        );
+        return r.rows[0]?.id ?? '';
+      });
+
+    it('BR-4: the token is minted from the repository side connection identity, whichever side the ticket is on', async () => {
+      const acts = createRunActivities(deps());
+      for (const [side, ref] of [
+        ['board', 'FB-30'],
+        ['code', '12'],
+      ] as const) {
+        const ctx = await ctxFor(await seedSplitRun(side, ref));
+        await acts.createRunSecretAndJob(ctx);
+        await acts.deleteJob(ctx);
+        await acts.deleteRunVolume(ctx);
+      }
+      expect(seen.mints).toEqual([
+        { connectionId: codeConnection, repoPath: 'dev/demo' },
+        { connectionId: codeConnection, repoPath: 'dev/demo' },
+      ]);
+      expect(seen.mints.some((m) => m.connectionId === boardConnection)).toBe(false);
+    });
+
+    it('BR-5: two projects mint from their own identities', async () => {
+      const other = await secondProject('second-a');
+      const acts = createRunActivities(deps());
+      const first = await ctxFor(await seedSplitRun('board', 'FB-31'));
+      const second = await ctxFor(await runIn(other.id, 'board', 'FB-32'));
+      await acts.createRunSecretAndJob(first);
+      await acts.createRunSecretAndJob(second);
+      expect(seen.mints).toEqual([
+        { connectionId: codeConnection, repoPath: 'dev/demo' },
+        { connectionId: other.code, repoPath: other.repoPath },
+      ]);
+      for (const ctx of [first, second]) {
+        await acts.deleteJob(ctx);
+        await acts.deleteRunVolume(ctx);
+      }
+    });
+
+    it('BR-7, BR-28: after a key replacement the next refresh mints from the new App and the pod is not restarted', async () => {
+      // The stub plugin names its token after the credential the host bound for the call.
+      let bound = '';
+      const base = pluginHost(() => ({
+        token: `ghs_from_${bound}_ABCDEFGHIJKLMNOPQRST`,
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      }));
+      const host: PluginHost = {
+        ...base,
+        load: async (orgId, connectionId) => {
+          const connection = await base.load(orgId, connectionId);
+          bound = (await secrets.get(connectionSecretName(orgId, connectionId)))?.privateKey ?? 'none';
+          return connection;
+        },
+      };
+      await base.saveCredential(ORG, codeConnection, { privateKey: 'keyone' });
+      let jobs = 0;
+      const kubeCounting = wrapKube({
+        ensureJob: async (spec) => {
+          jobs += 1;
+          await kube.ensureJob(spec);
+        },
+      });
+      const runId = await seedSplitRun('board', 'FB-33');
+      const ctx = await ctxFor(runId);
+      const acts = createRunActivities(deps({ host, kube: kubeCounting }));
+      await acts.createRunSecretAndJob(ctx);
+      const name = `run-${runId}`;
+      expect((await kube.readSecret(name))?.['workspace-token']).toContain('ghs_from_keyone_');
+
+      // The admin replaces the App's private key on the connection.
+      await base.saveCredential(ORG, codeConnection, { privateKey: 'keytwo' });
+      await acts.refreshWorkspaceToken(ctx);
+      expect((await kube.readSecret(name))?.['workspace-token']).toContain('ghs_from_keytwo_');
+      expect(jobs).toBe(1);
+      expect(await kube.getRunPod(name)).not.toBeNull();
+      await acts.deleteJob(ctx);
+      await acts.deleteRunVolume(ctx);
+      await base.saveCredential(ORG, codeConnection, {});
+    });
+
+    it('BR-9, BR-12: an old platform-App connection fails the start with a reason that holds no secret, creating nothing', async () => {
+      const PLATFORM_KEY = 'platform-app-private-key-MUST-NOT-LEAK';
+      const old = await secondProject('second-old');
+      await asOwner((c) =>
+        c.query(`update connections set status = 'revoked', config = '{"method":"app"}' where id = $1`, [old.code]),
+      );
+      const host = pluginHost();
+      await host.saveCredential(ORG, old.code, { privateKey: PLATFORM_KEY });
+      mintFailure = new ProviderReauthRequiredError();
+      const runId = await runIn(old.id, 'board', 'FB-34');
+      const ctx = await ctxFor(runId);
+      const err = await createRunActivities(deps({ host }))
+        .createRunSecretAndJob(ctx)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApplicationFailure);
+      expect((err as ApplicationFailure).nonRetryable).toBe(true);
+      expect((err as ApplicationFailure).type).toBe('ProviderReauthRequired');
+      expect((err as ApplicationFailure).message).toBe('create run Job: the connection needs to be reconnected');
+      expect((err as ApplicationFailure).message).not.toContain(PLATFORM_KEY);
+      expect(await kube.readSecret(`run-${runId}`)).toBeNull();
+      expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
+    });
+
+    it("BR-34: the result comment goes to the run's ticket through that side's connection", async () => {
+      const other = await secondProject('second-b');
+      const acts = createRunActivities(deps());
+      await acts.postComment(await ctxFor(await runIn(other.id, 'board', 'FB-35')), 'finish', { status: 'succeeded' });
+      await acts.postComment(await ctxFor(await runIn(other.id, 'code', '12')), 'finish', { status: 'succeeded' });
+      expect(seen.boardComments).toEqual([{ connectionId: other.board, boardPath: other.boardPath, ref: 'FB-35' }]);
+      expect(seen.changeRequestComments).toEqual([{ connectionId: other.code, repoPath: other.repoPath, ref: '12' }]);
+    });
+  });
+
+  it('BR-27: a refresh that needs a reconnect fails for good but keeps the Secret; after the reconnect the next refresh restores git', async () => {
+    const runId = await seedSplitRun('board', 'FB-12');
+    const ctx = await ctxFor(runId);
+    const { host } = rotatingHost();
+    const acts = createRunActivities(deps({ host }));
+    await acts.createRunSecretAndJob(ctx);
+    const name = `run-${runId}`;
+    const before = await kube.readSecret(name);
+
+    mintFailure = new ProviderReauthRequiredError();
+    const err = await acts.refreshWorkspaceToken(ctx).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as ApplicationFailure).type).toBe('ProviderReauthRequired');
+    // The run keeps what it has: the Secret and the pod are untouched.
+    expect(await kube.readSecret(name)).toEqual(before);
+    expect(await kube.getRunPod(name)).not.toBeNull();
+
+    mintFailure = null;
+    await acts.refreshWorkspaceToken(ctx);
+    expect((await kube.readSecret(name))?.['workspace-token']).not.toBe(before?.['workspace-token']);
+    expect((await kube.readSecret(name))?.['workspace-token']).toMatch(/^ghs_rotated/);
+    await acts.deleteJob(ctx);
+    await acts.deleteRunVolume(ctx);
   });
 });
 

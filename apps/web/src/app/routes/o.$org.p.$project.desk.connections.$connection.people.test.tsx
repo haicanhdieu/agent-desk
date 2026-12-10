@@ -9,7 +9,9 @@ import { server } from '@/mocks/msw/node';
 import { renderRoute } from '@/test/renderRoute';
 
 const harbor = ids.connection.harbor;
-const PATH = `/o/alice/settings/connections/${harbor}/people`;
+const P = ids.project.invoicerApi;
+const CONNECTIONS = `/o/alice/p/${P}/desk/connections`;
+const PATH = `${CONNECTIONS}/${harbor}/people`;
 const FORBIDDEN = { level: 1, name: "You don't have access" } as const;
 
 // jsdom has no layout: give the pickers' scroll containers a viewport so the virtualizer renders rows.
@@ -58,6 +60,7 @@ const readerRole = {
   builtIn: true,
   assignableScopes: ['org' as const],
   permissions: [
+    { permission: 'project:read' as const, condition: 'any' as const },
     { permission: 'connection:read' as const, condition: 'any' as const },
     { permission: 'connection-user-mapping:read' as const, condition: 'any' as const },
   ],
@@ -102,6 +105,19 @@ async function fill(user: Awaited<ReturnType<typeof open>>['user'], login: strin
 }
 
 describe('Provider users page: who sees what (BR-8)', () => {
+  it('BR-26 opens under the project with the Connections crumb', async () => {
+    const { router } = await open();
+    await heading();
+    expect(router.state.location.pathname).toBe(PATH);
+    // TC-26.1: the Connections crumb points to the project Connections page.
+    const crumbs = screen.getByRole('navigation', { name: /breadcrumb/i });
+    expect(within(crumbs).getByRole('link', { name: 'Connections' })).toHaveAttribute('href', CONNECTIONS);
+    // The connection is read through the project, never through the org's list.
+    expect(await screen.findByText('@kim-hale')).toBeInTheDocument();
+    expect(seen).toContain(`GET /api/projects/${P}/connections`);
+    expect(seen).not.toContain('GET /api/connections');
+  });
+
   it('lists the mappings with Add mapping and Remove for an owner, one page at a time', async () => {
     await open();
     await heading();
@@ -111,7 +127,9 @@ describe('Provider users page: who sees what (BR-8)', () => {
     expect(screen.getByRole('button', { name: 'Add mapping' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(4);
     expect(
-      seen.some((p) => p.startsWith(`GET /api/connections/${harbor}/user-mappings?`) && p.includes('page=1')),
+      seen.some(
+        (p) => p.startsWith(`GET /api/projects/${P}/connections/${harbor}/user-mappings?`) && p.includes('page=1'),
+      ),
     ).toBe(true);
   });
 
@@ -130,19 +148,19 @@ describe('Provider users page: who sees what (BR-8)', () => {
   });
 
   it("another org's connection is the page error state, with no hint that it exists", async () => {
-    await open(`/o/acme/settings/connections/${harbor}/people`);
+    await open(`/o/acme/p/${ids.project.storefront}/desk/connections/${harbor}/people`);
     expect(await screen.findByText('Internal server error')).toBeInTheDocument();
     expect(screen.queryByText('@kim-hale')).not.toBeInTheDocument();
   });
 
   it('a connection that is gone is the page error state', async () => {
-    await open(`/o/alice/settings/connections/c0000000-0000-4000-8000-0000000000ff/people`);
+    await open(`${CONNECTIONS}/c0000000-0000-4000-8000-0000000000ff/people`);
     expect(await screen.findByText('Internal server error')).toBeInTheDocument();
   });
 });
 
 describe('Provider users page: empty (BR-32)', () => {
-  const EMPTY = `/o/alice/settings/connections/${ids.connection.kim}/people`;
+  const EMPTY = `${CONNECTIONS}/${ids.connection.kim}/people`;
 
   it('says unmapped accounts start no runs and offers Add mapping to a manager', async () => {
     await open(EMPTY);
@@ -166,7 +184,7 @@ describe('Provider users page: add a mapping (BR-1)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByText('@dana-lee')).toBeInTheDocument();
     // The create request carries the stable id and the member, never a label.
-    expect(seen).toContain(`POST /api/connections/${harbor}/user-mappings`);
+    expect(seen).toContain(`POST /api/projects/${P}/connections/${harbor}/user-mappings`);
   });
 
   it('keeps a typed value the directory search cannot find (an id), with no not-found message', async () => {
@@ -195,7 +213,11 @@ describe('Provider users page: add a mapping (BR-1)', () => {
     ['provider_user_unmappable', 422, '/providerUserId', /This account cannot be mapped/],
     ['provider_user_not_found', 422, '/providerUserId', 'No GitHub user with that login or id.'],
   ] as const)('shows the 422 %s on its field', async (code, status, pointer, text) => {
-    server.use(http.post('*/api/connections/:connectionId/user-mappings', () => problem(status, code, pointer)));
+    server.use(
+      http.post('*/api/projects/:projectId/connections/:connectionId/user-mappings', () =>
+        problem(status, code, pointer),
+      ),
+    );
     const { user } = await open();
     await heading();
     await fill(user, 'dana-lee', 'Bob');
@@ -211,7 +233,7 @@ describe('Provider users page: add a mapping (BR-1)', () => {
     expect(await within(dialog()).findByText('GitHub no longer accepts this connection.')).toBeInTheDocument();
     expect(within(dialog()).getByRole('link', { name: 'Open Connections' })).toHaveAttribute(
       'href',
-      '/o/alice/settings/connections',
+      `/o/alice/p/${P}/desk/connections`,
     );
   });
 
@@ -226,7 +248,7 @@ describe('Provider users page: add a mapping (BR-1)', () => {
 
   it('keeps the dialog open with the request id when the save fails as a whole', async () => {
     server.use(
-      http.post('*/api/connections/:connectionId/user-mappings', () =>
+      http.post('*/api/projects/:projectId/connections/:connectionId/user-mappings', () =>
         HttpResponse.json(
           { type: 'about:blank', title: 'Internal server error', status: 500, requestId: 'req_01JD7Q3M8V2K' },
           { status: 500 },
@@ -263,14 +285,15 @@ describe('Provider users page: remove a mapping (BR-6)', () => {
 
   it('closes the confirm and reads the list again when the row is already gone (404)', async () => {
     server.use(
-      http.delete('*/api/connections/:connectionId/user-mappings/:mappingId', () =>
+      http.delete('*/api/projects/:projectId/connections/:connectionId/user-mappings/:mappingId', () =>
         HttpResponse.json({ title: 'Not Found', status: 404 }, { status: 404 }),
       ),
     );
     const { user } = await open();
     await heading();
     await screen.findByText('@kim-hale');
-    const reads = () => seen.filter((p) => p.startsWith(`GET /api/connections/${harbor}/user-mappings`)).length;
+    const reads = () =>
+      seen.filter((p) => p.startsWith(`GET /api/projects/${P}/connections/${harbor}/user-mappings`)).length;
     const before = reads();
     await user.click(screen.getAllByRole('button', { name: /^Remove/ })[0] as HTMLElement);
     const confirm = await screen.findByRole('dialog', { name: 'Remove the mapping for @kim-hale?' });
@@ -281,7 +304,7 @@ describe('Provider users page: remove a mapping (BR-6)', () => {
 
   it('keeps the confirm open with an error and the request id when the removal fails', async () => {
     server.use(
-      http.delete('*/api/connections/:connectionId/user-mappings/:mappingId', () =>
+      http.delete('*/api/projects/:projectId/connections/:connectionId/user-mappings/:mappingId', () =>
         HttpResponse.json(
           { type: 'about:blank', title: 'Internal server error', status: 500, requestId: 'req_01JD7Q3M8V2K' },
           { status: 500 },

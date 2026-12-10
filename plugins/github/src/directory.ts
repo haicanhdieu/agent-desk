@@ -43,9 +43,9 @@ export function createDirectoryPart(client: GithubClient): DirectoryPart {
   async function reach(
     ctx: ConnectionContext,
   ): Promise<{ self: Person | null; orgs: string[]; userAccount: string | null }> {
-    const auth = client.authFor(ctx);
+    const auth = client.authOf(ctx);
     if (auth.kind === 'installation') {
-      const res = await client.request({ kind: 'app' }, 'GET', `/app/installations/${auth.id}`);
+      const res = await client.request(client.appAuthOf(ctx), 'GET', `/app/installations/${auth.id}`);
       const account = client.parse(Installation, res.data).account;
       if (!account) throw new PluginError('reauth');
       return account.type === 'Organization'
@@ -61,7 +61,7 @@ export function createDirectoryPart(client: GithubClient): DirectoryPart {
   }
 
   async function orgPeople(ctx: ConnectionContext, org: string): Promise<Person[]> {
-    const auth = client.authFor(ctx);
+    const auth = client.authOf(ctx);
     const base = `/orgs/${encodeURIComponent(org)}`;
     const members = client.parse(
       People,
@@ -82,7 +82,7 @@ export function createDirectoryPart(client: GithubClient): DirectoryPart {
 
   return {
     async listUsers(ctx, { search, limit }) {
-      const auth = client.authFor(ctx);
+      const auth = client.authOf(ctx);
       const found = new Map<number, Person>();
       const add = (people: Person[]): void => {
         for (const p of people) if (isHumanUser(p) && !found.has(p.id)) found.set(p.id, p);
@@ -108,7 +108,7 @@ export function createDirectoryPart(client: GithubClient): DirectoryPart {
       const path = DIGITS.test(ref) ? `/user/${ref}` : LOGIN.test(ref) ? `/users/${encodeURIComponent(ref)}` : null;
       if (path === null) return null;
       try {
-        const person = client.parse(Person, (await client.request(client.authFor(ctx), 'GET', path)).data);
+        const person = client.parse(Person, (await client.request(client.authOf(ctx), 'GET', path)).data);
         return isHumanUser(person) ? toProviderUser(person) : null;
       } catch (e) {
         if (e instanceof PluginError && e.code === 'not_found') return null;

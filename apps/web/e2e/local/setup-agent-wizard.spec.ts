@@ -21,7 +21,7 @@ import {
   signInAndStartProject,
   walkSetupSteps,
 } from './helpers';
-import { installFake } from './rbac-cast';
+import { REPO_P1, createFakeProject } from './rbac-cast';
 import { withScope } from './onboarding-scope';
 
 /*
@@ -98,7 +98,7 @@ test.describe('BR-53: the Agent step on the real stack', () => {
       const owner = await scope.person(browser);
       const ownerPage = await owner.newPage();
       await inviteAndSignIn(ownerPage, scope.pa, org.id, scope.handle('owner'), 'owner', { type: 'org' });
-      const connectionId = await installFake({ api: owner.request });
+      const project = await createFakeProject({ api: owner.request }, { repoPath: REPO_P1, triggerMode: 'webhook' });
       // The admin joins as a viewer, then is granted the org admin role over the whole org.
       const adminContext = await scope.person(browser);
       const page = await adminContext.newPage();
@@ -106,7 +106,7 @@ test.describe('BR-53: the Agent step on the real stack', () => {
         type: 'org',
       });
       await grant(scope.pa, org.id, userId, 'admin', { type: 'org' });
-      await openAgentStepOfNewProject(page, org.slug, connectionId);
+      await openAgentStepOfNewProject(page, org.slug, project.id);
       await expectPickerUntouched(page);
     });
   });

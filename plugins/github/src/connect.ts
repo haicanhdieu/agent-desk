@@ -1,6 +1,49 @@
+import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
 import { PluginError, type CompletedConnection, type ConnectionContext, type ConnectPart } from '@agentdesk/plugin-sdk';
-import { splitRepoPath, type GithubClient } from './client';
+import { normalizePem, splitRepoPath, type GithubClient } from './client';
+
+const APP_ID = /^[0-9]+$/;
+const AppInfo = z.object({ id: z.number().int(), slug: z.string().min(1) });
+const InstallationInfo = z.object({
+  app_id: z.number().int().optional(),
+  account: z.object({ login: z.string().min(1), type: z.string().optional() }).nullable(),
+});
+
+/** What the person typed for the project's App. The key is held only to sign and to be stored in the credential. */
+interface AppSetup {
+  appId: string;
+  slug: string;
+  privateKey: string;
+  clientId?: string;
+  clientSecret?: string;
+  webhookSecret?: string;
+}
+
+/** A setup value to fix: the error names the field and never carries the value. */
+const invalid = (field: string): PluginError => new PluginError('conflict', { reason: 'setup_field_invalid', field });
+
+function readSetup(raw: Record<string, string> | undefined): AppSetup {
+  const get = (key: string): string => raw?.[key]?.trim() ?? '';
+  const appId = get('appId');
+  if (!APP_ID.test(appId)) throw invalid('appId');
+  const slug = get('slug');
+  if (!slug) throw invalid('slug');
+  const privateKey = normalizePem(raw?.privateKey ?? '');
+  try {
+    createPrivateKey(privateKey);
+  } catch {
+    throw invalid('privateKey');
+  }
+  return {
+    appId,
+    slug,
+    privateKey,
+    ...(get('clientId') ? { clientId: get('clientId') } : {}),
+    ...(get('clientSecret') ? { clientSecret: get('clientSecret') } : {}),
+    ...(get('webhookSecret') ? { webhookSecret: get('webhookSecret') } : {}),
+  };
+}
 
 const UserInstallations = z.object({
   installations: z.array(
@@ -25,31 +68,95 @@ export function createConnectPart(client: GithubClient): ConnectPart {
   const both = { code: true, board: true };
 
   /**
-   * The App callback runs its own user authorization: the code is exchanged, the user's token proves which installations
-   * they can see, and is dropped. It is never a sign-in token, and nothing of it is stored (BR-38).
+   * The callback of the project's own App. The installation is read with the App's own JWT, so an installation of any
+   * other App is refused. With a client id and secret in the setup, the callback also runs its user authorization: the
+   * code is exchanged, the user's token proves which installations they can see, and is dropped. It is never a sign-in
+   * token, and nothing of it is stored (BR-38).
    */
   async function completeApp(
     params: Record<string, string> | undefined,
+    setup: Record<string, string> | undefined,
     redirectUri: string,
   ): Promise<CompletedConnection> {
-    const code = params?.code;
     const installationId = params?.installation_id;
-    if (!code || !installationId || !DIGITS.test(installationId)) throw new PluginError('reauth');
-    const tokens = await client.oauthExchange({ code, redirectUri });
-    const res = await client.request({ kind: 'bearer', token: tokens.accessToken }, 'GET', '/user/installations', {
-      query: { per_page: 100 },
-    });
-    const found = client.parse(UserInstallations, res.data).installations.find((i) => String(i.id) === installationId);
-    if (!found?.account) throw new PluginError('reauth');
+    if (!installationId || !DIGITS.test(installationId)) throw new PluginError('reauth');
+    let s: AppSetup;
+    try {
+      s = readSetup(setup);
+    } catch {
+      throw new PluginError('reauth');
+    }
+    let res;
+    try {
+      res = await client.request(
+        { kind: 'app', appId: s.appId, privateKey: s.privateKey },
+        'GET',
+        `/app/installations/${installationId}`,
+      );
+    } catch (e) {
+      // Not an installation of this App: the person has to start again.
+      if (e instanceof PluginError && e.code === 'not_found') throw new PluginError('reauth', { upstreamStatus: 404 });
+      throw e;
+    }
+    const installation = client.parse(InstallationInfo, res.data);
+    if (!installation.account) throw new PluginError('reauth');
+    if (installation.app_id !== undefined && String(installation.app_id) !== s.appId) throw new PluginError('reauth');
+    const code = params?.code;
+    if (s.clientId && s.clientSecret) {
+      // A stored client id means the user authorization must run: a callback without a code cannot prove it.
+      if (!code) throw new PluginError('reauth');
+      const tokens = await client.oauthExchange({
+        clientId: s.clientId,
+        clientSecret: s.clientSecret,
+        code,
+        redirectUri,
+      });
+      const seen = await client.request({ kind: 'bearer', token: tokens.accessToken }, 'GET', '/user/installations', {
+        query: { per_page: 100 },
+      });
+      const found = client
+        .parse(UserInstallations, seen.data)
+        .installations.find((i) => String(i.id) === installationId);
+      if (!found?.account) throw new PluginError('reauth');
+    }
     return {
       externalId: installationId,
-      accountName: found.account.login,
+      accountName: installation.account.login,
       capabilities: both,
-      config: {},
-      credential: {},
+      config: { appId: s.appId, slug: s.slug },
+      credential: {
+        privateKey: s.privateKey,
+        ...(s.clientId ? { clientId: s.clientId } : {}),
+        ...(s.clientSecret ? { clientSecret: s.clientSecret } : {}),
+      },
       actingAs: null,
-      manageUrl: manageUrl(found.account.login, found.account.type, installationId),
+      manageUrl: manageUrl(installation.account.login, installation.account.type, installationId),
+      ...(s.webhookSecret ? { webhookSecret: s.webhookSecret } : {}),
+      displayValues: [
+        { label: 'App ID', value: s.appId },
+        { label: 'App slug', value: s.slug },
+        { label: 'Private key', value: 'set' },
+      ],
     };
+  }
+
+  /** Checks the project's App before the redirect: the key signs for the App id, and the slug is the App's own. */
+  async function startApp(state: string, setup: Record<string, string> | undefined): Promise<{ url: string }> {
+    if (!setup) throw new PluginError('unavailable');
+    const s = readSetup(setup);
+    let res;
+    try {
+      res = await client.request({ kind: 'app', appId: s.appId, privateKey: s.privateKey }, 'GET', '/app');
+    } catch (e) {
+      if (e instanceof PluginError && e.code === 'reauth') throw invalid('privateKey');
+      throw e;
+    }
+    const app = client.parse(AppInfo, res.data);
+    if (String(app.id) !== s.appId) throw invalid('appId');
+    if (app.slug.toLowerCase() !== s.slug.toLowerCase()) throw invalid('slug');
+    const url = new URL(`https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new`);
+    url.searchParams.set('state', state);
+    return { url: url.toString() };
   }
 
   async function completeToken(fields: Record<string, string> | undefined): Promise<CompletedConnection> {
@@ -69,7 +176,7 @@ export function createConnectPart(client: GithubClient): ConnectPart {
 
   async function checkConnection(ctx: ConnectionContext): Promise<'ok' | 'reauth' | 'unavailable'> {
     try {
-      const auth = client.authFor(ctx);
+      const auth = client.authOf(ctx);
       if (auth.kind === 'bearer') await client.request(auth, 'GET', '/user');
       else await client.request(auth, 'GET', '/installation/repositories', { query: { per_page: 1 } });
       return 'ok';
@@ -79,19 +186,13 @@ export function createConnectPart(client: GithubClient): ConnectPart {
   }
 
   return {
-    startConnect({ methodId, state }) {
-      if (methodId === 'app') {
-        const slug = client.config.GITHUB_APP_SLUG;
-        if (!slug) return Promise.reject(new PluginError('unavailable'));
-        const url = new URL(`https://github.com/apps/${encodeURIComponent(slug)}/installations/new`);
-        url.searchParams.set('state', state);
-        return Promise.resolve({ url: url.toString() });
-      }
+    startConnect({ methodId, state, setup }) {
+      if (methodId === 'app') return startApp(state, setup);
       return Promise.reject(new PluginError('not_found'));
     },
 
-    completeConnect({ methodId, params, fields, redirectUri }) {
-      if (methodId === 'app') return completeApp(params, redirectUri);
+    completeConnect({ methodId, params, fields, setup, redirectUri }) {
+      if (methodId === 'app') return completeApp(params, setup, redirectUri);
       if (methodId === 'token') return completeToken(fields);
       return Promise.reject(new PluginError('not_found'));
     },
@@ -112,7 +213,7 @@ export function createConnectPart(client: GithubClient): ConnectPart {
      */
     async registerWebhookTarget(ctx, { url, secret, path }) {
       const { owner, repo } = splitRepoPath(path);
-      const auth = client.authFor(ctx);
+      const auth = client.authOf(ctx);
       const hooksPath = `/repos/${owner}/${repo}/hooks`;
       const skipped = { status: 'skipped', reason: 'no_permission', scope: 'target' } as const;
       try {

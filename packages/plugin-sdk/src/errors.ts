@@ -6,12 +6,15 @@ export type PluginErrorReason =
   | 'skill_cr_change_request'
   | 'skill_cr_permission'
   | 'skill_not_found'
-  | 'repo_file_unreadable';
+  | 'repo_file_unreadable'
+  | 'setup_field_invalid';
 
 export interface PluginErrorDetails {
   reason?: PluginErrorReason;
   retryAfter?: string;
   upstreamStatus?: number;
+  /** The setup field key a `setup_field_invalid` conflict is about. */
+  field?: string;
 }
 
 /**
@@ -23,6 +26,7 @@ export class PluginError extends Error {
   readonly reason?: PluginErrorReason;
   readonly retryAfter?: string;
   readonly upstreamStatus?: number;
+  readonly field?: string;
 
   constructor(code: PluginErrorCode, details: PluginErrorDetails = {}) {
     super(code);
@@ -31,6 +35,7 @@ export class PluginError extends Error {
     this.reason = details.reason;
     this.retryAfter = details.retryAfter;
     this.upstreamStatus = details.upstreamStatus;
+    this.field = details.field;
   }
 }
 

@@ -6,8 +6,6 @@ import {
   API,
   addFakeBoardTicket,
   asPlatformAdmin,
-  connectFake,
-  connectFakeBoard,
   createOrg,
   createProjectWith,
   inviteAndSignIn,
@@ -92,10 +90,12 @@ async function buildWorld(browser: Browser, opts: { mapCode: boolean }): Promise
     const owner = await join(`author-o-${tag}`, 'owner');
     const a = await join(`author-a-${tag}`, 'member');
 
-    const code = await connectFake(owner.page, 'app', randomInt(100_000, 999_999));
-    const board = await connectFakeBoard(owner.page);
     const boardPath = 'dev/demo';
-    const { projectId } = await createProjectWith(owner.page, { code, repo: REPO_P1, board, boardPath });
+    const { projectId, code, board } = await createProjectWith(owner.page, {
+      connect: { method: 'app', account: randomInt(100_000, 999_999) },
+      repo: REPO_P1,
+      board: { path: boardPath },
+    });
     const api = owner.page.request;
     await setRunnerSize(api, projectId, RUNNER);
     await seedProjectLimits(api, org.id, projectId, AMPLE_LIMITS);
@@ -126,6 +126,7 @@ async function buildWorld(browser: Browser, opts: { mapCode: boolean }): Promise
 
     const boardAccount = newProviderUser();
     await mapProviderUser(api, {
+      projectId,
       connectionId: board.id,
       providerUserId: boardAccount.providerUserId,
       login: boardAccount.providerLogin,
@@ -135,6 +136,7 @@ async function buildWorld(browser: Browser, opts: { mapCode: boolean }): Promise
     if (opts.mapCode) {
       codeAccount = newProviderUser();
       await mapProviderUser(api, {
+        projectId,
         connectionId: code.id,
         providerUserId: codeAccount.providerUserId,
         login: codeAccount.providerLogin,

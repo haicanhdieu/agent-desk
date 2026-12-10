@@ -13,6 +13,10 @@ export const fakeManifest: ProviderManifest = {
       description: 'Agent Desk acts as an app on the repositories you choose.',
       kind: 'redirect',
       actsAsPerson: false,
+      setup: [
+        { key: 'appId', label: 'App ID', type: 'text', pattern: '^[0-9]+$' },
+        { key: 'privateKey', label: 'Private key', type: 'secret-file', accept: '.pem' },
+      ],
     },
     {
       id: 'token',

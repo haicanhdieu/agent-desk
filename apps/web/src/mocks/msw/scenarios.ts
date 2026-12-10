@@ -1,11 +1,12 @@
 import type { RequestHandler } from 'msw';
 import { agentOverrides, applyAgentScenario, type AgentScenario } from './agentScenarios';
 import type { AgentModelsScenario } from './agentModels';
-import type { GithubSyncScenario } from './githubSync';
 import type { PrStatesScenario } from './prStates';
 import {
   applyBoardSetupScenario,
+  applyProjectConnectionsScenario,
   boardSetupOverrides,
+  type ProjectConnectionsScenario,
   seedLegacyReconnect,
   seedUninstalledProvider,
   uninstalledProviderOverrides,
@@ -62,10 +63,6 @@ export const scenarios = {
   prStates(scenario: PrStatesScenario | undefined): void {
     mockDb.state.prStatesScenario = scenario;
   },
-  /** How `connections.sync` fails until the mocked GitHub sign-in runs; undefined is the normal answer. */
-  githubSync(scenario: GithubSyncScenario | undefined): void {
-    mockDb.state.githubSyncScenario = scenario;
-  },
   /**
    * `connections-uninstalled-provider` (TC-6.4): the org has a Trello connection and Trello is no longer installed, so
    * the connection reads Unavailable and Trello is not among the available tools.
@@ -86,6 +83,15 @@ export const scenarios = {
   boardSetup(name: BoardSetupScenario): void {
     applyBoardSetupScenario(name);
     for (const handler of boardSetupOverrides(name)) override(handler);
+  },
+  /**
+   * The project's Connections page and its Repository and board sections (`no-plugin`, `plugin-without-repositories`,
+   * `repository-only`, `board-only`, `same-connection`, `github-and-jira`, `repository-needs-reconnect`,
+   * `board-needs-reconnect`, `webhook-pending`, `webhook-failing`): replaces the org's connections with the project's own
+   * and points its sides at them, until the store resets.
+   */
+  projectConnections(name: ProjectConnectionsScenario, projectId?: string): void {
+    applyProjectConnectionsScenario(name, projectId);
   },
   /**
    * The Profile and sign-in pages (`profile-empty`, `profile-link-already-yours`, `sign-in-no-oidc`,

@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLog, invitations, runs, withOrg } from '@agentdesk/db';
+import { auditLog, invitations, projects, runs, withOrg } from '@agentdesk/db';
 import { createTestApp, type TestApp } from './helpers/app';
 import {
   acceptInvite,
@@ -36,8 +36,12 @@ beforeAll(async () => {
   orgId = (await createOrg(t, 'Audit Tag', 'audit-tag')).id;
   owner = await inviteAndLogin(t, orgId, 'at-owner', 'owner', { type: 'org' });
   const conn = await installFake(t, owner);
-  p1 = (await makeProject(t, owner, conn)).projectId;
-  p2 = (await makeProject(t, owner, conn)).projectId;
+  p1 = (await makeProject(t, owner, conn, { sides: false })).projectId;
+  p2 = (await makeProject(t, owner, conn, { sides: false })).projectId;
+  // P1's skills route needs a repository; setting it straight in the table keeps the audit rows to what the tests do.
+  await withOrg(t.db, orgId, (tx) =>
+    tx.update(projects).set({ repoPath: 'dev/demo', codeConnectionId: conn }).where(eq(projects.id, p1)),
+  );
   p1admin = await inviteAndLogin(t, orgId, 'at-p1admin', 'admin', { type: 'project', projectIds: [p1] });
   const agent = await send('GET', `/api/projects/${p1}/agent`, p1admin);
   agentId = agent.json<{ id: string }>().id;

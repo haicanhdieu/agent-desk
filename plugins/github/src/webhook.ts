@@ -92,15 +92,15 @@ export function parseIssueComment(
   };
 }
 
-export function createWebhookPart(fallbackSecret: string | undefined): WebhookPart {
+export function createWebhookPart(): WebhookPart {
   return {
+    // Every project has its own App and webhook secret: there is no deployment-wide secret to verify against.
     deploymentReady() {
-      return Boolean(fallbackSecret);
+      return false;
     },
     verifyWebhook({ headers, rawBody, secret }) {
-      const key = secret ?? fallbackSecret;
       const sig = headerValue(headers, 'x-hub-signature-256');
-      return Promise.resolve(key && sig && verifyGithubSignature(rawBody, sig, key) ? 'ok' : 'bad_signature');
+      return Promise.resolve(secret && sig && verifyGithubSignature(rawBody, sig, secret) ? 'ok' : 'bad_signature');
     },
     parseWebhook({ headers, rawBody, connection }) {
       return Promise.resolve(parseIssueComment(headers, rawBody, connection?.externalId));

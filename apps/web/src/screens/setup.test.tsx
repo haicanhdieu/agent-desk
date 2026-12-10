@@ -2,11 +2,9 @@ import { cloneElement, type ReactElement } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { agentKindViews, agentSettings, providerPickerChoices, rules, skillTemplates, user } from '@/mocks';
+import { agentKindViews, agentSettings, providerPickerChoices, rules, skillTemplates } from '@/mocks';
 import { toModelList } from '@/components';
 import { agentModelsFixtures } from '@/mocks/dto/agentModels';
-import { setupBoards, setupConnections, setupRepos } from '@/mocks/dto/boards';
-import { providerFixtures } from '@/mocks/dto/providers';
 import { Setup1 } from './Setup1';
 import { Setup2 } from './Setup2';
 import { Setup3 } from './Setup3';
@@ -16,15 +14,8 @@ import { SetupWorkspace } from './SetupWorkspace';
 import { ShellContext } from '@/components/shellContext';
 import { setViewportWidth } from '@/test/fakeMatchMedia';
 
-const repos = [
-  { name: 'harbor-labs/invoicer-api', meta: 'Private, updated 2 hours ago' },
-  { name: 'harbor-labs/invoicer-web', meta: 'Private, updated yesterday' },
-  { name: 'harbor-labs/infra-k8s', meta: 'Private, updated 5 days ago' },
-];
 const repo = 'harbor-labs/invoicer-api';
 
-const s1Props = { user, projectName: 'invoicer-api', repos, selected: repo, installedOn: 'harbor-labs' };
-const s1 = <Setup1 {...s1Props} pingAt="14:01:37" />;
 const s2 = (extra = {}) => (
   <Setup2
     projectName="invoicer-api"
@@ -80,7 +71,6 @@ const ready = (
 
 describe('setup steps', () => {
   it.each([
-    ['Setup1', s1, 'Connect repository'],
     ['Setup2', s2(), 'Add agent'],
     ['Setup3', s3(), 'Add skills'],
     ['Setup4', s4, 'Add first rule'],
@@ -98,198 +88,62 @@ describe('setup steps', () => {
     expect(screen.getByText('Ready to trigger')).toBeInTheDocument();
     expect(screen.getAllByRole('main')).toHaveLength(1);
   });
+
+  it.each([
+    ['empty', ''],
+    ['null', null],
+  ])(
+    'SetupReady for a project with a %s repository has no issue sentence or issues link, and keeps the command',
+    (_n, emptyRepo) => {
+      render(
+        <SetupReady
+          projectName="invoicer-api"
+          repo={emptyRepo}
+          command="/code-build"
+          summary={[]}
+          lastEvent={{ mode: 'webhook', at: 'ping, 14:01:37' }}
+        />,
+      );
+      expect(screen.queryByText(/Open or create an issue in/)).toBeNull();
+      expect(screen.queryByRole('link', { name: /Open issues in/ })).toBeNull();
+      expect(document.querySelector('a[href*="github.com"]')).toBeNull();
+      expect(screen.getByRole('heading', { level: 1, name: /Trigger your first run/ })).toBeInTheDocument();
+      expect(screen.getByText('/code-build')).toBeInTheDocument();
+    },
+  );
 });
 
-describe('Setup1', () => {
-  it('checks the selected repo and shows install + ping status', () => {
-    render(s1);
-    expect(screen.getByRole('radio', { name: /invoicer-api/ })).toBeChecked();
-    expect(screen.getByRole('radio', { name: /invoicer-api/ })).toHaveAccessibleDescription(
-      'Private, updated 2 hours ago',
-    );
-    expect(screen.getByRole('radio', { name: /invoicer-web/ })).not.toBeChecked();
-    expect(screen.getByText('Installed on harbor-labs')).toBeInTheDocument();
-    expect(screen.getByText('Webhook ping received at 14:01:37')).toBeInTheDocument();
-    expect(screen.getByLabelText('Project name')).toHaveValue('invoicer-api');
-    expect(screen.getByText('If the ping does not arrive')).toBeInTheDocument();
-    expect(screen.getByText('Contents')).toBeInTheDocument();
-  });
-  it('Refresh repositories calls onRefresh', async () => {
-    const onRefresh = vi.fn();
-    render(<Setup1 {...s1Props} onRefresh={onRefresh} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh repositories' }));
-    expect(onRefresh).toHaveBeenCalledTimes(1);
-  });
-  it('shows nothing about reconnecting until GitHub rejects the account token', () => {
-    render(<Setup1 {...s1Props} onRefresh={vi.fn()} onReconnect={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Reconnect GitHub' })).not.toBeInTheDocument();
-  });
-  it('when the GitHub token is rejected, says so and Reconnect GitHub calls onReconnect', async () => {
-    const onReconnect = vi.fn();
-    render(<Setup1 {...s1Props} onRefresh={vi.fn()} reconnectRequired onReconnect={onReconnect} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('GitHub needs you to sign in again');
-    await userEvent.click(screen.getByRole('button', { name: 'Reconnect GitHub' }));
-    expect(onReconnect).toHaveBeenCalledTimes(1);
-  });
-  it('while the reconnect starts, Reconnect GitHub is disabled', () => {
-    render(<Setup1 {...s1Props} reconnectRequired onReconnect={vi.fn()} reconnecting />);
-    expect(screen.getByRole('button', { name: 'Reconnect GitHub' })).toBeDisabled();
-  });
-  it('while refreshing, Refresh repositories is disabled and says so', () => {
-    render(<Setup1 {...s1Props} onRefresh={vi.fn()} refreshing />);
-    expect(screen.getByRole('button', { name: 'Refreshing repositories' })).toBeDisabled();
-  });
-  it('Change which repositories the app can access opens the installation of the picked repo in a new tab', async () => {
-    const onConnect = vi.fn();
-    const withUrls = [
-      {
-        name: 'harbor-labs/invoicer-api',
-        meta: 'Private',
-        manageUrl: 'https://github.com/organizations/harbor-labs/settings/installations/1',
-      },
-      { name: 'kim-hale/docs-site', meta: 'Public', manageUrl: 'https://github.com/settings/installations/2' },
-    ];
-    render(<Setup1 {...s1Props} repos={withUrls} selected="harbor-labs/invoicer-api" onConnect={onConnect} />);
-    const link = screen.getByRole('link', { name: 'Change which repositories the app can access' });
-    expect(link).toHaveAttribute('href', 'https://github.com/organizations/harbor-labs/settings/installations/1');
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    await userEvent.click(screen.getByRole('radio', { name: /docs-site/ }));
-    expect(link).toHaveAttribute('href', 'https://github.com/settings/installations/2');
-    expect(onConnect).not.toHaveBeenCalled();
-  });
-  it('with no known installation page there is no link, and never the GitHub home page', () => {
-    render(<Setup1 {...s1Props} />);
-    expect(screen.queryByRole('link', { name: 'Change which repositories the app can access' })).toBeNull();
-    expect(document.querySelector('a[href="https://github.com/"]')).toBeNull();
-    expect(screen.getByText(/Missing a repository\?/)).toBeInTheDocument();
-  });
-  it('with no repositories, the empty state says to install the app or grant it access, and links the installation', () => {
-    render(
-      <Setup1
-        {...s1Props}
-        repos={[]}
-        selected=""
-        installedOn="harbor-labs"
-        accessHref="https://github.com/settings/installations/2"
-        onConnect={vi.fn()}
-      />,
-    );
-    expect(screen.getByText('No repositories yet')).toBeInTheDocument();
-    expect(screen.getByText(/grant it access/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Change which repositories the app can access' })).toHaveAttribute(
-      'href',
-      'https://github.com/settings/installations/2',
-    );
-  });
-  it('selecting another repo moves the radio', async () => {
-    render(s1);
-    await userEvent.click(screen.getByRole('radio', { name: /infra-k8s/ }));
-    expect(screen.getByRole('radio', { name: /infra-k8s/ })).toBeChecked();
-  });
-});
-
-describe('Setup1 trigger mode', () => {
-  const modeGroup = () => screen.getByRole('radiogroup', { name: 'How Agent Desk hears about new comments' });
-
-  it('defaults to Webhook, with the ping help pointing at Polling and no interval', () => {
-    render(s1);
-    expect(within(modeGroup()).getByRole('radio', { name: 'Webhook' })).toBeChecked();
-    expect(within(modeGroup()).getByRole('radio', { name: 'Webhook' })).toHaveAccessibleDescription(
-      'Near-instant. GitHub must reach Agent Desk at a public URL.',
-    );
-    expect(within(modeGroup()).getByRole('radio', { name: 'Polling' })).toHaveAccessibleDescription(
-      'Works without a public URL. Runs start up to one interval later.',
-    );
-    expect(screen.getByText(/Choose Polling instead, or start the webhook relay/)).toBeInTheDocument();
-    expect(screen.queryByRole('radiogroup', { name: 'Check every' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Continue' })).toBeInTheDocument();
-  });
-
-  it('choosing Polling shows the interval, swaps the aside and hides the webhook ping', async () => {
-    const onModeChange = vi.fn();
-    const onIntervalChange = vi.fn();
-    render(<Setup1 {...s1Props} pingAt="14:01:37" onModeChange={onModeChange} onIntervalChange={onIntervalChange} />);
-    await userEvent.click(within(modeGroup()).getByRole('radio', { name: 'Polling' }));
-    expect(onModeChange).toHaveBeenCalledWith('polling');
-    const interval = screen.getByRole('radiogroup', { name: 'Check every' });
+describe('Setup1, name only', () => {
+  it('BR-22: step 1 asks only for the name', async () => {
+    const onCreate = vi.fn();
+    render(<Setup1 nameOnly projectName="invoicer-api" onCreate={onCreate} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Name your project' })).toBeInTheDocument();
     expect(
-      within(interval)
-        .getAllByRole('radio')
-        .map((r) => r.textContent),
-    ).toEqual(['5 min', '10 min', '15 min', '30 min']);
-    expect(within(interval).getByRole('radio', { name: '5 min' })).toHaveAttribute('aria-checked', 'true');
-    await userEvent.click(within(interval).getByRole('radio', { name: '10 min' }));
-    expect(onIntervalChange).toHaveBeenCalledWith('10 min');
-    expect(screen.getByText('You can change the mode later in project settings.')).toBeInTheDocument();
-    expect(screen.getByText('Polling and the GitHub rate limit')).toBeInTheDocument();
-    expect(screen.queryByText('If the ping does not arrive')).toBeNull();
-    expect(screen.queryByText('Webhook ping received at 14:01:37')).toBeNull();
-  });
-
-  it('first check: no ping wait, Continue disabled', () => {
-    render(<Setup1 {...s1Props} mode="polling" polling={{ state: 'checking' }} />);
-    expect(screen.getByText('Checking issue comments for the first time')).toBeInTheDocument();
-    expect(screen.getByText('No webhook or relay needed. This takes a few seconds.')).toBeInTheDocument();
-    expect(screen.queryByText(/Waiting for webhook ping/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-  });
-
-  it('connected: shows interval and last check, Continue enabled', () => {
-    render(<Setup1 {...s1Props} mode="polling" polling={{ state: 'ok', lastChecked: '20s ago' }} />);
-    expect(screen.getByText('Polling every 5 min · last checked 20s ago')).toBeInTheDocument();
-    expect(
-      screen.getByText('Agent Desk can read comments on this repository. A new command starts a run within 5 minutes.'),
+      screen.getByText('You connect the repository and board after the project is created, on Repository and board.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Continue' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Project name')).toHaveValue('invoicer-api');
+    // No repository, board, plugin or trigger question on this step.
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByLabelText('Connected plugin')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Refresh repositories|Open Connections/ })).toBeNull();
+    await userEvent.clear(screen.getByLabelText('Project name'));
+    await userEvent.type(screen.getByLabelText('Project name'), 'billing');
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    expect(onCreate).toHaveBeenCalledWith({ name: 'billing' });
   });
 
-  it('connected copy follows the chosen interval', () => {
-    render(
-      <Setup1 {...s1Props} mode="polling" pollInterval="15 min" polling={{ state: 'ok', lastChecked: '4 min ago' }} />,
-    );
-    expect(screen.getByText('Polling every 15 min · last checked 4 min ago')).toBeInTheDocument();
-    expect(screen.getByText(/starts a run within 15 minutes\.$/)).toBeInTheDocument();
+  it('BR-22: the stepper has no repository step, and the name step is not one of its entries', () => {
+    const { container } = render(<Setup1 nameOnly projectName="invoicer-api" onCreate={vi.fn()} />);
+    expect(screen.getByText('Step 1 of 5')).toBeInTheDocument();
+    expect(screen.queryByText('Connect repository')).toBeNull();
+    expect(container.querySelectorAll('[aria-current="step"]')).toHaveLength(0);
+    expect(screen.getByText('Add agent')).toBeInTheDocument();
   });
 
-  it('failed: shows the reason and Retry now, Continue disabled', async () => {
-    const onRetry = vi.fn();
-    render(
-      <Setup1 {...s1Props} mode="polling" polling={{ state: 'failed', reason: 'token revoked' }} onRetry={onRetry} />,
-    );
-    expect(screen.getByText('Polling failed: token revoked')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry now' }));
-    expect(onRetry).toHaveBeenCalledOnce();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-  });
-});
-
-describe('Setup1 per-connection pickers tell the route what was picked', () => {
-  const { githubWorking, gitlabWorking, jiraWorking } = setupConnections;
-  const connectionProps = {
-    projectName: '',
-    orgName: 'Harbor Labs',
-    providers: providerFixtures,
-    codeConnections: [githubWorking, gitlabWorking],
-    boardConnections: [jiraWorking],
-    codeConnectionId: githubWorking.id,
-    boardConnectionId: jiraWorking.id,
-    repos: { state: 'ready' as const, items: setupRepos.harbor },
-    boards: { state: 'ready' as const, items: setupBoards.jira },
-    triggerModes: ['webhook' as const, 'polling' as const],
-    canConnect: true,
-  };
-  it('picking a repository calls onRepoChange with its path and a board calls onBoardChange', async () => {
-    const onRepoChange = vi.fn();
-    const onBoardChange = vi.fn();
-    render(<Setup1 {...connectionProps} onRepoChange={onRepoChange} onBoardChange={onBoardChange} />);
-    const firstRepo = setupRepos.harbor[0];
-    const firstBoard = setupBoards.jira[0];
-    if (!firstRepo || !firstBoard) throw new Error('fixtures are empty');
-    await userEvent.click(screen.getAllByRole('radio', { name: new RegExp(firstRepo.repoPath) })[0] as HTMLElement);
-    expect(onRepoChange).toHaveBeenCalledWith(firstRepo.repoPath);
-    await userEvent.click(screen.getAllByRole('radio', { name: new RegExp(firstBoard.path) })[0] as HTMLElement);
-    expect(onBoardChange).toHaveBeenCalledWith(firstBoard.path);
+  it('shows the name error and a busy Create project while saving', () => {
+    render(<Setup1 nameOnly projectName="" onCreate={vi.fn()} errors={{ name: 'Enter a project name.' }} saving />);
+    expect(screen.getByText('Enter a project name.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create project' })).toBeDisabled();
   });
 });
 
@@ -944,7 +798,7 @@ describe('SetupReady without rule:create', () => {
 
 describe('setup screens in the shell frame', () => {
   const screens: [string, ReactElement, string | null][] = [
-    ['Setup1', s1, 'Step 1 of 5'],
+    ['Setup1', <Setup1 nameOnly projectName="invoicer-api" onCreate={vi.fn()} />, 'Step 1 of 5'],
     ['Setup2', s2(), 'Step 2 of 5'],
     [
       'SetupWorkspace',

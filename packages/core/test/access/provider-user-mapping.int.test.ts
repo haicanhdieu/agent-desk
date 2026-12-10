@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connections, createDb, providerUserMappings, withOrg, type Db } from '@agentdesk/db';
+import { connections, createDb, projects, providerUserMappings, withOrg, type Db } from '@agentdesk/db';
 import { startPg, type TestPg } from '@agentdesk/db/testing';
 import { findProviderUserMapping, loadRunAuthorSources, ownerCodeMapping } from '../../src';
 
@@ -31,10 +31,15 @@ async function makeUser(name: string): Promise<{ id: string; name: string; email
 
 async function makeConnection(orgId: string): Promise<string> {
   return withOrg(db, orgId, async (tx) => {
+    const [owner] = await tx
+      .insert(projects)
+      .values({ orgId, name: `owner-${randomUUID()}`, repoPath: '' })
+      .returning({ id: projects.id });
     const [c] = await tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: owner!.id,
         provider: 'fake',
         externalId: `fake-${randomUUID()}`,
         accountName: 'acme',

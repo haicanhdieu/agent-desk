@@ -38,16 +38,9 @@ function spied(exchanges: RecordedExchange[]): { fetch: typeof fetch; seen: Seen
   return { fetch: spy, seen };
 }
 
-function connectOf(fetchFn: typeof fetch, config: Record<string, unknown> = {}): ConnectPart {
+function connectOf(fetchFn: typeof fetch): ConnectPart {
   const deps: PluginDeps = {
-    config: {
-      GITHUB_APP_ID: '123',
-      GITHUB_APP_SLUG: 'agent-desk',
-      GITHUB_WEBHOOK_SECRET: 'whsec',
-      GITHUB_CLIENT_ID: 'cid',
-      GITHUB_CLIENT_SECRET: 'csecret',
-      ...config,
-    },
+    config: {},
     fetch: fetchFn,
     now: () => NOW,
     publicOrigin: 'https://desk.test',
@@ -66,6 +59,30 @@ const installations: RecordedExchange = {
 };
 const sentJson = (s: Seen | undefined): unknown => JSON.parse(s?.body ?? 'null');
 
+const SETUP = { appId: '123', slug: 'agent-desk', privateKey: PEM };
+const appInfo: RecordedExchange = {
+  method: 'GET',
+  url: `${API}/app`,
+  status: 200,
+  body: { id: 123, slug: 'agent-desk' },
+};
+const installationOf = (appId: number): RecordedExchange => ({
+  method: 'GET',
+  url: `${API}/app/installations/4242`,
+  status: 200,
+  body: { id: 4242, app_id: appId, account: { login: 'acme', type: 'Organization' } },
+});
+const jwtPayload = (s: Seen | undefined): { iss: string; iat: number; exp: number } => {
+  const jwt = (s?.headers.authorization ?? '').replace('Bearer ', '');
+  return JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString('utf8'));
+};
+const appCtx: ConnectionContext = {
+  connectionId: 'c1',
+  externalId: '4242',
+  config: { appId: '123', slug: 'agent-desk' },
+  credential: { privateKey: PEM },
+};
+
 describe('manifest', () => {
   it('offers the App and a pasted token, and a directory instead of identity', () => {
     expect(githubManifest.id).toBe('github');
@@ -78,19 +95,42 @@ describe('manifest', () => {
     ]);
     const token = githubManifest.connect.find((m) => m.id === 'token');
     expect(token).toMatchObject({ fields: [{ key: 'token', type: 'secret' }] });
-    expect(githubManifest.connect.find((m) => m.id === 'app')?.label).toBe('Install the GitHub App');
-    expect(githubManifest.connect.find((m) => m.id === 'token')?.label).toBe('Use a personal access token');
+    expect(githubManifest.connect.find((m) => m.id === 'app')?.label).toBe('GitHub App');
+    expect(githubManifest.connect.find((m) => m.id === 'app')?.description).toBe(
+      'This project uses its own GitHub App. You enter its App ID, slug and private key, then install it.',
+    );
+    expect(githubManifest.connect.find((m) => m.id === 'token')?.label).toBe('Personal access token');
   });
 
-  it('declares the deployment config keys and the token shapes it redacts', () => {
-    expect(Object.keys(githubProvider.config.shape).sort()).toEqual([
-      'GITHUB_APP_ID',
-      'GITHUB_APP_SLUG',
-      'GITHUB_CLIENT_ID',
-      'GITHUB_CLIENT_SECRET',
-      'GITHUB_PRIVATE_KEY',
-      'GITHUB_WEBHOOK_SECRET',
-    ]);
+  it('declares the PEM private key as a bounded secret file with its messages', () => {
+    const app = githubManifest.connect.find((m) => m.id === 'app');
+    const setup = app?.kind === 'redirect' ? app.setup : undefined;
+    expect(setup?.find((f) => f.key === 'appId')).toMatchObject({
+      label: 'App ID',
+      pattern: '^[0-9]+$',
+      messages: { required: 'Enter the numeric App ID.', invalid: 'Enter the numeric App ID.' },
+    });
+    expect(setup?.find((f) => f.key === 'slug')).toMatchObject({
+      label: 'App slug',
+      messages: { required: 'Enter the App slug.', mismatch: 'This slug does not match the App ID.' },
+    });
+    const key = setup?.find((f) => f.key === 'privateKey');
+    expect(key).toMatchObject({
+      label: 'Private key',
+      type: 'secret-file',
+      accept: '.pem',
+      maxBytes: 16384,
+      messages: {
+        required: 'Choose the private key file (.pem) for this App.',
+        invalid: 'This file is not a PEM private key. Choose the .pem file GitHub gave you.',
+      },
+    });
+    expect(new RegExp(key?.pattern ?? '(?!)').test(PEM)).toBe(true);
+    expect(new RegExp(key?.pattern ?? '(?!)').test('not a key')).toBe(false);
+  });
+
+  it('declares no deployment config keys and the token shapes it redacts', () => {
+    expect(Object.keys(githubProvider.config.shape)).toEqual([]);
     const shapes = githubManifest.secretShapes.map((s) => new RegExp(s));
     for (const sample of [
       `ghp_${'a'.repeat(36)}`,
@@ -105,11 +145,59 @@ describe('manifest', () => {
 });
 
 describe('startConnect', () => {
-  it('sends the App install to the installation page with the state', async () => {
-    const out = await connectOf(spied([]).fetch).startConnect({ methodId: 'app', state: 'S1', redirectUri: REDIRECT });
+  const start = (t: { fetch: typeof fetch }, setup: Record<string, string> | undefined): Promise<{ url: string }> =>
+    connectOf(t.fetch).startConnect({ methodId: 'app', state: 'S1', redirectUri: REDIRECT, setup });
+
+  it('startConnect builds the install URL from the project slug', async () => {
+    const t = spied([appInfo]);
+    const out = await start(t, SETUP);
     const url = new URL(out.url);
     expect(`${url.origin}${url.pathname}`).toBe('https://github.com/apps/agent-desk/installations/new');
     expect(url.searchParams.get('state')).toBe('S1');
+    expect(jwtPayload(t.seen[0])).toMatchObject({ iss: '123' });
+  });
+
+  it('non-numeric appId fails on field appId, without a request', async () => {
+    const t = spied([appInfo]);
+    await expect(start(t, { ...SETUP, appId: '12x' })).rejects.toMatchObject({
+      code: 'conflict',
+      reason: 'setup_field_invalid',
+      field: 'appId',
+    });
+    expect(t.seen).toEqual([]);
+  });
+
+  it.each(['appId', 'slug', 'privateKey'])('a missing %s fails on that field', async (field) => {
+    const setup: Record<string, string> = { ...SETUP };
+    delete setup[field];
+    await expect(start(spied([appInfo]), setup)).rejects.toMatchObject({ reason: 'setup_field_invalid', field });
+  });
+
+  it('a slug different from GET /app fails on field slug and the error text holds no key', async () => {
+    const err: unknown = await start(spied([appInfo]), { ...SETUP, slug: 'someone-elses-app' }).catch((e) => e);
+    expect(err).toMatchObject({ code: 'conflict', reason: 'setup_field_invalid', field: 'slug' });
+    expect(JSON.stringify(err)).not.toContain('PRIVATE KEY');
+    expect(String((err as Error).message)).not.toContain('PRIVATE KEY');
+  });
+
+  it('a non-PEM key fails on field privateKey, without a request', async () => {
+    const t = spied([appInfo]);
+    await expect(start(t, { ...SETUP, privateKey: 'not a key' })).rejects.toMatchObject({
+      reason: 'setup_field_invalid',
+      field: 'privateKey',
+    });
+    expect(t.seen).toEqual([]);
+  });
+
+  it('a key that GitHub refuses for this App fails on field privateKey', async () => {
+    await expect(start(spied([{ method: 'GET', url: `${API}/app`, status: 401 }]), SETUP)).rejects.toMatchObject({
+      reason: 'setup_field_invalid',
+      field: 'privateKey',
+    });
+  });
+
+  it('is unavailable without setup values', async () => {
+    await expect(start(spied([]), undefined)).rejects.toMatchObject({ code: 'unavailable' });
   });
 
   it('has no person sign-in: the method is unknown', async () => {
@@ -123,32 +211,61 @@ describe('startConnect', () => {
       connectOf(spied([]).fetch).startConnect({ methodId: 'token', state: 'S', redirectUri: REDIRECT }),
     ).rejects.toMatchObject({ code: 'not_found' });
   });
-
-  it('is unavailable when the deployment has no App configured', async () => {
-    const bare = connectOf(spied([]).fetch, { GITHUB_APP_SLUG: undefined });
-    await expect(bare.startConnect({ methodId: 'app', state: 'S', redirectUri: REDIRECT })).rejects.toMatchObject({
-      code: 'unavailable',
-    });
-  });
 });
 
 describe('completeConnect', () => {
-  it('completeConnect(app) exchanges the callback code and returns the installation as externalId with an empty credential', async () => {
-    const t = spied([oauthOk, installations]);
-    const done = await connectOf(t.fetch).completeConnect({
-      methodId: 'app',
-      params: { code: 'the-code', installation_id: '4242', setup_action: 'install' },
-      redirectUri: REDIRECT,
-    });
+  const complete = (
+    t: { fetch: typeof fetch },
+    params: Record<string, string> | undefined,
+    setup: Record<string, string> | undefined = SETUP,
+  ): ReturnType<ConnectPart['completeConnect']> =>
+    connectOf(t.fetch).completeConnect({ methodId: 'app', params, setup, redirectUri: REDIRECT });
+
+  it('completeConnect returns display values and never the key in config or displayValues', async () => {
+    const t = spied([installationOf(123)]);
+    const done = await complete(
+      t,
+      { installation_id: '4242', setup_action: 'install' },
+      {
+        ...SETUP,
+        webhookSecret: 'a-webhook-secret-123',
+      },
+    );
     expect(done).toEqual({
       externalId: '4242',
       accountName: 'acme',
       capabilities: { code: true, board: true },
-      config: {},
-      credential: {},
+      config: { appId: '123', slug: 'agent-desk' },
+      credential: { privateKey: PEM },
       actingAs: null,
       manageUrl: 'https://github.com/organizations/acme/settings/installations/4242',
+      webhookSecret: 'a-webhook-secret-123',
+      displayValues: [
+        { label: 'App ID', value: '123' },
+        { label: 'App slug', value: 'agent-desk' },
+        { label: 'Private key', value: 'set' },
+      ],
     });
+    expect(JSON.stringify(done.config)).not.toContain('PRIVATE KEY');
+    expect(JSON.stringify(done.displayValues)).not.toContain('PRIVATE KEY');
+    expect(jwtPayload(t.seen[0])).toMatchObject({ iss: '123' });
+    // No client id in the setup: no OAuth exchange.
+    expect(t.seen.map((s) => s.url)).toEqual([`${API}/app/installations/4242`]);
+  });
+
+  it('completeConnect keeps the optional client id and secret in the credential and exchanges the code', async () => {
+    const t = spied([installationOf(123), oauthOk, installations]);
+    const done = await complete(
+      t,
+      { code: 'the-code', installation_id: '4242' },
+      {
+        ...SETUP,
+        clientId: 'cid',
+        clientSecret: 'csecret',
+      },
+    );
+    expect(done.credential).toEqual({ privateKey: PEM, clientId: 'cid', clientSecret: 'csecret' });
+    expect(done.webhookSecret).toBeUndefined();
     expect(sentJson(t.seen.find((s) => s.url === OAUTH))).toMatchObject({
       client_id: 'cid',
       client_secret: 'csecret',
@@ -159,41 +276,56 @@ describe('completeConnect', () => {
     expect(JSON.stringify(done)).not.toContain('ghu_');
   });
 
-  it('completeConnect(app) refuses an installation the signed-in GitHub user cannot see', async () => {
-    const t = spied([oauthOk, installations]);
+  it('an installation of another App is refused', async () => {
+    await expect(complete(spied([installationOf(999)]), { installation_id: '4242' })).rejects.toMatchObject({
+      code: 'reauth',
+    });
     await expect(
-      connectOf(t.fetch).completeConnect({
-        methodId: 'app',
-        params: { code: 'the-code', installation_id: '9999' },
-        redirectUri: REDIRECT,
+      complete(spied([{ method: 'GET', url: `${API}/app/installations/4242`, status: 404 }]), {
+        installation_id: '4242',
       }),
     ).rejects.toMatchObject({ code: 'reauth' });
   });
 
-  it.each<Record<string, string>>([
-    {},
-    { code: 'c' },
-    { installation_id: '4242' },
-    { code: 'c', installation_id: 'x' },
-  ])('completeConnect(app) refuses a callback without a usable code and installation (%j)', async (params) => {
-    const t = spied([oauthOk, installations]);
+  it('completeConnect(app) refuses an installation the signed-in GitHub user cannot see', async () => {
+    const t = spied([{ ...installationOf(123), url: `${API}/app/installations/9999` }, oauthOk, installations]);
     await expect(
-      connectOf(t.fetch).completeConnect({ methodId: 'app', params, redirectUri: REDIRECT }),
+      complete(
+        t,
+        { code: 'the-code', installation_id: '9999' },
+        { ...SETUP, clientId: 'cid', clientSecret: 'csecret' },
+      ),
+    ).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it.each<[Record<string, string> | undefined, Record<string, string> | undefined]>([
+    [{}, SETUP],
+    [{ installation_id: 'x' }, SETUP],
+    [{ installation_id: '4242' }, undefined],
+    [{ installation_id: '4242' }, { ...SETUP, appId: 'nope' }],
+  ])('completeConnect(app) refuses a callback without usable params and setup (%j)', async (params, setup) => {
+    const t = spied([installationOf(123)]);
+    await expect(
+      connectOf(t.fetch).completeConnect({ methodId: 'app', params, setup, redirectUri: REDIRECT }),
     ).rejects.toMatchObject({ code: 'reauth' });
     expect(t.seen).toEqual([]);
   });
 
   it('completeConnect(app) refuses a code GitHub does not accept', async () => {
     const t = spied([
+      installationOf(123),
       { method: 'POST', url: OAUTH, status: 200, body: { error: 'bad_verification_code', error_description: 'x' } },
     ]);
     await expect(
-      connectOf(t.fetch).completeConnect({
-        methodId: 'app',
-        params: { code: 'old', installation_id: '4242' },
-        redirectUri: REDIRECT,
-      }),
+      complete(t, { code: 'old', installation_id: '4242' }, { ...SETUP, clientId: 'cid', clientSecret: 'csecret' }),
     ).rejects.toMatchObject({ code: 'reauth', message: 'reauth' });
+  });
+
+  it('completeConnect(app) refuses a callback without a code when the App has a client id', async () => {
+    const t = spied([installationOf(123)]);
+    await expect(
+      complete(t, { installation_id: '4242' }, { ...SETUP, clientId: 'cid', clientSecret: 'csecret' }),
+    ).rejects.toMatchObject({ code: 'reauth' });
   });
 
   it('completeConnect(token) checks the token and stores it as credential.token', async () => {
@@ -260,7 +392,7 @@ describe('checkConnection', () => {
     config: {},
     credential: { token: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz' },
   };
-  const app: ConnectionContext = { connectionId: 'c1', externalId: '4242', config: {}, credential: {} };
+  const app = appCtx;
 
   it.each([
     [200, 'ok'],
@@ -281,7 +413,12 @@ describe('checkConnection', () => {
 
   it('an App connection whose installation is gone needs reconnect', async () => {
     const t = spied([{ method: 'POST', url: mintUrl, status: 404 }]);
-    await expect(connectOf(t.fetch, { GITHUB_PRIVATE_KEY: PEM }).checkConnection(app)).resolves.toBe('reauth');
+    await expect(connectOf(t.fetch).checkConnection(app)).resolves.toBe('reauth');
+  });
+
+  it('an App connection whose key does not sign for the App needs reconnect', async () => {
+    const t = spied([{ method: 'POST', url: mintUrl, status: 401 }]);
+    await expect(connectOf(t.fetch).checkConnection(app)).resolves.toBe('reauth');
   });
 
   it('an App connection that can mint a token and list its repositories is ok', async () => {
@@ -289,13 +426,14 @@ describe('checkConnection', () => {
       { method: 'POST', url: mintUrl, status: 201, body: fixture('installation.token.json') },
       { method: 'GET', url: `${API}/installation/repositories?per_page=1`, status: 200, body: { repositories: [] } },
     ]);
-    await expect(connectOf(t.fetch, { GITHUB_PRIVATE_KEY: PEM }).checkConnection(app)).resolves.toBe('ok');
+    await expect(connectOf(t.fetch).checkConnection(app)).resolves.toBe('ok');
+    expect(jwtPayload(t.seen[0])).toMatchObject({ iss: '123' });
   });
 
-  it('an App connection is unavailable when the deployment has no App key', async () => {
-    await expect(connectOf(spied([]).fetch, { GITHUB_PRIVATE_KEY: undefined }).checkConnection(app)).resolves.toBe(
-      'unavailable',
-    );
+  it('an App connection with no stored key needs reconnect, without a request', async () => {
+    const t = spied([]);
+    await expect(connectOf(t.fetch).checkConnection({ ...app, credential: {} })).resolves.toBe('reauth');
+    expect(t.seen).toEqual([]);
   });
 });
 
@@ -306,14 +444,14 @@ describe('confirmMethod', () => {
     config: {},
     credential: { token: 'ghp_0123456789abcdefghijklmnopqrstuvwxyz' },
   };
-  const app: ConnectionContext = { connectionId: 'c1', externalId: '4242', config: {}, credential: {} };
+  const app = appCtx;
   const mintUrl = `${API}/app/installations/4242/access_tokens`;
   const installationOk = (): RecordedExchange[] => [
     { method: 'POST', url: mintUrl, status: 201, body: fixture('installation.token.json') },
     { method: 'GET', url: `${API}/installation/repositories?per_page=1`, status: 200, body: { repositories: [] } },
   ];
   const confirm = (t: { fetch: typeof fetch }, ctx: ConnectionContext, method: string): Promise<boolean> | undefined =>
-    connectOf(t.fetch, { GITHUB_PRIVATE_KEY: PEM }).confirmMethod?.(ctx, method);
+    connectOf(t.fetch).confirmMethod?.(ctx, method);
 
   it('confirms app for a connection with no token whose installation answers', async () => {
     await expect(confirm(spied(installationOk()), app, 'app')).resolves.toBe(true);
@@ -459,8 +597,8 @@ describe('deploymentReady', () => {
     return part;
   };
 
-  it('github: deploymentReady follows GITHUB_WEBHOOK_SECRET', () => {
-    expect(webhookOf({ GITHUB_WEBHOOK_SECRET: 'whsec' }).deploymentReady?.()).toBe(true);
+  it('github: deploymentReady is false, there is no deployment-wide secret', () => {
+    expect(webhookOf({ GITHUB_WEBHOOK_SECRET: 'whsec' }).deploymentReady?.()).toBe(false);
     expect(webhookOf({}).deploymentReady?.()).toBe(false);
   });
 });

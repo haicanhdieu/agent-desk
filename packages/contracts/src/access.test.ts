@@ -170,8 +170,6 @@ describe('PERMISSION_LEVEL', () => {
       [
         'project:create',
         'project:delete',
-        'connection:create',
-        'connection:read',
         'member:read',
         'member:create',
         'member:update',
@@ -181,11 +179,19 @@ describe('PERMISSION_LEVEL', () => {
         'audit:read',
         'resource-allocation:read',
         'resource-allocation:update',
-        'connection-user-mapping:read',
-        'connection-user-mapping:create',
-        'connection-user-mapping:delete',
       ].sort(),
     );
+  });
+  it('connection:read, connection:create and connection-user-mapping:* are project level', () => {
+    for (const p of [
+      'connection:read',
+      'connection:create',
+      'connection-user-mapping:read',
+      'connection-user-mapping:create',
+      'connection-user-mapping:delete',
+    ] as const) {
+      expect(PERMISSION_LEVEL[p]).toBe('project');
+    }
   });
   it('has 40 tenant and 21 platform permissions', () => {
     expect(TENANT).toHaveLength(40);

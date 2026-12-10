@@ -8,7 +8,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
+import { z } from 'zod';
 import {
   connections,
   organization,
@@ -20,17 +21,19 @@ import {
   type Db,
 } from '@agentdesk/db';
 import {
+  DisplayValueDto,
   can,
   type BoardDto,
-  type ConnectFormRequest,
   type ConnectionDto,
   type ConnectionHealth,
-  type InstallRequest,
-  type InstallResponse,
+  type ConnectionRequestBody,
+  type ConnectStartResponse,
+  type CredentialUpdateRequest,
+  type ProjectConnectFormRequest,
+  type ProjectConnectionItemDto,
   type ProviderDto,
-  type ReconnectRequest,
-  type ReconnectResponse,
   type RepoDto,
+  type TicketSide,
 } from '@agentdesk/contracts';
 import {
   ConnectionUnavailableError,
@@ -47,6 +50,7 @@ import {
   type ProviderRegistry,
 } from '@agentdesk/core';
 import { orgMembership } from '../access/check-access';
+import { writeAuditEntry } from '../audit/audit-entry';
 import { OrgSuspendedException } from '../common/org-suspended';
 import { isUniqueViolation } from '../common/pg-errors';
 import { ValidationProblemException, type ValidationIssue } from '../common/zod-validation';
@@ -54,11 +58,14 @@ import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { ProjectSchedules } from '../projects/project-schedules';
+import { ProjectsService, RunsInProgressException, countRunsInProgress } from '../projects/projects.service';
 import { signState, verifyState } from './install-state';
 
 type ConnectionRow = typeof connections.$inferSelect;
 type Method = ProviderDto['connect'][number];
 type FormMethod = Extract<Method, { kind: 'form' }>;
+type RedirectMethod = Extract<Method, { kind: 'redirect' }>;
+type SetupField = NonNullable<RedirectMethod['setup']>[number];
 type ConnectPart = ReturnType<InstalledProvider['runtime']>['connect'];
 type Completed = Awaited<ReturnType<ConnectPart['completeConnect']>>;
 
@@ -84,6 +91,14 @@ export function healthOfStatus(status: string): ConnectionHealth {
  * What a person sees of a connection. Capabilities are limited to what the installed plugin serves; health says
  * whether it works, needs a reconnect, or its plugin is not installed (the row is kept either way).
  */
+/** The key of `connections.config` that holds the labelled, non-secret values a plugin shows (host.ts DISPLAY_VALUES_CONFIG_KEY). */
+const DISPLAY_VALUES_KEY = 'displayValues';
+
+function displayValuesOf(config: ConnectionRow['config']): ConnectionDto['displayValues'] {
+  const parsed = z.array(DisplayValueDto).safeParse(config[DISPLAY_VALUES_KEY]);
+  return parsed.success ? parsed.data : [];
+}
+
 export function toConnectionDto(
   row: ConnectionRow,
   registry: ProviderRegistry,
@@ -108,13 +123,14 @@ export function toConnectionDto(
     connectedBy,
     manageUrl: manageUrlOf(row.config),
     webhook: connectionWebhookOf(webhookFactsOf(row, provider)),
+    displayValues: displayValuesOf(row.config),
     createdAt: row.createdAt.toISOString(),
   };
 }
 
 /** The stored config after a (re)connect: what the connection had, minus what depends on the method, plus the fresh values. */
 function nextConfig(existing: ConnectionRow['config'], fresh: ConnectionRow['config']): ConnectionRow['config'] {
-  const { method: _method, actingAs: _actingAs, ...kept } = existing;
+  const { method: _method, actingAs: _actingAs, [DISPLAY_VALUES_KEY]: _shown, ...kept } = existing;
   return { ...kept, ...fresh };
 }
 
@@ -131,6 +147,23 @@ function isHttpsUrl(value: string): boolean {
 /** A plugin failure as the error callers know; anything else passes through. */
 function pluginFailure(e: unknown): Error {
   return translatePluginError(e) ?? (e instanceof Error ? e : new Error('provider error'));
+}
+
+/** The setup field a plugin refused (`setup_field_invalid`), or null for any other failure. Read by shape: the SDK class is not a dependency of the API. */
+function setupFieldOf(e: unknown): string | null {
+  if (!(e instanceof Error) || e.name !== 'PluginError') return null;
+  const { reason, field } = e as { reason?: unknown; field?: unknown };
+  return reason === 'setup_field_invalid' && typeof field === 'string' ? field : null;
+}
+
+/** Whether the value matches the field's declared pattern; a field with none, or a pattern that does not compile, accepts any value. */
+function matchesPattern(field: SetupField, value: string): boolean {
+  if (field.pattern === undefined) return true;
+  try {
+    return new RegExp(field.pattern).test(value);
+  } catch {
+    return true;
+  }
 }
 
 /** The `code` of a plugin error, for logs. Never the message: that could carry provider text. */
@@ -155,6 +188,7 @@ export class ConnectionsService {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(PLUGIN_HOST) private readonly host: PluginHost,
     @Inject(ProjectSchedules) private readonly schedules: ProjectSchedules,
+    @Inject(ProjectsService) private readonly projectsService: ProjectsService,
   ) {}
 
   private requireProvider(id: string): InstalledProvider {
@@ -176,7 +210,7 @@ export class ConnectionsService {
     return found;
   }
 
-  private redirectMethod(provider: InstalledProvider, methodId: string | undefined | null): Method {
+  private redirectMethod(provider: InstalledProvider, methodId: string | undefined | null): RedirectMethod {
     const methods = toProviderDto(provider).connect;
     const found = methodId ? methods.find((m) => m.id === methodId) : methods.find((m) => m.kind === 'redirect');
     if (found?.kind !== 'redirect') throw new BadRequestException('This connect method is not a redirect');
@@ -210,76 +244,147 @@ export class ConnectionsService {
     return fields;
   }
 
-  async list(orgId: string): Promise<ConnectionDto[]> {
-    const rows = await withOrg(this.db, orgId, (tx) =>
-      tx
+  async listForProject(orgId: string, projectId: string): Promise<ProjectConnectionItemDto[]> {
+    const { rows, project } = await withOrg(this.db, orgId, async (tx) => ({
+      rows: await tx
         .select({ row: connections, connectedBy: user.name })
         .from(connections)
         .leftJoin(user, eq(user.id, connections.linkedByUserId))
+        .where(eq(connections.ownerProjectId, projectId))
         .orderBy(connections.createdAt),
-    );
-    return rows.map((r) => toConnectionDto(r.row, this.host.registry, r.connectedBy));
+      project: (
+        await tx
+          .select({ code: projects.codeConnectionId, board: projects.boardConnectionId })
+          .from(projects)
+          .where(eq(projects.id, projectId))
+          .limit(1)
+      )[0],
+    }));
+    if (!project) throw new NotFoundException('Project not found');
+    return rows.map((r) => ({
+      ...toConnectionDto(r.row, this.host.registry, r.connectedBy),
+      usedBy: { code: project.code === r.row.id, board: project.board === r.row.id },
+    }));
   }
 
-  private async rowOf(orgId: string, connectionId: string): Promise<ConnectionRow> {
+  private async rowOf(orgId: string, projectId: string, connectionId: string): Promise<ConnectionRow> {
     const row = await withOrg(this.db, orgId, async (tx) => {
-      const rows = await tx.select().from(connections).where(eq(connections.id, connectionId)).limit(1);
+      const rows = await tx
+        .select()
+        .from(connections)
+        .where(and(eq(connections.id, connectionId), eq(connections.ownerProjectId, projectId)))
+        .limit(1);
       return rows[0];
     });
     if (!row) throw new NotFoundException('Connection not found');
     return row;
   }
 
-  private async dtoOf(orgId: string, connectionId: string): Promise<ConnectionDto> {
-    const found = (await this.list(orgId)).find((c) => c.id === connectionId);
+  private async dtoOf(orgId: string, projectId: string, connectionId: string): Promise<ConnectionDto> {
+    const found = (await this.listForProject(orgId, projectId)).find((c) => c.id === connectionId);
     if (!found) throw new NotFoundException('Connection not found');
-    return found;
+    const { usedBy: _usedBy, ...dto } = found;
+    return dto;
   }
 
-  /** Signs the state and asks the plugin for the provider's page. */
-  private async start(i: {
-    orgId: string;
-    userId: string;
-    provider: InstalledProvider;
-    method: Method;
-    connectionId?: string;
-  }): Promise<InstallResponse> {
+  /**
+   * Signs the state and asks the plugin for the provider's page. Starts a redirect connect (or, with `connectionId`, a reconnect) for the project. The method's setup fields are checked
+   * here (required, pattern); the plugin checks the rest and may refuse one (`setup_field_invalid`). The values wait in
+   * one Secret per project and provider, overwritten by each start, until the callback returns.
+   */
+  async startRequest(
+    orgId: string,
+    userId: string,
+    projectId: string,
+    body: ConnectionRequestBody,
+  ): Promise<ConnectStartResponse> {
+    const provider = this.requireProvider(body.provider);
+    const method = this.redirectMethod(provider, body.method);
+    if (body.connectionId) {
+      const row = await this.rowOf(orgId, projectId, body.connectionId);
+      if (row.provider !== provider.manifest.id) throw new BadRequestException('The connection is of another provider');
+    }
+    const setup = this.checkedSetup(method, body.setup ?? {});
     const state = signState(this.config.BETTER_AUTH_SECRET, {
-      orgId: i.orgId,
-      userId: i.userId,
-      provider: i.provider.manifest.id,
-      methodId: i.method.id,
-      ...(i.connectionId ? { connectionId: i.connectionId } : {}),
+      orgId,
+      userId,
+      projectId,
+      provider: provider.manifest.id,
+      methodId: method.id,
+      ...(body.connectionId ? { connectionId: body.connectionId } : {}),
     });
+    let url: string;
     try {
-      const { url } = await i.provider.runtime().connect.startConnect({
-        methodId: i.method.id,
+      ({ url } = await provider.runtime().connect.startConnect({
+        methodId: method.id,
         state,
-        redirectUri: this.redirectUri(i.provider),
-      });
-      return { url };
+        redirectUri: this.redirectUri(provider),
+        ...(method.setup ? { setup } : {}),
+      }));
     } catch (e) {
+      const field = setupFieldOf(e);
+      const declared = method.setup?.find((f) => f.key === field);
+      if (field !== null && declared) {
+        // The message is the field's own, never the value.
+        throw new ValidationProblemException([
+          {
+            pointer: `/setup/${pointerKey(field)}`,
+            detail:
+              declared.messages?.invalid ??
+              declared.messages?.mismatch ??
+              `This ${declared.label.toLowerCase()} is not accepted.`,
+          },
+        ]);
+      }
       throw pluginFailure(e);
     }
+    if (method.setup) await this.host.putConnectSetup(orgId, projectId, provider.manifest.id, setup);
+    return { url };
   }
 
-  async install(orgId: string, userId: string, providerId: string, body: InstallRequest): Promise<InstallResponse> {
-    const provider = this.requireProvider(providerId);
-    const method = this.redirectMethod(provider, body.method);
-    return this.start({ orgId, userId, provider, method });
+  /** The setup values against the method's declared fields: no unknown key, required ones given, patterns matched. */
+  private checkedSetup(method: RedirectMethod, given: Record<string, string>): Record<string, string> {
+    const declared = method.setup ?? [];
+    const issues: ValidationIssue[] = [];
+    for (const key of Object.keys(given)) {
+      if (!declared.some((f) => f.key === key))
+        issues.push({ pointer: `/setup/${pointerKey(key)}`, detail: 'Not a setup field of this method.' });
+    }
+    const setup: Record<string, string> = {};
+    for (const field of declared) {
+      const raw = given[field.key] ?? '';
+      const value = field.type === 'text' || field.type === 'url' ? raw.trim() : raw;
+      const pointer = `/setup/${pointerKey(field.key)}`;
+      if (value.trim() === '') {
+        if (field.optional !== true)
+          issues.push({ pointer, detail: field.messages?.required ?? `Enter ${field.label.toLowerCase()}.` });
+        continue;
+      }
+      if (field.type === 'url' && !isHttpsUrl(value)) {
+        issues.push({ pointer, detail: field.messages?.invalid ?? 'Enter a full URL that starts with https://.' });
+      } else if (!matchesPattern(field, value)) {
+        // `mismatch` is the plugin's own cross-check; a value that fails its declared pattern is `invalid`.
+        issues.push({
+          pointer,
+          detail: field.messages?.invalid ?? field.messages?.mismatch ?? `Check ${field.label.toLowerCase()}.`,
+        });
+      } else setup[field.key] = value;
+    }
+    if (issues.length > 0) throw new ValidationProblemException(issues);
+    return setup;
   }
 
   /**
    * Verifies the signed state, completes the connect at the provider and saves the connection. Returns the redirect
-   * target. The state binds {orgId, userId}: only that user (session) may redeem it, and must still be a member of the
-   * org and still hold connection:create at org scope. Replay by the same user is harmless: the save is idempotent
-   * (same provider account, same org).
+   * target. The state binds {orgId, userId, projectId}: only that user (session) may redeem it, and must still be a
+   * member of the org and still hold project-level connection:create on that project (checked now, not when the state was
+   * minted). Nothing is saved otherwise. A replay finds the pending setup spent and saves nothing more.
    */
   async complete(providerId: string, params: Record<string, string>, sessionUserId: string): Promise<string> {
     const identity = verifyState(this.config.BETTER_AUTH_SECRET, params['state'] ?? '');
     if (!identity) throw new BadRequestException('Invalid or expired install state');
     if (identity.userId !== sessionUserId) throw new ForbiddenException('Install state belongs to another user');
-    const { orgId, userId } = identity;
+    const { orgId, userId, projectId } = identity;
     // The state's org is not the guard's pinned (session) org, so the guard's membership and org-active checks do not
     // cover it: decide both here. A non-member keeps the plain 403 and never learns the org's status.
     const membership = await orgMembership(this.db, { userId, orgId });
@@ -288,42 +393,94 @@ export class ConnectionsService {
       this.logger.log(`org suspended orgId=${orgId} userId=${userId} routeKey=connections.callback`);
       throw new OrgSuspendedException();
     }
-    // The state was minted earlier, possibly for another org than the session's active one, and the user's grants may
-    // have changed since: re-check connection:create at org scope now, under the state's org. Fails closed.
+    // The state was minted earlier and the user's grants may have changed since: re-check connection:create on the
+    // state's project under the state's org. Fails closed. A project grant only counts for its own project.
     const access = await withOrg(this.db, orgId, (tx) => loadAccess(tx, userId));
-    if (!can(access, 'connection:create')) throw new ForbiddenException('Not allowed for your role here');
+    if (!can(access, 'connection:create', { projectId })) {
+      throw new ForbiddenException('Not allowed for your role here');
+    }
     const provider = this.requireProvider(providerId);
     if (identity.provider !== undefined && identity.provider !== providerId) {
       throw new BadRequestException('Invalid or expired install state');
     }
     const method = this.redirectMethod(provider, identity.methodId);
 
+    const found = await withOrg(this.db, orgId, async (tx) => {
+      const [p] = await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).limit(1);
+      return p !== undefined;
+    });
     const org = await this.db.orm
       .select({ slug: organization.slug })
       .from(organization)
       .where(eq(organization.id, orgId))
       .limit(1);
     const slug = org[0]?.slug;
-    if (!slug) throw new BadRequestException('Invalid or expired install state');
-    const page = `${this.config.PUBLIC_ORIGIN}/o/${encodeURIComponent(slug)}/settings/connections`;
+    if (!found || !slug) throw new BadRequestException('Invalid or expired install state');
+    const page = `${this.config.PUBLIC_ORIGIN}/o/${encodeURIComponent(slug)}/p/${projectId}/desk/connections`;
 
     try {
       const { state: _state, ...providerParams } = params;
+      // A method with setup fields needs the values its start kept; without them (a replay, or none was started) nothing is saved.
+      const setup = method.setup ? await this.host.readConnectSetup(orgId, projectId, providerId) : null;
+      if (method.setup && !setup) throw new ConnectRefused('provider');
       let completed: Completed;
       try {
         completed = await provider.runtime().connect.completeConnect({
           methodId: method.id,
           params: providerParams,
           redirectUri: this.redirectUri(provider),
+          ...(setup ? { setup } : {}),
         });
       } catch (e) {
         this.logger.warn(`connect refused provider=${providerId} method=${method.id} code=${codeOf(e)}`);
         throw new ConnectRefused('provider');
       }
-      const row = await this.save({ orgId, userId, provider, method, completed, connectionId: identity.connectionId });
+      const row = await this.save({
+        orgId,
+        userId,
+        projectId,
+        provider,
+        method,
+        completed,
+        connectionId: identity.connectionId,
+      });
+      if (setup) await this.host.deleteConnectSetup(orgId, projectId, providerId);
+      // BR-37: the project's audit shows the connect. Ids and names only, never a value.
+      // The connection is already saved and the setup Secret gone: a failed audit write must not turn that into a 500.
+      try {
+        await withOrg(this.db, orgId, (tx) =>
+          writeAuditEntry(tx, {
+            orgId,
+            actorUserId: userId,
+            actorKind: 'member',
+            action: 'connection.connected',
+            targetType: 'connection',
+            targetId: row.id,
+            payload: { provider: providerId, method: method.id, reconnect: identity.connectionId !== undefined },
+            projectIds: [projectId],
+          }),
+        );
+      } catch (e) {
+        this.logger.error(`connect audit write failed provider=${providerId} connectionId=${row.id} code=${codeOf(e)}`);
+      }
       return `${page}?connected=${encodeURIComponent(providerId)}&connection=${row.id}`;
     } catch (e) {
-      if (e instanceof ConnectRefused) return `${page}?connectError=${encodeURIComponent(providerId)}`;
+      if (e instanceof ConnectRefused) {
+        // The setup values are kept on a refusal: a stale or foreign callback must not spend a later start's values.
+        await withOrg(this.db, orgId, (tx) =>
+          writeAuditEntry(tx, {
+            orgId,
+            actorUserId: userId,
+            actorKind: 'member',
+            action: 'connection.connect_refused',
+            targetType: 'connection',
+            targetId: identity.connectionId ?? projectId,
+            payload: { provider: providerId, method: method.id, reason: e.reason },
+            projectIds: [projectId],
+          }),
+        );
+        return `${page}?connectError=${encodeURIComponent(providerId)}`;
+      }
       throw e;
     }
   }
@@ -331,37 +488,35 @@ export class ConnectionsService {
   async connectForm(
     orgId: string,
     userId: string,
-    providerId: string,
-    body: ConnectFormRequest,
+    projectId: string,
+    body: ProjectConnectFormRequest,
   ): Promise<ConnectionDto> {
-    const provider = this.requireProvider(providerId);
+    const provider = this.requireProvider(body.provider);
     const method = this.formMethod(provider, body.method);
     const completed = await this.completeForm(provider, method, this.checkedFields(method, body.fields));
-    const row = await this.save({ orgId, userId, provider, method, completed });
-    return this.dtoOf(orgId, row.id);
+    const row = await this.save({ orgId, userId, projectId, provider, method, completed });
+    return this.dtoOf(orgId, projectId, row.id);
   }
 
-  async reconnect(
+  /** Replaces the credential of a form connection with details of the same account. */
+  async updateCredential(
     orgId: string,
     userId: string,
+    projectId: string,
     connectionId: string,
-    body: ReconnectRequest,
-  ): Promise<ReconnectResponse> {
-    const row = await this.rowOf(orgId, connectionId);
+    body: CredentialUpdateRequest,
+  ): Promise<ConnectionDto> {
+    const row = await this.rowOf(orgId, projectId, connectionId);
     const provider = this.host.registry.get(row.provider);
     if (!provider) throw new ConflictException('This provider is not installed on this deployment');
-    const method = this.method(provider, body.method ?? configString(row.config, 'method'));
-    if (method.kind === 'redirect') {
-      if (await this.repairedInPlace(orgId, row, body.method)) {
-        return { kind: 'connected', connection: await this.dtoOf(orgId, row.id) };
-      }
-      const { url } = await this.start({ orgId, userId, provider, method, connectionId });
-      return { kind: 'redirect', url };
-    }
-    const completed = await this.completeForm(provider, method, this.checkedFields(method, body.fields ?? {}));
+    const method = this.formMethod(
+      provider,
+      this.method(provider, body.method ?? configString(row.config, 'method')).id,
+    );
+    const completed = await this.completeForm(provider, method, this.checkedFields(method, body.fields));
     try {
-      const saved = await this.save({ orgId, userId, provider, method, completed, connectionId });
-      return { kind: 'connected', connection: await this.dtoOf(orgId, saved.id) };
+      const saved = await this.save({ orgId, userId, projectId, provider, method, completed, connectionId });
+      return this.dtoOf(orgId, projectId, saved.id);
     } catch (e) {
       if (e instanceof ConnectRefused) throw new ConflictException('The details belong to a different account');
       throw e;
@@ -369,36 +524,46 @@ export class ConnectionsService {
   }
 
   /**
-   * A connection saved before methods were stored has no `config.method`, so its webhooks show as off and a redirect
-   * cannot repair an app that is already installed. When the plugin confirms the stored credential really is the
-   * requested method, the method is stored and the webhooks are checked again; nothing else changes. Any other case
-   * (a stored method, no requested method, a row that is not active, a plugin that says no, a method saved meanwhile) returns false and the reconnect goes on as usual.
+   * Removes the connection: every side of the project that uses it is cleared (cursors and hook rows with it), the row
+   * goes, then its Secrets. Refused with 409 while a run is in progress and a side would be cleared; a connection no
+   * side uses has nothing to protect and goes at once. Run history keeps its own repository and ticket links.
    */
-  private async repairedInPlace(orgId: string, row: ConnectionRow, methodId: string | undefined): Promise<boolean> {
-    if (!methodId || row.status !== 'active' || configString(row.config, 'method')) return false;
+  async remove(orgId: string, _userId: string, projectId: string, connectionId: string): Promise<void> {
+    await this.rowOf(orgId, projectId, connectionId);
+    const cleared = await withOrg(this.db, orgId, async (tx) => {
+      const [project] = await tx
+        .select({ code: projects.codeConnectionId, board: projects.boardConnectionId })
+        .from(projects)
+        .where(eq(projects.id, projectId))
+        .limit(1)
+        .for('update');
+      if (!project) throw new NotFoundException('Project not found');
+      const sides: TicketSide[] = [
+        ...(project.code === connectionId ? (['code'] as const) : []),
+        ...(project.board === connectionId ? (['board'] as const) : []),
+      ];
+      if (sides.length > 0) {
+        const running = await countRunsInProgress(tx, projectId);
+        if (running > 0) throw new RunsInProgressException(running);
+        await this.projectsService.clearSides(tx, orgId, projectId, sides);
+      }
+      await tx
+        .delete(connections)
+        .where(and(eq(connections.id, connectionId), eq(connections.ownerProjectId, projectId)));
+      return sides.length > 0;
+    });
+    // The row is already gone, so a retry would answer 404: the schedule update of the cleared sides must not depend on
+    // the Secret delete. A failed delete is logged (ids only) and the removal stands.
     try {
-      const bound = await this.host.load(orgId, row.id);
-      if (!bound || !(await bound.confirmMethod(methodId))) return false;
+      await this.host.deleteConnectionSecrets(orgId, connectionId);
     } catch (e) {
-      // A credential or plugin failure must not turn today's redirect into an error; log the name only, never the message.
-      this.logger.warn(
-        `method confirmation failed connectionId=${row.id} error=${e instanceof Error ? e.name : 'error'}`,
-      );
-      return false;
+      this.logger.warn(`connection secret delete failed orgId=${orgId} connectionId=${connectionId} code=${codeOf(e)}`);
+    } finally {
+      if (cleared) await this.projectsService.afterSidesChanged(orgId, projectId);
     }
-    // Only the method key is merged, and only while it is still unset: a method saved meanwhile is not overwritten.
-    const updated = await withOrg(this.db, orgId, (tx) =>
-      tx
-        .update(connections)
-        .set({ config: sql`${connections.config} || ${JSON.stringify({ method: methodId })}::jsonb` })
-        .where(and(eq(connections.id, row.id), sql`${connections.config}->>'method' is null`))
-        .returning({ id: connections.id }),
-    );
-    if (updated.length === 0) return false;
-    await this.recheckWebhooks(orgId, row.id);
-    return true;
   }
 
+  /** Completes a form method (a pasted token or key) at the provider; a plugin failure becomes its problem answer. */
   private async completeForm(
     provider: InstalledProvider,
     method: FormMethod,
@@ -424,36 +589,40 @@ export class ConnectionsService {
   private async save(i: {
     orgId: string;
     userId: string;
+    projectId: string;
     provider: InstalledProvider;
     method: Method;
     completed: Completed;
     connectionId?: string | undefined;
   }): Promise<ConnectionRow> {
-    const { orgId, userId, provider, method, completed } = i;
+    const { orgId, userId, projectId, provider, method, completed } = i;
     const fresh: ConnectionRow['config'] = {
       ...completed.config,
       method: method.id,
       ...(completed.actingAs ? { actingAs: completed.actingAs.login } : {}),
       ...(completed.manageUrl ? { manageUrl: completed.manageUrl } : {}),
+      ...(completed.displayValues ? { [DISPLAY_VALUES_KEY]: completed.displayValues } : {}),
     };
     let row: ConnectionRow;
     try {
       row = await this.upsert({
         orgId,
         userId,
+        projectId,
         providerId: provider.manifest.id,
         completed,
         fresh,
         connectionId: i.connectionId,
       });
     } catch (err) {
-      // (org_id, provider, external_id) is unique: a concurrent connect for the same account inserted it first.
+      // (org_id, owner_project_id, provider, external_id) is unique: a concurrent connect for the same account inserted it first.
       if (isUniqueViolation(err)) throw new ConflictException('Connection already exists');
       throw err;
     }
-    // A reconnect keeps the webhook secret: a hook registered earlier (or left behind on the provider) still verifies,
-    // and a failed registration cannot strand a secret that matches no hook.
-    const webhookSecret = (await this.host.webhookSecret(orgId, row.id)) ?? randomBytes(32).toString('hex');
+    // A reconnect keeps the webhook secret unless the plugin gives one: a hook registered earlier (or left behind on the
+    // provider) still verifies, and a failed registration cannot strand a secret that matches no hook.
+    const webhookSecret =
+      completed.webhookSecret ?? (await this.host.webhookSecret(orgId, row.id)) ?? randomBytes(32).toString('hex');
     await this.host.saveCredential(orgId, row.id, completed.credential, webhookSecret);
     if (i.connectionId) await this.recheckWebhooks(orgId, row.id);
     await this.resumeRevokedPolling(orgId, row.id);
@@ -483,16 +652,19 @@ export class ConnectionsService {
   private upsert(i: {
     orgId: string;
     userId: string;
+    projectId: string;
     providerId: string;
     completed: Completed;
     fresh: ConnectionRow['config'];
     connectionId?: string | undefined;
   }): Promise<ConnectionRow> {
-    const { orgId, userId, providerId, completed, fresh } = i;
+    const { orgId, userId, projectId, providerId, completed, fresh } = i;
     return withOrg(this.db, orgId, async (tx) => {
+      // Only this project's own rows: the same account in another project is another connection.
+      const owned = and(eq(connections.ownerProjectId, projectId), eq(connections.provider, providerId));
       const where = i.connectionId
-        ? and(eq(connections.id, i.connectionId), eq(connections.provider, providerId))
-        : and(eq(connections.provider, providerId), eq(connections.externalId, completed.externalId));
+        ? and(eq(connections.id, i.connectionId), owned)
+        : and(owned, eq(connections.externalId, completed.externalId));
       const [existing] = await tx.select().from(connections).where(where).limit(1);
       if (i.connectionId && !existing) throw new NotFoundException('Connection not found');
       if (existing) {
@@ -521,20 +693,12 @@ export class ConnectionsService {
           capabilities: completed.capabilities,
           config: fresh,
           linkedByUserId: userId,
+          ownerProjectId: projectId,
         })
         .returning();
       if (!inserted) throw new Error('connection insert returned no row');
       return inserted;
     });
-  }
-
-  /**
-   * Without a sign-in token there is nothing to look installations up with: a GitHub App that was installed earlier is
-   * linked by connecting it (its callback runs its own user authorization). This answers the org's connections.
-   */
-  async sync(orgId: string, providerId: string): Promise<ConnectionDto[]> {
-    this.requireProvider(providerId);
-    return this.list(orgId);
   }
 
   /**
@@ -606,8 +770,13 @@ export class ConnectionsService {
   }
 
   /** What decides each path's modes: the connection's facts and the last registration result per path. */
-  private async modesContext(orgId: string, connectionId: string, provider: InstalledProvider | null) {
-    const row = await this.rowOf(orgId, connectionId);
+  private async modesContext(
+    orgId: string,
+    projectId: string,
+    connectionId: string,
+    provider: InstalledProvider | null,
+  ) {
+    const row = await this.rowOf(orgId, projectId, connectionId);
     const targets = await withOrg(this.db, orgId, (tx) =>
       tx.select().from(webhookTargets).where(eq(webhookTargets.connectionId, connectionId)),
     );
@@ -625,12 +794,13 @@ export class ConnectionsService {
     };
   }
 
-  async repos(orgId: string, connectionId: string): Promise<RepoDto[]> {
+  async repos(orgId: string, projectId: string, connectionId: string): Promise<RepoDto[]> {
+    await this.rowOf(orgId, projectId, connectionId);
     const bound = await this.bound(orgId, connectionId);
     try {
       const [repos, modesOf] = await Promise.all([
         bound.code().listRepos(),
-        this.modesContext(orgId, connectionId, bound.provider),
+        this.modesContext(orgId, projectId, connectionId, bound.provider),
       ]);
       return repos.map((r) => ({
         repoPath: r.repoPath,
@@ -643,12 +813,13 @@ export class ConnectionsService {
     }
   }
 
-  async boards(orgId: string, connectionId: string): Promise<BoardDto[]> {
+  async boards(orgId: string, projectId: string, connectionId: string): Promise<BoardDto[]> {
+    await this.rowOf(orgId, projectId, connectionId);
     const bound = await this.bound(orgId, connectionId);
     try {
       const [boards, modesOf] = await Promise.all([
         bound.board().listBoards(),
-        this.modesContext(orgId, connectionId, bound.provider),
+        this.modesContext(orgId, projectId, connectionId, bound.provider),
       ]);
       return boards.map((b) => ({
         path: b.path,

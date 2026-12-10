@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { AuditEntryDto, MemberDto, OrgDto, ProjectDto, pageOf } from '@agentdesk/contracts';
 import { API, inviteAndSignIn, inviteViaApi, ok, type InviteScope, type RoleKey } from './helpers';
-import { REPO_P1, REPO_P2, installFake, roleIdsOf, type Actor } from './rbac-cast';
+import { REPO_P1, REPO_P2, createFakeProject, roleIdsOf, type Actor } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
@@ -29,7 +29,6 @@ interface World {
   org: Org;
   o: Actor;
   projectId: string;
-  connectionId: string;
   roleIds: Record<RoleKey, string>;
 }
 
@@ -38,20 +37,13 @@ async function withWorld(browser: Browser, body: (w: World) => Promise<void>): P
     const org = await scope.org('w');
     const roleIds = await roleIdsOf(scope.pa, org.id);
     const o = await join(scope, browser, org, 'o', 'owner');
-    const connectionId = await installFake(o);
-    const project = await createProject(o, connectionId, REPO_P1);
-    await body({ scope, browser, org, o, projectId: project.id, connectionId, roleIds });
+    const project = await createProject(o, REPO_P1);
+    await body({ scope, browser, org, o, projectId: project.id, roleIds });
   });
 }
 
-async function createProject(o: Actor, connectionId: string, repoPath: string): Promise<ProjectDto> {
-  return ProjectDto.parse(
-    await ok(
-      await o.api.post('/api/projects', { data: { connectionId, repoPath, triggerMode: 'webhook' } }),
-      201,
-      `create project ${repoPath}`,
-    ),
-  );
+async function createProject(o: Actor, repoPath: string): Promise<ProjectDto> {
+  return createFakeProject(o, { repoPath, triggerMode: 'webhook' });
 }
 
 /** Invites `<who>-<tag>@dev.local` into `org` with a built-in role and scope, signs them in on a new context. */
@@ -141,7 +133,7 @@ test('TC-2.5: project admin P1A presses Invitations in the org menu: it opens wi
   browser,
 }) => {
   await withWorld(browser, async (w) => {
-    const p2 = await createProject(w.o, w.connectionId, REPO_P2);
+    const p2 = await createProject(w.o, REPO_P2);
     const p1a = await join(w.scope, browser, w.org, 'p1a', 'admin', { type: 'project', projectIds: [w.projectId] });
     const onP1 = w.scope.email('inv-p1');
     const onP2 = w.scope.email('inv-p2');

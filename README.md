@@ -72,7 +72,7 @@ curl -s -X POST http://localhost:3000/dev/fake/comments \
 
 ### Use a real GitHub repository
 
-Create a GitHub App, install it on one repo, and point Agent Desk at it. Steps: [connect-github-app-local.md](docs/runbooks/connect-github-app-local.md).
+Create a GitHub App, then connect it on the project's Connections page and install it on one repo. Steps: [connect-github-app-local.md](docs/runbooks/connect-github-app-local.md).
 
 ### Run the checks
 

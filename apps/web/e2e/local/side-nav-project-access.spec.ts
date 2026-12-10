@@ -13,6 +13,7 @@ import {
   runHeader,
   runOf,
   signInAndCreateProject,
+  repoPathOf,
   touchPodFile,
 } from './helpers';
 import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
@@ -75,11 +76,11 @@ test.beforeAll(async ({ browser, request }) => {
   cast = castBuilt;
   second = await secondOrg(browser, cast.pa);
   const y = ProjectDto.parse(await ok(await second.owner.api.get(`/api/projects/${second.project}`), 200, 'Y project'));
-  secondNames = { org: `RBAC Y ${second.slug.replace('rbac-y-', '')}`, project: y.name, repo: y.repoPath };
+  secondNames = { org: `RBAC Y ${second.slug.replace('rbac-y-', '')}`, project: y.name, repo: repoPathOf(y) };
   const p1 = ProjectDto.parse(await ok(await cast.o.api.get(`/api/projects/${cast.p1}`), 200, 'P1'));
-  p1Names = { project: p1.name, repo: p1.repoPath };
+  p1Names = { project: p1.name, repo: repoPathOf(p1) };
   const p2 = ProjectDto.parse(await ok(await cast.o.api.get(`/api/projects/${cast.p2}`), 200, 'P2'));
-  p2Names = { project: p2.name, repo: p2.repoPath };
+  p2Names = { project: p2.name, repo: repoPathOf(p2) };
 
   const tag = randomBytes(3).toString('hex');
   mixed = await newPerson(browser, `rbac-m-${tag}`, 'admin', { type: 'project', projectIds: [cast.p1] });

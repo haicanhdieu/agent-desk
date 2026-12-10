@@ -8,7 +8,6 @@ import {
   AgentDto,
   PlatformResourceAllocationsResponse,
   PlatformResourcePoolSchema,
-  ProjectDto,
   RuleDto,
   type AllocationLimits,
   type RunnerSize,
@@ -31,7 +30,7 @@ import {
   signInAs,
   waitForStatus,
 } from './helpers';
-import { installFake } from './rbac-cast';
+import { createFakeProject } from './rbac-cast';
 
 exclusivePlatform();
 
@@ -166,16 +165,7 @@ test.describe('BR-25: the total is below the guarantees', () => {
     try {
       const page = await ctx.newPage();
       await inviteAndSignIn(page, pa, org.id, handle, 'owner', { type: 'org' });
-      const connectionId = await installFake({ api: page.request });
-      const project = ProjectDto.parse(
-        await ok(
-          await page.request.post('/api/projects', {
-            data: { connectionId, repoPath: REPO, triggerMode: 'webhook' },
-          }),
-          201,
-          'create project',
-        ),
-      );
+      const project = await createFakeProject({ api: page.request }, { repoPath: REPO, triggerMode: 'webhook' });
       await setRunnerSize(page.request, project.id, RUNNER_SIZE);
       const agent = AgentDto.parse(await ok(await page.request.get(`/api/projects/${project.id}/agent`), 200, 'agent'));
       await ok(

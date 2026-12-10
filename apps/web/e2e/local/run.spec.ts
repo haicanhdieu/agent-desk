@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { z } from 'zod';
-import { AccessDto, ConnectionDto, RunDto, RunLogResponse } from '@agentdesk/contracts';
+import { AccessDto, RunDto, RunLogResponse } from '@agentdesk/contracts';
 import {
   API,
   CommentResult,
@@ -19,6 +19,7 @@ import {
   setAutoResumeMax,
   setRunnerSize,
   signInAndCreateProject,
+  listConnections,
   runHeader,
 } from './helpers';
 
@@ -52,14 +53,12 @@ interface Commenter {
  */
 async function signInMapped(page: Page): Promise<{ handle: string; projectId: string; as: Commenter }> {
   const { handle, projectId } = await signInAndCreateProject(page);
-  const connection = z
-    .array(ConnectionDto)
-    .parse(await ok(await page.request.get('/api/connections'), 200, 'connections'))
-    .find((c) => c.provider === 'fake');
+  const connection = (await listConnections(page, projectId)).find((c) => c.provider === 'fake');
   if (!connection) throw new Error('the wizard left no fake connection');
   const access = AccessDto.parse(await ok(await page.request.get('/api/me/access'), 200, 'me access'));
   const { providerUserId, providerLogin } = newProviderUser();
   await mapProviderUser(page.request, {
+    projectId,
     connectionId: connection.id,
     providerUserId,
     login: providerLogin,

@@ -219,6 +219,7 @@ describe('the project pages in the app shell', () => {
       'Skills',
       'Workspace setup',
       'Agents',
+      'Connections',
       'Repository and board',
       'Limits',
       'Members',

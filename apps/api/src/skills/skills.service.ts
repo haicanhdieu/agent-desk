@@ -31,6 +31,7 @@ import {
 } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { DB } from '../db/db.module';
+import { NoRepositoryException } from '../common/no-repository';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 
 /** An agent of the project, as far as skill links care: which folder its CLI loads skills from. */
@@ -137,6 +138,7 @@ export class SkillsService {
       return { ...row, configured };
     });
     if (!row) throw new NotFoundException('Project not found');
+    if (row.codeConnectionId === null) throw new NoRepositoryException();
     const bound = await this.pluginHost.load(org.orgId, row.codeConnectionId);
     if (!bound) throw new NotFoundException('Project not found');
     // Every configured agent gets links, in the folder its own CLI loads; reads follow the default agent's folders.

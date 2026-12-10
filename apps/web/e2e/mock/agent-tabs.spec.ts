@@ -132,6 +132,9 @@ test.describe('BR-56: destination URLs and keyboard', () => {
     const menu = projectNav(page);
     const agents = menu.getByRole('link', { name: 'Agents', exact: true });
     await agents.focus();
+    // The project Connections entry sits between Agents and Repository and board in the menu.
+    await page.keyboard.press('Tab');
+    await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(menu.getByRole('link', { name: 'Repository and board', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');

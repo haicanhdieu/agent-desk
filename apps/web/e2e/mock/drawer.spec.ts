@@ -84,7 +84,7 @@ test.describe('BR-59: the menu button below 1024', () => {
   }) => {
     await seedOnboarding(page, 'owner');
     await page.goto('/o/acme/projects/new/repo');
-    await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Name your project', level: 1 })).toBeVisible();
     const panel = await openDrawer(page);
     await expect(panel.getByRole('complementary', { name: 'Setup progress' })).toBeVisible();
     await expect(panel.getByRole('link', { name: 'Exit setup' })).toHaveCount(0);
@@ -143,6 +143,7 @@ test.describe('BR-61: drawer content and picking', () => {
       'Skills',
       'Workspace setup',
       'Agents',
+      'Connections',
       'Repository and board',
       'Limits',
       'Members',
@@ -156,7 +157,7 @@ test.describe('BR-61: drawer content and picking', () => {
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
     expect(await labelsOf(nav)).toEqual(desktop);
-    for (const name of ['Agents', 'Repository and board', 'Limits', 'Delete project']) {
+    for (const name of ['Agents', 'Connections', 'Repository and board', 'Limits', 'Delete project']) {
       await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
     }
     const runs = nav.getByRole('link', { name: /^Runs/ });
@@ -173,8 +174,8 @@ test.describe('BR-61: drawer content and picking', () => {
     await page.goto(runsUrl);
     const panel = await openDrawer(page);
     const nav = panel.getByRole('navigation', { name: 'Project menu' });
-    // Limits opens read-only for a member (hierarchical resource allocation BR-5), so it is the one Configure item.
-    await expect.poll(() => labelsOf(nav)).toEqual(['All projects', 'Runs', 'Limits', 'Open repository']);
+    // Limits is for owners and admins only (#453), and a member holds no connection permission: no Configure item.
+    await expect.poll(() => labelsOf(nav)).toEqual(['All projects', 'Runs', 'Open repository']);
     await expect(nav.getByRole('link', { name: /^Runs/ })).toHaveAccessibleName(/1 needs you/);
     await expect(nav.getByRole('region', { name: 'Repository' })).toBeVisible();
     await expect(nav.getByText('Access', { exact: true })).toHaveCount(0);
@@ -231,7 +232,6 @@ test.describe('BR-61: drawer content and picking', () => {
       'Projects',
       'Members',
       'Invitations',
-      'Connections',
       'Audit log',
       'General',
       'Resources',

@@ -2,9 +2,9 @@ import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { ProjectDto, SkillDto, SkillSummaryDto, pageOf } from '@agentdesk/contracts';
+import { SkillDto, SkillSummaryDto, pageOf } from '@agentdesk/contracts';
 import { API, FAKE_STATE_DIR, REPO, ok, signInAndStartProject, swapPlaceholder } from './helpers';
-import { REPO_NEW, installFake } from './rbac-cast';
+import { REPO_NEW, createFakeProject } from './rbac-cast';
 
 /*
  * Local end-to-end for the Skills page folders (issue 299). The Skills page lists the skill folders of the project's
@@ -187,16 +187,7 @@ test('TC-299.5: a project whose .claude/skills folder is a symlink lists, reads,
     await mkdir(dirname(folderLink), { recursive: true });
     await symlink('../.agents/skills', folderLink);
     const { handle } = await signInAndStartProject(page);
-    const connectionId = await installFake({ api: page.request });
-    const project = ProjectDto.parse(
-      await ok(
-        await page.request.post('/api/projects', {
-          data: { connectionId, repoPath: REPO_NEW, triggerMode: 'webhook' },
-        }),
-        201,
-        'create project on dev/demo-3',
-      ),
-    );
+    const project = await createFakeProject({ api: page.request }, { repoPath: REPO_NEW, triggerMode: 'webhook' });
     await swapPlaceholder(page.request, handle, project.id, 'claude');
     expect(names(await listed(page, project.id), prefix).map((s) => s.path)).toEqual([
       `.agents/skills/${name}/SKILL.md`,

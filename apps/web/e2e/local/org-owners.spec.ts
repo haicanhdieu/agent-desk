@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { MemberDto, ProjectDto, pageOf } from '@agentdesk/contracts';
+import { MemberDto, pageOf } from '@agentdesk/contracts';
 import { API, grant, inviteAndSignIn, ok, type RoleKey } from './helpers';
-import { REPO_P1, installFake, roleIdsOf, type Actor } from './rbac-cast';
+import { REPO_P1, createFakeProject, roleIdsOf, type Actor } from './rbac-cast';
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
@@ -37,14 +37,7 @@ async function withWorld(browser: Browser, body: (w: World) => Promise<void>): P
     const org = await scope.org('w');
     const roleIds = await roleIdsOf(scope.pa, org.id);
     const o = await join(scope, browser, org, 'o', 'owner');
-    const connectionId = await installFake(o);
-    const project = ProjectDto.parse(
-      await ok(
-        await o.api.post('/api/projects', { data: { connectionId, repoPath: REPO_P1, triggerMode: 'webhook' } }),
-        201,
-        'create project',
-      ),
-    );
+    const project = await createFakeProject(o, { repoPath: REPO_P1, triggerMode: 'webhook' });
     await body({ scope, browser, org, o, projectId: project.id, projectName: project.name, roleIds });
   });
 }

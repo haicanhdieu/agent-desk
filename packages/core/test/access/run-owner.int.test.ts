@@ -60,34 +60,40 @@ async function makeWorld(): Promise<World> {
   const v = await makeUser('vee');
   const { connId, p1, p2, roleIds } = await withOrg(db, orgId, async (tx) => {
     await copyRoleTemplates(tx, orgId);
+    // The first project owns the connection: it starts side-less and takes its sides once the connection exists.
+    const [first] = await tx
+      .insert(projects)
+      .values({ orgId, name: 'one', repoPath: '', triggerMode: 'webhook', codeTriggerMode: 'webhook' })
+      .returning({ id: projects.id });
     const [conn] = await tx
       .insert(connections)
       .values({
         orgId,
+        ownerProjectId: first!.id,
         provider: 'fake',
         externalId: `fake-${orgId}`,
         accountName: 'acme',
         capabilities: { code: true, board: true },
       })
       .returning({ id: connections.id });
-    const mk = async (name: string) => {
-      const [p] = await tx
-        .insert(projects)
-        .values({
-          orgId,
-          name,
-          repoPath: `acme/${randomUUID()}`,
-          codeConnectionId: conn!.id,
-          boardConnectionId: conn!.id,
-          // The tests deliver by webhook, so both sides take webhooks.
-          triggerMode: 'webhook',
-          codeTriggerMode: 'webhook',
-        })
-        .returning({ id: projects.id });
-      return p!.id;
+    const sides = () => {
+      const repoPath = `acme/${randomUUID()}`;
+      return { repoPath, boardPath: repoPath, codeConnectionId: conn!.id, boardConnectionId: conn!.id };
     };
-    const p1 = await mk('one');
-    const p2 = await mk('two');
+    await tx.update(projects).set(sides()).where(eq(projects.id, first!.id));
+    const [second] = await tx
+      .insert(projects)
+      .values({
+        orgId,
+        name: 'two',
+        ...sides(),
+        // The tests deliver by webhook, so both sides take webhooks.
+        triggerMode: 'webhook',
+        codeTriggerMode: 'webhook',
+      })
+      .returning({ id: projects.id });
+    const p1 = first!.id;
+    const p2 = second!.id;
     const rows = await tx.select({ id: roles.id, key: roles.key }).from(roles);
     const roleIds = Object.fromEntries(rows.map((r) => [r.key, r.id])) as Record<string, string>;
     await tx.insert(roleAssignments).values([
@@ -217,6 +223,7 @@ describe('resolveRunOwner: human commenter', () => {
         .insert(connections)
         .values({
           orgId: w.orgId,
+          ownerProjectId: w.p1,
           provider: 'fake',
           externalId: `fake-other-${randomUUID()}`,
           accountName: 'other',
