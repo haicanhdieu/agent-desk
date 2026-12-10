@@ -450,14 +450,16 @@ export function ConnectionPanel({
           title={s.webhookWarningTitle(provider)}
           live="polite"
           actions={
-            <>
-              <Button size="sm" onClick={() => onRegisterAgain(side)}>
-                {s.registerAgain}
-              </Button>
-              <Button size="sm" onClick={() => onSwitchToPolling(side)}>
-                {c.switchToPolling}
-              </Button>
-            </>
+            view.trigger?.readOnly ? undefined : (
+              <>
+                <Button size="sm" onClick={() => onRegisterAgain(side)}>
+                  {s.registerAgain}
+                </Button>
+                <Button size="sm" onClick={() => onSwitchToPolling(side)}>
+                  {c.switchToPolling}
+                </Button>
+              </>
+            )
           }
         >
           {s.webhookWarningBody(NOUN[side], view.webhook.reason)}
