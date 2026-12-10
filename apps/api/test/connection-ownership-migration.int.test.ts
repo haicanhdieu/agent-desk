@@ -505,8 +505,8 @@ describe('run repository stamp', () => {
   });
 });
 
-describe('createApp boot order', () => {
-  it('M12: the app is not handed back until the step ends, and a throwing step fails the boot', async () => {
+describe('runBootSteps', () => {
+  it('M12: resolves only when the step ends, and rejects when the step throws', async () => {
     const stubDb = {} as Db;
     const stubSecrets = new MemorySecretStore();
     const app = {
