@@ -4,7 +4,14 @@ import { auditLog, connections, runs, withOrg } from '@agentdesk/db';
 import type { AuditEntryDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
-import { freshStateDir, installFake, installFakeToken, makeProject, setFakeOutcome } from './helpers/fixtures';
+import {
+  adoptConnection,
+  freshStateDir,
+  installFake,
+  installFakeToken,
+  makeProject,
+  setFakeOutcome,
+} from './helpers/fixtures';
 
 // Issue 397: the audit writers record the old and new value of allowlisted fields for change-bearing actions.
 
@@ -110,13 +117,14 @@ describe('recorded old and new values', () => {
 
   it('a refused Webhook save writes no audit row', async () => {
     const token = await installFakeToken(t, owner, 'auditrefuse');
-    const id = (
-      await send('POST', '/api/projects', owner, {
-        connectionId: token.id,
-        repoPath: 'dev/demo-4',
-        triggerMode: 'polling',
-      })
-    ).json<{ id: string }>().id;
+    const id = (await send('POST', '/api/projects', owner, { name: 'dev/demo-4' })).json<{ id: string }>().id;
+    await adoptConnection(t, owner, token.id, id);
+    const sides = await send('PATCH', `/api/projects/${id}`, owner, {
+      repository: { connectionId: token.id, path: 'dev/demo-4' },
+      board: { connectionId: token.id, path: 'dev/demo' },
+      triggerMode: 'polling',
+    });
+    expect(sides.statusCode, sides.body).toBe(200);
     await setFakeOutcome(t, token.externalId, 'failed:unavailable');
     const before = (await projectEntries(id, owner)).length;
     const res = await send('PATCH', `/api/projects/${id}`, owner, { triggerMode: 'webhook' });
