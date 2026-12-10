@@ -74,7 +74,8 @@ interface ProjectContext {
   boardPath: string;
   defaultBranch: string | null;
   maxRunsPerTicket: number;
-  board: HostConnectionRow;
+  /** Null for a repository-only project: it takes pull request commands on the code side and no board events. */
+  board: HostConnectionRow | null;
   code: HostConnectionRow;
 }
 
@@ -93,12 +94,17 @@ async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectCon
     .from(projects)
     .where(eq(projects.id, projectId))
     .limit(1);
-  // A side that is not set means the project takes no events (see `hasBothSides`).
-  if (!proj || proj.boardConnectionId === null || proj.codeConnectionId === null) return undefined;
+  // No repository means the project takes no events (see `takesEvent`); a missing board only drops board events.
+  if (!proj || proj.codeConnectionId === null) return undefined;
   const rows = await tx
     .select()
     .from(connections)
-    .where(inArray(connections.id, [proj.boardConnectionId, proj.codeConnectionId]));
+    .where(
+      inArray(
+        connections.id,
+        proj.boardConnectionId === null ? [proj.codeConnectionId] : [proj.boardConnectionId, proj.codeConnectionId],
+      ),
+    );
   const toRow = (id: string): HostConnectionRow | undefined => {
     const c = rows.find((r) => r.id === id);
     return (
@@ -113,9 +119,9 @@ async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectCon
       }
     );
   };
-  const board = toRow(proj.boardConnectionId);
+  const board = proj.boardConnectionId === null ? null : (toRow(proj.boardConnectionId) ?? null);
   const code = toRow(proj.codeConnectionId);
-  if (!board || !code) return undefined;
+  if (!code) return undefined;
   return {
     triggerMode: proj.triggerMode,
     codeTriggerMode: proj.codeTriggerMode,
@@ -129,8 +135,14 @@ async function loadProjectContext(tx: Tx, projectId: string): Promise<ProjectCon
 }
 
 /** Why a project cannot take events right now (a connection needs reconnecting or its plugin is gone), else null. */
-function connectionProblem(host: PluginHost, p: ProjectContext): 'needs_reconnect' | 'unavailable' | null {
-  const health = [connectionHealth(p.board, host.registry), connectionHealth(p.code, host.registry)];
+function connectionProblem(
+  host: PluginHost,
+  p: ProjectContext,
+  side: TicketSide,
+): 'needs_reconnect' | 'unavailable' | null {
+  // A code-side event depends on the code connection only; a board-side event on both (BR-46).
+  const rows = side === 'code' || p.board === null ? [p.code] : [p.board, p.code];
+  const health = rows.map((c) => connectionHealth(c, host.registry));
   if (health.includes('needs_reconnect')) return 'needs_reconnect';
   return health.includes('unavailable') ? 'unavailable' : null;
 }
@@ -140,12 +152,19 @@ function connectionProblem(host: PluginHost, p: ProjectContext): 'needs_reconnec
  * live on the board, so a code-host issue event starts nothing (BR-35).
  */
 function codeHostIssue(event: IntakeTicketEvent, p: ProjectContext): boolean {
-  return event.side === 'code' && p.board.id !== p.code.id && event.ticketKind === 'issue';
+  return event.side === 'code' && codeIsNotTicketSource(p) && event.ticketKind === 'issue';
+}
+
+/** Tickets live on the board: a project with no board, or a board on another connection, takes none from the code host. */
+function codeIsNotTicketSource(p: ProjectContext): boolean {
+  return p.board === null || p.board.id !== p.code.id;
 }
 
 /** The ticket (board side) or change request (code side) through the connection of the event's side. */
 async function fetchBySide(deps: IntakeDeps, p: ProjectContext, side: TicketSide, ref: string): Promise<Ticket> {
   if (side === 'board') {
+    // A board event on a project with no board is dropped before any fetch (`takesEvent`).
+    if (!p.board) throw new Error('the project has no board connection');
     const bound = await deps.host.bind(p.board);
     return bound.board().getTicket({ boardPath: p.boardPath, ref });
   }
@@ -270,8 +289,8 @@ async function processForProject(
   channel: IntakeChannel,
   target: { orgId: string; projectId: string },
 ): Promise<IntakeResult> {
-  // A project with no repository or no board takes no events: nothing is recorded, fetched or posted.
-  if (!(await hasBothSides(deps, target))) return { outcome: 'ignored_unknown_project' };
+  // A project with no repository, or a board event on a project with no board, records, fetches and posts nothing.
+  if (!(await takesEvent(deps, event, target))) return { outcome: 'ignored_unknown_project' };
   const prefetched = await prefetchTicket(deps, event, channel, target);
   const routed = await withOrg(deps.db, target.orgId, (tx) => routeInTx(deps, tx, event, channel, target, prefetched));
   if (routed.notice) await postOwnerNotice(deps, routed.notice);
@@ -286,8 +305,12 @@ async function processForProject(
   return result;
 }
 
-/** False when the project is gone or has no code or no board connection set. Reads only; writes nothing. */
-async function hasBothSides(deps: IntakeDeps, target: { orgId: string; projectId: string }): Promise<boolean> {
+/** False when the project has no code connection, or has no board and the event is a board event. Reads only. */
+async function takesEvent(
+  deps: IntakeDeps,
+  event: { side: TicketSide },
+  target: { orgId: string; projectId: string },
+): Promise<boolean> {
   const [proj] = await withOrg(deps.db, target.orgId, (tx) =>
     tx
       .select({ code: projects.codeConnectionId, board: projects.boardConnectionId })
@@ -296,7 +319,9 @@ async function hasBothSides(deps: IntakeDeps, target: { orgId: string; projectId
       .limit(1),
   );
   // A project that no longer exists keeps its recorded `ignored_unknown_project` decision in the routing transaction.
-  return !proj || (proj.code !== null && proj.board !== null);
+  if (!proj) return true;
+  // No repository: nothing starts. No board: board events are dropped, pull request commands on the code side go on.
+  return proj.code !== null && (event.side === 'code' || proj.board !== null);
 }
 
 const REPLY_OUTCOME = {
@@ -332,6 +357,8 @@ async function postOwnerNotice(deps: IntakeDeps, notice: OwnerNotice): Promise<v
   const { project, ticketRef } = notice;
   const post = async (): Promise<void> => {
     if (notice.side === 'board') {
+      // The owner notice goes to the board only when the project has one.
+      if (!project.board) return;
       const bound = await deps.host.bind(project.board);
       await bound.board().comment({ boardPath: project.boardPath, ref: ticketRef, text: OWNER_UNDETECTED_NOTICE });
       return;
@@ -399,7 +426,7 @@ async function prefetchTicket(
       return undefined;
     }
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
-    if (connectionProblem(deps.host, proj) !== null || codeHostIssue(event, proj)) return undefined;
+    if (connectionProblem(deps.host, proj, event.side) !== null || codeHostIssue(event, proj)) return undefined;
     // The desk's own bot is trusted to cause a fetch: its owner comes from the PR's links, which need the ticket.
     if (event.author === deps.botLogin) return proj;
     // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the provider.
@@ -425,7 +452,10 @@ async function prefetchTicket(
 
 /** The connection a comment came in on: the board connection for a board-side event, the code connection otherwise. */
 function sideConnectionId(proj: ProjectContext, event: { side: TicketSide }): string {
-  return event.side === 'board' ? proj.board.id : proj.code.id;
+  if (event.side === 'code') return proj.code.id;
+  // A board event on a project with no board is dropped before this point (`takesEvent`, `routeInTx`).
+  if (!proj.board) throw new Error('the project has no board connection');
+  return proj.board.id;
 }
 
 /** Whether the org is suspended, by its resolved id. A missing organization row counts as not suspended. */
@@ -536,12 +566,13 @@ async function decideInTx(
 
   const proj = await loadProjectContext(tx, projectId);
   if (!proj) return finish('ignored_unknown_project', 'project no longer exists');
+  if (event.side === 'board' && !proj.board) return finish('ignored_unknown_project', 'project has no board');
   // A side that polls takes no webhook deliveries: its tickets arrive through the poll, so a delivery starts nothing.
   if (channel === 'webhook' && (event.side === 'code' ? proj.codeTriggerMode : proj.triggerMode) === 'polling') {
     return finish(IGNORED_SIDE_POLLING, 'side uses polling');
   }
   // A connection that needs reconnecting, or whose plugin is not installed, takes no events: nothing is read or posted.
-  const problem = connectionProblem(deps.host, proj);
+  const problem = connectionProblem(deps.host, proj, event.side);
   if (problem !== null) return finish('ignored_connection', problem);
   if (codeHostIssue(event, proj)) {
     return finish(
@@ -705,7 +736,7 @@ async function decideInTx(
   const kind = ticket?.kind ?? event.ticketKind;
   if (!kind) return finish('ignored_target', 'ticket kind unknown');
   // The event did not say what it was and the fetched code-side item is not a change request (BR-35).
-  if (kind !== 'pr' && event.side === 'code' && proj.board.id !== proj.code.id) {
+  if (kind !== 'pr' && event.side === 'code' && codeIsNotTicketSource(proj)) {
     return finish(
       'ignored_target',
       'a code-host issue is not a ticket here: this project keeps its tickets on the board',

@@ -120,10 +120,12 @@ async function uncheckedPaths(
     if (p.triggerMode === 'webhook') want(p.boardConnectionId, p.boardPath || p.repoPath);
     if (p.codeTriggerMode === 'webhook') want(p.codeConnectionId, p.repoPath);
   }
-  // A row that failed on a rate limit has not been checked: it is listed again.
+  // A row that failed on a rate limit or an outage has not been checked: it is listed again (BR-41). The list is
+  // read once per boot or per connection check, so a relisted row cannot loop inside one run. Other refusals stay
+  // until Register again or a reconnect.
   const checked = new Map<string, Set<string>>();
   for (const t of targetRows) {
-    if (t.status === 'failed' && t.reason === 'rate_limited') continue;
+    if (t.status === 'failed' && (t.reason === 'rate_limited' || t.reason === 'unavailable')) continue;
     checked.set(t.connectionId, (checked.get(t.connectionId) ?? new Set()).add(t.path));
   }
   const out = new Map<string, string[]>();

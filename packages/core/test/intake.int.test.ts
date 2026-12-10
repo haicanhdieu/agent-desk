@@ -1798,6 +1798,95 @@ describe('processTicketEvent: intake on the plugin host, by ticket side', () => 
     expect(h.startRun).not.toHaveBeenCalled();
   });
 
+  it('a pull request command on a repository-only project starts a run (BR-42)', async () => {
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(projects).set({ boardConnectionId: null, boardPath: '' }).where(eq(projects.id, s.projectId)),
+    );
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const r = await processTicketEvent(h.deps, codeEvent(s), 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ticketKind: 'pr', checkoutRef: 'refs/pull/8/head' }]);
+    expect(h.getChangeRequest).toHaveBeenCalledWith(expect.anything(), { repoPath: s.repoPath, ref: '8' });
+    expect(h.getTicket).not.toHaveBeenCalled();
+    expect(h.startRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('a code-side issue event on a repository-only project starts nothing: it has no board', async () => {
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(projects).set({ boardConnectionId: null, boardPath: '' }).where(eq(projects.id, s.projectId)),
+    );
+    const h = harness();
+    const r = await processTicketEvent(h.deps, codeEvent(s, { ticketKind: 'issue' }), 'webhook');
+    expect(r.outcome).toBe('ignored_target');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getTicket).not.toHaveBeenCalled();
+    expect(h.getChangeRequest).not.toHaveBeenCalled();
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('a board event on a repository-only project records nothing and calls nothing (BR-42)', async () => {
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(projects).set({ boardConnectionId: null, boardPath: '' }).where(eq(projects.id, s.projectId)),
+    );
+    const h = harness();
+    const target = { orgId: s.orgId, projectId: s.projectId };
+    const r = await processTicketEvent(h.deps, eventFor(s), 'webhook', target);
+    expect(r.outcome).toBe('ignored_unknown_project');
+    expect(await inboundOf(s)).toHaveLength(0);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getTicket).not.toHaveBeenCalled();
+    expect(h.comment).not.toHaveBeenCalled();
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
+  it('a board-only project records nothing and starts no run, even for a code-side event (BR-43)', async () => {
+    const s = await seed();
+    await withOrg(db, s.orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: null, repoPath: '' }).where(eq(projects.id, s.projectId)),
+    );
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const target = { orgId: s.orgId, projectId: s.projectId };
+    for (const event of [eventFor(s), codeEvent(s)]) {
+      const r = await processTicketEvent(h.deps, event, 'webhook', target);
+      expect(r.outcome).toBe('ignored_unknown_project');
+    }
+    expect(await inboundOf(s)).toHaveLength(0);
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.startRun).not.toHaveBeenCalled();
+    expect(h.getChangeRequest).not.toHaveBeenCalled();
+  });
+
+  it('a needs-reconnect board still lets a pull request command start a run (BR-46)', async () => {
+    const s = await seed({ separateCode: true, connectionStatus: 'revoked' });
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const r = await processTicketEvent(h.deps, codeEvent(s, { externalId: s.codeExternalId }), 'webhook');
+    expect(r.outcome).toBe('run_created');
+    expect(await runsOf(s)).toMatchObject([{ ticketSide: 'code', ticketKind: 'pr' }]);
+    // The board side itself still takes no intake.
+    const board = await processTicketEvent(h.deps, eventFor(s), 'webhook');
+    expect(board.outcome).toBe('ignored_connection');
+  });
+
+  it('a needs-reconnect code side starts no run (BR-46)', async () => {
+    const s = await seed({ separateCode: true });
+    await withOrg(db, s.orgId, async (tx) => {
+      const [p] = await tx
+        .select({ code: projects.codeConnectionId })
+        .from(projects)
+        .where(eq(projects.id, s.projectId));
+      await tx.update(connections).set({ status: 'revoked' }).where(eq(connections.id, p!.code!));
+    });
+    const h = harness({}, async (ref) => ({ ...ticket(Number(ref)), kind: 'pr' }));
+    const r = await processTicketEvent(h.deps, codeEvent(s, { externalId: s.codeExternalId }), 'webhook');
+    expect(r.outcome).toBe('ignored_connection');
+    expect(await runsOf(s)).toHaveLength(0);
+    expect(h.getChangeRequest).not.toHaveBeenCalled();
+    expect(h.startRun).not.toHaveBeenCalled();
+  });
+
   it('an unavailable provider records ignored_connection', async () => {
     const s = await seed();
     const h = harness({}, undefined, { installed: false });

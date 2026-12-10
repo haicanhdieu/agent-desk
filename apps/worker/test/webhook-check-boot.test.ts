@@ -261,22 +261,20 @@ describe('webhook sides of copied connections after the release (BR-40, BR-41)',
     const done = await projectWithCopy(orgId, 'acme/done');
     const checkedAt = new Date('2026-06-01T00:00:00Z');
     await withOrg(real, orgId, (tx) =>
-      tx
-        .insert(webhookTargets)
-        .values({
-          orgId,
-          connectionId: done.connectionId,
-          path: 'acme/done',
-          status: 'registered',
-          reason: null,
-          checkedAt,
-        }),
+      tx.insert(webhookTargets).values({
+        orgId,
+        connectionId: done.connectionId,
+        path: 'acme/done',
+        status: 'registered',
+        reason: null,
+        checkedAt,
+      }),
     );
     expect(await boot()).toEqual([]);
     expect(registered).toEqual([]);
     const [row] = await targetsOf(orgId);
     expect(row).toMatchObject({ status: 'registered', reason: null });
-    expect(row!.checkedAt.getTime()).toBe(checkedAt.getTime());
+    expect(row?.checkedAt?.getTime()).toBe(checkedAt.getTime());
   });
 
   it('BR-41: a failed registration keeps the side in Webhook with the reason', async () => {

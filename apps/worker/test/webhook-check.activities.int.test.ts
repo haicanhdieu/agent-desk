@@ -339,8 +339,33 @@ describe('webhook check activities', () => {
     );
     expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: conn })).toEqual(['dev/r']);
     await asOwner(org, (c) =>
-      c.query(`update webhook_targets set reason = 'unavailable' where connection_id = $1`, [conn]),
+      c.query(`update webhook_targets set reason = 'not_found' where connection_id = $1`, [conn]),
     );
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: conn })).toEqual([]);
+  });
+
+  it('BR-41: a failed registration during an outage is listed again at the next boot and then registers', async () => {
+    const org = randomUUID();
+    const conn = await seedConnection(org);
+    await seedProject(org, {
+      repo: 'dev/r',
+      code: conn,
+      board: await seedConnection(org),
+      boardPath: '',
+      codeMode: 'webhook',
+      boardMode: 'polling',
+    });
+    register = async () => {
+      throw new Error('provider is down');
+    };
+    const failed = await registerWebhookPathActivity(deps(), { orgId: org, connectionId: conn, path: 'dev/r' });
+    expect(failed).toMatchObject({ status: 'failed', reason: 'unavailable' });
+    // The next boot lists the path again (one list per boot, so it cannot loop inside a run).
+    expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: conn })).toEqual(['dev/r']);
+    register = async () => ({ status: 'registered', scope: 'target' });
+    const again = await registerWebhookPathActivity(deps(), { orgId: org, connectionId: conn, path: 'dev/r' });
+    expect(again).toEqual({ status: 'registered', reason: null });
+    expect(await rowsOf(org, conn)).toMatchObject([{ path: 'dev/r', status: 'registered' }]);
     expect(await listUncheckedWebhookPaths(lister(), { orgId: org, connectionId: conn })).toEqual([]);
   });
 

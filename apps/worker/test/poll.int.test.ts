@@ -1169,7 +1169,8 @@ describe('pollOnce: a side that needs reconnect and projects with a side not set
     // A comment already on the new board before the switch is not replayed; the old board's comment is never asked for.
     boardComments.push({
       ...old,
-      id: 'before-switch',
+      deliveryId: 'poll-before-switch',
+      commentId: 'before-switch',
       path: newBoard,
       createdAt: new Date(nowMs - 30_000).toISOString(),
     });
@@ -1181,7 +1182,13 @@ describe('pollOnce: a side that needs reconnect and projects with a side not set
     expect(await inboundOf(s)).toHaveLength(0);
     // A comment written on the new board after the switch starts a run.
     advance(300);
-    boardComments.push({ ...old, id: 'after-switch', path: newBoard, createdAt: new Date(nowMs).toISOString() });
+    boardComments.push({
+      ...old,
+      deliveryId: 'poll-after-switch',
+      commentId: 'after-switch',
+      path: newBoard,
+      createdAt: new Date(nowMs).toISOString(),
+    });
     expect(await pollOnce(deps(), s)).toBe('ok');
     expect(await runsOf(s)).toHaveLength(1);
   });
