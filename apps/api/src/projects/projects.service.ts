@@ -1229,10 +1229,12 @@ export class ProjectsService {
   async connection(org: OrgContext, projectId: string): Promise<ProjectConnectionDto> {
     return withOrg(this.db, org.orgId, async (tx) => {
       const row = await this.load(tx, projectId);
-      const oneConnection = row.codeConnectionId === row.boardConnectionId;
+      const oneConnection = row.codeConnectionId !== null && row.codeConnectionId === row.boardConnectionId;
       const board = await this.sideHealth(tx, row, 'board', oneConnection);
-      // One connection has one mode and one set of counters for both sides, so there is no separate code block.
-      return { ...board, code: oneConnection ? null : await this.sideHealth(tx, row, 'code', false) };
+      // One connection has one mode and one set of counters for both sides, so there is no separate code block. With
+      // no board the main block is inert and the repository, when set, is the code block.
+      const hasOwnCode = row.codeConnectionId !== null && !oneConnection;
+      return { ...board, code: hasOwnCode ? await this.sideHealth(tx, row, 'code', false) : null };
     });
   }
 
@@ -1240,8 +1242,16 @@ export class ProjectsService {
   private async sideHealth(tx: Tx, row: ProjectRow, side: TicketSide, oneConnection: boolean): Promise<TriggerSideDto> {
     const setting = sidesOf(row)[side];
     const connectionId = side === 'board' ? row.boardConnectionId : row.codeConnectionId;
-    // Placeholder until the trigger status handles a missing side (Task 4).
-    if (connectionId === null) throw new NotFoundException('Connection not found');
+    // A missing side has no connection to ask: an inert block with the side's stored mode, no webhook, no polling.
+    if (connectionId === null) {
+      return {
+        mode: setting.mode,
+        modes: [setting.mode],
+        registration: { status: 'not_applicable', reason: null, checkedAt: null },
+        webhook: null,
+        polling: null,
+      };
+    }
     const path = side === 'board' ? row.boardPath || row.repoPath : row.repoPath;
     const [conn] = await tx.select().from(connections).where(eq(connections.id, connectionId)).limit(1);
     const provider = conn ? this.host.registry.get(conn.provider) : undefined;

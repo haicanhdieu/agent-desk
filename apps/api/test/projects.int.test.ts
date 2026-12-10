@@ -2478,6 +2478,60 @@ describe('connection health and Check now per side', () => {
     expect(dto.delivery).toBe('per_target');
   });
 
+  describe('a project with a missing side answers 200 with an inert block', () => {
+    const inert = (mode: string) => ({
+      mode,
+      modes: [mode],
+      registration: { status: 'not_applicable', reason: null, checkedAt: null },
+      webhook: null,
+      polling: null,
+    });
+    async function sidesOnly(sides: 'repository' | 'board' | 'none') {
+      const created = await createBareProject(`health-${sides}-${(repoSeq += 1)}`);
+      if (sides === 'none') return created.id;
+      const own = await installFake(t, alice, created.id);
+      const path = `dev/demo-${(repoSeq += 1)}`;
+      const side = { connectionId: own, path };
+      const res = await patch(created.id, { [sides]: side, triggerMode: 'polling' });
+      expect(res.statusCode, `${sides}: ${res.body}`).toBe(200);
+      return created.id;
+    }
+
+    it.each(['member', 'viewer'] as const)(
+      'a %s reads a repository-only, a board-only and a sideless project',
+      async (role) => {
+        const cookie = await inviteAndLogin(t, aliceOrg, `inert-${role}`, role, { type: 'org' });
+        for (const sides of ['repository', 'board', 'none'] as const) {
+          const id = await sidesOnly(sides);
+          const res = await read(id, cookie);
+          expect(res.statusCode, `${sides}: ${res.body}`).toBe(200);
+          const dto = expectContract('projects.connection', res) as ProjectConnectionDto;
+          if (sides === 'repository') {
+            // The board is the missing side: the main block is inert, the code side is real.
+            expect(dto).toMatchObject(inert(dto.mode));
+            expect(dto.code).toMatchObject({ mode: 'polling', webhook: null, polling: { intervalSeconds: 600 } });
+          } else if (sides === 'board') {
+            expect(dto).toMatchObject({
+              mode: 'polling',
+              webhook: null,
+              polling: { intervalSeconds: 600 },
+              code: null,
+            });
+          } else {
+            expect(dto).toMatchObject(inert(dto.mode));
+            expect(dto.code).toBeNull();
+          }
+          expect(JSON.stringify(dto)).not.toContain('fake-secret');
+        }
+      },
+    );
+
+    it('another org gets 404', async () => {
+      const id = await sidesOnly('none');
+      expect((await read(id, bob)).statusCode).toBe(404);
+    });
+  });
+
   it('a Webhook side with no row reads pending', async () => {
     const { id, conn } = await single('webhook');
     await dropTargets(conn.id);
