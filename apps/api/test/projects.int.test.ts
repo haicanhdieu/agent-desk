@@ -135,12 +135,21 @@ describe('project connection flags (BR-27)', () => {
   async function setup(slug: string) {
     const org = await createOrg(t, slug, slug);
     const owner = await inviteAndLogin(t, org.id, `${slug}-o`, 'owner', { type: 'org' });
-    const codeConnectionId = await installFake(t, owner);
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: owner },
+      payload: { name: `Flags ${slug}` },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const projectId = (created.json() as ProjectDto).id;
+    const codeConnectionId = await installFake(t, owner, projectId);
     const board = await t.app.inject({
       method: 'POST',
-      url: '/api/connections/fake-board',
+      url: `/api/projects/${projectId}/connections`,
       headers: { cookie: owner },
       payload: {
+        provider: 'fake-board',
         method: 'key',
         fields: {
           site: 'https://fake-board.example.test',
@@ -151,20 +160,18 @@ describe('project connection flags (BR-27)', () => {
     });
     expect(board.statusCode, board.body).toBeLessThan(300);
     const boardConnectionId = (board.json() as { id: string }).id;
-    const created = await t.app.inject({
-      method: 'POST',
-      url: '/api/projects',
+    const saved = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}`,
       headers: { cookie: owner },
       payload: {
-        codeConnectionId,
-        repoPath: 'dev/demo-250',
-        boardConnectionId,
-        boardPath: 'dev/demo',
+        repository: { connectionId: codeConnectionId, path: 'dev/demo-250' },
+        board: { connectionId: boardConnectionId, path: 'dev/demo' },
         triggerMode: 'polling',
       },
     });
-    expect(created.statusCode, created.body).toBe(201);
-    const project = created.json() as ProjectDto;
+    expect(saved.statusCode, saved.body).toBe(200);
+    const project = saved.json() as ProjectDto;
     const member = await inviteAndLogin(t, org.id, `${slug}-m`, 'member', { type: 'org' });
     const read = async (cookie: string) =>
       expectContract(
@@ -1167,25 +1174,30 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
 describe('polling status and Check now in a mixed project (two poll cursors)', () => {
   /** A polling project whose board is another connection: it has a board cursor and, here, a code cursor too. */
   async function mixedPollingProject(): Promise<string> {
+    const id = (await createBareProject(`mixed polling ${(seq += 1)}`)).id;
     const board = await t.app.inject({
       method: 'POST',
-      url: '/api/connections/fake-board',
+      url: `/api/projects/${id}/connections`,
       headers: { cookie: alice },
       payload: {
+        provider: 'fake-board',
         method: 'key',
         fields: { site: 'https://fake-board.example.test', email: 'cursor@example.test', apiKey: 'fake-secret-board1' },
       },
     });
     expect(board.statusCode, board.body).toBeLessThan(300);
-    const created = await createProject({
-      connectionId: undefined,
-      codeConnectionId: connectionId,
-      boardConnectionId: (board.json() as { id: string }).id,
-      boardPath: 'dev/demo',
-      triggerMode: 'polling',
-    });
-    expect(created.statusCode, created.body).toBe(201);
-    const id = (created.json() as ProjectDto).id;
+    const saved = await projectWithSides(
+      {
+        codeConnectionId: connectionId,
+        repoPath: `dev/demo-${seq}`,
+        boardConnectionId: (board.json() as { id: string }).id,
+        boardPath: 'dev/demo',
+        triggerMode: 'polling',
+      },
+      alice,
+      id,
+    );
+    expect(saved.statusCode, saved.body).toBe(200);
     await asOrg(
       aliceOrg,
       `insert into poll_cursors (project_id, org_id, side, since, paused_reason, next_poll_at, last_error)
@@ -1195,7 +1207,12 @@ describe('polling status and Check now in a mixed project (two poll cursors)', (
       [id, aliceOrg],
     );
     // Rewriting the board row moves it after the code row in the table, so an unfiltered `limit 1` reads the code row.
-    await asOrg(aliceOrg, "update poll_cursors set since = now() where project_id = $1 and side = 'board'", [id]);
+    // No poll has run yet: setting the side stamped the switch time as its last check, so clear it.
+    await asOrg(
+      aliceOrg,
+      "update poll_cursors set since = now(), last_polled_at = null where project_id = $1 and side = 'board'",
+      [id],
+    );
     t.temporal.reset();
     return id;
   }
@@ -1417,84 +1434,103 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
     email,
     apiKey: 'fake-secret-board1',
   });
-  const post = (payload: Record<string, unknown>, cookie = alice) =>
-    t.app.inject({ method: 'POST', url: '/api/projects', headers: { cookie }, payload });
   const getProject = (id: string, cookie = alice) =>
     t.app.inject({ method: 'GET', url: `/api/projects/${id}`, headers: { cookie } });
-  /** Connects a fake-board account (board only) and returns the connection id. */
-  async function connectBoard(cookie: string, email: string): Promise<string> {
+  /** Connects a fake-board account (board only) to the project, which owns it, and returns the connection id. */
+  async function connectBoard(cookie: string, email: string, projectId: string): Promise<string> {
     const res = await t.app.inject({
       method: 'POST',
-      url: '/api/connections/fake-board',
+      url: `/api/projects/${projectId}/connections`,
       headers: { cookie },
-      payload: { method: 'key', fields: boardFields(email) },
+      payload: { provider: 'fake-board', method: 'key', fields: boardFields(email) },
     });
     expect(res.statusCode, res.body).toBeLessThan(300);
     return (res.json() as { id: string }).id;
   }
+  /**
+   * Builds a project with the sides the body names: create it by name, connect a fake-board account to it when the body
+   * has a `boardEmail`, then set the sides with PATCH. Answers the PATCH response (the create's when that fails) with
+   * `boardId`, the board connection the project owns.
+   */
+  async function post(payload: Record<string, unknown>, cookie = alice) {
+    const { boardEmail, ...body } = payload;
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie },
+      payload: { name: String(body['repoPath'] ?? 'project') },
+    });
+    if (created.statusCode !== 201) return Object.assign(created, { boardId: undefined as string | undefined });
+    const projectId = (created.json() as ProjectDto).id;
+    const boardId = typeof boardEmail === 'string' ? await connectBoard(cookie, boardEmail, projectId) : undefined;
+    const saved = await projectWithSides(
+      { ...body, ...(boardId !== undefined ? { boardConnectionId: boardId } : {}) },
+      cookie,
+      projectId,
+    );
+    return Object.assign(saved, { boardId });
+  }
   const pointers = (res: { json(): unknown }): string[] =>
     (res.json() as { errors: { pointer: string }[] }).errors.map((e) => e.pointer);
-  let boardConnectionId: string;
-  beforeAll(async () => {
-    boardConnectionId = await connectBoard(alice, 'kim@example.test');
-  });
 
   it('creates a mixed project (fake code + fake-board board) and returns both', async () => {
     const res = await post({
       codeConnectionId: connectionId,
       repoPath: 'dev/mixed-1',
-      boardConnectionId,
+      boardEmail: 'kim@example.test',
       boardPath: 'dev/demo',
       triggerMode: 'polling',
     });
-    expect(res.statusCode, res.body).toBe(201);
-    const created = expectContract('projects.create', res) as ProjectDto;
+    expect(res.statusCode, res.body).toBe(200);
+    const created = expectContract('projects.update', res) as ProjectDto;
     expect(created).toMatchObject({
       repoPath: 'dev/mixed-1',
       codeProvider: 'fake',
-      codeConnectionId: connectionId,
       boardProvider: 'fake-board',
-      boardConnectionId,
+      boardConnectionId: res.boardId,
       boardPath: 'dev/demo',
       codeHealth: 'working',
       boardHealth: 'working',
       boardAccountName: 'kim@example.test',
     });
+    expect(created.codeConnectionId).not.toBeNull();
     expect(created.codeAccountName).not.toBeNull();
     expect(created.repoUrl).toBe('https://fake.invalid/dev/mixed-1');
     const read = expectContract('projects.get', await getProject(created.id)) as ProjectDto;
     expect(read).toMatchObject({ boardProvider: 'fake-board', boardPath: 'dev/demo', boardHealth: 'working' });
   });
 
-  it('legacy connectionId body creates a same-connection project (BR-9, BR-28)', async () => {
+  it('one connection for both sides makes a same-connection project (BR-9, BR-28)', async () => {
     const res = await post({ connectionId, repoPath: 'dev/legacy-1', triggerMode: 'webhook' });
-    expect(res.statusCode, res.body).toBe(201);
-    expect(expectContract('projects.create', res)).toMatchObject({
-      codeConnectionId: connectionId,
-      boardConnectionId: connectionId,
-      boardPath: 'dev/legacy-1',
-      boardProvider: 'fake',
-      codeProvider: 'fake',
-    });
+    expect(res.statusCode, res.body).toBe(200);
+    const created = expectContract('projects.update', res) as ProjectDto;
+    expect(created).toMatchObject({ boardPath: 'dev/legacy-1', boardProvider: 'fake', codeProvider: 'fake' });
+    expect(created.codeConnectionId).not.toBeNull();
+    expect(created.boardConnectionId).toBe(created.codeConnectionId);
   });
 
   it('a board-only connection as code answers 400, and a board that is not listed answers 400 (BR-7)', async () => {
-    const asCode = await post({ codeConnectionId: boardConnectionId, repoPath: 'dev/demo-1', triggerMode: 'webhook' });
+    const project = await createBareProject('br7 refused sides');
+    const boardOnly = await connectBoard(alice, 'refused@example.test', project.id);
+    const asCode = await patch(project.id, {
+      repository: { connectionId: boardOnly, path: 'dev/demo-1' },
+      triggerMode: 'webhook',
+    });
     expect(asCode.statusCode).toBe(400);
-    expect(pointers(asCode)).toEqual(['/codeConnectionId']);
-    const asBoard = await post({
-      codeConnectionId: connectionId,
-      repoPath: 'dev/demo-1',
-      boardConnectionId: boardConnectionId,
-      boardPath: 'dev/not-a-board',
+    expect(pointers(asCode)).toEqual(['/repository']);
+    const code = await installFake(t, alice, project.id);
+    const asBoard = await patch(project.id, {
+      repository: { connectionId: code, path: 'dev/demo-1' },
+      board: { connectionId: boardOnly, path: 'dev/not-a-board' },
       triggerMode: 'webhook',
     });
     expect(asBoard.statusCode).toBe(400);
-    expect(pointers(asBoard)).toEqual(['/boardPath']);
+    expect(pointers(asBoard)).toEqual(['/board']);
   });
 
   it('a board connection of another org answers 404', async () => {
-    const bobBoard = await connectBoard(bob, 'bob@example.test');
+    const bobProject = await createBareProject('bob board', bob);
+    const bobBoard = await connectBoard(bob, 'bob@example.test', bobProject.id);
     const res = await post({
       codeConnectionId: connectionId,
       repoPath: 'dev/demo-2',
@@ -1520,7 +1556,7 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
       const body = {
         codeConnectionId: connectionId,
         repoPath: 'dev/poll-2',
-        boardConnectionId,
+        boardEmail: 'webhook-only@example.test',
         boardPath: 'dev/demo-2',
       };
       const polling = await post({ ...body, triggerMode: 'polling' });
@@ -1528,7 +1564,7 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
       expect(pointers(polling)).toEqual(['/triggerMode']);
       // Webhook is offered by the connection's capability, not the manifest intake list (BR-4).
       const webhook = await post({ ...body, repoPath: 'dev/poll-3', triggerMode: 'webhook' });
-      expect(webhook.statusCode, webhook.body).toBe(201);
+      expect(webhook.statusCode, webhook.body).toBe(200);
     } finally {
       host.load = load;
     }
@@ -1538,42 +1574,38 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
     const res = await post({
       codeConnectionId: connectionId,
       repoPath: 'dev/poll-1',
-      boardConnectionId,
+      boardEmail: 'poll@example.test',
       boardPath: 'dev/demo-3',
       triggerMode: 'polling',
     });
-    expect(res.statusCode, res.body).toBe(201);
+    expect(res.statusCode, res.body).toBe(200);
     const created = res.json() as ProjectDto;
     expect(t.temporal.callsOfKind('scheduleCreate')).toHaveLength(1);
     const rows = await asOrg(aliceOrg, 'select board_connection_id from projects where id = $1', [created.id]);
-    expect(rows.rows[0]?.['board_connection_id']).toBe(boardConnectionId);
+    expect(rows.rows[0]?.['board_connection_id']).toBe(res.boardId);
   });
 
-  it('the same repo twice on one code connection answers 409', async () => {
-    const body = { codeConnectionId: connectionId, repoPath: 'dev/twice-1', boardConnectionId, boardPath: 'dev/demo' };
-    expect((await post({ ...body, triggerMode: 'polling' })).statusCode).toBe(201);
-    expect((await post({ ...body, triggerMode: 'polling' })).statusCode).toBe(409);
-  });
-
-  it('two projects may share a board', async () => {
-    const body = { codeConnectionId: connectionId, boardConnectionId, boardPath: 'dev/demo-2', triggerMode: 'polling' };
-    expect((await post({ ...body, repoPath: 'dev/shared-1' })).statusCode).toBe(201);
-    expect((await post({ ...body, repoPath: 'dev/shared-2' })).statusCode).toBe(201);
+  it('two projects may use the same board path, each on its own board connection', async () => {
+    const body = { codeConnectionId: connectionId, boardPath: 'dev/demo-2', triggerMode: 'polling' };
+    const first = await post({ ...body, repoPath: 'dev/shared-1', boardEmail: 'shared-1@example.test' });
+    const second = await post({ ...body, repoPath: 'dev/shared-2', boardEmail: 'shared-2@example.test' });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(second.statusCode, second.body).toBe(200);
+    expect(first.boardId).not.toBe(second.boardId);
   });
 
   it('health fields read needs_reconnect for a revoked board connection', async () => {
-    const own = await connectBoard(alice, 'revoked@example.test');
-    const created = (
-      await post({
-        codeConnectionId: connectionId,
-        repoPath: 'dev/health-1',
-        boardConnectionId: own,
-        boardPath: 'dev/demo',
-        triggerMode: 'polling',
-      })
-    ).json() as ProjectDto;
+    const saved = await post({
+      codeConnectionId: connectionId,
+      repoPath: 'dev/health-1',
+      boardEmail: 'revoked@example.test',
+      boardPath: 'dev/demo',
+      triggerMode: 'polling',
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const created = saved.json() as ProjectDto;
     expect(created.boardHealth).toBe('working');
-    await asOrg(aliceOrg, "update connections set status = 'revoked' where id = $1", [own]);
+    await asOrg(aliceOrg, "update connections set status = 'revoked' where id = $1", [saved.boardId]);
     const read = expectContract('projects.get', await getProject(created.id)) as ProjectDto;
     expect(read).toMatchObject({ boardHealth: 'needs_reconnect', codeHealth: 'working' });
     const listed = (
@@ -1582,18 +1614,19 @@ describe('projects with a repository and a board (BR-7, BR-8, BR-9, BR-10, BR-28
     expect(listed.items.find((p) => p.id === created.id)).toMatchObject({ boardHealth: 'needs_reconnect' });
   });
 
-  it('access: an org admin may create, a member gets 403 and org B gets 404', async () => {
+  it('access: an org admin may set the sides, a member gets 403 and org B gets 404', async () => {
     const admin = await inviteAndLogin(t, aliceOrg, 'board-admin', 'admin', { type: 'org' });
     const member = await inviteAndLogin(t, aliceOrg, 'board-member', 'member', { type: 'org' });
-    const body = {
-      codeConnectionId: connectionId,
-      boardConnectionId,
-      boardPath: 'dev/demo',
-      triggerMode: 'polling',
-    };
-    expect((await post({ ...body, repoPath: 'dev/access-1' }, admin)).statusCode).toBe(201);
-    expect((await post({ ...body, repoPath: 'dev/access-2' }, member)).statusCode).toBe(403);
-    expect((await post({ ...body, repoPath: 'dev/access-3' }, bob)).statusCode).toBe(404);
+    const body = { codeConnectionId: connectionId, boardPath: 'dev/demo', triggerMode: 'polling' };
+    expect(
+      (await post({ ...body, repoPath: 'dev/access-1', boardEmail: 'admin@example.test' }, admin)).statusCode,
+    ).toBe(200);
+    expect(
+      (await post({ ...body, repoPath: 'dev/access-2', boardEmail: 'member@example.test' }, member)).statusCode,
+    ).toBe(403);
+    expect((await post({ ...body, repoPath: 'dev/access-3', boardEmail: 'bob@example.test' }, bob)).statusCode).toBe(
+      404,
+    );
   });
 });
 
