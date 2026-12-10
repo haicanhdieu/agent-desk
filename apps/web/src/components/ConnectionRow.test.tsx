@@ -78,8 +78,24 @@ describe('ConnectionRow', () => {
     render(<ConnectionRow connection={trelloUnavailable} provider={null} canManage onReconnect={vi.fn()} />);
     expect(screen.getByText('Trello')).toBeInTheDocument();
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
-    expect(screen.getByText('Trello did not answer. Agent Desk will check again.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Trello is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('reads "did not answer" for an installed provider that is unavailable', () => {
+    render(
+      <ConnectionRow
+        connection={{ ...githubWorking, health: 'unavailable' }}
+        provider={github}
+        canManage
+        onReconnect={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('GitHub did not answer. Agent Desk will check again.')).toBeInTheDocument();
   });
 
   it('opens a row menu whose Reconnect asks to reconnect', async () => {
@@ -190,7 +206,11 @@ describe('ConnectionRow, project connection', () => {
         onDisconnect={onDisconnect}
       />,
     );
-    expect(screen.getByText('Trello did not answer. Agent Desk will check again.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Trello is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Trello connection' }));
     expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();

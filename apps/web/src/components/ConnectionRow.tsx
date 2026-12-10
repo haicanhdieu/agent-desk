@@ -3,6 +3,7 @@ import { Button, Icon, IconButton, InlineStatus, Popover } from '@/ds';
 import { usedForLabel, webhookReasonCopy } from '@/mocks/connection';
 import { CapabilityChips } from './CapabilityChips';
 import { ProviderMark } from './ProviderMark';
+import { unavailableMessage } from './ProjectNotices';
 import { useRowMenu } from './useRowMenu';
 import styles from './ConnectionRow.module.css';
 
@@ -110,7 +111,9 @@ export function ConnectionRow({
           </span>
         )}
         {connection.health === 'unavailable' && (
-          <span className={styles.detail}>{name} did not answer. Agent Desk will check again.</span>
+          <span className={styles.detail}>
+            {provider === null ? unavailableMessage(name) : `${name} did not answer. Agent Desk will check again.`}
+          </span>
         )}
         {connection.health === 'working' && connection.connectedBy !== null && (
           <span className={styles.detail}>Connected by {connection.connectedBy}</span>
