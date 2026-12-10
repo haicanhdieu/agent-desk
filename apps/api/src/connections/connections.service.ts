@@ -286,9 +286,8 @@ export class ConnectionsService {
     return dto;
   }
 
-  /** Signs the state and asks the plugin for the provider's page. */
   /**
-   * Starts a redirect connect (or, with `connectionId`, a reconnect) for the project. The method's setup fields are checked
+   * Signs the state and asks the plugin for the provider's page. Starts a redirect connect (or, with `connectionId`, a reconnect) for the project. The method's setup fields are checked
    * here (required, pattern); the plugin checks the rest and may refuse one (`setup_field_invalid`). The values wait in
    * one Secret per project and provider, overwritten by each start, until the callback returns.
    */
@@ -363,19 +362,17 @@ export class ConnectionsService {
       if (field.type === 'url' && !isHttpsUrl(value)) {
         issues.push({ pointer, detail: field.messages?.invalid ?? 'Enter a full URL that starts with https://.' });
       } else if (!matchesPattern(field, value)) {
-        issues.push({ pointer, detail: field.messages?.mismatch ?? `Check ${field.label.toLowerCase()}.` });
+        // `mismatch` is the plugin's own cross-check; a value that fails its declared pattern is `invalid`.
+        issues.push({
+          pointer,
+          detail: field.messages?.invalid ?? field.messages?.mismatch ?? `Check ${field.label.toLowerCase()}.`,
+        });
       } else setup[field.key] = value;
     }
     if (issues.length > 0) throw new ValidationProblemException(issues);
     return setup;
   }
 
-  /**
-   * Verifies the signed state, completes the connect at the provider and saves the connection. Returns the redirect
-   * target. The state binds {orgId, userId}: only that user (session) may redeem it, and must still be a member of the
-   * org and still hold connection:create at org scope. Replay by the same user is harmless: the save is idempotent
-   * (same provider account, same org).
-   */
   /**
    * Verifies the signed state, completes the connect at the provider and saves the connection. Returns the redirect
    * target. The state binds {orgId, userId, projectId}: only that user (session) may redeem it, and must still be a
@@ -521,16 +518,18 @@ export class ConnectionsService {
         .where(and(eq(connections.id, connectionId), eq(connections.ownerProjectId, projectId)));
       return sides.length > 0;
     });
-    await this.host.deleteConnectionSecrets(orgId, connectionId);
-    if (cleared) await this.projectsService.afterSidesChanged(orgId, projectId);
+    // The row is already gone, so a retry would answer 404: the schedule update of the cleared sides must not depend on
+    // the Secret delete. A failed delete is logged (ids only) and the removal stands.
+    try {
+      await this.host.deleteConnectionSecrets(orgId, connectionId);
+    } catch (e) {
+      this.logger.warn(`connection secret delete failed orgId=${orgId} connectionId=${connectionId} code=${codeOf(e)}`);
+    } finally {
+      if (cleared) await this.projectsService.afterSidesChanged(orgId, projectId);
+    }
   }
 
-  /**
-   * A connection saved before methods were stored has no `config.method`, so its webhooks show as off and a redirect
-   * cannot repair an app that is already installed. When the plugin confirms the stored credential really is the
-   * requested method, the method is stored and the webhooks are checked again; nothing else changes. Any other case
-   * (a stored method, no requested method, a row that is not active, a plugin that says no, a method saved meanwhile) returns false and the reconnect goes on as usual.
-   */
+  /** Completes a form method (a pasted token or key) at the provider; a plugin failure becomes its problem answer. */
   private async completeForm(
     provider: InstalledProvider,
     method: FormMethod,
@@ -668,10 +667,6 @@ export class ConnectionsService {
     });
   }
 
-  /**
-   * Without a sign-in token there is nothing to look installations up with: a GitHub App that was installed earlier is
-   * linked by connecting it (its callback runs its own user authorization). This answers the org's connections.
-   */
   /**
    * The connection is healthy again: polling projects paused as `token_revoked` resume. Each Schedule is unpaused
    * first; only projects whose unpause succeeded get their `token_revoked` reason cleared. A failed unpause keeps the

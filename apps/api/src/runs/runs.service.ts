@@ -53,7 +53,6 @@ import {
   type RunTranscriptResponse,
   type RunStatsDto,
   type WaitReason,
-  NO_REPOSITORY_PROBLEM_TYPE,
 } from '@agentdesk/contracts';
 import { SIGNAL, TASK_QUEUE, UPDATE, WORKFLOW, runWorkflowId, toUsageSummary } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
@@ -66,15 +65,6 @@ import { usageFor } from './run-usage';
 /** The log endpoint has no pagination in the contract: it returns at most the newest LOG_CAP events, oldest first. */
 export const LOG_CAP = 5000;
 /** Provider id for a run whose project row is gone from the lookup (never expected: runs cascade with the project). */
-/** 409 for anything that needs a repository on a project that has none (BR-43). */
-export class NoRepositoryException extends ConflictException {
-  readonly problemType = NO_REPOSITORY_PROBLEM_TYPE;
-  constructor() {
-    const detail = 'no repository connected';
-    super({ type: NO_REPOSITORY_PROBLEM_TYPE, title: detail, message: detail, detail });
-  }
-}
-
 const UNKNOWN_PROVIDER = 'unknown';
 
 const isFinal = (status: string): boolean => (FINAL_RUN_STATUSES as readonly string[]).includes(status);
@@ -103,6 +93,8 @@ interface ProjectLimits {
   /** The providers behind the project's board and code connections: the run's ticket and change request come from one. */
   boardProvider: string | null;
   codeProvider: string | null;
+  /** The provider of each repository connection a run of the project was stamped with (a run keeps its own, BR-38). */
+  stampedCodeProviders: ReadonlyMap<string, string>;
 }
 
 @Injectable()
@@ -152,6 +144,10 @@ export class RunsService {
     queuePosition: number | null,
   ): Omit<RunListItem, 'ticketRunCount' | 'linkedTickets' | 'usage'> {
     const ticketSide = TicketSide.parse(row.ticketSide);
+    // The run's own repository connection when it has started (its stamp), else the project's current one.
+    const codeProvider =
+      (row.codeConnectionId === null ? limits?.codeProvider : limits?.stampedCodeProviders.get(row.codeConnectionId)) ??
+      UNKNOWN_PROVIDER;
     return {
       id: row.id,
       number: row.number,
@@ -204,11 +200,11 @@ export class RunsService {
       waitReason: waitReasonOf(row.waitReason),
       queuePosition,
       ticketSide,
-      ticketProvider: (ticketSide === 'code' ? limits?.codeProvider : limits?.boardProvider) ?? UNKNOWN_PROVIDER,
+      ticketProvider: (ticketSide === 'code' ? codeProvider : limits?.boardProvider) ?? UNKNOWN_PROVIDER,
       // Stored together by the worker; one without the other is no change request.
       changeRequest:
         row.changeRequestRef !== null && row.changeRequestUrl !== null
-          ? { ref: row.changeRequestRef, url: row.changeRequestUrl, provider: limits?.codeProvider ?? UNKNOWN_PROVIDER }
+          ? { ref: row.changeRequestRef, url: row.changeRequestUrl, provider: codeProvider }
           : null,
     };
   }
@@ -291,7 +287,17 @@ export class RunsService {
       .leftJoin(board, eq(board.id, projects.boardConnectionId))
       .leftJoin(code, eq(code.id, projects.codeConnectionId))
       .where(inArray(projects.id, ids));
-    for (const p of found) out.set(p.id, p);
+    // A started run keeps the repository connection it started on (its stamp), whatever the project uses now (BR-38).
+    const stamps = [...new Set(rows.flatMap((r) => (r.codeConnectionId === null ? [] : [r.codeConnectionId])))];
+    const stamped = new Map<string, string>();
+    if (stamps.length > 0) {
+      const own = await tx
+        .select({ id: connections.id, provider: connections.provider })
+        .from(connections)
+        .where(inArray(connections.id, stamps));
+      for (const c of own) stamped.set(c.id, c.provider);
+    }
+    for (const p of found) out.set(p.id, { ...p, stampedCodeProviders: stamped });
     return out;
   }
 
@@ -645,10 +651,6 @@ export class RunsService {
   }
 
   /**
-   * Resume is a workflow update that is accepted at once (the pod starts afterwards). The DB status and the agent row
-   * are cheap pre-checks; the workflow's own validator decides, so a second press while resuming is a 409.
-   */
-  /**
    * A started run resumes only on the repository it started in (BR-10): refused when the project's repository switched
    * or was disconnected. A run that never started has no stamp and no check. The worker checks again before any token.
    */
@@ -665,6 +667,10 @@ export class RunsService {
     throw new ConflictException("this run's repository is no longer the project's");
   }
 
+  /**
+   * Resume is a workflow update that is accepted at once (the pod starts afterwards). The DB status and the agent row
+   * are cheap pre-checks; the workflow's own validator decides, so a second press while resuming is a 409.
+   */
   async resume(org: OrgContext, runId: string): Promise<void> {
     const run = await withOrg(this.db, org.orgId, (tx) => this.loadRun(tx, runId));
     if (

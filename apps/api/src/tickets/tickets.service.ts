@@ -7,7 +7,7 @@ import { ConnectionUnavailableError, type PluginHost } from '@agentdesk/core';
 import type { OrgContext } from '../auth/org-context';
 import { LOGGER } from '../common/logger';
 import { DB } from '../db/db.module';
-import { NoRepositoryException } from '../runs/runs.service';
+import { NoRepositoryException } from '../common/no-repository';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { PR_STATE_LOOKUP, PrStateCache, UNRESOLVED, type PrStateLookupOptions } from './pr-state-cache';
 

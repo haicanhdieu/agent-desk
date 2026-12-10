@@ -4,7 +4,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ApplicationFailure, WorkflowNotFoundError, WorkflowUpdateFailedError } from '@temporalio/client';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { UPDATE, validateSourceRecords, writePriceVersion } from '@agentdesk/core';
-import { agents, inboundEvents, projects, runEvents, runTranscriptEntries, runs, withOrg } from '@agentdesk/db';
+import {
+  agents,
+  connections,
+  inboundEvents,
+  projects,
+  runEvents,
+  runTranscriptEntries,
+  runs,
+  withOrg,
+} from '@agentdesk/db';
 import type {
   IgnoredEventDto,
   Page,
@@ -1876,8 +1885,53 @@ describe('runs after the repository changed (BR-10, BR-38, BR-43)', () => {
     expect((await post(`/api/runs/${run.id}/resume`)).statusCode).toBe(204);
   });
 
-  it('BR-38: runs of a project with no repository and no board keep their ticket and are listed and read', async () => {
+  it('BR-38: after a switch to another provider a run keeps its own change request provider and ticket URL; with no repository and no board it is still listed and read', async () => {
     const { pid, run } = await stoppedRun('other-path');
+    await withOrg(t.db, orgId, (tx) =>
+      tx
+        .update(runs)
+        .set({
+          changeRequestRef: '7',
+          changeRequestUrl: 'https://example.test/pr/7',
+          ticketUrl: 'https://example.test/issues/1',
+          ticketSide: 'code',
+        })
+        .where(eq(runs.id, run.id)),
+    );
+    const before = (await get(`/api/runs/${run.id}`)).json() as RunDto;
+    expect(before).toMatchObject({
+      ticketProvider: 'fake',
+      changeRequest: { provider: 'fake', url: 'https://example.test/pr/7' },
+    });
+    // The project moves its repository to a connection of another provider.
+    const [other] = await withOrg(t.db, orgId, (tx) =>
+      tx
+        .insert(connections)
+        .values({
+          orgId,
+          provider: 'github',
+          externalId: `switch-${randomUUID()}`,
+          accountName: 'acme',
+          capabilities: { code: true, board: true },
+          ownerProjectId: pid,
+        })
+        .returning({ id: connections.id }),
+    );
+    if (!other) throw new Error('no connection');
+    await withOrg(t.db, orgId, (tx) =>
+      tx.update(projects).set({ codeConnectionId: other.id, repoPath: 'acme/other' }).where(eq(projects.id, pid)),
+    );
+    const one = await get(`/api/runs/${run.id}`);
+    expect(one.statusCode, one.body).toBe(200);
+    expect(one.json()).toMatchObject({
+      ticket: { url: 'https://example.test/issues/1' },
+      ticketProvider: 'fake',
+      changeRequest: { provider: 'fake', url: 'https://example.test/pr/7' },
+    });
+    const switched = await listRuns('', pid);
+    const item = (expectContract('runs.list', switched) as RunListResponse).items.find((i) => i.id === run.id);
+    expect(item).toMatchObject({ ticketProvider: 'fake', changeRequest: { provider: 'fake' } });
+    // Then the project has no repository and no board at all: the run is still listed and read with its ticket.
     await withOrg(t.db, orgId, (tx) =>
       tx
         .update(projects)
@@ -1887,9 +1941,9 @@ describe('runs after the repository changed (BR-10, BR-38, BR-43)', () => {
     const list = await listRuns('', pid);
     expect(list.statusCode, list.body).toBe(200);
     expect((expectContract('runs.list', list) as RunListResponse).items.map((i) => i.id)).toContain(run.id);
-    const one = await get(`/api/runs/${run.id}`);
-    expect(one.statusCode, one.body).toBe(200);
-    expect(one.json()).toMatchObject({ ticket: { ref: run.ticketRef } });
+    const read = await get(`/api/runs/${run.id}`);
+    expect(read.statusCode, read.body).toBe(200);
+    expect(read.json()).toMatchObject({ ticket: { ref: run.ticketRef } });
     expect((await get(`/api/projects/${pid}/runs/stats?since=2026-01-01T00:00:00.000Z`)).statusCode).toBe(200);
   });
 });

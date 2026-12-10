@@ -321,17 +321,48 @@ describe('the connect flow and the list (BR-3, BR-16, BR-49)', () => {
     expect(github.statusCode).toBe(400);
   });
 
-  it('BR-12 an old platform-App connection reads needs_reconnect', async () => {
+  // BR-15: the setup step is the plugin's, never a provider name in the API. Every installed plugin that declares no
+  // setup field on any method is asked for none and keeps no pending Secret.
+  it('BR-15 every installed plugin with no setup step is asked for no setup and keeps no pending Secret', async () => {
+    const c = await buildCast('cn-nosetup');
+    const plain = host.registry
+      .list()
+      .filter((p) => p.manifest.connect.every((m) => m.kind !== 'redirect' || (m.setup ?? []).length === 0));
+    // At least the fake board provider has no setup step; a plugin installed later joins the loop by itself.
+    expect(plain.map((p) => p.manifest.id)).toContain('fake-board');
+    for (const provider of plain) {
+      const id = provider.manifest.id;
+      for (const method of provider.manifest.connect) {
+        // A request for the method never asks for setup values: it is refused (no redirect) or has nothing to ask.
+        const res = await api('POST', `${base(c.p1)}/connection-requests`, c.owner, {
+          provider: id,
+          method: method.id,
+        });
+        expect(
+          problemOf(res.body).filter((e) => e.pointer.startsWith('/setup')),
+          `${id}/${method.id}`,
+        ).toEqual([]);
+      }
+      expect(await host.readConnectSetup(c.orgId, c.p1, id)).toBeNull();
+    }
+    expect(t.secrets.names().filter((n) => n.includes(c.p1))).toEqual([]);
+  });
+
+  it('BR-12 an old platform-App connection (no App of its own) reads needs_reconnect', async () => {
     const c = await buildCast('cn-platform');
-    await sql(
+    // A GitHub App connection saved before the project's own App: no App id or key in its config, status still active.
+    const [seeded] = await sql<{ id: string }>(
       c.orgId,
       `insert into connections (org_id, provider, capabilities, external_id, account_name, config, status, owner_project_id)
-       values ($1, 'github', '{"code":true,"board":true}'::jsonb, 'inst-1', 'acme', '{"method":"app"}'::jsonb, 'revoked', $2)`,
+       values ($1, 'github', '{"code":true,"board":true}'::jsonb, 'inst-1', 'acme', '{}'::jsonb, 'active', $2) returning id`,
       [c.orgId, c.p1],
     );
+    // The first use finds no App of its own: the plugin asks for reauthorization and the row is marked.
+    const used = await api('GET', `${base(c.p1)}/connections/${seeded?.id}/repos`, c.owner);
+    expect(used.statusCode, used.body).not.toBe(200);
     const items = await listOf(c.owner, c.p1);
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ provider: 'github', status: 'revoked', health: 'needs_reconnect' });
+    expect(items[0]).toMatchObject({ provider: 'github', health: 'needs_reconnect' });
   });
 });
 
@@ -359,6 +390,14 @@ describe('connection requests validate the setup (BR-2)', () => {
     expect(problemOf(res.body).map((e) => e.pointer)).toEqual(['/setup/appId']);
     expect(res.body).not.toContain('MIIfake');
     expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
+  });
+
+  it('BR-2 a pattern failure says the plugin\'s own invalid text (GitHub: "Enter the numeric App ID.")', async () => {
+    const c = await buildCast('cn-pattern-msg');
+    const res = await startApp(c.owner, c.p1, { provider: 'github' }, { ...APP, appId: 'abc', slug: 'my-app' });
+    expect(res.statusCode, res.body).toBe(400);
+    const issue = problemOf(res.body).find((e) => e.pointer === '/setup/appId');
+    expect(issue?.detail).toBe('Enter the numeric App ID.');
   });
 
   it('a field the plugin refuses answers 400 /setup/<field> with no secret in the body (the slug case runs on GitHub in connections-token)', async () => {
@@ -726,6 +765,29 @@ describe('disconnect (BR-8, BR-20, BR-21, BR-45)', () => {
     expect(await sidesOf(c)).toEqual({ code: null, board: null });
     expect(await cursorSides(c)).toEqual([]);
     expect(await listOf(c.owner, c.p1)).toEqual([]);
+  });
+
+  it('a failing Secret delete still updates the poll schedules of the cleared sides', async () => {
+    const c = await buildCast('cn-d-secret-fails');
+    const both = connectionOf(await connectApp(c.owner, c.p1));
+    expect(
+      (
+        await api('PATCH', base(c.p1), c.owner, {
+          repository: { connectionId: both, path: 'dev/demo' },
+          board: { connectionId: both, path: 'dev/demo-2' },
+        })
+      ).statusCode,
+    ).toBe(200);
+    t.temporal.reset();
+    const spy = vi.spyOn(host, 'deleteConnectionSecrets').mockRejectedValue(new Error('secret store is down'));
+    try {
+      const gone = await api('DELETE', `${base(c.p1)}/connections/${both}`, c.owner);
+      expect(gone.statusCode, gone.body).toBe(204);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await sidesOf(c)).toEqual({ code: null, board: null });
+    expect(t.temporal.callsOfKind('scheduleDelete').map((x) => x.scheduleId)).toEqual([`poll-${c.p1}`]);
   });
 
   it('BR-21 connections of different providers: each disconnect clears only what it served', async () => {
