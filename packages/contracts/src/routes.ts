@@ -271,7 +271,10 @@ export const routes = {
     },
     /**
      * 202: asks for a poll now instead of waiting for the next scheduled one; the result shows up in `connection`.
-     * 409 (problem `detail` says why) when the project is not polling, polling is paused, or it is backing off.
+     * On a Webhook side whose hook is missing or failed it registers that side's hook again (the same registration as
+     * saving the side as Webhook, on the side's own mode) and answers 202; nothing is polled for it.
+     * 409 (problem `detail` says why) when the provider refuses the registration (its reason is in `detail`), when no
+     * side is polling and no hook needs registering, polling is paused, or it is backing off.
      */
     pollNow: {
       method: 'POST',

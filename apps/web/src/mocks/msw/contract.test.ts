@@ -915,6 +915,28 @@ describe('MSW handler semantics', () => {
     expect(conn.registration.status).toBe('registered');
   });
 
+  it('BR-41: Check now on a Webhook side whose provider refuses answers 409 with the reason and keeps the warning', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    row.triggerMode = 'webhook';
+    webhookMock.missingHook = true;
+    webhookMock.refuseRegister = true;
+    const err = await rejection(api.projects.pollNow({ params: { projectId: P } }));
+    expect(err.status).toBe(409);
+    expect(err.message).toContain('no_permission');
+    const conn = await api.projects.connection({ params: { projectId: P } });
+    expect(conn.registration.status).toBe('failed');
+  });
+
+  it('BR-41: Check now on a Webhook side with a working hook has nothing to register or poll: 409', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    row.triggerMode = 'webhook';
+    const err = await rejection(api.projects.pollNow({ params: { projectId: P } }));
+    expect(err.status).toBe(409);
+    expect(err.message).toContain('nothing to poll');
+  });
+
   it('commits skills with a sha check', async () => {
     const skill = await api.skills.get({ params: { projectId: P, name: 'code-review' } });
     const stale = await rejection(

@@ -1119,11 +1119,30 @@ const impl: Impl = {
     const row = projectRow(params.projectId);
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     const reason = trig.polling.pausedReason;
-    // On a Webhook side Check now is "Register again": the provider accepts by default and the hook is registered.
-    // A refusal is a per-spec stub of this route.
-    if (row.triggerMode !== 'polling') {
+    // As the API: on a Webhook side whose hook is missing Check now is "Register again" (each side on its own mode).
+    // The provider accepts by default; `refuseRegister` makes it refuse with its reason (409). With no side polling
+    // and no hook to register there is nothing to do (409).
+    const mixed = row.codeConnectionId !== row.boardConnectionId;
+    const modes = mixed ? [row.triggerMode, row.codeTriggerMode] : [row.triggerMode];
+    const webhookSide = modes.includes('webhook');
+    if (webhookSide && webhookMock.missingHook) {
+      if (webhookMock.refuseRegister) {
+        throw new Problem({
+          status: 409,
+          title: 'Conflict',
+          type: 'conflict',
+          detail: 'Webhook could not be registered (no_permission).',
+        });
+      }
       webhookMock.missingHook = false;
-      return null;
+      if (!modes.includes('polling')) return null;
+    } else if (!modes.includes('polling')) {
+      throw new Problem({
+        status: 409,
+        title: 'Conflict',
+        type: 'conflict',
+        detail: 'This project uses webhooks, so there is nothing to poll. Switch to polling to check on demand.',
+      });
     }
     if (reason)
       throw new Problem({ status: 409, title: 'Conflict', type: 'conflict', detail: `Polling is paused: ${reason}` });

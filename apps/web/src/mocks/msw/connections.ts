@@ -28,14 +28,15 @@ import { Problem, invalid, jsonResponse, notFound, routeHandler } from './http';
 
 /**
  * Switches of the mock webhook behaviour (trigger mode per side): a Webhook save refused once with a side pointer, a
- * Webhook side that reads pending for the next N refetches, and a saved Webhook with no hook. Set by the shell scenarios.
+ * Webhook side that reads pending for the next N refetches, and a saved Webhook with no hook, and a provider that refuses to register it again (`refuseRegister`). Set by the shell scenarios.
  */
-export const webhookMock = { saveFailsOnce: false, pendingReads: 0, missingHook: false };
+export const webhookMock = { saveFailsOnce: false, pendingReads: 0, missingHook: false, refuseRegister: false };
 
 export function resetWebhookMock(): void {
   webhookMock.saveFailsOnce = false;
   webhookMock.pendingReads = 0;
   webhookMock.missingHook = false;
+  webhookMock.refuseRegister = false;
 }
 
 const TRELLO = 'trello';

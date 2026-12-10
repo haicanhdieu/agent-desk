@@ -1130,7 +1130,9 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
-  it('refuses with 409 for a webhook project', async () => {
+  // A connection that delivers for the whole account has no hook of its own to register again and nothing to poll
+  // (a per-target connection registers its hook again instead: see "Check now on a Webhook side", BR-41).
+  it('refuses with 409 for a webhook project with no hook of its own to register', async () => {
     const p = (await createProject({})).json() as ProjectDto;
     t.temporal.reset();
     const res = await checkNow(p.id);
@@ -2227,7 +2229,9 @@ describe('project sides: set, switch and clear (BR-18 to BR-22, BR-43, BR-47, BR
     expect(t.temporal.calls).toEqual([]);
   });
 
-  it('BR-39: a switch and a run create in parallel: either the switch is refused with the run on the old target, or the switch applies; never a mix', async () => {
+  // Limit: there is no run-create route (D12), so the run is seeded straight into the table; this proves the switch
+  // side only (refused with the project on the old target, or applied whole), not the run-create path itself.
+  it('BR-39 (switch side only, run seeded): a switch and a run in parallel: either the switch is refused and the project stays on the old target, or it applies whole', async () => {
     for (let round = 0; round < 5; round += 1) {
       const c = await fresh();
       const conns = await bothSides(c);
@@ -2240,9 +2244,11 @@ describe('project sides: set, switch and clear (BR-18 to BR-22, BR-43, BR-47, BR
       if (res.statusCode === 409) {
         expect(res.json()).toMatchObject({ type: 'runs-in-progress' });
         expect(after).toEqual(before);
+        expect(after?.repo_path).toBe('dev/demo');
+        expect(after?.code_connection_id).toBe(conns.code);
       } else {
         expect(res.statusCode, res.body).toBe(200);
-        expect(after).not.toEqual(before);
+        expect(after).toEqual({ ...before, repo_path: 'dev/demo-2' });
       }
       // The run holds no repository stamp until its first start, so it never carries a half-old, half-new pair.
       const stamped = await asOrg(c.orgId, 'select 1 from runs where project_id = $1 and repo_path is not null', [
@@ -2259,6 +2265,31 @@ describe('project sides: set, switch and clear (BR-18 to BR-22, BR-43, BR-47, BR
       ['clear the repository', () => ({ repository: null })],
       ['clear the board', () => ({ board: null })],
     ];
+
+    it.each(['switch', 'clear'] as const)(
+      'a refused %s registers no hook and writes no webhook target (BR-20)',
+      async (kind) => {
+        const c = await fresh();
+        const conns = await bothSides(c);
+        await seedRun(c, 'running');
+        const other = await connect(c);
+        const before = await row(c);
+        const body =
+          kind === 'switch'
+            ? { repository: { connectionId: other, path: 'dev/demo-9' }, codeTriggerMode: 'webhook' }
+            : { repository: null };
+        const res = await send(c, body);
+        expect(res.statusCode, res.body).toBe(409);
+        expect(res.json()).toMatchObject({ type: 'runs-in-progress' });
+        const targets = await asOrg(
+          c.orgId,
+          'select connection_id from webhook_targets where connection_id in ($1, $2, $3)',
+          [other, conns.code, conns.board],
+        );
+        expect(targets.rows).toEqual([]);
+        expect(await row(c)).toEqual(before);
+      },
+    );
 
     it('the blocking set is exactly queued, starting, running, idle and paused', () => {
       expect([...IN_PROGRESS_STATUSES].sort()).toEqual(['idle', 'paused', 'queued', 'running', 'starting']);
@@ -2534,6 +2565,49 @@ describe('connection health and Check now per side', () => {
     expect(dto.mode).toBe('webhook');
     expect(dto.registration.status).toBe('registered');
     expect(dto.delivery).toBe('per_target');
+  });
+
+  describe('Check now on a Webhook side registers its hook again (BR-41)', () => {
+    const targetStatus = async (connection: string) =>
+      (await asOrg(aliceOrg, 'select status from webhook_targets where connection_id = $1', [connection])).rows;
+
+    it('a missing hook is registered again: 202, the target is stored, nothing is polled', async () => {
+      const { id, conn } = await single('webhook');
+      await dropTargets(conn.id);
+      expect((await readDto(id)).registration.status).toBe('pending');
+      t.temporal.reset();
+      const res = await checkNow(id);
+      expect(res.statusCode, res.body).toBe(202);
+      expect(await targetStatus(conn.id)).toEqual([{ status: 'registered' }]);
+      expect((await readDto(id)).registration.status).toBe('registered');
+      expect(t.temporal.manualPollIds()).toEqual([]);
+    });
+
+    it('a refusal by the provider answers 409 with its reason and stores no registered target', async () => {
+      const { id, conn } = await single('webhook');
+      await dropTargets(conn.id);
+      await setFakeOutcome(t, conn.externalId, 'failed:unavailable');
+      const res = await checkNow(id);
+      expect(res.statusCode, res.body).toBe(409);
+      expect((res.json() as { detail: string }).detail).toMatch(/unavailable/);
+      expect(await targetStatus(conn.id)).not.toContainEqual({ status: 'registered' });
+    });
+
+    it('a mixed project uses the side its own mode: the code Webhook side registers, the board Polling side is left alone', async () => {
+      const { id, codeConn, boardConn } = await mixed('polling', 'webhook');
+      await dropTargets(codeConn.id);
+      t.temporal.reset();
+      const res = await checkNow(id);
+      expect(res.statusCode, res.body).toBe(202);
+      expect(await targetStatus(codeConn.id)).toEqual([{ status: 'registered' }]);
+      expect(await targetStatus(boardConn.id)).toEqual([]);
+    });
+
+    it('a healthy Webhook project has nothing to register or poll: 409', async () => {
+      const { id } = await single('webhook');
+      const res = await checkNow(id);
+      expect(res.statusCode, res.body).toBe(409);
+    });
   });
 
   describe('a project with a missing side answers 200 with an inert block', () => {

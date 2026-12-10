@@ -727,7 +727,7 @@ export class ProjectsService {
    * for each path on a per-target connection, outside any transaction and before anything is written. Account-scope
    * registration covers every path of its connection, so it is made once. The first failing reason answers.
    */
-  private async registerWebhooks(orgId: string, targets: WebhookTarget[]): Promise<void> {
+  private async registerWebhooks(orgId: string, targets: WebhookTarget[]): Promise<number> {
     const distinct = targets.filter(
       (t, i) => targets.findIndex((o) => o.bound.row.id === t.bound.row.id && o.path === t.path) === i,
     );
@@ -760,6 +760,17 @@ export class ProjectsService {
       }
       if (outcome.scope === 'account') covered.add(connectionId);
     }
+    return needsHook.length;
+  }
+
+  /** Refuses 409 before any provider call when a set side would change (a switch or a clear) with a run in progress. */
+  private async assertNoRunBlocksSides(orgId: string, projectId: string, targets: SideTargets): Promise<void> {
+    const inProgress = await withOrg(this.db, orgId, async (tx) => {
+      const current = await this.load(tx, projectId);
+      if (!changedSidesOf(current, targets).some((side) => sideIsSet(current, side))) return 0;
+      return countRunsInProgress(tx, projectId);
+    });
+    if (inProgress > 0) throw new RunsInProgressException(inProgress);
   }
 
   /** The Webhook part of an update: the sides the body saves as Webhook, on the project's own connections and paths. */
@@ -939,6 +950,9 @@ export class ProjectsService {
       body.pollIntervalSeconds !== undefined ||
       body.codeTriggerMode !== undefined ||
       body.codePollIntervalSeconds !== undefined;
+    // A refused switch changes nothing (BR-20): the cheap run check comes before the hook is registered at the
+    // provider. The locked re-check in the transaction below stays the authority.
+    if (touchesSides) await this.assertNoRunBlocksSides(org.orgId, projectId, targets);
     // A side saved as Webhook gets its hook first, outside any transaction; a refusal writes nothing.
     if (touchesTrigger || touchesSides) await this.registerForUpdate(org.orgId, projectId, body, targets);
     const { before, after, ctx, changedSides } = await withOrg(this.db, org.orgId, async (tx) => {
@@ -1319,25 +1333,70 @@ export class ProjectsService {
    * The poll itself runs on the worker; its result shows up in `connection`. The guard has already checked `run:create` on the project.
    */
   async pollNow(org: OrgContext, projectId: string): Promise<void> {
-    const refusal = await withOrg(this.db, org.orgId, async (tx) => {
+    const { refusal, hooks, polling } = await withOrg(this.db, org.orgId, async (tx) => {
       await assertProjectVisible(tx, projectId);
       const row = await this.load(tx, projectId);
       const settings = sidesOf(row);
-      const sides: TicketSide[] = row.codeConnectionId === row.boardConnectionId ? ['board'] : ['board', 'code'];
-      const polling = sides.filter((s) => settings[s].mode === 'polling');
-      // No Polling side: nothing to check on demand.
-      if (polling.length === 0) return pollRefusal('webhook', undefined, new Date());
+      // Each set side counts once, on its own mode (a project on one connection is the board side).
+      const sides: TicketSide[] = (
+        row.codeConnectionId === row.boardConnectionId ? (['board'] as const) : (['board', 'code'] as const)
+      ).filter((s) => sideIsSet(row, s));
+      const pollSides = sides.filter((s) => settings[s].mode === 'polling');
+      // "Register again": a Webhook side whose hook is missing or not registered gets its hook registered again.
+      const hooks: { side: TicketSide; connectionId: string; path: string }[] = [];
+      for (const side of sides.filter((s) => settings[s].mode === 'webhook')) {
+        const connectionId = (side === 'board' ? row.boardConnectionId : row.codeConnectionId) ?? '';
+        const path = side === 'board' ? row.boardPath || row.repoPath : row.repoPath;
+        const [target] = await tx
+          .select({ status: webhookTargets.status })
+          .from(webhookTargets)
+          .where(and(eq(webhookTargets.connectionId, connectionId), eq(webhookTargets.path, path)))
+          .limit(1);
+        if (target?.status !== 'registered') hooks.push({ side, connectionId, path });
+      }
+      // Nothing to poll and no hook to register: nothing to do on demand.
+      if (pollSides.length === 0 && hooks.length === 0) {
+        return { refusal: pollRefusal('webhook', undefined, new Date()), hooks, polling: false };
+      }
       const refusals: string[] = [];
-      for (const side of polling) {
+      let due = pollSides.length === 0;
+      for (const side of pollSides) {
         const [cursor] = await tx.select().from(pollCursors).where(sideCursor(projectId, side)).limit(1);
         const refused = pollRefusal('polling', cursor, new Date());
         // One side that a poll would not skip is enough: the poll runs both sides that are due.
-        if (!refused) return undefined;
-        refusals.push(refused);
+        if (!refused) due = true;
+        else refusals.push(refused);
       }
-      return refusals[0];
+      // A registered hook is a success on its own; a poll refusal only counts when no hook is registered.
+      return {
+        refusal: due || hooks.length > 0 ? undefined : refusals[0],
+        hooks,
+        polling: pollSides.length > 0 && due,
+      };
     });
     if (refusal) throw new ConflictException(refusal);
+    if (hooks.length > 0) {
+      const targets: WebhookTarget[] = [];
+      for (const hook of hooks) {
+        const bound = await this.host.load(org.orgId, hook.connectionId);
+        if (!bound) throw new NotFoundException('Connection not found');
+        targets.push({ side: hook.side, bound, path: hook.path });
+      }
+      try {
+        // A connection that delivers for the whole account has no hook of its own to register.
+        const attempted = await this.registerWebhooks(org.orgId, targets);
+        if (attempted === 0 && !polling) throw new ConflictException(pollRefusal('webhook', undefined, new Date()));
+      } catch (err) {
+        // The provider's refusal reason, as a 409 (the Check now answer), not the 400 of a settings save.
+        if (!(err instanceof ValidationProblemException)) throw err;
+        const issue = err.issues[0];
+        const reason = issue && 'reason' in issue && typeof issue.reason === 'string' ? issue.reason : null;
+        throw new ConflictException(
+          issue ? `${issue.detail}${reason ? ` (${reason})` : ''}.` : 'Webhook could not be registered.',
+        );
+      }
+    }
+    if (!polling) return;
     try {
       await this.schedules.startManualPoll(org.orgId, projectId);
     } catch (err) {
