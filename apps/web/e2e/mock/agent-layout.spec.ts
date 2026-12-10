@@ -283,7 +283,8 @@ test.describe('TC-61.6: a 240 px window keeps a scroll area of at least 120 px a
     {
       destination: 'Repository and board',
       area: 'Repository and board',
-      last: (page) => page.getByRole('region', { name: 'Repository and board' }).locator('dd').last(),
+      // The sections end with their Change and Clear buttons, below the last detail row: the last button is the last control.
+      last: (page) => page.getByRole('region', { name: 'Repository and board' }).getByRole('button').last(),
     },
     {
       destination: 'Delete project',
