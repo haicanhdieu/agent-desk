@@ -38,3 +38,26 @@ describe('describeAction: provider user mappings', () => {
     expect(text(entry({ action: 'DELETE me.unlink' }))).toBe(' unlinked a linked account');
   });
 });
+
+describe('describeAction: project connections', () => {
+  it.each([
+    ['POST projectConnections.connect', ' connected a connection'],
+    ['POST projectConnections.requestsCreate', ' created a connection request'],
+    ['PUT projectConnections.credentialUpdate', ' updated a credential'],
+    ['DELETE projectConnections.remove', ' disconnected a connection'],
+    ['PATCH projects.update', ' updated a project'],
+  ])('words %s', (action, tail) => {
+    expect(text(entry({ action }))).toBe(tail);
+  });
+
+  it('names the connection when the entry has a label', () => {
+    expect(
+      text(
+        entry({
+          action: 'DELETE projectConnections.remove',
+          target: { type: 'connections', id: 'c1', label: 'GitHub' },
+        }),
+      ),
+    ).toBe(' disconnected connection GitHub');
+  });
+});

@@ -44,6 +44,18 @@ export function agentItemOf(tab: 'github' | 'limits' | 'danger' | undefined): Me
   }
 }
 
+/** The connection a project's Provider users address names (`/o/<org>/p/<project>/desk/connections/<id>/people`), or undefined for any other address. */
+export function connectionOfPeoplePath(pathname: string): string | undefined {
+  const [o, , p, , desk, connections, id, page, ...more] = pathname.split('/').filter(Boolean);
+  if (o !== 'o' || p !== 'p' || desk !== 'desk' || connections !== 'connections' || page !== 'people') return undefined;
+  if (id === undefined || more.length > 0) return undefined;
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return undefined;
+  }
+}
+
 /** What a route declares about the shell around it (its `staticData.chrome`). */
 export interface RouteChrome {
   mode: 'standard' | 'wizard' | 'none';

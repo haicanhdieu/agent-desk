@@ -17,6 +17,7 @@ export function projectPaths(org: string, projectId: string) {
     skills: `${projectPath}/desk/skills`,
     rules: `${projectPath}/desk/rules`,
     agent: `${projectPath}/desk/agent`,
+    connections: `${projectPath}/desk/connections`,
     setup: `${projectPath}/desk/setup`,
     members: `${projectPath}/desk/members`,
     audit: `${projectPath}/desk/audit`,
@@ -28,6 +29,8 @@ export interface DeskRights {
   rules: boolean;
   skills: boolean;
   agent: boolean;
+  /** `connection:read` on the project: the Connections page, and with `agent` the Repository and board section. */
+  connections: boolean;
   setup: boolean;
   /** `assignment:read` on the project: the Members page. */
   members: boolean;
@@ -50,6 +53,7 @@ export function deskRightsOf(access: Access | undefined, projectId: string): Des
     rules: holds('rule:read'),
     skills: holds('skill:read'),
     agent: holds('agent:read'),
+    connections: holds('connection:read'),
     setup: holds('setup:read'),
     members: holds('assignment:read'),
     audit: holds('project-audit:read'),

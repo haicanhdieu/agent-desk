@@ -54,7 +54,43 @@ describe('deskRightsOf: project deletion needs an org-level grant', () => {
   });
 });
 
+describe('deskRightsOf: connections (BR-55)', () => {
+  const conn = (dto: AccessDto | undefined, projectId: string) => rights(dto, projectId).connections;
+
+  it.each(['owner', 'admin', 'projectAdmin'] as const)('gives the %s Connections on P1', (role) => {
+    expect(conn(tenantAccessFixtures[role], P1)).toBe(true);
+  });
+
+  it.each(['member', 'viewer', 'noRole', undefined] as const)('gives %s no Connections', (role) => {
+    expect(conn(role === undefined ? undefined : tenantAccessFixtures[role], P1)).toBe(false);
+  });
+
+  it('gives an admin of P1 nothing on P2', () => {
+    expect(conn(tenantAccessFixtures.projectAdmin, P2)).toBe(false);
+  });
+
+  it('keeps agent:read apart from connection:read', () => {
+    const agentOnly: AccessDto = {
+      userId: ids.user.alice,
+      platformAdmin: false,
+      assignments: [
+        {
+          roleKey: 'custom',
+          scope: { type: 'project', projectId: P1 },
+          permissions: [{ permission: 'agent:read', condition: 'any' }],
+        },
+      ],
+    };
+    expect(rights(agentOnly, P1).agent).toBe(true);
+    expect(conn(agentOnly, P1)).toBe(false);
+  });
+});
+
 describe('projectPaths', () => {
+  it('has the Connections page under desk', () => {
+    expect(projectPaths('acme', P1).connections).toBe(`/o/acme/p/${P1}/desk/connections`);
+  });
+
   it('has the Members and Audit log pages under desk', () => {
     const paths = projectPaths('acme', P1);
     expect(paths.members).toBe(`/o/acme/p/${P1}/desk/members`);

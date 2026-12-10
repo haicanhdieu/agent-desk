@@ -793,11 +793,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Consumes: Task 16 `projectConnectionsQuery` (the shell stops reading the org list).
 - Produces: `DeskRights.connections: boolean` (`holds('connection:read')`); project menu Configure group "Connections" (icon key) just before "Repository and board"; "Connections" shown with `connections`, "Repository and board" with `agent && connections`; the org menu and org settings tabs have no Connections item (tabs general, members, invitations, audit); `routeChrome` knows the people child route; `useShellData` repo line hidden when no repository and its crumb points to the project Connections page; `describeAction` words disconnect and repository/board changes.
 
-- [ ] **Step 1: Write failing tests.** `nav.test.ts`/`frame.test.ts`: BR-55 table over owner, admin, project admin, member, viewer: both items only for the first three (and org owner, org admin); an `agent:read`-only custom grant without `connection:read` sees no Repository and board; BR-23 org menu without Connections. `useShellData.test.tsx`: `repoOf null hides the repo line`. `routeChrome.test.ts`: the people route chrome.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- nav frame useShellData routeChrome describeAction`; expect FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): Connections in the project menu, gated with Repository and board`.
+- [x] **Step 1: Write failing tests.** `nav.test.ts`/`frame.test.ts`: BR-55 table over owner, admin, project admin, member, viewer: both items only for the first three (and org owner, org admin); an `agent:read`-only custom grant without `connection:read` sees no Repository and board; BR-23 org menu without Connections. `useShellData.test.tsx`: `repoOf null hides the repo line`. `routeChrome.test.ts`: the people route chrome.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- nav frame useShellData routeChrome describeAction`; expect FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(web): Connections in the project menu, gated with Repository and board`.
 
 ### Task 18: Web: Repository and board sections wired to data
 
