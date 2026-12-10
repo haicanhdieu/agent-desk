@@ -21,9 +21,39 @@ let admin: pg.Pool;
 let stateDir: string;
 let connectionId: string;
 
+/** A project that owns the connection with its repository set on it: a project is created with no repository. */
+async function sidedProject(cookie: string, connection: string): Promise<{ projectId: string; repoPath: string }> {
+  const p = await makeProject(t, cookie, connection);
+  await setSides(cookie, connection, p.projectId, p.repoPath);
+  return p;
+}
+
+/** Sets the repository through PATCH and seeds the board on the same path: the fake plugin lists only three boards. */
+async function setSides(cookie: string, connection: string, project: string, path: string): Promise<void> {
+  const set = await t.app.inject({
+    method: 'PATCH',
+    url: `/api/projects/${project}`,
+    headers: { cookie },
+    payload: { repository: { connectionId: connection, path } },
+  });
+  if (set.statusCode !== 200) throw new Error(`setting the repository failed: ${set.body}`);
+  // One connection serving both sides has one mode (the project's earlier create said Webhook).
+  await admin.query(
+    `update projects set board_connection_id = $1, board_path = $2, trigger_mode = 'webhook', code_trigger_mode = 'webhook'
+     where id = $3`,
+    [connection, path, project],
+  );
+}
+
 /** The external id the plugin gave the connection at install; webhook events must carry it. */
 /** A comment has an owner only as a provider user an admin mapped to a person: this maps `pu-<login>` on a connection. */
-async function mapAuthor(cookie: string, connection: string, login: string, userId: string): Promise<void> {
+async function mapAuthor(
+  cookie: string,
+  project: string,
+  connection: string,
+  login: string,
+  userId: string,
+): Promise<void> {
   const roster = new FakeStore(stateDir);
   const members = await roster.listMembers();
   if (!members.some((m) => m.providerUserId === `pu-${login}`)) {
@@ -34,7 +64,7 @@ async function mapAuthor(cookie: string, connection: string, login: string, user
   }
   const mapped = await t.app.inject({
     method: 'POST',
-    url: `/api/connections/${connection}/user-mappings`,
+    url: `/api/projects/${project}/connections/${connection}/user-mappings`,
     headers: { cookie },
     payload: { providerUserId: `pu-${login}`, userId },
   });
@@ -60,8 +90,8 @@ beforeAll(async () => {
   orgId = (await createOrg(t, 'Alice', 'alice')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
   connectionId = await installFake(t, alice);
-  await mapAuthor(alice, connectionId, 'alice', await userIdOf(t, 'alice'));
-  ({ projectId, repoPath } = await makeProject(t, alice, connectionId));
+  ({ projectId, repoPath } = await sidedProject(alice, connectionId));
+  await mapAuthor(alice, projectId, connectionId, 'alice', await userIdOf(t, 'alice'));
   externalId = await externalIdOf(connectionId);
   await t.app.inject({
     method: 'PUT',
@@ -136,7 +166,7 @@ describe('POST /webhooks/:provider', () => {
 
   describe('a project whose sides use polling', () => {
     async function pollingProject(): Promise<{ projectId: string; repoPath: string }> {
-      const p = await makeProject(t, alice, await installFake(t, alice));
+      const p = await sidedProject(alice, await installFake(t, alice));
       // The two sides share one connection, so both sides take the same mode.
       await admin.query(`update projects set trigger_mode = 'polling', code_trigger_mode = 'polling' where id = $1`, [
         p.projectId,
@@ -247,8 +277,8 @@ describe('POST /webhooks/:provider', () => {
     await inviteAndLogin(t, orgB, 'alice', 'member', { type: 'org' });
     const aliceB = await inviteAndLogin(t, orgB, 'carol', 'owner', { type: 'org' });
     const connB = await installFake(t, aliceB);
-    await mapAuthor(aliceB, connB, 'alice', await userIdOf(t, 'alice'));
-    const projectB = await makeProject(t, aliceB, connB);
+    const projectB = await sidedProject(aliceB, connB);
+    await mapAuthor(aliceB, projectB.projectId, connB, 'alice', await userIdOf(t, 'alice'));
     // Org B links the same installation and the same repo as org A (ADR-0039).
     await admin.query('update connections set external_id = $1 where id = $2', [externalId, connB]);
     await admin.query('update projects set repo_path = $1, board_path = $1 where id = $2', [
@@ -307,7 +337,7 @@ describe('POST /webhooks/:provider', () => {
   it('a linked viewer is 200 ignored_owner_not_permitted and starts nothing', async () => {
     t.temporal.reset();
     await inviteAndLogin(t, orgId, 'vera', 'viewer', { type: 'org' });
-    await mapAuthor(alice, connectionId, 'vera', await userIdOf(t, 'vera'));
+    await mapAuthor(alice, projectId, connectionId, 'vera', await userIdOf(t, 'vera'));
     const res = await webhook({ author: 'vera', authorAssociation: 'MEMBER', ticketRef: '#32' }).send();
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ outcome: 'ignored_owner_not_permitted' });
@@ -321,16 +351,17 @@ describe('POST /webhooks/:provider', () => {
     // Its own external id, so the delivery below finds this connection and not the main one.
     const devExternalId = 'fake-1-dev';
     await admin.query('update connections set external_id = $1 where id = $2', [devExternalId, devConnectionId]);
-    await mapAuthor(alice, devConnectionId, 'alice', await userIdOf(t, 'alice'));
     const created = await t.app.inject({
       method: 'POST',
       url: '/api/projects',
       headers: { cookie: alice },
-      payload: { connectionId: devConnectionId, repoPath: DEVELOP_REPO, triggerMode: 'webhook' },
+      payload: { name: 'Develop' },
     });
     expect(created.statusCode).toBe(201);
     const devProjectId = (created.json() as { id: string }).id;
     await adoptConnection(t, alice, devConnectionId, devProjectId);
+    await setSides(alice, devConnectionId, devProjectId, DEVELOP_REPO);
+    await mapAuthor(alice, devProjectId, devConnectionId, 'alice', await userIdOf(t, 'alice'));
     await t.app.inject({
       method: 'PUT',
       url: `/api/projects/${devProjectId}/skills/fix`,
@@ -567,6 +598,56 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
     };
   }
 
+  it("BR-14 a connection verifies with its own secret before any database read: another connection's secret does nothing", async () => {
+    t.temporal.reset();
+    const other = await installFake(t, alice);
+    await secrets.put(connectionWebhookSecretName(orgId, other), { secret: 'the-other-connection-secret' });
+    const before = await inboundCount();
+    const d = await delivery({}, 'the-other-connection-secret');
+    expect(await noDatabaseAccess(() => d.send())).toBe(401);
+    expect(await inboundCount()).toBe(before);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+  });
+
+  it('BR-33 a delivery for a removed connection answers 401 or 404 and starts nothing', async () => {
+    const owned = await installFake(t, alice);
+    const removable = await sidedProject(alice, owned);
+    await mapAuthor(alice, removable.projectId, owned, 'alice', await userIdOf(t, 'alice'));
+    await secrets.put(connectionWebhookSecretName(orgId, owned), { secret: CONNECTION_SECRET });
+    t.temporal.reset();
+    const gone = await t.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/${removable.projectId}/connections/${owned}`,
+      headers: { cookie: alice },
+    });
+    expect(gone.statusCode, gone.body).toBe(204);
+    const before = await inboundCount();
+    const d = await delivery({ repoPath: removable.repoPath });
+    expect([401, 404]).toContain((await d.send(`/webhooks/fake/${orgId}/${owned}`)).statusCode);
+    expect(await inboundCount()).toBe(before);
+    expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+    expect(
+      (await admin.query('select count(*)::int as n from runs where project_id = $1', [removable.projectId])).rows[0],
+    ).toEqual({ n: 0 });
+  });
+
+  it('the deployment GitHub route rejects deliveries: it has no secret to verify them with', async () => {
+    const before = await inboundCount();
+    const raw = JSON.stringify({ action: 'created', comment: { id: 1, body: '/fix' }, issue: { number: 1 } });
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/webhooks/github',
+      headers: {
+        'content-type': 'application/json',
+        'x-github-event': 'issue_comment',
+        'x-hub-signature-256': `sha256=${'0'.repeat(64)}`,
+      },
+      payload: raw,
+    });
+    expect(res.statusCode).toBe(401);
+    expect(await inboundCount()).toBe(before);
+  });
+
   const noDatabaseAccess = async (send: () => Promise<{ statusCode: number }>): Promise<number> => {
     const connect = vi.spyOn(t.db.pool, 'connect');
     const query = vi.spyOn(t.db.pool, 'query');
@@ -636,7 +717,7 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
     const orgB = (await createOrg(t, 'Alice Three', 'alice-three')).id;
     const aliceB = await inviteAndLogin(t, orgB, 'carol', 'owner', { type: 'org' });
     const connB = await installFake(t, aliceB);
-    const projectB = await makeProject(t, aliceB, connB);
+    const projectB = await sidedProject(aliceB, connB);
     await admin.query('update connections set external_id = $1 where id = $2', [externalId, connB]);
     await admin.query('update projects set repo_path = $1, board_path = $1 where id = $2', [
       repoPath,
@@ -855,7 +936,7 @@ describe('run owner by webhook', () => {
   const bot = (): string => t.config.BOT_NAME;
 
   async function projectWithRules(cookie: string, connection: string): Promise<{ id: string; repoPath: string }> {
-    const p = await makeProject(t, cookie, connection);
+    const p = await sidedProject(cookie, connection);
     // Two commands on two skills: a live run of one must not block the other (the active-run guard is per skill).
     for (const command of ['fix', 'second']) {
       await t.app.inject({
@@ -899,11 +980,14 @@ describe('run owner by webhook', () => {
         kind: 'user' as const,
       })),
     ]);
-    for (const conn of [connection, connection2]) {
+    for (const [conn, project] of [
+      [connection, p1.id],
+      [connection2, p2.id],
+    ] as const) {
       for (const [login, userId] of Object.entries(people)) {
         const mapped = await t.app.inject({
           method: 'POST',
-          url: `/api/connections/${conn}/user-mappings`,
+          url: `/api/projects/${project}/connections/${conn}/user-mappings`,
           headers: { cookie: o },
           payload: { providerUserId: `pu-${login}`, userId },
         });
