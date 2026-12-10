@@ -361,7 +361,7 @@ describe('connection requests validate the setup (BR-2)', () => {
     expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
   });
 
-  it('a slug mismatch answers 400 /setup/slug, no secret in the body', async () => {
+  it('a field the plugin refuses answers 400 /setup/<field> with no secret in the body (the slug case runs on GitHub in connections-token)', async () => {
     const c = await buildCast('cn-slug');
     const fake = host.registry.get('fake');
     // The error the real plugin raises when the entered value is not the one the provider has.
