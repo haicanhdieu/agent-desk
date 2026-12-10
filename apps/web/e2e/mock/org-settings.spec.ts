@@ -33,7 +33,7 @@ const h1 = (page: Page, name: string): Locator => page.getByRole('heading', { na
 /** A heading of any level: the no-access state of a route error is not an h1 (the spec gives the text only). */
 const anyHeading = (page: Page, name: string): Locator => page.getByRole('heading', { name });
 
-const FULL_MENU = ['Projects', 'Members', 'Invitations', 'Connections', 'Audit log', 'General', 'Resources'];
+const FULL_MENU = ['Projects', 'Members', 'Invitations', 'Audit log', 'General', 'Resources'];
 
 /** The no-access state: heading and hint, with no form. */
 async function expectNoAccess(page: Page): Promise<void> {
@@ -393,5 +393,20 @@ test.describe('BR-17: slug validation', () => {
     await expect(crumb(page, 'Alice')).toBeVisible();
     expect(log.sent()).toBe(1);
     expect(log.statuses()).toEqual([409]);
+  });
+});
+
+test.describe('BR-23: there is no org Connections entry', () => {
+  test('TC-23.1: an org admin sees no Connections entry in the org menu or the top bar', async ({ page }) => {
+    await open(page, 'admin', GENERAL);
+    await expectFullSideMenu(page, 'General');
+    await expect(page.getByRole('link', { name: /^Connections/ })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: /^Connections/ })).toHaveCount(0);
+  });
+
+  test('TC-23.2: the old org Connections address shows the not-found view', async ({ page }) => {
+    await open(page, 'admin', `/o/${ORG}/settings/connections`);
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toHaveCount(0);
   });
 });

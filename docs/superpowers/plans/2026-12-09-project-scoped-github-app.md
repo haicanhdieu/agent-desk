@@ -912,9 +912,9 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 
 - Covers: `desk-access.spec.ts` TC-24.1, TC-24.2 (BR-24), TC-27.1–TC-27.3 (BR-27), TC-54.1–TC-54.5 (BR-54, no connection data requested for member and viewer), TC-55.1–TC-55.3 (BR-55), TC-57.1–TC-57.4 (BR-57), TC-58.1–TC-58.3 (BR-58); `connection-missing.spec.ts` TC-42.2 (BR-42), TC-43.2, TC-43.3 (BR-43) and its BR-12 rows retargeted; `org-settings`, `side-nav`, `nav-shell`, `top-bar`, `org-switch`, `drawer` TC-23.1, TC-23.2 (BR-23) drop the Connections item with every other assertion kept. Rules marked "Not e2e" in the spec (BR-4, 5, 7, 10, 11, 13, 14, 15, 25, 28–31, 33–35, 37–40, 44, 56) are proved by the tests named in Tasks 6–13.
 
-- [ ] **Step 1: Write** the cases, one `test()` per TC id.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/desk-access.spec.ts e2e/mock/connection-missing.spec.ts e2e/mock/org-settings.spec.ts e2e/mock/side-nav.spec.ts e2e/mock/nav-shell.spec.ts e2e/mock/top-bar.spec.ts e2e/mock/org-switch.spec.ts e2e/mock/drawer.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for roles, menus and notices on project connections`.
+- [x] **Step 1: Write** the cases, one `test()` per TC id.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/desk-access.spec.ts e2e/mock/connection-missing.spec.ts e2e/mock/org-settings.spec.ts e2e/mock/side-nav.spec.ts e2e/mock/nav-shell.spec.ts e2e/mock/top-bar.spec.ts e2e/mock/org-switch.spec.ts e2e/mock/drawer.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for roles, menus and notices on project connections`.
 
 ### Task 23: Retire the org connection routes; local specs to the new URLs
 

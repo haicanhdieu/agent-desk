@@ -10,11 +10,16 @@ import {
   ORG,
   agentLink,
   answerJson,
+  OTHER_PROJECT,
+  STOP_RUNNING_RUN,
   openAgentDestination,
+  openSideMenu,
   projectNav,
+  runHeader,
   seedOnboarding,
   seedProjectSpace,
   seedShell,
+  setProjectConnectionsScenario,
 } from './mock';
 
 /*
@@ -103,7 +108,7 @@ test.describe('BR-13: read-only for a reader without project:update', () => {
     await page.goto(CONNECTION_TAB);
 
     await expect(connectionTab(page).getByText('Webhook', { exact: true })).toBeVisible();
-    await expect(connectionTab(page).getByText(/^No webhook on /)).toBeVisible();
+    await expect(connectionTab(page).getByText(/hook is not working/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
   });
 
@@ -188,7 +193,7 @@ test.describe('an admin', () => {
 
   test('opens the new project wizard and sees the Settings tab and Settings entry', async ({ page }) => {
     await open(page, 'orgAdmin', '/o/acme/projects/new/repo');
-    await expect(page.getByRole('heading', { level: 1, name: 'Connect a repository' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Name your project' })).toBeVisible();
     await expect(forbidden(page)).toHaveCount(0);
   });
 
@@ -267,5 +272,313 @@ test.describe('BR-46: Agent & settings access', () => {
       await expect(await agentLink(page, name)).toBeVisible();
     }
     await expect(forbidden(page)).toHaveCount(0);
+  });
+});
+
+/*
+ * Project connections (issue 458): who sees the Connections and Repository and board pages, their menu entries and
+ * the notices that name them. Org is Acme (the onboarding scenarios); the project connections scenario is chosen
+ * with `setProjectConnectionsScenario` and applied to invoicer-api after the role is seeded.
+ */
+const ACME = 'acme';
+const P2 = OTHER_PROJECT;
+const CONNECTIONS = `/o/${ACME}/p/${P1}/desk/connections`;
+const REPO_BOARD = `/o/${ACME}/p/${P1}/desk/agent?tab=github`;
+const RUNS = `/o/${ACME}/p/${P1}/runs`;
+const RUN_PAGE = `/o/${ACME}/p/${P1}/runs/${STOP_RUNNING_RUN}`;
+type ConnectionsScenario = Parameters<typeof setProjectConnectionsScenario>[1];
+
+/** Seeds the caller and the project's connections, then opens `path`. Returns the API paths requested from now on. */
+async function openWith(
+  page: Page,
+  role: OnboardingScenario,
+  scenario: ConnectionsScenario,
+  path: string,
+): Promise<string[]> {
+  await seedOnboarding(page, role);
+  await setProjectConnectionsScenario(page, scenario);
+  const seen = watchRequests(page);
+  await page.goto(path);
+  return seen;
+}
+
+const CONNECTION_DATA = /\/api\/projects\/[^/]+\/connections(\/|$)/;
+const notFound = (page: Page) => page.getByRole('heading', { name: 'Page not found' });
+const connectionsHeading = (page: Page) => page.getByRole('heading', { name: 'Connections', level: 1 });
+const repoBoardHeading = (page: Page) => page.getByRole('heading', { name: 'Repository and board', level: 1 });
+
+/** The names of the links in the project menu, in page order. */
+async function projectMenuLinks(page: Page): Promise<string[]> {
+  const names = await projectNav(page).getByRole('link').allInnerTexts();
+  return names.map((n) => n.trim());
+}
+
+test.describe('BR-24: an org admin acts on any project', () => {
+  test('TC-24.1: an org admin who is not in the project sees both entries and both pages with their actions', async ({
+    page,
+  }) => {
+    await openWith(page, 'orgAdmin', 'repository-only', RUNS);
+    const menu = projectNav(page);
+    await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'Repository and board', exact: true })).toBeVisible();
+
+    await menu.getByRole('link', { name: 'Connections', exact: true }).click();
+    await expect(connectionsHeading(page)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Connected' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Actions for GitHub connection' })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Available plugins' }).getByRole('button', { name: 'Connect' }).first(),
+    ).toBeVisible();
+
+    await projectNav(page).getByRole('link', { name: 'Repository and board', exact: true }).click();
+    await expect(repoBoardHeading(page)).toBeVisible();
+    const repository = page
+      .getByRole('main')
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { level: 2, name: 'Repository', exact: true }) });
+    await expect(repository.getByRole('button', { name: 'Change' })).toBeVisible();
+    await expect(repository.getByRole('button', { name: 'Clear' })).toBeVisible();
+  });
+
+  test('TC-24.2: an admin of P1 opens its Connections page and gets the not-found view on P2', async ({ page }) => {
+    await openWith(page, 'projectAdmin', 'repository-only', CONNECTIONS);
+    await expect(connectionsHeading(page)).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Available plugins' }).getByRole('button', { name: 'Connect' }).first(),
+    ).toBeVisible();
+
+    await page.goto(`/o/${ACME}/p/${P2}/desk/connections`);
+    await expect(notFound(page)).toBeVisible();
+    await expect(connectionsHeading(page)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-54: connection pages and data are for who may read them', () => {
+  test('TC-54.1: a member sees no access on Connections and no connection data is requested', async ({ page }) => {
+    await answerJson(page, [
+      {
+        path: `/api/projects/${P1}/connections`,
+        status: 403,
+        body: { type: 'forbidden', title: 'Forbidden', status: 403 },
+      },
+    ]);
+    const seen = await openWith(page, 'member', 'repository-only', CONNECTIONS);
+    await expect(forbidden(page)).toBeVisible();
+    await expect(connectionsHeading(page)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Connected' })).toHaveCount(0);
+    expect(seen.filter((p) => CONNECTION_DATA.test(p))).toEqual([]);
+  });
+
+  test('TC-54.2: a member sees no access on Repository and board and none of its content', async ({ page }) => {
+    const seen = await openWith(page, 'member', 'repository-only', REPO_BOARD);
+    await expect(forbidden(page)).toBeVisible();
+    await expect(repoBoardHeading(page)).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Repository', level: 2, exact: true })).toHaveCount(0);
+    expect(seen.filter((p) => CONNECTION_DATA.test(p))).toEqual([]);
+  });
+
+  test('TC-54.3: a viewer sees no access on both addresses', async ({ page }) => {
+    const seen = await openWith(page, 'viewer', 'repository-only', CONNECTIONS);
+    await expect(forbidden(page)).toBeVisible();
+    await page.goto(REPO_BOARD);
+    await expect(forbidden(page)).toBeVisible();
+    await expect(repoBoardHeading(page)).toHaveCount(0);
+    expect(seen.filter((p) => CONNECTION_DATA.test(p))).toEqual([]);
+  });
+
+  test("TC-54.4: an admin of another project gets the not-found view on this project's Connections", async ({
+    page,
+  }) => {
+    await answerJson(page, [
+      {
+        path: `/api/projects/${P2}/connections`,
+        status: 404,
+        body: { type: 'not-found', title: 'Not Found', status: 404 },
+      },
+    ]);
+    await openWith(page, 'projectAdmin', 'repository-only', `/o/${ACME}/p/${P2}/desk/connections`);
+    await expect(notFound(page)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Connected' })).toHaveCount(0);
+  });
+
+  test('TC-54.5: a project admin opens both pages and sees their content', async ({ page }) => {
+    await openWith(page, 'projectAdmin', 'repository-only', CONNECTIONS);
+    await expect(connectionsHeading(page)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Connected' })).toBeVisible();
+
+    await page.goto(REPO_BOARD);
+    await expect(repoBoardHeading(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Repository', level: 2, exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Board', level: 2, exact: true })).toBeVisible();
+    await expect(forbidden(page)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-55: the project menu entries follow the role', () => {
+  for (const [tc, role] of [
+    ['TC-55.1', 'member'],
+    ['TC-55.2', 'viewer'],
+  ] as const) {
+    test(`${tc}: a ${role} has neither Connections nor Repository and board in the project menu`, async ({ page }) => {
+      await openWith(page, role, 'repository-only', RUNS);
+      const menu = projectNav(page);
+      await expect(menu.getByRole('link', { name: /^Runs/ })).toBeVisible();
+      await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toHaveCount(0);
+      await expect(menu.getByRole('link', { name: 'Repository and board', exact: true })).toHaveCount(0);
+    });
+  }
+
+  /** A project owner holds the project's permissions through a project-level grant (no seeded scenario has one). */
+  async function asProjectOwner(page: Page): Promise<void> {
+    const permissions = ['project:read', 'run:read', 'agent:read', 'connection:read', 'connection:create', 'rule:read'];
+    await answerJson(page, [
+      {
+        path: '/me/access$',
+        body: {
+          userId: ids.user.alice,
+          platformAdmin: false,
+          assignments: [
+            {
+              roleKey: 'owner',
+              scope: { type: 'project', projectId: P1 },
+              permissions: permissions.map((permission) => ({ permission, condition: 'any' })),
+            },
+          ],
+        },
+      },
+    ]);
+  }
+
+  for (const [tc, label, role] of [
+    ['TC-55.3', 'a project owner', 'projectAdmin'],
+    ['TC-55.3', 'a project admin', 'projectAdmin'],
+    ['TC-55.3', 'an org owner', 'owner'],
+    ['TC-55.3', 'an org admin', 'orgAdmin'],
+  ] as const) {
+    test(`${tc}: ${label} has Connections just before Repository and board in the Configure group`, async ({
+      page,
+    }) => {
+      if (label === 'a project owner') await asProjectOwner(page);
+      await openWith(page, role, 'repository-only', RUNS);
+      const menu = projectNav(page);
+      await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toBeVisible();
+      await expect(menu.getByRole('link', { name: 'Repository and board', exact: true })).toBeVisible();
+      const names = await projectMenuLinks(page);
+      const at = names.indexOf('Connections');
+      expect(at).toBeGreaterThanOrEqual(0);
+      expect(names[at + 1]).toBe('Repository and board');
+    });
+  }
+});
+
+const GIT_ACCESS = 'Git access needs reconnecting';
+const ASK_ADMIN = 'Ask an admin of this project to fix it.';
+const RECONNECT = 'GitHub no longer accepts this connection. Reconnect it to keep runs starting.';
+const openConnectionsLink = (page: Page) => page.getByRole('link', { name: 'Open Connections' });
+
+test.describe('BR-27: Git access on a run that is still going', () => {
+  test('TC-27.1: a project admin sees the run still running and the notice with Open Connections', async ({ page }) => {
+    await openWith(page, 'projectAdmin', 'repository-needs-reconnect', RUN_PAGE);
+    await expect(runHeader(page).getByText('Running', { exact: true })).toBeVisible();
+    await expect(page.getByText(GIT_ACCESS)).toBeVisible();
+    await expect(page.getByText(/Project admins can fix it/)).toBeVisible();
+    await expect(openConnectionsLink(page)).toHaveAttribute('href', CONNECTIONS);
+  });
+
+  for (const [tc, role] of [
+    ['TC-27.2', 'member'],
+    ['TC-27.2 (viewer)', 'viewer'],
+  ] as const) {
+    test(`${tc}: a ${role} sees the title, the body and no link`, async ({ page }) => {
+      await openWith(page, role, 'repository-needs-reconnect', RUN_PAGE);
+      await expect(page.getByText(GIT_ACCESS)).toBeVisible();
+      await expect(
+        page.getByText('The repository connection no longer works. Project admins can fix it.'),
+      ).toBeVisible();
+      await expect(page.getByText(ASK_ADMIN)).toBeVisible();
+      await expect(openConnectionsLink(page)).toHaveCount(0);
+    });
+  }
+
+  test('TC-27.3: once the connection works again the notice is gone', async ({ page }) => {
+    await openWith(page, 'projectAdmin', 'repository-only', RUN_PAGE);
+    await expect(runHeader(page).getByText('Running', { exact: true })).toBeVisible();
+    await expect(page.getByText(GIT_ACCESS)).toHaveCount(0);
+    await expect(openConnectionsLink(page)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-57: Open Connections only for who may connect', () => {
+  for (const [tc, role] of [
+    ['TC-57.1', 'member'],
+    ['TC-57.2', 'viewer'],
+  ] as const) {
+    test(`${tc}: a ${role} sees the reconnect notice with the ask-an-admin line and no link`, async ({ page }) => {
+      await openWith(page, role, 'repository-needs-reconnect', RUNS);
+      await expect(page.getByText(RECONNECT)).toBeVisible();
+      await expect(page.getByText(ASK_ADMIN)).toBeVisible();
+      await expect(openConnectionsLink(page)).toHaveCount(0);
+    });
+  }
+
+  test('TC-57.3: a project admin presses Open Connections and lands on the project Connections page', async ({
+    page,
+  }) => {
+    await openWith(page, 'projectAdmin', 'repository-needs-reconnect', RUNS);
+    await expect(page.getByText(RECONNECT)).toBeVisible();
+    await openConnectionsLink(page).click();
+    await expect(page).toHaveURL(new RegExp(`/o/${ACME}/p/${P1}/desk/connections$`));
+    await expect(connectionsHeading(page)).toBeVisible();
+  });
+
+  test('TC-57.4: a member sees the run-page notice with no link', async ({ page }) => {
+    await openWith(page, 'member', 'repository-needs-reconnect', RUN_PAGE);
+    await expect(page.getByText(GIT_ACCESS)).toBeVisible();
+    await expect(openConnectionsLink(page)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-58: the project list and the shell show status, links only for who may connect', () => {
+  const PROJECTS = `/o/${ACME}/projects`;
+  const row = (page: Page, name: string) =>
+    page.getByRole('row').filter({ has: page.getByRole('link', { name, exact: true }) });
+
+  test('TC-58.1: a viewer sees the status text, "No repository connected" with no Connect link, and no link into either page', async ({
+    page,
+  }) => {
+    await openWith(page, 'viewer', 'no-plugin', PROJECTS);
+    await expect(row(page, 'invoicer-web')).toContainText('harbor-labs/invoicer-web');
+    await expect(row(page, 'invoicer-web').getByRole('cell', { name: /\S/ }).nth(1)).not.toBeEmpty();
+    await expect(row(page, 'invoicer-api')).toContainText('No repository connected');
+    await expect(page.getByRole('link', { name: /^Connect a repository for/ })).toHaveCount(0);
+    await expect(page.locator('a[href*="/desk/connections"], a[href*="tab=github"]')).toHaveCount(0);
+  });
+
+  test('TC-58.2: an admin of the project with no repository sees No repository connected with a Connect link', async ({
+    page,
+  }) => {
+    await openWith(page, 'projectAdmin', 'no-plugin', PROJECTS);
+    const target = row(page, 'invoicer-api');
+    await expect(target).toContainText('No repository connected');
+    await expect(target.getByRole('link', { name: 'Connect a repository for invoicer-api' })).toHaveAttribute(
+      'href',
+      CONNECTIONS,
+    );
+  });
+
+  test('TC-58.3: a viewer sees status text in the switcher, the shell repo line and a run header, with no link to either page', async ({
+    page,
+  }) => {
+    await openWith(page, 'viewer', 'repository-only', RUN_PAGE);
+    await expect(runHeader(page)).toBeVisible();
+    const menu = await openSideMenu(page);
+    await expect(menu.getByRole('region', { name: 'Repository' })).toBeVisible();
+    await expect(page.locator('a[href*="/desk/connections"], a[href*="tab=github"]')).toHaveCount(0);
+
+    await page.getByRole('button', { name: /^Switch project, currently/ }).click();
+    await expect(
+      page.getByRole('menu').or(page.getByRole('listbox')).or(page.getByRole('dialog')).first(),
+    ).toBeVisible();
+    await expect(page.locator('a[href*="/desk/connections"], a[href*="tab=github"]')).toHaveCount(0);
   });
 });
