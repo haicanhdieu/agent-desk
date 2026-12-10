@@ -245,6 +245,28 @@ export const ProjectsMember: Story = {
   ),
 };
 
+/** A project with no repository set: its row says so (an admin also gets a Connect link). */
+const noRepositoryProjects = projects.map((p, i) => (i === 1 ? { ...p, repo: '' } : p));
+export const ProjectsNoRepository: Story = {
+  name: 'Projects, a project with no repository',
+  render: () => (
+    <ProjectsScreen
+      user={user}
+      projects={noRepositoryProjects}
+      newHref="#"
+      org={loneHarbor}
+      canCreate
+      settingsHref={() => '#settings'}
+    />
+  ),
+};
+export const ProjectsNoRepositoryViewer: Story = {
+  name: 'Projects, a project with no repository, viewer: no Connect link',
+  render: () => (
+    <ProjectsScreen user={sam} projects={noRepositoryProjects} newHref="#" org={loneHarbor} canCreate={false} />
+  ),
+};
+
 // Trigger mode per side (#434): a Webhook side with no hook shows the side in the status, not "No webhooks for 2 days".
 const webhookMissing = projects.map((p) =>
   p.connection.mode === 'webhook' && p.connection.tone === 'warn'

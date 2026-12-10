@@ -92,7 +92,11 @@ export interface MockAuth {
 }
 
 export type ProjectRow = Omit<ProjectDto, 'counts' | 'lastRunAt'> & { orgId: string };
-export type ConnectionRow = ConnectionDto & { orgId: string };
+/**
+ * A connection of the mock org. With `projectId` it belongs to that project alone (made through the project routes);
+ * without it, it is an older seed every project of the org can use.
+ */
+export type ConnectionRow = ConnectionDto & { orgId: string; projectId?: string };
 /** Per-project trigger state; `projects.connection` shows the half that matches the project's trigger mode. */
 export interface TriggerState {
   webhook: NonNullable<ProjectConnectionDto['webhook']>;

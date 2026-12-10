@@ -11,7 +11,8 @@ import type { ProjectMenuProps, RepoBlockProps } from '@/components';
 import { triggerSideCopy, webhookReasonCopy, type SideNoun } from '@/mocks/connection';
 import type { MissingConnection } from '@/components/ProjectNotices';
 import type { ConnectionStatus, PollInterval, Project, TriggerMode } from '@/mocks/types';
-import type { ConnectionPanelProps, SideTriggerView } from '@/screens/DeskAgentPanels';
+import type { SidePickerProps } from '@/components/SidePicker';
+import type { ConnectionPanelProps, SectionView, SideTriggerView } from '@/screens/DeskAgentPanels';
 import { relativeTime, timeLeft } from '../relativeTime';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -229,47 +230,72 @@ export function repoSideStatus(health: ConnectionHealth, working: RepoBlockProps
   return working;
 }
 
-const connectionName = (provider: string | null, account: string | null, providers: readonly ProviderDto[]) => {
-  const name = provider === null ? 'Not connected' : providerDisplayName(provider, providers);
-  return account === null ? name : `${name}, ${account}`;
-};
-
 /** The Repository and board panel: both sides with their connection, health, and the board's last event line. */
 export function connectionPanelOf(
   dto: ProjectSides,
   providers: readonly ProviderDto[],
-  lastEvent?: string,
+  _lastEvent?: string,
   triggers?: PanelTriggerInput,
   removed: Partial<Pick<ProjectDto, 'boardConnectionMissing' | 'codeConnectionMissing'>> = {},
-  connectHref?: string,
 ): Pick<ConnectionPanelProps, 'repository' | 'board' | 'sameConnection'> {
-  // A removed connection reads "No connection"; the action shows only for who may connect (the caller passes the link).
-  const missing = (gone: boolean | undefined) =>
-    gone === true && { missing: true, ...(connectHref !== undefined && { connectHref }) };
+  // Placeholder until Task 18 reads the project's own connections: each side is `set` while the project row names a
+  // connection, and `not_set` otherwise. The pickers are inert and nobody is flagged as unmapped.
   const sameConnection = triggers
     ? triggers.project.codeConnectionId === triggers.project.boardConnectionId
     : undefined;
   const view = (side: TriggerSide) => (triggers ? sideTriggerOf(side, dto, providers, triggers) : undefined);
   const codeTrigger = sameConnection === false ? view('code') : undefined;
   const boardTrigger = view('board');
+  const picker = (side: TriggerSide): SidePickerProps => ({
+    side,
+    connections: [],
+    providers: [...providers],
+    value: { connectionId: null, path: null },
+    items: { state: 'idle', list: [] },
+    onConnectionChange: () => undefined,
+    onPathChange: () => undefined,
+  });
+  const section = (
+    side: TriggerSide,
+    provider: string | null,
+    account: string | null,
+    path: string | null,
+    health: ConnectionHealth,
+    gone: boolean | undefined,
+    trigger: SideTriggerView | undefined,
+  ): SectionView => {
+    const set = provider !== null && path !== null && path !== '' && gone !== true;
+    return {
+      state: set ? 'set' : 'not_set',
+      ...(set && {
+        summary: { provider: providerDisplayName(provider, providers), account: account ?? '', path, health },
+      }),
+      picker: picker(side),
+      saving: false,
+      mappingCount: 1,
+      ...(set && trigger && { trigger }),
+    };
+  };
   return {
     ...(sameConnection !== undefined && { sameConnection }),
-    repository: {
-      connection: connectionName(dto.codeProvider, dto.codeAccountName, providers),
-      health: dto.codeHealth,
-      repo: dto.repoPath ?? '',
-      defaultBranch: dto.defaultBranch ?? '—',
-      ...(codeTrigger && { trigger: codeTrigger }),
-      ...missing(removed.codeConnectionMissing),
-    },
-    board: {
-      connection: connectionName(dto.boardProvider, dto.boardAccountName, providers),
-      health: dto.boardHealth,
-      name: dto.boardPath ?? '',
-      ...(lastEvent !== undefined && { lastEvent }),
-      ...(boardTrigger && { trigger: boardTrigger }),
-      ...missing(removed.boardConnectionMissing),
-    },
+    repository: section(
+      'code',
+      dto.codeProvider,
+      dto.codeAccountName,
+      dto.repoPath,
+      dto.codeHealth,
+      removed.codeConnectionMissing,
+      codeTrigger,
+    ),
+    board: section(
+      'board',
+      dto.boardProvider,
+      dto.boardAccountName,
+      dto.boardPath,
+      dto.boardHealth,
+      removed.boardConnectionMissing,
+      boardTrigger,
+    ),
   };
 }
 

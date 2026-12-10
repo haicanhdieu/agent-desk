@@ -90,6 +90,11 @@ export const Setup1: Story = {
   ...tall,
   render: () => <Setup1Screen {...setup1} pingAt="14:01:37" />,
 };
+export const Setup1NameOnly: Story = {
+  name: 'Setup 1, name only: the repository and board come after',
+  ...tall,
+  render: () => <Setup1Screen nameOnly projectName={projectName} nextHref="#" />,
+};
 
 export const Setup1Polling: Story = {
   name: 'Setup 1, polling, first check',
@@ -170,7 +175,7 @@ export const Setup1PollingFailed: Story = {
 const REQUEST_ID = 'req_01JD7Q3M8V2K';
 const noop = () => undefined;
 const { githubWorking, gitlabWorking, jiraWorking, trelloWorking, githubNeedsReconnect } = setupConnections;
-const connectionsHref = '/o/harbor-labs/settings/connections';
+const connectionsHref = '/o/harbor-labs/p/invoicer-api/desk/connections';
 const bothModes: TriggerMode[] = ['webhook', 'polling'];
 
 const split = {

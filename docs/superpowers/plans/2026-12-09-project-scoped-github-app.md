@@ -727,11 +727,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Produces (MSW): handlers for `/api/projects/:projectId/connections*`, `/connection-requests`, PATCH sides, DELETE; 403 problem for member and viewer on those routes; 409 with `runsInProgress` and 409 "no repository connected" switches; scenarios "no connected plugin", "connected plugin with no repositories", every section shape (repository only, board only, same connection, GitHub repository plus Jira board, needs reconnect per side, webhook pending, webhook failing with "GitHub refused the hook"), a stubbed provider return; role session fixtures (owner, admin, project admin, member, viewer) in `mocks/dto/access.ts`. Org `/api/connections/*` handlers stay until Task 16.
 - Stories and registrations: every spec board registered in `canvas.json`, `screens/storyIds.ts` and `scripts/parity.mjs` together; `OrgConnections*` registrations retired from all three.
 
-- [ ] **Step 1: Write failing tests.** `desk.test.tsx`: BR-6 `it.each(repository only, board only, same, different, neither)` section states; BR-50 `connect-first text with Open Connections and no picker`; BR-48 `Clear confirm then not set`; BR-20 `refused save keeps the picker open with the choice`; BR-41 `webhook pending and warning`; BR-36 `No people mapped yet in a section`. `setup.test.tsx`: BR-22 `step 1 asks only for the name`. `contract.test.ts`: the new MSW fixtures parse.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- desk setup contract`; expect FAIL.
-- [ ] **Step 3: Implement** the screens, stories, scenarios, handlers and registrations.
-- [ ] **Step 4: Run** `pnpm --filter @agentdesk/web test -- desk setup contract stories`, `pnpm --filter @agentdesk/web parity`, `pnpm --filter @agentdesk/web typecheck`; expect PASS (parity lists each new board).
-- [ ] **Step 5: Commit** `feat(web): stories for project Connections and Repository and board sections`.
+- [x] **Step 1: Write failing tests.** `desk.test.tsx`: BR-6 `it.each(repository only, board only, same, different, neither)` section states; BR-50 `connect-first text with Open Connections and no picker`; BR-48 `Clear confirm then not set`; BR-20 `refused save keeps the picker open with the choice`; BR-41 `webhook pending and warning`; BR-36 `No people mapped yet in a section`. `setup.test.tsx`: BR-22 `step 1 asks only for the name`. `contract.test.ts`: the new MSW fixtures parse.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- desk setup contract`; expect FAIL.
+- [x] **Step 3: Implement** the screens, stories, scenarios, handlers and registrations.
+- [x] **Step 4: Run** `pnpm --filter @agentdesk/web test -- desk setup contract stories`, `pnpm --filter @agentdesk/web parity`, `pnpm --filter @agentdesk/web typecheck`; expect PASS (parity lists each new board).
+- [x] **Step 5: Commit** `feat(web): stories for project Connections and Repository and board sections`.
 
 ### Task 16: Web: project Connections page, provider users and provider return
 

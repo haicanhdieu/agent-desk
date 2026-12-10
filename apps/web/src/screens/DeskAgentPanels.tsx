@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Banner,
   Button,
@@ -31,8 +31,10 @@ import {
   type DeleteAgentDialogProps,
   type ResourceSummaryProps,
 } from '@/components';
-import type { ConnectionHealth, RunnerSize, WebhookRegistrationStatus } from '@agentdesk/contracts';
-import { DEFAULT_POLL_INTERVAL, connectionCopy as c, triggerSideCopy as t } from '@/mocks/connection';
+import { DisconnectDialog } from '@/components/DisconnectDialog';
+import { SidePicker, type SidePickerProps } from '@/components/SidePicker';
+import type { ConnectionHealth, RunnerSize, SideTarget, WebhookRegistrationStatus } from '@agentdesk/contracts';
+import { connectionCopy as c, disconnectCopy as d, triggerSideCopy as t } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import styles from './Screens.module.css';
 import { deleteProjectBody } from './deleteProjectCopy';
@@ -220,6 +222,39 @@ type TriggerSide = 'board' | 'code';
 
 const NOUN = { board: 'board', code: 'repository' } as const;
 
+/** The words of the Repository and Board sections (spec "Copy"). */
+const s = {
+  code: {
+    title: 'Repository',
+    description: 'Where agents write code.',
+    connectFirst: 'Connect a repository plugin first.',
+    notSet: 'No repository set. Runs cannot start.',
+    save: 'Save repository',
+  },
+  board: {
+    title: 'Board',
+    description: 'Where commands come from.',
+    connectFirst: 'Connect a board plugin first.',
+    notSet: 'No board set. No tickets will be picked up.',
+    save: 'Save board',
+  },
+  openConnections: 'Open Connections',
+  pluginTerm: 'Connected plugin',
+  accountTerm: 'Account',
+  change: 'Change',
+  clear: 'Clear',
+  cancel: 'Cancel',
+  saving: 'Saving…',
+  noPeopleMapped: 'No people mapped yet',
+  webhookPending: 'Setting up the webhook',
+  webhookPendingBody: (noun: string) => `Comments on this ${noun} start runs once the provider confirms the hook.`,
+  webhookWarningTitle: (provider: string) => `${provider}: hook is not working`,
+  webhookWarningBody: (noun: string, reason: string) => `Comments on this ${noun} do not start runs. ${reason}`,
+  registerAgain: 'Register again',
+  webhookHelp:
+    "Agent Desk cannot remove old webhooks at the provider. Delete the old webhook in the provider's settings.",
+} as const;
+
 /** The Trigger mode row, its Last event / Last checked row and the warning, for one side. */
 function sideRows(
   side: TriggerSide,
@@ -286,50 +321,61 @@ function sideRows(
   return { items };
 }
 
+/** One section of Repository and board (the Repository or the Board), as the page draws it. */
+export interface SectionView {
+  /** `connect_first`: no plugin of this type is connected yet (no picker); `not_set`: the picker; `set`: the summary. */
+  state: 'loading' | 'error' | 'connect_first' | 'not_set' | 'set';
+  /** The set section's plugin, account and repository or board, with the connection's health. */
+  summary?: { provider: string; account: string; path: string; health: ConnectionHealth };
+  /** The picker the section opens: when it is not set, and on Change. The caller owns its choice. */
+  picker: SidePickerProps;
+  /** Save is in flight: Save is busy and the picker is read only. */
+  saving: boolean;
+  /** Clear is in flight (the confirm dialog is busy). */
+  clearing?: boolean;
+  /** The server refused with 409: runs are in progress. Shown in the section, or in the Clear confirm when it is open. */
+  refusal?: { runsInProgress: number; runsHref: string };
+  /** The section's webhook: still being registered, or not working (with the provider's reason). */
+  webhook?: 'pending' | { reason: string };
+  /** How many people are mapped on the section's connection; 0 says "No people mapped yet". */
+  mappingCount: number;
+  /** The section's trigger mode rows; only drawn for a set section. */
+  trigger?: SideTriggerView;
+}
+
 export interface ConnectionPanelProps {
-  /** `loading` and `error` replace the blocks; the other tabs are unaffected. */
+  /** `loading` and `error` replace the sections; the other tabs are unaffected. */
   state?: 'ready' | 'loading' | 'error';
   error?: { requestId?: string };
   onRetry?(): void;
   /** Repository and board are on one connection: one Trigger mode row, in the Board section, covers both. */
   sameConnection?: boolean;
-  /** Where agents write code: "{Provider}, {account}", its health, the repository and its default branch. */
-  repository: {
-    connection: string;
-    health: ConnectionHealth;
-    repo: string;
-    defaultBranch: string;
-    branchNote?: string;
-    /** Only when the sides differ: the repository's own trigger. */
-    trigger?: SideTriggerView;
-    /** The connection was removed: the block reads "No connection" and "Not connected". */
-    missing?: boolean;
-    /** The Connections page, for a person who may connect: the action of a removed connection. */
-    connectHref?: string;
-  };
-  /** Where commands come from: "{Provider}, {account}", its health, the board and its last event. */
-  board: {
-    connection: string;
-    health: ConnectionHealth;
-    name: string;
-    lastEvent?: string;
-    /** Without it the panel builds the board's trigger from `mode`, `interval` and `onTriggerChange`. */
-    trigger?: SideTriggerView;
-    missing?: boolean;
-    connectHref?: string;
-  };
-  /** The trigger when `board.trigger` is not given (the older, project-wide control). */
-  mode?: TriggerMode;
-  interval?: PollInterval;
-  onTriggerChange?(next: { mode: TriggerMode; interval: PollInterval }): void;
-  triggerError?: string;
-  /** A side picked a mode or an interval. */
-  onSave?(side: TriggerSide, next: { mode: TriggerMode; interval: PollInterval }): void;
+  /** Where agents write code. */
+  repository: SectionView;
+  /** Where commands come from. */
+  board: SectionView;
+  /** The Save button: the picked repository or board. */
+  onSave(side: TriggerSide, target: SideTarget): void;
+  /** The Clear confirm's button. */
+  onClear(side: TriggerSide): void;
   /** The warning's action: save Polling for the side at once. */
-  onSwitchToPolling?(side: TriggerSide): void;
+  onSwitchToPolling(side: TriggerSide): void;
+  /** The warning's other action: ask the provider to register the hook again. */
+  onRegisterAgain(side: TriggerSide): void;
+  /** The project's Connections page, for "Open Connections". */
+  connectionsHref: string;
+  /** A side picked a trigger mode or an interval. */
+  onTriggerSave?(side: TriggerSide, next: { mode: TriggerMode; interval: PollInterval }): void;
   onCheckNow?(): void;
   checkingNow?: boolean;
   checkNowError?: string;
+  /** A person pressed Change or Cancel on a set section: the caller resets the picker to the saved choice. */
+  onChangeStart?(side: TriggerSide): void;
+  onChangeCancel?(side: TriggerSide): void;
+  /** Stories only: the sections that start with their picker open (Change was pressed). */
+  initialChanging?: readonly TriggerSide[];
+  /** Stories only: the section whose Clear confirm starts open. */
+  initialClearing?: TriggerSide;
   /** The first item of the scroll area (the setup warning in the shell). */
   lead?: ReactNode;
 }
@@ -345,74 +391,234 @@ export function ConnectionPanel({
   sameConnection = true,
   repository,
   board,
-  mode = 'webhook',
-  interval = DEFAULT_POLL_INTERVAL,
-  onTriggerChange,
-  triggerError,
   onSave,
+  onClear,
   onSwitchToPolling,
+  onRegisterAgain,
+  connectionsHref,
+  onTriggerSave,
   onCheckNow,
   checkingNow = false,
   checkNowError,
+  onChangeStart,
+  onChangeCancel,
+  initialChanging = [],
+  initialClearing,
   lead,
 }: ConnectionPanelProps) {
-  const save = (side: TriggerSide, next: { mode: TriggerMode; interval: PollInterval }) => {
-    onSave?.(side, next);
-    onTriggerChange?.(next);
-  };
-  // The older callers pass one project-wide mode: it becomes the board's trigger.
-  const boardTrigger: SideTriggerView = board.trigger ?? {
-    mode,
-    interval,
-    modes: ['webhook', 'polling'],
-    registration: { status: 'not_applicable', reason: null },
-    ...(mode === 'polling' ? { lastChecked: board.lastEvent } : { lastEvent: board.lastEvent }),
-    readOnly: false,
-    error: triggerError,
-  };
+  // Which sections show their picker (Change pressed) and which Clear confirm is open.
+  const [changing, setChanging] = useState<readonly TriggerSide[]>(initialChanging);
+  const [clearing, setClearing] = useState<TriggerSide | undefined>(initialClearing);
+  const views = { code: repository, board };
+  // A save that finished without a refusal closes the picker it was opened from.
+  const wasSaving = useRef({ code: repository.saving, board: board.saving });
+  useEffect(() => {
+    const current = { code: repository, board };
+    for (const side of ['code', 'board'] as const) {
+      const view = current[side];
+      if (wasSaving.current[side] && !view.saving && view.refusal === undefined && view.state === 'set') {
+        setChanging((now) => now.filter((s) => s !== side));
+      }
+      wasSaving.current[side] = view.saving;
+    }
+  }, [repository, board]);
+  const save = (side: TriggerSide, next: { mode: TriggerMode; interval: PollInterval }) => onTriggerSave?.(side, next);
   const sides = [
     ...(repository.trigger ? [{ side: 'code' as const, view: repository.trigger }] : []),
-    { side: 'board' as const, view: boardTrigger },
+    ...(board.trigger ? [{ side: 'board' as const, view: board.trigger }] : []),
   ];
-  const polling = sides.some((s) => s.view.mode === 'polling');
+  const polling = board.state === 'set' && sides.some((x) => x.view.mode === 'polling');
   const rows = (side: TriggerSide) => {
     const found = sides.find((s) => s.side === side);
-    return found ? sideRows(side, found.view, sameConnection, save).items : [];
+    return found && views[side].state === 'set' ? sideRows(side, found.view, sameConnection, save).items : [];
   };
   const warning = (side: TriggerSide) => {
-    const view = sides.find((s) => s.side === side)?.view;
-    if (!view?.warning) return null;
+    const view = views[side];
+    const provider = view.summary?.provider ?? '';
+    if (view.webhook === 'pending') {
+      return (
+        <Banner tone="off" icon={<Icon name="info" size={16} />} title={s.webhookPending} live="polite">
+          {s.webhookPendingBody(NOUN[side])}
+        </Banner>
+      );
+    }
+    if (view.webhook !== undefined) {
+      return (
+        <Banner
+          tone="warn"
+          icon={<Icon name="warning" size={16} />}
+          title={s.webhookWarningTitle(provider)}
+          live="polite"
+          actions={
+            <>
+              <Button size="sm" onClick={() => onRegisterAgain(side)}>
+                {s.registerAgain}
+              </Button>
+              <Button size="sm" onClick={() => onSwitchToPolling(side)}>
+                {c.switchToPolling}
+              </Button>
+            </>
+          }
+        >
+          {s.webhookWarningBody(NOUN[side], view.webhook.reason)}
+        </Banner>
+      );
+    }
+    // The older warning a trigger carries (a saved Webhook with no hook).
+    const old = sides.find((x) => x.side === side)?.view;
+    if (!old?.warning) return null;
     return (
       <Banner
         tone="warn"
         icon={<Icon name="warning" size={16} />}
-        title={view.warning.title}
+        title={old.warning.title}
         live="polite"
         actions={
-          view.readOnly ? undefined : (
-            <Button size="sm" onClick={() => onSwitchToPolling?.(side)}>
+          old.readOnly ? undefined : (
+            <Button size="sm" onClick={() => onSwitchToPolling(side)}>
               {c.switchToPolling}
             </Button>
           )
         }
       >
-        {view.warning.body}
+        {old.warning.body}
       </Banner>
     );
   };
-  const openConnect = (href: string | undefined) =>
-    href !== undefined && (
-      <div className={styles.deskActions}>
-        <Button variant="ghost" size="sm" href={href}>
-          Open Connect
-        </Button>
-      </div>
+  const refusalBanner = (view: SectionView) =>
+    view.refusal && (
+      <Banner
+        tone="err"
+        icon={<Icon name="warning" size={16} />}
+        live="assertive"
+        actions={
+          <Button size="sm" href={view.refusal.runsHref}>
+            {d.viewRuns}
+          </Button>
+        }
+      >
+        {d.refusal(view.refusal.runsInProgress)}
+      </Banner>
     );
   const loading = (label: string) => (
     <div role="status" aria-label={label} aria-busy="true" className={styles.agentLoading}>
       <Skeleton variant="text" lines={4} width="70%" />
     </div>
   );
+  const picked = (view: SectionView) => view.picker.value.connectionId !== null && !!view.picker.value.path;
+  const picker = (side: TriggerSide, view: SectionView, cancellable: boolean) => (
+    <>
+      {clearing !== side && refusalBanner(view)}
+      <SidePicker {...view.picker} />
+      <div className={styles.deskActions}>
+        <Button
+          variant="primary"
+          disabled={!picked(view) || view.saving}
+          aria-busy={view.saving || undefined}
+          onClick={() => {
+            const { connectionId, path } = view.picker.value;
+            if (connectionId !== null && path) onSave(side, { connectionId, path });
+          }}
+        >
+          {view.saving ? s.saving : s[side].save}
+        </Button>
+        {cancellable && (
+          <Button
+            variant="ghost"
+            disabled={view.saving}
+            onClick={() => {
+              setChanging((now) => now.filter((x) => x !== side));
+              onChangeCancel?.(side);
+            }}
+          >
+            {s.cancel}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+  const sectionOf = (side: TriggerSide) => {
+    const view = views[side];
+    const copy = s[side];
+    // A refused save keeps the picker open with the choice (the Clear confirm shows its own refusal).
+    const isChanging = changing.includes(side) || (view.refusal !== undefined && clearing !== side);
+    return (
+      <SettingsSection nested title={copy.title} description={copy.description}>
+        {view.state === 'loading' && loading(side === 'code' ? t.loading.repository : t.loading.board)}
+        {view.state === 'error' && (
+          <Banner
+            tone="err"
+            icon={<Icon name="warning" size={16} />}
+            live="assertive"
+            actions={<Button onClick={onRetry}>Retry</Button>}
+          >
+            <span>{t.loadError}</span>
+          </Banner>
+        )}
+        {view.state === 'connect_first' && (
+          <>
+            <Banner tone="off" icon={<Icon name="info" size={16} />} title={copy.connectFirst} />
+            <div className={styles.deskActions}>
+              <Button href={connectionsHref}>{s.openConnections}</Button>
+            </div>
+          </>
+        )}
+        {view.state === 'not_set' && (
+          <>
+            <p className="muted">{copy.notSet}</p>
+            {picker(side, view, false)}
+          </>
+        )}
+        {view.state === 'set' && view.summary && (
+          <>
+            {warning(side)}
+            <KeyValue
+              termWidth={150}
+              items={[
+                { term: s.pluginTerm, value: view.summary.provider },
+                { term: s.accountTerm, value: view.summary.account },
+                { term: 'Status', value: <SideStatus health={view.summary.health} /> },
+                { term: copy.title, value: <span className="mono">{view.summary.path}</span> },
+                ...rows(side),
+              ]}
+            />
+            {view.mappingCount === 0 && <span className="muted">{s.noPeopleMapped}</span>}
+            {view.trigger?.mode === 'webhook' && <span className={`muted ${styles.helpLine13}`}>{s.webhookHelp}</span>}
+            {isChanging ? (
+              picker(side, view, true)
+            ) : (
+              <div className={styles.deskActions}>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setChanging((now) => [...now, side]);
+                    onChangeStart?.(side);
+                  }}
+                >
+                  {s.change}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setClearing(side)}>
+                  {s.clear}
+                </Button>
+              </div>
+            )}
+            {side === 'board' && polling && (
+              <div className={styles.deskActions}>
+                <Button variant="ghost" size="sm" icon="refresh" onClick={onCheckNow} disabled={checkingNow}>
+                  {checkingNow ? c.checking : c.checkNow}
+                </Button>
+                <span className={`muted ${styles.helpLine13}`}>{t.checkNowCaption}</span>
+              </div>
+            )}
+            {side === 'board' && checkNowError && (
+              <Banner tone="err" icon={<Icon name="warning" size={16} />} title={checkNowError} live="assertive" />
+            )}
+          </>
+        )}
+      </SettingsSection>
+    );
+  };
+  const clearView = clearing === undefined ? undefined : views[clearing];
   return (
     <PanelScroll label="Repository and board" lead={lead}>
       <div className={styles.agentPanelBody}>
@@ -435,83 +641,25 @@ export function ConnectionPanel({
         )}
         {state === 'ready' && (
           <>
-            <SettingsSection nested title="Repository" description="Where agents write code.">
-              {repository.missing ? (
-                <>
-                  <KeyValue
-                    termWidth={150}
-                    items={[
-                      { term: 'Connection', value: 'No connection' },
-                      { term: 'Status', value: 'Not connected' },
-                    ]}
-                  />
-                  {openConnect(repository.connectHref)}
-                </>
-              ) : (
-                <>
-                  {warning('code')}
-                  <KeyValue
-                    termWidth={150}
-                    items={[
-                      { term: 'Connection', value: repository.connection },
-                      { term: 'Status', value: <SideStatus health={repository.health} /> },
-                      { term: 'Repository', value: <span className="mono">{repository.repo}</span> },
-                      {
-                        term: 'Default branch',
-                        value: (
-                          <>
-                            <span className="mono">{repository.defaultBranch}</span>
-                            {repository.branchNote && <span className="faint"> {repository.branchNote}</span>}
-                          </>
-                        ),
-                      },
-                      ...rows('code'),
-                    ]}
-                  />
-                </>
-              )}
-            </SettingsSection>
-            <SettingsSection nested title="Board" description="Where commands come from.">
-              {board.missing ? (
-                <>
-                  <KeyValue
-                    termWidth={150}
-                    items={[
-                      { term: 'Connection', value: 'No connection' },
-                      { term: 'Status', value: 'Not connected' },
-                    ]}
-                  />
-                  {openConnect(board.connectHref)}
-                </>
-              ) : (
-                <>
-                  {warning('board')}
-                  <KeyValue
-                    termWidth={150}
-                    items={[
-                      { term: 'Connection', value: board.connection },
-                      { term: 'Status', value: <SideStatus health={board.health} /> },
-                      { term: 'Board', value: <span className="mono">{board.name}</span> },
-                      ...rows('board'),
-                    ]}
-                  />
-                </>
-              )}
-              {!board.missing && polling && (
-                <div className={styles.deskActions}>
-                  <Button variant="ghost" size="sm" icon="refresh" onClick={onCheckNow} disabled={checkingNow}>
-                    {checkingNow ? c.checking : c.checkNow}
-                  </Button>
-                  <span className={`muted ${styles.helpLine13}`}>{t.checkNowCaption}</span>
-                </div>
-              )}
-              {checkNowError && (
-                <Banner tone="err" icon={<Icon name="warning" size={16} />} title={checkNowError} live="assertive" />
-              )}
-            </SettingsSection>
+            {sectionOf('code')}
+            {sectionOf('board')}
           </>
         )}
       </div>
+      {clearing !== undefined && clearView?.state === 'set' && clearView.summary && (
+        <DisconnectDialog
+          open
+          mode="clear"
+          provider={clearView.summary.provider}
+          serves={{ code: clearing === 'code', board: clearing === 'board' }}
+          side={clearing}
+          webhookNote={(clearView.trigger ?? board.trigger)?.mode === 'webhook'}
+          busy={clearView.clearing === true}
+          refusal={clearView.refusal}
+          onConfirm={() => onClear(clearing)}
+          onCancel={() => setClearing(undefined)}
+        />
+      )}
     </PanelScroll>
   );
 }

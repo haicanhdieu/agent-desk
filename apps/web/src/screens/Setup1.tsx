@@ -490,11 +490,65 @@ export interface Setup1ConnectionsProps extends SetupNav {
   saving?: boolean;
 }
 
-export type Setup1Props = GithubSetup1Props | Setup1ConnectionsProps;
+export type Setup1Props = Setup1NameOnlyProps | GithubSetup1Props | Setup1ConnectionsProps;
 
 /** Step 1 of setup: the repository, and for the connections variant the board too. */
 export function Setup1(props: Setup1Props) {
+  if ('nameOnly' in props) return <Setup1NameOnly {...props} />;
   return 'codeConnections' in props ? <Setup1Connections {...props} /> : <GithubSetup1 {...props} />;
+}
+
+/** Step 1 asks only for the project's name; the repository and board are set later, on Repository and board. */
+export interface Setup1NameOnlyProps extends SetupNav {
+  nameOnly: true;
+  projectName: string;
+  /** Creates the project with this name. With it, the footer is a button; without it, a link to `nextHref`. */
+  onCreate?(draft: { name: string }): void;
+  saving?: boolean;
+  errors?: { name?: string };
+  /** A failed save that names no field. */
+  formError?: string;
+}
+
+function Setup1NameOnly({
+  projectName,
+  exitHref,
+  nextHref = '#',
+  onCreate,
+  saving,
+  errors,
+  formError,
+}: Setup1NameOnlyProps) {
+  const [name, setName] = useState(projectName);
+  return (
+    <SetupLayout
+      projectName={name || projectName}
+      exitHref={exitHref}
+      steps={setupSteps()}
+      current={0}
+      stepLabel="Step 1 of 4"
+      title="Name your project"
+      intro="You connect the repository and board after the project is created, on Repository and board."
+      footer={{
+        next: onCreate
+          ? { label: 'Create project', onClick: () => onCreate({ name }), pending: saving }
+          : { label: 'Create project', href: nextHref },
+      }}
+    >
+      {formError && <Banner tone="err" icon={<Icon name="warning" size={16} />} title={formError} live="assertive" />}
+      <Field label="Project name" error={errors?.name}>
+        {({ id, describedBy, invalid }) => (
+          <TextInput
+            id={id}
+            aria-describedby={describedBy}
+            aria-invalid={invalid}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        )}
+      </Field>
+    </SetupLayout>
+  );
 }
 
 const providerName = (id: string, providers: readonly ProviderDto[]) =>

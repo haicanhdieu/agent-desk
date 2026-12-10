@@ -226,8 +226,8 @@ function DeskAgentPage() {
 
   // The Repository and board panel names each side's provider from the catalog; its own state is the catalog's.
   const providers = providerList;
-  // A removed OAuth connection shows "No connection"; "Open Connect" only for who holds `connection:create`.
-  const mayConnect = useCan(org, 'connection:create');
+  // Placeholder until Task 18: the sections show the project's sides as the project row names them; picking, saving and
+  // clearing a side, and registering a hook again, are not wired yet.
   const connectionPanel = {
     ...connectionPanelOf(
       project,
@@ -241,9 +241,12 @@ function DeskAgentPage() {
         sides: sideUi,
       },
       project,
-      mayConnect ? `/o/${encodeURIComponent(org)}/settings/connections` : undefined,
     ),
-    onSave: (side: TriggerSide, next: Trigger) => saveSide(side, next),
+    connectionsHref: `/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}/desk/connections`,
+    onSave: () => undefined,
+    onClear: () => undefined,
+    onRegisterAgain: () => undefined,
+    onTriggerSave: (side: TriggerSide, next: Trigger) => saveSide(side, next),
     onSwitchToPolling,
   };
   const githubState = providers.isPending ? 'loading' : providers.isError ? 'error' : 'ready';

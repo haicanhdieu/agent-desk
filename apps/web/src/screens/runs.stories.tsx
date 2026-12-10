@@ -709,7 +709,7 @@ const providerOf = (id: string) => {
   if (!found) throw new Error(`no provider fixture ${id}`);
   return found;
 };
-const connectionsHref = '/o/harbor-labs/settings/connections';
+const connectionsHref = '/o/harbor-labs/p/invoicer-api/desk/connections';
 const noticeColumns = [
   { key: 'run', header: 'Run', width: 110 },
   { key: 'status', header: 'Status' },
@@ -772,6 +772,49 @@ export const RunsConnectionNeedsReconnect: Story = {
       'boardReconnect',
       <ProjectNotices needsReconnect={[providerOf('jira')]} unavailable={[]} connectionsHref={connectionsHref} />,
     ),
+};
+
+/** No repository set: runs cannot start. A project admin can open Connections. */
+export const RunsNoRepository: Story = {
+  name: 'Runs, no repository: runs cannot start',
+  globals: viewport(1440, 900),
+  render: () =>
+    withNotices(
+      'board',
+      <ProjectNotices
+        needsReconnect={[]}
+        unavailable={[]}
+        notices={['no_repository']}
+        connectionsHref={connectionsHref}
+      />,
+    ),
+};
+export const RunsNoRepositoryMember: Story = {
+  name: 'Runs, no repository, member or viewer: ask an admin',
+  globals: viewport(1440, 900),
+  render: () =>
+    withNotices('board', <ProjectNotices needsReconnect={[]} unavailable={[]} notices={['no_repository']} />),
+};
+/** No board set: no tickets are picked up. */
+export const RunsNoBoard: Story = {
+  name: 'Runs, no board: no tickets are picked up',
+  globals: viewport(1440, 900),
+  render: () =>
+    withNotices(
+      'board',
+      <ProjectNotices needsReconnect={[]} unavailable={[]} notices={['no_board']} connectionsHref={connectionsHref} />,
+    ),
+};
+export const RunsNoBoardMember: Story = {
+  name: 'Runs, no board, member or viewer: ask an admin',
+  globals: viewport(1440, 900),
+  render: () => withNotices('board', <ProjectNotices needsReconnect={[]} unavailable={[]} notices={['no_board']} />),
+};
+/** A member or viewer on a run whose Git access stopped working: who can fix it, no link. */
+export const RunsGitAccessMember: Story = {
+  name: 'Runs, Git access needs reconnecting, member or viewer: no link',
+  globals: viewport(1440, 900),
+  render: () => withNotices('board', <ProjectNotices needsReconnect={[]} unavailable={[]} notices={['git_access']} />),
 };
 export const RunsProviderUnavailable: Story = {
   name: 'Runs, the tool of a connection is unavailable',

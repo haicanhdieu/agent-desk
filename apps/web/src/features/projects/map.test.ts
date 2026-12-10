@@ -299,38 +299,22 @@ describe('project health from its two connections', () => {
 
   it('fills the Repository and board panel with both sides and their health', () => {
     const panel = connectionPanelOf(sides({ boardHealth: 'unavailable' }), providerFixtures, 'issue_comment, 14:12');
-    expect(panel.repository).toEqual({
-      connection: 'GitHub, harbor-labs',
+    expect(panel.repository.state).toBe('set');
+    expect(panel.repository.summary).toEqual({
+      provider: 'GitHub',
+      account: 'harbor-labs',
+      path: 'harbor-labs/invoicer-api',
       health: 'working',
-      repo: 'harbor-labs/invoicer-api',
-      defaultBranch: 'main',
     });
-    expect(panel.board).toEqual({
-      connection: 'Jira, ops-bot',
-      health: 'unavailable',
-      name: 'OPS',
-      lastEvent: 'issue_comment, 14:12',
-    });
+    expect(panel.board.state).toBe('set');
+    expect(panel.board.summary).toEqual({ provider: 'Jira', account: 'ops-bot', path: 'OPS', health: 'unavailable' });
   });
 
-  it('marks a side missing when its connection was removed, with the Connections link only when given', () => {
+  it('shows a side as not set when its connection was removed, and set otherwise', () => {
     const removed = { boardConnectionMissing: true, codeConnectionMissing: false };
-    const withLink = connectionPanelOf(
-      sides(),
-      providerFixtures,
-      undefined,
-      undefined,
-      removed,
-      '/o/harbor-labs/settings/connections',
-    );
-    expect(withLink.board.missing).toBe(true);
-    expect(withLink.board.connectHref).toBe('/o/harbor-labs/settings/connections');
-    expect(withLink.repository.missing).toBeUndefined();
-    expect(withLink.repository.connectHref).toBeUndefined();
-
-    const noLink = connectionPanelOf(sides(), providerFixtures, undefined, undefined, removed);
-    expect(noLink.board.missing).toBe(true);
-    expect(noLink.board.connectHref).toBeUndefined();
+    const panel = connectionPanelOf(sides(), providerFixtures, undefined, undefined, removed);
+    expect(panel.board.state).toBe('not_set');
+    expect(panel.repository.state).toBe('set');
   });
 });
 

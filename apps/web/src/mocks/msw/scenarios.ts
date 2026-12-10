@@ -5,7 +5,9 @@ import type { GithubSyncScenario } from './githubSync';
 import type { PrStatesScenario } from './prStates';
 import {
   applyBoardSetupScenario,
+  applyProjectConnectionsScenario,
   boardSetupOverrides,
+  type ProjectConnectionsScenario,
   seedLegacyReconnect,
   seedUninstalledProvider,
   uninstalledProviderOverrides,
@@ -86,6 +88,15 @@ export const scenarios = {
   boardSetup(name: BoardSetupScenario): void {
     applyBoardSetupScenario(name);
     for (const handler of boardSetupOverrides(name)) override(handler);
+  },
+  /**
+   * The project's Connections page and its Repository and board sections (`no-plugin`, `plugin-without-repositories`,
+   * `repository-only`, `board-only`, `same-connection`, `github-and-jira`, `repository-needs-reconnect`,
+   * `board-needs-reconnect`, `webhook-pending`, `webhook-failing`): replaces the org's connections with the project's own
+   * and points its sides at them, until the store resets.
+   */
+  projectConnections(name: ProjectConnectionsScenario, projectId?: string): void {
+    applyProjectConnectionsScenario(name, projectId);
   },
   /**
    * The Profile and sign-in pages (`profile-empty`, `profile-link-already-yours`, `sign-in-no-oidc`,

@@ -100,6 +100,32 @@ describe('setup steps', () => {
   });
 });
 
+describe('Setup1, name only', () => {
+  it('BR-22: step 1 asks only for the name', async () => {
+    const onCreate = vi.fn();
+    render(<Setup1 nameOnly projectName="invoicer-api" onCreate={onCreate} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Name your project' })).toBeInTheDocument();
+    expect(
+      screen.getByText('You connect the repository and board after the project is created, on Repository and board.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Project name')).toHaveValue('invoicer-api');
+    // No repository, board, plugin or trigger question on this step.
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByLabelText('Connected plugin')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Refresh repositories|Open Connections/ })).toBeNull();
+    await userEvent.clear(screen.getByLabelText('Project name'));
+    await userEvent.type(screen.getByLabelText('Project name'), 'billing');
+    await userEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    expect(onCreate).toHaveBeenCalledWith({ name: 'billing' });
+  });
+
+  it('shows the name error and a busy Create project while saving', () => {
+    render(<Setup1 nameOnly projectName="" onCreate={vi.fn()} errors={{ name: 'Enter a project name.' }} saving />);
+    expect(screen.getByText('Enter a project name.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create project' })).toBeDisabled();
+  });
+});
+
 describe('Setup1', () => {
   it('checks the selected repo and shows install + ping status', () => {
     render(s1);

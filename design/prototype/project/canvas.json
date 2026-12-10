@@ -4418,134 +4418,6 @@
    "title": "Run 64, failed: run size larger than the project maximum",
    "expand": "fill"
   },
-  "OrgConnections.dc.html": {
-   "x": 0,
-   "y": 130600,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections, owner or admin",
-   "expand": "fill"
-  },
-  "OrgConnectionsLoading.dc.html": {
-   "x": 1520,
-   "y": 130600,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (loading)",
-   "expand": "fill"
-  },
-  "OrgConnectionsEmpty.dc.html": {
-   "x": 3040,
-   "y": 130600,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (none yet)",
-   "expand": "fill"
-  },
-  "OrgConnectionsError.dc.html": {
-   "x": 0,
-   "y": 131580,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (error)",
-   "expand": "fill"
-  },
-  "OrgConnectionsForbidden.dc.html": {
-   "x": 1520,
-   "y": 131580,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections, no access",
-   "expand": "fill"
-  },
-  "OrgConnectionsReadOnly.dc.html": {
-   "x": 3040,
-   "y": 131580,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (read only)",
-   "expand": "fill"
-  },
-  "OrgConnectionsNeedsReconnect.dc.html": {
-   "x": 0,
-   "y": 132560,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (needs reconnect)",
-   "expand": "fill"
-  },
-  "OrgConnectionsUnavailable.dc.html": {
-   "x": 1520,
-   "y": 132560,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (provider removed)",
-   "expand": "fill"
-  },
-  "OrgConnectionsRowMenu.dc.html": {
-   "x": 3040,
-   "y": 132560,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (row menu)",
-   "expand": "fill"
-  },
-  "OrgConnectionsConnecting.dc.html": {
-   "x": 0,
-   "y": 133540,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (connecting)",
-   "expand": "fill"
-  },
-  "OrgConnectionsConnectMethod.dc.html": {
-   "x": 1520,
-   "y": 133540,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (connect, method choice)",
-   "expand": "fill"
-  },
-  "OrgConnectionsConnectFields.dc.html": {
-   "x": 3040,
-   "y": 133540,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (connect, declared fields)",
-   "expand": "fill"
-  },
-  "OrgConnectionsConnectFieldErrors.dc.html": {
-   "x": 0,
-   "y": 134520,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (connect, field errors)",
-   "expand": "fill"
-  },
-  "OrgConnectionsConnectSaving.dc.html": {
-   "x": 1520,
-   "y": 134520,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (connect, saving)",
-   "expand": "fill"
-  },
-  "OrgConnectionsConnectFormError.dc.html": {
-   "x": 3040,
-   "y": 134520,
-   "w": 1440,
-   "h": 900,
-   "title": "Settings: Connections (connect, failed)",
-   "expand": "fill"
-  },
-  "OrgConnectionsPhone.dc.html": {
-   "x": 0,
-   "y": 135500,
-   "w": 390,
-   "h": 844,
-   "title": "Phone: connections as cards",
-   "expand": "fill"
-  },
   "Setup1Mixed.dc.html": {
    "x": 0,
    "y": 136600,
@@ -5434,28 +5306,428 @@
    "title": "Runs (a connection was removed, member)",
    "expand": "fill"
   },
-  "DeskAgentConnectionMissing.dc.html": {
-   "x": 3040,
-   "y": 169180,
-   "w": 1440,
-   "h": 900,
-   "title": "Desk, Repository and board (board not connected)",
-   "expand": "fill"
-  },
-  "OrgConnectionsRowMenuProviderUsers.dc.html": {
-   "x": 0,
-   "y": 170180,
-   "w": 1440,
-   "h": 900,
-   "title": "Connections (row menu, Provider users)",
-   "expand": "fill"
-  },
   "ProfileSignInOnly.dc.html": {
    "x": 1520,
    "y": 170180,
    "w": 1440,
    "h": 900,
    "title": "Profile (sign-in methods only)",
+   "expand": "fill"
+  },
+  "ProjectConnections.dc.html": {
+   "x": 0,
+   "y": 181120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, project admin",
+   "expand": "fill"
+  },
+  "ProjectConnectionsConnectFieldErrors.dc.html": {
+   "x": 1520,
+   "y": 181120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, GitHub App fields, field errors",
+   "expand": "fill"
+  },
+  "ProjectConnectionsConnectFields.dc.html": {
+   "x": 3040,
+   "y": 181120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, GitHub App fields",
+   "expand": "fill"
+  },
+  "ProjectConnectionsConnectFilePicked.dc.html": {
+   "x": 0,
+   "y": 182120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, GitHub App fields, key file picked",
+   "expand": "fill"
+  },
+  "ProjectConnectionsConnectFormError.dc.html": {
+   "x": 1520,
+   "y": 182120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, GitHub App fields, form error",
+   "expand": "fill"
+  },
+  "ProjectConnectionsConnectKeyMismatch.dc.html": {
+   "x": 3040,
+   "y": 182120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, GitHub App fields, key does not match",
+   "expand": "fill"
+  },
+  "ProjectConnectionsConnectMethod.dc.html": {
+   "x": 0,
+   "y": 183120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, connect method choice",
+   "expand": "fill"
+  },
+  "ProjectConnectionsConnectRedirecting.dc.html": {
+   "x": 1520,
+   "y": 183120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, redirecting to the provider",
+   "expand": "fill"
+  },
+  "ProjectConnectionsConnecting.dc.html": {
+   "x": 3040,
+   "y": 183120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, connecting a plugin",
+   "expand": "fill"
+  },
+  "ProjectConnectionsDisconnect.dc.html": {
+   "x": 0,
+   "y": 184120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, Disconnect, repository and board",
+   "expand": "fill"
+  },
+  "ProjectConnectionsDisconnectBoard.dc.html": {
+   "x": 1520,
+   "y": 184120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, Disconnect, board only, webhook note",
+   "expand": "fill"
+  },
+  "ProjectConnectionsDisconnectNotUsed.dc.html": {
+   "x": 3040,
+   "y": 184120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, Disconnect, not used",
+   "expand": "fill"
+  },
+  "ProjectConnectionsDisconnectRefused.dc.html": {
+   "x": 0,
+   "y": 185120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, Disconnect, refused (runs in progress)",
+   "expand": "fill"
+  },
+  "ProjectConnectionsDisconnectRepository.dc.html": {
+   "x": 1520,
+   "y": 185120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, Disconnect, repository only",
+   "expand": "fill"
+  },
+  "ProjectConnectionsDisconnecting.dc.html": {
+   "x": 3040,
+   "y": 185120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, Disconnect, busy",
+   "expand": "fill"
+  },
+  "ProjectConnectionsEmpty.dc.html": {
+   "x": 0,
+   "y": 186120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, empty",
+   "expand": "fill"
+  },
+  "ProjectConnectionsError.dc.html": {
+   "x": 1520,
+   "y": 186120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, error",
+   "expand": "fill"
+  },
+  "ProjectConnectionsLoading.dc.html": {
+   "x": 3040,
+   "y": 186120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, loading",
+   "expand": "fill"
+  },
+  "ProjectConnectionsNeedsReconnect.dc.html": {
+   "x": 0,
+   "y": 187120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, needs reconnect",
+   "expand": "fill"
+  },
+  "ProjectConnectionsNotUsed.dc.html": {
+   "x": 1520,
+   "y": 187120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, a plugin not used",
+   "expand": "fill"
+  },
+  "ProjectConnectionsPhone.dc.html": {
+   "x": 3040,
+   "y": 187120,
+   "w": 390,
+   "h": 844,
+   "title": "Project settings: Connections, phone",
+   "expand": "fill"
+  },
+  "ProjectConnectionsReconnectFields.dc.html": {
+   "x": 0,
+   "y": 188120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, reconnect, fields start empty",
+   "expand": "fill"
+  },
+  "ProjectConnectionsReturnError.dc.html": {
+   "x": 1520,
+   "y": 188120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, provider return failed",
+   "expand": "fill"
+  },
+  "ProjectConnectionsRowMenu.dc.html": {
+   "x": 3040,
+   "y": 188120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, row menu",
+   "expand": "fill"
+  },
+  "ProjectConnectionsUnavailable.dc.html": {
+   "x": 0,
+   "y": 189120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Connections, unavailable",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionNoPlugins.dc.html": {
+   "x": 1520,
+   "y": 189120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, no plugin connected",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionNotSet.dc.html": {
+   "x": 3040,
+   "y": 189120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, nothing set, pickers open",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionNotSetPhone.dc.html": {
+   "x": 0,
+   "y": 190120,
+   "w": 390,
+   "h": 844,
+   "title": "Project settings: Repository and board, phone",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionPickerSelected.dc.html": {
+   "x": 1520,
+   "y": 190120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, repository chosen, Save enabled",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionPickerLoading.dc.html": {
+   "x": 3040,
+   "y": 190120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, list loading",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionPickerError.dc.html": {
+   "x": 0,
+   "y": 191120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, list failed",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionPickerEmpty.dc.html": {
+   "x": 1520,
+   "y": 191120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, list empty",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionPickerNeedsReconnect.dc.html": {
+   "x": 3040,
+   "y": 191120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, plugin needs reconnect in the picker",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionRepositoryOnly.dc.html": {
+   "x": 0,
+   "y": 192120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, repository set, board not set",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionBoardOnly.dc.html": {
+   "x": 1520,
+   "y": 192120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, board set, repository not set",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionChanging.dc.html": {
+   "x": 3040,
+   "y": 192120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, changing the repository",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionSaving.dc.html": {
+   "x": 0,
+   "y": 193120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, saving the repository",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionSaveRefused.dc.html": {
+   "x": 1520,
+   "y": 193120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, change refused, runs in progress",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionClearConfirm.dc.html": {
+   "x": 3040,
+   "y": 193120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, clear the repository, confirm",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionClearBoardConfirm.dc.html": {
+   "x": 0,
+   "y": 194120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, clear the board, confirm",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionClearing.dc.html": {
+   "x": 1520,
+   "y": 194120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, clearing, busy",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionClearRefused.dc.html": {
+   "x": 3040,
+   "y": 194120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, clear refused, runs in progress",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionWebhookPending.dc.html": {
+   "x": 0,
+   "y": 195120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, board webhook being set up",
+   "expand": "fill"
+  },
+  "DeskAgentConnectionWebhookRegisterAgain.dc.html": {
+   "x": 1520,
+   "y": 195120,
+   "w": 1440,
+   "h": 900,
+   "title": "Project settings: Repository and board, board webhook not working",
+   "expand": "fill"
+  },
+  "RunsNoRepository.dc.html": {
+   "x": 3040,
+   "y": 195120,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs: no repository, project admin",
+   "expand": "fill"
+  },
+  "RunsNoRepositoryMember.dc.html": {
+   "x": 0,
+   "y": 196120,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs: no repository, member or viewer",
+   "expand": "fill"
+  },
+  "RunsNoBoard.dc.html": {
+   "x": 1520,
+   "y": 196120,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs: no board, project admin",
+   "expand": "fill"
+  },
+  "RunsNoBoardMember.dc.html": {
+   "x": 3040,
+   "y": 196120,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs: no board, member or viewer",
+   "expand": "fill"
+  },
+  "RunsGitAccessMember.dc.html": {
+   "x": 0,
+   "y": 197120,
+   "w": 1440,
+   "h": 900,
+   "title": "Runs: git access needs reconnecting, member or viewer",
+   "expand": "fill"
+  },
+  "ProjectsNoRepository.dc.html": {
+   "x": 1520,
+   "y": 197120,
+   "w": 1440,
+   "h": 900,
+   "title": "Projects: a project with no repository, admin",
+   "expand": "fill"
+  },
+  "ProjectsNoRepositoryViewer.dc.html": {
+   "x": 3040,
+   "y": 197120,
+   "w": 1440,
+   "h": 900,
+   "title": "Projects: a project with no repository, viewer",
+   "expand": "fill"
+  },
+  "Setup1NameOnly.dc.html": {
+   "x": 0,
+   "y": 198120,
+   "w": 1440,
+   "h": 900,
+   "title": "New project: name only (step 1)",
    "expand": "fill"
   }
  },
@@ -6011,22 +6283,6 @@
   "RunBlockedNoProjectLimits.dc.html",
   "RunBlockedPlatformUnset.dc.html",
   "RunFailedTooBig.dc.html",
-  "OrgConnections.dc.html",
-  "OrgConnectionsLoading.dc.html",
-  "OrgConnectionsEmpty.dc.html",
-  "OrgConnectionsError.dc.html",
-  "OrgConnectionsForbidden.dc.html",
-  "OrgConnectionsReadOnly.dc.html",
-  "OrgConnectionsNeedsReconnect.dc.html",
-  "OrgConnectionsUnavailable.dc.html",
-  "OrgConnectionsRowMenu.dc.html",
-  "OrgConnectionsConnecting.dc.html",
-  "OrgConnectionsConnectMethod.dc.html",
-  "OrgConnectionsConnectFields.dc.html",
-  "OrgConnectionsConnectFieldErrors.dc.html",
-  "OrgConnectionsConnectSaving.dc.html",
-  "OrgConnectionsConnectFormError.dc.html",
-  "OrgConnectionsPhone.dc.html",
   "Setup1Mixed.dc.html",
   "Setup1SameConnection.dc.html",
   "Setup1NoConnection.dc.html",
@@ -6091,11 +6347,9 @@
   "DeskAgentConnectionWebhookMissing.dc.html",
   "DeskAgentConnectionChecking.dc.html",
   "DeskAgentConnectionAppLevel.dc.html",
-  "DeskAgentConnectionReadOnly.dc.html",
   "DeskAgentConnectionSaveError.dc.html",
   "DeskAgentConnectionLoading.dc.html",
   "DeskAgentConnectionError.dc.html",
-  "OrgConnectionsWebhook.dc.html",
   "Setup1MixedModes.dc.html",
   "Setup1SameConnectionModes.dc.html",
   "Setup1WebhookUnavailable.dc.html",
@@ -6138,9 +6392,59 @@
   "ProviderUsersAddFormError.dc.html",
   "RunsConnectionMissing.dc.html",
   "RunsConnectionMissingMember.dc.html",
-  "DeskAgentConnectionMissing.dc.html",
-  "OrgConnectionsRowMenuProviderUsers.dc.html",
-  "ProfileSignInOnly.dc.html"
+  "ProfileSignInOnly.dc.html",
+  "ProjectConnections.dc.html",
+  "ProjectConnectionsConnectFieldErrors.dc.html",
+  "ProjectConnectionsConnectFields.dc.html",
+  "ProjectConnectionsConnectFilePicked.dc.html",
+  "ProjectConnectionsConnectFormError.dc.html",
+  "ProjectConnectionsConnectKeyMismatch.dc.html",
+  "ProjectConnectionsConnectMethod.dc.html",
+  "ProjectConnectionsConnectRedirecting.dc.html",
+  "ProjectConnectionsConnecting.dc.html",
+  "ProjectConnectionsDisconnect.dc.html",
+  "ProjectConnectionsDisconnectBoard.dc.html",
+  "ProjectConnectionsDisconnectNotUsed.dc.html",
+  "ProjectConnectionsDisconnectRefused.dc.html",
+  "ProjectConnectionsDisconnectRepository.dc.html",
+  "ProjectConnectionsDisconnecting.dc.html",
+  "ProjectConnectionsEmpty.dc.html",
+  "ProjectConnectionsError.dc.html",
+  "ProjectConnectionsLoading.dc.html",
+  "ProjectConnectionsNeedsReconnect.dc.html",
+  "ProjectConnectionsNotUsed.dc.html",
+  "ProjectConnectionsPhone.dc.html",
+  "ProjectConnectionsReconnectFields.dc.html",
+  "ProjectConnectionsReturnError.dc.html",
+  "ProjectConnectionsRowMenu.dc.html",
+  "ProjectConnectionsUnavailable.dc.html",
+  "DeskAgentConnectionNoPlugins.dc.html",
+  "DeskAgentConnectionNotSet.dc.html",
+  "DeskAgentConnectionNotSetPhone.dc.html",
+  "DeskAgentConnectionPickerSelected.dc.html",
+  "DeskAgentConnectionPickerLoading.dc.html",
+  "DeskAgentConnectionPickerError.dc.html",
+  "DeskAgentConnectionPickerEmpty.dc.html",
+  "DeskAgentConnectionPickerNeedsReconnect.dc.html",
+  "DeskAgentConnectionRepositoryOnly.dc.html",
+  "DeskAgentConnectionBoardOnly.dc.html",
+  "DeskAgentConnectionChanging.dc.html",
+  "DeskAgentConnectionSaving.dc.html",
+  "DeskAgentConnectionSaveRefused.dc.html",
+  "DeskAgentConnectionClearConfirm.dc.html",
+  "DeskAgentConnectionClearBoardConfirm.dc.html",
+  "DeskAgentConnectionClearing.dc.html",
+  "DeskAgentConnectionClearRefused.dc.html",
+  "DeskAgentConnectionWebhookPending.dc.html",
+  "DeskAgentConnectionWebhookRegisterAgain.dc.html",
+  "RunsNoRepository.dc.html",
+  "RunsNoRepositoryMember.dc.html",
+  "RunsNoBoard.dc.html",
+  "RunsNoBoardMember.dc.html",
+  "RunsGitAccessMember.dc.html",
+  "ProjectsNoRepository.dc.html",
+  "ProjectsNoRepositoryViewer.dc.html",
+  "Setup1NameOnly.dc.html"
  ],
  "notes": {
   "t-intro": {

@@ -4,8 +4,6 @@ import type { UserMappingDto } from '@agentdesk/contracts';
 import { AddMappingDialog, type AddMappingDialogProps } from '@/components/AddMappingDialog';
 import type { ProviderUserMappingRowView } from '@/components/ProviderUserMappingRow';
 import type { ProviderUserOption } from '@/components/ProviderUserPicker';
-import type { SubNavProps } from '@/components/SubNav';
-import { orgMenuFixtures, user } from '@/mocks';
 import {
   pagedUserMappingFixtures,
   providerUserFixtures,
@@ -13,14 +11,13 @@ import {
   userMappingFixtures,
 } from '@/mocks/dto/userMappings';
 import type { MemberPickerOption } from '@/mocks/types';
-import { harborOrg } from './orgShellFrame';
 import { ProviderUsers as ProviderUsersScreen, type ProviderUsersProps } from './ProviderUsers';
-import { ShellFrame } from './shellFrame';
+import { ProjectShellFrame } from './projectShellFrame';
 import { viewport } from './viewports';
 
 const noop = () => undefined;
 const REQUEST_ID = 'req_01JD7Q3M8V2K';
-const CONNECTIONS = '/o/harbor-labs/settings/connections';
+const CONNECTIONS = '/o/harbor-labs/p/invoicer-api/desk/connections';
 
 const meta = {
   title: 'Screens/Provider users',
@@ -43,21 +40,10 @@ const rowOf = (m: UserMappingDto): ProviderUserMappingRowView => ({
 const rows = userMappingFixtures.map(rowOf);
 const lastPage = pagedUserMappingFixtures.slice(20).map(rowOf);
 
-/** The org menu with Connections active, as the page's route draws it. A member has Projects only. */
-function menuOf(viewer: 'owner' | 'member'): SubNavProps {
-  const base = orgMenuFixtures[viewer];
-  if (viewer === 'member') return base;
-  const connections = { label: 'Connections', href: CONNECTIONS, icon: 'key' as const, active: true };
-  return {
-    ...base,
-    groups: base.groups.map((g) => {
-      if (g.heading !== 'Settings' || !g.items) return g;
-      const at = g.items.findIndex((it) => it.href.endsWith('/invitations')) + 1;
-      return { ...g, items: [...g.items.slice(0, at), connections, ...g.items.slice(at)] };
-    }),
-  };
-}
-
+/**
+ * The project's shell, as the page's route draws it under the project's Connections page. A member has the Runs menu
+ * only and sees the no-access view (the route shows it, the menu stays).
+ */
 function Frame({
   viewer = 'owner',
   height = 900,
@@ -68,17 +54,14 @@ function Frame({
   children: ReactNode;
 }) {
   return (
-    <ShellFrame
+    <ProjectShellFrame
+      menu={viewer === 'member' ? 'member' : 'full'}
+      page={null}
       height={height}
-      menuModel={menuOf(viewer)}
-      topBar={{
-        user,
-        crumbs: [{ label: 'Connections', href: CONNECTIONS }, { label: 'GitHub' }, { label: 'Provider users' }],
-        org: harborOrg,
-      }}
+      crumbs={[{ label: 'Connections', href: CONNECTIONS }, { label: 'GitHub' }, { label: 'Provider users' }]}
     >
       {children}
-    </ShellFrame>
+    </ProjectShellFrame>
   );
 }
 

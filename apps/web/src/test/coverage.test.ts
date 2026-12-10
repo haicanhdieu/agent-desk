@@ -21,8 +21,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 681 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(681);
+  it('lists exactly the 713 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(713);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -115,30 +115,39 @@ describe('limits, runner size and queued run boards (#367)', () => {
   });
 });
 
-describe('Connections boards (multi-provider projects)', () => {
+describe('Connections boards (project connections)', () => {
   const boards = [
-    'OrgConnections',
+    'ProjectConnections',
     ...[
-      'Loading',
+      'ConnectFieldErrors',
+      'ConnectFields',
+      'ConnectFilePicked',
+      'ConnectFormError',
+      'ConnectKeyMismatch',
+      'ConnectMethod',
+      'ConnectRedirecting',
+      'Connecting',
+      'Disconnect',
+      'DisconnectBoard',
+      'DisconnectNotUsed',
+      'DisconnectRefused',
+      'DisconnectRepository',
+      'Disconnecting',
       'Empty',
       'Error',
-      'Forbidden',
-      'ReadOnly',
+      'Loading',
       'NeedsReconnect',
-      'Unavailable',
-      'RowMenu',
-      'Connecting',
-      'ConnectMethod',
-      'ConnectFields',
-      'ConnectFieldErrors',
-      'ConnectSaving',
-      'ConnectFormError',
+      'NotUsed',
       'Phone',
-    ].map((s) => `OrgConnections${s}`),
+      'ReconnectFields',
+      'ReturnError',
+      'RowMenu',
+      'Unavailable',
+    ].map((s) => `ProjectConnections${s}`),
   ];
 
-  it('registers the 16 boards of the prototype in canvas.json and the story ids together', () => {
-    expect(boards).toHaveLength(16);
+  it('registers the 25 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(25);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });
@@ -147,6 +156,57 @@ describe('Connections boards (multi-provider projects)', () => {
     const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
     for (const board of boards)
       expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/Connections', `);
+  });
+
+  it('no longer registers the org Connections boards', () => {
+    expect(order.filter((b) => b.startsWith('OrgConnections'))).toEqual([]);
+    expect(Object.keys(boardStories).filter((b) => b.startsWith('OrgConnections'))).toEqual([]);
+  });
+});
+
+describe('Repository and board section, notice and name-only wizard boards (project connections)', () => {
+  const boards = [
+    ...[
+      'NoPlugins',
+      'NotSet',
+      'NotSetPhone',
+      'PickerSelected',
+      'PickerLoading',
+      'PickerError',
+      'PickerEmpty',
+      'PickerNeedsReconnect',
+      'RepositoryOnly',
+      'BoardOnly',
+      'Changing',
+      'Saving',
+      'SaveRefused',
+      'ClearConfirm',
+      'ClearBoardConfirm',
+      'Clearing',
+      'ClearRefused',
+      'WebhookPending',
+      'WebhookRegisterAgain',
+    ].map((s) => `DeskAgentConnection${s}`),
+    'RunsNoRepository',
+    'RunsNoRepositoryMember',
+    'RunsNoBoard',
+    'RunsNoBoardMember',
+    'RunsGitAccessMember',
+    'ProjectsNoRepository',
+    'ProjectsNoRepositoryViewer',
+    'Setup1NameOnly',
+  ];
+
+  it('registers the 27 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(27);
+    for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
+    for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
+  });
+
+  it('maps every one of them in the parity script', () => {
+    const parity = readFileSync(resolve(__dirname, '../../scripts/parity.mjs'), 'utf8');
+    for (const board of boards)
+      expect(parity, `parity.mjs has no story for ${board}`).toContain(`  ${board}: ['Screens/`);
   });
 });
 
@@ -310,16 +370,11 @@ describe('System prompt boards (platform ticket prompt template)', () => {
 });
 
 describe('connection missing, provider users menu and sign-in only boards (provider user mapping)', () => {
-  const boards = [
-    'RunsConnectionMissing',
-    'RunsConnectionMissingMember',
-    'DeskAgentConnectionMissing',
-    'OrgConnectionsRowMenuProviderUsers',
-    'ProfileSignInOnly',
-  ];
+  // DeskAgentConnectionMissing and OrgConnectionsRowMenuProviderUsers are retired with the org Connections page.
+  const boards = ['RunsConnectionMissing', 'RunsConnectionMissingMember', 'ProfileSignInOnly'];
 
-  it('registers the 5 boards of the prototype in canvas.json and the story ids together', () => {
-    expect(boards).toHaveLength(5);
+  it('registers the 3 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(3);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });
