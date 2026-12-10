@@ -16,8 +16,8 @@ import {
   agentPanel,
   expectAgentDestination,
   holdReads,
+  nameProjectAndResumeSetup,
   openAgentDestination,
-  pickRepoAndBoard,
   seedAgents,
   seedOnboarding,
   seedPlatform,
@@ -434,10 +434,10 @@ async function expectUsable(page: Page, controls: Locator[]): Promise<void> {
 async function toAgentStep(page: Page): Promise<void> {
   await page.goto(`/o/${ORG}/projects`);
   await page.getByRole('link', { name: 'New project' }).click();
-  await expect(heading(page, 'Connect a repository')).toBeVisible();
+  // The wizard has no repository step (BR-22): step 1 names the project, which then opens on Repository and board.
+  await expect(heading(page, 'Name your project')).toBeVisible();
   await expectPageFits(page, 390);
-  await pickRepoAndBoard(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await nameProjectAndResumeSetup(page);
   await expect(heading(page, 'Add your agent')).toBeVisible();
 }
 
@@ -458,7 +458,7 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     const labels = await row
       .locator('td[data-label]')
       .evaluateAll((cells) => cells.map((c) => getComputedStyle(c, '::before').content));
-    expect(labels).toEqual(['"GitHub"', '"Needs you"', '"Running"', '"Queued"', '"Last run"']);
+    expect(labels).toEqual(['"Connection"', '"Needs you"', '"Running"', '"Queued"', '"Last run"']);
     const resume = row.getByRole('link', { name: 'Resume setup for invoicer-api' });
     const more = row.getByRole('button', { name: 'More for invoicer-api' });
     await expect(resume).toBeVisible();
@@ -566,7 +566,8 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
       page.getByRole('button', { name: 'Skip' }),
       page.getByRole('button', { name: 'Commit 2 skills and continue' }),
     ]);
-    await page.getByRole('button', { name: 'Commit 2 skills and continue' }).click();
+    // The wizard project has no repository (BR-22), so there is nowhere to commit skills: the step moves on by Skip.
+    await page.getByRole('button', { name: 'Skip' }).click();
     await expect(heading(page, 'Add your first rule')).toBeVisible();
   });
 
@@ -576,7 +577,8 @@ test.describe('BR-65: Projects and the wizard at 390', () => {
     await page.getByRole('textbox', { name: 'Token' }).fill(TOKEN);
     await cont(page).click();
     await page.getByRole('button', { name: 'Save and continue' }).click();
-    await page.getByRole('button', { name: 'Commit 2 skills and continue' }).click();
+    // The wizard project has no repository (BR-22), so there is nowhere to commit skills: the step moves on by Skip.
+    await page.getByRole('button', { name: 'Skip' }).click();
     await expect(heading(page, 'Add your first rule')).toBeVisible();
     const finish = page.getByRole('button', { name: 'Save rules and finish' });
     await expectUsable(page, [finish]);

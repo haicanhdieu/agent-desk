@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ids } from '../../src/mocks/dto/ids';
 import type { OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios';
-import { pickRepoAndBoard, seedOnboarding } from './mock';
+import { nameProjectAndResumeSetup, seedOnboarding } from './mock';
 
 /*
  * The first-run checklist and the Projects page controls (spec 2026-11-21-org-onboarding-design.md "E2E requirements":
@@ -38,7 +38,7 @@ async function cardLoaded(page: Page): Promise<void> {
   await expect(card(page).locator('..').getByRole('listitem')).toHaveCount(4);
 }
 
-const wizardHeading = (page: Page): Locator => page.getByRole('heading', { level: 1, name: 'Connect a repository' });
+const wizardHeading = (page: Page): Locator => page.getByRole('heading', { level: 1, name: 'Name your project' });
 const currentProject = (page: Page, name: string): Locator =>
   page.getByRole('button', { name: `Switch project, currently ${name}` });
 
@@ -216,8 +216,7 @@ test.describe('BR-64, BR-68: "Add an agent" follows the default agent of a proje
   async function startWizard(page: Page): Promise<void> {
     await page.goto('/o/alice/projects');
     await page.getByRole('link', { name: 'New project' }).click();
-    await pickRepoAndBoard(page);
-    await page.getByRole('button', { name: 'Continue' }).click();
+    await nameProjectAndResumeSetup(page);
     await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
   }
 
@@ -228,7 +227,7 @@ test.describe('BR-64, BR-68: "Add an agent" follows the default agent of a proje
 
   test('TC-64.3 (mock): "Add an agent" is not done while the project agent has no credential', async ({ page }) => {
     await startWizard(page);
-    await backToProjects(page, 2);
+    await backToProjects(page, 1);
     await expect(card(page)).toBeVisible();
     await expect(addAgentRow(page).getByRole('img', { name: 'Not done', exact: true })).toBeVisible();
     await expect(addAgentRow(page).getByRole('img', { name: 'Done', exact: true })).toHaveCount(0);
@@ -240,7 +239,7 @@ test.describe('BR-64, BR-68: "Add an agent" follows the default agent of a proje
     await page.getByRole('textbox', { name: 'auth.json contents' }).fill(CODEX_FILE);
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible();
-    await backToProjects(page, 3);
+    await backToProjects(page, 2);
     await expect(card(page)).toBeVisible();
     await expect(addAgentRow(page).getByRole('img', { name: 'Done', exact: true })).toBeVisible();
     await expect(addAgentRow(page).getByRole('img', { name: 'Not done', exact: true })).toHaveCount(0);
@@ -253,7 +252,7 @@ test.describe('BR-64, BR-68: "Add an agent" follows the default agent of a proje
     await page.getByRole('radio', { name: 'OpenCode' }).check();
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('heading', { name: 'Prepare the workspace', level: 1 })).toBeVisible();
-    await backToProjects(page, 3);
+    await backToProjects(page, 2);
     await expect(card(page)).toBeVisible();
     await expect(addAgentRow(page).getByRole('img', { name: 'Done', exact: true })).toBeVisible();
   });

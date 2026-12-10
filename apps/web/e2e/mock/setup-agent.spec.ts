@@ -7,7 +7,7 @@ import {
   OTHER,
   openAgentDestination,
   options,
-  pickRepoAndBoard,
+  nameProjectAndResumeSetup,
   seedAgents,
   setAgentModels,
 } from './mock';
@@ -28,8 +28,7 @@ async function startWizard(page: Page) {
   // Through the projects list, so Back reaches it again.
   await page.goto(`/o/${ORG}/projects`);
   await page.getByRole('link', { name: 'New project' }).click();
-  await pickRepoAndBoard(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await nameProjectAndResumeSetup(page);
   await expect(agentHeading(page)).toBeVisible();
 }
 
@@ -196,7 +195,7 @@ async function openAgentsTab(page: Page): Promise<void> {
     await expect(page).not.toHaveURL(from);
   }
   await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
-  await page.getByRole('link', { name: 'payments-ledger', exact: true }).click();
+  await page.getByRole('link', { name: 'demo', exact: true }).click();
   await openAgentDestination(page, 'Agents');
   await expect(agentsList(page).first()).toBeVisible();
 }
@@ -399,7 +398,8 @@ test.describe('BR-64: no step asks for a Claude credential', () => {
     await page.getByRole('button', { name: 'Save and continue' }).click();
     await expect(page.getByRole('heading', { name: 'Start from skill templates', level: 1 })).toBeVisible();
     await noClaudeCredential();
-    await page.getByRole('button', { name: 'Commit 2 skills and continue' }).click();
+    // The wizard project has no repository (BR-22), so there is nowhere to commit skills: the step is skipped.
+    await page.getByRole('button', { name: 'Skip' }).click();
     await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
     await noClaudeCredential();
     await expect(page.getByLabel('With agent').locator('option:checked')).toHaveText('Project default (OpenAI Codex)');

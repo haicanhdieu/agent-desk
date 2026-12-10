@@ -7,7 +7,7 @@ import {
   ORG,
   OTHER,
   options,
-  pickRepoAndBoard,
+  nameProjectAndResumeSetup,
   setAgentModels,
 } from './mock';
 
@@ -37,8 +37,7 @@ async function saveTypedModel(page: Page, typed: string) {
 /** Walks the wizard from step 1 to the rules step (Step 5 of 5, "step 4" of the requirements), by clicks only. */
 async function openWizardRulesStep(page: Page) {
   await page.goto(`/o/${ORG}/projects/new/repo`);
-  await pickRepoAndBoard(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await nameProjectAndResumeSetup(page);
   await page.getByRole('radio', { name: 'Claude Code' }).check();
   await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
   await page.getByRole('button', { name: 'Continue' }).click();

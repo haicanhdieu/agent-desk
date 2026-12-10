@@ -458,19 +458,21 @@ export async function holdReads(page: Page, config: HoldConfig): Promise<void> {
   );
 }
 
-/**
- * Step 1 of the new-project wizard picks from the org's default GitHub connection (harbor-labs): a repository no seeded
- * project uses, and a board. The repository and the board each list their own radios, so each pick stays in its group.
- */
-export async function pickRepoAndBoard(page: Page): Promise<void> {
-  await page
-    .getByRole('radiogroup', { name: 'Repository' })
-    .getByRole('radio', { name: 'harbor-labs/payments-ledger' })
-    .check();
-  await page
-    .getByRole('radiogroup', { name: 'Board' })
-    .getByRole('radio', { name: 'harbor-labs/invoicer-web' })
-    .check();
+/** Step 1 of the new-project wizard (the name), then the wizard on to the Agent step from the project list. */
+export async function nameProjectAndResumeSetup(page: Page, name = 'demo'): Promise<void> {
+  // The wizard has no repository step (BR-22): step 1 names the project, which opens on Repository and board; the
+  // wizard goes on from "Resume setup" on the project list.
+  await page.getByRole('textbox', { name: 'Project name' }).fill(name);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+\/desk\/agent\?tab=github$/);
+  // In-app, never `goto`: a reload reseeds the mock store and drops the project just made.
+  const menu = await openSideMenu(page);
+  await menu
+    .getByRole('link', { name: /all projects/i })
+    .first()
+    .click();
+  await page.getByRole('link', { name: `Resume setup for ${name}` }).click();
+  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
 }
 
 /** Lets a read held with `hold` go on (`ok`, the default) or answer 500 (`fail`), after the page has loaded. */
