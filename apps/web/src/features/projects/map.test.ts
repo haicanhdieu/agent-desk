@@ -1,6 +1,7 @@
 import type { ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { describe, expect, it } from 'vitest';
+import { connectionFixtures } from '@/mocks/dto/connections';
 import { providerFixtures } from '@/mocks/dto/providers';
 import { projectFixtures } from '@/mocks/dto/projects';
 import {
@@ -693,5 +694,31 @@ describe('the webhook of a Repository or board section', () => {
       mode: 'polling' as const,
     };
     expect(sectionViewOf(first, [], 'board', providerFixtures, {}, polling).webhook).toBeUndefined();
+  });
+});
+
+describe('sectionViewOf state', () => {
+  const [first] = projectFixtures;
+  if (first === undefined) throw new Error('no project fixture');
+  const harbor = first.codeConnectionId;
+  if (harbor === null) throw new Error('fixture has no connection');
+  const items = connectionFixtures.filter((c) => c.id === harbor);
+  const unset = { ...first, repoPath: null, boardPath: null, codeConnectionId: null, boardConnectionId: null };
+
+  it.each([
+    { name: 'no connection offers the side: connect first', connections: [], expected: 'connect_first' },
+    { name: 'a connection offers the side but none is chosen: not set', connections: items, expected: 'not_set' },
+  ] as const)('$name', ({ connections, expected }) => {
+    expect(sectionViewOf(unset, connections, 'code', providerFixtures).state).toBe(expected);
+  });
+
+  it('a connection and a path chosen: set', () => {
+    expect(sectionViewOf(first, items, 'code', providerFixtures).state).toBe('set');
+  });
+
+  it('the mapping count defaults to 1 when unknown and takes a known count', () => {
+    expect(sectionViewOf(first, items, 'code', providerFixtures, {}).mappingCount).toBe(1);
+    expect(sectionViewOf(first, items, 'code', providerFixtures, { [harbor]: 4 }).mappingCount).toBe(4);
+    expect(sectionViewOf(unset, [], 'code', providerFixtures, { [harbor]: 4 }).mappingCount).toBe(1);
   });
 });

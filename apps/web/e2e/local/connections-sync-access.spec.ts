@@ -5,7 +5,7 @@ import { buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 /*
  * The org connection routes are gone (ADR-0052): a connection belongs to a project, so `POST /api/connections/:provider/sync`
  * (the call behind Refresh repositories) answers 404 for every role, and the list of connections is the project's
- * `GET /api/projects/:projectId/connections`, which is connection:list at project level: an org owner and the admin of
+ * `GET /api/projects/:projectId/connections`, which is connection:read at project level: an org owner and the admin of
  * that project get it, a viewer and a project member are refused with a 403 before any id lookup, and an admin of
  * another project gets a 404 (issue 284 kept the 403-before-lookup order; the fake provider stands in for GitHub).
  */

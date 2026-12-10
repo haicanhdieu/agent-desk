@@ -678,6 +678,7 @@ test.describe('BR-53: changing the plugin empties the choice', () => {
     await plugin(sec).selectOption(items.githubRepositoryOnly.id);
 
     await expect(list.getByRole('radio', { name: 'first-org/api' })).toHaveCount(0);
+    await expect(list.getByRole('radio', { name: 'second-org/infra' })).toBeVisible();
     await expect(list.getByRole('radio', { name: 'second-org/infra' })).not.toBeChecked();
     await expect(sec.getByRole('button', { name: 'Save repository' })).toBeDisabled();
   });
@@ -710,6 +711,7 @@ test.describe('BR-53: changing the plugin empties the choice', () => {
     await plugin(sec).selectOption(items.githubRepositoryOnly.id);
 
     await expect(list.getByRole('radio', { name: 'first-org/board' })).toHaveCount(0);
+    await expect(list.getByRole('radio', { name: 'second-org/board' })).toBeVisible();
     await expect(list.getByRole('radio', { name: 'second-org/board' })).not.toBeChecked();
     await expect(sec.getByRole('button', { name: 'Save board' })).toBeDisabled();
   });

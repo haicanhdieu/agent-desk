@@ -204,7 +204,7 @@ test.describe('BR-36: the stepper replaces the side menu', () => {
     });
   }
 
-  test('TC-22.1: the wizard has no repository step, and a menu collapsed on Projects does not collapse the stepper and is still collapsed after Exit setup', async ({
+  test('TC-36.2 and TC-36.3: the wizard has no repository step (BR-22), and a menu collapsed on Projects does not collapse the stepper and is still collapsed after Exit setup', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 800 });

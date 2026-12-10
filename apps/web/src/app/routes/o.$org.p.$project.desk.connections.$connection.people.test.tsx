@@ -109,6 +109,9 @@ describe('Provider users page: who sees what (BR-8)', () => {
     const { router } = await open();
     await heading();
     expect(router.state.location.pathname).toBe(PATH);
+    // TC-26.1: the Connections crumb points to the project Connections page.
+    const crumbs = screen.getByRole('navigation', { name: /breadcrumb/i });
+    expect(within(crumbs).getByRole('link', { name: 'Connections' })).toHaveAttribute('href', CONNECTIONS);
     // The connection is read through the project, never through the org's list.
     expect(await screen.findByText('@kim-hale')).toBeInTheDocument();
     expect(seen).toContain(`GET /api/projects/${P}/connections`);

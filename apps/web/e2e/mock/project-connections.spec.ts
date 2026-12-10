@@ -128,7 +128,7 @@ test.describe('BR-1: the GitHub App method leads to the install page', () => {
     await expect(dialog.getByRole('button', { name: 'Continuing to GitHub…' })).toBeVisible();
     await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
 
-    await expect(page).toHaveURL(/^https:\/\/github\.invalid\/install/);
+    await expect(page).toHaveURL(/^https:\/\/github\.invalid\/install\/my-app/);
     const body = (await sent).postDataJSON() as { provider: string; setup: Record<string, string> };
     expect(body.provider).toBe('github');
     expect(body.setup['appId']).toBe('12345');

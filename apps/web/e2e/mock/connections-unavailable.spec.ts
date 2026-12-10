@@ -16,7 +16,9 @@ test('TC-6.4: an uninstalled provider shows Unavailable without Reconnect, its p
   await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
   const row = page.getByRole('region', { name: 'Connected' }).getByRole('listitem', { name: 'Trello connection' });
   await expect(row).toContainText('Unavailable');
-  await expect(row).toContainText('Trello did not answer. Agent Desk will check again.');
+  await expect(row).toContainText(
+    'Trello is not installed on this deployment. Its projects keep their history; runs cannot start until an operator adds it back.',
+  );
   await expect(row.getByRole('button', { name: 'Reconnect', exact: true })).toHaveCount(0);
   const available = page.getByRole('region', { name: 'Available plugins' });
   await expect(available.getByRole('button', { name: /^Connect Trello/ })).toHaveCount(0);
