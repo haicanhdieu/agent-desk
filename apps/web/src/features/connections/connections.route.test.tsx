@@ -1,3 +1,4 @@
+import { ORG_HEADER } from '@agentdesk/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -375,5 +376,36 @@ describe('project Connections page', () => {
     // The query client reads its focus signal from the page becoming visible again.
     window.dispatchEvent(new Event('visibilitychange'));
     await waitFor(() => expect(seen.filter((p) => p === list).length).toBeGreaterThan(before));
+  });
+});
+
+describe('mock connection-requests', () => {
+  const start = (body: unknown) => {
+    scenarios.onboarding('owner');
+    return fetch(`http://localhost:3000/api/projects/${P}/connection-requests`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', [ORG_HEADER]: ids.org.acme },
+      body: JSON.stringify(body),
+    });
+  };
+
+  it('the install URL carries the App slug when the setup has one', async () => {
+    const res = await start({
+      provider: 'github',
+      method: 'app',
+      setup: {
+        appId: '1234567',
+        slug: 'harbor-labs-desk',
+        privateKey: '-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n',
+      },
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ url: 'https://github.invalid/install/harbor-labs-desk' });
+  });
+
+  it('the install URL has no slug segment when the setup has none', async () => {
+    const res = await start({ provider: 'fake', method: 'install' });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ url: 'https://fake.invalid/install' });
   });
 });
