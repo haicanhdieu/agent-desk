@@ -428,9 +428,43 @@ test.describe('BR-55: the project menu entries follow the role', () => {
     });
   }
 
-  /** A project owner holds the project's permissions through a project-level grant (no seeded scenario has one). */
+  /**
+   * A project owner holds the owner role's project-level permissions through a project-level grant (no seeded scenario
+   * has one). The list is the owner role (migrations 0026, 0036, 0062) minus the org-level permissions in
+   * packages/contracts/src/access.ts (ORG_LEVEL), which a project grant never carries.
+   */
   async function asProjectOwner(page: Page): Promise<void> {
-    const permissions = ['project:read', 'run:read', 'agent:read', 'connection:read', 'connection:create', 'rule:read'];
+    const permissions = [
+      'project:read',
+      'project:update',
+      'connection:create',
+      'connection:read',
+      'agent:read',
+      'agent:update',
+      'secret:update',
+      'skill:read',
+      'skill:update',
+      'skill:delete',
+      'rule:create',
+      'rule:read',
+      'rule:update',
+      'rule:delete',
+      'setup:read',
+      'setup:update',
+      'setup:test',
+      'run:read',
+      'run:create',
+      'run:update',
+      'run:cancel',
+      'terminal:attach',
+      'assignment:read',
+      'assignment:create',
+      'assignment:delete',
+      'project-audit:read',
+      'connection-user-mapping:read',
+      'connection-user-mapping:create',
+      'connection-user-mapping:delete',
+    ];
     await answerJson(page, [
       {
         path: '/me/access$',
