@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLog, runs, withOrg } from '@agentdesk/db';
+import { auditLog, connections, runs, withOrg } from '@agentdesk/db';
 import type { AuditEntryDto, Page } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
@@ -74,6 +74,38 @@ describe('recorded old and new values', () => {
     const row = (await projectEntries(id, owner)).find((e) => e.action === 'PATCH projects.update');
     expect(row?.changes).toEqual([{ field: 'codePollIntervalSeconds', from: '600', to: '1800' }]);
     await send('DELETE', `/api/projects/${id}`, owner);
+  });
+
+  it('BR-37: a repository switch is in the project audit with its ids and paths and no secret', async () => {
+    // beforeAll handed the fake connection to p1.
+    const [owned] = await withOrg(t.db, orgId, (tx) =>
+      tx.select({ id: connections.id }).from(connections).where(eq(connections.ownerProjectId, p1)),
+    );
+    const conn = owned?.id ?? '';
+    expect(conn).not.toBe('');
+    const first = await send('PATCH', `/api/projects/${p1}`, owner, {
+      repository: { connectionId: conn, path: 'dev/p-1' },
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    const switched = await send('PATCH', `/api/projects/${p1}`, owner, {
+      repository: { connectionId: conn, path: 'dev/p-2' },
+    });
+    expect(switched.statusCode, switched.body).toBe(200);
+
+    const entries = (await projectEntries(p1, owner)).filter((e) => e.action === 'PATCH projects.update');
+    expect(entries.length).toBeGreaterThanOrEqual(2);
+    const rows = await withOrg(t.db, orgId, (tx) =>
+      tx
+        .select({ payload: auditLog.payload, projectIds: auditLog.projectIds })
+        .from(auditLog)
+        .where(and(eq(auditLog.orgId, orgId), eq(auditLog.action, 'PATCH projects.update'))),
+    );
+    const mine = rows.filter((r) => r.projectIds.includes(p1) && JSON.stringify(r.payload).includes('dev/p-2'));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]?.payload).toMatchObject({ repository: { connectionId: conn, path: 'dev/p-2' } });
+    expect(JSON.stringify(mine[0]?.payload)).not.toMatch(/secret|token/i);
+    // The org feed of another project's admin shows nothing of it.
+    expect(rows.filter((r) => r.projectIds.includes(p2))).toEqual([]);
   });
 
   it('a refused Webhook save writes no audit row', async () => {

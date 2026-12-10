@@ -1,10 +1,17 @@
 import pg, { type QueryResultRow } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { ScheduleNotFoundError, WorkflowExecutionAlreadyStartedError, WorkflowNotFoundError } from '@temporalio/client';
-import type { Page, ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
-import { SIGNAL, credentialSecretName, projectEnvSecretName, type PluginHost } from '@agentdesk/core';
+import { RunStatus, type Page, type ProjectConnectionDto, type ProjectDto } from '@agentdesk/contracts';
+import {
+  SIGNAL,
+  connectionSecretName,
+  credentialSecretName,
+  projectEnvSecretName,
+  type PluginHost,
+} from '@agentdesk/core';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
+import { IN_PROGRESS_STATUSES } from '../src/projects/projects.service';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -13,7 +20,6 @@ import {
   fakeHooks,
   installFake,
   installFakeToken,
-  projectBody,
   seedFakeHooks,
   setFakeOutcome,
 } from './helpers/fixtures';
@@ -201,6 +207,14 @@ async function createProject(body: Record<string, unknown>, cookie = alice) {
     payload: { connectionId, repoPath: `dev/demo-${seq}`, triggerMode: 'webhook', ...body },
   });
 }
+/**
+ * The create body of the removed create-with-connections contract (webhook by default). Create takes no sides now, so
+ * the tests that still send one are red until they are moved to PATCH repository and board.
+ */
+const legacySideBody = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  triggerMode: 'webhook',
+  ...overrides,
+});
 const patch = (id: string, payload: Record<string, unknown>, cookie = alice) =>
   t.app.inject({ method: 'PATCH', url: `/api/projects/${id}`, headers: { cookie }, payload });
 
@@ -1549,7 +1563,7 @@ describe('trigger mode per side on save', () => {
   it('saving Webhook on a side registers a hook for that path and stores the result', async () => {
     const conn = await freshToken();
     const repoPath = repo();
-    const res = await create(projectBody({ connectionId: conn.id, repoPath }));
+    const res = await create(legacySideBody({ connectionId: conn.id, repoPath }));
     expect(res.statusCode, res.body).toBe(201);
     expect(res.json()).toMatchObject({ triggerMode: 'webhook', codeTriggerMode: 'webhook' });
     expect(await hooksOn(conn.externalId, repoPath)).toHaveLength(1);
@@ -1584,7 +1598,7 @@ describe('trigger mode per side on save', () => {
     const codeConn = await freshToken();
     const boardConn = await freshToken();
     await setFakeOutcome(t, codeConn.externalId, 'failed:unavailable');
-    const body = projectBody({
+    const body = legacySideBody({
       codeConnectionId: codeConn.id,
       boardConnectionId: boardConn.id,
       boardPath: 'dev/demo',
@@ -1631,7 +1645,7 @@ describe('trigger mode per side on save', () => {
       const conn = await freshToken();
       await setFakeOutcome(t, conn.externalId, outcome);
       const repoPath = repo();
-      const refused = await create(projectBody({ connectionId: conn.id, repoPath }));
+      const refused = await create(legacySideBody({ connectionId: conn.id, repoPath }));
       expect(refused.statusCode, refused.body).toBe(400);
       expect(problems(refused)).toEqual([expect.objectContaining({ pointer: '/triggerMode', reason })]);
       const rows = await asOrg(aliceOrg, 'select id from projects where repo_path = $1', [repoPath]);
@@ -1652,12 +1666,12 @@ describe('trigger mode per side on save', () => {
   it('after a connection-scope skip secret_missing, a Webhook save on another path is 400 with no provider call', async () => {
     const conn = await freshToken();
     await setFakeOutcome(t, conn.externalId, 'skipped:secret_missing:connection');
-    const first = await create(projectBody({ connectionId: conn.id, repoPath: repo() }));
+    const first = await create(legacySideBody({ connectionId: conn.id, repoPath: repo() }));
     expect(first.statusCode, first.body).toBe(400);
     expect(problems(first)).toEqual([expect.objectContaining({ pointer: '/triggerMode', reason: 'secret_missing' })]);
     await setFakeOutcome(t, conn.externalId, 'registered');
     registrations.mockClear();
-    const second = await create(projectBody({ connectionId: conn.id, repoPath: repo() }));
+    const second = await create(legacySideBody({ connectionId: conn.id, repoPath: repo() }));
     expect(second.statusCode, second.body).toBe(400);
     expect(problems(second)).toEqual([expect.objectContaining({ reason: 'secret_missing' })]);
     expect(registrations).not.toHaveBeenCalled();
@@ -1681,7 +1695,7 @@ describe('trigger mode per side on save', () => {
   it('two projects on one path, and one project saved twice: one hook; each save calls the plugin', async () => {
     const board = await freshToken();
     const body = (repoPath: string) =>
-      projectBody({
+      legacySideBody({
         codeConnectionId: connectionId,
         boardConnectionId: board.id,
         boardPath: 'dev/demo',
@@ -1702,7 +1716,7 @@ describe('trigger mode per side on save', () => {
   it('two concurrent Webhook saves on one path leave one hook and one row', async () => {
     const board = await freshToken();
     const body = (repoPath: string) =>
-      projectBody({
+      legacySideBody({
         codeConnectionId: connectionId,
         boardConnectionId: board.id,
         boardPath: 'dev/demo',
@@ -1719,14 +1733,14 @@ describe('trigger mode per side on save', () => {
     const conn = await freshToken();
     await seedFakeHooks(t, conn.externalId, 20);
     const repoPath = repo();
-    const res = await create(projectBody({ connectionId: conn.id, repoPath }));
+    const res = await create(legacySideBody({ connectionId: conn.id, repoPath }));
     expect(res.statusCode, res.body).toBe(201);
     expect(await fakeHooks(t, conn.externalId)).toHaveLength(21);
     expect(await hooksOn(conn.externalId, repoPath)).toHaveLength(1);
   });
 
   it('saving Webhook on an app-level side makes no hook call and saves', async () => {
-    const res = await create(projectBody({ connectionId, repoPath: repo() }));
+    const res = await create(legacySideBody({ connectionId, repoPath: repo() }));
     expect(res.statusCode, res.body).toBe(201);
     expect(res.json()).toMatchObject({ triggerMode: 'webhook', codeTriggerMode: 'webhook' });
     expect(registrations).not.toHaveBeenCalled();
@@ -1738,7 +1752,7 @@ describe('trigger mode per side on save', () => {
     if (!webhook || !ready) throw new Error('the fake plugin has no deploymentReady');
     webhook.deploymentReady = () => false;
     try {
-      const res = await create(projectBody({ connectionId, repoPath: repo() }));
+      const res = await create(legacySideBody({ connectionId, repoPath: repo() }));
       expect(res.statusCode, res.body).toBe(400);
       expect(problems(res)).toEqual([
         expect.objectContaining({ pointer: '/triggerMode', reason: 'deployment_not_ready' }),
@@ -1802,7 +1816,7 @@ describe('trigger mode per side on save', () => {
   it('switching the last Webhook side of a path to Polling removes no hook', async () => {
     const conn = await freshToken();
     const repoPath = repo();
-    const id = ((await create(projectBody({ connectionId: conn.id, repoPath }))).json() as ProjectDto).id;
+    const id = ((await create(legacySideBody({ connectionId: conn.id, repoPath }))).json() as ProjectDto).id;
     const res = await patch(id, { triggerMode: 'polling' });
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toMatchObject({ triggerMode: 'polling', codeTriggerMode: 'polling' });
@@ -1841,10 +1855,10 @@ describe('trigger mode per side on save', () => {
     it('a foreign code or board connection on create answers 404 with zero hook calls', async () => {
       const bobConn = await installFake(t, bob);
       registrations.mockClear();
-      const foreignCode = await create(projectBody({ connectionId: bobConn, repoPath: repo() }));
+      const foreignCode = await create(legacySideBody({ connectionId: bobConn, repoPath: repo() }));
       expect(foreignCode.statusCode).toBe(404);
       const foreignBoard = await create(
-        projectBody({
+        legacySideBody({
           codeConnectionId: connectionId,
           boardConnectionId: bobConn,
           boardPath: 'dev/demo',
@@ -1854,6 +1868,390 @@ describe('trigger mode per side on save', () => {
       expect(foreignBoard.statusCode).toBe(404);
       expect(registrations).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('project sides: set, switch and clear (BR-18 to BR-22, BR-43, BR-47, BR-48, BR-51, BR-52)', () => {
+  interface Ctx {
+    orgId: string;
+    owner: string;
+    projectId: string;
+  }
+  let n = 0;
+  const QUOTED_BOARD = `dev/"quoted" 'board' <b>`;
+
+  beforeAll(() => {
+    // The fake board lists three boards; one more has quotes in its path.
+    const host = t.app.get<PluginHost>(PLUGIN_HOST);
+    const load = host.load.bind(host);
+    host.load = async (orgId, id) => {
+      const bound = await load(orgId, id);
+      if (bound?.row.provider !== 'fake') return bound;
+      return {
+        ...bound,
+        board: () => ({
+          ...bound.board(),
+          listBoards: async () => [
+            ...(await bound.board().listBoards()),
+            { path: QUOTED_BOARD, name: 'quoted', openTickets: 0 },
+          ],
+        }),
+      };
+    };
+  });
+
+  const fresh = async (): Promise<Ctx> => {
+    n += 1;
+    const org = await createOrg(t, `Sides ${n}`, `sides-${n}`);
+    const owner = await inviteAndLogin(t, org.id, `sides-owner-${n}`, 'owner', { type: 'org' });
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: owner },
+      payload: { name: `Sides project ${n}` },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    return { orgId: org.id, owner, projectId: (created.json() as ProjectDto).id };
+  };
+
+  const secondProject = async (c: Ctx): Promise<string> => {
+    const created = await t.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      headers: { cookie: c.owner },
+      payload: { name: 'Second' },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    return (created.json() as ProjectDto).id;
+  };
+
+  /** A fake connection owned by the project (the org connect routes no longer exist), with its credential saved. */
+  const connect = async (c: Ctx, o: { projectId?: string; code?: boolean; board?: boolean } = {}): Promise<string> => {
+    n += 1;
+    const r = await asOrg(
+      c.orgId,
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, config, owner_project_id)
+       values ($1, 'fake', $2::jsonb, $3, 'Fake', '{"method":"token"}'::jsonb, $4) returning id`,
+      [
+        c.orgId,
+        JSON.stringify({ code: o.code ?? true, board: o.board ?? true }),
+        `fake-sides-${n}`,
+        o.projectId ?? c.projectId,
+      ],
+    );
+    const id = String(r.rows[0]?.id);
+    await t.app
+      .get<PluginHost>(PLUGIN_HOST)
+      .saveCredential(c.orgId, id, { token: 'fake-secret-sides' }, randomBytes(32).toString('hex'));
+    return id;
+  };
+
+  const send = (c: Ctx, body: Record<string, unknown>, cookie = c.owner, projectId = c.projectId) =>
+    patch(projectId, body, cookie);
+  const read = async (c: Ctx, cookie = c.owner): Promise<ProjectDto> => {
+    const res = await t.app.inject({ method: 'GET', url: `/api/projects/${c.projectId}`, headers: { cookie } });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json() as ProjectDto;
+  };
+  const row = async (c: Ctx) =>
+    (
+      await asOrg(
+        c.orgId,
+        `select repo_path, board_path, code_connection_id, board_connection_id, default_branch, trigger_mode,
+                poll_interval_seconds, code_trigger_mode, code_poll_interval_seconds from projects where id = $1`,
+        [c.projectId],
+      )
+    ).rows[0];
+  const cursors = async (c: Ctx) =>
+    (
+      await asOrg(c.orgId, 'select side, failures, etag from poll_cursors where project_id = $1 order by side', [
+        c.projectId,
+      ])
+    ).rows;
+  const seedRun = async (c: Ctx, status: string): Promise<string> => {
+    const agent = await asOrg(c.orgId, 'select id from agents where project_id = $1', [c.projectId]);
+    const r = await asOrg(
+      c.orgId,
+      `insert into runs (org_id, project_id, agent_id, command, skill_name, ticket_ref, ticket_kind, checkout_ref,
+                         status, trigger_source)
+       values ($1, $2, $3, 'fix', 'fix', '1', 'issue', 'main', $4, 'manual') returning id`,
+      [c.orgId, c.projectId, String(agent.rows[0]?.id), status],
+    );
+    return String(r.rows[0]?.id);
+  };
+  /** A project with a repository on one connection and a board on another. */
+  const bothSides = async (c: Ctx) => {
+    const code = await connect(c);
+    const board = await connect(c);
+    const res = await send(c, {
+      repository: { connectionId: code, path: 'dev/demo' },
+      board: { connectionId: board, path: 'dev/demo-2' },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    t.temporal.reset();
+    return { code, board };
+  };
+
+  it('BR-19, BR-51: PATCH repository sets the side, stores the default branch and starts the code poll', async () => {
+    const c = await fresh();
+    const conn = await connect(c);
+    const res = await send(c, { repository: { connectionId: conn, path: 'dev/demo' } });
+    expect(res.statusCode, res.body).toBe(200);
+    const dto = expectContract('projects.update', res) as ProjectDto;
+    expect(dto).toMatchObject({ codeConnectionId: conn, repoPath: 'dev/demo', boardConnectionId: null });
+    expect((await row(c))?.default_branch).toBe('main');
+    expect((await cursors(c)).map((r) => r.side)).toEqual(['code']);
+    expect(t.temporal.callsOfKind('scheduleCreate').map((x) => x.scheduleId)).toEqual([`poll-${c.projectId}`]);
+  });
+
+  it('BR-18, BR-52: PATCH board switches the board and resets only the board cursor', async () => {
+    const c = await fresh();
+    const { code } = await bothSides(c);
+    await asOrg(c.orgId, "update poll_cursors set failures = 3, etag = 'old' where project_id = $1", [c.projectId]);
+    const other = await connect(c);
+    const res = await send(c, { board: { connectionId: other, path: 'dev/demo-3' } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ boardConnectionId: other, boardPath: 'dev/demo-3', codeConnectionId: code });
+    expect(await cursors(c)).toEqual([
+      { side: 'board', failures: 0, etag: null },
+      { side: 'code', failures: 3, etag: 'old' },
+    ]);
+  });
+
+  it('BR-48: PATCH board null clears only the board: its cursor, hook row and trigger settings go, the connection and its Secret stay', async () => {
+    const c = await fresh();
+    const { board } = await bothSides(c);
+    await patch(
+      c.projectId,
+      { triggerMode: 'webhook', codeTriggerMode: 'polling', pollIntervalSeconds: 1800 },
+      c.owner,
+    );
+    await asOrg(
+      c.orgId,
+      `insert into webhook_targets (org_id, connection_id, path, status) values ($1, $2, 'dev/demo-2', 'registered')
+       on conflict (connection_id, path) do nothing`,
+      [c.orgId, board],
+    );
+    await asOrg(
+      c.orgId,
+      `insert into poll_cursors (project_id, org_id, side, since) values ($1, $2, 'board', now())
+       on conflict (project_id, side) do nothing`,
+      [c.projectId, c.orgId],
+    );
+    t.temporal.reset();
+    const res = await send(c, { board: null });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ boardConnectionId: null, boardPath: null, repoPath: 'dev/demo' });
+    expect(await row(c)).toMatchObject({
+      board_connection_id: null,
+      board_path: '',
+      trigger_mode: 'polling',
+      poll_interval_seconds: 300,
+      repo_path: 'dev/demo',
+    });
+    expect((await cursors(c)).map((r) => r.side)).toEqual(['code']);
+    const targets = await asOrg(c.orgId, 'select 1 from webhook_targets where connection_id = $1', [board]);
+    expect(targets.rows).toEqual([]);
+    const conn = await asOrg(c.orgId, 'select 1 from connections where id = $1', [board]);
+    expect(conn.rows).toHaveLength(1);
+    expect(await t.secrets.get(connectionSecretName(c.orgId, board))).not.toBeNull();
+  });
+
+  it('BR-43: clearing the repository leaves a board-only project with no poll schedule and no cursor', async () => {
+    const c = await fresh();
+    await bothSides(c);
+    const res = await send(c, { repository: null });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ codeConnectionId: null, repoPath: null });
+    expect(t.temporal.callsOfKind('scheduleDelete').map((x) => x.scheduleId)).toEqual([`poll-${c.projectId}`]);
+    expect(await cursors(c)).toEqual([]);
+  });
+
+  it('BR-43: setting only a board makes no poll schedule and no cursor', async () => {
+    const c = await fresh();
+    const conn = await connect(c);
+    const res = await send(c, { board: { connectionId: conn, path: 'dev/demo' } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(t.temporal.callsOfKind('scheduleCreate')).toEqual([]);
+    expect(await cursors(c)).toEqual([]);
+  });
+
+  it('null on an empty side answers 200 and changes nothing', async () => {
+    const c = await fresh();
+    const before = await row(c);
+    t.temporal.reset();
+    const res = await send(c, { repository: null, board: null });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await row(c)).toEqual(before);
+    expect(t.temporal.calls).toEqual([]);
+  });
+
+  describe('BR-20: runs in progress', () => {
+    const actions: [string, (c: Ctx, conns: { code: string; board: string }) => Record<string, unknown>][] = [
+      ['switch the repository', (_c, k) => ({ repository: { connectionId: k.code, path: 'dev/demo-2' } })],
+      ['switch the board', (_c, k) => ({ board: { connectionId: k.board, path: 'dev/demo-3' } })],
+      ['clear the repository', () => ({ repository: null })],
+      ['clear the board', () => ({ board: null })],
+    ];
+
+    it('the blocking set is exactly queued, starting, running, idle and paused', () => {
+      expect([...IN_PROGRESS_STATUSES].sort()).toEqual(['idle', 'paused', 'queued', 'running', 'starting']);
+      for (const status of IN_PROGRESS_STATUSES) expect(RunStatus.options).toContain(status);
+    });
+
+    for (const status of ['queued', 'starting', 'running', 'idle', 'paused']) {
+      it.each(actions)(`a %s run (${status}) refuses with 409 and changes nothing`, async (_name, body) => {
+        const c = await fresh();
+        const conns = await bothSides(c);
+        await seedRun(c, status);
+        const before = await row(c);
+        const res = await send(c, body(c, conns));
+        expect(res.statusCode, res.body).toBe(409);
+        expect(res.headers['content-type']).toContain('application/problem+json');
+        expect(res.json()).toMatchObject({ type: 'runs-in-progress', status: 409, runsInProgress: 1 });
+        expect((res.json() as { detail: string }).detail).toBe(
+          '1 runs are still in progress. Wait for them to finish or stop them, then try again.',
+        );
+        expect(res.body).not.toContain('fake-secret');
+        expect(await row(c)).toEqual(before);
+        expect(t.temporal.calls).toEqual([]);
+      });
+    }
+
+    it.each(RunStatus.options.filter((s) => !(IN_PROGRESS_STATUSES as readonly string[]).includes(s)))(
+      'a %s run does not block a switch',
+      async (status) => {
+        const c = await fresh();
+        const conns = await bothSides(c);
+        await seedRun(c, status);
+        const res = await send(c, { repository: { connectionId: conns.code, path: 'dev/demo-3' } });
+        expect(res.statusCode, res.body).toBe(200);
+        expect((await row(c))?.repo_path).toBe('dev/demo-3');
+      },
+    );
+
+    it('BR-47: setting an empty side with a running run succeeds and the run is unchanged', async () => {
+      const c = await fresh();
+      const code = await connect(c);
+      expect((await send(c, { repository: { connectionId: code, path: 'dev/demo' } })).statusCode).toBe(200);
+      const runId = await seedRun(c, 'running');
+      const board = await connect(c);
+      const res = await send(c, { board: { connectionId: board, path: 'dev/demo-2' } });
+      expect(res.statusCode, res.body).toBe(200);
+      const run = await asOrg(c.orgId, 'select status from runs where id = $1', [runId]);
+      expect(run.rows).toEqual([{ status: 'running' }]);
+    });
+
+    it('re-saving the same repository while a run is running answers 200 and changes nothing', async () => {
+      const c = await fresh();
+      const { code } = await bothSides(c);
+      await seedRun(c, 'running');
+      const before = await row(c);
+      const res = await send(c, { repository: { connectionId: code, path: 'dev/demo' } });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await row(c)).toEqual(before);
+      expect(t.temporal.calls).toEqual([]);
+    });
+  });
+
+  describe('validation and access', () => {
+    it('a connection without the capability answers 400 with a pointer to the side', async () => {
+      const c = await fresh();
+      const boardOnly = await connect(c, { code: false, board: true });
+      const res = await send(c, { repository: { connectionId: boardOnly, path: 'dev/demo' } });
+      expect(res.statusCode, res.body).toBe(400);
+      expect((res.json() as { errors: { pointer: string }[] }).errors[0]?.pointer).toBe('/repository');
+      const codeOnly = await connect(c, { code: true, board: false });
+      const res2 = await send(c, { board: { connectionId: codeOnly, path: 'dev/demo' } });
+      expect(res2.statusCode, res2.body).toBe(400);
+      expect((res2.json() as { errors: { pointer: string }[] }).errors[0]?.pointer).toBe('/board');
+      expect((await row(c))?.code_connection_id).toBeNull();
+    });
+
+    it('a repository or board the connection does not list answers 400', async () => {
+      const c = await fresh();
+      const conn = await connect(c);
+      const repo = await send(c, { repository: { connectionId: conn, path: 'dev/not-listed' } });
+      expect(repo.statusCode, repo.body).toBe(400);
+      const bad = await send(c, { repository: { connectionId: conn, path: 'not a path' } });
+      expect(bad.statusCode, bad.body).toBe(400);
+      const board = await send(c, { board: { connectionId: conn, path: 'dev/not-listed' } });
+      expect(board.statusCode, board.body).toBe(400);
+      expect((board.json() as { errors: { pointer: string }[] }).errors[0]?.pointer).toBe('/board');
+    });
+
+    it("another project's connection answers 404 and nothing changes", async () => {
+      const c = await fresh();
+      const p2 = await secondProject(c);
+      const foreign = await connect(c, { projectId: p2 });
+      const before = await row(c);
+      const res = await send(c, { repository: { connectionId: foreign, path: 'dev/demo' } });
+      expect(res.statusCode, res.body).toBe(404);
+      expect(await row(c)).toEqual(before);
+    });
+
+    it('a member gets 403 before any lookup, even for a random connection id', async () => {
+      const c = await fresh();
+      const member = await inviteAndLogin(t, c.orgId, `p8-sides-member`, 'member', { type: 'org' });
+      const res = await send(c, { repository: { connectionId: randomUUID(), path: 'dev/demo' } }, member);
+      expect(res.statusCode, res.body).toBe(403);
+    });
+
+    it('an admin of P1 sets a side on P1 and gets 404 on P2', async () => {
+      const c = await fresh();
+      const p2 = await secondProject(c);
+      const admin = await inviteAndLogin(t, c.orgId, `p8-sides-admin`, 'admin', {
+        type: 'project',
+        projectIds: [c.projectId],
+      });
+      const conn = await connect(c);
+      const ok = await send(c, { repository: { connectionId: conn, path: 'dev/demo' } }, admin);
+      expect(ok.statusCode, ok.body).toBe(200);
+      const p2Conn = await connect(c, { projectId: p2 });
+      const denied = await send(c, { repository: { connectionId: p2Conn, path: 'dev/demo' } }, admin, p2);
+      expect(denied.statusCode, denied.body).toBe(404);
+    });
+
+    it('another org gets 404', async () => {
+      const c = await fresh();
+      const other = await fresh();
+      const conn = await connect(c);
+      const res = await send(c, { repository: { connectionId: conn, path: 'dev/demo' } }, other.owner);
+      expect(res.statusCode, res.body).toBe(404);
+      expect((await row(c))?.code_connection_id).toBeNull();
+    });
+  });
+
+  it('BR-22: POST /api/projects gives both sides null and makes no schedule', async () => {
+    const c = await fresh();
+    const dto = await read(c);
+    expect(dto).toMatchObject({ codeConnectionId: null, boardConnectionId: null, repoPath: null, boardPath: null });
+    expect(t.temporal.callsOfKind('scheduleCreate')).toEqual([]);
+  });
+
+  it('a board path with quotes is stored and read back verbatim', async () => {
+    const c = await fresh();
+    const conn = await connect(c);
+    const res = await send(c, { board: { connectionId: conn, path: QUOTED_BOARD } });
+    expect(res.statusCode, res.body).toBe(200);
+    expect((await read(c)).boardPath).toBe(QUOTED_BOARD);
+    expect((await row(c))?.board_path).toBe(QUOTED_BOARD);
+  });
+
+  it('delete removes the project connections and their Secrets', async () => {
+    const c = await fresh();
+    const { code, board } = await bothSides(c);
+    const res = await t.app.inject({
+      method: 'DELETE',
+      url: `/api/projects/${c.projectId}`,
+      headers: { cookie: c.owner },
+    });
+    expect(res.statusCode, res.body).toBe(204);
+    const left = await asOrg(c.orgId, 'select 1 from connections where id = any($1::uuid[])', [[code, board]]);
+    expect(left.rows).toEqual([]);
+    for (const id of [code, board]) {
+      expect(await t.secrets.get(connectionSecretName(c.orgId, id))).toBeNull();
+    }
   });
 });
 

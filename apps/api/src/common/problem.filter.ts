@@ -122,6 +122,11 @@ export class ProblemFilter implements ExceptionFilter {
       ...(detail !== undefined && status !== 500 ? { detail } : {}),
       ...(requestId ? { requestId } : {}),
       ...(errors ? { errors } : {}),
+      ...(exception instanceof HttpException &&
+      'runsInProgress' in exception &&
+      typeof exception.runsInProgress === 'number'
+        ? { runsInProgress: exception.runsInProgress }
+        : {}),
     };
     void reply.status(status).header('content-type', PROBLEM_CONTENT_TYPE).send(problem);
   }
