@@ -366,7 +366,7 @@ describe('SessionGuard route kinds', () => {
     const RANDOM = '5b0f5d6e-8f4e-4c55-9d52-0c2f3a9a1e11';
 
     it('refuse a member with no assignment everywhere, a random project id included (BR-6), and log the deny', async () => {
-      for (const call of [LIST, CREATE, CALLBACK, GET]) {
+      for (const call of [LIST, CREATE, GET]) {
         const r = run(call, { who: nobody, params: { projectId: RANDOM } });
         await expect(r.result).rejects.toBeInstanceOf(ForbiddenException);
         await expect(r.result).rejects.toMatchObject({ message: FORBIDDEN_DETAIL });
@@ -375,16 +375,20 @@ describe('SessionGuard route kinds', () => {
       await expect(r.result).rejects.toBeInstanceOf(ForbiddenException);
       expect(r.denies[0]?.obj).toMatchObject({ routeKey: 'projects.get', permission: 'project:read' });
     });
-    it('admit a viewer to the project list but refuse project create and the install callback', async () => {
+    it('admit a viewer to the project list but refuse project create', async () => {
       await expect(run(LIST, { who: viewer }).result).resolves.toBe(true);
       await expect(run(CREATE, { who: viewer }).result).rejects.toBeInstanceOf(ForbiddenException);
-      await expect(run(CALLBACK, { who: viewer }).result).rejects.toBeInstanceOf(ForbiddenException);
     });
-    it('admit an owner on project create and map the install callback to connections.install', async () => {
+    it('admit an owner on project create', async () => {
       await expect(run(CREATE, { who: owner }).result).resolves.toBe(true);
-      const r = run(CALLBACK, { who: owner });
-      await expect(r.result).resolves.toBe(true);
-      expect(r.req['authz']).toMatchObject({ routeKey: 'connections.install' });
+    });
+    it('treat the install callback as a user route: any signed-in person passes the guard, the service checks the state (BR-13)', async () => {
+      for (const who of [nobody, viewer, owner]) {
+        const r = run(CALLBACK, { who });
+        await expect(r.result).resolves.toBe(true);
+        expect(r.req['sessionUser']).toMatchObject({ userId: who.userId });
+        expect(r.req['authz']).toBeUndefined();
+      }
     });
     it('answer 404 for a project that does not exist, is malformed or has no id, once the permission is held', async () => {
       for (const params of [{ projectId: RANDOM }, { projectId: 'not-a-uuid' }, {}]) {
@@ -624,6 +628,26 @@ describe('permission and project scope', () => {
       expect((await send('POST', '/api/projects', mem, {})).statusCode).toBe(403);
       expect((await send('DELETE', `/api/projects/${RANDOM}`, mem)).statusCode).toBe(403);
     });
+    // BR-24, BR-54: the seven project connection routes, a member and a viewer, a real project and a random one.
+    const connectionRoutes: [string, 'GET' | 'POST' | 'PUT' | 'DELETE', (p: string) => string, object?][] = [
+      ['list', 'GET', (p) => `/api/projects/${p}/connections`],
+      ['connect', 'POST', (p) => `/api/projects/${p}/connections`, { provider: 'fake', method: 'token', fields: {} }],
+      ['requestsCreate', 'POST', (p) => `/api/projects/${p}/connection-requests`, { provider: 'fake' }],
+      ['credentialUpdate', 'PUT', (p) => `/api/projects/${p}/connections/${RANDOM}/credential`, { fields: {} }],
+      ['remove', 'DELETE', (p) => `/api/projects/${p}/connections/${RANDOM}`],
+      ['repos', 'GET', (p) => `/api/projects/${p}/connections/${RANDOM}/repos`],
+      ['boards', 'GET', (p) => `/api/projects/${p}/connections/${RANDOM}/boards`],
+    ];
+    it.each(connectionRoutes)(
+      'a member and a viewer get 403 on projectConnections.%s before any id lookup',
+      async (_name, method, url, body) => {
+        for (const cookie of [mem, vw]) {
+          for (const project of [p1, RANDOM]) {
+            expect((await send(method, url(project), cookie, body)).statusCode, `${method} ${url(project)}`).toBe(403);
+          }
+        }
+      },
+    );
   });
 
   describe('404 for the caller who may do the action (BR-7)', () => {
@@ -1074,8 +1098,20 @@ describe('denial table over every route, stream and terminal', () => {
     orgB = (await createOrg(t, 'Denial B', 'denial-b')).id;
     ownerCookie = await inviteAndLogin(t, orgA, 'dt-owner', 'owner', { type: 'org' });
     const connA = await installFake(t, ownerCookie);
-    p1 = (await makeProject(t, ownerCookie, connA)).projectId;
+    const first = await makeProject(t, ownerCookie, connA);
+    p1 = first.projectId;
     p2 = (await makeProject(t, ownerCookie, connA)).projectId;
+    // A project is created with no repository or board; p1 owns connA, so both sides are set through PATCH (skills need a repository).
+    const sided = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${p1}`,
+      headers: { cookie: ownerCookie },
+      payload: {
+        repository: { connectionId: connA, path: first.repoPath },
+        board: { connectionId: connA, path: 'dev/demo' },
+      },
+    });
+    expect(sided.statusCode, sided.body).toBe(200);
     adminOnP1 = await inviteAndLogin(t, orgA, 'dt-a', 'admin', { type: 'project', projectIds: [p1] });
     viewerCookie = await inviteAndLogin(t, orgA, 'dt-viewer', 'viewer', { type: 'org' });
     strayCookie = await inviteAndLogin(t, orgA, 'dt-stray', 'viewer', { type: 'org' });
@@ -1108,7 +1144,7 @@ describe('denial table over every route, stream and terminal', () => {
       body: '---\ndescription: Fix\n---\nDo it.\n',
       message: 'seed',
     });
-    expect(skill.statusCode).toBe(200);
+    expect(skill.statusCode, skill.body).toBe(200);
     const script = await send('PUT', `/api/projects/${p1}/setup-script`, { body: 'echo hi', baseVersion: null });
     expect(script.statusCode).toBeLessThan(300);
     const runId = await seedRun('dt-run');

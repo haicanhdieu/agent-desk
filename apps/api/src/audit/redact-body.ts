@@ -19,12 +19,13 @@ export const SCRIPT_FIELD_BY_ACTION: Record<string, string> = {
 };
 
 /**
- * Audit actions whose body carries plugin-declared values (the connect `fields`): a plugin names its own secret fields (`pat`, `passphrase`), so
+ * Audit actions whose body carries plugin-declared values (the connect `fields`, or the redirect connect's `setup`): a plugin names its own secret fields (`pat`, `passphrase`), so
  * matching key names cannot be trusted and everything under that field is dropped.
  */
 export const DROPPED_FIELD_BY_ACTION: Record<string, string> = {
-  'POST connections.connectForm': 'fields',
-  'POST connections.reconnect': 'fields',
+  'POST projectConnections.connect': 'fields',
+  'PUT projectConnections.credentialUpdate': 'fields',
+  'POST projectConnections.requestsCreate': 'setup',
 };
 
 /**

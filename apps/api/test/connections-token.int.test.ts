@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { generateKeyPairSync } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectionSecretName } from '@agentdesk/core';
-import type { ConnectionDto } from '@agentdesk/contracts';
+import type { ConnectionDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { expectContract } from './helpers/contract';
@@ -9,82 +10,143 @@ import { createGithubOauthStub } from './helpers/github-oauth-stub';
 /**
  * The GitHub App callback runs its own user authorization (BR-38): the code in the callback is exchanged, the token it
  * gives proves which installations the person can see, and nothing of it is kept. The person's Agent Desk sign-in
- * token is never read, so a user who never signed in with GitHub can connect it. GitHub is a stub on the global
- * fetch: no network.
+ * token is never read, so a user who never signed in with GitHub can connect it. The project's own App (its id, slug and
+ * key, typed on the project's Connections page) is the one the installation is read with. GitHub is a stub on the
+ * global fetch: no network.
  */
 
-const ENV = { GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' };
 const stub = createGithubOauthStub();
-const saved: Record<string, string | undefined> = {};
+const { privateKey: PEM } = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+});
+const APP_ID = '4242';
+const SLUG = 'agent-desk-test';
+/** What the App's own API says about the App and its installations. */
+const app = { id: Number(APP_ID), slug: SLUG, installations: new Map<string, string>([['11', 'me']]) };
+const api: { seen: string[]; user: { id: number; login: string } } = { seen: [], user: { id: 7, login: 'tokenuser' } };
 
 let t: TestApp;
 let counter = 0;
 
 beforeAll(async () => {
-  for (const [k, v] of Object.entries(ENV)) {
-    saved[k] = process.env[k];
-    process.env[k] = v;
-  }
   stub.install();
+  // The GitHub App API of the project's own App, in front of the OAuth stub: `/app`, one installation and the token's user.
+  const oauth = globalThis.fetch;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: unknown, init?: RequestInit) => {
+      const request = input instanceof Request ? input : undefined;
+      const url = new URL(request?.url ?? (input instanceof URL ? input.href : String(input)));
+      if (url.host !== 'api.github.com') return oauth(input as Request, init);
+      const json = (body: unknown, status = 200) =>
+        new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+      if (url.pathname === '/app') {
+        api.seen.push('/app');
+        return json({ id: app.id, slug: app.slug, owner: { login: 'acme' } });
+      }
+      const installation = /^\/app\/installations\/(\d+)$/.exec(url.pathname);
+      if (installation) {
+        api.seen.push(url.pathname);
+        const login = app.installations.get(installation[1] ?? '');
+        return login
+          ? json({ id: Number(installation[1]), app_id: app.id, account: { login, type: 'User', id: 100 } })
+          : json({ message: 'Not Found' }, 404);
+      }
+      if (url.pathname === '/user') return json({ id: api.user.id, login: api.user.login });
+      return oauth(input as Request, init);
+    }),
+  );
   t = await createTestApp({ env: { PROVIDER_PLUGINS: 'github-code,github-board' } });
 });
 afterAll(async () => {
   await t.close();
   stub.uninstall();
-  for (const [k, v] of Object.entries(saved)) {
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
 });
 beforeEach(() => {
   stub.reset();
+  api.seen = [];
+  app.slug = SLUG;
+  app.installations = new Map([['11', 'me']]);
 });
 
-/** A new org with one owner who has never signed in with GitHub. */
-async function owner(roleKey: 'owner' | 'member' = 'owner') {
-  counter += 1;
-  const handle = `gh-${roleKey}-${counter}`;
-  const orgId = (await createOrg(t, `Gh ${counter}`, `gh-${counter}`)).id;
-  const cookie = await inviteAndLogin(t, orgId, handle, roleKey, { type: 'org' });
-  return { cookie, orgId, handle, userId: await userIdOf(t, handle) };
-}
-
-const inject = (method: 'GET' | 'POST', url: string, cookie: string, payload?: unknown) =>
+const inject = (method: 'GET' | 'POST' | 'DELETE', url: string, cookie: string, payload?: object) =>
   t.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
 
-/** Installs the App and comes back from GitHub with `code` and the installation id. */
-async function connectApp(cookie: string, installation: string, code = 'good-code') {
-  const install = await inject('POST', '/api/connections/github/install', cookie, { method: 'app' });
-  expect(install.statusCode, install.body).toBe(201);
-  const url = new URL((install.json() as { url: string }).url);
-  expect(url.origin + url.pathname).toBe('https://github.com/apps/agent-desk-test/installations/new');
+interface Owner {
+  cookie: string;
+  orgId: string;
+  slug: string;
+  handle: string;
+  userId: string;
+  projectId: string;
+}
+
+/** A new org with one owner who has never signed in with GitHub, and a project. */
+async function owner(roleKey: 'owner' | 'member' = 'owner'): Promise<Owner> {
+  counter += 1;
+  const handle = `gh-${roleKey}-${counter}`;
+  const slug = `gh-${counter}`;
+  const orgId = (await createOrg(t, `Gh ${counter}`, slug)).id;
+  const cookie = await inviteAndLogin(t, orgId, handle, roleKey, { type: 'org' });
+  const made = await inject('POST', '/api/projects', cookie, { name: 'P' });
+  return { cookie, orgId, slug, handle, userId: await userIdOf(t, handle), projectId: (made.json() as ProjectDto).id };
+}
+
+const SETUP = { appId: APP_ID, slug: SLUG, privateKey: PEM, clientId: 'cid', clientSecret: 'csecret' };
+
+const start = (o: Owner, setup: Record<string, string> = SETUP) =>
+  inject('POST', `/api/projects/${o.projectId}/connection-requests`, o.cookie, {
+    provider: 'github',
+    method: 'app',
+    setup,
+  });
+
+/** Starts the App connect and comes back from GitHub with `code` and the installation id. */
+async function connectApp(o: Owner, installation: string, code = 'good-code', setup: Record<string, string> = SETUP) {
+  const started = await start(o, setup);
+  expect(started.statusCode, started.body).toBe(201);
+  const url = new URL((started.json() as { url: string }).url);
+  expect(url.origin + url.pathname).toBe(`https://github.com/apps/${SLUG}/installations/new`);
   const state = url.searchParams.get('state') ?? '';
   return inject(
     'GET',
     `/api/connections/github/callback?installation_id=${installation}&code=${code}&state=${encodeURIComponent(state)}`,
-    cookie,
+    o.cookie,
   );
 }
 
-const listOf = async (cookie: string) =>
-  expectContract('connections.list', await inject('GET', '/api/connections', cookie)) as ConnectionDto[];
+const listOf = async (o: Owner) =>
+  expectContract(
+    'projectConnections.list',
+    await inject('GET', `/api/projects/${o.projectId}/connections`, o.cookie),
+  ) as ProjectConnectionItemDto[];
 
 describe('the GitHub App callback runs its own user authorization (BR-38)', () => {
   it('connects for a user who never signed in with GitHub, exchanging the callback code and keeping no token', async () => {
     const o = await owner();
-    const cb = await connectApp(o.cookie, '11');
+    const cb = await connectApp(o, '11');
     expect(cb.statusCode, cb.body).toBe(302);
     expect(String(cb.headers['location'])).toMatch(
-      new RegExp(`^${t.config.PUBLIC_ORIGIN}/o/gh-${counter}/settings/connections\\?connected=github&connection=`),
+      new RegExp(
+        `^${t.config.PUBLIC_ORIGIN}/o/${o.slug}/p/${o.projectId}/desk/connections\\?connected=github&connection=`,
+      ),
     );
 
-    const [conn] = await listOf(o.cookie);
+    const [conn] = await listOf(o);
     expect(conn).toMatchObject({
       provider: 'github',
       accountName: 'me',
       health: 'working',
       actingAs: null,
       method: { id: 'app' },
+      // BR-3: the App's id and slug, the key only as "set".
+      displayValues: [
+        { label: 'App ID', value: APP_ID },
+        { label: 'App slug', value: SLUG },
+        { label: 'Private key', value: 'set' },
+      ],
     });
 
     // The exchange used the code from the callback; the installations call used the token that gave, and only that.
@@ -94,8 +156,12 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
     const installs = stub.seen.filter((s) => new URL(s.url).pathname === '/user/installations');
     expect(installs.map((s) => s.authorization)).toEqual([`Bearer ${stub.accessToken}`]);
 
-    // Nothing of the user's token is stored: the connection's secret is empty and the user has no linked account row.
-    expect(await t.secrets.get(connectionSecretName(o.orgId, conn?.id ?? ''))).toEqual({});
+    // Nothing of the user's token is stored: the connection's secret holds the App's own key, never the user's token,
+    // and the user has no linked account row. The key is in no response.
+    const secret = await t.secrets.get(connectionSecretName(o.orgId, conn?.id ?? ''));
+    expect(secret).toMatchObject({ clientId: 'cid', clientSecret: 'csecret' });
+    expect(JSON.stringify(secret)).not.toContain(stub.accessToken);
+    expect(JSON.stringify(await listOf(o))).not.toContain('BEGIN');
     expect(
       (await t.db.pool.query("select 1 from account where user_id = $1 and provider_id = 'github'", [o.userId]))
         .rowCount,
@@ -104,7 +170,7 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
 
   it('connecting registers no webhook at the provider (BR-4)', async () => {
     const o = await owner();
-    const cb = await connectApp(o.cookie, '12');
+    const cb = await connectApp(o, '11');
     expect(cb.statusCode, cb.body).toBe(302);
     expect(stub.seen.filter((s) => /\/hooks/.test(new URL(s.url).pathname))).toEqual([]);
   });
@@ -116,7 +182,7 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
        values ($1, $2, 'github', $3, 'ghu_signin_token', 'ghr_signin_refresh', now() + interval '1 hour', now())`,
       [`acct-${o.handle}`, `gh-${o.handle}`, o.userId],
     );
-    const cb = await connectApp(o.cookie, '11');
+    const cb = await connectApp(o, '11');
     expect(cb.statusCode, cb.body).toBe(302);
     const sent = stub.seen.map((s) => `${s.authorization ?? ''} ${s.body ?? ''}`).join('\n');
     expect(sent).not.toContain('ghu_signin_token');
@@ -128,54 +194,131 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
     expect(stored.rows[0]?.a).toBe('ghu_signin_token');
   });
 
-  it('an installation the authorized person cannot see is refused: Connections says so and nothing is saved', async () => {
+  it('an installation of another App is refused: Connections says so and nothing is saved', async () => {
     const o = await owner();
-    const cb = await connectApp(o.cookie, '999');
+    const cb = await connectApp(o, '999');
     expect(cb.statusCode).toBe(302);
-    expect(String(cb.headers['location'])).toMatch(/\/settings\/connections\?connectError=github$/);
-    expect(await listOf(o.cookie)).toEqual([]);
+    expect(String(cb.headers['location'])).toMatch(/\/desk\/connections\?connectError=github$/);
+    expect(await listOf(o)).toEqual([]);
+  });
+
+  it('an installation the authorized person cannot see is refused: Connections says so and nothing is saved', async () => {
+    stub.reset({ installations: [{ id: 12, login: 'someone-else' }] });
+    const o = await owner();
+    const cb = await connectApp(o, '11');
+    expect(cb.statusCode).toBe(302);
+    expect(String(cb.headers['location'])).toMatch(/\/desk\/connections\?connectError=github$/);
+    expect(await listOf(o)).toEqual([]);
   });
 
   it('a code GitHub refuses is refused the same way, and the person sees no token or provider text', async () => {
     stub.reset({ oauth: 'refused' });
     const o = await owner();
-    const cb = await connectApp(o.cookie, '11', 'bad-code');
+    const cb = await connectApp(o, '11', 'bad-code');
     expect(cb.statusCode).toBe(302);
     expect(String(cb.headers['location'])).toMatch(/connectError=github$/);
     expect(cb.body).not.toContain('bad_verification_code');
-    expect(await listOf(o.cookie)).toEqual([]);
+    expect(await listOf(o)).toEqual([]);
   });
 
-  it('a callback with no code or no installation id is refused', async () => {
+  it('a callback with no installation id is refused and GitHub is not asked', async () => {
     const o = await owner();
-    const install = await inject('POST', '/api/connections/github/install', o.cookie, { method: 'app' });
-    const state = new URL((install.json() as { url: string }).url).searchParams.get('state') ?? '';
+    const started = await start(o);
+    const state = new URL((started.json() as { url: string }).url).searchParams.get('state') ?? '';
+    const seenBefore = api.seen.length;
     const cb = await inject('GET', `/api/connections/github/callback?state=${encodeURIComponent(state)}`, o.cookie);
     expect(String(cb.headers['location'])).toMatch(/connectError=github$/);
     expect(stub.seen).toHaveLength(0);
+    expect(api.seen).toHaveLength(seenBefore);
   });
 });
 
-describe('sync and access (no GitHub call, no sign-in token)', () => {
-  it('sync answers the org connections without calling GitHub', async () => {
+describe('the start checks the project App before the redirect (BR-2)', () => {
+  it('a slug that is not the Apps own answers 400 /setup/slug, nothing stored and no secret in the body', async () => {
+    app.slug = 'another-app';
     const o = await owner();
-    await connectApp(o.cookie, '11');
-    stub.reset();
-    const res = await inject('POST', '/api/connections/github/sync', o.cookie);
-    expect(res.statusCode).toBe(201);
-    expect(expectContract('connections.sync', res)).toHaveLength(1);
-    expect(stub.seen).toHaveLength(0);
+    const res = await start(o);
+    expect(res.statusCode).toBe(400);
+    const errors = (res.json() as { errors: { pointer: string; detail: string }[] }).errors;
+    expect(errors).toEqual([{ pointer: '/setup/slug', detail: 'This slug does not match the App ID.' }]);
+    expect(res.body).not.toContain('PRIVATE KEY');
+    expect(res.body).not.toContain('csecret');
+    expect((await listOf(o)).length).toBe(0);
+    expect(t.secrets.names().filter((n) => n.includes(o.projectId))).toEqual([]);
   });
 
-  it('a member is refused (403) on install and sync with no GitHub call and nothing linked; another org sees none of it', async () => {
+  it('a file that is not a PEM key answers 400 /setup/privateKey and stores nothing', async () => {
     const o = await owner();
-    await connectApp(o.cookie, '11');
+    const res = await start(o, { ...SETUP, privateKey: 'not a key' });
+    expect(res.statusCode).toBe(400);
+    expect((res.json() as { errors: { pointer: string }[] }).errors.map((e) => e.pointer)).toEqual([
+      '/setup/privateKey',
+    ]);
+    expect(api.seen).toEqual([]);
+    expect(t.secrets.names().filter((n) => n.includes(o.projectId))).toEqual([]);
+  });
+
+  it('a missing App id and a missing key answer 400 on both fields', async () => {
+    const o = await owner();
+    const res = await start(o, { slug: SLUG });
+    expect(res.statusCode).toBe(400);
+    expect((res.json() as { errors: { pointer: string }[] }).errors.map((e) => e.pointer).sort()).toEqual([
+      '/setup/appId',
+      '/setup/privateKey',
+    ]);
+  });
+});
+
+describe('the token method through the project route', () => {
+  it('connects with a pasted token, keeps it in the SecretStore and shows no secret', async () => {
+    const o = await owner();
+    const res = await inject('POST', `/api/projects/${o.projectId}/connections`, o.cookie, {
+      provider: 'github',
+      method: 'token',
+      fields: { token: 'ghp_pastedtoken000000000000000000000000000' },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const conn = expectContract('projectConnections.connect', res) as ConnectionDto;
+    expect(conn).toMatchObject({ provider: 'github', accountName: 'tokenuser', method: { id: 'token' } });
+    expect(res.body).not.toContain('ghp_pastedtoken');
+    expect(await t.secrets.get(connectionSecretName(o.orgId, conn.id))).toEqual({
+      token: 'ghp_pastedtoken000000000000000000000000000',
+    });
+    expect((await listOf(o)).map((i) => i.id)).toEqual([conn.id]);
+  });
+});
+
+describe('access (no GitHub call, no sign-in token)', () => {
+  it('listing the connections of the project calls no GitHub', async () => {
+    const o = await owner();
+    await connectApp(o, '11');
     stub.reset();
-    const member = await inviteAndLogin(t, o.orgId, `gh-member-${counter}`, 'member', { type: 'org' });
-    expect((await inject('POST', '/api/connections/github/install', member, { method: 'app' })).statusCode).toBe(403);
-    expect((await inject('POST', '/api/connections/github/sync', member)).statusCode).toBe(403);
+    api.seen = [];
+    expect(await listOf(o)).toHaveLength(1);
     expect(stub.seen).toHaveLength(0);
+    expect(api.seen).toEqual([]);
+  });
+
+  it('a member is refused (403) on connect and connection requests with no GitHub call and nothing saved; another org sees none of it', async () => {
+    const o = await owner();
+    await connectApp(o, '11');
+    stub.reset();
+    api.seen = [];
+    const member = await inviteAndLogin(t, o.orgId, `gh-member-${counter}`, 'member', { type: 'org' });
+    expect((await start({ ...o, cookie: member })).statusCode).toBe(403);
+    expect(
+      (
+        await inject('POST', `/api/projects/${o.projectId}/connections`, member, {
+          provider: 'github',
+          method: 'token',
+          fields: { token: 'x' },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(stub.seen).toHaveLength(0);
+    expect(api.seen).toEqual([]);
     const other = await owner();
-    expect(await listOf(other.cookie)).toEqual([]);
+    expect(await listOf(other)).toEqual([]);
+    expect((await inject('GET', `/api/projects/${o.projectId}/connections`, other.cookie)).statusCode).toBe(404);
   });
 });
