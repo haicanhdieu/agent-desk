@@ -123,6 +123,7 @@ export const projectRepoLists: Record<string, RepoDto[] | null> = {
 export const projectBoardLists: Record<string, BoardDto[] | null> = {
   [projectConnectionItems.githubBoth.id]: setupBoards.github,
   [projectConnectionItems.jiraBoardOnly.id]: setupBoards.jira,
+  [projectConnectionItems.githubRepositoryOnly.id]: setupBoards.github,
   [projectConnectionItems.githubNotUsed.id]: [],
   [projectConnectionItems.githubNeedsReconnect.id]: null,
 };
