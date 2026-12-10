@@ -107,7 +107,12 @@ async function buildCast(slug: string): Promise<Cast> {
   };
 }
 
-const startApp = (cookie: string, projectId: string, extra: Record<string, unknown> = {}, setup = APP) =>
+const startApp = (
+  cookie: string,
+  projectId: string,
+  extra: Record<string, unknown> = {},
+  setup: Record<string, string> = APP,
+) =>
   api('POST', `${base(projectId)}/connection-requests`, cookie, { provider: 'fake', method: 'app', setup, ...extra });
 
 const returnPath = (start: { json(): unknown }, account = '1') =>
