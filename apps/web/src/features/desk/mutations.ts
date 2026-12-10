@@ -1,9 +1,18 @@
-import type { CreateRuleRequest, Page, RuleDto, UpdateProjectRequest, UpdateRuleRequest } from '@agentdesk/contracts';
+import type {
+  CreateRuleRequest,
+  Page,
+  RuleDto,
+  SideTarget,
+  UpdateProjectRequest,
+  UpdateRuleRequest,
+} from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useToast } from '@/ds';
 import { api } from '../api';
+import { runsInProgressOf } from '../connections/mutations';
+import { projectConnectionsKey } from '../connections/queries';
 import { checklistKey } from '../onboarding/checklist';
 import { markProjectDeleted, projectsListKey, projectsQueries, unmarkProjectDeleted } from '../projects/queries';
 import { pollSeconds } from '../setup/map';
@@ -205,6 +214,51 @@ export function useSaveTrigger(org: string, projectId: string) {
       ]);
     },
   });
+}
+
+export interface SaveSideInput {
+  side: 'code' | 'board';
+  /** The repository or board to point the side at; `null` clears it. */
+  target: SideTarget | null;
+}
+
+/** The PATCH body of one side: `repository` for the code side, `board` for the board side. */
+export function sideBodyOf({ side, target }: SaveSideInput): Pick<UpdateProjectRequest, 'repository' | 'board'> {
+  return side === 'code' ? { repository: target } : { board: target };
+}
+
+/**
+ * Sets, switches or clears the project's repository or board. No optimistic update: the sections show what the server
+ * kept. A 409 for runs in progress is not an error to toast; `refusals` holds the count for the side that was refused,
+ * until its next try. The caller moves focus once `save` resolves to `true`.
+ */
+export function useSaveSide(org: string, projectId: string) {
+  const qc = useQueryClient();
+  const [refusals, setRefusals] = useState<Partial<Record<SaveSideInput['side'], number>>>({});
+  const forgetRefusal = (side: SaveSideInput['side']) =>
+    setRefusals((prev) => {
+      const next = { ...prev };
+      delete next[side];
+      return next;
+    });
+  const mutation = useMutation({
+    scope: { id: `project-side:${projectId}` },
+    mutationFn: (input: SaveSideInput) => api.projects.update({ params: { projectId }, body: sideBodyOf(input) }),
+    onMutate: ({ side }) => forgetRefusal(side),
+    onSuccess: async (saved) => {
+      qc.setQueryData(projectsQueries.detail(org, projectId).queryKey, saved);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: projectsQueries.connection(org, projectId).queryKey }),
+        qc.invalidateQueries({ queryKey: projectsListKey(org) }),
+        qc.invalidateQueries({ queryKey: projectConnectionsKey(org, projectId) }),
+      ]);
+    },
+    onError: (e, { side }) => {
+      const runsInProgress = runsInProgressOf(e);
+      if (runsInProgress !== undefined) setRefusals((prev) => ({ ...prev, [side]: runsInProgress }));
+    },
+  });
+  return { mutation, refusals, forgetRefusal };
 }
 
 /**

@@ -2,6 +2,7 @@ import {
   WebhookReason,
   type ConnectionHealth,
   type ProjectConnectionDto,
+  type ProjectConnectionItemDto,
   type ProjectDto,
   type ProviderDto,
   type TriggerSideDto,
@@ -297,6 +298,41 @@ export function connectionPanelOf(
       boardTrigger,
     ),
   };
+}
+
+/**
+ * One section of Repository and board from the project row and the project's connections: `set` while the project
+ * names a connection and a path, `connect_first` while no connection of the project offers this side, else `not_set`.
+ * The summary names the connection the project points at (its health is the connection's own). `mappingCounts` holds
+ * how many people each connection maps; a connection it does not list shows no "No people mapped yet" hint.
+ */
+export function sectionViewOf(
+  project: ProjectDto,
+  connections: readonly ProjectConnectionItemDto[],
+  side: TriggerSide,
+  providers: readonly ProviderDto[] = [],
+  mappingCounts: Readonly<Record<string, number>> = {},
+): Omit<SectionView, 'picker' | 'saving'> {
+  const connectionId = side === 'code' ? project.codeConnectionId : project.boardConnectionId;
+  const path = side === 'code' ? project.repoPath : project.boardPath;
+  const mappingCount = connectionId === null ? 1 : (mappingCounts[connectionId] ?? 1);
+  if (connectionId !== null && path !== null && path !== '') {
+    const connection = connections.find((c) => c.id === connectionId);
+    // The project row carries what the API read from the connection; the list fills what the row leaves null.
+    const provider = (side === 'code' ? project.codeProvider : project.boardProvider) ?? connection?.provider ?? null;
+    return {
+      state: 'set',
+      summary: {
+        provider: provider === null ? '' : providerDisplayName(provider, providers),
+        account:
+          (side === 'code' ? project.codeAccountName : project.boardAccountName) ?? connection?.accountName ?? '',
+        path,
+        health: side === 'code' ? project.codeHealth : project.boardHealth,
+      },
+      mappingCount,
+    };
+  }
+  return { state: connections.some((c) => c.capabilities[side]) ? 'not_set' : 'connect_first', mappingCount: 1 };
 }
 
 /** What the route knows about one side while it saves: the pick shown, the save in flight, the problem to show. */

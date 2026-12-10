@@ -152,9 +152,11 @@ describe('Repository and board destination', () => {
     const area = await screen.findByRole('region', { name: 'Repository and board' });
     expect(within(area).getByText('Where agents write code.')).toBeInTheDocument();
     expect(within(area).getByText('Where commands come from.')).toBeInTheDocument();
-    expect(within(area).getByText('GitHub, harbor-labs')).toBeInTheDocument();
+    expect(within(area).getAllByText('GitHub').length).toBeGreaterThan(0);
+    expect(within(area).getAllByText('harbor-labs').length).toBeGreaterThan(0);
     expect(within(area).getByText('harbor-labs/invoicer-api')).toBeInTheDocument();
-    expect(within(area).getByText('Jira, ops-bot')).toBeInTheDocument();
+    expect(within(area).getByText('Jira')).toBeInTheDocument();
+    expect(within(area).getByText('ops-bot')).toBeInTheDocument();
     expect(within(area).getByText('OPS')).toBeInTheDocument();
     expect(within(area).getByText('Needs reconnect')).toBeInTheDocument();
     expect(within(area).getByRole('radio', { name: 'Webhook' })).toBeInTheDocument();
@@ -493,5 +495,39 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
     act(() => setViewportWidth(1280));
     expect(screen.getByLabelText('Name')).toHaveValue('Typed name');
     expect(screen.getByLabelText('Subscription token')).toHaveValue('fake-token-0123456789');
+  });
+});
+
+describe('Repository and board destination, gating with connection:read', () => {
+  const withoutConnectionRead = () => {
+    const access = tenantAccessFixtures.admin;
+    server.use(
+      routeHandler('me.access', async () =>
+        Response.json({
+          ...access,
+          assignments: access.assignments.map((a) => ({
+            ...a,
+            permissions: a.permissions.filter((l) => l.permission !== 'connection:read'),
+          })),
+        }),
+      ),
+    );
+  };
+
+  it('without connection:read the item is gone, ?tab=github shows Agents and no connection is read', async () => {
+    withoutConnectionRead();
+    const gets = logGets();
+    await open(`${agentPage}?tab=github`);
+    expect(within(menu()).queryByRole('link', { name: 'Repository and board' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Agents list' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Repository and board' })).not.toBeInTheDocument();
+    expect(gets.filter((p) => p === `/api/projects/${projectId}/connections`)).toEqual([]);
+  });
+
+  it('with connection:read the item opens the panel and the project connections are read', async () => {
+    const gets = logGets();
+    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    await screen.findByRole('region', { name: 'Repository and board' });
+    await waitFor(() => expect(gets).toContain(`/api/projects/${projectId}/connections`));
   });
 });

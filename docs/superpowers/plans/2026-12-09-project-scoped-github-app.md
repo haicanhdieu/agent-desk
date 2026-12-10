@@ -816,11 +816,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Consumes: Task 15 `ConnectionPanel`; Task 16 `projectConnectionsQuery`, `connectionReposQuery`, `connectionBoardsQuery`, `useDisconnect`.
 - Produces (`features/desk/mutations.ts`): `useSaveSide(org, projectId)` → PATCH `{ repository | board: SideTarget | null }`, maps a 409 with `runsInProgress` to the section's refusal; no optimistic update; on success focus goes to the section heading. (`features/projects/map.ts`): `sectionViewOf(project: ProjectDto, connections: ProjectConnectionItemDto[], side: 'code' | 'board'): Omit<SectionView, 'picker' | 'saving'>`. "View runs in progress" links to the Runs list filtered to the five in-progress statuses when the filter accepts several, else the default Active view.
 
-- [ ] **Step 1: Write failing tests.** `agent.route.test.tsx`: BR-51/BR-52 `pick plugin, pick item, save, summary shows it` (awaits the chosen connection's list); BR-53 `Save stays off until a pick`; BR-20 `409 Banner in the section, picker open, Save enabled`; BR-48 `Clear confirm, not set`; BR-54 `a 403 on GET connections shows the no-access view`. `agent.tabs.route.test.tsx`: tab gating with `connection:read`.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- agent.route agent.tabs map`; expect FAIL.
-- [ ] **Step 3: Implement** and replace Task 4's placeholder.
-- [ ] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): Repository and board sections with plugin and item pickers`.
+- [x] **Step 1: Write failing tests.** `agent.route.test.tsx`: BR-51/BR-52 `pick plugin, pick item, save, summary shows it` (awaits the chosen connection's list); BR-53 `Save stays off until a pick`; BR-20 `409 Banner in the section, picker open, Save enabled`; BR-48 `Clear confirm, not set`; BR-54 `a 403 on GET connections shows the no-access view`. `agent.tabs.route.test.tsx`: tab gating with `connection:read`.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- agent.route agent.tabs map`; expect FAIL.
+- [x] **Step 3: Implement** and replace Task 4's placeholder.
+- [x] **Step 4: Run** the Step 2 command and typecheck; expect PASS.
+- [x] **Step 5: Commit** `feat(web): Repository and board sections with plugin and item pickers`.
 
 ### Task 19: Web: wizard without a repository step, runs notices, project list and onboarding
 
