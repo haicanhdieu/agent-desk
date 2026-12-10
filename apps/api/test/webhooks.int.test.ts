@@ -751,6 +751,44 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
     }
   });
 
+  it("a delivery on P1's connection route starts nothing in P2 of the same org, which links the same installation and repo", async () => {
+    t.temporal.reset();
+    const connP2 = await installFake(t, alice);
+    const projectP2 = await sidedProject(alice, connP2);
+    await admin.query('update connections set external_id = $1 where id = $2', [externalId, connP2]);
+    await admin.query('update projects set repo_path = $1, board_path = $1 where id = $2', [
+      repoPath,
+      projectP2.projectId,
+    ]);
+    await mapAuthor(alice, projectP2.projectId, connP2, 'alice', await userIdOf(t, 'alice'));
+    // P2 has the same command rule, so without the owner-project filter a run would start there too.
+    await t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${projectP2.projectId}/skills/fix`,
+      headers: { cookie: alice },
+      payload: { body: 'x', message: 'm' },
+    });
+    const rule = await t.app.inject({
+      method: 'POST',
+      url: `/api/projects/${projectP2.projectId}/rules`,
+      headers: { cookie: alice },
+      payload: { command: 'fix', labelFilter: [], target: 'any', kind: 'skill', skillName: 'fix', enabled: true },
+    });
+    expect(rule.statusCode).toBe(201);
+    try {
+      const d = await delivery();
+      const res = await d.send();
+      expect(res.statusCode).toBe(202);
+      const runsP2 = await withOrg(t.db, orgId, (tx) =>
+        tx.select().from(runs).where(eq(runs.projectId, projectP2.projectId)),
+      );
+      expect(runsP2).toHaveLength(0);
+      expect(t.temporal.callsOfKind('start')).toHaveLength(1);
+    } finally {
+      await admin.query('update connections set external_id = $1 where id = $2', [`unlinked-${connP2}`, connP2]);
+    }
+  });
+
   it("a delivery for another org's connection id answers 401 or 404 and starts nothing", async () => {
     t.temporal.reset();
     await secrets.put(connectionWebhookSecretName(none, connectionId), { secret: CONNECTION_SECRET });

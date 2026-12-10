@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { connections, withOrg } from '@agentdesk/db';
+import { auditLog, connections, withOrg } from '@agentdesk/db';
 import { connectionSecretName, type PluginHost } from '@agentdesk/core';
 import type { ConnectionDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
@@ -576,6 +576,43 @@ describe('the install callback (BR-13, review focus)', () => {
     expect(after).toHaveLength(1);
     expect(after[0]).toEqual(before[0]);
     expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
+  });
+
+  it('R1-1 deleting a project removes the pending connect setup Secret of a start that never returned', async () => {
+    const c = await buildCast('cn-setup-del');
+    expect((await startApp(c.owner, c.p1)).statusCode).toBe(201);
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).not.toBeNull();
+    const gone = await api('DELETE', `/api/projects/${c.p1}`, c.owner);
+    expect(gone.statusCode, gone.body).toBe(204);
+    expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
+  });
+
+  it('R1-6 BR-37 a completed callback writes a project audit row without values', async () => {
+    const c = await buildCast('cn-audit-cb');
+    const cb = await api('GET', returnPath(await startApp(c.owner, c.p1)), c.owner);
+    expect(cb.statusCode).toBe(302);
+    const rows = await withOrg(t.db, c.orgId, (tx) =>
+      tx.select().from(auditLog).where(eq(auditLog.action, 'connection.connected')),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.projectIds).toEqual([c.p1]);
+    expect(JSON.stringify(rows[0]?.payload)).not.toContain('MIIfake');
+  });
+
+  it('R1-6 BR-37 a refused callback writes a project audit row and keeps the pending values', async () => {
+    const c = await buildCast('cn-audit-refused');
+    const started = await startApp(c.owner, c.p1);
+    const cb = await api(
+      'GET',
+      `${installCallbackPath((started.json() as { url: string }).url)}&account=not-a-number`,
+      c.owner,
+    );
+    expect(String(cb.headers['location'])).toContain('connectError=fake');
+    const rows = await withOrg(t.db, c.orgId, (tx) =>
+      tx.select().from(auditLog).where(eq(auditLog.action, 'connection.connect_refused')),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.projectIds).toEqual([c.p1]);
   });
 
   it('BR-56 the same account again refreshes the row and keeps its sides; another account makes a second row', async () => {

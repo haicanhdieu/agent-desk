@@ -28,6 +28,13 @@ describe('describeAction: provider user mappings', () => {
     expect(text(entry({ action: 'connection.user_mapping_deleted' }))).toBe(' removed a provider user mapping');
   });
 
+  it('words a connect and a refused connect', () => {
+    expect(text(entry({ action: 'connection.connected' }))).toBe(' connected a provider to the project');
+    expect(text(entry({ action: 'connection.connect_refused' }))).toBe(
+      ' tried to connect a provider and it was refused',
+    );
+  });
+
   it('words the request-style actions of the mapping routes', () => {
     expect(text(entry({ action: 'POST connections.userMappingsCreate' }))).toBe(' created a provider user mapping');
     expect(text(entry({ action: 'DELETE connections.userMappingsRemove' }))).toBe(' removed a provider user mapping');

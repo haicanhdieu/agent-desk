@@ -455,6 +455,7 @@ The architecture area also lists, without exact paths: stories for every changed
 - Plugins `gitlab`, `jira`, `trello`: checked, no change (generic seams only).
 - Sensitive paths: secrets and tokens, webhooks, auth, RLS/`withOrg`, migrations, run Job token mint. `review:sensitive` and a high-effort security review.
 - A board switch makes older runs read as the new provider (runs derive the provider by join). Accepted.
+- Agent call: the check that the installing person can see the installation (GitHub OAuth) runs only when the App has a client id and secret. Without them the callback trusts `installation_id` from the query; the risk is bounded because the callback first fetches that installation with the App's own key, which refuses an id that is not an installation of this App, so a person can only attach an installation of an App whose private key they already supplied.
 
 ## UI and Storybook
 

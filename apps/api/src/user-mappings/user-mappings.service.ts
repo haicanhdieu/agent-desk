@@ -59,11 +59,10 @@ export class UserMappingsService {
   ) {}
 
   /**
-   * The connection exists in the org and, on a project route, is owned by that project (404 otherwise, also for
-   * another org's id and for another project's connection). `projectId` is null only on the org routes, which stay
-   * until Task 23.
+   * The connection exists in the org and is owned by the route's project (404 otherwise, also for another org's id
+   * and for another project's connection).
    */
-  async requireConnection(orgId: string, projectId: string | null, connectionId: string): Promise<void> {
+  async requireConnection(orgId: string, projectId: string, connectionId: string): Promise<void> {
     const found = await withOrg(this.db, orgId, async (tx) => {
       const [row] = await tx
         .select({ id: connections.id })
@@ -72,7 +71,7 @@ export class UserMappingsService {
           and(
             eq(connections.orgId, orgId),
             eq(connections.id, connectionId),
-            ...(projectId === null ? [] : [eq(connections.ownerProjectId, projectId)]),
+            eq(connections.ownerProjectId, projectId),
           ),
         )
         .limit(1);
@@ -81,12 +80,7 @@ export class UserMappingsService {
     if (!found) throw new NotFoundException('Connection not found');
   }
 
-  async list(
-    orgId: string,
-    projectId: string | null,
-    connectionId: string,
-    q: PageQuery,
-  ): Promise<Page<UserMappingDto>> {
+  async list(orgId: string, projectId: string, connectionId: string, q: PageQuery): Promise<Page<UserMappingDto>> {
     await this.requireConnection(orgId, projectId, connectionId);
     const { limit, offset } = pageWindow(q);
     return withOrg(this.db, orgId, async (tx) => {
@@ -133,7 +127,7 @@ export class UserMappingsService {
   async create(
     orgId: string,
     actorUserId: string,
-    projectId: string | null,
+    projectId: string,
     connectionId: string,
     body: CreateUserMappingRequest,
   ): Promise<UserMappingDto> {
@@ -184,7 +178,7 @@ export class UserMappingsService {
           targetType: 'connection',
           targetId: connectionId,
           payload: { mappingId: row.id, providerUserId: row.providerUserId, userId: row.userId },
-          ...(projectId === null ? {} : { projectIds: [projectId] }),
+          projectIds: [projectId],
         });
         return toDto(row, who);
       });
@@ -202,7 +196,7 @@ export class UserMappingsService {
   async remove(
     orgId: string,
     actorUserId: string,
-    projectId: string | null,
+    projectId: string,
     connectionId: string,
     mappingId: string,
   ): Promise<void> {
@@ -227,7 +221,7 @@ export class UserMappingsService {
         targetType: 'connection',
         targetId: connectionId,
         payload: { mappingId: row.id, providerUserId: row.providerUserId, userId: row.userId },
-        ...(projectId === null ? {} : { projectIds: [projectId] }),
+        projectIds: [projectId],
       });
     });
   }
@@ -235,7 +229,7 @@ export class UserMappingsService {
   /** At most 50 people the provider lists for `search`; bots and app accounts are never returned by a directory. */
   async providerUsers(
     orgId: string,
-    projectId: string | null,
+    projectId: string,
     connectionId: string,
     search: string | undefined,
   ): Promise<ProviderUsersResponse> {

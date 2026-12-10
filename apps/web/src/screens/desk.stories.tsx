@@ -1093,7 +1093,7 @@ const pollingSide = (over: Partial<SideTriggerView> = {}): SideTriggerView =>
     ...over,
   });
 const TIP =
-  'Webhooks need admin rights on the repository. With the GitHub App, the deployment GITHUB_WEBHOOK_SECRET must be set.';
+  "Webhooks need admin rights on the repository. For the project's App, enter its webhook secret when you connect.";
 const GUIDE = 'https://docs.example.test/webhooks';
 const denied = webhookReasonCopy('no_permission', 'board', 'Jira');
 

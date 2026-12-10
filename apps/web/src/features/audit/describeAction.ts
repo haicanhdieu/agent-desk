@@ -172,6 +172,10 @@ export function describeAction(dto: AuditEntryDto): AuditTextPart[] {
       return [plain(' mapped a provider user')];
     case 'connection.user_mapping_deleted':
       return [plain(' removed a provider user mapping')];
+    case 'connection.connected':
+      return [plain(' connected a provider to the project')];
+    case 'connection.connect_refused':
+      return [plain(' tried to connect a provider and it was refused')];
     default: {
       const request = /^(?:POST|PUT|PATCH|DELETE) (\S+)$/.exec(dto.action);
       const phrase = request?.[1] === undefined ? null : requestPhrase(request[1], label);

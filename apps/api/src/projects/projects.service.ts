@@ -1223,6 +1223,14 @@ export class ProjectsService {
         projectId,
       );
     }
+    // A connect that never returned leaves its pending-setup Secret (App private key, client and webhook secrets).
+    for (const installed of this.host.registry.list()) {
+      await this.bestEffort(
+        'delete connect setup secret',
+        () => this.host.deleteConnectSetup(org.orgId, projectId, installed.manifest.id),
+        projectId,
+      );
+    }
     for (const agentId of agentIds) {
       // The Secret name is derived from (org, agent); a missing Secret is fine (delete is idempotent).
       await this.bestEffort(

@@ -50,6 +50,7 @@ import {
   type ProviderRegistry,
 } from '@agentdesk/core';
 import { orgMembership } from '../access/check-access';
+import { writeAuditEntry } from '../audit/audit-entry';
 import { OrgSuspendedException } from '../common/org-suspended';
 import { isUniqueViolation } from '../common/pg-errors';
 import { ValidationProblemException, type ValidationIssue } from '../common/zod-validation';
@@ -444,9 +445,37 @@ export class ConnectionsService {
         connectionId: identity.connectionId,
       });
       if (setup) await this.host.deleteConnectSetup(orgId, projectId, providerId);
+      // BR-37: the project's audit shows the connect. Ids and names only, never a value.
+      await withOrg(this.db, orgId, (tx) =>
+        writeAuditEntry(tx, {
+          orgId,
+          actorUserId: userId,
+          actorKind: 'member',
+          action: 'connection.connected',
+          targetType: 'connection',
+          targetId: row.id,
+          payload: { provider: providerId, method: method.id, reconnect: identity.connectionId !== undefined },
+          projectIds: [projectId],
+        }),
+      );
       return `${page}?connected=${encodeURIComponent(providerId)}&connection=${row.id}`;
     } catch (e) {
-      if (e instanceof ConnectRefused) return `${page}?connectError=${encodeURIComponent(providerId)}`;
+      if (e instanceof ConnectRefused) {
+        // The setup values are kept on a refusal: a stale or foreign callback must not spend a later start's values.
+        await withOrg(this.db, orgId, (tx) =>
+          writeAuditEntry(tx, {
+            orgId,
+            actorUserId: userId,
+            actorKind: 'member',
+            action: 'connection.connect_refused',
+            targetType: 'connection',
+            targetId: identity.connectionId ?? projectId,
+            payload: { provider: providerId, method: method.id, reason: e.reason },
+            projectIds: [projectId],
+          }),
+        );
+        return `${page}?connectError=${encodeURIComponent(providerId)}`;
+      }
       throw e;
     }
   }

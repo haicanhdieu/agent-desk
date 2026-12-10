@@ -22,6 +22,8 @@ export const AuditAction = z.enum([
   'project.runner_size.updated',
   'connection.user_mapping_created',
   'connection.user_mapping_deleted',
+  'connection.connected',
+  'connection.connect_refused',
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

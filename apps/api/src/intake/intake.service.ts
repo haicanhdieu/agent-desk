@@ -44,8 +44,16 @@ export class IntakeService {
     };
   }
 
-  /** `onlyOrgId` limits the match to one org's projects (the per-connection webhook route). */
-  process(event: IntakeTicketEvent, channel: IntakeChannel, onlyOrgId?: string): Promise<IntakeResult> {
-    return processTicketEvent(this.deps, event, channel, undefined, onlyOrgId);
+  /**
+   * `onlyOrgId` limits the match to one org's projects (the per-connection webhook route); `onlyProjectId` narrows it to
+   * the one project that owns the verifying connection (ADR-0052).
+   */
+  process(
+    event: IntakeTicketEvent,
+    channel: IntakeChannel,
+    onlyOrgId?: string,
+    onlyProjectId?: string,
+  ): Promise<IntakeResult> {
+    return processTicketEvent(this.deps, event, channel, undefined, onlyOrgId, onlyProjectId);
   }
 }
