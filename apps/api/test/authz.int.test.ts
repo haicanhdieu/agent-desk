@@ -102,6 +102,34 @@ describe('route discovery (deny by default)', () => {
     const flat = flattenRoutes(routes);
     for (const k of TERMINAL_KEYS) expect(flat[k]).toBeDefined();
   });
+
+  it('BR-23: each retired org connection path answers 404 to an org owner', async () => {
+    const home = await createOrg(t, 'Retired Org', 'retired-org');
+    const owner = await inviteAndLogin(t, home.id, 'retired-owner', 'owner', { type: 'org' });
+    const id = '3b1f6a52-7c0d-4e1a-9a55-0d2c8e4f6b71';
+    const retired: [string, string][] = [
+      ['GET', '/api/connections'],
+      ['POST', '/api/connections/fake/install'],
+      ['POST', '/api/connections/fake/sync'],
+      ['POST', '/api/connections/fake'],
+      ['POST', `/api/connections/${id}/reconnect`],
+      ['GET', `/api/connections/${id}/repos`],
+      ['GET', `/api/connections/${id}/boards`],
+      ['GET', `/api/connections/${id}/user-mappings`],
+      ['POST', `/api/connections/${id}/user-mappings`],
+      ['DELETE', `/api/connections/${id}/user-mappings/${id}`],
+      ['GET', `/api/connections/${id}/provider-users`],
+    ];
+    for (const [method, url] of retired) {
+      const res = await t.app.inject({
+        method: method as 'GET' | 'POST' | 'DELETE',
+        url,
+        headers: { cookie: owner },
+        payload: method === 'POST' ? {} : undefined,
+      });
+      expect(res.statusCode, `${method} ${url}`).toBe(404);
+    }
+  });
 });
 
 @Controller('api/authz-probe')
@@ -623,8 +651,7 @@ describe('permission and project scope', () => {
       const res = await send('PUT', `/api/agents/${agentB}/credential`, mem, { type: 'api_key', value: 'x' });
       expect(res.statusCode).toBe(403);
     });
-    it('a member gets 403 on connections, project create and project delete, whatever the id', async () => {
-      expect((await send('GET', '/api/connections', mem)).statusCode).toBe(403);
+    it('a member gets 403 on project create and project delete, whatever the id', async () => {
       expect((await send('POST', '/api/projects', mem, {})).statusCode).toBe(403);
       expect((await send('DELETE', `/api/projects/${RANDOM}`, mem)).statusCode).toBe(403);
     });
@@ -676,8 +703,8 @@ describe('permission and project scope', () => {
       expect(typeof body.requestId).toBe('string');
       for (const leak of [agentB, pb, orgB, 'secret-x']) expect(res.body).not.toContain(leak);
     });
-    it('a project admin gets 403 on connections', async () => {
-      expect((await send('GET', '/api/connections', adm)).statusCode).toBe(403);
+    it('a project admin gets 403 on an org-level route (project create)', async () => {
+      expect((await send('POST', '/api/projects', adm, {})).statusCode).toBe(403);
     });
   });
 
@@ -756,17 +783,6 @@ const platformRoute = (pa: number): Expected => ({ none: 403, viewer: 403, pa })
 
 /** The viewer's two `*:read` permissions (project, run) are 200, everything else 403: no Desk configuration (issue 216). */
 const DENIAL_TABLE: Record<HttpKey, Expected> = {
-  'connections.list': tenant(403),
-  'connections.install': tenant(403),
-  'connections.sync': tenant(403),
-  'connections.repos': tenant(403),
-  'connections.connectForm': tenant(403),
-  'connections.reconnect': tenant(403),
-  'connections.boards': tenant(403),
-  'connections.userMappingsList': tenant(403),
-  'connections.userMappingsCreate': tenant(403),
-  'connections.userMappingsRemove': tenant(403),
-  'connections.providerUsers': tenant(403),
   'projectConnections.list': tenant(403),
   'projectConnections.connect': tenant(403),
   'projectConnections.requestsCreate': tenant(403),
@@ -1218,7 +1234,7 @@ describe('denial table over every route, stream and terminal', () => {
       'platform.grantAdmin': { email: 'dt-spare@dev.local' },
       'projects.create': { connectionId: connA, repoPath: 'dev/p-denied', triggerMode: 'webhook' },
       'projects.update': { pollIntervalSeconds: 600 },
-      'connections.userMappingsCreate': { providerUserId: '4242', userId: spareId },
+      'projectConnections.userMappingsCreate': { providerUserId: '4242', userId: spareId },
       'agents.create': { provider: 'claude', name: 'Denied agent' },
       'agents.update': { name: 'Denied rename' },
       'agents.put': { model: 'claude-opus-4-1', timeoutSeconds: 3600 },

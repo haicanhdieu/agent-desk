@@ -10,9 +10,7 @@ import {
   type ProjectConnectionItemDto,
   type BoardDto,
   type ProviderDto,
-  type ReconnectRequest,
   type RepoDto,
-  type ReconnectResponse,
   type SideTarget,
 } from '@agentdesk/contracts';
 import type { RequestHandler } from 'msw';
@@ -108,27 +106,6 @@ export function connectWithForm(
   return row;
 }
 
-/** `POST /api/connections/:connectionId/reconnect`: a redirect to the provider, or the connection working again. */
-export function reconnectConnection(orgId: string, connectionId: string, body: ReconnectRequest): ReconnectResponse {
-  const row = mockDb.state.connections.find((c) => c.id === connectionId && c.orgId === orgId);
-  if (!row) throw notFound('Connection');
-  const provider = providerOf(row.provider);
-  if (!provider) throw invalid('/connectionId', `${row.provider} is not installed on this deployment.`);
-  const method = provider.connect.find((m) => m.id === (body.method ?? row.method?.id));
-  if (!method) throw invalid('/method', `${provider.displayName} has no such way to connect.`);
-  if (method.kind === 'redirect' && row.method === null && body.method !== undefined) {
-    // Mirrors the API's legacy repair rule (it skips the plugin confirmation): a connection saved before the
-    // provider-plugin change gets its method and its webhooks; its health stays as it is.
-    row.method = { id: method.id, label: method.label };
-    row.webhook = { delivery: 'app_level', available: true, reason: null };
-    return { kind: 'connected', connection: row };
-  }
-  if (method.kind === 'redirect') return { kind: 'redirect', url: `https://${provider.id}.invalid/reconnect` };
-  checkedForm(provider, { method: method.id, fields: body.fields ?? {} });
-  row.health = 'working';
-  return { kind: 'connected', connection: row };
-}
-
 /**
  * Scenario `connections-uninstalled-provider` (TC-6.4): the org has a Trello connection, and Trello is gone from the
  * providers the deployment serves. Its projects keep their history; the connection reads Unavailable.
@@ -209,16 +186,9 @@ export function applyBoardSetupScenario(name: BoardSetupScenario): void {
   }
 }
 
-const boardParams = z.object({ connectionId: z.string() });
-
 /** What the boards of each setup connection list, and for `board-webhook-only` a Jira that offers webhook only. */
 export function boardSetupOverrides(name: BoardSetupScenario): RequestHandler[] {
-  const handlers = [
-    routeHandler('connections.boards', async (_request, params) => {
-      const { connectionId } = boardParams.parse(params);
-      return jsonResponse(boardFixtures[connectionId] ?? []);
-    }),
-  ];
+  const handlers: RequestHandler[] = [];
   if (name === 'board-webhook-only') {
     const served = providerFixtures.map((p) => (p.id === 'jira' ? { ...p, intake: ['webhook' as const] } : p));
     handlers.push(routeHandler('providers.list', async () => jsonResponse(served)));

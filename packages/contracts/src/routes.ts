@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { Provider } from './enums';
 import { AuditEntryDto } from './schemas/audit';
 import { SignInMethodsDto } from './schemas/auth-methods';
 import {
@@ -54,17 +53,12 @@ import {
 } from './schemas/agents';
 import {
   BoardDto,
-  ConnectFormRequest,
   ConnectionDto,
   ConnectionRequestBody,
   ConnectStartResponse,
   CredentialUpdateRequest,
-  InstallRequest,
-  InstallResponse,
   ProjectConnectFormRequest,
   ProjectConnectionItemDto,
-  ReconnectRequest,
-  ReconnectResponse,
   RepoDto,
 } from './schemas/connections';
 import { ProviderDto } from './schemas/providers';
@@ -146,7 +140,6 @@ export interface RouteDef {
   response: z.ZodType;
 }
 
-const connectionParams = z.object({ connectionId: z.uuid() });
 const projectParams = z.object({ projectId: z.uuid() });
 const projectConnectionParams = z.object({ projectId: z.uuid(), connectionId: z.uuid() });
 const projectMemberParams = z.object({ projectId: z.uuid(), userId: MemberUserId });
@@ -171,82 +164,6 @@ export const routes = {
   },
   providers: {
     list: { method: 'GET', path: '/api/providers', response: z.array(ProviderDto) },
-  },
-  connections: {
-    list: { method: 'GET', path: '/api/connections', response: z.array(ConnectionDto) },
-    install: {
-      method: 'POST',
-      path: '/api/connections/:provider/install',
-      params: z.object({ provider: Provider }),
-      body: InstallRequest,
-      response: InstallResponse,
-    },
-    /** 201: connects with a form method (the person's fields, e.g. a token); the secret goes to the SecretStore. */
-    connectForm: {
-      method: 'POST',
-      path: '/api/connections/:provider',
-      params: z.object({ provider: Provider }),
-      body: ConnectFormRequest,
-      response: ConnectionDto,
-    },
-    reconnect: {
-      method: 'POST',
-      path: '/api/connections/:connectionId/reconnect',
-      params: z.object({ connectionId: z.uuid() }),
-      body: ReconnectRequest,
-      response: ReconnectResponse,
-    },
-    boards: {
-      method: 'GET',
-      path: '/api/connections/:connectionId/boards',
-      params: z.object({ connectionId: z.uuid() }),
-      response: z.array(BoardDto),
-    },
-    /**
-     * 201: links the installations the caller's own provider account can already see (the app was installed before
-     * this org had a connection, so the provider never redirects back). Returns the org's connections; idempotent.
-     */
-    sync: {
-      method: 'POST',
-      path: '/api/connections/:provider/sync',
-      params: z.object({ provider: Provider }),
-      response: z.array(ConnectionDto),
-    },
-    repos: {
-      method: 'GET',
-      path: '/api/connections/:connectionId/repos',
-      params: z.object({ connectionId: z.uuid() }),
-      response: z.array(RepoDto),
-    },
-    userMappingsList: {
-      method: 'GET',
-      path: '/api/connections/:connectionId/user-mappings',
-      params: connectionParams,
-      query: PageQuery,
-      response: UserMappingsPage,
-    },
-    /** 201. Errors carry a machine code in `errors[].detail`: user_not_member, already_mapped, provider_user_unmappable, provider_user_not_found. */
-    userMappingsCreate: {
-      method: 'POST',
-      path: '/api/connections/:connectionId/user-mappings',
-      params: connectionParams,
-      body: CreateUserMappingRequest,
-      response: UserMappingDto,
-    },
-    userMappingsRemove: {
-      method: 'DELETE',
-      path: '/api/connections/:connectionId/user-mappings/:mappingId',
-      params: z.object({ connectionId: z.uuid(), mappingId: z.uuid() }),
-      response: empty,
-    },
-    /** At most 50 provider users matching `search`; not paged. */
-    providerUsers: {
-      method: 'GET',
-      path: '/api/connections/:connectionId/provider-users',
-      params: connectionParams,
-      query: ProviderUsersQuery,
-      response: ProviderUsersResponse,
-    },
   },
   /** A project's own connections; every route is guarded at project level (ADR-0036, amended by ADR-0052). */
   projectConnections: {

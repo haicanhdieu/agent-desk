@@ -207,10 +207,6 @@ describe('MSW handlers cover the contract', () => {
   it('serves every GET route through its response schema', async () => {
     const run = runFixtures.find((r) => r.projectId === P && r.number === 62);
     if (!run) throw new Error('fixture run 62 missing');
-    await expect(api.connections.list()).resolves.toHaveLength(3);
-    await expect(api.connections.repos({ params: { connectionId: ids.connection.dev } })).resolves.toContainEqual(
-      expect.objectContaining({ repoPath: 'dev/demo' }),
-    );
     expect((await api.projects.list()).items.map((p) => p.name)).toEqual([
       'invoicer-api',
       'invoicer-web',
@@ -297,56 +293,9 @@ describe('providers and connections handlers (Connections page)', () => {
     expect(list.find((p) => p.id === 'jira')?.connect).toHaveLength(1);
   });
 
-  it('connects with a form method: the connection shows its account, method and who it acts as, never the secret', async () => {
-    const made = await api.connections.connectForm({
-      params: { provider: 'jira' },
-      body: {
-        method: 'api-token',
-        fields: { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev', token: 'tok-1234' },
-      },
-    });
-    expect(made).toMatchObject({
-      provider: 'jira',
-      accountName: 'harbor-labs.atlassian.net',
-      health: 'working',
-      actingAs: 'kim.hale@harborlabs.dev',
-      method: { id: 'api-token', label: 'API token' },
-    });
-    expect(JSON.stringify(made)).not.toContain('tok-1234');
-    const listed = await api.connections.list();
-    expect(listed.map((c) => c.id)).toContain(made.id);
-  });
-
-  it('refuses a form connect with a missing field: 422 with a pointer for each one', async () => {
-    const refused = await rejection(
-      api.connections.connectForm({
-        params: { provider: 'jira' },
-        body: { method: 'api-token', fields: { siteUrl: 'your-team', email: '', token: '' } },
-      }),
-    );
-    expect(refused.status).toBe(422);
-    expect(refused.errors?.map((e) => e.pointer)).toEqual(['/fields/siteUrl', '/fields/email', '/fields/token']);
-  });
-
-  it('reconnects a connection that needs it with a form method: it works again', async () => {
-    const made = await api.connections.connectForm({
-      params: { provider: 'trello' },
-      body: { method: 'api-key', fields: { key: 'k', token: 't' } },
-    });
-    mockDb.state.connections = mockDb.state.connections.map((c) =>
-      c.id === made.id ? { ...c, health: 'needs_reconnect' as const } : c,
-    );
-    const answer = await api.connections.reconnect({
-      params: { connectionId: made.id },
-      body: { method: 'api-key', fields: { key: 'k2', token: 't2' } },
-    });
-    expect(answer).toMatchObject({ kind: 'connected', connection: { id: made.id, health: 'working' } });
-  });
-
   it('the connections-uninstalled-provider scenario keeps a Trello connection while Trello is gone from the providers', async () => {
     scenarios.connectionsUninstalledProvider();
-    const listed = await api.connections.list();
-    expect(listed.find((c) => c.provider === 'trello')).toMatchObject({ health: 'unavailable' });
+    expect(mockDb.state.connections.find((c) => c.provider === 'trello')).toMatchObject({ health: 'unavailable' });
     const providers = await api.providers.list();
     expect(providers.map((p) => p.id)).not.toContain('trello');
     expect(providers.map((p) => p.id)).toContain('github');
@@ -731,22 +680,6 @@ describe('MSW handler semantics', () => {
     expect(res.status).toBe(400);
   });
 
-  it('connections.sync fails as the scenario says (409 reconnect, 503 later) until the GitHub sign-in clears it', async () => {
-    scenarios.githubSync('reauth');
-    const reauth = await rejection(api.connections.sync({ params: { provider: 'github' } }));
-    expect([reauth.status, reauth.type]).toEqual([409, 'urn:agentdesk:problem:provider-reauthorization-required']);
-    scenarios.githubSync('unavailable');
-    const later = await rejection(api.connections.sync({ params: { provider: 'github' } }));
-    expect([later.status, later.type]).toEqual([503, 'urn:agentdesk:problem:provider-unavailable']);
-    scenarios.githubSync('reauth');
-    await fetch('http://localhost:3000/auth/sign-in/social', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ provider: 'github', callbackURL: '/' }),
-    });
-    expect(await api.connections.sync({ params: { provider: 'github' } })).toBeInstanceOf(Array);
-  });
-
   it('creates, updates and deletes rules with a 409 on a duplicate command', async () => {
     const created = await api.rules.create({
       params: { projectId: P },
@@ -834,9 +767,7 @@ describe('MSW handler semantics', () => {
     expect(agent.id).toBe(ids.created(2));
   });
 
-  it('lists the boards of the seeded GitHub connection; a project is created with neither a repository nor a board', async () => {
-    const boards = await api.connections.boards({ params: { connectionId: ids.connection.harbor } });
-    expect(boards.map((b) => b.path)).toContain('harbor-labs/invoicer-web');
+  it('a project is created with neither a repository nor a board', async () => {
     const p = await api.projects.create({ body: { triggerMode: 'webhook' } });
     expect(p).toMatchObject({ repoPath: null, boardPath: null, codeConnectionId: null, boardConnectionId: null });
   });

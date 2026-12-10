@@ -1,17 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Inject,
-  NotFoundException,
-  Param,
-  Post,
-  Put,
-  Query,
-  Res,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -46,43 +33,6 @@ const CALLBACK_PATH = 'api/connections/:provider/callback';
 @Controller()
 export class ConnectionsController {
   constructor(@Inject(ConnectionsService) private readonly service: ConnectionsService) {}
-
-  // The org-level connection routes are retired: a connection belongs to a project. They stay mounted, each behind its
-  // own guard entry, and answer 404 until Task 23 removes them from the route table.
-  @Get(routePath(routes.connections.list))
-  retiredList(): never {
-    throw new NotFoundException();
-  }
-
-  @Post(routePath(routes.connections.install))
-  retiredInstall(): never {
-    throw new NotFoundException();
-  }
-
-  @Post(routePath(routes.connections.sync))
-  retiredSync(): never {
-    throw new NotFoundException();
-  }
-
-  @Post(routePath(routes.connections.connectForm))
-  retiredConnectForm(): never {
-    throw new NotFoundException();
-  }
-
-  @Post(routePath(routes.connections.reconnect))
-  retiredReconnect(): never {
-    throw new NotFoundException();
-  }
-
-  @Get(routePath(routes.connections.repos))
-  retiredRepos(): never {
-    throw new NotFoundException();
-  }
-
-  @Get(routePath(routes.connections.boards))
-  retiredBoards(): never {
-    throw new NotFoundException();
-  }
 
   @Get(routePath(routes.projectConnections.list))
   projectList(

@@ -27,14 +27,7 @@ const orgAdmin = (...anyOf: Permission[]): RouteAccess => ({ scope: 'org-admin',
 const platform = (permission: PlatformPermission): RouteAccess => ({ scope: 'platform', permission });
 
 export const routeAccess: Record<RouteKey, RouteAccess> = {
-  'connections.list': org('connection:read'),
-  'connections.install': org('connection:create'),
-  'connections.sync': org('connection:create'),
-  'connections.repos': org('connection:read'),
   'providers.list': { scope: 'user' },
-  'connections.connectForm': org('connection:create'),
-  'connections.reconnect': org('connection:create'),
-  'connections.boards': org('connection:read'),
   'projectConnections.list': project('connection:read'),
   'projectConnections.connect': project('connection:create'),
   'projectConnections.requestsCreate': project('connection:create'),
@@ -165,8 +158,4 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'resources.orgResourceAllocationsList': org('resource-allocation:read'),
   'resources.orgResourceAllocationsUpdate': org('resource-allocation:update'),
   'resources.projectResources': project('project:update'),
-  'connections.userMappingsList': org('connection-user-mapping:read'),
-  'connections.userMappingsCreate': org('connection-user-mapping:create'),
-  'connections.userMappingsRemove': org('connection-user-mapping:delete'),
-  'connections.providerUsers': org('connection-user-mapping:create'),
 };

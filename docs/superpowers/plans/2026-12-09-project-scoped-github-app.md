@@ -953,11 +953,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 
 - Produces: the `connections` group is gone from `routes`; the 11 retired keys leave `routeAccess` (142 → 131); the org handlers, `sync` and the GitHub installation linking are removed; the web's org `connectionsKey`/`connectionsQuery`, org mutations, org MSW handlers and `githubSync.ts` are removed; the callback stays registered by `route-entry.ts`. Local specs and `helpers.ts` call the project routes mechanically; the rewritten access cases (connections.spec TC-3.3, connections-sync-access) keep their strength; no new local case.
 
-- [ ] **Step 1: Write failing tests.** `authz.int.test.ts`: BR-23 `each retired org path answers 404`. `route-access.test.ts`: 131 keys.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/contracts test -- route` and `pnpm --filter @agentdesk/api test:integration -- authz`; expect FAIL.
-- [ ] **Step 3: Implement** the removals and the mechanical local-spec updates.
-- [ ] **Step 4: Run** the Step 2 commands, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/web typecheck`; with the stack up, `pnpm --filter @agentdesk/web exec playwright test e2e/local/connections.spec.ts e2e/local/trigger-mode.spec.ts` (if the stack cannot start, say so in the PR and list the specs as written, not run); expect PASS.
-- [ ] **Step 5: Commit** `refactor(api): retire org connection routes`.
+- [x] **Step 1: Write failing tests.** `authz.int.test.ts`: BR-23 `each retired org path answers 404`. `route-access.test.ts`: 131 keys.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/contracts test -- route` and `pnpm --filter @agentdesk/api test:integration -- authz`; expect FAIL.
+- [x] **Step 3: Implement** the removals and the mechanical local-spec updates.
+- [x] **Step 4: Run** the Step 2 commands, `pnpm --filter @agentdesk/api typecheck`, `pnpm --filter @agentdesk/web typecheck`; with the stack up, `pnpm --filter @agentdesk/web exec playwright test e2e/local/connections.spec.ts e2e/local/trigger-mode.spec.ts` (if the stack cannot start, say so in the PR and list the specs as written, not run); expect PASS.
+- [x] **Step 5: Commit** `refactor(api): retire org connection routes`.
 
 ### Task 24: ADR 0052 and docs
 
