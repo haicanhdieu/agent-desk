@@ -702,7 +702,9 @@ describe('sectionViewOf state', () => {
   if (first === undefined) throw new Error('no project fixture');
   const harbor = first.codeConnectionId;
   if (harbor === null) throw new Error('fixture has no connection');
-  const items = connectionFixtures.filter((c) => c.id === harbor);
+  const items = connectionFixtures
+    .filter((c) => c.id === harbor)
+    .map((c) => ({ ...c, usedBy: { code: true, board: first.boardConnectionId === c.id } }));
   const unset = { ...first, repoPath: null, boardPath: null, codeConnectionId: null, boardConnectionId: null };
 
   it.each([

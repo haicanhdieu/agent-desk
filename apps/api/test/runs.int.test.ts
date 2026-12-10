@@ -2065,10 +2065,21 @@ describe('run controls by role, scope and ownership', () => {
         method: 'POST',
         url: '/api/projects',
         headers: { cookie: alice },
-        payload: { connectionId: await installFake(t, alice), repoPath: 'dev/p-0', triggerMode: 'polling' },
+        payload: { triggerMode: 'polling', codeTriggerMode: 'polling' },
       });
       if (res.statusCode !== 201) throw new Error(`polling project create failed: ${res.body}`);
       pollingId = (res.json() as { id: string }).id;
+      // BR-22: a new project has no sides; the repository is set on its own, on a Polling side.
+      const set = await t.app.inject({
+        method: 'PATCH',
+        url: `/api/projects/${pollingId}`,
+        headers: { cookie: alice },
+        payload: {
+          repository: { connectionId: await installFake(t, alice, pollingId), path: 'dev/p-0' },
+          codeTriggerMode: 'polling',
+        },
+      });
+      if (set.statusCode !== 200) throw new Error(`polling project repository failed: ${set.body}`);
       const scope = { type: 'project' as const, projectIds: [pollingId] };
       pollMember = await inviteAndLogin(t, orgId, 'rbac-poll-b', 'member', scope);
       pollViewer = await inviteAndLogin(t, orgId, 'rbac-poll-v', 'viewer', scope);
