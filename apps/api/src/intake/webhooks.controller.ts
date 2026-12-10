@@ -142,7 +142,9 @@ export class WebhooksController {
     });
     if (parsed === null) return { outcome: 'ignored' };
     if (parsed.event.externalId !== bound.row.externalId) throw new UnauthorizedException('Invalid signature');
-    return this.intakeEvent(provider, parsed, reply, orgId.data, bound.row.ownerProjectId ?? undefined);
+    // A connection with no owner project has no project to route to: never drop the filter and widen the match.
+    if (!bound.row.ownerProjectId) return { outcome: 'ignored' };
+    return this.intakeEvent(provider, parsed, reply, orgId.data, bound.row.ownerProjectId);
   }
 
   private async intakeEvent(

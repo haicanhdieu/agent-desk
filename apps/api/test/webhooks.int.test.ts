@@ -789,6 +789,22 @@ describe('POST /webhooks/:provider/:orgId/:connectionId', () => {
     }
   });
 
+  it('a connection with no owner project starts nothing: the project filter never falls open (R2-4)', async () => {
+    t.temporal.reset();
+    const before = await admin.query('select owner_project_id from connections where id = $1', [connectionId]);
+    const owner = (before.rows[0] as { owner_project_id: string | null }).owner_project_id;
+    await admin.query('update connections set owner_project_id = null where id = $1', [connectionId]);
+    try {
+      const d = await delivery();
+      const res = await d.send();
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ outcome: 'ignored' });
+      expect(t.temporal.callsOfKind('start')).toHaveLength(0);
+    } finally {
+      await admin.query('update connections set owner_project_id = $1 where id = $2', [owner, connectionId]);
+    }
+  });
+
   it("a delivery for another org's connection id answers 401 or 404 and starts nothing", async () => {
     t.temporal.reset();
     await secrets.put(connectionWebhookSecretName(none, connectionId), { secret: CONNECTION_SECRET });

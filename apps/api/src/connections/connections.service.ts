@@ -446,18 +446,23 @@ export class ConnectionsService {
       });
       if (setup) await this.host.deleteConnectSetup(orgId, projectId, providerId);
       // BR-37: the project's audit shows the connect. Ids and names only, never a value.
-      await withOrg(this.db, orgId, (tx) =>
-        writeAuditEntry(tx, {
-          orgId,
-          actorUserId: userId,
-          actorKind: 'member',
-          action: 'connection.connected',
-          targetType: 'connection',
-          targetId: row.id,
-          payload: { provider: providerId, method: method.id, reconnect: identity.connectionId !== undefined },
-          projectIds: [projectId],
-        }),
-      );
+      // The connection is already saved and the setup Secret gone: a failed audit write must not turn that into a 500.
+      try {
+        await withOrg(this.db, orgId, (tx) =>
+          writeAuditEntry(tx, {
+            orgId,
+            actorUserId: userId,
+            actorKind: 'member',
+            action: 'connection.connected',
+            targetType: 'connection',
+            targetId: row.id,
+            payload: { provider: providerId, method: method.id, reconnect: identity.connectionId !== undefined },
+            projectIds: [projectId],
+          }),
+        );
+      } catch (e) {
+        this.logger.error(`connect audit write failed provider=${providerId} connectionId=${row.id} code=${codeOf(e)}`);
+      }
       return `${page}?connected=${encodeURIComponent(providerId)}&connection=${row.id}`;
     } catch (e) {
       if (e instanceof ConnectRefused) {
