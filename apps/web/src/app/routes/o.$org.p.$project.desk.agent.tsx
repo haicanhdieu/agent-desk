@@ -287,7 +287,7 @@ function DeskAgentPage() {
     if (total !== undefined) mappingCounts[id] = total;
   });
   const sectionOf = (side: TriggerSide) =>
-    sectionViewOf(project, connectionList, side, providers.data ?? [], mappingCounts);
+    sectionViewOf(project, connectionList, side, providers.data ?? [], mappingCounts, connection);
 
   // The picker lists the chosen connection's repositories or boards, once it is open and the connection works.
   const listable = (side: TriggerSide) => {
@@ -425,7 +425,8 @@ function DeskAgentPage() {
       forgetChange(side);
       setChanging((prev) => prev.filter((s) => s !== side));
     },
-    onRegisterAgain: () => undefined,
+    // Register again is Check now, relabelled: the API registers the hook again and answers with the new state.
+    onRegisterAgain: onCheckNow,
     onTriggerSave: (side: TriggerSide, next: Trigger) => saveSide(side, next),
     onSwitchToPolling,
   };

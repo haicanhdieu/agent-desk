@@ -237,6 +237,31 @@ describe('Repository and board destination, trigger mode per side', () => {
     await waitFor(() => expect(sent[0]?.body).toEqual({ triggerMode: 'polling', pollIntervalSeconds: 600 }));
   });
 
+  it('Register again on a failed Webhook side asks the API to check, then the warning clears (TC-41.1)', async () => {
+    let registered = false;
+    serveConnection(() =>
+      sideDto({
+        registration: registered
+          ? { status: 'registered', reason: null, checkedAt: '2026-11-12T14:05:00.000Z' }
+          : { status: 'failed', reason: 'no_permission', checkedAt: '2026-11-12T14:00:00.000Z' },
+        code: null,
+      }),
+    );
+    let asked = 0;
+    server.use(
+      routeHandler('projects.pollNow', async () => {
+        asked += 1;
+        registered = true;
+        return new Response(null, { status: 202 });
+      }),
+    );
+    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    expect(await screen.findByText('GitHub: hook is not working')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Register again' }));
+    await waitFor(() => expect(screen.queryByText('GitHub: hook is not working')).not.toBeInTheDocument());
+    expect(asked).toBe(1);
+  });
+
   it('a 400 with /codeTriggerMode shows the error under the Repository row and restores the saved mode', async () => {
     serveConnection(() => ({ ...sideDto(), code: pollingSide() }));
     const { user } = await open(
@@ -276,7 +301,7 @@ describe('Repository and board destination, trigger mode per side', () => {
       code: null,
     }));
     await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
-    expect(await screen.findByText('No webhook on GitHub')).toBeInTheDocument();
+    expect(await screen.findByText('GitHub: hook is not working')).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Polling' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Switch to polling' })).not.toBeInTheDocument();
   });
