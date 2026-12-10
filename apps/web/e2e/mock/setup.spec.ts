@@ -3,14 +3,31 @@ import { ids } from '../../src/mocks/dto/ids';
 import { triggerSideFixtures } from '../../src/mocks/dto/projects';
 import { ORG, answerJson, seedShell, startSignedOut } from './mock';
 
-// Step 1 picks from the org's default GitHub connection (harbor-labs): a repository no seeded project uses, and a board.
-const REPO = 'harbor-labs/payments-ledger';
-const BOARD = 'harbor-labs/invoicer-web';
+/**
+ * Step 1 asks for the project's name only (BR-22): creating the project opens its Repository and board page, and the
+ * wizard goes on from the project list ("Resume setup for <name>"). The mock keeps a project until the page reloads, so
+ * the way back to the wizard is in-app.
+ */
+async function createProject(page: Page, name = 'demo') {
+  await page.getByRole('textbox', { name: 'Project name' }).fill(name);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page).toHaveURL(/\/p\/[0-9a-f-]+\/desk\/agent\?tab=github$/);
+}
 
-/** Step 1's two pickers: the repository and the board each list their own radios, so each pick stays in its group. */
-async function pickRepoAndBoard(page: Page) {
-  await page.getByRole('radiogroup', { name: 'Repository' }).getByRole('radio', { name: REPO }).check();
-  await page.getByRole('radiogroup', { name: 'Board' }).getByRole('radio', { name: BOARD }).check();
+async function resumeSetup(page: Page, name = 'demo') {
+  await page
+    .getByRole('link', { name: /all projects/i })
+    .first()
+    .click();
+  await page.getByRole('link', { name: `Resume setup for ${name}` }).click();
+  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
+}
+
+/** From a new wizard: name the project, create it, and come back to step 2, the agent. */
+async function openAgentStep(page: Page) {
+  await page.goto(`/o/${ORG}/projects/new/repo`);
+  await createProject(page);
+  await resumeSetup(page);
 }
 
 test('sign in with GitHub, set up a project in five steps and land on its runs', async ({ page }) => {
@@ -21,12 +38,11 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
   await expect(page).toHaveURL(/\/sign-in\?redirect=/);
   await page.getByRole('link', { name: 'Sign in with GitHub' }).click();
 
-  // Step 1: repository and trigger.
-  await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
+  // Step 1: the name only. The project opens on Repository and board; the wizard goes on from the project list.
+  await expect(page.getByRole('heading', { name: 'Name your project', level: 1 })).toBeVisible();
   await expect(page.getByText('Step 1 of 5')).toBeVisible();
-  await page.getByRole('textbox', { name: 'Project name' }).fill('demo');
-  await pickRepoAndBoard(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await createProject(page);
+  await resumeSetup(page);
 
   // Step 2: the agent (nothing is picked on a first visit).
   await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
@@ -40,10 +56,12 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
   await expect(page.getByText('Step 3 of 5, optional')).toBeVisible();
   await page.getByRole('button', { name: 'Save and continue' }).click();
 
-  // Step 4: skill templates (both picked by default).
+  // Step 4: skill templates (both picked by default). The project has no repository yet, so committing them is refused.
   await expect(page.getByRole('heading', { name: 'Start from skill templates', level: 1 })).toBeVisible();
   await expect(page.getByText('Step 4 of 5, optional')).toBeVisible();
   await page.getByRole('button', { name: 'Commit 2 skills and continue' }).click();
+  await expect(page.getByText('This project has no repository connected.')).toBeVisible();
+  await page.getByRole('button', { name: 'Skip' }).click();
 
   // Step 5: the first rule (prefilled /code-build plus the /code-review follow-up).
   await expect(page.getByRole('heading', { name: 'Add your first rule', level: 1 })).toBeVisible();
@@ -55,8 +73,7 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
   await expect(page.getByRole('heading', { name: 'Trigger your first run from GitHub', level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/\/new\/ready\?project=/);
   const summary = page.getByRole('main');
-  await expect(summary.getByRole('definition').filter({ hasText: REPO })).toBeVisible();
-  await expect(summary.getByRole('definition').filter({ hasText: 'code-build, code-review' })).toBeVisible();
+  await expect(summary.getByRole('definition').filter({ hasText: '/code-build' })).toBeVisible();
 
   // The saved script was never tested: a warning, not a block.
   await expect(page.getByText('The setup script has not passed a test yet')).toBeVisible();
@@ -72,9 +89,7 @@ test('sign in with GitHub, set up a project in five steps and land on its runs',
 });
 
 test('a failing setup test warns on the Ready step and does not block going to runs', async ({ page }) => {
-  await page.goto(`/o/${ORG}/projects/new/repo`);
-  await pickRepoAndBoard(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await openAgentStep(page);
   await page.getByRole('radio', { name: 'Claude Code' }).check();
   await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -99,9 +114,7 @@ test('a failing setup test warns on the Ready step and does not block going to r
 });
 
 test('skipping the workspace, skills and first rule steps still finishes setup', async ({ page }) => {
-  await page.goto(`/o/${ORG}/projects/new/repo`);
-  await pickRepoAndBoard(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await openAgentStep(page);
   await page.getByRole('radio', { name: 'Claude Code' }).check();
   await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -164,14 +177,12 @@ const progress = (page: Page) => page.getByRole('complementary', { name: 'Setup 
 async function startWizard(page: Page) {
   await page.goto(`/o/${ORG}/projects`);
   await page.getByRole('link', { name: 'New project' }).click();
-  await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Name your project', level: 1 })).toBeVisible();
 }
 
 async function saveRepoAndAgent(page: Page) {
-  await page.getByRole('textbox', { name: 'Project name' }).fill('demo');
-  await pickRepoAndBoard(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
+  await createProject(page);
+  await resumeSetup(page);
   await page.getByRole('radio', { name: 'Claude Code' }).check();
   await page.getByRole('textbox', { name: 'Token' }).fill('sk-ant-oat01-e2e-not-a-real-token');
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -201,9 +212,10 @@ test.describe('BR-36: the stepper replaces the side menu', () => {
     await collapseMenu(page).click();
     await expect(expandMenu(page)).toBeVisible();
     await page.getByRole('link', { name: 'New project' }).click();
-    await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Name your project', level: 1 })).toBeVisible();
     await expect(progress(page)).toBeVisible();
-    for (const label of ['Connect repository', 'Add agent', 'Prepare workspace', 'Add skills', 'Add first rule']) {
+    await expect(progress(page).getByText('Connect repository')).toHaveCount(0);
+    for (const label of ['Add agent', 'Prepare workspace', 'Add skills', 'Add first rule']) {
       await expect(progress(page).getByRole('listitem').filter({ hasText: label })).toBeVisible();
     }
     await expect(expandMenu(page)).toHaveCount(0);
@@ -245,10 +257,8 @@ test.describe('BR-37: Exit setup', () => {
     await expect(page.getByRole('heading', { name: 'Add your agent', level: 1 })).toBeVisible();
     await expect(page.getByRole('radio', { name: 'Claude Code' })).toBeChecked();
     await page.getByRole('link', { name: 'Back' }).click();
-    await expect(page.getByRole('heading', { name: 'Connect a repository', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Name your project', level: 1 })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('demo');
-    await expect(page.getByRole('radiogroup', { name: 'Repository' }).getByRole('radio', { name: REPO })).toBeChecked();
-    await expect(page.getByRole('radiogroup', { name: 'Board' }).getByRole('radio', { name: BOARD })).toBeChecked();
   });
 
   test('TC-37.2: at 1024 Exit setup is in the stepper column once, the label is above the title, and there is no header row', async ({
@@ -261,7 +271,7 @@ test.describe('BR-37: Exit setup', () => {
     const label = page.getByText('Step 1 of 5');
     await expect(label).toHaveCount(1);
     const labelBox = await label.boundingBox();
-    const titleBox = await page.getByRole('heading', { name: 'Connect a repository', level: 1 }).boundingBox();
+    const titleBox = await page.getByRole('heading', { name: 'Name your project', level: 1 }).boundingBox();
     expect(labelBox && titleBox && labelBox.y < titleBox.y).toBe(true);
     // The label is not on the same line as Exit setup: there is no header row.
     const exitBox = await exitSetup(page).boundingBox();
@@ -301,7 +311,8 @@ test.describe('BR-37: Exit setup', () => {
     await startWizard(page);
     await saveRepoAndAgent(page);
     await page.getByRole('button', { name: 'Save and continue' }).click();
-    await page.getByRole('button', { name: 'Commit 2 skills and continue' }).click();
+    // The new project has no repository yet, so the templates cannot be committed: skip them.
+    await page.getByRole('button', { name: 'Skip' }).click();
     await page.getByRole('button', { name: 'Save rules and finish' }).click();
     await expect(page.getByText('Project ready')).toBeVisible();
     await expect(page.getByText(/^Step \d of 5/)).toHaveCount(0);

@@ -889,9 +889,9 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 
 - Covers: `repo-board-sections.spec.ts` TC-6.1–TC-6.8 (BR-6), TC-17.1, TC-17.2 (BR-17), TC-18.1, TC-18.2 (BR-18), TC-19.1 (BR-19), TC-20.1, TC-20.2, TC-20.3, TC-20.5 (BR-20), TC-32.1 (BR-32), TC-41.1–TC-41.5 (BR-41), TC-42.1 (BR-42), TC-43.1 (BR-43), TC-46.1, TC-46.2 (BR-46), TC-47.1 (BR-47), TC-48.1, TC-48.2, TC-48.4, TC-48.5, TC-48.6 (BR-48), TC-50.1, TC-50.2 (BR-50), TC-51.1–TC-51.3 (BR-51), TC-52.1, TC-52.2 (BR-52), TC-53.1–TC-53.3 (BR-53); `setup-repo-board.spec.ts` TC-22.1, TC-22.2 (BR-22; the old repo-step cases are rewritten to the name-only wizard); `setup.spec.ts` drops the repo step.
 
-- [ ] **Step 1: Write** the cases, one `test()` per TC id.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/repo-board-sections.spec.ts e2e/mock/setup-repo-board.spec.ts e2e/mock/setup.spec.ts`; expect PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for Repository and board sections and the wizard`.
+- [x] **Step 1: Write** the cases, one `test()` per TC id.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web exec playwright test e2e/mock/repo-board-sections.spec.ts e2e/mock/setup-repo-board.spec.ts e2e/mock/setup.spec.ts`; expect PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for Repository and board sections and the wizard`.
 
 ### Task 22: E2E mock: roles, menus, notices and the retired org page
 
