@@ -10,7 +10,6 @@ import { mockDb } from './db';
 import { applyMockLists, MOCK_LISTS_KEY, mockListHandlers, parseMockLists } from './e2eLists';
 import { handlers, PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from './handlers';
 import { HOLD_KEY, holdHandlers, parseHoldConfig, type HeldRead, type ReadMode } from './holdScenarios';
-import { GITHUB_SYNC_SCENARIO_KEY, GithubSyncScenario } from './githubSync';
 import { PR_STATES_SCENARIO_KEY } from './prStates';
 import { PROFILE_SCENARIO_KEY, parseProfileScenario } from './profile';
 import {
@@ -287,22 +286,9 @@ function loadHold(): void {
   window.__mockRead = hold.setRead;
 }
 
-function loadGithubSync(): void {
-  try {
-    const raw = sessionStorage.getItem(GITHUB_SYNC_SCENARIO_KEY);
-    if (raw === null) return;
-    const parsed = GithubSyncScenario.safeParse(raw);
-    if (parsed.success) scenarios.githubSync(parsed.data);
-  } catch {
-    // Storage blocked: sync answers normally.
-  }
-}
-
 function saveAuth(): void {
   try {
     sessionStorage.setItem(AUTH_KEY, JSON.stringify(mockDb.auth));
-    // The GitHub sign-in reloads the page; once it has cleared the sync failure, the reload must not bring it back.
-    if (mockDb.state.githubSyncScenario === undefined) sessionStorage.removeItem(GITHUB_SYNC_SCENARIO_KEY);
   } catch {
     // Storage blocked: auth state just won't survive a reload.
   }
@@ -327,7 +313,6 @@ export function startMockWorker(opts: { quiet?: boolean } = {}): Promise<unknown
     loadAgents();
     loadPrStates();
     loadProfile();
-    loadGithubSync();
     loadSkillReview();
     loadSkillLinkGaps();
     // Runs in the terminal lifecycle states (pausing, crashed, resume failed, resumed), for the mocked e2e specs.

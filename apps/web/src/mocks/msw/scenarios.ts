@@ -1,7 +1,6 @@
 import type { RequestHandler } from 'msw';
 import { agentOverrides, applyAgentScenario, type AgentScenario } from './agentScenarios';
 import type { AgentModelsScenario } from './agentModels';
-import type { GithubSyncScenario } from './githubSync';
 import type { PrStatesScenario } from './prStates';
 import {
   applyBoardSetupScenario,
@@ -63,10 +62,6 @@ export const scenarios = {
   /** How `tickets.prStates` answers until the store resets; undefined is the normal answer. */
   prStates(scenario: PrStatesScenario | undefined): void {
     mockDb.state.prStatesScenario = scenario;
-  },
-  /** How `connections.sync` fails until the mocked GitHub sign-in runs; undefined is the normal answer. */
-  githubSync(scenario: GithubSyncScenario | undefined): void {
-    mockDb.state.githubSyncScenario = scenario;
   },
   /**
    * `connections-uninstalled-provider` (TC-6.4): the org has a Trello connection and Trello is no longer installed, so

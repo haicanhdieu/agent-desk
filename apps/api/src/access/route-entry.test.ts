@@ -27,7 +27,7 @@ describe('routeEntryFor', () => {
   it('maps the install callback to a user-scope entry: the project is only in the signed state', () => {
     expect(routeEntryFor('GET', '/api/connections/:provider/callback')).toEqual({
       kind: 'route',
-      key: 'connections.install',
+      key: 'projectConnections.requestsCreate',
       entry: { scope: 'user' },
     });
   });

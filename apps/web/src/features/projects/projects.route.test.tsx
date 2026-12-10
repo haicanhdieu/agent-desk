@@ -18,7 +18,7 @@ import { renderRoute } from '@/test/renderRoute';
 import { createElement, type ReactNode } from 'react';
 import { useReplaceCredential } from '../desk/agent.form';
 import { useSaveRule } from '../desk/mutations';
-import { useInstallConnection, useSaveAgentStep, useSaveRepoStep, useSaveRulesStep } from '../setup/mutations';
+import { useSaveAgentStep, useSaveRepoStep, useSaveRulesStep } from '../setup/mutations';
 
 describe('projects route', () => {
   it('lists the org projects linking to their runs, with connection status', async () => {
@@ -703,18 +703,6 @@ describe('checklist refresh after a step completes', () => {
     const { result } = renderHook(() => useReplaceCredential('acme', P1, agent.id), { wrapper });
     const before = count();
     await act(() => result.current.replace('oauth_token', 'sk-ant-oat-123'));
-    await refetchedPast(count, before);
-  });
-
-  it('BR-14: linking a code host connection refetches the checklist', async () => {
-    const { wrapper, count } = await setup();
-    const { result } = renderHook(() => useInstallConnection('acme'), { wrapper });
-    const connection = mockDb.state.connections.find((c) => c.orgId === ids.org.acme);
-    if (!connection) throw new Error('no connection');
-    mockDb.state.connections = mockDb.state.connections.filter((c) => c.id !== connection.id);
-    server.use(http.post(`*/api/connections/${connection.provider}/sync`, () => jsonResponse([connection])));
-    const before = count();
-    await act(() => result.current.mutateAsync(connection.provider));
     await refetchedPast(count, before);
   });
 });

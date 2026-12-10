@@ -368,10 +368,11 @@ describe('BR-27: the project list fails closed', () => {
   });
 });
 
-describe('BR-42: a project-scoped caller is refused the connection routes', () => {
-  it('gives an admin on P1 a 403 on the connection list and the repo list', async () => {
-    expect((await send('GET', '/api/connections', adm)).statusCode).toBe(403);
-    expect((await send('GET', `/api/connections/${connectionId}/repos`, adm)).statusCode).toBe(403);
+describe('BR-42: the org connection routes are gone and an org-level permission never comes from a project grant', () => {
+  it('gives an admin on P1 a 404 on the retired connection list and repo list, and a 403 on project create', async () => {
+    expect((await send('GET', '/api/connections', adm)).statusCode).toBe(404);
+    expect((await send('GET', `/api/connections/${connectionId}/repos`, adm)).statusCode).toBe(404);
+    expect((await send('POST', '/api/projects', adm, {})).statusCode).toBe(403);
   });
 });
 

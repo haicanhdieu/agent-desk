@@ -2,7 +2,6 @@ import { expect, type Locator, Page } from '@playwright/test';
 import { AGENT_MODELS_SCENARIO_KEY, type AgentModelsScenario } from '../../src/mocks/msw/agentModels';
 import { AGENT_SCENARIO_KEY, type AgentScenario } from '../../src/mocks/msw/agentScenarios';
 import { SKILL_LINK_GAPS_KEY, SKILL_REVIEW_KEY } from '../../src/mocks/msw/skillReview';
-import { GITHUB_SYNC_SCENARIO_KEY, type GithubSyncScenario } from '../../src/mocks/msw/githubSync';
 import { PR_STATES_SCENARIO_KEY, type PrStatesScenario } from '../../src/mocks/msw/prStates';
 import { PROFILE_SCENARIO_KEY, type ProfileScenario } from '../../src/mocks/msw/profile';
 import {
@@ -278,22 +277,6 @@ export async function seedProfile(page: Page, scenario: ProfileScenario): Promis
       sessionStorage.setItem(key, value);
     },
     [PROFILE_SCENARIO_KEY, scenario] as const,
-  );
-}
-
-/**
- * Makes `connections.sync` fail for this test until the page signs in with GitHub again (`reauth`: the stored GitHub
- * token is dead; `unavailable`: GitHub is down). Call before the first `page.goto`. The key is seeded once per tab,
- * so the reload that follows the GitHub sign-in does not bring the failure back.
- */
-export async function setGithubSync(page: Page, scenario: GithubSyncScenario): Promise<void> {
-  await page.addInitScript(
-    ([key, seededKey, value]) => {
-      if (sessionStorage.getItem(seededKey) !== null) return;
-      sessionStorage.setItem(seededKey, '1');
-      sessionStorage.setItem(key, value);
-    },
-    [GITHUB_SYNC_SCENARIO_KEY, 'agentdesk.e2e.githubSyncSeeded', scenario] as const,
   );
 }
 

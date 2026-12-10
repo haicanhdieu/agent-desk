@@ -71,13 +71,6 @@ const MEMBER_PLUS: Row = ['any', 'any', 'any', 'no'];
 const OWN_RUN: Row = ['any', 'any', 'own', 'no'];
 
 const MATRIX: Record<RouteKey, Row> = {
-  'connections.list': ADMINS,
-  'connections.install': ADMINS,
-  'connections.sync': ADMINS,
-  'connections.repos': ADMINS,
-  'connections.boards': ADMINS,
-  'connections.connectForm': ADMINS,
-  'connections.reconnect': ADMINS,
   'providers.list': ALL,
   'projects.list': ALL,
   'projects.create': ADMINS,
@@ -200,10 +193,6 @@ const MATRIX: Record<RouteKey, Row> = {
   'resources.orgResourceAllocationsList': ADMINS,
   'resources.orgResourceAllocationsUpdate': ADMINS,
   'resources.projectResources': ADMINS,
-  'connections.userMappingsList': ADMINS,
-  'connections.userMappingsCreate': ADMINS,
-  'connections.userMappingsRemove': ADMINS,
-  'connections.providerUsers': ADMINS,
   'projectConnections.list': ADMINS,
   'projectConnections.connect': ADMINS,
   'projectConnections.requestsCreate': ADMINS,

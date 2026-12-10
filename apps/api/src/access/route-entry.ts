@@ -10,7 +10,7 @@ export type RouteMatch = { kind: 'route'; key: RouteKey; entry: RouteAccess } | 
 const INSTALL_CALLBACK: { method: string; url: string; key: RouteKey; entry: RouteAccess } = {
   method: 'GET',
   url: '/api/connections/:provider/callback',
-  key: 'connections.install',
+  key: 'projectConnections.requestsCreate',
   entry: { scope: 'user' },
 };
 

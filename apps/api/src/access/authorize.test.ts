@@ -67,7 +67,6 @@ const table: [RouteKey, ...PreTarget[]][] = [
   // project-list: held somewhere
   ['projects.list', A, A, A, A, F],
   // org: held somewhere and can() at org scope
-  ['connections.list', F, F, F, A, F],
   ['projects.create', F, F, F, A, F],
   // project: held somewhere then the target is looked up
   ['runs.get', N, N, N, N, F],
@@ -98,7 +97,7 @@ describe('preTargetDecision', () => {
   );
 
   it('a project-scope grant does not satisfy an org-level permission', () => {
-    expect(preTargetDecision(entryOf('connections.list'), cast['project admin on P1']!)).toBe('forbidden');
+    expect(preTargetDecision(entryOf('projects.create'), cast['project admin on P1']!)).toBe('forbidden');
   });
 
   it('an own-only line counts as held somewhere for a project route', () => {
@@ -107,7 +106,7 @@ describe('preTargetDecision', () => {
 
   it('a grant whose lines are all unknown to the entry never allows', () => {
     const empty = access(grant('custom', ORG, []));
-    for (const key of ['projects.list', 'connections.list', 'runs.get', 'assignments.create'] as const) {
+    for (const key of ['projects.list', 'projects.create', 'runs.get', 'assignments.create'] as const) {
       expect(preTargetDecision(entryOf(key), empty)).toBe('forbidden');
     }
   });
