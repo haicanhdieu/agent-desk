@@ -1,4 +1,4 @@
-import { createVerify, generateKeyPairSync } from 'node:crypto';
+import { createVerify, generateKeyPairSync, type KeyObject } from 'node:crypto';
 import type { ConnectionContext, PluginDeps } from '@agentdesk/plugin-sdk';
 import { describe, expect, it } from 'vitest';
 import { GithubClient } from '../src/client';
@@ -8,7 +8,7 @@ const API = 'https://api.github.com';
 
 function keyPair(type: 'pkcs1' | 'pkcs8'): {
   pem: string;
-  publicKey: ReturnType<typeof generateKeyPairSync>['publicKey'];
+  publicKey: KeyObject;
 } {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   return { pem: privateKey.export({ type, format: 'pem' }).toString(), publicKey };
