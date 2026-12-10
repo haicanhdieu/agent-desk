@@ -108,7 +108,8 @@ export async function installFake(
   const install = ConnectStartResponse.parse(
     await ok(
       await who.api.post(`/api/projects/${projectId}/connection-requests`, {
-        data: { provider: 'fake', method: 'app' },
+        // The fake app method asks for an App ID and a private key before it starts (its manifest setup fields).
+        data: { provider: 'fake', method: 'app', setup: { appId: '1', privateKey: 'fake-private-key' } },
         ...(headers ? { headers } : {}),
       }),
       201,

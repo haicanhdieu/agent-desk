@@ -1290,7 +1290,14 @@ export async function connectFake(
   }
   const start = ConnectStartResponse.parse(
     await ok(
-      await page.request.post(`/api/projects/${projectId}/connection-requests`, { data: { provider: 'fake', method } }),
+      await page.request.post(`/api/projects/${projectId}/connection-requests`, {
+        // The fake app method asks for an App ID and a private key before it starts (its manifest setup fields).
+        data: {
+          provider: 'fake',
+          method,
+          ...(method === 'app' ? { setup: { appId: '1', privateKey: 'fake-private-key' } } : {}),
+        },
+      }),
       201,
       `start fake ${method}`,
     ),
