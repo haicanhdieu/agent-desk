@@ -332,7 +332,11 @@ describe('a suspended org at the tenant guard', () => {
       payload: { organizationId: orgB },
     });
     expect(set.statusCode, set.body).toBe(200);
-    const state = signState(t.config.BETTER_AUTH_SECRET, { orgId: orgA, userId: await userIdOf(t, 'os-dual') });
+    const state = signState(t.config.BETTER_AUTH_SECRET, {
+      orgId: orgA,
+      userId: await userIdOf(t, 'os-dual'),
+      projectId: randomUUID(),
+    });
     const before = await withOrg(t.db, orgA, (tx) => tx.select({ id: connections.id }).from(connections));
     const res = await t.app.inject({
       method: 'GET',
@@ -346,7 +350,11 @@ describe('a suspended org at the tenant guard', () => {
 
   it('answers a non-member the plain 403 on an install callback whose state names the suspended org', async () => {
     const outsiderId = await userIdOf(t, 'os-outsider');
-    const state = signState(t.config.BETTER_AUTH_SECRET, { orgId: orgA, userId: outsiderId });
+    const state = signState(t.config.BETTER_AUTH_SECRET, {
+      orgId: orgA,
+      userId: outsiderId,
+      projectId: randomUUID(),
+    });
     const res = await t.app.inject({
       method: 'GET',
       url: `/api/connections/fake/callback?state=${encodeURIComponent(state)}`,
