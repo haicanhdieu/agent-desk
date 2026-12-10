@@ -67,6 +67,64 @@ export async function runBootSteps(
   await step({ db, secrets, log });
 }
 
+const UNREACHABLE_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ECONNRESET',
+]);
+
+/** True when the error says the database could not be reached at all (also inside an AggregateError). */
+function isUnreachable(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const { code, errors } = err as { code?: unknown; errors?: unknown };
+  if (typeof code === 'string' && UNREACHABLE_CODES.has(code)) return true;
+  return Array.isArray(errors) && errors.length > 0 && errors.every(isUnreachable);
+}
+
+/**
+ * Runs the boot steps before the API serves. With the database unreachable the API still comes up, so liveness never
+ * needs a database (the image smoke check); the steps are then retried until the database answers. Any other failure
+ * fails the boot.
+ */
+export async function runBootStepsOrDefer(
+  app: { get(token: symbol): unknown },
+  log: Logger,
+  step?: (d: { db: Db; secrets: SecretStore; log: Logger }) => Promise<unknown>,
+  retryMs = 5000,
+): Promise<{ deferred: boolean; stop(): void }> {
+  try {
+    await runBootSteps(app, log, step);
+    return { deferred: false, stop: () => undefined };
+  } catch (err) {
+    if (!isUnreachable(err)) throw err;
+    log.warn({ err }, 'database unreachable: boot steps deferred until it answers');
+  }
+  let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
+  const attempt = async (): Promise<void> => {
+    if (stopped) return;
+    try {
+      await runBootSteps(app, log, step);
+      log.info('deferred boot steps finished');
+      return;
+    } catch (err) {
+      log.warn({ err }, 'deferred boot steps failed, retrying');
+    }
+    if (!stopped) timer = setTimeout(() => void attempt(), retryMs).unref();
+  };
+  timer = setTimeout(() => void attempt(), retryMs).unref();
+  return {
+    deferred: true,
+    stop: () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    },
+  };
+}
+
 export async function createApp(): Promise<NestFastifyApplication> {
   const logger = createLogger();
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, createAdapter(), {
@@ -75,7 +133,11 @@ export async function createApp(): Promise<NestFastifyApplication> {
   configureApp(app, logger);
   app.enableShutdownHooks();
   try {
-    await runBootSteps(app, logger);
+    const boot = await runBootStepsOrDefer(app, logger);
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook('onClose', async () => boot.stop());
   } catch (err) {
     await app.close();
     throw err;
