@@ -873,6 +873,29 @@ describe('DeskAgent', () => {
       expect(onSwitchToPolling).toHaveBeenCalledWith('board');
     });
 
+    it('BR-41: a read-only view of a hook that is not working shows the warning and no action buttons', () => {
+      open(
+        panel({
+          board: {
+            ...set('board', 'Jira', 'harbor-labs', 'ACME'),
+            webhook: { reason: 'GitHub refused the hook' },
+            trigger: {
+              mode: 'webhook',
+              interval: '5 min',
+              modes: ['webhook', 'polling'],
+              registration: { status: 'failed', reason: 'GitHub refused the hook' },
+              readOnly: true,
+            },
+          },
+        }),
+      );
+      const brd = within(section('Board'));
+      expect(brd.getByText('Jira: hook is not working')).toBeInTheDocument();
+      expect(brd.getByText(/GitHub refused the hook/)).toBeInTheDocument();
+      expect(brd.queryByRole('button', { name: 'Register again' })).toBeNull();
+      expect(brd.queryByRole('button', { name: 'Switch to polling' })).toBeNull();
+    });
+
     it('BR-36: a section with nobody mapped says "No people mapped yet"', () => {
       open(
         panel({

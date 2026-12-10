@@ -24,7 +24,6 @@ import { agentsKey, deskQueries, rulesKey, skillsKey } from '../desk/queries';
 import { checklistKey } from '../onboarding/checklist';
 import { projectsListKey, projectsQueries } from '../projects/queries';
 import { setupQueries as scriptQueries, versionsKey } from '../setup-script/queries';
-import { pollSeconds } from './map';
 import { stepIndex } from './steps';
 import { SKILL_TEMPLATES } from './templates';
 
@@ -94,23 +93,6 @@ export interface GroupPick {
  * The trigger fields of the create or update body. The board's group, or the one group of a single connection, is
  * `triggerMode`/`pollIntervalSeconds`; the repository's own group (a different connection) is the `code…` pair.
  */
-export function triggerSettingsOf(
-  groups: readonly GroupPick[],
-): Pick<CreateProjectRequest, 'triggerMode' | 'pollIntervalSeconds' | 'codeTriggerMode' | 'codePollIntervalSeconds'> {
-  const board = groups.find((g) => g.side !== 'code');
-  const code = groups.find((g) => g.side === 'code');
-  return {
-    ...(board && {
-      triggerMode: board.mode,
-      ...(board.mode === 'polling' && { pollIntervalSeconds: pollSeconds(board.interval) }),
-    }),
-    ...(code && {
-      codeTriggerMode: code.mode,
-      ...(code.mode === 'polling' && { codePollIntervalSeconds: pollSeconds(code.interval) }),
-    }),
-  };
-}
-
 /** Step `repo`: creates the project (connection, repository, trigger mode), or updates it when revisited. */
 export function useSaveRepoStep(org: string) {
   const qc = useQueryClient();

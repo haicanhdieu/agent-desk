@@ -345,7 +345,9 @@ export function startProjectConnection(
       displayValues,
     });
   }
-  return { url: `https://${provider.id}.invalid/install` };
+  // A setup that names an App slug installs that App: the URL carries it, as the provider's own would.
+  const slug = (setup['slug'] ?? '').trim();
+  return { url: `https://${provider.id}.invalid/install${slug === '' ? '' : `/${encodeURIComponent(slug)}`}` };
 }
 
 /** `PUT /api/projects/:projectId/connections/:connectionId/credential`: a form connection works again. */
