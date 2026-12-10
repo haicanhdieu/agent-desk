@@ -371,6 +371,20 @@ test.describe('BR-12: no deployment App means needs reconnect', () => {
     await expect(section(page, 'Repository')).toContainText('Needs reconnect');
     await expect(section(page, 'Board')).toContainText('Needs reconnect');
   });
+
+  test('TC-12.2: Reconnect on the platform-App row opens the dialog on the empty App fields', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'platform-app-needs-reconnect');
+    await openConnections(page);
+    const row = connectedRegion(page)
+      .getByRole('listitem', { name: 'GitHub connection' })
+      .filter({ hasText: 'Needs reconnect' });
+    await row.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Connect GitHub' });
+    await expect(dialog.getByLabel('App ID')).toHaveValue('');
+    await expect(dialog.getByLabel('App slug')).toHaveValue('');
+    await expect(dialog.getByRole('button', { name: 'Continue to GitHub' })).toBeVisible();
+    await expect(dialog).not.toContainText('How should Agent Desk connect?');
+  });
 });
 
 test.describe('BR-16: a connection shows on this project only', () => {

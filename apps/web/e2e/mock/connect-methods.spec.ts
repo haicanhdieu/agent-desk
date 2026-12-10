@@ -77,8 +77,6 @@ test('a legacy GitHub connection (no saved method) is reconnected in place: the 
   await row.getByRole('button', { name: 'Actions for GitHub connection' }).click();
   await page.getByRole('button', { name: 'Reconnect' }).click();
   const dialog = page.getByRole('dialog', { name: 'Connect GitHub' });
-  await dialog.getByRole('radio', { name: /GitHub App/ }).check();
-  await dialog.getByRole('button', { name: 'Continue' }).click();
   await dialog.getByLabel('App ID').fill('12345');
   await dialog.getByLabel('App slug').fill('my-app');
   await dialog.getByLabel('Private key').setInputFiles({
