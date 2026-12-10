@@ -37,7 +37,7 @@ async function externalIdOf(id: string): Promise<string> {
 }
 
 async function healthOf(id: string): Promise<string | undefined> {
-  const res = await get('/api/connections');
+  const res = await get(`/api/projects/${projectId}/connections`);
   return (res.json() as { id: string; health: string }[]).find((c) => c.id === id)?.health;
 }
 
@@ -49,28 +49,34 @@ beforeAll(async () => {
   admin = new pg.Pool({ connectionString: u.toString() });
   orgId = (await createOrg(t, 'Alice', 'alice')).id;
   alice = await inviteAndLogin(t, orgId, 'alice', 'owner', { type: 'org' });
-  codeConnectionId = await installFake(t, alice);
-  const board = await post('/api/connections/fake-board', {
+  const created = await post('/api/projects', { name: 'Dev fake' });
+  if (created.statusCode !== 201) throw new Error(`project create failed: ${created.body}`);
+  projectId = (created.json() as { id: string }).id;
+  codeConnectionId = await installFake(t, alice, projectId);
+  const board = await post(`/api/projects/${projectId}/connections`, {
+    provider: 'fake-board',
     method: 'key',
     fields: { site: 'https://fake-board.example.test', email: 'kim@example.test', apiKey: 'fake-secret-board1' },
   });
   boardConnectionId = (board.json() as { id: string }).id;
   // Alice's provider user on the fake board is mapped to her, so a comment by that provider user has an Agent Desk owner.
-  const mapped = await post(`/api/connections/${boardConnectionId}/user-mappings`, {
+  const mapped = await post(`/api/projects/${projectId}/connections/${boardConnectionId}/user-mappings`, {
     providerUserId: ALICE_PROVIDER_USER,
     userId: await userIdOf(t, 'alice'),
   });
   if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
-  const project = await post('/api/projects', {
-    codeConnectionId,
-    repoPath: 'dev/demo',
-    boardConnectionId,
-    boardPath: 'dev/demo',
-    triggerMode: 'webhook',
-    codeTriggerMode: 'webhook',
+  const sides = await t.app.inject({
+    method: 'PATCH',
+    url: `/api/projects/${projectId}`,
+    headers: { cookie: alice },
+    payload: {
+      repository: { connectionId: codeConnectionId, path: 'dev/demo' },
+      board: { connectionId: boardConnectionId, path: 'dev/demo' },
+      triggerMode: 'webhook',
+      codeTriggerMode: 'webhook',
+    },
   });
-  if (project.statusCode !== 201) throw new Error(`project create failed: ${project.body}`);
-  projectId = (project.json() as { id: string }).id;
+  if (sides.statusCode !== 200) throw new Error(`project sides failed: ${sides.body}`);
   const skill = await t.app.inject({
     method: 'PUT',
     url: `/api/projects/${projectId}/skills/fix`,
@@ -203,13 +209,21 @@ describe('dev fake routes on the fake plugin package', () => {
   });
 
   it('a fake comment from an untrusted author reaches intake as untrusted and starts no run', async () => {
-    const own = await post('/api/projects', {
-      connectionId: codeConnectionId,
-      repoPath: 'dev/demo-2',
-      triggerMode: 'webhook',
-    });
+    const own = await post('/api/projects', { name: 'Dev fake untrusted' });
     expect(own.statusCode, own.body).toBe(201);
     const ownId = (own.json() as { id: string }).id;
+    const ownConnection = await installFake(t, alice, ownId);
+    const sides = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${ownId}`,
+      headers: { cookie: alice },
+      payload: {
+        repository: { connectionId: ownConnection, path: 'dev/demo-2' },
+        board: { connectionId: ownConnection, path: 'dev/demo-2' },
+        triggerMode: 'webhook',
+      },
+    });
+    expect(sides.statusCode, sides.body).toBe(200);
     await post('/dev/fake/tickets', { repoPath: 'dev/demo-2', number: 5, kind: 'issue', title: 'Hash ticket' });
     const send = (trusted: boolean) =>
       post('/dev/fake/comments', {
@@ -294,7 +308,18 @@ describe('dev fake routes on the fake plugin package', () => {
 
     expect((await post(`/dev/fake/connections/${externalId}/restore`)).statusCode).toBe(204);
     expect(await new FakeStore(stateDir).isRevoked(externalId)).toBe(false);
-    await installFake(t, alice); // reconnecting the restored credential
+    // Reconnecting the restored credential: a redirect request for the connection, then the provider's callback.
+    const request = await post(`/api/projects/${projectId}/connection-requests`, {
+      provider: 'fake',
+      connectionId: codeConnectionId,
+      setup: { appId: '123', privateKey: '-----BEGIN PRIVATE KEY-----\nMIIfake\n-----END PRIVATE KEY-----' },
+    });
+    expect(request.statusCode, request.body).toBe(201);
+    const start = new URL((request.json() as { url: string }).url);
+    const callback = await get(
+      `${new URL(start.searchParams.get('redirect_uri') ?? '').pathname}?state=${encodeURIComponent(start.searchParams.get('state') ?? '')}&account=1`,
+    );
+    expect(callback.statusCode, callback.body).toBe(302);
     expect(await healthOf(codeConnectionId)).toBe('working');
   });
 

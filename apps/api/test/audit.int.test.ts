@@ -532,6 +532,14 @@ describe('project connections audit (BR-37, BR-11)', () => {
     const raw = JSON.stringify(rows);
     // The request's `setup` is dropped whole, whatever its keys are called.
     for (const value of [secret, key, '"appId"']) expect(raw).not.toContain(value);
+    // Each row is tagged to the project it happened in, and to no other.
+    const tagged = rows.filter((r) => r.action.includes(' projectConnections.'));
+    expect(tagged.map((r) => r.action).sort()).toEqual([
+      'DELETE projectConnections.remove',
+      'POST projectConnections.connect',
+      'POST projectConnections.requestsCreate',
+    ]);
+    for (const row of tagged) expect(row.projectIds, row.action).toEqual([f.p1]);
   });
 
   it('BR-11 no secret in any response body of the connection routes', async () => {
