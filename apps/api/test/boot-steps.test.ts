@@ -1,6 +1,7 @@
+import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from 'pino';
-import { runBootStepsOrDefer } from '../src/bootstrap';
+import { installBootGate, startBootSteps } from '../src/bootstrap';
 
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as Logger;
 const app = { get: () => ({}) };
@@ -13,30 +14,34 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('runBootStepsOrDefer', () => {
-  it('waits for the step when the database answers', async () => {
+describe('startBootSteps', () => {
+  it('is ready once the step has run', async () => {
     const step = vi.fn().mockResolvedValue(undefined);
-    const boot = await runBootStepsOrDefer(app, log, step);
+    const boot = startBootSteps(app, log, step);
+    await boot.ready;
     expect(step).toHaveBeenCalledTimes(1);
-    expect(boot.deferred).toBe(false);
+    expect(boot.isReady()).toBe(true);
   });
 
   it('fails the boot when the step throws for any reason but an unreachable database', async () => {
-    await expect(runBootStepsOrDefer(app, log, () => Promise.reject(new Error('copy failed')))).rejects.toThrow(
-      'copy failed',
-    );
+    const boot = startBootSteps(app, log, () => Promise.reject(new Error('copy failed')));
+    await expect(boot.ready).rejects.toThrow('copy failed');
+    expect(boot.isReady()).toBe(false);
   });
 
-  it('serves liveness with the database unreachable, and runs the step once it answers', async () => {
+  it('stays pending with the database unreachable, and runs the step once it answers', async () => {
     vi.useFakeTimers();
     const step = vi.fn().mockRejectedValueOnce(refused()).mockRejectedValueOnce(refused()).mockResolvedValue(undefined);
-    const boot = await runBootStepsOrDefer(app, log, step, 1000);
-    expect(boot.deferred).toBe(true);
+    const boot = startBootSteps(app, log, step, 1000);
+    await vi.advanceTimersByTimeAsync(0);
     expect(step).toHaveBeenCalledTimes(1);
+    expect(boot.isReady()).toBe(false);
     await vi.advanceTimersByTimeAsync(1000);
     expect(step).toHaveBeenCalledTimes(2);
+    expect(boot.isReady()).toBe(false);
     await vi.advanceTimersByTimeAsync(1000);
     expect(step).toHaveBeenCalledTimes(3);
+    expect(boot.isReady()).toBe(true);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(step).toHaveBeenCalledTimes(3);
   });
@@ -44,21 +49,64 @@ describe('runBootStepsOrDefer', () => {
   it('stops retrying when asked to', async () => {
     vi.useFakeTimers();
     const step = vi.fn().mockRejectedValue(refused());
-    const boot = await runBootStepsOrDefer(app, log, step, 1000);
+    const boot = startBootSteps(app, log, step, 1000);
+    await vi.advanceTimersByTimeAsync(0);
     boot.stop();
     await vi.advanceTimersByTimeAsync(5000);
     expect(step).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps retrying when a retry fails for another reason', async () => {
+  it('fails the boot when a retry fails for another reason', async () => {
     vi.useFakeTimers();
-    const step = vi
-      .fn()
-      .mockRejectedValueOnce(refused())
-      .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValue(undefined);
-    await runBootStepsOrDefer(app, log, step, 1000);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(step).toHaveBeenCalledTimes(3);
+    const step = vi.fn().mockRejectedValueOnce(refused()).mockRejectedValueOnce(new Error('boom'));
+    const boot = startBootSteps(app, log, step, 1000);
+    const failed = expect(boot.ready).rejects.toThrow('boom');
+    await vi.advanceTimersByTimeAsync(1000);
+    await failed;
+    expect(step).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('installBootGate', () => {
+  async function gatedServer(isReady: () => boolean) {
+    const server = Fastify();
+    installBootGate(server, { isReady });
+    server.get('/healthz', () => ({ status: 'ok' }));
+    server.get('/projects', () => ({ items: [] }));
+    await server.ready();
+    return server;
+  }
+
+  it('serves /healthz while the step is pending and the database is unreachable', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const boot = startBootSteps(app, log, () => Promise.reject(refused()), 1000);
+    const server = await gatedServer(() => boot.isReady());
+    const res = await server.inject({ method: 'GET', url: '/healthz' });
+    expect(res.statusCode).toBe(200);
+    expect(boot.isReady()).toBe(false);
+    boot.stop();
+    await server.close();
+  });
+
+  it('answers every other route with 503 problem+json while the step is pending', async () => {
+    const server = await gatedServer(() => false);
+    const res = await server.inject({ method: 'GET', url: '/projects?x=1' });
+    expect(res.statusCode).toBe(503);
+    expect(res.headers['content-type']).toContain('application/problem+json');
+    expect(res.headers['retry-after']).toBe('5');
+    expect(res.json()).toMatchObject({ status: 503, title: 'Service Unavailable' });
+    expect((await server.inject({ method: 'GET', url: '/nope' })).statusCode).toBe(503);
+    await server.close();
+  });
+
+  it('serves normally after the step completes', async () => {
+    const step = vi.fn().mockResolvedValue(undefined);
+    const boot = startBootSteps(app, log, step);
+    const server = await gatedServer(() => boot.isReady());
+    await boot.ready;
+    const res = await server.inject({ method: 'GET', url: '/projects' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ items: [] });
+    await server.close();
   });
 });
