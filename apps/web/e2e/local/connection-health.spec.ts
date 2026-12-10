@@ -692,7 +692,12 @@ test('TC-41.2: a command comment starts no run until an admin reconnects the con
   const start = ConnectStartResponse.parse(
     await ok(
       await admin.page.request.post(`/api/projects/${p2.projectId}/connection-requests`, {
-        data: { provider: 'fake', method: 'app', connectionId: p2.connection.id },
+        data: {
+          provider: 'fake',
+          method: 'app',
+          connectionId: p2.connection.id,
+          setup: { appId: '1', privateKey: 'fake-private-key' },
+        },
       }),
       201,
       'start the reconnect',
