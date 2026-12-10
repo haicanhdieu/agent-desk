@@ -323,6 +323,7 @@ describe('project connection handlers (project Connections page, Repository and 
       'github-and-jira',
       'repository-needs-reconnect',
       'board-needs-reconnect',
+      'platform-app-needs-reconnect',
       'webhook-pending',
       'webhook-failing',
     ] as const) {
@@ -338,11 +339,21 @@ describe('project connection handlers (project Connections page, Repository and 
           'github-and-jira',
           'repository-needs-reconnect',
           'board-needs-reconnect',
+          'platform-app-needs-reconnect',
           'webhook-pending',
           'webhook-failing',
         ].includes(name),
       );
     }
+  });
+
+  it('platform-app-needs-reconnect: an old platform-App connection serves both sides, beside a working token connection', async () => {
+    scenarios.projectConnections('platform-app-needs-reconnect');
+    const listed = await api.projectConnections.list({ params });
+    expect(listed.map((c) => [c.provider, c.method?.id ?? null, c.health, c.usedBy])).toEqual([
+      ['github', null, 'needs_reconnect', { code: true, board: true }],
+      ['github', 'api-token', 'working', { code: false, board: false }],
+    ]);
   });
 
   it('no plugin: the list is empty and the project has neither side', async () => {

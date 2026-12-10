@@ -212,4 +212,19 @@ export const projectConnectionItems = {
     id: projectItemId(6),
     usedBy: { code: false, board: true },
   },
+  githubPlatformAppNeedsReconnect: {
+    ...connectionShowcase.githubWorking,
+    id: projectItemId(7),
+    method: null,
+    health: 'needs_reconnect',
+    usedBy: { code: true, board: true },
+    displayValues: githubAppValues,
+  },
+  githubTokenWorking: {
+    ...connectionShowcase.githubWorking,
+    id: projectItemId(8),
+    method: { id: 'api-token', label: 'Personal access token' },
+    manageUrl: null,
+    usedBy: { code: false, board: false },
+  },
 } satisfies Record<string, ProjectConnectionItemDto>;

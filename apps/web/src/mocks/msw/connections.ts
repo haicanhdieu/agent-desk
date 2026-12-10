@@ -161,6 +161,24 @@ export const StoredBoardSetupScenario = z.enum([
   'no-board-connection',
 ]) satisfies z.ZodType<BoardSetupScenario>;
 
+/** sessionStorage key the mocked e2e specs seed before the first load (e2e/mock/mock.ts `setProjectConnectionsScenario`). */
+export const PROJECT_CONNECTIONS_SCENARIO_KEY = 'agentdesk.mock.projectConnections';
+
+/** Reads a stored project connections scenario name; anything else is not a scenario. */
+export const StoredProjectConnectionsScenario = z.enum([
+  'no-plugin',
+  'plugin-without-repositories',
+  'repository-only',
+  'board-only',
+  'same-connection',
+  'github-and-jira',
+  'repository-needs-reconnect',
+  'board-needs-reconnect',
+  'platform-app-needs-reconnect',
+  'webhook-pending',
+  'webhook-failing',
+]) satisfies z.ZodType<ProjectConnectionsScenario>;
+
 /** The org's connections in each scenario; each replaces what the org had so the pickers list exactly these. */
 const scenarioConnections: Record<BoardSetupScenario, ConnectionDto[]> = {
   // A connection that offers code only, and one that offers a board only.
@@ -470,6 +488,7 @@ export type ProjectConnectionsScenario =
   | 'github-and-jira'
   | 'repository-needs-reconnect'
   | 'board-needs-reconnect'
+  | 'platform-app-needs-reconnect'
   | 'webhook-pending'
   | 'webhook-failing';
 
@@ -478,7 +497,15 @@ const projectBoardNeedsReconnect = {
   usedBy: { code: false, board: true },
 } satisfies ProjectConnectionItemDto;
 
-const { githubBoth, githubRepositoryOnly, githubNotUsed, githubNeedsReconnect, jiraBoardOnly } = projectConnectionItems;
+const {
+  githubBoth,
+  githubRepositoryOnly,
+  githubNotUsed,
+  githubNeedsReconnect,
+  jiraBoardOnly,
+  githubPlatformAppNeedsReconnect,
+  githubTokenWorking,
+} = projectConnectionItems;
 
 /** Each scenario's connections, then what the repository and the board point at (a path in the connection's list). */
 const projectScenarios: Record<
@@ -512,6 +539,11 @@ const projectScenarios: Record<
     connections: [githubRepositoryOnly, projectBoardNeedsReconnect],
     code: [githubRepositoryOnly, 'harbor-labs/invoicer-api'],
     board: [projectBoardNeedsReconnect, 'ACME'],
+  },
+  'platform-app-needs-reconnect': {
+    connections: [githubPlatformAppNeedsReconnect, githubTokenWorking],
+    code: [githubPlatformAppNeedsReconnect, 'harbor-labs/invoicer-api'],
+    board: [githubPlatformAppNeedsReconnect, 'harbor-labs/invoicer-api'],
   },
   'webhook-pending': {
     connections: [githubBoth],

@@ -7,8 +7,10 @@ import { PROFILE_SCENARIO_KEY, type ProfileScenario } from '../../src/mocks/msw/
 import {
   BOARD_SETUP_SCENARIO_KEY,
   LEGACY_RECONNECT_SCENARIO_KEY,
+  PROJECT_CONNECTIONS_SCENARIO_KEY,
   UNINSTALLED_PROVIDER_SCENARIO_KEY,
   type BoardSetupScenario,
+  type ProjectConnectionsScenario,
 } from '../../src/mocks/msw/connections';
 import { PROJECT_CONNECTION_MISSING_SCENARIO_KEY, type ProjectConnectionMissing } from '../../src/mocks/msw/handlers';
 import type { WaitReason } from '@agentdesk/contracts';
@@ -222,6 +224,20 @@ export async function setSetupScenario(page: Page, scenario: BoardSetupScenario)
       sessionStorage.setItem(key, value);
     },
     [BOARD_SETUP_SCENARIO_KEY, scenario] as const,
+  );
+}
+
+/**
+ * Seeds invoicer-api's project connections and its repository and board sides for the project Connections page before
+ * the first load (src/mocks/msw/connections.ts `applyProjectConnectionsScenario`, for example
+ * `platform-app-needs-reconnect` for TC-12.1). Call before the first `page.goto`.
+ */
+export async function setProjectConnectionsScenario(page: Page, name: ProjectConnectionsScenario): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [PROJECT_CONNECTIONS_SCENARIO_KEY, name] as const,
   );
 }
 
