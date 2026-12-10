@@ -88,7 +88,11 @@ beforeAll(async () => {
   p1 = (await makeProject(t, owner, connectionId)).projectId;
   p2 = (await makeProject(t, owner, connectionId)).projectId;
   p3 = (await makeProject(t, owner, connectionId)).projectId;
-  connectionP2 = await installFake(t, owner, p2);
+  // makeProject gave P2 a connection of its own, since P1 owns the one installed above.
+  const p2Connections = await send('GET', `/api/projects/${p2}/connections`, owner);
+  const p2First = p2Connections.json<{ id: string }[]>()[0];
+  if (!p2First) throw new Error('P2 has no connection');
+  connectionP2 = p2First.id;
   adm = await inviteAndLogin(t, orgId, 'sco-adm', 'admin', { type: 'project', projectIds: [p1] });
   mem = await inviteAndLogin(t, orgId, 'sco-mem', 'member', { type: 'project', projectIds: [p1, p2] });
   vw = await inviteAndLogin(t, orgId, 'sco-vw', 'viewer', { type: 'org' });

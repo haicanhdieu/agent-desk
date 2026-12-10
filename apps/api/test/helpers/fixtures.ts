@@ -186,18 +186,40 @@ export async function makeProject(
   t: TestApp,
   cookie: string,
   connectionId: string,
+  opts: { sides?: boolean } = {},
 ): Promise<{ projectId: string; repoPath: string }> {
   seq += 1;
   const repoPath = `dev/p-${seq}`;
+  // A project is created with no repository and no board (BR-22); its sides are set after its connection is its own.
   const res = await t.app.inject({
     method: 'POST',
     url: '/api/projects',
     headers: { cookie },
-    payload: { connectionId, repoPath, triggerMode: 'webhook' },
+    payload: { name: repoPath },
   });
   if (res.statusCode !== 201) throw new Error(`project create failed: ${res.body}`);
   const projectId = (res.json() as { id: string }).id;
   await adoptConnection(t, cookie, connectionId, projectId);
+  // `sides: false` leaves the project as the wizard creates it, so its audit trail holds only what a test does.
+  if (opts.sides === false) return { projectId, repoPath };
+  // A connection serves one project: when another project already owns the one handed in, this project gets its own.
+  const { orgId } = await sessionOrg(t, cookie);
+  const [owned] = await withOrg(t.db, orgId, (tx) =>
+    tx.select({ owner: connections.ownerProjectId }).from(connections).where(eq(connections.id, connectionId)),
+  );
+  const own = owned?.owner === projectId ? connectionId : await installFake(t, cookie, projectId);
+  const saved = await t.app.inject({
+    method: 'PATCH',
+    url: `/api/projects/${projectId}`,
+    headers: { cookie },
+    payload: {
+      repository: { connectionId: own, path: repoPath },
+      // The fake board lists only its demo boards, so the board is one of them, not the repository.
+      board: { connectionId: own, path: 'dev/demo' },
+      triggerMode: 'webhook',
+    },
+  });
+  if (saved.statusCode !== 200) throw new Error(`project sides failed: ${saved.body}`);
   return { projectId, repoPath };
 }
 
