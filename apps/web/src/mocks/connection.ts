@@ -267,6 +267,8 @@ export const disconnectCopy = {
   },
   webhookNote:
     "Agent Desk cannot remove old webhooks at the provider. Delete the old webhook in the provider's settings.",
+  webhookChecking: 'Checking whether this connection uses a webhook…',
+  webhookCheckFailed: 'Agent Desk could not check whether this connection uses a webhook. Close this and try again.',
   refusal: (runs: number) =>
     `${runs} runs are still in progress. Wait for them to finish or stop them, then try again.`,
   viewRuns: 'View runs in progress',

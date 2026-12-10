@@ -34,6 +34,10 @@ export const Board: Story = { args: { provider: 'Jira', serves: { code: false, b
 export const NotUsed: Story = { args: { serves: { code: false, board: false } } };
 /** A cleared section was in Webhook mode: the old hook stays at the provider. */
 export const WithWebhookNote: Story = { args: { webhookNote: true } };
+/** The webhook-mode read has not settled: Disconnect waits. */
+export const CheckingWebhook: Story = { args: { webhookCheck: 'checking' } };
+/** The webhook-mode read failed: an error, and Disconnect stays off. */
+export const WebhookCheckFailed: Story = { args: { webhookCheck: 'failed' } };
 export const Busy: Story = { args: { busy: true } };
 /** BR-20: runs are still in progress; the dialog stays open with the way to them. */
 export const Refused: Story = {

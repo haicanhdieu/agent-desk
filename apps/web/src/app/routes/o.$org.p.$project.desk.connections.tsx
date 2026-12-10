@@ -105,7 +105,10 @@ function ConnectionsRoute() {
   });
 
   // Only a Webhook side leaves a hook at the provider that Disconnect cannot remove.
-  const health = useQuery({ ...projectsQueries.connection(org, projectId), enabled: leaving !== null });
+  // The read starts with the page, so the Disconnect dialog finds it settled; the dialog waits for it otherwise.
+  const health = useQuery({ ...projectsQueries.connection(org, projectId), enabled: canManage });
+  const webhookCheck: 'checking' | 'failed' | undefined =
+    health.data !== undefined ? undefined : health.isError ? 'failed' : 'checking';
 
   // A refusal (403) or another project's address (404) is the route's no-access or not-found page, not a state of this one.
   if (failed?.error instanceof ApiError && (failed.error.status === 403 || failed.error.status === 404)) {
@@ -274,6 +277,7 @@ function ConnectionsRoute() {
               (leaving.usedBy.board && health.data?.mode === 'webhook') ||
               (leaving.usedBy.code && health.data?.code?.mode === 'webhook')
             }
+            {...(webhookCheck !== undefined && { webhookCheck })}
             busy={disconnect.isPending}
             {...(refusal !== null && {
               refusal: { runsInProgress: refusal.runsInProgress, runsHref: `${base}/runs` },

@@ -14,6 +14,8 @@ export interface DisconnectDialogProps {
   side?: 'code' | 'board';
   /** A section that will be cleared is in Webhook mode: the old webhook stays at the provider. */
   webhookNote: boolean;
+  /** The read that tells whether a section is in Webhook mode: Disconnect waits for it, and stays off when it fails. */
+  webhookCheck?: 'checking' | 'failed';
   /** The request is in flight: the dialog cannot be closed. */
   busy: boolean;
   /** The server refused with 409: runs are still in progress. */
@@ -32,6 +34,7 @@ export function DisconnectDialog({
   serves,
   side,
   webhookNote,
+  webhookCheck,
   busy,
   refusal,
   onConfirm,
@@ -51,7 +54,12 @@ export function DisconnectDialog({
           <Button variant="ghost" disabled={busy} onClick={onCancel}>
             Cancel
           </Button>
-          <Button variant="danger" disabled={busy} aria-busy={busy || undefined} onClick={onConfirm}>
+          <Button
+            variant="danger"
+            disabled={busy || webhookCheck !== undefined}
+            aria-busy={busy || undefined}
+            onClick={onConfirm}
+          >
             {busy ? busyLabel : confirm}
           </Button>
         </>
@@ -73,6 +81,12 @@ export function DisconnectDialog({
           </Banner>
         )}
         <p className={styles.text}>{clear ? disconnectCopy.clearBody : disconnectCopy.body(serves)}</p>
+        {webhookCheck === 'checking' && <p className={styles.note}>{disconnectCopy.webhookChecking}</p>}
+        {webhookCheck === 'failed' && (
+          <Banner tone="err" icon={<Icon name="warning" size={16} />} live="assertive">
+            {disconnectCopy.webhookCheckFailed}
+          </Banner>
+        )}
         {webhookNote && <p className={styles.note}>{disconnectCopy.webhookNote}</p>}
       </div>
     </Dialog>

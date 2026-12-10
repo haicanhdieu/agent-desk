@@ -85,6 +85,21 @@ describe('DisconnectDialog', () => {
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 
+  it('BR-32: while the webhook check runs, Disconnect is disabled and the dialog says so', () => {
+    render(<DisconnectDialog {...props({ webhookCheck: 'checking' })} />);
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeDisabled();
+    expect(screen.getByText('Checking whether this connection uses a webhook…')).toBeInTheDocument();
+  });
+
+  it('BR-32: when the webhook check fails, Disconnect stays disabled and an error is shown', () => {
+    render(<DisconnectDialog {...props({ webhookCheck: 'failed' })} />);
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Agent Desk could not check whether this connection uses a webhook. Close this and try again.',
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
   it('renders nothing when closed', () => {
     render(<DisconnectDialog {...props({ open: false })} />);
     expect(screen.queryByRole('dialog')).toBeNull();

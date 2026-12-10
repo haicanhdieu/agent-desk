@@ -316,6 +316,10 @@ describe('project Connections page', () => {
     expect(seen.some((p) => p.startsWith('DELETE') && p.includes(`/api/projects/${P}/connections/`))).toBe(true);
   });
 
+  it('BR-32 Disconnect waits for the webhook check: a slow read keeps it off, then the note shows');
+
+  it('BR-32 a failed webhook check shows an error and never confirms');
+
   it('Disconnect refused while runs are in progress keeps the dialog open with the refusal', async () => {
     server.use(
       http.delete('*/api/projects/:projectId/connections/:connectionId', () =>
