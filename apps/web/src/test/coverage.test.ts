@@ -21,8 +21,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 713 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(713);
+  it('lists exactly the 688 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(688);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -258,29 +258,14 @@ describe('Provider users boards (provider user mapping)', () => {
 
 describe('repository and board setup, project health and desk panel boards (multi-provider projects)', () => {
   const boards = [
-    ...[
-      'Mixed',
-      'SameConnection',
-      'NoConnection',
-      'NoConnectionMember',
-      'NoBoardConnection',
-      'NeedsReconnect',
-      'RepoLoading',
-      'RepoEmpty',
-      'RepoError',
-      'BoardLoading',
-      'BoardEmpty',
-      'BoardError',
-      'FieldErrors',
-    ].map((s) => `Setup1${s}`),
     ...['', 'Reconnect', 'Unavailable'].map((s) => `RunsSideMenuBoard${s}`),
     'RunsConnectionNeedsReconnect',
     'RunsProviderUnavailable',
     ...['', 'NeedsReconnect', 'Unavailable'].map((s) => `DeskAgentConnection${s}`),
   ];
 
-  it('registers the 21 boards of the prototype in canvas.json and the story ids together', () => {
-    expect(boards).toHaveLength(21);
+  it('registers the 8 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(8);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });
@@ -406,7 +391,7 @@ describe('storyHref', () => {
     expect(storyHref('Main')).toBe('?path=/story/screens-overview--main');
     expect(storyHref('SignIn')).toBe('?path=/story/screens-entry--sign-in');
     expect(storyHref('RunStarting')).toBe('?path=/story/screens-run-detail--run-starting');
-    expect(storyHref('Setup1')).toBe('?path=/story/screens-setup--setup-1');
+    expect(storyHref('Setup1NameOnly')).toBe('?path=/story/screens-setup--setup-1-name-only');
     expect(storyHref('DeskSkillDelete')).toBe('?path=/story/screens-desk--desk-skill-delete');
   });
 
