@@ -27,6 +27,8 @@ export interface ProjectConnectionsProps {
   onDisconnect: (id: string) => void;
   /** Where a working connection's Provider users page is. */
   providerUsersHref: (id: string) => string;
+  /** Follows an address; defaults to a full page load. The route passes the router's navigate. */
+  navigate?: ((href: string) => void) | undefined;
   onRetry: () => void;
   /** The support reference of a failed load. */
   requestId?: string | undefined;
@@ -54,6 +56,7 @@ export function ProjectConnections({
   onReconnect,
   onDisconnect,
   providerUsersHref,
+  navigate = (href) => window.location.assign(href),
   onRetry,
   requestId,
   mappingCounts,
@@ -134,7 +137,7 @@ export function ProjectConnections({
                       onReconnect={(row) => onReconnect(row.id)}
                       onDisconnect={(row) => onDisconnect(row.id)}
                       // The row menu hands back a callback, not a link: the page follows the address it is given.
-                      onProviderUsers={(row) => window.location.assign(providerUsersHref(row.id))}
+                      onProviderUsers={(row) => navigate(providerUsersHref(row.id))}
                       {...(mappingCounts?.[c.id] !== undefined && { mappingCount: mappingCounts[c.id] })}
                     />
                   ))}

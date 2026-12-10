@@ -12,6 +12,8 @@ export class ApiError extends Error {
   readonly detail?: string;
   readonly errors?: FieldError[];
   readonly requestId?: string;
+  /** How many runs a 409 "runs in progress" counts. */
+  readonly runsInProgress?: number;
 
   constructor(init: {
     status: number;
@@ -20,6 +22,7 @@ export class ApiError extends Error {
     detail?: string;
     errors?: FieldError[];
     requestId?: string;
+    runsInProgress?: number;
   }) {
     super(init.detail ?? init.title);
     this.name = 'ApiError';
@@ -29,6 +32,7 @@ export class ApiError extends Error {
     if (init.detail !== undefined) this.detail = init.detail;
     if (init.errors !== undefined) this.errors = init.errors;
     if (init.requestId !== undefined) this.requestId = init.requestId;
+    if (init.runsInProgress !== undefined) this.runsInProgress = init.runsInProgress;
   }
 }
 
@@ -52,6 +56,7 @@ export async function apiErrorFromResponse(res: Response): Promise<ApiError> {
       ...(p.detail !== undefined && { detail: p.detail }),
       ...(p.errors !== undefined && { errors: p.errors }),
       ...(requestId !== undefined && { requestId }),
+      ...(p.runsInProgress !== undefined && { runsInProgress: p.runsInProgress }),
     });
   }
   return new ApiError({

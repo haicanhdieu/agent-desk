@@ -83,11 +83,10 @@ export function useDisconnect(
 }
 
 /**
- * How many runs a 409 "runs in progress" counts: the API words its `detail` with the number first. Anything else is
- * not that refusal and gives `undefined`.
+ * How many runs a 409 "runs in progress" counts: the problem body carries the number. Anything else is not that
+ * refusal and gives `undefined`.
  */
 export function runsInProgressOf(e: unknown): number | undefined {
   if (!(e instanceof ApiError) || e.status !== 409 || !e.type.endsWith(RUNS_IN_PROGRESS_PROBLEM_TYPE)) return undefined;
-  const n = Number(/^(\d+)\s/.exec(e.detail ?? '')?.[1]);
-  return Number.isInteger(n) && n >= 1 ? n : 1;
+  return e.runsInProgress ?? 1;
 }

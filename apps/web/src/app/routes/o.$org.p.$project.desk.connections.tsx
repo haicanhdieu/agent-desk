@@ -2,7 +2,7 @@ import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts
 import { ProviderId } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { createFileRoute, Outlet, useChildMatches } from '@tanstack/react-router';
+import { createFileRoute, Outlet, useChildMatches, useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
@@ -59,6 +59,7 @@ function ConnectionsRoute() {
   const { org, project: projectId } = Route.useParams();
   const search = Route.useSearch();
   const toast = useToast();
+  const router = useRouter();
   const target = { projectId };
   const canManage = useCan(org, 'connection:create', target);
   const canMapUsers = useCan(org, 'connection-user-mapping:read', target);
@@ -243,6 +244,7 @@ function ConnectionsRoute() {
           setLeaving(connection);
         }}
         providerUsersHref={(id) => `${connectionsHref}/${encodeURIComponent(id)}/people`}
+        navigate={(href) => router.history.push(href)}
         connecting={startConnect.isPending || startConnect.isSuccess ? dialog?.provider.id : undefined}
       >
         {dialog !== null && (
