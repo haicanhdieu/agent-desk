@@ -34,8 +34,8 @@ describe('parseReturn', () => {
 
 describe('nextPath', () => {
   it('keeps only the path and query, so the answer cannot leave this origin', () => {
-    expect(nextPath('https://app.example.com/o/acme/settings/connections?connected=trello')).toBe(
-      '/o/acme/settings/connections?connected=trello',
+    expect(nextPath('https://app.example.com/o/acme/p/p1/desk/connections?connected=trello')).toBe(
+      '/o/acme/p/p1/desk/connections?connected=trello',
     );
     expect(nextPath('https://evil.example.net/steal')).toBe('/steal');
   });

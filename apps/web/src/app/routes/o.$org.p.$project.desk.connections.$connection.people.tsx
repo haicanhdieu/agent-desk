@@ -23,9 +23,9 @@ import {
 } from '@/components';
 import type { ProviderUserOption } from '@/components/ProviderUserPicker';
 import { useToast } from '@/ds';
-import { requirePermission, useCan } from '@/features/access/guards';
+import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { orgsQuery } from '@/features/auth/session';
-import { connectionsQuery, providersQuery } from '@/features/connections/queries';
+import { projectConnectionsKey, projectConnectionsQuery, providersQuery } from '@/features/connections/queries';
 import { useCreateUserMapping, useRemoveUserMapping } from '@/features/connections/userMappings.mutations';
 import {
   mappingMembersQuery,
@@ -36,12 +36,12 @@ import { PICKER_DEBOUNCE_MS } from '@/features/projectMembers/picker';
 import type { MemberPickerState } from '@/mocks/types';
 import { ProviderUsers, type ProviderUsersProps } from '@/screens/ProviderUsers';
 
-export const Route = createFileRoute('/o/$org/settings/connections/$connection/people')({
-  staticData: { chrome: { mode: 'standard', scope: 'org', item: 'connections', crumb: 'Provider users' } },
-  // Mappings need `connection-user-mapping:read` at org level (a project grant never gives it); the page keeps its own
-  // no-access state as a second line.
+export const Route = createFileRoute('/o/$org/p/$project/desk/connections/$connection/people')({
+  staticData: { chrome: { mode: 'standard', scope: 'project', item: 'connections', crumb: 'Provider users' } },
+  // Mappings need `connection-user-mapping:read` on this project; the page keeps its own no-access state as a second
+  // line.
   beforeLoad: ({ context: { queryClient }, params }) =>
-    requirePermission(queryClient, params.org, 'connection-user-mapping:read'),
+    requireProjectPermission(queryClient, params.org, 'connection-user-mapping:read', params.project),
   validateSearch: PageSearch,
   component: ProviderUsersPage,
 });
@@ -66,23 +66,30 @@ function useDebounced(value: string): string {
 }
 
 function ProviderUsersPage() {
-  const { org, connection } = Route.useParams();
+  const { org, project, connection } = Route.useParams();
   const { data: orgs } = useSuspenseQuery(orgsQuery);
   const orgId = orgs.find((o) => o.slug === org)?.id;
-  // Everything the page holds (an open dialog, a row being removed, cached placeholders) belongs to one org and one
-  // connection: a new one gets a fresh page.
+  // Everything the page holds (an open dialog, a row being removed, cached placeholders) belongs to one org, one project
+  // and one connection: a new one gets a fresh page.
   return (
-    <ProviderUsersContent key={`${org}/${orgId ?? ''}/${connection}`} org={org} orgId={orgId} connection={connection} />
+    <ProviderUsersContent
+      key={`${org}/${orgId ?? ''}/${project}/${connection}`}
+      org={org}
+      orgId={orgId}
+      projectId={project}
+      connection={connection}
+    />
   );
 }
 
 interface ContentProps {
   org: string;
   orgId: string | undefined;
+  projectId: string;
   connection: string;
 }
 
-function ProviderUsersContent({ org, orgId, connection }: ContentProps) {
+function ProviderUsersContent({ org, orgId, projectId, connection }: ContentProps) {
   const search = Route.useSearch();
   const page = pageOfSearch(search);
   const navigate = useNavigate({ from: Route.fullPath });
@@ -92,14 +99,18 @@ function ProviderUsersContent({ org, orgId, connection }: ContentProps) {
   const toast = useToast();
   const queryClient = useQueryClient();
 
-  const canRead = useCan(org, 'connection-user-mapping:read');
-  const canCreate = useCan(org, 'connection-user-mapping:create');
-  const canDelete = useCan(org, 'connection-user-mapping:delete');
+  const target = { projectId };
+  const canRead = useCan(org, 'connection-user-mapping:read', target);
+  const canCreate = useCan(org, 'connection-user-mapping:create', target);
+  const canDelete = useCan(org, 'connection-user-mapping:delete', target);
 
   const providers = useQuery({ ...providersQuery(org), enabled: canRead });
-  const connections = useQuery({ ...connectionsQuery(org), enabled: canRead });
-  const list = useQuery({ ...userMappingsQuery(org, connection, { page, pageSize }), enabled: canRead });
-  const remove = useRemoveUserMapping(org, connection);
+  const connections = useQuery({ ...projectConnectionsQuery(org, projectId), enabled: canRead });
+  const list = useQuery({
+    ...userMappingsQuery(org, projectId, connection, { page, pageSize }),
+    enabled: canRead,
+  });
+  const remove = useRemoveUserMapping(org, projectId, connection);
 
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<ProviderUserMappingRowView | null>(null);
@@ -140,6 +151,7 @@ function ProviderUsersContent({ org, orgId, connection }: ContentProps) {
   }));
   const failure = failed?.error;
   const failureId = requestIdOf(failure);
+  const connectionsHref = `/o/${encodeURIComponent(org)}/p/${encodeURIComponent(projectId)}/desk/connections`;
 
   const onConfirmRemove = async () => {
     if (removing === null || remove.isPending) return;
@@ -174,7 +186,7 @@ function ProviderUsersContent({ org, orgId, connection }: ContentProps) {
       canDelete={canDelete}
       busyMappingId={remove.isPending ? (remove.variables?.mappingId ?? null) : null}
       {...(failureId !== undefined && { requestId: failureId })}
-      connectionsHref={`/o/${encodeURIComponent(org)}/settings/connections`}
+      connectionsHref={connectionsHref}
       projectsHref={`/o/${encodeURIComponent(org)}/projects`}
       onAdd={() => setAdding(true)}
       onRemove={(row) => {
@@ -183,7 +195,7 @@ function ProviderUsersContent({ org, orgId, connection }: ContentProps) {
       }}
       onRetry={() => {
         for (const q of [list, connections, providers]) if (q.isError) void q.refetch();
-        void queryClient.invalidateQueries({ queryKey: ['org', org, 'connections', connection] });
+        void queryClient.invalidateQueries({ queryKey: [...projectConnectionsKey(org, projectId), connection] });
       }}
       {...(removing !== null && {
         removeConfirm: {
@@ -201,6 +213,8 @@ function ProviderUsersContent({ org, orgId, connection }: ContentProps) {
         <AddMapping
           org={org}
           orgId={orgId}
+          projectId={projectId}
+          connectionsHref={connectionsHref}
           orgName={orgName}
           connection={connection}
           provider={providerView.name}
@@ -211,7 +225,7 @@ function ProviderUsersContent({ org, orgId, connection }: ContentProps) {
           }}
           onGone={() => {
             setAdding(false);
-            void queryClient.invalidateQueries({ queryKey: ['org', org, 'connections'] });
+            void queryClient.invalidateQueries({ queryKey: projectConnectionsKey(org, projectId) });
           }}
           onRefused={() => {
             setAdding(false);
@@ -227,6 +241,9 @@ function ProviderUsersContent({ org, orgId, connection }: ContentProps) {
 interface AddMappingProps {
   org: string;
   orgId: string;
+  projectId: string;
+  /** The project's Connections page: where a connection that needs the provider's approval again is fixed. */
+  connectionsHref: string;
   orgName: string;
   connection: string;
   provider: string;
@@ -250,6 +267,8 @@ const optionOf = (u: { providerUserId: string; login: string; displayName: strin
 function AddMapping({
   org,
   orgId,
+  projectId,
+  connectionsHref,
   orgName,
   connection,
   provider,
@@ -260,7 +279,7 @@ function AddMapping({
   onCancel,
 }: AddMappingProps) {
   const queryClient = useQueryClient();
-  const create = useCreateUserMapping(org, connection);
+  const create = useCreateUserMapping(org, projectId, connection);
 
   // Step 1: the provider user, from the connection's directory or typed.
   const [providerText, setProviderText] = useState('');
@@ -269,7 +288,10 @@ function AddMapping({
   const [typedActive, setTypedActive] = useState(false);
   const [typedValue, setTypedValue] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
-  const directory = useQuery({ ...providerUsersQuery(org, connection, providerSearch), enabled: !typedActive });
+  const directory = useQuery({
+    ...providerUsersQuery(org, projectId, connection, providerSearch),
+    enabled: !typedActive,
+  });
 
   // Step 2: the org member.
   const [memberText, setMemberText] = useState('');
@@ -329,7 +351,7 @@ function AddMapping({
     setLookingUp(true);
     clear('providerUser');
     try {
-      const result = await queryClient.fetchQuery(providerUsersQuery(org, connection, wanted));
+      const result = await queryClient.fetchQuery(providerUsersQuery(org, projectId, connection, wanted));
       const lower = wanted.toLowerCase();
       const hit = result.items.find((u) => u.providerUserId === wanted || u.login.toLowerCase() === lower);
       // A value the directory search cannot find may still be an id (the search is by text): the typed value
@@ -453,7 +475,7 @@ function AddMapping({
         },
         onLookUp: () => void lookUp(),
       }}
-      reauthorization={reauth ? { connectionsHref: `/o/${encodeURIComponent(org)}/settings/connections` } : null}
+      reauthorization={reauth ? { connectionsHref } : null}
       errors={errors}
       {...(formError !== null && { formError })}
       saving={create.isPending}

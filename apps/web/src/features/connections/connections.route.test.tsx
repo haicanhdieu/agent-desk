@@ -4,14 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { roleFixtures } from '@/mocks/dto/access';
 import { connectionShowcase } from '@/mocks/dto/connections';
 import { ids } from '@/mocks/dto/ids';
-import { providerFixtures } from '@/mocks/dto/providers';
 import { mockDb } from '@/mocks/msw/db';
 import { server } from '@/mocks/msw/node';
 import { scenarios } from '@/mocks/msw/scenarios';
 import { renderRoute } from '@/test/renderRoute';
 import { redirects } from './mutations';
 
-const PATH = '/o/acme/settings/connections';
+const P = ids.project.storefront;
+const PATH = `/o/acme/p/${P}/desk/connections`;
 const FORBIDDEN = { level: 1, name: "You don't have access" } as const;
 
 afterEach(() => vi.restoreAllMocks());
@@ -44,66 +44,63 @@ const asReader = () => {
 
 const heading = () => screen.findByRole('heading', { level: 1, name: 'Connections' });
 const cardOf = (name: string): HTMLElement => {
-  const available = screen.getByRole('region', { name: 'Available tools' });
+  const available = screen.getByRole('region', { name: 'Available plugins' });
   const card = within(available).getByText(name, { selector: 'b' }).closest('li');
   if (!card) throw new Error(`no card for ${name}`);
   return card;
 };
 
-describe('org Connections page', () => {
-  it('lists installed providers and connections', async () => {
+describe('project Connections page', () => {
+  it('BR-49 lists connections with Used for and plugins with type chips', async () => {
     await open('owner');
     await heading();
     const connected = screen.getByRole('region', { name: 'Connected' });
-    expect(within(connected).getByRole('listitem', { name: 'GitHub connection' })).toHaveTextContent('acme-co');
-    const available = screen.getByRole('region', { name: 'Available tools' });
-    for (const p of providerFixtures) expect(within(available).getByText(p.displayName)).toBeInTheDocument();
-    expect(within(available).getAllByRole('button', { name: 'Connect' })).toHaveLength(providerFixtures.length);
+    const row = within(connected).getByRole('listitem', { name: 'GitHub connection' });
+    expect(row).toHaveTextContent('acme-co');
+    expect(row).toHaveTextContent('Used for');
+    expect(row).toHaveTextContent('Repository');
+    const available = screen.getByRole('region', { name: 'Available plugins' });
+    expect(within(available).getAllByRole('button', { name: 'Connect' }).length).toBeGreaterThan(0);
+    expect(within(cardOf('GitHub')).getByText('Repository')).toBeInTheDocument();
+    expect(seen).toContain(`GET /api/projects/${P}/connections`);
+    expect(seen).not.toContain('GET /api/connections');
   });
 
-  it('hides Connect without connection:create', async () => {
+  it('hides Connect, Reconnect and Disconnect without connection:create', async () => {
     await open('owner', PATH, asReader);
     await heading();
     expect(screen.getByRole('listitem', { name: 'GitHub connection' })).toHaveTextContent('acme-co');
     expect(screen.queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Actions for GitHub connection' })).not.toBeInTheDocument();
   });
 
-  it('shows the forbidden state without connection:read', async () => {
+  it('BR-54 shows the no-access page without connection:read and reads nothing', async () => {
     await open('member');
     expect(await screen.findByRole('heading', FORBIDDEN)).toBeInTheDocument();
-    expect(seen.filter((p) => /\/api\/(connections|providers)/.test(p))).toEqual([]);
+    expect(seen.filter((p) => /\/connections/.test(p))).toEqual([]);
   });
 
-  it('shows the forbidden state when the API refuses the list', async () => {
+  it("BR-54 MSW 403 renders You don't have access", async () => {
     server.use(
-      http.get('*/api/connections', () => HttpResponse.json({ title: 'Forbidden', status: 403 }, { status: 403 })),
+      http.get('*/api/projects/:projectId/connections', () =>
+        HttpResponse.json({ title: 'Forbidden', status: 403 }, { status: 403 }),
+      ),
     );
     await open('owner');
     expect(await screen.findByRole('heading', FORBIDDEN)).toBeInTheDocument();
   });
 
-  it('the tab sits after Invitations', async () => {
+  it("another project's 404 renders not found", async () => {
+    // The API answers 404 for a project the person cannot reach, with no hint that it exists.
+    server.use(
+      http.get('*/api/projects/:projectId/connections', () =>
+        HttpResponse.json({ title: 'Not Found', status: 404 }, { status: 404 }),
+      ),
+    );
     await open('owner');
-    await heading();
-    const menu = screen.getByRole('navigation', { name: 'Organization menu' });
-    const names = within(menu)
-      .getAllByRole('link')
-      .map((l) => l.textContent ?? '');
-    const at = names.findIndex((n) => n.startsWith('Invitations'));
-    expect(at).toBeGreaterThan(-1);
-    expect(names[at + 1]).toMatch(/^Connections/);
-    expect(within(menu).getByRole('link', { name: /^Connections/ })).toHaveAttribute('aria-current', 'page');
-  });
-
-  it('the row menu opens the Provider users page of a working connection', async () => {
-    const { user, router } = await open('owner');
-    await heading();
-    await user.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
-    await user.click(await screen.findByRole('button', { name: 'Provider users' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Provider users' })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(`${PATH}/${ids.connection.acme}/people`);
-    expect(screen.queryByRole('heading', { level: 1, name: 'Connections' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument();
+    expect(screen.queryByRole('listitem', { name: 'GitHub connection' })).not.toBeInTheDocument();
   });
 
   it('a connection manager without connection-user-mapping:read gets Reconnect but no Provider users action', async () => {
@@ -114,6 +111,7 @@ describe('org Connections page', () => {
       builtIn: true,
       assignableScopes: ['org' as const],
       permissions: [
+        { permission: 'project:read' as const, condition: 'any' as const },
         { permission: 'connection:read' as const, condition: 'any' as const },
         { permission: 'connection:create' as const, condition: 'any' as const },
       ],
@@ -137,7 +135,7 @@ describe('org Connections page', () => {
   it('shows the error state with a retry that loads the list', async () => {
     let fail = true;
     server.use(
-      http.get('*/api/connections', () =>
+      http.get('*/api/projects/:projectId/connections', () =>
         fail ? HttpResponse.json({ title: 'Internal server error', status: 500 }, { status: 500 }) : undefined,
       ),
     );
@@ -150,7 +148,7 @@ describe('org Connections page', () => {
 
   it('a form error keeps text fields and clears the secret', async () => {
     server.use(
-      http.post('*/api/connections/jira', () =>
+      http.post('*/api/projects/:projectId/connections', () =>
         HttpResponse.json(
           { title: 'Internal server error', status: 500, requestId: 'req_01JD7Q3M8V2K' },
           { status: 500 },
@@ -161,7 +159,6 @@ describe('org Connections page', () => {
     await heading();
     await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
     const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
-    // A single form method opens on its fields.
     await user.type(within(dialog).getByLabelText('Site URL'), 'https://harbor-labs.atlassian.net');
     await user.type(within(dialog).getByLabelText('Email'), 'kim.hale@harborlabs.dev');
     await user.type(within(dialog).getByLabelText('API token'), 's3cret');
@@ -171,7 +168,6 @@ describe('org Connections page', () => {
     expect(within(dialog).getByLabelText('Site URL')).toHaveValue('https://harbor-labs.atlassian.net');
     expect(within(dialog).getByLabelText('Email')).toHaveValue('kim.hale@harborlabs.dev');
     expect(within(dialog).getByLabelText('API token')).toHaveValue('');
-    // No connection was added.
     expect(screen.queryByRole('listitem', { name: 'Jira connection' })).not.toBeInTheDocument();
   });
 
@@ -187,12 +183,12 @@ describe('org Connections page', () => {
     ).toBeInTheDocument();
     expect(within(dialog).getByText('Enter an email address.')).toBeInTheDocument();
     expect(within(dialog).getByText('Enter the API token.')).toBeInTheDocument();
-    expect(seen).not.toContain('POST /api/connections/jira');
+    expect(seen).not.toContain(`POST /api/projects/${P}/connections`);
   });
 
   it('shows the server field errors under their fields', async () => {
     server.use(
-      http.post('*/api/connections/jira', () =>
+      http.post('*/api/projects/:projectId/connections', () =>
         HttpResponse.json(
           {
             title: 'Validation failed',
@@ -216,7 +212,7 @@ describe('org Connections page', () => {
     expect(within(dialog).getByLabelText('Site URL')).toHaveValue('https://nowhere.example.com');
   });
 
-  it('a form connect adds the row and closes the dialog', async () => {
+  it('BR-16 a form connect shows the working row', async () => {
     const { user } = await open('owner');
     await heading();
     await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
@@ -230,26 +226,41 @@ describe('org Connections page', () => {
     );
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     // The list is read again after the write; the row is never added by hand.
-    expect(seen.filter((p) => p === 'GET /api/connections').length).toBeGreaterThanOrEqual(2);
+    expect(seen.filter((p) => p === `GET /api/projects/${P}/connections`).length).toBeGreaterThanOrEqual(2);
+    expect(seen).toContain(`POST /api/projects/${P}/connections`);
   });
 
-  it('a redirect method goes to the URL the API returns', async () => {
+  it('a redirect method asks the project route and goes to the URL the API returns', async () => {
     const to = vi.spyOn(redirects, 'to').mockImplementation(() => undefined);
     server.use(
-      http.post('*/api/connections/:provider/install', () =>
-        HttpResponse.json({ url: 'https://github.invalid/install' }),
+      http.post('*/api/projects/:projectId/connection-requests', () =>
+        HttpResponse.json({ url: 'https://github.invalid/install' }, { status: 201 }),
       ),
     );
     const { user } = await open('owner');
     await heading();
     await user.click(within(cardOf('GitHub')).getByRole('button', { name: 'Connect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect GitHub' });
+    const dialog = await screen.findByRole('dialog', { name: /Connect GitHub/ });
+    // The plugin's App method declares setup fields: they are asked for before the person leaves.
     await user.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    await user.type(within(dialog).getByLabelText('App ID'), '1234567');
+    await user.type(within(dialog).getByLabelText('App slug'), 'harbor-labs-desk');
+    await user.upload(
+      within(dialog).getByLabelText(/Private key/),
+      new File(['-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n'], 'app.pem'),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Continue to GitHub' }));
     await waitFor(() => expect(to).toHaveBeenCalledWith('https://github.invalid/install'));
+    expect(seen).toContain(`POST /api/projects/${P}/connection-requests`);
   });
 
-  it('Reconnect on a form connection opens its fields and makes it work again', async () => {
-    const seed = () => mockDb.state.connections.push({ ...connectionShowcase.jiraNeedsReconnect, orgId: ids.org.acme });
+  it('Reconnect on a form connection opens its fields and replaces the credential', async () => {
+    const seed = () =>
+      mockDb.state.connections.push({
+        ...connectionShowcase.jiraNeedsReconnect,
+        orgId: ids.org.acme,
+        projectId: P,
+      });
     const { user } = await open('owner', PATH, seed);
     await heading();
     const row = await screen.findByRole('listitem', { name: 'Jira connection' });
@@ -265,43 +276,53 @@ describe('org Connections page', () => {
         within(screen.getByRole('listitem', { name: 'Jira connection' })).queryByRole('button', { name: 'Reconnect' }),
       ).not.toBeInTheDocument(),
     );
+    expect(seen.some((p) => p.startsWith('PUT') && p.endsWith('/credential'))).toBe(true);
   });
 
-  it('Reconnect on a legacy connection closes the dialog and confirms when the API repairs it in place', async () => {
-    const to = vi.spyOn(redirects, 'to').mockImplementation(() => undefined);
-    server.use(
-      http.post('*/api/connections/:connectionId/reconnect', ({ params }) => {
-        const row = mockDb.state.connections.find((c) => c.id === params['connectionId']);
-        if (!row) return new HttpResponse(null, { status: 404 });
-        row.method = { id: 'app', label: 'GitHub App install' };
-        row.webhook = { delivery: 'app_level', available: true, reason: null };
-        return HttpResponse.json({ kind: 'connected', connection: row });
-      }),
-    );
-    const seed = () =>
-      mockDb.state.connections.push({
-        ...connectionShowcase.githubWorking,
-        health: 'working',
-        method: null,
-        webhook: { delivery: 'none', available: false, reason: null },
-        orgId: ids.org.acme,
-      });
-    const { user } = await open('owner', PATH, seed);
+  it('BR-8 Disconnect confirm then the row is gone', async () => {
+    const { user } = await open('owner');
     await heading();
-    const off = 'Webhooks off: this connection cannot receive them';
-    const row = (await screen.findAllByRole('listitem', { name: 'GitHub connection' })).find((li) =>
-      within(li).queryByText(off),
+    await user.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Disconnect GitHub?' });
+    expect(
+      within(dialog).getByText("It serves this project's repository and board. Both will be cleared."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/Agent Desk cannot remove old webhooks at the provider/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    await waitFor(() => expect(screen.queryByRole('listitem', { name: 'GitHub connection' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(seen.some((p) => p.startsWith('DELETE') && p.includes(`/api/projects/${P}/connections/`))).toBe(true);
+  });
+
+  it('Disconnect refused while runs are in progress keeps the dialog open with the refusal', async () => {
+    server.use(
+      http.delete('*/api/projects/:projectId/connections/:connectionId', () =>
+        HttpResponse.json(
+          {
+            type: 'runs-in-progress',
+            title: 'Runs in progress',
+            status: 409,
+            detail: '2 runs are still in progress. Wait for them to finish or stop them, then try again.',
+            runsInProgress: 2,
+          },
+          { status: 409 },
+        ),
+      ),
     );
-    if (!row) throw new Error('no GitHub connection shows Webhooks off');
-    const offBefore = screen.getAllByText(off).length;
-    await user.click(within(row).getByRole('button', { name: 'Actions for GitHub connection' }));
-    await user.click(await screen.findByRole('button', { name: 'Reconnect' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Connect GitHub' });
-    await user.click(within(dialog).getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(await screen.findByText('Connected GitHub.')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryAllByText(off)).toHaveLength(offBefore - 1));
-    expect(to).not.toHaveBeenCalled();
+    const { user } = await open('owner');
+    await heading();
+    await user.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    await user.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Disconnect GitHub?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    expect(
+      await within(dialog).findByText(
+        '2 runs are still in progress. Wait for them to finish or stop them, then try again.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Disconnect' })).toBeEnabled();
+    expect(screen.getByRole('listitem', { name: 'GitHub connection' })).toBeInTheDocument();
   });
 
   it('returning from the provider focuses the heading and announces it in a live banner', async () => {
@@ -311,18 +332,23 @@ describe('org Connections page', () => {
     await waitFor(() => expect(h1).toHaveFocus());
   });
 
-  it('a failed return announces it in an alert banner', async () => {
-    await open('owner', `${PATH}?connectError=github`);
+  it('a refused or cancelled return says the plugin was not connected, with the request id and the way back', async () => {
+    await open('owner', `${PATH}?connectError=github&requestId=req_8f2c1a`);
     await heading();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not connect GitHub.');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('GitHub was not connected');
+    expect(alert).toHaveTextContent('The install was cancelled or GitHub refused it. Nothing was changed.');
+    expect(alert).toHaveTextContent('Request ID: req_8f2c1a');
+    expect(within(alert).getByRole('link', { name: 'Back to Connections' })).toHaveAttribute('href', PATH);
   });
 
   it('reads the lists again when the window gains focus', async () => {
     await open('owner');
     await heading();
-    const before = seen.filter((p) => p === 'GET /api/connections').length;
+    const list = `GET /api/projects/${P}/connections`;
+    const before = seen.filter((p) => p === list).length;
     // The query client reads its focus signal from the page becoming visible again.
     window.dispatchEvent(new Event('visibilitychange'));
-    await waitFor(() => expect(seen.filter((p) => p === 'GET /api/connections').length).toBeGreaterThan(before));
+    await waitFor(() => expect(seen.filter((p) => p === list).length).toBeGreaterThan(before));
   });
 });

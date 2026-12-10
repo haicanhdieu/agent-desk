@@ -22,14 +22,16 @@ export const ORG_SETTINGS_CRUMB: Record<OrgSettingsTabKey, string> = {
   resources: 'Resources',
 };
 
-export const DESK_CRUMB: Record<'skills' | 'rules' | 'setup' | 'agent' | 'members' | 'audit', string> = {
-  skills: 'Skills',
-  rules: 'Routing rules',
-  setup: 'Workspace setup',
-  agent: 'Agent & settings',
-  members: 'Members',
-  audit: 'Audit log',
-};
+export const DESK_CRUMB: Record<'skills' | 'rules' | 'setup' | 'agent' | 'connections' | 'members' | 'audit', string> =
+  {
+    connections: 'Connections',
+    skills: 'Skills',
+    rules: 'Routing rules',
+    setup: 'Workspace setup',
+    agent: 'Agent & settings',
+    members: 'Members',
+    audit: 'Audit log',
+  };
 
 /** The four destinations of the Agent route; the title of each is also its visible page header. */
 export const AGENT_DESTINATION_TITLES = {

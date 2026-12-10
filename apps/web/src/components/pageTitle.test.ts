@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NO_PAGE_CRUMBS, pageTitle } from './pageTitle';
+import { DESK_CRUMB, NO_PAGE_CRUMBS, pageTitle } from './pageTitle';
 
 describe('pageTitle', () => {
   it('joins the last crumb, the scope and the product', () => {
@@ -32,6 +32,13 @@ describe('pageTitle', () => {
   it('titles the not-found and forbidden states', () => {
     expect(pageTitle({ crumbs: NO_PAGE_CRUMBS, state: 'notFound' })).toBe('Not found · Agent Desk');
     expect(pageTitle({ crumbs: NO_PAGE_CRUMBS, state: 'forbidden' })).toBe("You don't have access · Agent Desk");
+  });
+
+  it('titles the project Connections page', () => {
+    expect(DESK_CRUMB.connections).toBe('Connections');
+    expect(pageTitle({ crumbs: [{ label: DESK_CRUMB.connections }], scope: 'invoicer-api' })).toBe(
+      'Connections · invoicer-api · Agent Desk',
+    );
   });
 
   it('is just the product with no crumbs and no scope', () => {

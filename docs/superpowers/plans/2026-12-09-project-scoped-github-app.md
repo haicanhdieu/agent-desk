@@ -764,11 +764,11 @@ Storybook first is a blocker from the spec: Tasks 16, 17, 18 and 19 wait for thi
 - Produces (`mutations.ts`): `useConnectForm(org, projectId)`, `useStartConnect(org, projectId)` (`{ provider, method, setup?, connectionId? }` → redirect), `useUpdateCredential(org, projectId)`, `useDisconnect(org, projectId)`; each invalidates the connections list, project detail, connection health and projects list.
 - Produces (routes): the Connections route `beforeLoad` uses `requireProjectPermission('connection:read')`; a 403 from `GET …/connections` renders the no-access RouteError ("You don't have access"); the people route crumb "Connections" points to the project page; provider return lands on `/o/$org/p/$project/desk/connections`, a cancelled or refused return shows "{provider} was not connected", "The install was cancelled or {provider} refused it. Nothing was changed.", "Request ID:" and "Back to Connections".
 
-- [ ] **Step 1: Write failing tests.** `connections.route.test.tsx` (moved to the project page): BR-49 `lists connections with Used for and plugins with type chips`; BR-16 `a form connect shows the working row`; BR-8 `Disconnect confirm then the row is gone`; BR-54 `MSW 403 renders You don't have access`; `another project's 404 renders not found`. `…people.test.tsx`: BR-26 `opens under the project with the Connections crumb`. `pageTitle.test.ts`: org Connections title removed, project Connections title present.
-- [ ] **Step 2: Run** `pnpm --filter @agentdesk/web test -- connections people pageTitle providerReturn`; expect FAIL.
-- [ ] **Step 3: Implement** and regenerate `routeTree.gen.ts` with the router generator.
-- [ ] **Step 4: Run** the Step 2 command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
-- [ ] **Step 5: Commit** `feat(web): project Connections page and provider users under the project`.
+- [x] **Step 1: Write failing tests.** `connections.route.test.tsx` (moved to the project page): BR-49 `lists connections with Used for and plugins with type chips`; BR-16 `a form connect shows the working row`; BR-8 `Disconnect confirm then the row is gone`; BR-54 `MSW 403 renders You don't have access`; `another project's 404 renders not found`. `…people.test.tsx`: BR-26 `opens under the project with the Connections crumb`. `pageTitle.test.ts`: org Connections title removed, project Connections title present.
+- [x] **Step 2: Run** `pnpm --filter @agentdesk/web test -- connections people pageTitle providerReturn`; expect FAIL.
+- [x] **Step 3: Implement** and regenerate `routeTree.gen.ts` with the router generator.
+- [x] **Step 4: Run** the Step 2 command and `pnpm --filter @agentdesk/web typecheck`; expect PASS.
+- [x] **Step 5: Commit** `feat(web): project Connections page and provider users under the project`.
 
 ### Task 17: Web: menus, page gates and chrome
 
