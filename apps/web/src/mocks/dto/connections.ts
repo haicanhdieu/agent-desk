@@ -1,4 +1,4 @@
-import type { ConnectionDto, RepoDto } from '@agentdesk/contracts';
+import type { ConnectionDto, ProjectConnectionItemDto, RepoDto } from '@agentdesk/contracts';
 import { ids } from './ids';
 
 // Org alice is installed on the harbor-labs and kim-hale GitHub accounts (the view fixtures' repos) and has the
@@ -163,3 +163,53 @@ export const connectionShowcase = {
     displayValues: [],
   },
 } satisfies Record<string, ConnectionDto>;
+
+const projectItemId = (n: number) => `c0000000-0000-4000-8000-${String(300 + n).padStart(12, '0')}`;
+
+const githubAppValues = [
+  { label: 'App ID', value: '1234567' },
+  { label: 'App slug', value: 'harbor-labs-desk' },
+  { label: 'Private key', value: 'set' },
+];
+
+/**
+ * A project's connections (`GET /api/projects/:id/connections`), one per shape the project Connections page and the
+ * Repository and board sections draw: what it serves (`usedBy`), its health and its display values.
+ */
+export const projectConnectionItems = {
+  githubBoth: {
+    ...connectionShowcase.githubWorking,
+    id: projectItemId(1),
+    usedBy: { code: true, board: true },
+    displayValues: githubAppValues,
+  },
+  githubRepositoryOnly: {
+    ...connectionShowcase.githubWorking,
+    id: projectItemId(2),
+    usedBy: { code: true, board: false },
+    displayValues: githubAppValues,
+  },
+  jiraBoardOnly: {
+    ...connectionShowcase.jiraWorking,
+    id: projectItemId(3),
+    usedBy: { code: false, board: true },
+  },
+  githubNotUsed: {
+    ...connectionShowcase.githubWorking,
+    id: projectItemId(4),
+    usedBy: { code: false, board: false },
+    displayValues: githubAppValues,
+  },
+  githubNeedsReconnect: {
+    ...connectionShowcase.githubWorking,
+    id: projectItemId(5),
+    health: 'needs_reconnect',
+    usedBy: { code: true, board: false },
+    displayValues: githubAppValues,
+  },
+  trelloUnavailable: {
+    ...connectionShowcase.trelloUnavailable,
+    id: projectItemId(6),
+    usedBy: { code: false, board: true },
+  },
+} satisfies Record<string, ProjectConnectionItemDto>;

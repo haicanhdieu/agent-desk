@@ -8,7 +8,9 @@ import {
   EnvEntryDto,
   AssignmentDto,
   AuditEntryDto,
+  BoardDto,
   ConnectionDto,
+  ProjectConnectionItemDto,
   InvitationDto,
   MemberDto,
   MyInvitationDto,
@@ -78,7 +80,8 @@ import { pickerCandidateFixtures, projectMemberFixtures } from '../dto/projectMe
 import { checklistFixtures, myInvitationFixtures, orgInvitationFixtures } from '../dto/invitations';
 import { agentFixtures } from '../dto/agents';
 import { agentModelsFixtures } from '../dto/agentModels';
-import { connectionFixtures, connectionShowcase, repoFixtures } from '../dto/connections';
+import { connectionFixtures, connectionShowcase, projectConnectionItems, repoFixtures } from '../dto/connections';
+import { projectBoardLists, projectRepoLists } from '../dto/boards';
 import { providerFixtures } from '../dto/providers';
 import { runEventFixtures } from '../dto/events';
 import { ids } from '../dto/ids';
@@ -128,6 +131,9 @@ describe('MSW handlers cover the contract', () => {
       [IgnoredEventDto, Object.values(ignoredFixtures).flat()],
       [ConnectionDto, connectionFixtures],
       [ConnectionDto, Object.values(connectionShowcase)],
+      [ProjectConnectionItemDto, Object.values(projectConnectionItems)],
+      [RepoDto, Object.values(projectRepoLists).flatMap((list) => list ?? [])],
+      [BoardDto, Object.values(projectBoardLists).flatMap((list) => list ?? [])],
       [ProviderDto, providerFixtures],
       [RepoDto, Object.values(repoFixtures).flat()],
       [AgentDto, agentFixtures],

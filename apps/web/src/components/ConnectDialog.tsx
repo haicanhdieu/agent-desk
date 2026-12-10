@@ -1,7 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ConnectFieldDto, ProviderDto } from '@agentdesk/contracts';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ConnectFieldDto, ConnectMethodDto, ProviderDto } from '@agentdesk/contracts';
 import { Banner, Button, Dialog, Field, Icon, RadioCard, TextInput } from '@/ds';
+import { setupFieldErrors, type SetupFile } from '@/features/connections/connect.form';
 import styles from './ConnectDialog.module.css';
+
+/** What starts a redirect connect: the plugin, the method and the setup fields (a `secret-file` as its text). */
+export interface ConnectStart {
+  provider: ProviderDto['id'];
+  method: string;
+  setup: Record<string, string>;
+}
 
 export interface ConnectDialogProps {
   provider: ProviderDto;
@@ -14,22 +22,35 @@ export interface ConnectDialogProps {
   formError: { requestId: string | null } | null;
   /** A form method: the method id and what the person typed. */
   onSubmit: (method: string, fields: Record<string, string>) => void;
-  /** A redirect method: the person goes to the provider; only the method id is sent. */
-  onRedirect: (method: string) => void;
+  /** A redirect method: the person goes to the provider, with the setup fields the method declares (none: `{}`). */
+  onStart: (start: ConnectStart) => void;
   onClose: () => void;
   /** Stories only: text typed already. Secret fields never take a starting value. */
   initialFields?: Record<string, string>;
-  /** Stories only: the method the dialog opens on (and, for a form method, the step with its fields). */
+  /** Stories only: the method the dialog opens on (and, for a method with fields, the step with its fields). */
   initialMethod?: string;
+}
+
+interface PickedFile extends SetupFile {
+  name: string;
 }
 
 const noop = () => undefined;
 const SECRET_HELP = 'Stored encrypted. It is never shown again.';
 
+/** The fields a method asks for: a form method's fields, or a redirect method's setup fields. */
+const fieldsOf = (method: ConnectMethodDto | undefined): ConnectFieldDto[] =>
+  method === undefined ? [] : method.kind === 'form' ? method.fields : (method.setup ?? []);
+
+const without = (record: Record<string, string>, key: string) =>
+  Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
+
+const isSecret = (field: ConnectFieldDto) => field.type === 'secret' || field.type === 'secret-file';
+
 /**
- * Connects a tool: asks how when the provider has two or more ways, then takes the fields of a form method (a redirect
- * method goes straight to the provider). It holds the typed text only while open, and a secret is cleared when a request
- * fails, so no secret outlives the attempt.
+ * Connects a plugin: asks how when the provider has two or more ways, then takes the fields of a form method or the
+ * setup fields of a redirect method (a redirect method with none goes straight to the provider). It holds the typed
+ * text only while open, and a secret is cleared when a request fails, so no secret outlives the attempt.
  */
 export function ConnectDialog({ open, ...rest }: ConnectDialogProps) {
   // The body mounts per opening, so every opening starts empty and on the first step.
@@ -42,7 +63,7 @@ function ConnectDialogBody({
   fieldErrors,
   formError,
   onSubmit,
-  onRedirect,
+  onStart,
   onClose,
   initialFields,
   initialMethod,
@@ -51,43 +72,94 @@ function ConnectDialogBody({
   const [methodId, setMethodId] = useState(initialMethod ?? methods[0]?.id ?? '');
   const startOnFields =
     initialMethod !== undefined
-      ? methods.find((m) => m.id === initialMethod)?.kind === 'form'
-      : methods.length === 1 && methods[0]?.kind === 'form';
+      ? fieldsOf(methods.find((m) => m.id === initialMethod)).length > 0
+      : methods.length === 1 && fieldsOf(methods[0]).length > 0;
   const [step, setStep] = useState<'choose' | 'fields'>(startOnFields ? 'fields' : 'choose');
   const method = methods.find((m) => m.id === methodId);
   const [values, setValues] = useState<Record<string, string>>(() => {
-    const secrets = methods.flatMap((m) => (m.kind === 'form' ? m.fields : [])).filter((f) => f.type === 'secret');
+    const secrets = methods.flatMap(fieldsOf).filter(isSecret);
     return Object.fromEntries(
       Object.entries(initialFields ?? {}).filter(([key]) => !secrets.some((f) => f.key === key)),
     );
   });
+  const [files, setFiles] = useState<Record<string, PickedFile | undefined>>({});
+  // Bumped whenever a file is dropped, so the native file inputs forget what they held.
+  const [fileEpoch, setFileEpoch] = useState(0);
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
   const form = useRef<HTMLFormElement>(null);
 
+  const fields = fieldsOf(method);
+  const dropSecrets = () => {
+    const secrets = fields.filter(isSecret).map((f) => f.key);
+    setValues((cur) => Object.fromEntries(Object.entries(cur).filter(([key]) => !secrets.includes(key))));
+    setFiles({});
+    setFileEpoch((n) => n + 1);
+  };
+
   // A failed request clears what is secret; the text stays so it need not be typed again.
-  const errorKey = formError === null ? null : (formError.requestId ?? '');
-  const [seenErrorKey, setSeenErrorKey] = useState<string | null>(null);
-  if (errorKey !== seenErrorKey) {
-    setSeenErrorKey(errorKey);
-    if (errorKey !== null && method?.kind === 'form') {
-      const secrets = method.fields.filter((f) => f.type === 'secret').map((f) => f.key);
-      setValues(Object.fromEntries(Object.entries(values).filter(([key]) => !secrets.includes(key))));
-    }
+  const attemptKey =
+    formError === null && Object.keys(fieldErrors).length === 0 ? null : JSON.stringify([formError, fieldErrors]);
+  const [seenAttemptKey, setSeenAttemptKey] = useState<string | null>(null);
+  if (attemptKey !== seenAttemptKey) {
+    setSeenAttemptKey(attemptKey);
+    if (attemptKey !== null) dropSecrets();
   }
 
   useEffect(() => {
     if (step === 'fields') form.current?.querySelector<HTMLInputElement>('input')?.focus();
   }, [step]);
 
-  const fields = method?.kind === 'form' ? method.fields : [];
+  const redirect = method?.kind === 'redirect';
+  const hasFields = fields.length > 0;
+  const setField = (key: string, value: string) => {
+    setValues((cur) => ({ ...cur, [key]: value }));
+    setLocalErrors((cur) => without(cur, key));
+  };
+  const pickFile = async (key: string, file: File | undefined) => {
+    setLocalErrors((cur) => without(cur, key));
+    if (file === undefined) {
+      setFiles((cur) => ({ ...cur, [key]: undefined }));
+      return;
+    }
+    try {
+      const text = await file.text();
+      setFiles((cur) => ({ ...cur, [key]: { name: file.name, size: file.size, text } }));
+    } catch {
+      setFiles((cur) => ({ ...cur, [key]: undefined }));
+      setFileEpoch((n) => n + 1);
+    }
+  };
+
   const submit = () => {
     if (saving || method === undefined) return;
     if (step === 'choose') {
-      if (method.kind === 'redirect') onRedirect(method.id);
-      else setStep('fields');
+      if (hasFields) setStep('fields');
+      else if (method.kind === 'redirect') onStart({ provider: provider.id, method: method.id, setup: {} });
+      return;
+    }
+    if (method.kind === 'redirect') {
+      const errors = setupFieldErrors(method, values, files);
+      if (Object.keys(errors).length > 0) {
+        setLocalErrors(errors);
+        // A refused file is dropped, so the person picks the right one; the text fields stay.
+        setFiles((cur) => Object.fromEntries(Object.entries(cur).filter(([key]) => errors[key] === undefined)));
+        setFileEpoch((n) => n + 1);
+        return;
+      }
+      onStart({
+        provider: provider.id,
+        method: method.id,
+        setup: Object.fromEntries(
+          fields.map((f) => [f.key, f.type === 'secret-file' ? (files[f.key]?.text ?? '') : (values[f.key] ?? '')]),
+        ),
+      });
       return;
     }
     onSubmit(method.id, Object.fromEntries(fields.map((f) => [f.key, values[f.key] ?? ''])));
   };
+
+  const primary = step === 'choose' ? 'Continue' : redirect ? `Continue to ${provider.displayName}` : 'Connect';
+  const busy = redirect ? `Continuing to ${provider.displayName}…` : 'Connecting…';
 
   return (
     <Dialog
@@ -100,7 +172,7 @@ function ConnectDialogBody({
             Cancel
           </Button>
           <Button variant="primary" disabled={saving} aria-busy={saving || undefined} onClick={submit}>
-            {saving ? 'Connecting…' : step === 'choose' ? 'Continue' : 'Connect'}
+            {saving ? busy : primary}
           </Button>
         </>
       }
@@ -144,16 +216,27 @@ function ConnectDialogBody({
             )}
           </Field>
         ) : (
-          fields.map((f) => (
-            <ConnectField
-              key={f.key}
-              field={f}
-              value={values[f.key] ?? ''}
-              error={fieldErrors[f.key]}
-              readOnly={saving}
-              onChange={(v) => setValues((cur) => ({ ...cur, [f.key]: v }))}
-            />
-          ))
+          fields.map((f) =>
+            f.type === 'secret-file' ? (
+              <ConnectFileField
+                key={`${f.key}-${fileEpoch}`}
+                field={f}
+                file={files[f.key]}
+                error={localErrors[f.key] ?? fieldErrors[f.key]}
+                readOnly={saving}
+                onPick={(file) => void pickFile(f.key, file)}
+              />
+            ) : (
+              <ConnectField
+                key={f.key}
+                field={f}
+                value={values[f.key] ?? ''}
+                error={localErrors[f.key] ?? fieldErrors[f.key]}
+                readOnly={saving}
+                onChange={(v) => setField(f.key, v)}
+              />
+            ),
+          )
         )}
       </form>
     </Dialog>
@@ -190,6 +273,46 @@ function ConnectField({
           aria-invalid={invalid}
           onChange={(e) => onChange(e.target.value)}
         />
+      )}
+    </Field>
+  );
+}
+
+/** A `secret-file` field: one file pick, read in the browser; only the file name is ever shown. */
+function ConnectFileField({
+  field,
+  file,
+  error,
+  readOnly,
+  onPick,
+}: {
+  field: ConnectFieldDto;
+  file: PickedFile | undefined;
+  error: string | undefined;
+  readOnly: boolean;
+  onPick: (file: File | undefined) => void;
+}) {
+  const nameId = useId();
+  return (
+    <Field label={field.label} help={SECRET_HELP} {...(error !== undefined && { error })}>
+      {({ id, describedBy, invalid }) => (
+        <>
+          <input
+            id={id}
+            type="file"
+            className={styles.file}
+            accept={field.accept}
+            disabled={readOnly}
+            aria-describedby={[describedBy, file ? nameId : undefined].filter(Boolean).join(' ') || undefined}
+            aria-invalid={invalid}
+            onChange={(e) => onPick(e.target.files?.[0])}
+          />
+          {file && (
+            <span id={nameId} className={styles.fileName}>
+              {file.name}
+            </span>
+          )}
+        </>
       )}
     </Field>
   );

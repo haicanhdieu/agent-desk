@@ -1,0 +1,47 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { fn } from 'storybook/test';
+import { DisconnectDialog } from './DisconnectDialog';
+
+const meta = {
+  title: 'Components/DisconnectDialog',
+  component: DisconnectDialog,
+  parameters: { layout: 'fullscreen' },
+  args: {
+    open: true,
+    mode: 'disconnect',
+    provider: 'GitHub',
+    serves: { code: true, board: true },
+    webhookNote: false,
+    busy: false,
+    onConfirm: fn(),
+    onCancel: fn(),
+  },
+  decorators: [
+    (S) => (
+      <div style={{ position: 'relative', minHeight: 420 }}>
+        <S />
+      </div>
+    ),
+  ],
+} satisfies Meta<typeof DisconnectDialog>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** Serves both sections: both will be cleared. */
+export const RepositoryAndBoard: Story = {};
+export const Repository: Story = { args: { serves: { code: true, board: false } } };
+export const Board: Story = { args: { provider: 'Jira', serves: { code: false, board: true } } };
+export const NotUsed: Story = { args: { serves: { code: false, board: false } } };
+/** A cleared section was in Webhook mode: the old hook stays at the provider. */
+export const WithWebhookNote: Story = { args: { webhookNote: true } };
+export const Busy: Story = { args: { busy: true } };
+/** BR-20: runs are still in progress; the dialog stays open with the way to them. */
+export const Refused: Story = {
+  args: { refusal: { runsInProgress: 3, runsHref: '/o/harbor-labs/p/invoicer/runs' } },
+};
+export const ClearRepository: Story = { args: { mode: 'clear', side: 'code' } };
+export const ClearBoard: Story = { args: { mode: 'clear', side: 'board', provider: 'Jira' } };
+export const ClearBusy: Story = { args: { mode: 'clear', side: 'code', busy: true } };
+export const ClearRefused: Story = {
+  args: { mode: 'clear', side: 'code', refusal: { runsInProgress: 1, runsHref: '/o/harbor-labs/p/invoicer/runs' } },
+};

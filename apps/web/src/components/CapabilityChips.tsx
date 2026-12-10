@@ -9,11 +9,11 @@ export interface CapabilityChipsProps {
 }
 
 const CHIPS = [
-  ['code', 'Code'],
+  ['code', 'Repository'],
   ['board', 'Board'],
 ] as const;
 
-/** What a tool is used for in a project: Code (a repository), Board (tickets). Text only. */
+/** What a plugin offers: Repository (a code host), Board (tickets). Text only. */
 export function CapabilityChips({ capabilities, providerName }: CapabilityChipsProps) {
   return (
     <ul

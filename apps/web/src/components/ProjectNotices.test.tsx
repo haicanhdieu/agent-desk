@@ -93,3 +93,40 @@ describe('ProjectNotices, connection missing', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe('ProjectNotices, project sides', () => {
+  const ASK = 'Ask an admin of this project to fix it.';
+  const href = '/o/harbor/p/api/desk/connections';
+
+  it.each([
+    ['no_repository', 'No repository connected', 'No repository set. Runs cannot start.'],
+    ['no_board', 'No board connected', 'No board set. No tickets will be picked up.'],
+    [
+      'git_access',
+      'Git access needs reconnecting',
+      'The repository connection no longer works. Project admins can fix it.',
+    ],
+  ] as const)('%s: an admin sees the text and "Open Connections"', (kind, title, body) => {
+    render(<ProjectNotices {...none} notices={[kind]} connectionsHref={href} />);
+    const banner = screen.getByRole('status');
+    expect(within(banner).getByText(title)).toBeInTheDocument();
+    expect(within(banner).getByText(body)).toBeInTheDocument();
+    expect(within(banner).getByRole('link', { name: 'Open Connections' })).toHaveAttribute('href', href);
+    expect(within(banner).queryByText(ASK)).toBeNull();
+  });
+
+  it.each(['no_repository', 'no_board', 'git_access'] as const)(
+    'BR-57: %s: without connectionsHref the notice says "Ask an admin of this project to fix it." and has no link',
+    (kind) => {
+      render(<ProjectNotices {...none} notices={[kind]} />);
+      expect(screen.getByText(ASK)).toBeInTheDocument();
+      expect(screen.queryByRole('link')).toBeNull();
+    },
+  );
+
+  it('BR-57: a needs-reconnect notice for a member says to ask an admin', () => {
+    render(<ProjectNotices {...none} needsReconnect={[jira]} />);
+    expect(screen.getByText(ASK)).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+});

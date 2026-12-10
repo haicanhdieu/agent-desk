@@ -13,14 +13,44 @@ const github: ProviderDto = {
     {
       kind: 'redirect',
       id: 'app',
-      label: 'Install the GitHub App',
-      description: 'Agent Desk acts as an app on the repositories you choose. Best for teams.',
+      label: 'GitHub App',
+      description: 'This project uses its own GitHub App. You enter its App ID, slug and private key, then install it.',
       actsAsPerson: false,
+      setup: [
+        {
+          key: 'appId',
+          label: 'App ID',
+          type: 'text',
+          pattern: '^[0-9]+$',
+          messages: { required: 'Enter the numeric App ID.', invalid: 'Enter the numeric App ID.' },
+        },
+        {
+          key: 'slug',
+          label: 'App slug',
+          type: 'text',
+          messages: { required: 'Enter the App slug.', mismatch: 'This slug does not match the App ID.' },
+        },
+        {
+          key: 'privateKey',
+          label: 'Private key',
+          type: 'secret-file',
+          accept: '.pem',
+          maxBytes: 16384,
+          pattern: '-----BEGIN (RSA )?PRIVATE KEY-----[\\s\\S]+-----END (RSA )?PRIVATE KEY-----',
+          messages: {
+            required: 'Choose the private key file (.pem) for this App.',
+            invalid: 'This file is not a PEM private key. Choose the .pem file GitHub gave you.',
+          },
+        },
+        { key: 'clientId', label: 'Client ID', type: 'text', optional: true },
+        { key: 'clientSecret', label: 'Client secret', type: 'secret', optional: true },
+        { key: 'webhookSecret', label: 'Webhook secret', type: 'secret', optional: true },
+      ],
     },
     {
       kind: 'form',
       id: 'pat',
-      label: 'Use a personal access token',
+      label: 'Personal access token',
       description: 'Agent Desk acts as you. Comments and pull requests show your login.',
       fields: [{ key: 'token', label: 'Personal access token', type: 'secret' }],
       actsAsPerson: false,
@@ -147,3 +177,14 @@ const fakeBoard: ProviderDto = {
 
 /** Every provider the mock deployment has installed, in the order the Connections page lists them. */
 export const providerFixtures: ProviderDto[] = [github, gitlab, jira, trello, fake, fakeBoard];
+
+/**
+ * Providers by what they offer, for the stories of the connection components: both types, repository only, board
+ * only, and a provider whose plugin is gone (no catalog entry).
+ */
+export const providersByType = {
+  both: github,
+  repositoryOnly: { ...fake, capabilities: { code: true, board: false, directory: true } } satisfies ProviderDto,
+  boardOnly: jira,
+  unavailable: null,
+} as const;

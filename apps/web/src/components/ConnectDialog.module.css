@@ -12,3 +12,26 @@
 .request {
   font-size: var(--fs-12);
 }
+.file {
+  font-family: var(--sans);
+  font-size: var(--fs-13);
+  color: var(--text);
+  max-width: 100%;
+}
+.fileName {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: var(--fs-12);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.text {
+  margin: 0;
+  color: var(--text);
+}
+.note {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}

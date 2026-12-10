@@ -1,0 +1,80 @@
+import { Banner, Button, Dialog, Icon } from '@/ds';
+import { disconnectCopy } from '@/mocks/connection';
+import styles from './ConnectDialog.module.css';
+
+export interface DisconnectDialogProps {
+  open: boolean;
+  /** `disconnect`: remove a connection (Connections page). `clear`: clear one section (Repository and board). */
+  mode: 'disconnect' | 'clear';
+  /** The provider's display name. */
+  provider: string;
+  /** The sections the connection serves; `disconnect` names them. */
+  serves: { code: boolean; board: boolean };
+  /** The section a `clear` clears. */
+  side?: 'code' | 'board';
+  /** A section that will be cleared is in Webhook mode: the old webhook stays at the provider. */
+  webhookNote: boolean;
+  /** The request is in flight: the dialog cannot be closed. */
+  busy: boolean;
+  /** The server refused with 409: runs are still in progress. */
+  refusal?: { runsInProgress: number; runsHref: string };
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+const noop = () => undefined;
+
+/** The confirm of Disconnect (Connections) and of Clear (Repository and board). A refusal keeps it open. */
+export function DisconnectDialog({
+  open,
+  mode,
+  provider,
+  serves,
+  side,
+  webhookNote,
+  busy,
+  refusal,
+  onConfirm,
+  onCancel,
+}: DisconnectDialogProps) {
+  const clear = mode === 'clear';
+  const title = clear ? disconnectCopy.clearTitle[side ?? 'code'] : disconnectCopy.disconnectTitle(provider);
+  const confirm = clear ? 'Clear' : 'Disconnect';
+  const busyLabel = clear ? 'Clearing…' : 'Disconnecting…';
+  return (
+    <Dialog
+      open={open}
+      title={title}
+      onClose={busy ? noop : onCancel}
+      footer={
+        <>
+          <Button variant="ghost" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button variant="danger" disabled={busy} aria-busy={busy || undefined} onClick={onConfirm}>
+            {busy ? busyLabel : confirm}
+          </Button>
+        </>
+      }
+    >
+      <div className={styles.body}>
+        {refusal && (
+          <Banner
+            tone="err"
+            icon={<Icon name="warning" size={16} />}
+            live="assertive"
+            actions={
+              <Button size="sm" href={refusal.runsHref}>
+                {disconnectCopy.viewRuns}
+              </Button>
+            }
+          >
+            {disconnectCopy.refusal(refusal.runsInProgress)}
+          </Banner>
+        )}
+        <p className={styles.text}>{clear ? disconnectCopy.clearBody : disconnectCopy.body(serves)}</p>
+        {webhookNote && <p className={styles.note}>{disconnectCopy.webhookNote}</p>}
+      </div>
+    </Dialog>
+  );
+}

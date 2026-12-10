@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { fn } from 'storybook/test';
-import { connectionShowcase } from '@/mocks/dto/connections';
+import { fn, userEvent, within } from 'storybook/test';
+import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
 import { providerFixtures } from '@/mocks/dto/providers';
 import styles from './ConnectionRow.module.css';
 import { ConnectionRow } from './ConnectionRow';
@@ -45,4 +45,54 @@ export const OrgConnectionsWebhook: Story = {
       <ConnectionRow {...args} webhook={{ delivery: 'per_target', available: false, reason: 'secret_missing' }} />
     </>
   ),
+};
+
+const {
+  githubBoth,
+  githubRepositoryOnly,
+  jiraBoardOnly,
+  githubNotUsed,
+  githubNeedsReconnect,
+  trelloUnavailable: trelloItem,
+} = projectConnectionItems;
+const projectArgs = {
+  canManage: true,
+  onReconnect: fn(),
+  onDisconnect: fn(),
+  onProviderUsers: fn(),
+  mappingCount: 3,
+};
+
+/** A project's connection serving the repository and the board, with the plugin's display values. */
+export const WithDisplayValues: Story = { args: { ...projectArgs, connection: githubBoth, provider: github } };
+/** No display values: nothing extra is drawn. */
+export const WithoutDisplayValues: Story = { args: { ...projectArgs, connection: jiraBoardOnly, provider: jira } };
+export const UsedForRepository: Story = {
+  args: { ...projectArgs, connection: githubRepositoryOnly, provider: github },
+};
+export const UsedForBoard: Story = { args: { ...projectArgs, connection: jiraBoardOnly, provider: jira } };
+export const NotUsed: Story = { args: { ...projectArgs, connection: githubNotUsed, provider: github } };
+/** BR-36: a new connection has no people mapped. */
+export const NoPeopleMapped: Story = {
+  args: { ...projectArgs, connection: githubBoth, provider: github, mappingCount: 0 },
+};
+export const ProjectNeedsReconnect: Story = {
+  args: { ...projectArgs, connection: githubNeedsReconnect, provider: github },
+};
+/** The provider did not answer: "{provider} did not answer. Agent Desk will check again." */
+export const ProjectUnavailable: Story = { args: { ...projectArgs, connection: trelloItem, provider: null } };
+/** The row menu: Reconnect, Provider users, Disconnect. */
+export const MenuOpen: Story = {
+  args: { ...projectArgs, connection: githubBoth, provider: github },
+  decorators: [
+    (S) => (
+      <>
+        <S />
+        <li aria-hidden style={{ listStyle: 'none', minHeight: 220 }} />
+      </>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Actions for GitHub connection' }));
+  },
 };

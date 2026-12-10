@@ -1,7 +1,7 @@
 import { ApiError } from '@agentdesk/contracts/client';
 import { describe, expect, it } from 'vitest';
 import { providerFixtures } from '@/mocks/dto/providers';
-import { connectFieldErrors, connectFormSchema, fieldErrorsFromProblem } from './connect.form';
+import { connectFieldErrors, connectFormSchema, fieldErrorsFromProblem, setupFieldErrors } from './connect.form';
 
 const provider = (id: string) => {
   const found = providerFixtures.find((p) => p.id === id);
@@ -71,5 +71,74 @@ describe('connect form', () => {
     });
     expect(fieldErrorsFromProblem(error)).toEqual({ siteUrl: 'Enter a full URL.' });
     expect(fieldErrorsFromProblem(new Error('boom'))).toEqual({});
+  });
+});
+
+describe('setup fields', () => {
+  const appMethod = github.connect.find((m) => m.id === 'app');
+  if (appMethod?.kind !== 'redirect') throw new Error('github fixture lost its App method');
+  const pem = '-----BEGIN RSA PRIVATE KEY-----\r\nabc\r\n-----END RSA PRIVATE KEY-----\r\n';
+  const goodValues = { appId: '123456', slug: 'harbor-desk' };
+  const goodFiles = { privateKey: { size: pem.length, text: pem } };
+
+  it('a complete setup has no errors', () => {
+    expect(setupFieldErrors(appMethod, goodValues, goodFiles)).toEqual({});
+  });
+
+  it('names each missing required field with the message the plugin declared', () => {
+    expect(setupFieldErrors(appMethod, {}, {})).toEqual({
+      appId: 'Enter the numeric App ID.',
+      slug: 'Enter the App slug.',
+      privateKey: 'Choose the private key file (.pem) for this App.',
+    });
+  });
+
+  it('a non-numeric App ID is invalid', () => {
+    expect(setupFieldErrors(appMethod, { ...goodValues, appId: '12ab' }, goodFiles)).toEqual({
+      appId: 'Enter the numeric App ID.',
+    });
+  });
+
+  it('a file that is not a PEM private key is invalid', () => {
+    expect(setupFieldErrors(appMethod, goodValues, { privateKey: { size: 5, text: 'hello' } })).toEqual({
+      privateKey: 'This file is not a PEM private key. Choose the .pem file GitHub gave you.',
+    });
+  });
+
+  it('a file over the declared size is invalid', () => {
+    expect(setupFieldErrors(appMethod, goodValues, { privateKey: { size: 16385, text: pem } })).toEqual({
+      privateKey: 'This file is not a PEM private key. Choose the .pem file GitHub gave you.',
+    });
+  });
+
+  it('accepts a plain PRIVATE KEY armor too', () => {
+    const text = '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n';
+    expect(setupFieldErrors(appMethod, goodValues, { privateKey: { size: text.length, text } })).toEqual({});
+  });
+
+  it('an optional field may stay empty', () => {
+    expect(setupFieldErrors(appMethod, { ...goodValues, clientId: '' }, goodFiles)).toEqual({});
+  });
+
+  it('a method with no setup has no errors', () => {
+    const fake = provider('fake').connect[0];
+    if (!fake) throw new Error('no fake method');
+    expect(setupFieldErrors(fake, {}, {})).toEqual({});
+  });
+
+  it('/setup/slug pointer maps to the slug field', () => {
+    const error = new ApiError({
+      status: 422,
+      type: 'validation',
+      title: 'Validation failed',
+      errors: [
+        { pointer: '/setup/slug', detail: 'This slug does not match the App ID.' },
+        { pointer: '/fields/token', detail: 'Enter the token.' },
+      ],
+    });
+    expect(fieldErrorsFromProblem(error)).toEqual({
+      slug: 'This slug does not match the App ID.',
+      token: 'Enter the token.',
+    });
   });
 });
