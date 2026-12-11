@@ -259,23 +259,6 @@ export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
     polling: polling(900),
     code: null,
   },
-  appLevel: {
-    mode: 'webhook',
-    modes: ['webhook', 'polling'],
-    webhookReady: ready,
-    webhook: heard,
-    polling: null,
-    code: null,
-  },
-  // The default for an app-level connection (BR-6): saved on Polling, still delivered by the app.
-  appLevelPolling: {
-    mode: 'polling',
-    modes: ['webhook', 'polling'],
-    webhookReady: ready,
-    webhook: null,
-    polling: polling(300),
-    code: null,
-  },
 };
 
 // Mirrors mocks/ignored.ts (RunsProblems "Ignored commands"). `outcome` is the router's `ignored_*` value the mapper words.

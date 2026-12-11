@@ -17,7 +17,8 @@ BEGIN
         AND EXISTS (
           SELECT 1 FROM inbound_events e JOIN projects p ON p.id = e.project_id
           WHERE e.channel = 'webhook'
-            AND ((p.code_connection_id = c.id AND e.side IS DISTINCT FROM 'board')
+            AND e.provider = c.provider
+            AND ((p.code_connection_id = c.id AND e.side = 'code')
               OR (p.board_connection_id = c.id AND e.side IS DISTINCT FROM 'code'))
         );
   END LOOP;
