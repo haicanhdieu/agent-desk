@@ -139,6 +139,16 @@ describe('startConnect', () => {
   });
 });
 
+describe('webhookSetup', () => {
+  it('jira: lists the comment events and a signing secret', async () => {
+    const { jiraManifest } = await import('../src/manifest');
+    expect(jiraManifest.webhookSetup).toEqual({
+      values: [{ label: 'Events to subscribe to', value: 'Comment created' }],
+      usesSecret: true,
+    });
+  });
+});
+
 describe('no OAuth', () => {
   it('has an empty config schema and no credential refresh', () => {
     expect(Object.keys(jiraProvider.config.shape)).toEqual([]);

@@ -148,6 +148,27 @@ describe('manifest', () => {
       expect(shapes.some((r) => r.test(sample))).toBe(true);
     }
   });
+
+  it('the App method asks for no webhook secret, and connect saves none even when one is sent', async () => {
+    const app = githubManifest.connect.find((m) => m.id === 'app');
+    const keys = app?.kind === 'redirect' ? (app.setup ?? []).map((f) => f.key) : [];
+    expect(keys).toEqual(['appId', 'slug', 'privateKey', 'clientId', 'clientSecret']);
+    const done = await connectOf(spied([installationOf(123)]).fetch).completeConnect({
+      methodId: 'app',
+      params: { installation_id: '4242', setup_action: 'install' },
+      setup: { ...SETUP, webhookSecret: 'a-webhook-secret-123' },
+      redirectUri: REDIRECT,
+    });
+    expect(done.webhookSecret).toBeUndefined();
+    expect(JSON.stringify(done)).not.toContain('a-webhook-secret-123');
+  });
+
+  it('declares what a person copies into the GitHub webhook settings, with a signing secret', () => {
+    expect(githubManifest.webhookSetup).toEqual({
+      values: [{ label: 'Events to subscribe to', value: 'Issue comments' }],
+      usesSecret: true,
+    });
+  });
 });
 
 describe('startConnect', () => {
@@ -261,14 +282,7 @@ describe('completeConnect', () => {
 
   it('completeConnect returns display values and never the key in config or displayValues', async () => {
     const t = spied([installationOf(123)]);
-    const done = await complete(
-      t,
-      { installation_id: '4242', setup_action: 'install' },
-      {
-        ...SETUP,
-        webhookSecret: 'a-webhook-secret-123',
-      },
-    );
+    const done = await complete(t, { installation_id: '4242', setup_action: 'install' }, SETUP);
     expect(done).toEqual({
       externalId: '4242',
       accountName: 'acme',
@@ -277,7 +291,6 @@ describe('completeConnect', () => {
       credential: { privateKey: PEM },
       actingAs: null,
       manageUrl: 'https://github.com/organizations/acme/settings/installations/4242',
-      webhookSecret: 'a-webhook-secret-123',
       displayValues: [
         { label: 'App ID', value: '123' },
         { label: 'App slug', value: 'agent-desk' },

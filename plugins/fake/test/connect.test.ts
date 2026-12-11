@@ -26,6 +26,15 @@ beforeEach(async () => {
   rt = fakeProvider.create(depsFor(dir));
 });
 
+describe('fake webhookSetup', () => {
+  it('declares its events and a signing secret', () => {
+    expect(fakeProvider.manifest.webhookSetup).toEqual({
+      values: [{ label: 'Events to subscribe to', value: 'Fake comments' }],
+      usesSecret: true,
+    });
+  });
+});
+
 describe('fake connect', () => {
   it('declares the app and token ways, none acting as a person', () => {
     expect(fakeProvider.manifest.connect.map((m) => [m.id, m.kind, m.actsAsPerson])).toEqual([
@@ -105,17 +114,9 @@ describe('fake connect', () => {
     expect(done.config).toEqual({ appId: '12345' });
     expect(done.credential).toMatchObject({ identity: 'app-12345' });
     expect(done.displayValues).toEqual([{ label: 'App ID', value: '12345' }]);
-    expect(done.webhookSecret).toBe('a-webhook-secret-123');
-    expect(JSON.stringify(done.displayValues)).not.toContain('pem');
-  });
-
-  it('without a webhook secret in the setup none is returned', async () => {
-    const done = await rt.connect.completeConnect({
-      methodId: 'app',
-      redirectUri: 'https://desk.test/cb',
-      setup: { appId: '7', privateKey: 'pem' },
-    });
     expect(done.webhookSecret).toBeUndefined();
+    expect(JSON.stringify(done)).not.toContain('a-webhook-secret-123');
+    expect(JSON.stringify(done.displayValues)).not.toContain('pem');
   });
 
   it('startConnect with a non-digit appId fails on field appId', async () => {

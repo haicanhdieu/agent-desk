@@ -229,11 +229,11 @@ graph LR
 - Consumes: Task 2 `ProviderManifest.webhookSetup`.
 - Produces: each plugin declares `webhookSetup` (github events value "Issue comments", `usesSecret: true`; gitlab, jira, fake their own; trello `usesSecret: false` with the four step strings from the spec, placeholders `<your key>` and `<your token>` only). The github manifest has no `webhookSecret` field and connect asks and saves no webhook secret.
 
-- [ ] **Step 1: Write failing tests** (bug 2 first): github `connect.test.ts` asserts the manifest has no webhook secret field and connect output contains none; trello test asserts `usesSecret:false` and the steps contain only the two placeholders; each plugin passes the SDK testkit check.
-- [ ] **Step 2: Run** each plugin's tests; expected FAIL.
-- [ ] **Step 3: Implement** manifests and connect changes; remove any fake-provider hook-registration recording use (keep the `/dev/fake` recording only so tests can assert it stays empty).
-- [ ] **Step 4: Run** all `plugins/*` tests; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugins): declare webhookSetup and drop connect webhook secret`.
+- [x] **Step 1: Write failing tests** (bug 2 first): github `connect.test.ts` asserts the manifest has no webhook secret field and connect output contains none; trello test asserts `usesSecret:false` and the steps contain only the two placeholders; each plugin passes the SDK testkit check.
+- [x] **Step 2: Run** each plugin's tests; expected FAIL.
+- [x] **Step 3: Implement** manifests and connect changes; remove any fake-provider hook-registration recording use (keep the `/dev/fake` recording only so tests can assert it stays empty).
+- [x] **Step 4: Run** all `plugins/*` tests; expected PASS.
+- [x] **Step 5: Commit** `feat(plugins): declare webhookSetup and drop connect webhook secret`.
 
 ### Task 6: API connections, webhook configuration and intake
 

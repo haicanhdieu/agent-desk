@@ -126,7 +126,6 @@ describe('GitHub provider contract', () => {
       ['privateKey', 'secret-file', false],
       ['clientId', 'text', true],
       ['clientSecret', 'secret', true],
-      ['webhookSecret', 'secret', true],
     ]);
     expect(githubManifest.contractVersion).toBe('2.1.0');
   });

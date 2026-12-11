@@ -65,7 +65,6 @@ export function createConnectPart(store: FakeStore, deps: Pick<PluginDeps, 'publ
         },
         actingAs: null,
         ...(appId === undefined ? {} : { config: { appId }, displayValues: [{ label: 'App ID', value: appId }] }),
-        ...(setup?.webhookSecret ? { webhookSecret: setup.webhookSecret } : {}),
       });
     },
     checkConnection: checkConnection(store),

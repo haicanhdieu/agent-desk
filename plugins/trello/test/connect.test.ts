@@ -237,4 +237,16 @@ describe('manifest', () => {
       'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-trello.md',
     );
   });
+
+  it('trello: webhookSetup has no secret field and steps with only the key and token placeholders', async () => {
+    const { trelloManifest } = await import('../src/manifest');
+    const setup = trelloManifest.webhookSetup;
+    expect(setup?.usesSecret).toBe(false);
+    expect(setup?.values).toEqual([]);
+    expect(setup?.steps).toHaveLength(4);
+    const text = (setup?.steps ?? []).join('\n');
+    expect(text).toContain('https://api.trello.com/1/tokens/<your token>/webhooks/?key=<your key>');
+    const placeholders = new Set(text.match(/<[^>]+>/g));
+    expect([...placeholders].sort()).toEqual(['<your key>', '<your token>']);
+  });
 });
