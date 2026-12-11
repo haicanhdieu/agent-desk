@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { triggerModesOf, webhookAvailableOf, webhookReadyOf } from '../../src/providers/trigger-modes';
 
-const providerWith = (intake: string[], deploymentReady?: () => boolean) => ({
-  manifest: { intake },
+const providerWith = (intake: string[], deploymentReady?: () => boolean, webhookSetup: unknown = {}) => ({
+  manifest: { intake, webhookSetup },
   runtime: () => ({ webhook: deploymentReady ? { deploymentReady } : {} }),
 });
 
@@ -10,6 +10,7 @@ describe('webhookAvailableOf', () => {
   it.each([
     ['no provider', null, false],
     ['a plugin without webhook intake', providerWith(['polling']), false],
+    ['webhook intake but no webhook setup', providerWith(['webhook'], undefined, null), false],
     ['webhook intake with no deployment check', providerWith(['webhook']), true],
     ['webhook intake and the deployment ready', providerWith(['webhook'], () => true), true],
     ['webhook intake and the deployment not ready', providerWith(['webhook'], () => false), false],

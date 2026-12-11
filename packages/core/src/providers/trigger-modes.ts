@@ -2,13 +2,16 @@ import type { TriggerMode, WebhookReadyDto } from '@agentdesk/contracts';
 
 /** What `webhookAvailableOf` reads of an installed provider (an `InstalledProvider` fits). */
 export interface WebhookAvailabilitySource {
-  manifest: { intake: readonly string[] };
+  manifest: { intake: readonly string[]; webhookSetup?: unknown };
   runtime(): { webhook?: { deploymentReady?(): boolean } | undefined };
 }
 
-/** Whether the deployment can take webhooks for a provider: the plugin takes webhooks and its deployment check passes. */
+/**
+ * Whether the deployment can take webhooks for a provider: the plugin takes webhooks, declares how to set one up
+ * (without it the Configure webhook dialog has nothing to show) and its deployment check passes.
+ */
 export function webhookAvailableOf(provider: WebhookAvailabilitySource | null | undefined): boolean {
-  if (!provider?.manifest.intake.includes('webhook')) return false;
+  if (!provider?.manifest.intake.includes('webhook') || !provider.manifest.webhookSetup) return false;
   return provider.runtime().webhook?.deploymentReady?.() ?? true;
 }
 

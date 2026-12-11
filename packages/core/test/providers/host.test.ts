@@ -400,16 +400,6 @@ describe('plugin host credentials', () => {
     expect(await secrets.get(connectionSecretName(ORG, CONN))).toBeNull();
   });
 
-  it('removeWebhookSecret removes that connection secret and leaves its credential and others alone', async () => {
-    const { host, secrets } = setup();
-    await host.saveCredential(ORG, CONN, { token: 't' }, 'whsec-0123456789ab');
-    await host.setWebhookSecret(ORG, OTHER_CONN, 'other-secret-12345');
-    await host.removeWebhookSecret(ORG, CONN);
-    expect(await host.webhookSecret(ORG, CONN)).toBeNull();
-    expect(await secrets.get(connectionSecretName(ORG, CONN))).toEqual({ token: 't' });
-    expect(await host.webhookSecret(ORG, OTHER_CONN)).toBe('other-secret-12345');
-  });
-
   it('deleteConnectionSecrets removes both Secrets', async () => {
     const { host, secrets } = setup();
     await host.saveCredential(ORG, CONN, { token: 't' }, 'whsec');

@@ -67,8 +67,6 @@ export interface PluginHost {
   webhookSecret(orgId: string, connectionId: string): Promise<string | null>;
   /** Stores the webhook secret a person saved in the Configure webhook dialog, replacing any older one. SecretStore only. */
   setWebhookSecret(orgId: string, connectionId: string, secret: string): Promise<void>;
-  /** Removes the webhook secret of one connection (leaves its credential alone). */
-  removeWebhookSecret(orgId: string, connectionId: string): Promise<void>;
   /**
    * What a person needs to configure the webhook by hand: the "Webhook URL" value (`origin` plus the intake path)
    * first, then the plugin's own values. Null when the plugin declares none or is not installed.
@@ -246,9 +244,6 @@ export function createPluginHost(d: {
     },
     async setWebhookSecret(orgId, connectionId, secret) {
       await d.secrets.put(connectionWebhookSecretName(orgId, connectionId), { secret });
-    },
-    async removeWebhookSecret(orgId, connectionId) {
-      await d.secrets.delete(connectionWebhookSecretName(orgId, connectionId));
     },
     webhookSetupOf(provider, origin, orgId, connectionId) {
       const setup = d.registry.get(provider)?.manifest.webhookSetup;
