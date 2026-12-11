@@ -22,6 +22,7 @@ export function InfoTip({ label, children }: InfoTipProps) {
   const button = useRef<HTMLButtonElement>(null);
   const wrap = useRef<HTMLSpanElement>(null);
   const id = useId();
+  const refocusing = useRef(false);
   const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(closing.current), []);
 
@@ -35,6 +36,7 @@ export function InfoTip({ label, children }: InfoTipProps) {
     closing.current = setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
   };
   const onFocus = () => {
+    if (refocusing.current) return;
     clearTimeout(closing.current);
     setOpen(true);
   };
@@ -46,7 +48,15 @@ export function InfoTip({ label, children }: InfoTipProps) {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       setOpen(false);
-      if (wrap.current?.contains(document.activeElement)) button.current?.focus();
+      if (wrap.current?.contains(document.activeElement)) {
+        // Moving focus back to the (i) must not reopen the card through its onFocus.
+        refocusing.current = true;
+        try {
+          button.current?.focus();
+        } finally {
+          refocusing.current = false;
+        }
+      }
     };
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);

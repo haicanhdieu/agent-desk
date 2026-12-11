@@ -110,6 +110,17 @@ describe('InfoTip', () => {
     expect(tip()).toHaveFocus();
   });
 
+  it('Escape from the link closes it and puts focus back on the button', async () => {
+    renderLinkTip();
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(screen.getByRole('link', { name: 'Setup guide' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('link', { name: 'Setup guide' })).toBeNull();
+    expect(tip()).toHaveFocus();
+    expect(tip()).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('Escape closes a card opened by hover, with focus elsewhere', async () => {
     renderTip();
     await userEvent.hover(tip());

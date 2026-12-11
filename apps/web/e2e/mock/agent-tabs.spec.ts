@@ -572,6 +572,20 @@ test.describe('BR-9: the plugin tip and the Setup guide link', () => {
     await page.keyboard.press('Escape');
     await expect(tabPanel(page).getByText(tipText)).toHaveCount(0);
   });
+
+  test('TC-9.6: Escape from the Setup guide link closes the card and returns focus to the (i)', async ({ page }) => {
+    await openMixedOnTwoProviders(page);
+    const tipText = 'Tip of GitHub: allow webhooks in its settings.';
+    const info = tabPanel(page).getByRole('button', { name: 'About trigger modes' }).first();
+    await info.focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('a[href="https://docs.example.test/github/webhooks"]')).toBeFocused();
+
+    await page.keyboard.press('Escape');
+
+    await expect(tabPanel(page).getByText(tipText)).toHaveCount(0);
+    await expect(info).toBeFocused();
+  });
 });
 
 test.describe('the Repository and board tab: loading and error', () => {
