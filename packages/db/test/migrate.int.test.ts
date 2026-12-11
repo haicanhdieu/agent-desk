@@ -3597,9 +3597,9 @@ describe('migration 0069: connections.webhook_configured_at backfill', () => {
     side: string | null,
   ) => {
     const p = await client.query<{ id: string }>(
-      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
-       values ($1, $2, '', $3, $4) returning id`,
-      [orgId, `code-${randomUUID()}`, codeConnectionId, boardConnectionId],
+      `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id)
+       values ($1, $2, 'dev/code', $3, $4, $5) returning id`,
+      [orgId, `code-${randomUUID()}`, boardConnectionId ? 'board/1' : '', codeConnectionId, boardConnectionId],
     );
     await client.query(
       `insert into inbound_events (provider, channel, delivery_id, org_id, project_id, outcome, side)
