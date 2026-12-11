@@ -40,7 +40,8 @@ const projectBase = `/o/${ORG}/p/${INVOICER_API}`;
 /** The page heading of the Agents destination; the destinations each title the page (#365). */
 const agentsHeading = (page: Page) => page.getByRole('heading', { level: 1, name: 'Agents', exact: true });
 const limitsField = (page: Page) => page.getByLabel('Run time limit', { exact: true });
-const webhook = (page: Page) => page.getByRole('radio', { name: 'Webhook' });
+const webhook = (page: Page) =>
+  page.getByRole('radiogroup', { name: 'Board trigger mode' }).getByRole('radio', { name: 'Webhook' });
 const deleteProject = (page: Page) => page.getByRole('button', { name: 'Delete project' });
 const idleField = (page: Page) => page.getByLabel('End idle runs after');
 
@@ -444,14 +445,15 @@ test.describe('BR-4: Polling only when no hook is possible', () => {
     await answerJson(page, [{ path: CONNECTION_PATH, body: pollingOnlyBecause('not_configured') }]);
     await page.goto(connectionTab);
 
-    await expect(tabPanel(page).getByText('Polling', { exact: true })).toBeVisible();
+    // One shared connection: each section says it.
+    await expect(tabPanel(page).getByText('Polling', { exact: true })).toHaveCount(2);
     await expect(tabPanel(page).getByRole('radio', { name: 'Webhook' })).toHaveCount(0);
     await expect(
       tabPanel(page).getByText(
         'Webhook is not available for this connection: the webhook is not configured for this connection.',
       ),
-    ).toBeVisible();
-    await expect(tabPanel(page).getByText('Configure it from the connection menu, or use Polling.')).toBeVisible();
+    ).toHaveCount(2);
+    await expect(tabPanel(page).getByText('Configure it from the connection menu, or use Polling.')).toHaveCount(2);
   });
 
   test('TC-4.3: a side on a deployment whose app-level delivery is not ready is Polling only and says to ask the operator', async ({
@@ -465,8 +467,8 @@ test.describe('BR-4: Polling only when no hook is possible', () => {
       tabPanel(page).getByText(
         'Webhook is not available for this connection: webhooks are not set up on this deployment.',
       ),
-    ).toBeVisible();
-    await expect(tabPanel(page).getByText('Ask your operator to set them up, or use Polling.')).toBeVisible();
+    ).toHaveCount(2);
+    await expect(tabPanel(page).getByText('Ask your operator to set them up, or use Polling.')).toHaveCount(2);
   });
 
   test('TC-4.4: a side that can carry a hook offers Webhook and Polling and shows no unavailable line', async ({
@@ -538,7 +540,7 @@ test.describe('the Repository and board tab: loading and error', () => {
 
     await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
     await expect(page.getByLabel('Loading the board connection')).toHaveCount(0);
-    await expect(tabPanel(page).getByText('Trigger mode', { exact: true })).toBeVisible();
+    await expect(tabPanel(page).getByText('Trigger mode', { exact: true })).toHaveCount(2);
   });
 
   test('shows "Could not load the connection. Try again." with Retry, and Retry brings the sides back', async ({
@@ -555,6 +557,6 @@ test.describe('the Repository and board tab: loading and error', () => {
 
     await expect(page.getByText('Could not load the connection. Try again.')).toBeVisible({ timeout: 20_000 });
     await page.getByRole('button', { name: 'Retry' }).click();
-    await expect(tabPanel(page).getByText('Trigger mode', { exact: true })).toBeVisible();
+    await expect(tabPanel(page).getByText('Trigger mode', { exact: true })).toHaveCount(2);
   });
 });

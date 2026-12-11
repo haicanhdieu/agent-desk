@@ -1123,7 +1123,9 @@ const sideBoard = (
     name,
     {
       sameConnection: same,
-      repository: repositorySet(same || !parts.code ? {} : { trigger: parts.code }),
+      repository: repositorySet(
+        same ? { trigger: parts.board ?? sideTrigger() } : parts.code ? { trigger: parts.code } : {},
+      ),
       board: boardSet({ trigger: parts.board ?? sideTrigger() }, same),
       ...parts.panel,
     },

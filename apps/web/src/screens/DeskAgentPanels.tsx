@@ -412,9 +412,13 @@ export function ConnectionPanel({
     ...(board.trigger ? [{ side: 'board' as const, view: board.trigger }] : []),
   ];
   const polling = board.state === 'set' && sides.some((x) => x.view.mode === 'polling');
+  // On a shared connection the repository repeats the board's switch; status, notes and warnings show once, on the board.
+  const repeats = (side: TriggerSide) => side === 'code' && sameConnection && board.state === 'set';
   const rows = (side: TriggerSide) => {
     const found = sides.find((s) => s.side === side);
-    return found && views[side].state === 'set' ? sideRows(side, found.view, sameConnection, save).items : [];
+    if (!found || views[side].state !== 'set') return [];
+    const { items } = sideRows(side, found.view, sameConnection, save);
+    return repeats(side) ? items.slice(0, 1) : items;
   };
   const warning = (side: TriggerSide) => {
     const view = views[side];
@@ -441,7 +445,7 @@ export function ConnectionPanel({
     }
     // The older warning a trigger carries (a saved Webhook with no hook).
     const old = sides.find((x) => x.side === side)?.view;
-    if (!old?.warning) return null;
+    if (!old?.warning || repeats(side)) return null;
     return (
       <Banner
         tone="warn"
@@ -558,7 +562,9 @@ export function ConnectionPanel({
               ]}
             />
             {view.mappingCount === 0 && <span className="muted">{s.noPeopleMapped}</span>}
-            {view.trigger?.mode === 'webhook' && <span className={`muted ${styles.helpLine13}`}>{s.webhookHelp}</span>}
+            {view.trigger?.mode === 'webhook' && !repeats(side) && (
+              <span className={`muted ${styles.helpLine13}`}>{s.webhookHelp}</span>
+            )}
             {isChanging ? (
               picker(side, view, true)
             ) : (

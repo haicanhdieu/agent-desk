@@ -1,9 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, answerJson, seedShell } from './mock';
 
+/** The Board section: a shared connection repeats the trigger switch under Repository, so queries name one side. */
+const boardSection = (page: Page) =>
+  page.locator('section').filter({ has: page.getByRole('heading', { level: 2, name: 'Board', exact: true }) });
+
 test('switch the trigger from webhook to polling every 5 min', async ({ page }) => {
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`);
-  const connection = page.getByRole('region', { name: 'Repository and board' });
+  const connection = boardSection(page);
   await expect(connection.getByRole('radio', { name: 'Webhook' })).toBeChecked();
 
   await connection.getByRole('radio', { name: 'Polling' }).check();

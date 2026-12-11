@@ -41,11 +41,15 @@ import {
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
+/** The Board section: a shared connection repeats the trigger switch under Repository, so queries name one side. */
+const boardSection = (page: Page) =>
+  page.locator('section').filter({ has: page.getByRole('heading', { level: 2, name: 'Board', exact: true }) });
+
 async function openGithubTab(page: Page, project: string) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/o/${ORG}/p/${project}/desk/agent?tab=github`);
   const connection = page.getByRole('region', { name: 'Repository and board' });
-  await expect(connection.getByText('Trigger mode', { exact: true })).toBeVisible();
+  await expect(connection.getByText('Trigger mode', { exact: true })).toHaveCount(2);
   await page.evaluate(() => document.fonts.ready);
   return connection;
 }
@@ -54,7 +58,7 @@ test('TC-44.2: a webhook-mode project shows no "Send test ping", "Manage install
   page,
 }) => {
   const connection = await openGithubTab(page, INVOICER_API);
-  await expect(connection.getByRole('radio', { name: 'Webhook' })).toBeChecked();
+  await expect(boardSection(page).getByRole('radio', { name: 'Webhook' })).toBeChecked();
   await expect(page.getByText('Send test ping')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Manage installation' })).toHaveCount(0);
   await expect(page.getByText('Manage installation')).toHaveCount(0);
@@ -67,7 +71,7 @@ test('TC-44.4: a polling-mode project shows "Check now" but no "Send test ping" 
   page,
 }) => {
   const connection = await openGithubTab(page, ids.project.invoicerWeb);
-  await expect(connection.getByRole('radio', { name: 'Polling' })).toBeChecked();
+  await expect(boardSection(page).getByRole('radio', { name: 'Polling' })).toBeChecked();
   await expect(connection.getByRole('button', { name: 'Check now' })).toBeVisible();
   await expect(page.getByText('Send test ping')).toHaveCount(0);
   await expect(page.getByText('Manage installation')).toHaveCount(0);
@@ -1460,19 +1464,19 @@ test.describe('The project switcher', () => {
       await answerRequest(page, { method: 'PATCH', path: `^/api/projects/${P1}$`, times: 1, hold: true });
       await seedShell(page, 'distinctProjects');
       await page.goto(`${deskUrl('agent')}?tab=github`);
-      await expect(page.getByRole('radio', { name: 'Webhook' })).toBeChecked();
-      await page.getByRole('radio', { name: 'Polling' }).click();
-      await expect(page.getByRole('radio', { name: 'Polling' })).toBeChecked();
-      await expect(page.getByRole('radio', { name: '5 min', exact: true })).toBeChecked();
+      await expect(boardSection(page).getByRole('radio', { name: 'Webhook' })).toBeChecked();
+      await boardSection(page).getByRole('radio', { name: 'Polling' }).click();
+      await expect(boardSection(page).getByRole('radio', { name: 'Polling' })).toBeChecked();
+      await expect(boardSection(page).getByRole('radio', { name: '5 min', exact: true })).toBeChecked();
 
       await switchTo(page, 'invoicer-web');
       await expect(page).toHaveURL(agentUrl(P2));
       await expect(agentsCurrent(page)).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('heading', { level: 2, name: /Add agent|Edit agent/ })).toHaveCount(0);
       await openAgentDestination(page, 'Repository and board');
-      await expect(page.getByRole('radio', { name: 'Polling' })).toBeChecked();
-      await expect(page.getByRole('radio', { name: '30 min', exact: true })).toBeChecked();
-      await expect(page.getByRole('radio', { name: '5 min', exact: true })).not.toBeChecked();
+      await expect(boardSection(page).getByRole('radio', { name: 'Polling' })).toBeChecked();
+      await expect(boardSection(page).getByRole('radio', { name: '30 min', exact: true })).toBeChecked();
+      await expect(boardSection(page).getByRole('radio', { name: '5 min', exact: true })).not.toBeChecked();
     });
 
     test('TC-68.6: a token typed in the add pane on P1 is gone on P2 and shows nowhere', async ({ page }) => {

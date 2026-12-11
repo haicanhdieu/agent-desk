@@ -241,7 +241,7 @@ export function connectionPanelOf(
     ? triggers.project.codeConnectionId === triggers.project.boardConnectionId
     : undefined;
   const view = (side: TriggerSide) => (triggers ? sideTriggerOf(side, dto, providers, triggers) : undefined);
-  const codeTrigger = sameConnection === false ? view('code') : undefined;
+  const codeTrigger = view('code');
   const boardTrigger = view('board');
   const picker = (side: TriggerSide): SidePickerProps => ({
     side,
@@ -387,14 +387,16 @@ function sideTriggerOf(
   input: PanelTriggerInput,
 ): SideTriggerView {
   const { project, connection, now } = input;
+  // A shared connection has one setting, saved on the board: both sides read it and keep their own wording.
+  const source: TriggerSide = project.codeConnectionId === project.boardConnectionId ? 'board' : side;
   // A mixed project whose API answer lacks the code side reads it as the board's.
-  const sideDto: TriggerSideDto = side === 'code' && connection.code ? connection.code : connection;
-  const intervalSeconds = side === 'code' ? project.codePollIntervalSeconds : project.pollIntervalSeconds;
+  const sideDto: TriggerSideDto = source === 'code' && connection.code ? connection.code : connection;
+  const intervalSeconds = source === 'code' ? project.codePollIntervalSeconds : project.pollIntervalSeconds;
   const providerId = side === 'code' ? dto.codeProvider : dto.boardProvider;
   const provider = providers.find((p) => p.id === providerId);
   const providerName = providerId === null ? 'the provider' : providerDisplayName(providerId, providers);
   const noun = SIDE_NOUN[side];
-  const ui = input.sides?.[side];
+  const ui = input.sides?.[source];
   const { webhookReady } = sideDto;
   const copy = webhookReady.reason ? webhookReasonCopy(webhookReady.reason, noun, providerName) : undefined;
   const mode = ui?.pick?.mode ?? sideDto.mode;

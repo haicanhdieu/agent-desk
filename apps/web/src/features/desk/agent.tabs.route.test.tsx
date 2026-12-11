@@ -91,7 +91,7 @@ describe('Agent & settings destinations (BR-55, BR-56)', () => {
     serveBothModes();
     const { router, user } = await open();
     await pick(user, 'Repository and board');
-    expect(screen.getByRole('radio', { name: 'Webhook' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Board trigger mode' })).toBeInTheDocument();
     expect(search(router).tab).toBe('github');
     await pick(user, 'Limits');
     expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
@@ -160,7 +160,7 @@ describe('Repository and board destination', () => {
     expect(within(area).getByText('ops-bot')).toBeInTheDocument();
     expect(within(area).getByText('OPS')).toBeInTheDocument();
     expect(within(area).getByText('Needs reconnect')).toBeInTheDocument();
-    expect(within(area).getByRole('radio', { name: 'Webhook' })).toBeInTheDocument();
+    expect(within(area).getByRole('radiogroup', { name: 'Board trigger mode' })).toBeInTheDocument();
   });
 });
 
@@ -249,10 +249,32 @@ describe('Repository and board destination, trigger mode per side', () => {
     expect(sent[0]?.body).toMatchObject({ triggerMode: 'polling' });
   });
 
-  it('says that the repository and the board share the connection, when they do (BR-14)', async () => {
+  it('says on both sides that the repository and the board share the connection, when they do (BR-13)', async () => {
     serveConnection(() => ({ ...sideDto(), code: null }));
     await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
-    expect(await screen.findByText(/Repository and board share this connection/)).toBeInTheDocument();
+    expect(await screen.findAllByText(/Repository and board share this connection/)).toHaveLength(2);
+  });
+
+  it('on a shared connection, the warning and the last event show once, on the board', async () => {
+    serveConnection(() => ({ ...sideDto({ webhookReady: notReady }), code: null }));
+    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    expect(await screen.findAllByRole('button', { name: 'Switch to polling' })).toHaveLength(1);
+    expect(screen.getAllByText('Last event')).toHaveLength(1);
+    expect(group('Repository trigger mode')).toBeInTheDocument();
+  });
+
+  it('on a shared connection, a pick on Repository saves the shared setting and moves both switches (BR-13)', async () => {
+    serveConnection(() => ({ ...sideDto(), code: null }));
+    // The save is held, so only the pick itself can move the switches.
+    server.use(routeHandler('projects.update', () => new Promise<Response>(() => undefined)));
+    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const repo = await screen.findByRole('radiogroup', { name: 'Repository trigger mode' });
+    const sent = writes();
+    await user.click(within(repo).getByRole('radio', { name: 'Polling' }));
+    expect(within(group('Board trigger mode')).getByRole('radio', { name: 'Polling' })).toBeChecked();
+    expect(within(repo).getByRole('radio', { name: 'Polling' })).toBeChecked();
+    await waitFor(() => expect(sent[0]?.body).toMatchObject({ triggerMode: 'polling' }));
+    expect(sent[0]?.body).not.toHaveProperty('codeTriggerMode');
   });
 
   it('a 400 webhook_not_configured shows the error line under the Repository row and restores the saved mode', async () => {
@@ -371,7 +393,7 @@ describe('Agent & settings destinations, own data (BR-59)', () => {
     const agents = await screen.findByRole('region', { name: 'Agents list' });
     expect(await within(agents).findByRole('button', { name: 'Retry' })).toBeInTheDocument();
     await pick(user, 'Repository and board');
-    expect(screen.getByRole('radio', { name: 'Webhook' })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Board trigger mode' })).toBeInTheDocument();
     await pick(user, 'Limits');
     expect(screen.getByLabelText('Run time limit')).toBeInTheDocument();
     await pick(user, 'Agents');
@@ -440,8 +462,8 @@ describe('Agent & settings in the app shell (BR-7, BR-10, BR-44)', () => {
   it('BR-44: the webhook GitHub panel has no Send test ping, no Manage installation and no Check now', async () => {
     serveBothModes();
     await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
-    await screen.findByRole('radio', { name: 'Webhook' });
-    expect(await screen.findByText('Trigger mode')).toBeInTheDocument();
+    await screen.findByRole('radiogroup', { name: 'Board trigger mode' });
+    expect(await screen.findAllByText('Trigger mode')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Send test ping' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Manage installation/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check now' })).not.toBeInTheDocument();

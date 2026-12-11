@@ -348,7 +348,7 @@ const Reason = z
 
 // ---- UI locators ----
 
-/** A side's trigger mode control; a same-connection project has one, named after the board. */
+/** A side's trigger mode control; a same-connection project repeats the Board one under Repository. */
 const modeControl = (page: Page, name = 'Board trigger mode'): Locator =>
   page.getByRole('radiogroup', { name, exact: true });
 const modeRadio = (page: Page, mode: 'Webhook' | 'Polling', name?: string): Locator =>
@@ -433,7 +433,7 @@ test.describe('BR-7: 400 when Webhook cannot be carried', () => {
 
     // The connection now offers Polling only: the mode shows as text, with no Webhook option.
     const page = await openDesk(p.id);
-    await expect(page.getByText('Polling', { exact: true })).toBeVisible();
+    await expect(modeRadio(page, 'Polling')).toBeVisible();
     await expect(modeRadio(page, 'Webhook')).toHaveCount(0);
     expect((await readProject(p.id)).triggerMode, 'nothing changed').toBe('polling');
     expect(await hooksOf(conn), 'no hook').toEqual([]);

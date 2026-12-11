@@ -19,6 +19,13 @@ const projectId = ids.project.invoicerApi;
 const agentPage = `/o/alice/p/${projectId}/desk/agent`;
 const projectPath = `/api/projects/${projectId}`;
 
+/** The Board section's trigger: a shared connection also repeats the switch under Repository. */
+const boardTrigger = () => {
+  const found = screen.getByRole('radiogroup', { name: 'Board trigger mode' }).closest('fieldset');
+  if (!found) throw new Error('no board trigger controls');
+  return within(found);
+};
+
 interface Sent {
   method: string;
   path: string;
@@ -89,7 +96,7 @@ describe('desk agent route', () => {
     // The project reads its tickets from its own repository, so the Repository and the Board block both name it.
     const panel = screen.getByRole('region', { name: 'Repository and board' });
     expect(within(panel).getAllByText('harbor-labs/invoicer-api', { selector: '.mono' })).toHaveLength(2);
-    expect(screen.getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true');
+    expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('a 500 on the agent list shows the error banner with Retry', async () => {
@@ -339,8 +346,8 @@ describe('desk agent route', () => {
     const sent = captureWrites();
     const { user } = await openPage('Repository and board');
     const connectionBefore = mockDb.requests('GET', `${projectPath}/connection`);
-    await user.click(screen.getByRole('radio', { name: 'Polling' }));
-    const interval = screen.getByRole('radiogroup', { name: 'Check every' });
+    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
+    const interval = boardTrigger().getByRole('radiogroup', { name: 'Check every' });
     await user.click(within(interval).getByRole('radio', { name: '30 min' }));
 
     await waitFor(() => expect(projectRow()).toMatchObject({ triggerMode: 'polling', pollIntervalSeconds: 1800 }));
@@ -362,10 +369,13 @@ describe('desk agent route', () => {
       title: 'Polling unavailable',
       detail: 'The poller is restarting; try again in a minute.',
     });
-    await user.click(screen.getByRole('radio', { name: 'Polling' }));
-    expect(await screen.findByText('Polling unavailable')).toBeInTheDocument();
+    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
+    // The shared setting's error shows under both switches.
+    expect(await screen.findAllByText('Polling unavailable')).toHaveLength(2);
     expect(screen.queryByText(/The poller is restarting/)).toBeNull();
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'));
+    await waitFor(() =>
+      expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'),
+    );
     expect(projectRow().triggerMode).toBe('webhook');
   });
 
@@ -376,10 +386,12 @@ describe('desk agent route', () => {
       title: 'Polling unavailable',
       detail: 'The poller is restarting; try again in a minute.',
     });
-    await user.click(screen.getByRole('radio', { name: 'Polling' }));
-    expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument();
+    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
+    expect(await screen.findAllByText('Something went wrong. Try again.')).toHaveLength(2);
     expect(screen.queryByText('Polling unavailable')).toBeNull();
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'));
+    await waitFor(() =>
+      expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toHaveAttribute('aria-checked', 'true'),
+    );
     expect(projectRow().triggerMode).toBe('webhook');
   });
 
@@ -397,15 +409,15 @@ describe('desk agent route', () => {
       }),
     );
     const { user } = await openPage('Repository and board');
-    await user.click(screen.getByRole('radio', { name: 'Polling' }));
-    const interval = screen.getByRole('radiogroup', { name: 'Check every' });
+    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
+    const interval = boardTrigger().getByRole('radiogroup', { name: 'Check every' });
     await user.click(within(interval).getByRole('radio', { name: '30 min' }));
 
     await waitFor(() => expect(projectRow()).toMatchObject({ triggerMode: 'polling', pollIntervalSeconds: 1800 }));
     expect(await screen.findByText('Polling every 30 min')).toBeInTheDocument();
     expect(call).toBe(2);
     expect(screen.queryByText('Internal server error')).toBeNull();
-    expect(screen.getByRole('radio', { name: 'Polling' })).toHaveAttribute('aria-checked', 'true');
+    expect(boardTrigger().getByRole('radio', { name: 'Polling' })).toHaveAttribute('aria-checked', 'true');
     expect(within(interval).getByRole('radio', { name: '30 min' })).toHaveAttribute('aria-checked', 'true');
   });
 

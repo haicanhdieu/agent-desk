@@ -167,17 +167,19 @@ function DeskAgentPage() {
   const [sideUi, setSideUi] = useState<Partial<Record<TriggerSide, SideUiState>>>({});
   const focusSide = useRef<TriggerSide | undefined>(undefined);
   const saveSide = (side: TriggerSide, next: Trigger, focusAfter = false) => {
-    const n = ++triggerSeq.current[side];
+    // A shared setting is tracked and saved as the board's, whichever switch was used, so both switches follow it.
+    const target: TriggerSide = sameConnection ? 'board' : side;
+    const n = ++triggerSeq.current[target];
     // Webhook is checked against the connection on the server: its pick shows "Setting up the webhook…" until the save answers.
-    setSideUi((prev) => ({ ...prev, [side]: { pick: next, ...(next.mode === 'webhook' && { saving: true }) } }));
+    setSideUi((prev) => ({ ...prev, [target]: { pick: next, ...(next.mode === 'webhook' && { saving: true }) } }));
     const settle = (e?: unknown) => {
-      if (n !== triggerSeq.current[side]) return;
+      if (n !== triggerSeq.current[target]) return;
       if (e === undefined && focusAfter) focusSide.current = side;
-      const failure = e === undefined ? undefined : triggerSaveFailureOf(e, side);
-      setSideUi((prev) => ({ ...prev, [side]: failure }));
+      const failure = e === undefined ? undefined : triggerSaveFailureOf(e, target);
+      setSideUi((prev) => ({ ...prev, [target]: failure }));
     };
     void saveTrigger
-      .mutateAsync({ side, mode: next.mode, interval: next.interval, sameConnection })
+      .mutateAsync({ side: target, mode: next.mode, interval: next.interval, sameConnection })
       .then(() => settle(), settle);
   };
   // "Switch to polling" saves Polling at once; its button is gone after the save, so focus moves to the side's mode control.
