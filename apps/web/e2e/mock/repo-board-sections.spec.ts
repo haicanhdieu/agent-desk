@@ -480,7 +480,9 @@ test.describe('BR-10 and BR-14: a saved Webhook on a connection that is not read
 });
 
 test.describe('BR-11: a ready connection offers both modes', () => {
-  test('BR-11: Webhook and Polling are both enabled on both sections, with no (i) and no warning', async ({ page }) => {
+  test('BR-11: Webhook and Polling are both enabled on both sections, with no "why off" (i) and no warning', async ({
+    page,
+  }) => {
     await seedShell(page, 'webhookMixed');
     await answerTwoConnections(page, true);
     await seedLists(page, NO_RUNS_IN_PROGRESS);
@@ -495,15 +497,23 @@ test.describe('BR-11: a ready connection offers both modes', () => {
   });
 });
 
+const about = (page: Page, side: 'Repository' | 'Board'): Locator =>
+  section(page, side).getByRole('button', { name: 'About trigger modes' });
+
 test.describe('BR-13: a connection shared by both sections', () => {
   const HINT = 'Repository and board share this connection, so the change applies to both.';
 
   for (const picked of ['Repository', 'Board'] as const) {
-    test(`BR-13: both sections have a switcher and the hint, and a pick on ${picked} moves both`, async ({ page }) => {
+    test(`BR-13: both sections have a switcher and the hint in its (i), and a pick on ${picked} moves both`, async ({
+      page,
+    }) => {
       await open(page, 'webhook-ready');
 
       for (const side of ['Repository', 'Board'] as const) {
-        await expect(section(page, side).getByText(HINT)).toBeVisible();
+        await expect(section(page, side).getByText(HINT)).toHaveCount(0);
+        await about(page, side).hover();
+        await expect(section(page, side).getByRole('status').getByText(HINT)).toBeVisible();
+        await page.mouse.move(0, 0);
         await expect(modeOf(page, side, 'Webhook')).toBeChecked();
       }
       const menu = page.getByRole('navigation', { name: 'Project menu' });

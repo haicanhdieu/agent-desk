@@ -1,6 +1,18 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { Icon, Popover } from '@/ds';
 import styles from './InfoTip.module.css';
+
+/** Time for the pointer to get from the button to the card, across the gap, before the card closes. */
+const CLOSE_DELAY_MS = 200;
 
 export interface InfoTipProps {
   /** The button's accessible name, and the tip's label ("Why is Webhook off?"). */
@@ -11,12 +23,23 @@ export interface InfoTipProps {
 
 /**
  * An (i) button that explains something in a small card. A real button: it opens on click, Enter, Space, hover and
- * focus; Escape closes it and focus stays on the button.
+ * focus; Escape closes it and focus stays on the button. It stays open while the pointer or focus moves into the card,
+ * so the card can hold a link.
  */
 export function InfoTip({ label, children }: InfoTipProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(closing.current), []);
+
+  const onMouseEnter = () => {
+    clearTimeout(closing.current);
+    setOpen(true);
+  };
+  const onMouseLeave = () => {
+    closing.current = setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
+  };
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !open) return;
@@ -25,12 +48,23 @@ export function InfoTip({ label, children }: InfoTipProps) {
     button.current?.focus();
   };
 
+  const onBlur = (e: FocusEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+  };
+
+  // Safari does not focus a clicked link: without this the press blurs the button and the card goes before the click.
+  const onMouseDown = (e: MouseEvent) => {
+    if (e.target instanceof Element && e.target.closest('a')) e.preventDefault();
+  };
+
   return (
     <span
       className={styles.wrap}
+      onBlur={onBlur}
+      onMouseDown={onMouseDown}
       onKeyDown={onKeyDown}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
     >
       <button
         ref={button}
@@ -41,7 +75,6 @@ export function InfoTip({ label, children }: InfoTipProps) {
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(true)}
         onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
       >
         <Icon name="info" size={14} />
       </button>

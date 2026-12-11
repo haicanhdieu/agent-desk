@@ -178,7 +178,8 @@ export const triggerSideCopy = {
       .filter(Boolean)
       .join(' '),
   setupGuide: 'Setup guide',
-  // The (i) beside a disabled Webhook option, and the shared-connection hint.
+  // The (i) beside the mode control (its name says why Webhook is off, when it is), and the shared-connection hint.
+  modeTipLabel: 'About trigger modes',
   webhookTipLabel: 'Why is Webhook off?',
   webhookTip: {
     not_configured:

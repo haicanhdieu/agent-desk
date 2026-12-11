@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { userEvent, within } from 'storybook/test';
 import type { PollInterval, TriggerMode } from '@/mocks';
 import { webhookReasonCopy } from '@/mocks/connection';
 import { TriggerModeSetting, type TriggerModeSettingProps } from './TriggerModeSetting';
@@ -26,6 +27,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+/** The (i) open: mode help, shared-connection hint, provider tip and Setup guide link. */
+export const TipOpen: Story = {
+  args: { shared: true, guide: { tip: 'Webhooks need admin rights on the repository.', href: GUIDE } },
+  decorators: [(S) => <div style={{ minHeight: 220 }}>{<S />}</div>],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'About trigger modes' }));
+  },
+};
 export const SettingUp: Story = { args: { mode: 'webhook', state: 'setting_up' } };
 export const Unavailable: Story = {
   args: {
