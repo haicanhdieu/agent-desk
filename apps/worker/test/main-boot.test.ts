@@ -81,6 +81,7 @@ describe('worker boot', () => {
     expect(mocks.poolFromConfig).toHaveBeenCalledWith(config);
     expect(mocks.ensureResourceGate).toHaveBeenCalledTimes(1);
     expect(mocks.ensureResourceGate).toHaveBeenCalledWith(expect.objectContaining({ workflow: {} }), pool);
-    expect(order).toEqual(['schedules', 'gate', 'webhook-checks', 'worker']);
+    expect(mocks.ensureWebhookChecks).not.toHaveBeenCalled();
+    expect(order).toEqual(['schedules', 'gate', 'worker']);
   });
 });
