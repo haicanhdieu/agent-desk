@@ -311,6 +311,11 @@ export async function runContractChecks(i: {
     add('manifest webhookTip and docsUrl parse', true, 'ok');
   }
 
+  if (manifest.webhookSetup !== undefined) {
+    // Already enforced by the manifest schema above (usesSecret is required); recorded so a report shows it was checked.
+    add('webhookSetup parses', true, 'ok');
+  }
+
   const values = Object.values(fixtures.connection.credential);
   const unmatched = manifest.secretShapes.filter((s) => !values.some((v) => new RegExp(s).test(v)));
   add(

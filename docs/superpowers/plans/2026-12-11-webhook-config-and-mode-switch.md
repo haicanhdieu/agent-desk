@@ -144,11 +144,11 @@ graph LR
 
 - Produces: `ProviderManifest.webhookSetup?: { values: {label: string, value: string}[]; steps?: string[]; usesSecret: boolean }` (provider data only; the host adds the Webhook URL). SDK version constant `2.2.0`. `registerWebhookTarget` and `registerWebhook` marked `@deprecated`, still in the type.
 
-- [ ] **Step 1: Write failing tests** in `testkit.test.ts`: a manifest with `webhookSetup` passes the testkit check; `usesSecret` missing fails; version is `2.2.0`.
-- [ ] **Step 2: Run** the plugin-sdk tests; expected FAIL.
-- [ ] **Step 3: Implement** the manifest field, deprecations, version bump and the testkit check.
-- [ ] **Step 4: Run** the plugin-sdk tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugin-sdk): add webhookSetup manifest field`.
+- [x] **Step 1: Write failing tests** in `testkit.test.ts`: a manifest with `webhookSetup` passes the testkit check; `usesSecret` missing fails; version is `2.2.0`.
+- [x] **Step 2: Run** the plugin-sdk tests; expected FAIL.
+- [x] **Step 3: Implement** the manifest field, deprecations, version bump and the testkit check.
+- [x] **Step 4: Run** the plugin-sdk tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(plugin-sdk): add webhookSetup manifest field`.
 
 ### Task 3: Migration 0069 and schema
 

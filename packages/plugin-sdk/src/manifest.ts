@@ -92,6 +92,17 @@ export const ProviderManifestSchema = z.object({
     .url()
     .refine((u) => u.startsWith('https://'), 'must be https')
     .optional(),
+  /**
+   * What a person copies into the provider's own webhook settings. Provider data only: the host adds the
+   * Webhook URL. `usesSecret` says whether the provider has a signing secret field to fill in.
+   */
+  webhookSetup: z
+    .strictObject({
+      values: z.array(z.strictObject({ label: z.string().min(1).max(80), value: z.string().min(1).max(500) })),
+      steps: z.array(z.string().min(1).max(300)).optional(),
+      usesSecret: z.boolean(),
+    })
+    .optional(),
 });
 export type ProviderManifest = z.infer<typeof ProviderManifestSchema>;
 

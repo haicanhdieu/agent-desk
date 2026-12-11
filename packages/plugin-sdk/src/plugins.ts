@@ -52,9 +52,11 @@ export interface ConnectPart {
   confirmMethod?(ctx: ConnectionContext, methodId: string): Promise<boolean>;
   refreshCredential?(ctx: ConnectionContext): Promise<{ credential: Credential; expiresAt: string | null }>;
   credentialExpiresAt?(credential: Credential): string | null;
-  /** @deprecated use registerWebhookTarget; the host calls it as an account-scope fallback */
+  /** @deprecated the host no longer registers webhooks; see the manifest `webhookSetup` */
   registerWebhook?(ctx: ConnectionContext, i: { url: string; secret: string }): Promise<void>;
   /**
+   * @deprecated the host no longer registers webhooks; a person configures them from the manifest `webhookSetup`.
+   *
    * Registers the delivery hook for one target. Throws `PluginError` to mean failed. MUST NOT create a hook when one
    * for `url` already exists on that target. `path` `''` means account-wide.
    */

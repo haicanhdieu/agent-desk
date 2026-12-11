@@ -182,8 +182,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.1.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.1.0');
+  it('CONTRACT_VERSION is 2.2.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.2.0');
   });
 });
 
