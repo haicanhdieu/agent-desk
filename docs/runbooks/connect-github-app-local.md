@@ -29,6 +29,8 @@ There is no `.env` step: the four deployment keys (`GITHUB_APP_ID`, `GITHUB_APP_
 2. Enter the **App ID**, the **App slug** and the `.pem` private key file. The client id, client secret and webhook secret are optional (the webhook secret is needed only for Webhook mode, which a laptop cannot receive).
 3. Install the App through the project's slug when GitHub opens, on a **throwaway test repo**. A run can push to it.
 
+If the App is already installed (exactly one installation), there is no install step: Agent Desk connects to that installation and returns to Connections. With a client id and secret it goes through GitHub's authorization page first, so add `http://localhost:5173/api/connections/github/callback` to the App's **Callback URL** list.
+
 Never commit the key or paste it into issues, PRs or agent prompts ([security.md](../conventions/security.md)).
 
 ## 3. Use it

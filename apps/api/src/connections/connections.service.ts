@@ -603,9 +603,12 @@ export class ConnectionsService {
       ...(completed.manageUrl ? { manageUrl: completed.manageUrl } : {}),
       ...(completed.displayValues ? { [DISPLAY_VALUES_KEY]: completed.displayValues } : {}),
     };
+    // An App the project brings itself: the method asks for its values before the redirect.
+    const ownApp = 'setup' in method && method.setup !== undefined;
     let row: ConnectionRow;
     try {
       row = await this.upsert({
+        ownApp,
         orgId,
         userId,
         projectId,
@@ -616,7 +619,11 @@ export class ConnectionsService {
       });
     } catch (err) {
       // (org_id, owner_project_id, provider, external_id) is unique: a concurrent connect for the same account inserted it first.
-      if (isUniqueViolation(err)) throw new ConflictException('Connection already exists');
+      if (isUniqueViolation(err)) {
+        // A reconnect that would move onto another row's account: refused back on Connections, not a bare 409 page.
+        if (ownApp && i.connectionId) throw new ConnectRefused('account');
+        throw new ConflictException('Connection already exists');
+      }
       throw err;
     }
     // A reconnect keeps the webhook secret unless the plugin gives one: a hook registered earlier (or left behind on the
@@ -657,6 +664,7 @@ export class ConnectionsService {
     completed: Completed;
     fresh: ConnectionRow['config'];
     connectionId?: string | undefined;
+    ownApp: boolean;
   }): Promise<ConnectionRow> {
     const { orgId, userId, projectId, providerId, completed, fresh } = i;
     return withOrg(this.db, orgId, async (tx) => {
@@ -669,10 +677,14 @@ export class ConnectionsService {
       if (i.connectionId && !existing) throw new NotFoundException('Connection not found');
       if (existing) {
         // A reconnect keeps the row, and projects and webhooks find it by its account: it must be the same account.
-        if (existing.externalId !== completed.externalId) throw new ConnectRefused('account');
+        // Another App of the project's own gives that account a new external id, so there the account name decides.
+        const sameAccount =
+          existing.externalId === completed.externalId || (i.ownApp && existing.accountName === completed.accountName);
+        if (!sameAccount) throw new ConnectRefused('account');
         const [updated] = await tx
           .update(connections)
           .set({
+            externalId: completed.externalId,
             accountName: completed.accountName,
             capabilities: completed.capabilities,
             config: nextConfig(existing.config, fresh),
