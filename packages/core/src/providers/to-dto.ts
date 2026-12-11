@@ -16,6 +16,13 @@ export function toProviderDto(p: InstalledProvider): ProviderDto {
       return c.setup ? { ...c, setup: c.setup.map((f) => ({ ...f })) } : { ...c };
     }),
     intake: [...m.intake],
+    webhookSetup: m.webhookSetup
+      ? {
+          values: m.webhookSetup.values.map((v) => ({ ...v })),
+          steps: [...(m.webhookSetup.steps ?? [])],
+          usesSecret: m.webhookSetup.usesSecret,
+        }
+      : null,
     webhookTip: m.webhookTip ?? null,
     docsUrl: m.docsUrl ?? null,
   };

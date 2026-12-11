@@ -197,10 +197,10 @@ graph LR
   - `to-dto.ts` maps manifest `webhookSetup` to `ProviderDto.webhookSetup`.
   - `temporal-names.ts`: add the `patched` id constant for the reconcile change (name `WEBHOOK_CHECK_STOP_PATCH`).
 
-- [ ] **Step 1: Rewrite** `trigger-modes.test.ts` with `it.each` over configured, unconfigured and deployment-not-ready; add host tests for `setWebhookSecret` (stored, replaces old), `removeWebhookSecret`, `webhookSetupOf` (URL first, Trello `usesSecret:false`). Run; expected FAIL.
-- [ ] **Step 2: Implement** the functions above, delete `webhook-registration.ts` and its int test, update the barrel and `to-dto.ts`.
-- [ ] **Step 3: Run** core tests and typecheck; expected PASS.
-- [ ] **Step 4: Commit** `feat(core): pure webhook ready rule and secret writer`.
+- [x] **Step 1: Rewrite** `trigger-modes.test.ts` with `it.each` over configured, unconfigured and deployment-not-ready; add host tests for `setWebhookSecret` (stored, replaces old), `removeWebhookSecret`, `webhookSetupOf` (URL first, Trello `usesSecret:false`). Run; expected FAIL.
+- [x] **Step 2: Implement** the functions above, delete `webhook-registration.ts` and its int test, update the barrel and `to-dto.ts`.
+- [x] **Step 3: Run** core tests and typecheck; expected PASS.
+- [x] **Step 4: Commit** `feat(core): pure webhook ready rule and secret writer`.
 
 ### Task 5: Provider plugin manifests
 
