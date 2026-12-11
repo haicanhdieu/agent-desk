@@ -57,6 +57,8 @@ import {
   ConnectionRequestBody,
   ConnectStartResponse,
   CredentialUpdateRequest,
+  UpdateWebhookConfigurationRequest,
+  WebhookConfigurationDto,
   ProjectConnectFormRequest,
   ProjectConnectionItemDto,
   RepoDto,
@@ -201,6 +203,21 @@ export const routes = {
       path: '/api/projects/:projectId/connections/:connectionId',
       params: projectConnectionParams,
       response: empty,
+    },
+    /** What to enter in the provider's webhook form, and whether it is set up. Never returns the secret. */
+    webhookConfigurationGet: {
+      method: 'GET',
+      path: '/api/projects/:projectId/connections/:connectionId/webhook-configuration',
+      params: projectConnectionParams,
+      response: WebhookConfigurationDto,
+    },
+    /** Stores the secret, then marks the webhook set up; the same secret again changes nothing. */
+    webhookConfigurationReplace: {
+      method: 'PUT',
+      path: '/api/projects/:projectId/connections/:connectionId/webhook-configuration',
+      params: projectConnectionParams,
+      body: UpdateWebhookConfigurationRequest,
+      response: WebhookConfigurationDto,
     },
     repos: {
       method: 'GET',

@@ -8,6 +8,8 @@ import {
   ProjectConnectFormRequest,
   ProjectConnectionItemDto,
   RepoDto,
+  UpdateWebhookConfigurationRequest,
+  WebhookConfigurationDto,
 } from './connections';
 
 const connection = {
@@ -17,7 +19,7 @@ const connection = {
   accountName: 'acme',
   status: 'active',
   manageUrl: null,
-  webhook: { delivery: 'per_target', available: true, reason: null },
+  webhook: { available: true, configured: false, configuredAt: null },
   createdAt: '2026-11-12T00:00:00.000Z',
   method: null,
   actingAs: null,
@@ -54,14 +56,21 @@ describe('ConnectionDto', () => {
       ConnectionDto.safeParse({
         ...connection,
         health: 'working',
-        webhook: { delivery: 'none', available: false, reason: 'unavailable' },
+        webhook: { available: true, configured: true, configuredAt: '2026-12-11T00:00:00.000Z' },
       }).success,
     ).toBe(true);
     expect(
       ConnectionDto.safeParse({
         ...connection,
         health: 'working',
-        webhook: { delivery: 'x', available: true, reason: null },
+        webhook: { available: true, configured: false },
+      }).success,
+    ).toBe(false);
+    expect(
+      ConnectionDto.safeParse({
+        ...connection,
+        health: 'working',
+        webhook: { delivery: 'none', available: false, reason: 'unavailable' },
       }).success,
     ).toBe(false);
   });
@@ -134,11 +143,60 @@ describe('BoardDto', () => {
     expect(RepoDto.safeParse({ ...repo, ...modes }).success).toBe(true);
     expect(RepoDto.safeParse(repo).success).toBe(false);
     expect(RepoDto.safeParse({ ...repo, triggerModes: [], webhookReason: null }).success).toBe(false);
-    expect(RepoDto.safeParse({ ...repo, triggerModes: ['polling'], webhookReason: 'secret_missing' }).success).toBe(
+    expect(RepoDto.safeParse({ ...repo, triggerModes: ['polling'], webhookReason: 'not_configured' }).success).toBe(
       true,
+    );
+    expect(
+      RepoDto.safeParse({ ...repo, triggerModes: ['polling'], webhookReason: 'deployment_not_ready' }).success,
+    ).toBe(true);
+    expect(RepoDto.safeParse({ ...repo, triggerModes: ['polling'], webhookReason: 'secret_missing' }).success).toBe(
+      false,
     );
     const board = { path: 'acme/app', name: 'app', openTickets: null };
     expect(BoardDto.safeParse(board).success).toBe(false);
     expect(BoardDto.safeParse({ ...board, triggerModes: [], webhookReason: null }).success).toBe(false);
+  });
+});
+
+describe('UpdateWebhookConfigurationRequest', () => {
+  it('accepts a secret of 16 and 256 characters, refuses 15 and 257', () => {
+    const parse = (secret: string) => UpdateWebhookConfigurationRequest.safeParse({ secret }).success;
+    expect(parse('x'.repeat(16))).toBe(true);
+    expect(parse('x'.repeat(256))).toBe(true);
+    expect(parse('x'.repeat(15))).toBe(false);
+    expect(parse('x'.repeat(257))).toBe(false);
+    expect(UpdateWebhookConfigurationRequest.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('WebhookConfigurationDto', () => {
+  const doc = {
+    url: 'https://desk.example.com/webhooks/github/o/c',
+    values: [{ label: 'Content type', value: 'application/json' }],
+    steps: ['Open the repository settings.'],
+    usesSecret: true,
+    configured: false,
+    configuredAt: null,
+    lastEventAt: null,
+  };
+
+  it('parses a configured and a not configured document', () => {
+    expect(WebhookConfigurationDto.safeParse(doc).success).toBe(true);
+    expect(
+      WebhookConfigurationDto.safeParse({
+        ...doc,
+        configured: true,
+        configuredAt: '2026-12-11T00:00:00.000Z',
+        lastEventAt: '2026-12-11T01:00:00.000Z',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('carries no secret and refuses a missing field', () => {
+    const { usesSecret: _u, ...rest } = doc;
+    expect(WebhookConfigurationDto.safeParse(rest).success).toBe(false);
+    expect(Object.keys(WebhookConfigurationDto.parse({ ...doc, secret: 'leak-leak-leak-leak' }))).not.toContain(
+      'secret',
+    );
   });
 });

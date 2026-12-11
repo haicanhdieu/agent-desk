@@ -122,11 +122,11 @@ graph LR
   - `routes.projectConnections.webhookConfigurationGet` and `webhookConfigurationReplace`, paths exactly as in the spec "### API".
   - Error code string `webhook_not_configured` (exported constant `WEBHOOK_NOT_CONFIGURED`).
 
-- [ ] **Step 1: Write failing tests**: in `route-access.test.ts` assert both new routes have a `routeAccess` entry requiring `connection:create` at project level; in `role-matrix.test.ts` assert only roles holding `connection:create` pass; schema tests: secret 16 and 256 chars parse, 15 and 257 fail; `ConnectionDto` and `webhookReady` shapes parse.
-- [ ] **Step 2: Run** `pnpm --filter @agent-desk/contracts test` (use the package's real name); expected: FAIL.
-- [ ] **Step 3: Implement** the names above in the listed files and remove the retired types. Fix remaining compile errors inside `packages/contracts` only; downstream packages are fixed by their own tasks.
-- [ ] **Step 4: Run** the contracts tests and `pnpm --filter <contracts> typecheck`; expected: PASS.
-- [ ] **Step 5: Commit** `feat(contracts): webhook configuration route and ready state`.
+- [x] **Step 1: Write failing tests**: in `route-access.test.ts` assert both new routes have a `routeAccess` entry requiring `connection:create` at project level; in `role-matrix.test.ts` assert only roles holding `connection:create` pass; schema tests: secret 16 and 256 chars parse, 15 and 257 fail; `ConnectionDto` and `webhookReady` shapes parse.
+- [x] **Step 2: Run** `pnpm --filter @agent-desk/contracts test` (use the package's real name); expected: FAIL.
+- [x] **Step 3: Implement** the names above in the listed files and remove the retired types. Fix remaining compile errors inside `packages/contracts` only; downstream packages are fixed by their own tasks.
+- [x] **Step 4: Run** the contracts tests and `pnpm --filter <contracts> typecheck`; expected: PASS.
+- [x] **Step 5: Commit** `feat(contracts): webhook configuration route and ready state`.
 
 ### Task 2: Plugin SDK `webhookSetup`
 

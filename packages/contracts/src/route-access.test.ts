@@ -145,6 +145,8 @@ const expected: Record<RouteKey, RouteAccess> = {
   'projectConnections.requestsCreate': project('connection:create'),
   'projectConnections.credentialUpdate': project('connection:create'),
   'projectConnections.remove': project('connection:create'),
+  'projectConnections.webhookConfigurationGet': project('connection:create'),
+  'projectConnections.webhookConfigurationReplace': project('connection:create'),
   'projectConnections.repos': project('connection:read'),
   'projectConnections.boards': project('connection:read'),
   'projectConnections.providerUsers': project('connection-user-mapping:create'),
@@ -156,8 +158,8 @@ const expected: Record<RouteKey, RouteAccess> = {
 const flat = flattenRoutes(routes);
 
 describe('routeAccess', () => {
-  it('matches the approved permission map for all 131 keys', () => {
-    expect(Object.keys(expected)).toHaveLength(131);
+  it('matches the approved permission map for all 133 keys', () => {
+    expect(Object.keys(expected)).toHaveLength(133);
     expect(routeAccess).toEqual(expected);
   });
 

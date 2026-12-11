@@ -198,6 +198,8 @@ const MATRIX: Record<RouteKey, Row> = {
   'projectConnections.requestsCreate': ADMINS,
   'projectConnections.credentialUpdate': ADMINS,
   'projectConnections.remove': ADMINS,
+  'projectConnections.webhookConfigurationGet': ADMINS,
+  'projectConnections.webhookConfigurationReplace': ADMINS,
   'projectConnections.repos': ADMINS,
   'projectConnections.boards': ADMINS,
   'projectConnections.providerUsers': ADMINS,

@@ -6,9 +6,7 @@ import {
   SetupStep,
   TicketKind,
   TriggerMode,
-  WebhookDelivery,
-  WebhookReason,
-  WebhookRegistrationStatus,
+  WebhookNotReady,
 } from '../enums';
 import {
   AGENT_AUTO_RESUME_MAX_MAX,
@@ -145,12 +143,11 @@ export const UpdateProjectRequest = z.object({
 });
 export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequest>;
 
-export const RegistrationDto = z.object({
-  status: WebhookRegistrationStatus,
-  reason: WebhookReason.nullable(),
-  checkedAt: Timestamp.nullable(),
-});
-export type RegistrationDto = z.infer<typeof RegistrationDto>;
+/** Machine code of the 400 for switching a side to Webhook on a connection whose webhook is not set up. */
+export const WEBHOOK_NOT_CONFIGURED = 'webhook_not_configured';
+
+export const WebhookReadyDto = z.object({ ready: z.boolean(), reason: WebhookNotReady.nullable() });
+export type WebhookReadyDto = z.infer<typeof WebhookReadyDto>;
 
 const SideWebhookDto = z.object({ lastEventAt: Timestamp.nullable(), lastEventAction: z.string().nullable() });
 const SidePollingDto = z.object({
@@ -164,12 +161,8 @@ const SidePollingDto = z.object({
 export const TriggerSideDto = z.object({
   mode: TriggerMode,
   modes: z.array(TriggerMode).min(1),
-  /**
-   * How the side's connection delivers webhooks, in either mode: `app_level` needs no hook of its own on the side.
-   * Absent in an answer that does not say, which reads as not app-level.
-   */
-  delivery: WebhookDelivery.optional(),
-  registration: RegistrationDto,
+  /** Whether the side's connection can take Webhook now: its webhook is set up by hand. */
+  webhookReady: WebhookReadyDto,
   webhook: SideWebhookDto.nullable(),
   polling: SidePollingDto.nullable(),
 });
@@ -178,12 +171,8 @@ export type TriggerSideDto = z.infer<typeof TriggerSideDto>;
 export const ProjectConnectionDto = z.object({
   mode: TriggerMode,
   modes: z.array(TriggerMode).min(1),
-  /**
-   * How the side's connection delivers webhooks, in either mode: `app_level` needs no hook of its own on the side.
-   * Absent in an answer that does not say, which reads as not app-level.
-   */
-  delivery: WebhookDelivery.optional(),
-  registration: RegistrationDto,
+  /** Whether the side's connection can take Webhook now: its webhook is set up by hand. */
+  webhookReady: WebhookReadyDto,
   webhook: SideWebhookDto.nullable(),
   polling: SidePollingDto.nullable(),
   /** The code side when it differs from the board side (own mode, health and counters); null when one side covers both. */

@@ -43,24 +43,9 @@ export const POLL_INTERVALS = [300, 600, 900, 1800] as const;
 export const PollInterval = z.union([z.literal(300), z.literal(600), z.literal(900), z.literal(1800)]);
 export type PollInterval = z.infer<typeof PollInterval>;
 
-export const WebhookRegistrationStatus = z.enum(['registered', 'failed', 'skipped', 'not_applicable', 'pending']);
-export type WebhookRegistrationStatus = z.infer<typeof WebhookRegistrationStatus>;
-
-export const WebhookReason = z.enum([
-  'no_permission',
-  'key_not_deployment',
-  'secret_missing',
-  'deployment_not_ready',
-  'reauth',
-  'unavailable',
-  'rate_limited',
-  'not_found',
-  'conflict',
-]);
-export type WebhookReason = z.infer<typeof WebhookReason>;
-
-export const WebhookDelivery = z.enum(['per_target', 'app_level', 'none']);
-export type WebhookDelivery = z.infer<typeof WebhookDelivery>;
+/** Why a connection cannot take Webhook yet: its webhook is not set up by hand, or the deployment cannot be reached. */
+export const WebhookNotReady = z.enum(['not_configured', 'deployment_not_ready']);
+export type WebhookNotReady = z.infer<typeof WebhookNotReady>;
 
 /** A provider plugin id: lowercase, starts with a letter, 2 to 32 characters of letters, digits and dashes. */
 export const Provider = z.string().regex(/^[a-z][a-z0-9-]{1,31}$/);
