@@ -17,8 +17,8 @@ import {
  * that follows a change on another page goes there through the side menu. The scenarios are in
  * src/mocks/msw/connections.ts: `repository-only` (GitHub on the repository), `github-and-jira` (GitHub repository,
  * Jira board), `same-connection` (GitHub on both), `plugin-without-repositories` (GitHub, used by neither),
- * `repository-needs-reconnect`, `platform-app-needs-reconnect`, `webhook-failing` (GitHub on both, board on Webhook)
- * and `no-plugin`. The GitHub App fields are those of the mock catalog (src/mocks/dto/providers.ts).
+ * `repository-needs-reconnect`, `platform-app-needs-reconnect`, `webhook-ready` and `webhook-not-ready` (GitHub on both, both sides on Webhook; the second connection's webhook is not
+ * configured) and `no-plugin`. Configure webhook (BR-2 to BR-5, BR-19 of the webhook configuration spec) is at the end. The GitHub App fields are those of the mock catalog (src/mocks/dto/providers.ts).
  */
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
@@ -314,7 +314,7 @@ test.describe('BR-8: Disconnect names the sections and clears them', () => {
   test('TC-8.5: the confirm of a connection that serves a Webhook section also names the old webhook', async ({
     page,
   }) => {
-    await setProjectConnectionsScenario(page, 'webhook-failing');
+    await setProjectConnectionsScenario(page, 'webhook-ready');
     await openConnections(page);
     const dialog = await openDisconnect(page, rowOf(page));
 
@@ -476,7 +476,7 @@ test.describe('BR-21: Disconnect clears only what it serves', () => {
 
 test.describe('BR-32: webhook note on Disconnect', () => {
   test('TC-32.2: the confirm of a connection that serves a Webhook section has the webhook note', async ({ page }) => {
-    await setProjectConnectionsScenario(page, 'webhook-failing');
+    await setProjectConnectionsScenario(page, 'webhook-ready');
     await openConnections(page);
     const dialog = await openDisconnect(page, rowOf(page));
 
@@ -663,5 +663,214 @@ test.describe('BR-49: the Connections page contents', () => {
     const row = rowOf(page);
     await expect(row).toContainText('Unavailable');
     await expect(row.getByText('GitHub did not answer. Agent Desk will check again.')).toBeVisible();
+  });
+});
+
+/*
+ * Configure webhook (BR-2 to BR-5, BR-19 of the webhook configuration spec): the connection's menu, the dialog with the
+ * values to put in the provider and the secret field, the save and its refusals, and the steps for Trello.
+ */
+const SECRET = 'a-secret-of-24-chars-ok!';
+const SAVED_NOTE = 'A secret is saved. Enter or generate a new one to replace it.';
+const LENGTH_ERROR = 'The secret must be 16 to 256 characters.';
+
+async function openWebhookDialog(page: Page, row: Locator, name = 'GitHub'): Promise<Locator> {
+  await row.getByRole('button', { name: `Actions for ${name} connection` }).click();
+  await page.getByRole('button', { name: 'Configure webhook', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Configure webhook' });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Counts the PUT requests of the webhook configuration the page sends from now on. */
+function countSaves(page: Page): { count(): number } {
+  let n = 0;
+  page.on('request', (req) => {
+    if (req.method() === 'PUT' && new URL(req.url()).pathname.endsWith('/webhook-configuration')) n += 1;
+  });
+  return { count: () => n };
+}
+
+test.describe('BR-2: the menu of a connected connection', () => {
+  test('BR-2: it lists Reconnect, Provider users, Configure webhook and Disconnect, and no Register again', async ({
+    page,
+  }) => {
+    await setProjectConnectionsScenario(page, 'same-connection');
+    await openConnections(page);
+    await rowOf(page).getByRole('button', { name: 'Actions for GitHub connection' }).click();
+
+    for (const item of ['Reconnect', 'Provider users', 'Configure webhook', 'Disconnect']) {
+      await expect(page.getByRole('button', { name: item, exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole('button', { name: /register again/i })).toHaveCount(0);
+  });
+});
+
+test.describe('BR-3: the Configure webhook dialog', () => {
+  test('BR-3: it shows a read-only Webhook URL and the provider values with copy buttons, and an editable secret', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await setProjectConnectionsScenario(page, 'same-connection');
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page));
+
+    await expect(dialog.getByText('Webhook URL', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/^https:\/\/agentdesk\.example\.test\/webhooks\/github\//)).toBeVisible();
+    await expect(dialog.getByText('Events to subscribe to', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Issue comments', { exact: true })).toBeVisible();
+    // Only the secret is a field: the URL and the provider values are text.
+    await expect(dialog.getByRole('textbox')).toHaveCount(1);
+    await expect(dialog.getByLabel('Webhook secret')).toBeEditable();
+    await expect(dialog.getByRole('button', { name: 'Generate' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Copy secret' })).toBeDisabled();
+
+    await dialog.getByRole('button', { name: 'Copy Webhook URL' }).click();
+    await expect(dialog.getByText('Copied')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(
+      /^https:\/\/agentdesk\.example\.test\/webhooks\/github\//,
+    );
+    await dialog.getByRole('button', { name: 'Copy Events to subscribe to' }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Issue comments');
+  });
+
+  test('BR-3: Generate fills the secret and Copy secret copies it', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await setProjectConnectionsScenario(page, 'same-connection');
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page));
+    await dialog.getByRole('button', { name: 'Generate' }).click();
+
+    const field = dialog.getByLabel('Webhook secret');
+    await expect(field).toHaveValue(/^[0-9a-f]{48}$/);
+    const generated = await field.inputValue();
+    await dialog.getByRole('button', { name: 'Copy secret' }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(generated);
+  });
+});
+
+test.describe('BR-4: saving a secret', () => {
+  test('BR-4: the dialog closes, the connection is ready, and on reopen the secret is masked and the field empty', async ({
+    page,
+  }) => {
+    await setProjectConnectionsScenario(page, 'webhook-not-ready');
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page));
+    await dialog.getByLabel('Webhook secret').fill(SECRET);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Webhook configured for GitHub.')).toBeVisible();
+
+    const reopened = await openWebhookDialog(page, rowOf(page));
+    await expect(reopened.getByLabel('Webhook secret')).toHaveValue('');
+    await expect(reopened.getByText(SAVED_NOTE)).toBeVisible();
+    await expect(page.getByText(SECRET)).toHaveCount(0);
+    await reopened.getByRole('button', { name: 'Cancel' }).click();
+
+    // Ready: the Repository and board page has no warning and offers Webhook.
+    await goToRepoBoard(page);
+    await expect(page.getByText(/^No webhook on /)).toHaveCount(0);
+    await expect(
+      page.getByRole('radiogroup', { name: 'Board trigger mode' }).getByRole('radio', { name: 'Webhook' }),
+    ).toBeEnabled();
+  });
+
+  test('BR-4: a generated secret saves the same way', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'webhook-not-ready');
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page));
+    await dialog.getByRole('button', { name: 'Generate' }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Webhook configured for GitHub.')).toBeVisible();
+  });
+});
+
+test.describe('BR-5: an empty or short secret', () => {
+  for (const [what, value] of [
+    ['empty', ''],
+    ['of 15 characters', 'a'.repeat(15)],
+  ] as const) {
+    test(`BR-5: a secret ${what} shows an error in the dialog and saves nothing`, async ({ page }) => {
+      await setProjectConnectionsScenario(page, 'webhook-not-ready');
+      const saves = countSaves(page);
+      await openConnections(page);
+      const dialog = await openWebhookDialog(page, rowOf(page));
+      await dialog.getByLabel('Webhook secret').fill(value);
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+
+      await expect(dialog.getByText(LENGTH_ERROR)).toBeVisible();
+      await expect(dialog).toBeVisible();
+      expect(saves.count()).toBe(0);
+      await expect(page.getByText('Webhook configured for GitHub.')).toHaveCount(0);
+    });
+  }
+
+  test('BR-5: the error goes away when the secret is typed again, and a secret of 16 characters saves', async ({
+    page,
+  }) => {
+    await setProjectConnectionsScenario(page, 'webhook-not-ready');
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page));
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog.getByText(LENGTH_ERROR)).toBeVisible();
+
+    await dialog.getByLabel('Webhook secret').fill('b'.repeat(16));
+    await expect(dialog.getByText(LENGTH_ERROR)).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  });
+});
+
+test.describe('BR-19: Trello shows the API steps', () => {
+  const trello = providerFixtures.find((p) => p.id === 'trello');
+  const TRELLO_ID = 'c0000000-0000-4000-8000-000000000999';
+  const row = {
+    ...projectConnectionItems.jiraBoardOnly,
+    id: TRELLO_ID,
+    provider: 'trello',
+    accountName: 'Harbor Labs',
+    method: { id: 'api-key', label: 'API key and token' },
+    actingAs: null,
+    displayValues: [],
+  };
+
+  test('BR-19: the dialog lists the steps with placeholders for the key and token, and has no secret field', async ({
+    page,
+  }) => {
+    const setup = trello?.webhookSetup;
+    if (!setup) throw new Error('the mock Trello plugin has no webhook setup');
+    await setProjectConnectionsScenario(page, 'no-plugin');
+    await answerJson(page, [
+      { path: LIST, body: [row] },
+      {
+        path: `/api/projects/${INVOICER_API}/connections/${TRELLO_ID}/webhook-configuration$`,
+        body: {
+          url: `https://agentdesk.example.test/webhooks/trello/org/${TRELLO_ID}`,
+          values: setup.values,
+          steps: setup.steps,
+          usesSecret: setup.usesSecret,
+          configured: false,
+          configuredAt: null,
+          lastEventAt: null,
+        },
+      },
+    ]);
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page, 'Trello'), 'Trello');
+
+    for (const step of setup.steps) await expect(dialog.getByText(step, { exact: true })).toBeVisible();
+    // The key and the token are placeholders only: the dialog never asks for or shows real ones.
+    await expect(dialog.getByText(/key=<your key>/)).toBeVisible();
+    await expect(dialog.getByText(/tokens\/<your token>\/webhooks/)).toBeVisible();
+    await expect(
+      dialog.getByText('Replace <your key> and <your token> with your own; never paste them into Agent Desk.'),
+    ).toBeVisible();
+    await expect(dialog.getByRole('textbox')).toHaveCount(0);
+    await expect(dialog.getByLabel('Webhook secret')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
   });
 });

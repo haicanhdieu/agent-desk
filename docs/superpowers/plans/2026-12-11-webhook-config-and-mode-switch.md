@@ -405,9 +405,9 @@ graph LR
 
 - Consumes: Task 10 scenarios.
 
-- [ ] **Step 1: Write specs**: `connect-methods` (BR-1); `project-connections` (BR-2, BR-3, BR-4, BR-5, BR-19, including a new dialog spec); `repo-board-sections` (BR-8, BR-9, BR-10, BR-11, BR-13, BR-14 click, BR-23; replace the TC-5.x and Register again cases); `trigger` updated for the new DTO. BR-14 layout is proved by story and parity only.
-- [ ] **Step 2: Run only these specs** per `docs/runbooks/tests-and-e2e.md` §3a (mock); expected PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for webhook configuration`.
+- [x] **Step 1: Write specs**: `connect-methods` (BR-1); `project-connections` (BR-2, BR-3, BR-4, BR-5, BR-19, including a new dialog spec); `repo-board-sections` (BR-8, BR-9, BR-10, BR-11, BR-13, BR-14 click, BR-23; replace the TC-5.x and Register again cases); `trigger` updated for the new DTO. BR-14 layout is proved by story and parity only.
+- [x] **Step 2: Run only these specs** per `docs/runbooks/tests-and-e2e.md` §3a (mock); expected PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for webhook configuration`.
 
 ### Task 12: Local e2e
 

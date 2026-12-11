@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, seedLists, setLegacyReconnect } from './mock';
 
 /*
@@ -55,6 +55,46 @@ test.describe('BR-28: Connect offers token methods only', () => {
       await expect(dialog.getByLabel(field, { exact: true })).toBeVisible();
       await expect(dialog.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
       await expectNoOAuth(page);
+    });
+  }
+});
+
+/** No webhook secret is asked at connect: it is set later, from Configure webhook on the connection's menu. */
+async function expectNoWebhookSecret(dialog: Locator): Promise<void> {
+  await expect(dialog.getByLabel(/webhook secret/i)).toHaveCount(0);
+  await expect(dialog.getByText(/webhook secret/i)).toHaveCount(0);
+}
+
+test.describe('BR-1: the Connect dialog asks for no webhook secret', () => {
+  test('BR-1: the GitHub App asks for no webhook secret, on the choice or on its fields', async ({ page }) => {
+    const dialog = await openConnect(page, 'GitHub');
+    await expectNoWebhookSecret(dialog);
+
+    await dialog.getByRole('radio', { name: /GitHub App/ }).check();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await expect(dialog.getByLabel('App ID')).toBeVisible();
+    await expect(dialog.getByLabel('App slug')).toBeVisible();
+    await expect(dialog.getByLabel('Private key')).toBeVisible();
+    await expectNoWebhookSecret(dialog);
+  });
+
+  test('BR-1: a GitHub personal access token asks for no webhook secret', async ({ page }) => {
+    const dialog = await openConnect(page, 'GitHub');
+    await dialog.getByRole('radio', { name: /personal access token/i }).check();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await expect(dialog.getByLabel('Personal access token')).toBeVisible();
+    await expectNoWebhookSecret(dialog);
+  });
+
+  for (const [provider, field] of [
+    ['GitLab', 'Personal access token'],
+    ['Jira', 'API token'],
+    ['Trello', 'Token'],
+  ] as const) {
+    test(`BR-1: ${provider} asks for no webhook secret`, async ({ page }) => {
+      const dialog = await openConnect(page, provider);
+      await expect(dialog.getByLabel(field, { exact: true })).toBeVisible();
+      await expectNoWebhookSecret(dialog);
     });
   }
 });
