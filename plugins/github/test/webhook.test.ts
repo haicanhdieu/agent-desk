@@ -74,8 +74,8 @@ describe('verifyWebhook', () => {
     ).resolves.toBe('bad_signature');
   });
 
-  it('is not deployment ready: there is no deployment-wide secret', () => {
-    expect(webhookPart({ GITHUB_WEBHOOK_SECRET: SECRET }).deploymentReady?.()).toBe(false);
+  it('is deployment ready: the operator has no webhook secret to set up', () => {
+    expect(webhookPart().deploymentReady?.()).toBe(true);
   });
 
   it('reads headers whatever their case', async () => {
