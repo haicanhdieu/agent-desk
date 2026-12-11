@@ -5,6 +5,7 @@ import { normalizePem, splitRepoPath, type GithubClient } from './client';
 
 const APP_ID = /^[0-9]+$/;
 const AppInfo = z.object({ id: z.number().int(), slug: z.string().min(1) });
+const AppInstallations = z.array(z.object({ id: z.number().int() }));
 const InstallationInfo = z.object({
   app_id: z.number().int().optional(),
   account: z.object({ login: z.string().min(1), type: z.string().optional() }).nullable(),
@@ -78,14 +79,35 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     setup: Record<string, string> | undefined,
     redirectUri: string,
   ): Promise<CompletedConnection> {
-    const installationId = params?.installation_id;
-    if (!installationId || !DIGITS.test(installationId)) throw new PluginError('reauth');
+    const given = params?.installation_id;
+    if (given !== undefined && !DIGITS.test(given)) throw new PluginError('reauth');
     let s: AppSetup;
     try {
       s = readSetup(setup);
     } catch {
       throw new PluginError('reauth');
     }
+    let installationId = given;
+    if (s.clientId && s.clientSecret) {
+      // A stored client id means the user authorization must run: a callback without a code cannot prove it.
+      const code = params?.code;
+      if (!code) throw new PluginError('reauth');
+      const tokens = await client.oauthExchange({
+        clientId: s.clientId,
+        clientSecret: s.clientSecret,
+        code,
+        redirectUri,
+      });
+      const seen = await client.request({ kind: 'bearer', token: tokens.accessToken }, 'GET', '/user/installations', {
+        query: { per_page: 100 },
+      });
+      const visible = client.parse(UserInstallations, seen.data).installations;
+      // A return from the authorization of an already installed App names no installation: it must be unambiguous.
+      const found = given ? visible.find((i) => String(i.id) === given) : visible.length === 1 ? visible[0] : undefined;
+      if (!found?.account) throw new PluginError('reauth');
+      installationId = String(found.id);
+    }
+    if (!installationId) throw new PluginError('reauth');
     let res;
     try {
       res = await client.request(
@@ -101,24 +123,6 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     const installation = client.parse(InstallationInfo, res.data);
     if (!installation.account) throw new PluginError('reauth');
     if (installation.app_id !== undefined && String(installation.app_id) !== s.appId) throw new PluginError('reauth');
-    const code = params?.code;
-    if (s.clientId && s.clientSecret) {
-      // A stored client id means the user authorization must run: a callback without a code cannot prove it.
-      if (!code) throw new PluginError('reauth');
-      const tokens = await client.oauthExchange({
-        clientId: s.clientId,
-        clientSecret: s.clientSecret,
-        code,
-        redirectUri,
-      });
-      const seen = await client.request({ kind: 'bearer', token: tokens.accessToken }, 'GET', '/user/installations', {
-        query: { per_page: 100 },
-      });
-      const found = client
-        .parse(UserInstallations, seen.data)
-        .installations.find((i) => String(i.id) === installationId);
-      if (!found?.account) throw new PluginError('reauth');
-    }
     return {
       externalId: installationId,
       accountName: installation.account.login,
@@ -140,13 +144,24 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     };
   }
 
-  /** Checks the project's App before the redirect: the key signs for the App id, and the slug is the App's own. */
-  async function startApp(state: string, setup: Record<string, string> | undefined): Promise<{ url: string }> {
+  /**
+   * Checks the project's App before the redirect: the key signs for the App id, and the slug is the App's own.
+   *
+   * GitHub calls back after a new install only: for an App that is already installed, the install page is the
+   * installation's settings and the person is left there. So with exactly one installation the connect goes on to the
+   * callback, directly or through the user authorization when the setup has a client id and secret.
+   */
+  async function startApp(
+    state: string,
+    setup: Record<string, string> | undefined,
+    redirectUri: string,
+  ): Promise<{ url: string }> {
     if (!setup) throw new PluginError('unavailable');
     const s = readSetup(setup);
+    const auth = { kind: 'app', appId: s.appId, privateKey: s.privateKey } as const;
     let res;
     try {
-      res = await client.request({ kind: 'app', appId: s.appId, privateKey: s.privateKey }, 'GET', '/app');
+      res = await client.request(auth, 'GET', '/app');
     } catch (e) {
       if (e instanceof PluginError && e.code === 'reauth') throw invalid('privateKey');
       throw e;
@@ -154,7 +169,20 @@ export function createConnectPart(client: GithubClient): ConnectPart {
     const app = client.parse(AppInfo, res.data);
     if (String(app.id) !== s.appId) throw invalid('appId');
     if (app.slug.toLowerCase() !== s.slug.toLowerCase()) throw invalid('slug');
-    const url = new URL(`https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new`);
+
+    const listed = await client.request(auth, 'GET', '/app/installations', { query: { per_page: 2 } });
+    const [installed, another] = client.parse(AppInstallations, listed.data);
+    let url: URL;
+    if (!installed || another) {
+      url = new URL(`https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new`);
+    } else if (s.clientId && s.clientSecret) {
+      url = new URL('https://github.com/login/oauth/authorize');
+      url.searchParams.set('client_id', s.clientId);
+      url.searchParams.set('redirect_uri', redirectUri);
+    } else {
+      url = new URL(redirectUri);
+      url.searchParams.set('installation_id', String(installed.id));
+    }
     url.searchParams.set('state', state);
     return { url: url.toString() };
   }
@@ -186,8 +214,8 @@ export function createConnectPart(client: GithubClient): ConnectPart {
   }
 
   return {
-    startConnect({ methodId, state, setup }) {
-      if (methodId === 'app') return startApp(state, setup);
+    startConnect({ methodId, state, setup, redirectUri }) {
+      if (methodId === 'app') return startApp(state, setup, redirectUri);
       return Promise.reject(new PluginError('not_found'));
     },
 

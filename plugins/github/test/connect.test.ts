@@ -72,6 +72,12 @@ const installationOf = (appId: number): RecordedExchange => ({
   status: 200,
   body: { id: 4242, app_id: appId, account: { login: 'acme', type: 'Organization' } },
 });
+const installedOn = (...ids: number[]): RecordedExchange => ({
+  method: 'GET',
+  url: `${API}/app/installations?per_page=2`,
+  status: 200,
+  body: ids.map((id) => ({ id })),
+});
 const jwtPayload = (s: Seen | undefined): { iss: string; iat: number; exp: number } => {
   const jwt = (s?.headers.authorization ?? '').replace('Bearer ', '');
   return JSON.parse(Buffer.from(jwt.split('.')[1] ?? '', 'base64url').toString('utf8'));
@@ -149,12 +155,34 @@ describe('startConnect', () => {
     connectOf(t.fetch).startConnect({ methodId: 'app', state: 'S1', redirectUri: REDIRECT, setup });
 
   it('startConnect builds the install URL from the project slug', async () => {
-    const t = spied([appInfo]);
+    const t = spied([appInfo, installedOn()]);
     const out = await start(t, SETUP);
     const url = new URL(out.url);
     expect(`${url.origin}${url.pathname}`).toBe('https://github.com/apps/agent-desk/installations/new');
     expect(url.searchParams.get('state')).toBe('S1');
     expect(jwtPayload(t.seen[0])).toMatchObject({ iss: '123' });
+  });
+
+  // GitHub opens the settings page of an App that is already installed and never calls back.
+  it('an App already installed goes straight to our callback with that installation', async () => {
+    const t = spied([appInfo, installedOn(4242)]);
+    const url = new URL((await start(t, SETUP)).url);
+    expect(`${url.origin}${url.pathname}`).toBe(REDIRECT);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ state: 'S1', installation_id: '4242' });
+    expect(jwtPayload(t.seen[1])).toMatchObject({ iss: '123' });
+  });
+
+  it('an installed App with a client id goes to the user authorization, which calls back', async () => {
+    const setup = { ...SETUP, clientId: 'cid', clientSecret: 'csecret' };
+    const url = new URL((await start(spied([appInfo, installedOn(4242)]), setup)).url);
+    expect(`${url.origin}${url.pathname}`).toBe('https://github.com/login/oauth/authorize');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ client_id: 'cid', redirect_uri: REDIRECT, state: 'S1' });
+    expect(url.toString()).not.toContain('csecret');
+  });
+
+  it('an App with several installations keeps the install page, where the account is chosen', async () => {
+    const url = new URL((await start(spied([appInfo, installedOn(4242, 4343)]), SETUP)).url);
+    expect(url.pathname).toBe('/apps/agent-desk/installations/new');
   });
 
   it('non-numeric appId fails on field appId, without a request', async () => {
@@ -274,6 +302,31 @@ describe('completeConnect', () => {
     });
     // The user token proves access and is dropped: it is never stored or returned.
     expect(JSON.stringify(done)).not.toContain('ghu_');
+  });
+
+  it('a return from the user authorization takes the one installation the user can see', async () => {
+    const t = spied([oauthOk, installations, installationOf(123)]);
+    const done = await complete(t, { code: 'the-code' }, { ...SETUP, clientId: 'cid', clientSecret: 'csecret' });
+    expect(done.externalId).toBe('4242');
+    expect(done.accountName).toBe('acme');
+    // The code is single use.
+    expect(t.seen.filter((s) => s.url === OAUTH)).toHaveLength(1);
+  });
+
+  const acme = { login: 'acme', type: 'Organization' };
+  it.each([
+    [[]],
+    [
+      [
+        { id: 4242, account: acme },
+        { id: 4343, account: acme },
+      ],
+    ],
+  ])('a return without an installation id is refused when the user sees %j', async (seen) => {
+    const t = spied([oauthOk, { ...installations, body: { installations: seen } }]);
+    await expect(
+      complete(t, { code: 'the-code' }, { ...SETUP, clientId: 'cid', clientSecret: 'csecret' }),
+    ).rejects.toMatchObject({ code: 'reauth' });
   });
 
   it('an installation of another App is refused', async () => {

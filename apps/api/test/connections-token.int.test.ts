@@ -24,7 +24,13 @@ const { privateKey: PEM } = generateKeyPairSync('rsa', {
 const APP_ID = '4242';
 const SLUG = 'agent-desk-test';
 /** What the App's own API says about the App and its installations. */
-const app = { id: Number(APP_ID), slug: SLUG, installations: new Map<string, string>([['11', 'me']]) };
+const app = {
+  id: Number(APP_ID),
+  slug: SLUG,
+  installations: new Map<string, string>([['11', 'me']]),
+  /** The App's own list of installations: empty is a first install, which goes to the install page. */
+  listed: [] as number[],
+};
 const api: { seen: string[]; user: { id: number; login: string } } = { seen: [], user: { id: 7, login: 'tokenuser' } };
 
 let t: TestApp;
@@ -46,6 +52,7 @@ beforeAll(async () => {
         api.seen.push('/app');
         return json({ id: app.id, slug: app.slug, owner: { login: 'acme' } });
       }
+      if (url.pathname === '/app/installations') return json(app.listed.map((id) => ({ id })));
       const installation = /^\/app\/installations\/(\d+)$/.exec(url.pathname);
       if (installation) {
         api.seen.push(url.pathname);
@@ -69,6 +76,7 @@ beforeEach(() => {
   api.seen = [];
   app.slug = SLUG;
   app.installations = new Map([['11', 'me']]);
+  app.listed = [];
 });
 
 const inject = (method: 'GET' | 'POST' | 'DELETE', url: string, cookie: string, payload?: object) =>
@@ -166,6 +174,24 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
       (await t.db.pool.query("select 1 from account where user_id = $1 and provider_id = 'github'", [o.userId]))
         .rowCount,
     ).toBe(0);
+  });
+
+  it('an App already installed connects through the user authorization, with no install page', async () => {
+    app.listed = [11];
+    stub.reset({ installations: [{ id: 11, login: 'me' }] });
+    const o = await owner();
+    const started = await start(o);
+    expect(started.statusCode, started.body).toBe(201);
+    const url = new URL((started.json() as { url: string }).url);
+    expect(url.origin + url.pathname).toBe('https://github.com/login/oauth/authorize');
+    const state = url.searchParams.get('state') ?? '';
+    const cb = await inject(
+      'GET',
+      `/api/connections/github/callback?code=good-code&state=${encodeURIComponent(state)}`,
+      o.cookie,
+    );
+    expect(String(cb.headers['location'])).toContain('/desk/connections?connected=github&connection=');
+    expect(await listOf(o)).toMatchObject([{ accountName: 'me', health: 'working' }]);
   });
 
   it('connecting registers no webhook at the provider (BR-4)', async () => {
