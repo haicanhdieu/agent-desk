@@ -1,13 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FocusEvent,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from 'react';
 import { Icon, Popover } from '@/ds';
 import styles from './InfoTip.module.css';
 
@@ -29,6 +20,7 @@ export interface InfoTipProps {
 export function InfoTip({ label, children }: InfoTipProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const wrap = useRef<HTMLSpanElement>(null);
   const id = useId();
   const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(closing.current), []);
@@ -37,16 +29,28 @@ export function InfoTip({ label, children }: InfoTipProps) {
     clearTimeout(closing.current);
     setOpen(true);
   };
-  const onMouseLeave = () => {
+  const onMouseLeave = (e: MouseEvent) => {
+    // Keyboard focus inside the card keeps it open: closing would unmount the focused link.
+    if (e.currentTarget.contains(document.activeElement)) return;
     closing.current = setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
   };
-
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || !open) return;
-    e.stopPropagation();
-    setOpen(false);
-    button.current?.focus();
+  const onFocus = () => {
+    clearTimeout(closing.current);
+    setOpen(true);
   };
+
+  // Escape dismisses the card wherever focus is (hover opens it without focus); it must not also close a dialog around it.
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(false);
+      if (wrap.current?.contains(document.activeElement)) button.current?.focus();
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [open]);
 
   const onBlur = (e: FocusEvent) => {
     if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
@@ -59,10 +63,10 @@ export function InfoTip({ label, children }: InfoTipProps) {
 
   return (
     <span
+      ref={wrap}
       className={styles.wrap}
       onBlur={onBlur}
       onMouseDown={onMouseDown}
-      onKeyDown={onKeyDown}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
@@ -74,7 +78,7 @@ export function InfoTip({ label, children }: InfoTipProps) {
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(true)}
-        onFocus={() => setOpen(true)}
+        onFocus={onFocus}
       >
         <Icon name="info" size={14} />
       </button>

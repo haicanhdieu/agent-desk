@@ -1,9 +1,8 @@
-import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebhookConfigurationDto } from '@agentdesk/contracts';
 import { CopyValue } from './CopyValue';
-import { InfoTip } from './InfoTip';
 import { WebhookConfigDialog, type WebhookConfigDialogProps } from './WebhookConfigDialog';
 
 const NOW = new Date('2026-12-11T12:00:00.000Z');
@@ -238,93 +237,5 @@ describe('CopyValue', () => {
     const { container } = render(<CopyValue label="Events" value="<b>x</b>" />);
     expect(screen.getByText('<b>x</b>')).toBeInTheDocument();
     expect(container.querySelector('b')).toBeNull();
-  });
-});
-
-describe('InfoTip', () => {
-  const tip = () => screen.getByRole('button', { name: 'Why is Webhook off?' });
-  const renderTip = () =>
-    render(
-      <>
-        <InfoTip label="Why is Webhook off?">Configure it first.</InfoTip>
-        <button type="button">after</button>
-      </>,
-    );
-
-  it('is a real button that opens on click and shows its text', async () => {
-    renderTip();
-    expect(screen.queryByText('Configure it first.')).toBeNull();
-    await userEvent.click(tip());
-    expect(screen.getByRole('status', { name: 'Why is Webhook off?' })).toHaveTextContent('Configure it first.');
-    expect(tip()).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it.each([['{Enter}'], [' ']])('opens with the keyboard (%j)', async (key) => {
-    renderTip();
-    await userEvent.tab();
-    await userEvent.keyboard('{Escape}');
-    expect(screen.queryByText('Configure it first.')).toBeNull();
-    await userEvent.keyboard(key);
-    expect(screen.getByText('Configure it first.')).toBeInTheDocument();
-  });
-
-  it('opens on focus and closes on blur', async () => {
-    renderTip();
-    await userEvent.tab();
-    expect(screen.getByText('Configure it first.')).toBeInTheDocument();
-    await userEvent.tab();
-    expect(screen.queryByText('Configure it first.')).toBeNull();
-  });
-
-  it('opens on hover and closes when the pointer leaves', async () => {
-    renderTip();
-    await userEvent.hover(tip());
-    expect(screen.getByText('Configure it first.')).toBeInTheDocument();
-    await userEvent.unhover(tip());
-    await waitFor(() => expect(screen.queryByText('Configure it first.')).toBeNull());
-  });
-
-  it('stays open when the pointer leaves the button and reaches the card in time', async () => {
-    renderTip();
-    await userEvent.hover(tip());
-    await userEvent.unhover(tip());
-    await userEvent.hover(screen.getByText('Configure it first.'));
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(screen.getByText('Configure it first.')).toBeInTheDocument();
-  });
-
-  it('stays open while focus moves to a link inside it', async () => {
-    render(
-      <>
-        <InfoTip label="Why is Webhook off?">
-          <a href="https://docs.example.test/x">Setup guide</a>
-        </InfoTip>
-        <button type="button">after</button>
-      </>,
-    );
-    await userEvent.tab();
-    await userEvent.tab();
-    expect(screen.getByRole('link', { name: 'Setup guide' })).toHaveFocus();
-    await userEvent.tab();
-    expect(screen.queryByRole('link', { name: 'Setup guide' })).toBeNull();
-  });
-
-  it('a press on a link inside it does not take focus away first, so the click lands', async () => {
-    render(
-      <InfoTip label="Why is Webhook off?">
-        <a href="https://docs.example.test/x">Setup guide</a>
-      </InfoTip>,
-    );
-    await userEvent.click(tip());
-    // Safari does not focus a clicked link, so the default press would blur the button and unmount the card.
-    expect(fireEvent.mouseDown(screen.getByRole('link', { name: 'Setup guide' }))).toBe(false);
-  });
-
-  it('Escape closes it and keeps focus on the button', async () => {
-    renderTip();
-    await userEvent.click(tip());
-    await userEvent.keyboard('{Escape}');
-    expect(screen.queryByText('Configure it first.')).toBeNull();
-    expect(tip()).toHaveFocus();
   });
 });

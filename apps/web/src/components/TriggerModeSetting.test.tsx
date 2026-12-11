@@ -38,6 +38,11 @@ describe('TriggerModeSetting', () => {
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
   });
 
+  it('setting_up keeps the (i) usable, so an open tip and its link stay reachable', () => {
+    render(<TriggerModeSetting {...base} mode="webhook" state="setting_up" />);
+    expect(screen.getByRole('button', { name: 'About trigger modes' })).toBeEnabled();
+  });
+
   it('the help, hint and tip show only inside the (i), not as lines under the control', async () => {
     render(<TriggerModeSetting {...base} help="Help text." shared guide={{ tip: 'Allow webhooks.' }} />);
     for (const text of ['Help text.', /share this connection/, 'Allow webhooks.'])

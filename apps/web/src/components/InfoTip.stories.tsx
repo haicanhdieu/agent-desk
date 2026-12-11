@@ -30,3 +30,16 @@ export const Open: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Why is Webhook off?' }));
   },
 };
+/** A tip that holds a link: it stays open while the pointer or keyboard focus is on the link. */
+export const WithLink: Story = {
+  args: {
+    children: (
+      <span>
+        Webhook is not ready. <a href="https://docs.example.test/webhooks">Setup guide</a>
+      </span>
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Why is Webhook off?' }));
+  },
+};

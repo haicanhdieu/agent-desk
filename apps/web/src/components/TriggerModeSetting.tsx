@@ -102,8 +102,9 @@ export function TriggerModeSetting({
 
   return (
     <div className={styles.triggerMode}>
-      <fieldset disabled={busy} style={noBorder} className={styles.triggerMode}>
-        <span style={switcher}>
+      {/* The (i) sits outside the disabled fieldsets: a save in flight must not disable it or its Setup guide link. */}
+      <span style={switcher}>
+        <fieldset disabled={busy} style={noBorder}>
           <SegmentedControl
             aria-label={label}
             {...aria}
@@ -120,18 +121,20 @@ export function TriggerModeSetting({
               {tipText}
             </span>
           )}
-          <InfoTip label={notReady ? t.webhookTipLabel : t.modeTipLabel}>
-            {notReady && <span>{tipText}</span>}
-            <span>{help}</span>
-            {shared && <span>{t.sharedConnectionHint}</span>}
-            {guide && (guide.tip || guide.href) && !unavailable && (
-              <span>
-                {guide.tip && <span>{guide.tip}</span>} <Guide href={guide.href} />
-              </span>
-            )}
-          </InfoTip>
-        </span>
-        {mode === 'polling' && (
+        </fieldset>
+        <InfoTip label={notReady ? t.webhookTipLabel : t.modeTipLabel}>
+          {notReady && <span>{tipText}</span>}
+          <span>{help}</span>
+          {shared && <span>{t.sharedConnectionHint}</span>}
+          {guide && (guide.tip || guide.href) && !unavailable && (
+            <span>
+              {guide.tip && <span>{guide.tip}</span>} <Guide href={guide.href} />
+            </span>
+          )}
+        </InfoTip>
+      </span>
+      {mode === 'polling' && (
+        <fieldset disabled={busy} style={noBorder}>
           <SegmentedControl
             aria-label={c.intervalLabel}
             {...aria}
@@ -139,8 +142,8 @@ export function TriggerModeSetting({
             options={pollIntervals.map((i) => ({ value: i, label: i }))}
             onChange={(i) => onChange?.({ mode, interval: i })}
           />
-        )}
-      </fieldset>
+        </fieldset>
+      )}
       {busy && (
         <InlineStatus tone="idle" icon={<Icon name="refresh" size={12} />}>
           {t.settingUp}
