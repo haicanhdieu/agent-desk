@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { TriggerModeSetting, type TriggerModeSettingProps } from './TriggerModeSetting';
 
 const base: TriggerModeSettingProps = {
@@ -132,9 +132,12 @@ describe('TriggerModeSetting', () => {
 });
 
 describe('TriggerModeSetting with one offered mode', () => {
-  it('prints the saved mode, not the only offered one', () => {
-    render(<TriggerModeSetting {...base} mode="webhook" modes={['polling']} />);
-    expect(screen.getByText('Webhook')).toBeInTheDocument();
-    expect(screen.queryByText('Polling')).toBeNull();
+  it('still shows the selector when the saved mode is not offered, so polling can be picked', () => {
+    const onChange = vi.fn();
+    render(<TriggerModeSetting {...base} mode="webhook" modes={['polling']} onChange={onChange} />);
+    const group = screen.getByRole('radiogroup', { name: 'Board trigger mode' });
+    expect(within(group).getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    fireEvent.click(within(group).getByRole('radio', { name: 'Polling' }));
+    expect(onChange).toHaveBeenCalledWith({ mode: 'polling', interval: '10 min' });
   });
 });

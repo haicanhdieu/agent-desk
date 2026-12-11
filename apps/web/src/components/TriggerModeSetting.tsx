@@ -88,6 +88,8 @@ export function TriggerModeSetting({
   };
   const busy = state === 'setting_up';
   const modeText = (m: TriggerMode) => c.modes[m].title;
+  // A saved mode that is no longer offered stays in the selector, so the user can still switch away from it.
+  const shownModes = modes.includes(mode) ? modes : [mode, ...modes];
 
   if (readOnly) {
     return (
@@ -101,12 +103,12 @@ export function TriggerModeSetting({
   return (
     <div className={styles.triggerMode}>
       <fieldset disabled={busy} style={noBorder} className={styles.triggerMode}>
-        {modes.length > 1 ? (
+        {shownModes.length > 1 ? (
           <SegmentedControl
             aria-label={label}
             {...aria}
             value={mode}
-            options={modes.map((m) => ({ value: m, label: modeText(m) }))}
+            options={shownModes.map((m) => ({ value: m, label: modeText(m) }))}
             onChange={(m) => onChange?.({ mode: m, interval })}
           />
         ) : (
