@@ -838,7 +838,7 @@ test.describe('BR-19: Trello shows the API steps', () => {
     displayValues: [],
   };
 
-  test('BR-19: the dialog lists the steps with placeholders for the key and token, and has no secret field', async ({
+  test('BR-19: the dialog lists the steps with placeholders for the key and token, and has no secret field, and Save works', async ({
     page,
   }) => {
     const setup = trello?.webhookSetup;
@@ -871,6 +871,11 @@ test.describe('BR-19: Trello shows the API steps', () => {
     ).toBeVisible();
     await expect(dialog.getByRole('textbox')).toHaveCount(0);
     await expect(dialog.getByLabel('Webhook secret')).toHaveCount(0);
-    await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible();
+    // Without a secret the dialog still offers Save: it marks the webhook configured (a Trello connection can become ready).
+    await expect(dialog.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    const saves = countSaves(page);
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(saves.count()).toBe(1);
   });
 });

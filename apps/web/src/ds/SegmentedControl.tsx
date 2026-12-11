@@ -12,9 +12,6 @@ export interface SegmentedControlProps<T extends string> {
   'aria-invalid'?: boolean;
 }
 
-/** Looks off but stays focusable. Inline because Form.module.css has no rule for it yet. */
-const disabledStyle = { opacity: 0.55, cursor: 'not-allowed' } as const;
-
 export function SegmentedControl<T extends string>({ value, options, onChange, ...aria }: SegmentedControlProps<T>) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const found = options.findIndex((o) => o.value === value);
@@ -67,8 +64,9 @@ export function SegmentedControl<T extends string>({ value, options, onChange, .
           aria-disabled={o.disabled ? true : undefined}
           aria-describedby={o['aria-describedby']}
           tabIndex={i === current ? 0 : -1}
-          className={i === found ? styles.on : undefined}
-          style={o.disabled ? disabledStyle : undefined}
+          className={
+            [i === found ? styles.on : '', o.disabled ? styles.off : ''].filter(Boolean).join(' ') || undefined
+          }
           onClick={() => {
             if (!o.disabled) onChange(o.value);
           }}

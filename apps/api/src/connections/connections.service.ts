@@ -35,6 +35,7 @@ import {
   toProviderDto,
   translatePluginError,
   triggerModesOf,
+  webhookAvailableOf,
   webhookReadyOf,
   type InstalledProvider,
   type PluginHost,
@@ -88,12 +89,6 @@ const DISPLAY_VALUES_KEY = 'displayValues';
 function displayValuesOf(config: ConnectionRow['config']): ConnectionDto['displayValues'] {
   const parsed = z.array(DisplayValueDto).safeParse(config[DISPLAY_VALUES_KEY]);
   return parsed.success ? parsed.data : [];
-}
-
-/** Whether the provider takes webhooks at all and this deployment can receive them (a plugin may say it cannot). */
-export function webhookAvailableOf(provider: InstalledProvider | null | undefined): boolean {
-  if (!provider?.manifest.intake.includes('webhook')) return false;
-  return provider.runtime().webhook?.deploymentReady?.() ?? true;
 }
 
 export function toConnectionDto(
@@ -329,6 +324,8 @@ export class ConnectionsService {
     row: ConnectionRow,
   ): Promise<WebhookConfigurationDto> {
     const setup = this.webhookSetupOf(orgId, row);
+    // inbound_events has no connection id (a delivery is recorded per project, provider and channel), so with two
+    // connections of one provider in a project this is the latest event of either; it cannot be narrowed here.
     const [last] = await withOrg(this.db, orgId, (tx) =>
       tx
         .select({ at: inboundEvents.receivedAt })
@@ -699,11 +696,7 @@ export class ConnectionsService {
     return row;
   }
 
-  /**
-   * A reconnect may fix or break what the connection can do with hooks: its stored per-path results and its
-   * connection-wide reason no longer hold. They are cleared, then the webhook-check workflow looks again (best effort:
-   * a failed start is logged and the next deploy check or Check now catches up).
-   */
+  /** Marks the webhook configured on the first save; later saves keep the first time. */
   private async markWebhookConfigured(orgId: string, projectId: string, connectionId: string): Promise<void> {
     // The first save keeps its time: saving again (the same or a new secret) changes nothing here.
     await withOrg(this.db, orgId, (tx) =>

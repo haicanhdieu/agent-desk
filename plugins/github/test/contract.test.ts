@@ -133,7 +133,7 @@ describe('GitHub provider contract', () => {
   it('manifest carries a short webhookTip and an https docsUrl', () => {
     expect(githubManifest.webhookTip?.length).toBeLessThanOrEqual(200);
     expect(githubManifest.webhookTip).toBe(
-      "Webhooks need admin rights on the repository. For the project's App, enter its webhook secret when you connect.",
+      "Webhooks need admin rights on the repository. For the project's App, set its webhook up from Configure webhook on the connection.",
     );
     expect(githubManifest.webhookTip).not.toContain('GITHUB_WEBHOOK_SECRET');
     expect(githubManifest.docsUrl?.startsWith('https://')).toBe(true);

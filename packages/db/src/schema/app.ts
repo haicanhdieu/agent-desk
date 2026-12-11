@@ -44,7 +44,7 @@ export const connections = pgTable(
     config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
     status: text('status').notNull().default('active'),
     linkedByUserId: text('linked_by_user_id'),
-    /** Why webhook delivery cannot work for this connection now (a WebhookReason); null when it can or is unknown. */
+    /** Unused since ADR-0053: the not-ready reason is computed from `webhook_configured_at` and the plugin, not stored. */
     webhookReason: text('webhook_reason'),
     /** When the user confirmed the webhook is configured at the provider (the ready flag); null until then. */
     webhookConfiguredAt: ts('webhook_configured_at'),

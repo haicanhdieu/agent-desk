@@ -57,6 +57,7 @@ import {
   ConnectionUnavailableError,
   loadAccess,
   triggerModesOf,
+  webhookAvailableOf,
   webhookReadyOf,
   type BoundConnection,
   type InstalledProvider,
@@ -179,11 +180,10 @@ function webhookReadyFor(
   conn: { webhookConfiguredAt: Date | null } | undefined,
   provider: InstalledProvider | null | undefined,
 ): WebhookReadyDto {
-  const available =
-    provider != null &&
-    provider.manifest.intake.includes('webhook') &&
-    (provider.runtime().webhook?.deploymentReady?.() ?? true);
-  return webhookReadyOf({ available, configuredAt: conn?.webhookConfiguredAt ?? null });
+  return webhookReadyOf({
+    available: webhookAvailableOf(provider),
+    configuredAt: conn?.webhookConfiguredAt ?? null,
+  });
 }
 
 /** Strict `owner/name`: two segments of [A-Za-z0-9._-], none of them '.' or '..'. */

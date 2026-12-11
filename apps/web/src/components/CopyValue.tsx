@@ -11,16 +11,17 @@ export const copyCopy = {
 
 /** Copies text to the clipboard and says how it went. The clipboard can refuse (no permission, not a secure page). */
 export function useCopy(value: string): { state: CopyState; copy: () => Promise<void> } {
-  const [state, setState] = useState<CopyState>('idle');
+  // The outcome is kept with the value it was for, so a changed value reads as idle again.
+  const [result, setResult] = useState<{ state: CopyState; value: string }>({ state: 'idle', value });
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
-      setState('copied');
+      setResult({ state: 'copied', value });
     } catch {
-      setState('failed');
+      setResult({ state: 'failed', value });
     }
   };
-  return { state, copy };
+  return { state: result.value === value ? result.state : 'idle', copy };
 }
 
 /** "Copied", or what to do when the copy failed. Nothing while idle. */

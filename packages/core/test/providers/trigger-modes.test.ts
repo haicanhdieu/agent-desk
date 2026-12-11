@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { triggerModesOf, webhookReadyOf } from '../../src/providers/trigger-modes';
+import { triggerModesOf, webhookAvailableOf, webhookReadyOf } from '../../src/providers/trigger-modes';
+
+const providerWith = (intake: string[], deploymentReady?: () => boolean) => ({
+  manifest: { intake },
+  runtime: () => ({ webhook: deploymentReady ? { deploymentReady } : {} }),
+});
+
+describe('webhookAvailableOf', () => {
+  it.each([
+    ['no provider', null, false],
+    ['a plugin without webhook intake', providerWith(['polling']), false],
+    ['webhook intake with no deployment check', providerWith(['webhook']), true],
+    ['webhook intake and the deployment ready', providerWith(['webhook'], () => true), true],
+    ['webhook intake and the deployment not ready', providerWith(['webhook'], () => false), false],
+  ] as const)('%s', (_name, provider, expected) => {
+    expect(webhookAvailableOf(provider)).toBe(expected);
+  });
+});
 
 const CONFIGURED = new Date('2026-12-11T00:00:00Z');
 

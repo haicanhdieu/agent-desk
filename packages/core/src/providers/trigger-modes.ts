@@ -1,5 +1,17 @@
 import type { TriggerMode, WebhookReadyDto } from '@agentdesk/contracts';
 
+/** What `webhookAvailableOf` reads of an installed provider (an `InstalledProvider` fits). */
+export interface WebhookAvailabilitySource {
+  manifest: { intake: readonly string[] };
+  runtime(): { webhook?: { deploymentReady?(): boolean } | undefined };
+}
+
+/** Whether the deployment can take webhooks for a provider: the plugin takes webhooks and its deployment check passes. */
+export function webhookAvailableOf(provider: WebhookAvailabilitySource | null | undefined): boolean {
+  if (!provider?.manifest.intake.includes('webhook')) return false;
+  return provider.runtime().webhook?.deploymentReady?.() ?? true;
+}
+
 /**
  * Pure "ready" rule for a connection's webhook (ADR-0053). No I/O.
  * A connection is ready when its webhook configuration was saved (`configuredAt` is set) and the deployment can

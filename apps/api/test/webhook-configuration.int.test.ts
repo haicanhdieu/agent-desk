@@ -151,7 +151,7 @@ describe('GET and PUT webhook-configuration: who may', () => {
     expect(row.rows[0]).toEqual({ webhook_configured_at: null });
   });
 
-  it('a body without a secret, or with an unknown key, is 400', async () => {
+  it('a body without a secret is 400', async () => {
     expect((await send('PUT', url(p1, connP1), owner, {})).statusCode).toBe(400);
   });
 });

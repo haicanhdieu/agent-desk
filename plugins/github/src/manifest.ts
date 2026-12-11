@@ -56,7 +56,7 @@ export const githubManifest: ProviderManifest = {
   offers: { code: true, board: true, directory: true },
   secretShapes: ['gh[pousr]_[A-Za-z0-9]{36,}', 'github_pat_[A-Za-z0-9_]{22,}'],
   webhookTip:
-    "Webhooks need admin rights on the repository. For the project's App, enter its webhook secret when you connect.",
+    "Webhooks need admin rights on the repository. For the project's App, set its webhook up from Configure webhook on the connection.",
   webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Issue comments' }], usesSecret: true },
   docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-github-app-local.md',
 };

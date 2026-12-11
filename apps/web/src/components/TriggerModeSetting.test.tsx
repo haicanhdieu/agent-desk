@@ -55,7 +55,7 @@ describe('TriggerModeSetting', () => {
     render(
       <TriggerModeSetting
         {...base}
-        lastFailure={{ reason: 'r', fix: 'f', tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }}
+        unavailable={{ reason: 'r', fix: 'f', tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }}
         guide={{ tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }}
       />,
     );
@@ -63,39 +63,22 @@ describe('TriggerModeSetting', () => {
     expect(screen.getAllByRole('link', { name: 'Setup guide' })).toHaveLength(1);
   });
 
-  it('setupFailed is role=alert with reason, fix and tip', () => {
-    render(
-      <TriggerModeSetting
-        {...base}
-        setupFailed={{
-          reason: 'the account cannot add webhooks to this board',
-          fix: 'Reconnect, or use Polling.',
-          tip: 'Needs admin.',
-        }}
-      />,
-    );
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Could not set up the webhook: the account cannot add webhooks to this board.');
-    expect(alert).toHaveTextContent('Reconnect, or use Polling.');
-    expect(alert).toHaveTextContent('Needs admin.');
-  });
-
   it('Setup guide link has target _blank and rel "noopener noreferrer", hidden without href', () => {
-    const failed = { reason: 'x', fix: 'y' };
+    const problem = { reason: 'x', fix: 'y' };
     const { rerender } = render(
-      <TriggerModeSetting {...base} setupFailed={{ ...failed, href: 'https://docs.example.test/hooks' }} />,
+      <TriggerModeSetting {...base} unavailable={{ ...problem, href: 'https://docs.example.test/hooks' }} />,
     );
     const link = screen.getByRole('link', { name: 'Setup guide' });
     expect(link).toHaveAttribute('href', 'https://docs.example.test/hooks');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    rerender(<TriggerModeSetting {...base} setupFailed={failed} />);
+    rerender(<TriggerModeSetting {...base} unavailable={problem} />);
     expect(screen.queryByRole('link', { name: 'Setup guide' })).toBeNull();
   });
 
   it('tip is rendered as text (markup shown literally)', () => {
     const tip = '<img src=x onerror=alert(1)> and <b>bold</b>';
-    const { container } = render(<TriggerModeSetting {...base} lastFailure={{ reason: 'r', fix: 'f', tip }} />);
+    const { container } = render(<TriggerModeSetting {...base} unavailable={{ reason: 'r', fix: 'f', tip }} />);
     expect(screen.getByText(tip, { exact: false })).toBeInTheDocument();
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('b')).toBeNull();
@@ -115,19 +98,6 @@ describe('TriggerModeSetting', () => {
     expect(screen.getByText('Polling').closest('[aria-describedby]')?.getAttribute('aria-describedby')).toContain(
       line.id,
     );
-  });
-
-  it('checking shows "Checking the webhook…" and app-level shows its note', () => {
-    const { rerender } = render(<TriggerModeSetting {...base} mode="webhook" state="checking" />);
-    expect(screen.getByText('Checking the webhook…')).toBeInTheDocument();
-    rerender(
-      <TriggerModeSetting
-        {...base}
-        mode="webhook"
-        appLevelNote="Delivered by the app; this board needs no webhook of its own."
-      />,
-    );
-    expect(screen.getByText('Delivered by the app; this board needs no webhook of its own.')).toBeInTheDocument();
   });
 });
 

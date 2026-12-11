@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { PollInterval, TriggerMode } from '@/mocks';
-import { triggerSideCopy, webhookReasonCopy } from '@/mocks/connection';
+import { webhookReasonCopy } from '@/mocks/connection';
 import { TriggerModeSetting, type TriggerModeSettingProps } from './TriggerModeSetting';
 
-const TIP = 'Webhooks need admin rights on the repository.';
 const GUIDE = 'https://docs.example.test/webhooks';
 
 function Demo(props: TriggerModeSettingProps) {
@@ -26,13 +25,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const denied = webhookReasonCopy('no_permission', 'board', 'GitHub');
-
 export const Default: Story = {};
 export const SettingUp: Story = { args: { mode: 'webhook', state: 'setting_up' } };
-export const SetupFailed: Story = {
-  args: { setupFailed: { reason: denied.reason, fix: denied.fix, tip: TIP, href: GUIDE } },
-};
 export const Unavailable: Story = {
   args: {
     modes: ['polling'],
@@ -65,10 +59,5 @@ export const SharedConnection: Story = {
 export const ReadOnlyNotReady: Story = {
   args: { readOnly: true, webhookReady: { ready: false, reason: 'not_configured' } },
 };
-export const LastFailure: Story = {
-  args: { lastFailure: { reason: denied.reason, fix: denied.fix, tip: TIP, href: GUIDE } },
-};
-export const Checking: Story = { args: { mode: 'webhook', state: 'checking' } };
-export const AppLevel: Story = { args: { mode: 'webhook', appLevelNote: triggerSideCopy.appLevel('board') } };
 export const ReadOnly: Story = { args: { interval: '10 min', readOnly: true } };
 export const Error: Story = { args: { error: 'Could not switch to polling. Try again.' } };

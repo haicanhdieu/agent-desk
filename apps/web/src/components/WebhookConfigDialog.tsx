@@ -94,7 +94,13 @@ function WebhookConfigBody({
     setTooShort(false);
   };
   const submit = () => {
-    if (saving || config === undefined || !usesSecret) return;
+    if (saving || config === undefined) return;
+    if (!usesSecret) {
+      // The API ignores this value for a provider without a secret; it only satisfies the 16 to 256 body rule.
+      // It is never shown, stored or logged.
+      onSave(generateSecret().slice(0, 32));
+      return;
+    }
     if (secret.length < SECRET_MIN || secret.length > SECRET_MAX) {
       setTooShort(true);
       return;
@@ -108,25 +114,19 @@ function WebhookConfigBody({
       title={t.title}
       onClose={saving ? noop : onClose}
       footer={
-        config !== undefined && !usesSecret ? (
-          <Button variant="primary" onClick={onClose}>
-            {t.close}
+        <>
+          <Button variant="ghost" disabled={saving} onClick={onClose}>
+            {t.cancel}
           </Button>
-        ) : (
-          <>
-            <Button variant="ghost" disabled={saving} onClick={onClose}>
-              {t.cancel}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={saving || config === undefined}
-              aria-busy={saving || undefined}
-              onClick={submit}
-            >
-              {saving ? t.saving : t.save}
-            </Button>
-          </>
-        )
+          <Button
+            variant="primary"
+            disabled={saving || config === undefined}
+            aria-busy={saving || undefined}
+            onClick={submit}
+          >
+            {saving ? t.saving : t.save}
+          </Button>
+        </>
       }
     >
       <form

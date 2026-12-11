@@ -170,15 +170,29 @@ describe('WebhookConfigDialog', () => {
     expect(await screen.findByText('Copied')).toBeInTheDocument();
   });
 
-  it('BR-19: for a provider without a secret it shows the steps as text, no secret field and only Close', async () => {
+  it('BR-19: for a provider without a secret it shows the steps as text, no secret field and Save sends a placeholder', async () => {
     const onClose = vi.fn();
-    render(<WebhookConfigDialog {...props({ provider: 'Trello', config: trello, onClose })} />);
+    const onSave = vi.fn();
+    render(<WebhookConfigDialog {...props({ provider: 'Trello', config: trello, onClose, onSave })} />);
     expect(screen.queryByLabelText('Webhook secret')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.getByText(trello.steps[1])).toBeInTheDocument();
     expect(screen.getByText(/never paste them into Agent Desk/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    const sent = onSave.mock.calls[0]?.[0] as string;
+    expect(sent).toHaveLength(32);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a copied secret stops saying Copied once the secret changes', async () => {
+    const user = userEvent.setup();
+    render(<WebhookConfigDialog {...props()} />);
+    await user.type(secretField(), GOOD);
+    await user.click(screen.getByRole('button', { name: 'Copy secret' }));
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Generate' }));
+    expect(screen.queryByText('Copied')).toBeNull();
   });
 
   it('Cancel and Escape close it', async () => {

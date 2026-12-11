@@ -30,14 +30,8 @@ export interface TriggerModeSettingProps {
   readOnly?: boolean;
   /** Webhook cannot be offered: why, what to do, the provider tip and the guide. */
   unavailable?: TriggerProblem;
-  /** `setting_up`: the controls are off while the hook is added. `checking`: the hook is being re-checked. */
-  state?: 'idle' | 'setting_up' | 'checking';
-  /** The save of Webhook just failed (role=alert). */
-  setupFailed?: Omit<TriggerProblem, 'fix'> & { fix: string };
-  /** An earlier setup of Webhook failed; the side is on Polling and Webhook is still offered. */
-  lastFailure?: Omit<TriggerProblem, 'fix'> & { fix: string };
-  /** The side's connection delivers webhooks for the whole app: no hook of its own. */
-  appLevelNote?: string;
+  /** `setting_up`: the mode is being saved, so the controls are off. */
+  state?: 'idle' | 'setting_up';
   /** The side's provider tip and Setup guide link, shown next to the options (BR-9). Left out when a problem line shows them. */
   guide?: Pick<TriggerProblem, 'tip' | 'href'>;
   /** The help line under the control; the default says what each mode does. */
@@ -68,7 +62,7 @@ function ProblemLines({ problem, lead }: { problem: TriggerProblem; lead: string
   );
 }
 
-/** One side's trigger: Webhook / Polling (as the connection allows), the interval while polling, and what happened to the hook. */
+/** One side's trigger: Webhook / Polling (as the connection allows), the interval while polling, and why Webhook is off when it is. */
 export function TriggerModeSetting({
   label = c.triggerModeTerm,
   mode,
@@ -80,19 +74,14 @@ export function TriggerModeSetting({
   readOnly = false,
   unavailable,
   state = 'idle',
-  setupFailed,
-  lastFailure,
-  appLevelNote,
   guide,
   help = c.triggerModeHelp,
   error,
 }: TriggerModeSettingProps) {
-  const ids = { error: useId(), reason: useId(), failed: useId(), tip: useId() };
+  const ids = { error: useId(), reason: useId(), tip: useId() };
   const notReady = webhookReady !== undefined && !webhookReady.ready;
   const tipText = t.webhookTip[webhookReady?.reason ?? 'not_configured'];
-  const described = [unavailable && ids.reason, error && ids.error, setupFailed && ids.failed]
-    .filter(Boolean)
-    .join(' ');
+  const described = [unavailable && ids.reason, error && ids.error].filter(Boolean).join(' ');
   const aria = {
     ...(described ? { 'aria-describedby': described } : {}),
     ...(error ? { 'aria-invalid': true as const } : {}),
@@ -107,7 +96,6 @@ export function TriggerModeSetting({
       <div className={styles.triggerMode}>
         <span>{mode === 'polling' ? t.pollingReadOnly(interval) : t.webhookReadOnly}</span>
         {notReady && <span className={`muted ${styles.triggerHelp}`}>{t.webhookNotReady}</span>}
-        {appLevelNote && <span className={`muted ${styles.triggerHelp}`}>{appLevelNote}</span>}
       </div>
     );
   }
@@ -151,28 +139,16 @@ export function TriggerModeSetting({
           {t.settingUp}
         </InlineStatus>
       )}
-      {state === 'checking' && <span className={`muted ${styles.triggerHelp}`}>{t.checking}</span>}
       {unavailable && (
         <span id={ids.reason} className={styles.triggerHelp}>
           <ProblemLines problem={unavailable} lead={t.unavailable(unavailable.reason)} />
         </span>
       )}
-      {lastFailure && !setupFailed && (
-        <span className={`muted ${styles.triggerHelp}`}>
-          <ProblemLines problem={lastFailure} lead={t.lastFailure(lastFailure.reason)} />
-        </span>
-      )}
-      {appLevelNote && <span className={`muted ${styles.triggerHelp}`}>{appLevelNote}</span>}
       <span className={styles.triggerHelp}>{help}</span>
       {shared && <span className={`muted ${styles.triggerHelp}`}>{t.sharedConnectionHint}</span>}
-      {guide && (guide.tip || guide.href) && !unavailable && !lastFailure && !setupFailed && (
+      {guide && (guide.tip || guide.href) && !unavailable && (
         <span className={`muted ${styles.triggerHelp}`}>
           {guide.tip && <span>{guide.tip}</span>} <Guide href={guide.href} />
-        </span>
-      )}
-      {setupFailed && (
-        <span id={ids.failed} role="alert" className={styles.triggerError}>
-          <ProblemLines problem={setupFailed} lead={t.setupFailed(setupFailed.reason)} />
         </span>
       )}
       {error && (
