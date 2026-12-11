@@ -81,7 +81,7 @@ beforeEach(() => {
   app.listed = [];
 });
 
-const inject = (method: 'GET' | 'POST' | 'DELETE', url: string, cookie: string, payload?: object) =>
+const inject = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, cookie: string, payload?: object) =>
   t.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload } : {}) });
 
 interface Owner {
@@ -376,6 +376,35 @@ describe('the token method through the project route', () => {
       token: 'ghp_pastedtoken000000000000000000000000000',
     });
     expect((await listOf(o)).map((i) => i.id)).toEqual([conn.id]);
+  });
+
+  it('a new token for an account with the same name but another id is refused: the name alone never matches', async () => {
+    const o = await owner();
+    const made = await inject('POST', `/api/projects/${o.projectId}/connections`, o.cookie, {
+      provider: 'github',
+      method: 'token',
+      fields: { token: 'ghp_firsttoken0000000000000000000000000000' },
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const conn = expectContract('projectConnections.connect', made) as ConnectionDto;
+    const before = api.user;
+    api.user = { id: before.id + 1, login: before.login };
+    try {
+      const res = await inject('PUT', `/api/projects/${o.projectId}/connections/${conn.id}/credential`, o.cookie, {
+        method: 'token',
+        fields: { token: 'ghp_secondtoken000000000000000000000000000' },
+      });
+      expect(res.statusCode, res.body).toBe(409);
+    } finally {
+      api.user = before;
+    }
+    const [row] = await withOrg(t.db, o.orgId, (tx) =>
+      tx.select({ externalId: connections.externalId }).from(connections).where(eq(connections.id, conn.id)),
+    );
+    expect(row?.externalId).toBe(String(before.id));
+    expect(await t.secrets.get(connectionSecretName(o.orgId, conn.id))).toEqual({
+      token: 'ghp_firsttoken0000000000000000000000000000',
+    });
   });
 });
 

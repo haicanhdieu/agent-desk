@@ -185,6 +185,16 @@ describe('startConnect', () => {
     expect(url.pathname).toBe('/apps/agent-desk/installations/new');
   });
 
+  it('a failure of the installations list fails the start and builds no URL', async () => {
+    const failed: RecordedExchange = {
+      method: 'GET',
+      url: `${API}/app/installations?per_page=2`,
+      status: 502,
+      body: {},
+    };
+    await expect(start(spied([appInfo, failed]), SETUP)).rejects.toMatchObject({ code: 'unavailable' });
+  });
+
   it('non-numeric appId fails on field appId, without a request', async () => {
     const t = spied([appInfo]);
     await expect(start(t, { ...SETUP, appId: '12x' })).rejects.toMatchObject({
