@@ -67,6 +67,13 @@ describe('verifyWebhook', () => {
   });
 });
 
+describe('deploymentReady', () => {
+  it('is true only when the deployment has a Trello API secret', () => {
+    expect(webhookOf().deploymentReady?.()).toBe(true);
+    expect(webhookOf({}).deploymentReady?.()).toBe(false);
+  });
+});
+
 describe('parseWebhook', () => {
   it('a commentCard action parses to side board with the card short id', async () => {
     const parsed = await webhookOf().parseWebhook({

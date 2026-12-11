@@ -27,10 +27,10 @@ export const trelloManifest: ProviderManifest = {
   webhookSetup: {
     values: [],
     steps: [
-      '1. Open the Trello API key page and note your key and token.',
-      '2. Create a token with read and write access.',
-      '3. Send POST https://api.trello.com/1/tokens/<your token>/webhooks/?key=<your key> with callbackURL set to the Webhook URL above, idModel set to your board id, and description set to Agent Desk.',
-      '4. Trello signs deliveries itself, so there is no secret to enter here.',
+      "Open the Trello API key page and note the deployment's key (the one set as TRELLO_API_KEY). Only that key can sign deliveries.",
+      'Create a token with read and write access for that key.',
+      'Send POST https://api.trello.com/1/tokens/<your token>/webhooks/?key=<your key> with callbackURL set to the Webhook URL above, idModel set to your board id, and description set to Agent Desk.',
+      'Trello signs deliveries itself, so there is no secret to enter here.',
     ],
     usesSecret: false,
   },

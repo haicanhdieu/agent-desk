@@ -165,7 +165,10 @@ describe('manifest', () => {
 
   it('declares what a person copies into the GitHub webhook settings, with a signing secret', () => {
     expect(githubManifest.webhookSetup).toEqual({
-      values: [{ label: 'Events to subscribe to', value: 'Issue comments' }],
+      values: [
+        { label: 'Content type', value: 'application/json' },
+        { label: 'Events to subscribe to', value: 'Issue comments' },
+      ],
       usesSecret: true,
     });
   });
