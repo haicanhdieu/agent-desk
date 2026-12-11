@@ -503,31 +503,40 @@ const about = (page: Page, side: 'Repository' | 'Board'): Locator =>
 test.describe('BR-13: a connection shared by both sections', () => {
   const HINT = 'Repository and board share this connection, so the change applies to both.';
 
-  for (const picked of ['Repository', 'Board'] as const) {
-    test(`BR-13: both sections have a switcher and the hint in its (i), and a pick on ${picked} moves both`, async ({
-      page,
-    }) => {
-      await open(page, 'webhook-ready');
+  async function pickMovesBoth(page: Page, picked: 'Repository' | 'Board'): Promise<void> {
+    await open(page, 'webhook-ready');
 
-      for (const side of ['Repository', 'Board'] as const) {
-        await expect(section(page, side).getByText(HINT)).toHaveCount(0);
-        await about(page, side).hover();
-        await expect(section(page, side).getByRole('status').getByText(HINT)).toBeVisible();
-        await page.mouse.move(0, 0);
-        await expect(modeOf(page, side, 'Webhook')).toBeChecked();
-      }
-      const menu = page.getByRole('navigation', { name: 'Project menu' });
-      await expect(menu.getByRole('region', { name: 'Repository' })).not.toContainText('Polling');
+    for (const side of ['Repository', 'Board'] as const) {
+      await expect(section(page, side).getByText(HINT)).toHaveCount(0);
+      await about(page, side).hover();
+      await expect(section(page, side).getByRole('status').getByText(HINT)).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(modeOf(page, side, 'Webhook')).toBeChecked();
+    }
+    const menu = page.getByRole('navigation', { name: 'Project menu' });
+    await expect(menu.getByRole('region', { name: 'Repository' })).not.toContainText('Polling');
 
-      await modeOf(page, picked, 'Polling').click();
+    await modeOf(page, picked, 'Polling').click();
 
-      for (const side of ['Repository', 'Board'] as const) {
-        await expect(modeOf(page, side, 'Polling')).toBeChecked();
-      }
-      // The saved setting reached the Repository side too.
-      await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Polling every');
-    });
+    for (const side of ['Repository', 'Board'] as const) {
+      await expect(modeOf(page, side, 'Polling')).toBeChecked();
+    }
+    // The saved setting reached the Repository side too.
+    await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Polling every');
   }
+
+  // Literal titles: the e2e gate looks a case up by its title, so it cannot find one built in a loop.
+  test('BR-13: both sections have a switcher and the hint in its (i), and a pick on Repository moves both', async ({
+    page,
+  }) => {
+    await pickMovesBoth(page, 'Repository');
+  });
+
+  test('BR-13: both sections have a switcher and the hint in its (i), and a pick on Board moves both', async ({
+    page,
+  }) => {
+    await pickMovesBoth(page, 'Board');
+  });
 });
 
 test.describe('BR-23: a reader without connection:create sees the state and cannot change it', () => {
