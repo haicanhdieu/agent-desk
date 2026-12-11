@@ -93,7 +93,7 @@ Give these to the operator through the **secrets channel** your team uses for cr
 | `TRELLO_API_SECRET` | Same **Trello Auth** tab                                                          | **Yes**                                                    |
 | Public address      | The `https://<your-agent-desk-host>`                                              | No                                                         |
 
-Both settings are optional in the code (`plugins/trello/src/config.ts:5-8`, `.env.example:49-52`), but see the table at the top. Without `TRELLO_API_SECRET` no webhook is verified (`webhook.ts:86-91`), and projects poll. Webhook is enabled on a board side only after **Configure webhook** is saved.
+Both settings are optional in the code (`plugins/trello/src/config.ts:5-8`, `.env.example:49-52`), but see the table at the top. Without `TRELLO_API_SECRET` no webhook is verified (`webhook.ts:86-91`), Webhook is not offered (`deploymentReady`), and projects poll. Webhook is enabled on a board side only after **Configure webhook** is saved.
 
 You never hand over an individual Trello **token**. People create those themselves in section 5.
 
@@ -130,7 +130,7 @@ If not: see section 7.
 Agent Desk creates no Trello webhook ([ADR-0053](../adr/0053-manual-webhook-configuration.md)); you create it with Trello's API.
 
 1. Open the `...` menu of the Trello connection and choose **Configure webhook** (needs `connection:create`). Trello signs with the deployment `TRELLO_API_SECRET`, so the dialog has no secret field.
-2. The dialog shows the callback URL, `https://<your-agent-desk-host>/webhooks/trello/<orgId>/<connectionId>`, and the API steps. Run them with your own key and token in place of the placeholders `<your key>` and `<your token>`. Trello sends a `HEAD` request to the callback URL first and must get a `200`.
+2. The dialog shows the callback URL, `https://<your-agent-desk-host>/webhooks/trello/<orgId>/<connectionId>`, and the API steps. Run them with the deployment key (`TRELLO_API_KEY`, the only key that can sign deliveries) and a token for it in place of the placeholders `<your key>` and `<your token>`. Trello sends a `HEAD` request to the callback URL first and must get a `200`.
 3. Select **Save** in the dialog. The connection is ready and **Webhook** is enabled on the board side.
 
 Quick end-to-end check: comment on the test card and see how fast the run appears (section 6.4); seconds means a webhook, one polling interval means polling.

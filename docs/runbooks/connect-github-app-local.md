@@ -88,5 +88,5 @@ Uninstall the App from the test repo when you're done. If the private key or a s
 A new GitHub connection starts with the webhook **not ready**, and Agent Desk never creates a webhook at GitHub ([ADR-0053](../adr/0053-manual-webhook-configuration.md)). On a laptop keep **Polling**. On a deployment GitHub can reach:
 
 1. On **Connections**, open the `...` menu of the GitHub connection and choose **Configure webhook** (needs `connection:create`).
-2. Copy the **Webhook URL** and the events shown into the App's webhook settings at GitHub, and set the same secret there (type one of at least 16 characters, or select **Generate**, then **Copy**). Select **Save**.
+2. Copy the **Webhook URL**, the **Content type** (`application/json`: GitHub defaults to form encoding, which Agent Desk drops without an error) and the events shown into the App's webhook settings at GitHub, and set the same secret there (type one of at least 16 characters, or select **Generate**, then **Copy**). Select **Save**.
 3. The connection is now ready and **Webhook** can be picked on the Repository and Board sections. Saving a new secret replaces the old one, so update GitHub too.

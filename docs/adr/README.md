@@ -135,6 +135,7 @@ The choice and the concrete rules that follow from it.
 | [0050](0050-trigger-mode-per-side-and-on-demand-webhooks.md)           | Trigger mode per side, exclusive, Polling by default; webhooks registered on demand per target       | Accepted                            | 2026-12-08 |
 | [0051](0051-provider-user-mapping-replaces-account-linking.md)         | Provider-user mapping replaces account linking                                                       | Accepted                            | 2026-12-08 |
 | [0052](0052-project-scoped-connections.md)                             | Project-scoped connections and per-project GitHub Apps                                               | Accepted                            | 2026-12-09 |
+| [0053](0053-manual-webhook-configuration.md)                           | Manual webhook configuration; "ready" means configured                                               | Accepted                            | 2026-12-11 |
 
 The specs these ADRs come from were marked "draft for review" when written; the
 ADRs are recorded as Accepted because implementation has started on them (the
