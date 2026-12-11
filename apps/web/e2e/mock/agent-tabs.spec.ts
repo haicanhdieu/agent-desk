@@ -542,6 +542,36 @@ test.describe('BR-9: the plugin tip and the Setup guide link', () => {
     await tips.first().hover();
     await expect(page.locator('a[href="https://docs.example.test/github/webhooks"]')).toHaveCount(1);
   });
+
+  test('TC-9.4: keyboard focus on the (i) opens the card, Tab reaches Setup guide, and the card stays while the mouse is away', async ({
+    page,
+  }) => {
+    await openMixedOnTwoProviders(page);
+    const tipText = 'Tip of GitHub: allow webhooks in its settings.';
+    await tabPanel(page).getByRole('button', { name: 'About trigger modes' }).first().focus();
+    await expect(tabPanel(page).getByText(tipText)).toBeVisible();
+
+    await page.keyboard.press('Tab');
+    const link = page.locator('a[href="https://docs.example.test/github/webhooks"]');
+    await expect(link).toBeFocused();
+
+    // The pointer enters and leaves the card while focus is inside it: the card (and the focused link) stays.
+    await link.hover();
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500);
+    await expect(link).toBeVisible();
+    await expect(link).toBeFocused();
+  });
+
+  test('TC-9.5: Escape closes a card that hover opened', async ({ page }) => {
+    await openMixedOnTwoProviders(page);
+    const tipText = 'Tip of GitHub: allow webhooks in its settings.';
+    await tabPanel(page).getByRole('button', { name: 'About trigger modes' }).first().hover();
+    await expect(tabPanel(page).getByText(tipText)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(tabPanel(page).getByText(tipText)).toHaveCount(0);
+  });
 });
 
 test.describe('the Repository and board tab: loading and error', () => {

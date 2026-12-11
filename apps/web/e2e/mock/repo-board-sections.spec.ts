@@ -537,6 +537,26 @@ test.describe('BR-13: a connection shared by both sections', () => {
   }) => {
     await pickMovesBoth(page, 'Board');
   });
+
+  test('BR-13: while a mode save is in flight the switcher is disabled and the (i) still opens its tip', async ({
+    page,
+  }) => {
+    // Both sections start on Polling with a ready connection; picking Webhook turns the controls off while it saves.
+    await seedShell(page, 'webhookMixed');
+    await answerTwoConnections(page, true);
+    await seedLists(page, NO_RUNS_IN_PROGRESS);
+    await answerRequest(page, { method: 'PATCH', path: `/api/projects/${INVOICER_API}$`, times: 1, hold: true });
+    await page.goto(REPO_BOARD);
+    await modeOf(page, 'Board', 'Webhook').click();
+
+    await expect(modeOf(page, 'Board', 'Webhook')).toBeDisabled();
+    await expect(modeOf(page, 'Board', 'Polling')).toBeDisabled();
+    await about(page, 'Board').hover();
+    await expect(section(page, 'Board').getByRole('status').filter({ hasText: 'Webhook' })).toBeVisible();
+
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+    await expect(modeOf(page, 'Board', 'Webhook')).toBeEnabled();
+  });
 });
 
 test.describe('BR-23: a reader without connection:create sees the state and cannot change it', () => {
