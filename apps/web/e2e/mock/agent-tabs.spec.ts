@@ -513,20 +513,78 @@ test.describe('BR-9: the plugin tip and the Setup guide link', () => {
       ['Board', 'Jira', 'jira'],
     ] as const) {
       const section = sectionOf(side);
+      await expect(section.getByText(`Tip of ${provider}: allow webhooks in its settings.`)).toHaveCount(0);
+      await section.getByRole('button', { name: 'About trigger modes' }).hover();
       await expect(section.getByText(`Tip of ${provider}: allow webhooks in its settings.`)).toBeVisible();
       const link = section.locator(`a[href="https://docs.example.test/${id}/webhooks"]`);
       await expect(link).toHaveText('Setup guide');
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+
+      // The pointer can travel from the (i) onto the link without the card closing on the way.
+      const box = await link.boundingBox();
+      if (!box) throw new Error('the Setup guide link has no box');
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 40 });
+      await expect(link).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(link).toHaveCount(0);
     }
   });
 
   test('TC-9.3: a provider with no docsUrl shows its tip and no Setup guide link', async ({ page }) => {
     await openMixedOnTwoProviders(page, ['jira']);
+    const tips = tabPanel(page).getByRole('button', { name: 'About trigger modes' });
 
+    // The Board (Jira) card has the tip and no link; the Repository (GitHub) card still has its link.
+    await tips.last().hover();
     await expect(page.getByText('Tip of Jira: allow webhooks in its settings.')).toBeVisible();
-    await expect(page.locator('a[href="https://docs.example.test/jira/webhooks"]')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Setup guide' })).toHaveCount(0);
+    await tips.first().hover();
     await expect(page.locator('a[href="https://docs.example.test/github/webhooks"]')).toHaveCount(1);
+  });
+
+  test('TC-9.4: keyboard focus on the (i) opens the card, Tab reaches Setup guide, and the card stays while the mouse is away', async ({
+    page,
+  }) => {
+    await openMixedOnTwoProviders(page);
+    const tipText = 'Tip of GitHub: allow webhooks in its settings.';
+    await tabPanel(page).getByRole('button', { name: 'About trigger modes' }).first().focus();
+    await expect(tabPanel(page).getByText(tipText)).toBeVisible();
+
+    await page.keyboard.press('Tab');
+    const link = page.locator('a[href="https://docs.example.test/github/webhooks"]');
+    await expect(link).toBeFocused();
+
+    // The pointer enters and leaves the card while focus is inside it: the card (and the focused link) stays.
+    await link.hover();
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500);
+    await expect(link).toBeVisible();
+    await expect(link).toBeFocused();
+  });
+
+  test('TC-9.5: Escape closes a card that hover opened', async ({ page }) => {
+    await openMixedOnTwoProviders(page);
+    const tipText = 'Tip of GitHub: allow webhooks in its settings.';
+    await tabPanel(page).getByRole('button', { name: 'About trigger modes' }).first().hover();
+    await expect(tabPanel(page).getByText(tipText)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(tabPanel(page).getByText(tipText)).toHaveCount(0);
+  });
+
+  test('TC-9.6: Escape from the Setup guide link closes the card and returns focus to the (i)', async ({ page }) => {
+    await openMixedOnTwoProviders(page);
+    const tipText = 'Tip of GitHub: allow webhooks in its settings.';
+    const info = tabPanel(page).getByRole('button', { name: 'About trigger modes' }).first();
+    await info.focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('a[href="https://docs.example.test/github/webhooks"]')).toBeFocused();
+
+    await page.keyboard.press('Escape');
+
+    await expect(tabPanel(page).getByText(tipText)).toHaveCount(0);
+    await expect(info).toBeFocused();
   });
 });
 

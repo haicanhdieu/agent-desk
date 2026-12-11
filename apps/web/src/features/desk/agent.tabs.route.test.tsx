@@ -251,8 +251,17 @@ describe('Repository and board destination, trigger mode per side', () => {
 
   it('says on both sides that the repository and the board share the connection, when they do (BR-13)', async () => {
     serveConnection(() => ({ ...sideDto(), code: null }));
-    await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
-    expect(await screen.findAllByText(/Repository and board share this connection/)).toHaveLength(2);
+    const { user } = await open(`${agentPage}?tab=github`, undefined, 'Repository and board');
+    const tips = await screen.findAllByRole('button', { name: 'About trigger modes' });
+    expect(tips).toHaveLength(2);
+    for (const tip of tips) {
+      await user.hover(tip);
+      expect(screen.getByRole('status', { name: 'About trigger modes' })).toHaveTextContent(
+        'Repository and board share this connection',
+      );
+      await user.unhover(tip);
+      await waitFor(() => expect(screen.queryByRole('status', { name: 'About trigger modes' })).toBeNull());
+    }
   });
 
   it('on a shared connection, the warning and the last event show once, on the board', async () => {

@@ -480,7 +480,9 @@ test.describe('BR-10 and BR-14: a saved Webhook on a connection that is not read
 });
 
 test.describe('BR-11: a ready connection offers both modes', () => {
-  test('BR-11: Webhook and Polling are both enabled on both sections, with no (i) and no warning', async ({ page }) => {
+  test('BR-11: Webhook and Polling are both enabled on both sections, with no "why off" (i) and no warning', async ({
+    page,
+  }) => {
     await seedShell(page, 'webhookMixed');
     await answerTwoConnections(page, true);
     await seedLists(page, NO_RUNS_IN_PROGRESS);
@@ -495,29 +497,66 @@ test.describe('BR-11: a ready connection offers both modes', () => {
   });
 });
 
+const about = (page: Page, side: 'Repository' | 'Board'): Locator =>
+  section(page, side).getByRole('button', { name: 'About trigger modes' });
+
 test.describe('BR-13: a connection shared by both sections', () => {
   const HINT = 'Repository and board share this connection, so the change applies to both.';
 
-  for (const picked of ['Repository', 'Board'] as const) {
-    test(`BR-13: both sections have a switcher and the hint, and a pick on ${picked} moves both`, async ({ page }) => {
-      await open(page, 'webhook-ready');
+  async function pickMovesBoth(page: Page, picked: 'Repository' | 'Board'): Promise<void> {
+    await open(page, 'webhook-ready');
 
-      for (const side of ['Repository', 'Board'] as const) {
-        await expect(section(page, side).getByText(HINT)).toBeVisible();
-        await expect(modeOf(page, side, 'Webhook')).toBeChecked();
-      }
-      const menu = page.getByRole('navigation', { name: 'Project menu' });
-      await expect(menu.getByRole('region', { name: 'Repository' })).not.toContainText('Polling');
+    for (const side of ['Repository', 'Board'] as const) {
+      await expect(section(page, side).getByText(HINT)).toHaveCount(0);
+      await about(page, side).hover();
+      await expect(section(page, side).getByRole('status').getByText(HINT)).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(modeOf(page, side, 'Webhook')).toBeChecked();
+    }
+    const menu = page.getByRole('navigation', { name: 'Project menu' });
+    await expect(menu.getByRole('region', { name: 'Repository' })).not.toContainText('Polling');
 
-      await modeOf(page, picked, 'Polling').click();
+    await modeOf(page, picked, 'Polling').click();
 
-      for (const side of ['Repository', 'Board'] as const) {
-        await expect(modeOf(page, side, 'Polling')).toBeChecked();
-      }
-      // The saved setting reached the Repository side too.
-      await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Polling every');
-    });
+    for (const side of ['Repository', 'Board'] as const) {
+      await expect(modeOf(page, side, 'Polling')).toBeChecked();
+    }
+    // The saved setting reached the Repository side too.
+    await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Polling every');
   }
+
+  // Literal titles: the e2e gate looks a case up by its title, so it cannot find one built in a loop.
+  test('BR-13: both sections have a switcher and the hint in its (i), and a pick on Repository moves both', async ({
+    page,
+  }) => {
+    await pickMovesBoth(page, 'Repository');
+  });
+
+  test('BR-13: both sections have a switcher and the hint in its (i), and a pick on Board moves both', async ({
+    page,
+  }) => {
+    await pickMovesBoth(page, 'Board');
+  });
+
+  test('BR-13: while a mode save is in flight the switcher is disabled and the (i) still opens its tip', async ({
+    page,
+  }) => {
+    // Both sections start on Polling with a ready connection; picking Webhook turns the controls off while it saves.
+    await seedShell(page, 'webhookMixed');
+    await answerTwoConnections(page, true);
+    await seedLists(page, NO_RUNS_IN_PROGRESS);
+    await answerRequest(page, { method: 'PATCH', path: `/api/projects/${INVOICER_API}$`, times: 1, hold: true });
+    await page.goto(REPO_BOARD);
+    await modeOf(page, 'Board', 'Webhook').click();
+
+    await expect(modeOf(page, 'Board', 'Webhook')).toBeDisabled();
+    await expect(modeOf(page, 'Board', 'Polling')).toBeDisabled();
+    await about(page, 'Board').hover();
+    await expect(section(page, 'Board').getByRole('status').filter({ hasText: 'Webhook' })).toBeVisible();
+
+    await page.evaluate(() => (window as unknown as { __releaseHeldRequest(): void }).__releaseHeldRequest());
+    await expect(modeOf(page, 'Board', 'Webhook')).toBeEnabled();
+  });
 });
 
 test.describe('BR-23: a reader without connection:create sees the state and cannot change it', () => {

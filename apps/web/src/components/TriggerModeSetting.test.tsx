@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { TriggerModeSetting, type TriggerModeSettingProps } from './TriggerModeSetting';
 
+const openTip = (name = 'About trigger modes') => userEvent.click(screen.getByRole('button', { name }));
+
 const base: TriggerModeSettingProps = {
   label: 'Board trigger mode',
   mode: 'polling',
@@ -36,8 +38,25 @@ describe('TriggerModeSetting', () => {
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
   });
 
-  it('BR-9: a healthy side shows its provider tip and a Setup guide link that opens in a new tab', () => {
+  it('setting_up keeps the (i) usable, so an open tip and its link stay reachable', () => {
+    render(<TriggerModeSetting {...base} mode="webhook" state="setting_up" />);
+    expect(screen.getByRole('button', { name: 'About trigger modes' })).toBeEnabled();
+  });
+
+  it('the help, hint and tip show only inside the (i), not as lines under the control', async () => {
+    render(<TriggerModeSetting {...base} help="Help text." shared guide={{ tip: 'Allow webhooks.' }} />);
+    for (const text of ['Help text.', /share this connection/, 'Allow webhooks.'])
+      expect(screen.queryByText(text)).toBeNull();
+    await userEvent.hover(screen.getByRole('button', { name: 'About trigger modes' }));
+    const card = screen.getByRole('status', { name: 'About trigger modes' });
+    expect(card).toHaveTextContent('Help text.');
+    expect(card).toHaveTextContent('Repository and board share this connection');
+    expect(card).toHaveTextContent('Allow webhooks.');
+  });
+
+  it('BR-9: a healthy side shows its provider tip and a Setup guide link that opens in a new tab', async () => {
     render(<TriggerModeSetting {...base} guide={{ tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }} />);
+    await openTip();
     expect(screen.getByText('Allow webhooks.')).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'Setup guide' });
     expect(link).toHaveAttribute('href', 'https://docs.example.test/x');
@@ -45,13 +64,14 @@ describe('TriggerModeSetting', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
-  it('BR-9: a provider with a tip and no guide shows the tip and no link', () => {
+  it('BR-9: a provider with a tip and no guide shows the tip and no link', async () => {
     render(<TriggerModeSetting {...base} guide={{ tip: 'Allow webhooks.' }} />);
+    await openTip();
     expect(screen.getByText('Allow webhooks.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Setup guide' })).toBeNull();
   });
 
-  it('BR-9: the tip is not shown twice when a problem line already carries it', () => {
+  it('BR-9: the tip is not shown twice when a problem line already carries it', async () => {
     render(
       <TriggerModeSetting
         {...base}
@@ -59,6 +79,7 @@ describe('TriggerModeSetting', () => {
         guide={{ tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }}
       />,
     );
+    await openTip();
     expect(screen.getAllByText('Allow webhooks.', { exact: false })).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Setup guide' })).toHaveLength(1);
   });
@@ -127,7 +148,16 @@ describe('TriggerModeSetting webhook readiness', () => {
     );
   });
 
-  it('BR-11: ready enables both options and shows no (i)', () => {
+  it('not ready: one (i) holds the reason and the mode help together', async () => {
+    render(<TriggerModeSetting {...base} webhookReady={notReady} help="Help text." />);
+    expect(screen.queryByRole('button', { name: 'About trigger modes' })).toBeNull();
+    await openTip('Why is Webhook off?');
+    const card = screen.getByRole('status', { name: 'Why is Webhook off?' });
+    expect(card).toHaveTextContent('Webhook is not ready.');
+    expect(card).toHaveTextContent('Help text.');
+  });
+
+  it('BR-11: ready enables both options and the (i) does not ask why Webhook is off', () => {
     render(<TriggerModeSetting {...base} webhookReady={{ ready: true, reason: null }} />);
     for (const radio of within(group()).getAllByRole('radio')) expect(radio).not.toHaveAttribute('aria-disabled');
     expect(screen.queryByRole('button', { name: 'Why is Webhook off?' })).toBeNull();
@@ -141,8 +171,9 @@ describe('TriggerModeSetting webhook readiness', () => {
     expect(onChange).toHaveBeenCalledWith({ mode: 'polling', interval: '10 min' });
   });
 
-  it('BR-13: a shared connection says the change applies to both sides', () => {
+  it('BR-13: a shared connection says the change applies to both sides', async () => {
     const { rerender } = render(<TriggerModeSetting {...base} shared />);
+    await openTip();
     expect(
       screen.getByText('Repository and board share this connection, so the change applies to both.'),
     ).toBeInTheDocument();
@@ -155,6 +186,7 @@ describe('TriggerModeSetting webhook readiness', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(screen.getByText('Webhook is not ready.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Why is Webhook off?' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'About trigger modes' })).toBeNull();
   });
 });
 

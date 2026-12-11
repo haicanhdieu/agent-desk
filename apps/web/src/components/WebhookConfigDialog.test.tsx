@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WebhookConfigurationDto } from '@agentdesk/contracts';
 import { CopyValue } from './CopyValue';
-import { InfoTip } from './InfoTip';
 import { WebhookConfigDialog, type WebhookConfigDialogProps } from './WebhookConfigDialog';
 
 const NOW = new Date('2026-12-11T12:00:00.000Z');
@@ -238,57 +237,5 @@ describe('CopyValue', () => {
     const { container } = render(<CopyValue label="Events" value="<b>x</b>" />);
     expect(screen.getByText('<b>x</b>')).toBeInTheDocument();
     expect(container.querySelector('b')).toBeNull();
-  });
-});
-
-describe('InfoTip', () => {
-  const tip = () => screen.getByRole('button', { name: 'Why is Webhook off?' });
-  const renderTip = () =>
-    render(
-      <>
-        <InfoTip label="Why is Webhook off?">Configure it first.</InfoTip>
-        <button type="button">after</button>
-      </>,
-    );
-
-  it('is a real button that opens on click and shows its text', async () => {
-    renderTip();
-    expect(screen.queryByText('Configure it first.')).toBeNull();
-    await userEvent.click(tip());
-    expect(screen.getByRole('status', { name: 'Why is Webhook off?' })).toHaveTextContent('Configure it first.');
-    expect(tip()).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it.each([['{Enter}'], [' ']])('opens with the keyboard (%j)', async (key) => {
-    renderTip();
-    await userEvent.tab();
-    await userEvent.keyboard('{Escape}');
-    expect(screen.queryByText('Configure it first.')).toBeNull();
-    await userEvent.keyboard(key);
-    expect(screen.getByText('Configure it first.')).toBeInTheDocument();
-  });
-
-  it('opens on focus and closes on blur', async () => {
-    renderTip();
-    await userEvent.tab();
-    expect(screen.getByText('Configure it first.')).toBeInTheDocument();
-    await userEvent.tab();
-    expect(screen.queryByText('Configure it first.')).toBeNull();
-  });
-
-  it('opens on hover and closes when the pointer leaves', async () => {
-    renderTip();
-    await userEvent.hover(tip());
-    expect(screen.getByText('Configure it first.')).toBeInTheDocument();
-    await userEvent.unhover(tip());
-    expect(screen.queryByText('Configure it first.')).toBeNull();
-  });
-
-  it('Escape closes it and keeps focus on the button', async () => {
-    renderTip();
-    await userEvent.click(tip());
-    await userEvent.keyboard('{Escape}');
-    expect(screen.queryByText('Configure it first.')).toBeNull();
-    expect(tip()).toHaveFocus();
   });
 });
