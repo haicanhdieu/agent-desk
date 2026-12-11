@@ -198,9 +198,9 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
 
   it('an App connection offers Webhook: the deployment has nothing to set up', async () => {
     const o = await owner();
-    const cb = await connectApp(o, '11', 'good-code', { ...SETUP, webhookSecret: 'hook-secret' });
+    const cb = await connectApp(o, '11');
     expect(cb.statusCode, cb.body).toBe(302);
-    expect(await listOf(o)).toMatchObject([{ webhook: { delivery: 'app_level', available: true, reason: null } }]);
+    expect(await listOf(o)).toMatchObject([{ webhook: { available: true, configured: false, configuredAt: null } }]);
   });
 
   it('connecting registers no webhook at the provider (BR-4)', async () => {

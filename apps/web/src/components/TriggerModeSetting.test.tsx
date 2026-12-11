@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { TriggerModeSetting, type TriggerModeSettingProps } from './TriggerModeSetting';
 
 const base: TriggerModeSettingProps = {
@@ -10,11 +11,10 @@ const base: TriggerModeSettingProps = {
 };
 
 describe('TriggerModeSetting', () => {
-  it('one available mode shows text and no mode control', () => {
+  it('BR-8: one offered mode still shows the mode control, with the interval control while polling', () => {
     render(<TriggerModeSetting {...base} modes={['polling']} />);
-    expect(screen.queryByRole('radiogroup', { name: 'Board trigger mode' })).toBeNull();
-    expect(screen.getByText('Polling')).toBeInTheDocument();
-    // The interval control stays while polling.
+    const group = screen.getByRole('radiogroup', { name: 'Board trigger mode' });
+    expect(within(group).getByRole('radio', { name: 'Polling' })).toBeChecked();
     expect(screen.getByRole('radiogroup', { name: 'Check every' })).toBeInTheDocument();
   });
 
@@ -55,7 +55,7 @@ describe('TriggerModeSetting', () => {
     render(
       <TriggerModeSetting
         {...base}
-        lastFailure={{ reason: 'r', fix: 'f', tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }}
+        unavailable={{ reason: 'r', fix: 'f', tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }}
         guide={{ tip: 'Allow webhooks.', href: 'https://docs.example.test/x' }}
       />,
     );
@@ -63,39 +63,22 @@ describe('TriggerModeSetting', () => {
     expect(screen.getAllByRole('link', { name: 'Setup guide' })).toHaveLength(1);
   });
 
-  it('setupFailed is role=alert with reason, fix and tip', () => {
-    render(
-      <TriggerModeSetting
-        {...base}
-        setupFailed={{
-          reason: 'the account cannot add webhooks to this board',
-          fix: 'Reconnect, or use Polling.',
-          tip: 'Needs admin.',
-        }}
-      />,
-    );
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Could not set up the webhook: the account cannot add webhooks to this board.');
-    expect(alert).toHaveTextContent('Reconnect, or use Polling.');
-    expect(alert).toHaveTextContent('Needs admin.');
-  });
-
   it('Setup guide link has target _blank and rel "noopener noreferrer", hidden without href', () => {
-    const failed = { reason: 'x', fix: 'y' };
+    const problem = { reason: 'x', fix: 'y' };
     const { rerender } = render(
-      <TriggerModeSetting {...base} setupFailed={{ ...failed, href: 'https://docs.example.test/hooks' }} />,
+      <TriggerModeSetting {...base} unavailable={{ ...problem, href: 'https://docs.example.test/hooks' }} />,
     );
     const link = screen.getByRole('link', { name: 'Setup guide' });
     expect(link).toHaveAttribute('href', 'https://docs.example.test/hooks');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    rerender(<TriggerModeSetting {...base} setupFailed={failed} />);
+    rerender(<TriggerModeSetting {...base} unavailable={problem} />);
     expect(screen.queryByRole('link', { name: 'Setup guide' })).toBeNull();
   });
 
   it('tip is rendered as text (markup shown literally)', () => {
     const tip = '<img src=x onerror=alert(1)> and <b>bold</b>';
-    const { container } = render(<TriggerModeSetting {...base} lastFailure={{ reason: 'r', fix: 'f', tip }} />);
+    const { container } = render(<TriggerModeSetting {...base} unavailable={{ reason: 'r', fix: 'f', tip }} />);
     expect(screen.getByText(tip, { exact: false })).toBeInTheDocument();
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('b')).toBeNull();
@@ -116,25 +99,72 @@ describe('TriggerModeSetting', () => {
       line.id,
     );
   });
+});
 
-  it('checking shows "Checking the webhook…" and app-level shows its note', () => {
-    const { rerender } = render(<TriggerModeSetting {...base} mode="webhook" state="checking" />);
-    expect(screen.getByText('Checking the webhook…')).toBeInTheDocument();
-    rerender(
-      <TriggerModeSetting
-        {...base}
-        mode="webhook"
-        appLevelNote="Delivered by the app; this board needs no webhook of its own."
-      />,
+describe('TriggerModeSetting webhook readiness', () => {
+  const notReady = { ready: false, reason: 'not_configured' } as const;
+  const group = () => screen.getByRole('radiogroup', { name: 'Board trigger mode' });
+
+  it('BR-8: not ready disables Webhook (aria-disabled, described by the tip), keeps Polling pickable, and shows the (i)', async () => {
+    const onChange = vi.fn();
+    render(<TriggerModeSetting {...base} webhookReady={notReady} onChange={onChange} />);
+    const webhook = within(group()).getByRole('radio', { name: 'Webhook' });
+    expect(webhook).toHaveAttribute('aria-disabled', 'true');
+    expect(webhook).toHaveAccessibleDescription(
+      "Webhook is not ready. Configure it from the connection's menu on the Connections page: Configure webhook.",
     );
-    expect(screen.getByText('Delivered by the app; this board needs no webhook of its own.')).toBeInTheDocument();
+    await userEvent.click(webhook);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(within(group()).getByRole('radio', { name: 'Polling' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('button', { name: 'Why is Webhook off?' })).toBeInTheDocument();
+  });
+
+  it('BR-9: the (i) tip names the deployment when webhooks are not set up there', async () => {
+    render(<TriggerModeSetting {...base} webhookReady={{ ready: false, reason: 'deployment_not_ready' }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Why is Webhook off?' }));
+    expect(await screen.findByRole('status', { name: 'Why is Webhook off?' })).toHaveTextContent(
+      'Webhooks are not set up on this deployment. Ask your operator, or use Polling.',
+    );
+  });
+
+  it('BR-11: ready enables both options and shows no (i)', () => {
+    render(<TriggerModeSetting {...base} webhookReady={{ ready: true, reason: null }} />);
+    for (const radio of within(group()).getAllByRole('radio')) expect(radio).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByRole('button', { name: 'Why is Webhook off?' })).toBeNull();
+  });
+
+  it('BR-10: saved as Webhook but not ready still shows the switcher, and Polling can be picked', async () => {
+    const onChange = vi.fn();
+    render(<TriggerModeSetting {...base} mode="webhook" webhookReady={notReady} onChange={onChange} />);
+    expect(within(group()).getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    await userEvent.click(within(group()).getByRole('radio', { name: 'Polling' }));
+    expect(onChange).toHaveBeenCalledWith({ mode: 'polling', interval: '10 min' });
+  });
+
+  it('BR-13: a shared connection says the change applies to both sides', () => {
+    const { rerender } = render(<TriggerModeSetting {...base} shared />);
+    expect(
+      screen.getByText('Repository and board share this connection, so the change applies to both.'),
+    ).toBeInTheDocument();
+    rerender(<TriggerModeSetting {...base} />);
+    expect(screen.queryByText(/share this connection/)).toBeNull();
+  });
+
+  it('BR-23: a reader without the permission sees text and the not-ready state, and no control', () => {
+    render(<TriggerModeSetting {...base} readOnly webhookReady={notReady} />);
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.getByText('Webhook is not ready.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Why is Webhook off?' })).toBeNull();
   });
 });
 
 describe('TriggerModeSetting with one offered mode', () => {
-  it('prints the saved mode, not the only offered one', () => {
-    render(<TriggerModeSetting {...base} mode="webhook" modes={['polling']} />);
-    expect(screen.getByText('Webhook')).toBeInTheDocument();
-    expect(screen.queryByText('Polling')).toBeNull();
+  it('still shows the selector when the saved mode is not offered, so polling can be picked', () => {
+    const onChange = vi.fn();
+    render(<TriggerModeSetting {...base} mode="webhook" modes={['polling']} onChange={onChange} />);
+    const group = screen.getByRole('radiogroup', { name: 'Board trigger mode' });
+    expect(within(group).getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    fireEvent.click(within(group).getByRole('radio', { name: 'Polling' }));
+    expect(onChange).toHaveBeenCalledWith({ mode: 'polling', interval: '10 min' });
   });
 });

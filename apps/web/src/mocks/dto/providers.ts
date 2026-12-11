@@ -44,7 +44,6 @@ const github: ProviderDto = {
         },
         { key: 'clientId', label: 'Client ID', type: 'text', optional: true },
         { key: 'clientSecret', label: 'Client secret', type: 'secret', optional: true },
-        { key: 'webhookSecret', label: 'Webhook secret', type: 'secret', optional: true },
       ],
     },
     {
@@ -58,6 +57,14 @@ const github: ProviderDto = {
   ],
   intake: ['webhook', 'polling'],
   webhookTip: null,
+  webhookSetup: {
+    values: [
+      { label: 'Content type', value: 'application/json' },
+      { label: 'Events to subscribe to', value: 'Issue comments' },
+    ],
+    steps: [],
+    usesSecret: true,
+  },
   docsUrl: null,
 };
 
@@ -82,6 +89,7 @@ const gitlab: ProviderDto = {
   ],
   intake: ['webhook', 'polling'],
   webhookTip: null,
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Comments' }], steps: [], usesSecret: true },
   docsUrl: null,
 };
 
@@ -107,6 +115,7 @@ const jira: ProviderDto = {
   ],
   intake: ['polling'],
   webhookTip: null,
+  webhookSetup: null,
   docsUrl: null,
 };
 
@@ -131,6 +140,16 @@ const trello: ProviderDto = {
   ],
   intake: ['webhook', 'polling'],
   webhookTip: null,
+  webhookSetup: {
+    values: [],
+    steps: [
+      "Open the Trello API key page and note the deployment's key (the one set as TRELLO_API_KEY). Only that key can sign deliveries.",
+      'Create a token with read and write access for that key.',
+      'Send POST https://api.trello.com/1/tokens/<your token>/webhooks/?key=<your key> with callbackURL set to the Webhook URL above, idModel set to your board id, and description set to Agent Desk.',
+      'Trello signs deliveries itself, so there is no secret to enter here.',
+    ],
+    usesSecret: false,
+  },
   docsUrl: null,
 };
 
@@ -151,6 +170,7 @@ const fake: ProviderDto = {
   ],
   intake: ['webhook', 'polling'],
   webhookTip: null,
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Fake comments' }], steps: [], usesSecret: true },
   docsUrl: null,
 };
 
@@ -172,6 +192,7 @@ const fakeBoard: ProviderDto = {
   ],
   intake: ['polling'],
   webhookTip: null,
+  webhookSetup: null,
   docsUrl: null,
 };
 

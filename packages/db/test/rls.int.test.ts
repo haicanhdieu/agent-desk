@@ -141,6 +141,34 @@ describe('RLS on webhook_targets', () => {
   });
 });
 
+describe('RLS on connections.webhook_configured_at', () => {
+  it('org B cannot read or change the value org A set', async () => {
+    await withOrg(db, ORG_A, (tx) =>
+      tx.execute(sql`update connections set webhook_configured_at = now() where id = ${a.connectionId}`),
+    );
+    const asA = await withOrg(db, ORG_A, (tx) =>
+      tx.execute<{ id: string; webhook_configured_at: Date | null }>(
+        sql`select id, webhook_configured_at from connections where id = ${a.connectionId}`,
+      ),
+    );
+    expect(asA.rows[0]?.webhook_configured_at).not.toBeNull();
+    const asB = await withOrg(db, ORG_B, (tx) =>
+      tx.execute(sql`select webhook_configured_at from connections where id = ${a.connectionId}`),
+    );
+    expect(asB.rows).toEqual([]);
+    const changed = await withOrg(db, ORG_B, (tx) =>
+      tx.execute(sql`update connections set webhook_configured_at = null where id = ${a.connectionId}`),
+    );
+    expect(changed.rowCount).toBe(0);
+    const still = await withOrg(db, ORG_A, (tx) =>
+      tx.execute<{ webhook_configured_at: Date | null }>(
+        sql`select webhook_configured_at from connections where id = ${a.connectionId}`,
+      ),
+    );
+    expect(still.rows[0]?.webhook_configured_at).not.toBeNull();
+  });
+});
+
 describe.each(Object.keys(inserts))('RLS on %s', (table) => {
   it('withOrg(A) selects only org A rows', async () => {
     const rows = await withOrg(db, ORG_A, (tx) =>

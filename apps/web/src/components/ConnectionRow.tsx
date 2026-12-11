@@ -1,6 +1,6 @@
 import type { ConnectionDto, ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
 import { Button, Icon, IconButton, InlineStatus, Popover } from '@/ds';
-import { usedForLabel, webhookReasonCopy } from '@/mocks/connection';
+import { usedForLabel } from '@/mocks/connection';
 import { CapabilityChips } from './CapabilityChips';
 import { ProviderMark } from './ProviderMark';
 import { unavailableMessage } from './ProjectNotices';
@@ -21,21 +21,17 @@ export interface ConnectionRowProps {
   onProviderUsers?: (connection: ConnectionDto) => void;
   /** Whether the viewer may open Provider users (the mapping permission); default true when `onProviderUsers` is given. */
   canMapUsers?: boolean;
+  /** Opens the Configure webhook dialog. Shown with `canManage` (the permission to create connections). */
+  onConfigureWebhook?: (connection: ConnectionDto) => void;
   /** Opens the Disconnect confirm. Shown with `canManage`. */
   onDisconnect?: (connection: ConnectionDto) => void;
   /** How many people are mapped on this connection; 0 says "No people mapped yet". Left out: nothing is said. */
   mappingCount?: number;
 }
 
-/** The line about webhooks of a connection: off with the reason, sent by the app, or nothing (one hook per target). */
-function webhookLine(webhook: ConnectionDto['webhook'], provider: string): string | null {
-  if (!webhook.available) {
-    const why = webhook.reason
-      ? webhookReasonCopy(webhook.reason, 'repository', provider).reason
-      : 'this connection cannot receive them';
-    return `Webhooks off: ${why}`;
-  }
-  return webhook.delivery === 'app_level' ? 'Webhooks sent by the app' : null;
+/** The line about webhooks of a connection: off when its provider cannot send them, or nothing. */
+function webhookLine(webhook: ConnectionDto['webhook']): string | null {
+  return webhook.available ? null : 'Webhooks off: this connection cannot receive them';
 }
 
 const HEALTH = {
@@ -60,6 +56,7 @@ export function ConnectionRow({
   webhook,
   onProviderUsers,
   canMapUsers = true,
+  onConfigureWebhook,
   onDisconnect,
   mappingCount,
 }: ConnectionRowProps) {
@@ -69,10 +66,12 @@ export function ConnectionRow({
   const canReconnect = canManage && provider !== null && connection.health !== 'unavailable';
   const canProviderUsers = onProviderUsers !== undefined && canMapUsers && connection.health === 'working';
   const canDisconnect = canManage && onDisconnect !== undefined;
-  const hasMenu = canReconnect || canProviderUsers || canDisconnect;
+  // A connection that cannot take webhooks (no setup declared, or the deployment is not ready) has nothing to configure.
+  const canConfigureWebhook = canManage && onConfigureWebhook !== undefined && connection.webhook.available;
+  const hasMenu = canReconnect || canProviderUsers || canConfigureWebhook || canDisconnect;
   const label = `Actions for ${name} connection`;
   const madeWith = [connection.method?.label, connection.actingAs && `as ${connection.actingAs}`].filter(Boolean);
-  const hookLine = connection.health === 'working' ? webhookLine(webhook ?? connection.webhook, name) : null;
+  const hookLine = connection.health === 'working' ? webhookLine(webhook ?? connection.webhook) : null;
   const usedBy = 'usedBy' in connection ? connection.usedBy : undefined;
 
   return (
@@ -162,6 +161,19 @@ export function ConnectionRow({
                 }}
               >
                 Provider users
+              </Button>
+            )}
+            {canConfigureWebhook && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className={styles.menuAction}
+                onClick={() => {
+                  closeMenu();
+                  onConfigureWebhook(connection);
+                }}
+              >
+                Configure webhook
               </Button>
             )}
             {canDisconnect && (

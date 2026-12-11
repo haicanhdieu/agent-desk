@@ -3537,3 +3537,171 @@ describe('migrations 0065 and 0066 on old-schema data', () => {
     }
   });
 });
+
+describe('migration 0069: connections.webhook_configured_at backfill', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+  const orgId = randomUUID();
+  const ids = {
+    none: '',
+    registered: '',
+    failed: '',
+    mixed: '',
+    received: '',
+    polled: '',
+    codeHeard: '',
+    codeSideless: '',
+    codeOtherProvider: '',
+    boardSideless: '',
+  };
+
+  const insertConnection = async (client: pg.Client, externalId: string): Promise<string> => {
+    const p = await client.query<{ id: string }>(
+      `insert into projects (org_id, name, repo_path, code_connection_id, board_connection_id)
+       values ($1, $2, '', null, null) returning id`,
+      [orgId, `owner-${externalId}`],
+    );
+    const c = await client.query<{ id: string }>(
+      `insert into connections (org_id, provider, capabilities, external_id, account_name, owner_project_id)
+       values ($1, 'fake', '{"code":true,"board":true}', $2, 'acct', $3) returning id`,
+      [orgId, externalId, p.rows[0]?.id],
+    );
+    return c.rows[0]?.id ?? '';
+  };
+  const target = (client: pg.Client, connectionId: string, path: string, status: string) =>
+    client.query(`insert into webhook_targets (org_id, connection_id, path, status) values ($1, $2, $3, $4)`, [
+      orgId,
+      connectionId,
+      path,
+      status,
+    ]);
+
+  const event = async (client: pg.Client, boardConnectionId: string, channel: string) => {
+    const p = await client.query<{ id: string }>(
+      `insert into projects (org_id, name, repo_path, board_path, board_connection_id)
+       values ($1, $2, '', 'board/1', $3) returning id`,
+      [orgId, `board-${randomUUID()}`, boardConnectionId],
+    );
+    await client.query(
+      `insert into inbound_events (provider, channel, delivery_id, org_id, project_id, outcome, side)
+       values ('fake', $1, $2, $3, $4, 'started', 'board')`,
+      [channel, randomUUID(), orgId, p.rows[0]?.id],
+    );
+  };
+
+  // A project with the given code and board connections that received one webhook delivery.
+  const codeEvent = async (
+    client: pg.Client,
+    codeConnectionId: string,
+    boardConnectionId: string | null,
+    eventProvider: string,
+    side: string | null,
+  ) => {
+    const p = await client.query<{ id: string }>(
+      `insert into projects (org_id, name, repo_path, board_path, code_connection_id, board_connection_id)
+       values ($1, $2, 'dev/code', $3, $4, $5) returning id`,
+      [orgId, `code-${randomUUID()}`, boardConnectionId ? 'board/1' : '', codeConnectionId, boardConnectionId],
+    );
+    await client.query(
+      `insert into inbound_events (provider, channel, delivery_id, org_id, project_id, outcome, side)
+       values ($1, 'webhook', $2, $3, $4, 'started', $5)`,
+      [eventProvider, randomUUID(), orgId, p.rows[0]?.id, side],
+    );
+  };
+
+  beforeAll(async () => {
+    old = await startPgAt('0068_run_repository');
+    await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
+      orgId,
+    ]);
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      ids.none = await insertConnection(client, 'wh-none');
+      ids.registered = await insertConnection(client, 'wh-registered');
+      ids.failed = await insertConnection(client, 'wh-failed');
+      ids.mixed = await insertConnection(client, 'wh-mixed');
+      await target(client, ids.registered, 'dev/demo', 'registered');
+      await target(client, ids.failed, 'dev/demo', 'failed');
+      await target(client, ids.mixed, 'dev/a', 'failed');
+      await target(client, ids.mixed, 'dev/b', 'registered');
+      ids.received = await insertConnection(client, 'wh-received');
+      ids.polled = await insertConnection(client, 'wh-polled');
+      await event(client, ids.received, 'webhook');
+      await event(client, ids.polled, 'poll');
+      ids.codeHeard = await insertConnection(client, 'wh-code-heard');
+      ids.codeSideless = await insertConnection(client, 'wh-code-sideless');
+      ids.codeOtherProvider = await insertConnection(client, 'wh-code-other');
+      ids.boardSideless = await insertConnection(client, 'wh-board-sideless');
+      await codeEvent(client, ids.codeHeard, null, 'fake', 'code');
+      // An old event with no side counts for the board only; the code connection of that project stays not ready.
+      await codeEvent(client, ids.codeSideless, ids.boardSideless, 'fake', null);
+      // An event of another provider does not mark a code connection of this one.
+      await codeEvent(client, ids.codeOtherProvider, null, 'other', 'code');
+      await client.query('commit');
+    } finally {
+      await client.end();
+    }
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  const configuredAt = async (): Promise<Record<string, Date | null>> => {
+    const client = new pg.Client({ connectionString: old.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+      const r = await client.query<{ id: string; webhook_configured_at: Date | null }>(
+        'select id, webhook_configured_at from connections',
+      );
+      await client.query('commit');
+      return Object.fromEntries(r.rows.map((row) => [row.id, row.webhook_configured_at]));
+    } finally {
+      await client.end();
+    }
+  };
+
+  it('a connection with no webhook_targets row starts not ready', async () => {
+    expect((await configuredAt())[ids.none]).toBeNull();
+  });
+
+  it('a connection with a registered webhook_targets row backfills as ready', async () => {
+    const at = (await configuredAt())[ids.registered];
+    expect(at).toBeInstanceOf(Date);
+  });
+
+  it('a connection whose only row failed stays not ready', async () => {
+    expect((await configuredAt())[ids.failed]).toBeNull();
+  });
+
+  it('a connection with one registered row among failed ones backfills as ready', async () => {
+    expect((await configuredAt())[ids.mixed]).toBeInstanceOf(Date);
+  });
+
+  it('a connection whose project already received a webhook delivery backfills as ready', async () => {
+    expect((await configuredAt())[ids.received]).toBeInstanceOf(Date);
+  });
+
+  it('a connection whose project only polled stays not ready', async () => {
+    expect((await configuredAt())[ids.polled]).toBeNull();
+  });
+
+  it('a code connection with a code-side delivery of its provider backfills as ready', async () => {
+    expect((await configuredAt())[ids.codeHeard]).toBeInstanceOf(Date);
+  });
+
+  it('a code connection stays not ready when only an old side-less or other-provider delivery arrived', async () => {
+    const at = await configuredAt();
+    expect(at[ids.codeSideless]).toBeNull();
+    expect(at[ids.codeOtherProvider]).toBeNull();
+  });
+
+  it('the board connection of a project with a side-less delivery of its provider backfills as ready', async () => {
+    expect((await configuredAt())[ids.boardSideless]).toBeInstanceOf(Date);
+  });
+});

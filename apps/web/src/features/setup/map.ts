@@ -86,13 +86,11 @@ export function readySidesOf(
     const lastCheckedAt = side.polling?.lastCheckedAt;
     const text =
       side.mode === 'webhook'
-        ? side.registration.status === 'pending'
-          ? 'Checking the webhook'
-          : webhookSideNeedsWarning(side.registration)
-            ? triggerSideCopy.sideNoWebhook
-            : lastEventAt
-              ? `Webhook, ${side.webhook?.lastEventAction ?? 'event'} at ${clockTime(lastEventAt)}`
-              : triggerSideCopy.sideWebhookNoComment
+        ? webhookSideNeedsWarning(side.webhookReady)
+          ? triggerSideCopy.sideNoWebhook
+          : lastEventAt
+            ? `Webhook, ${side.webhook?.lastEventAction ?? 'event'} at ${clockTime(lastEventAt)}`
+            : triggerSideCopy.sideWebhookNoComment
         : lastCheckedAt
           ? triggerSideCopy.sideLastChecked(relativeTime(lastCheckedAt, now))
           : 'not checked yet (polling)';

@@ -16,7 +16,7 @@ export const connectionFixtures: ConnectionDto[] = [
     connectedBy: null,
     manageUrl: 'https://github.com/organizations/harbor-labs/settings/installations/1001',
     createdAt: '2026-09-02T09:15:00.000Z',
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: { available: false, configured: false, configuredAt: null },
     displayValues: [],
   },
   {
@@ -31,7 +31,7 @@ export const connectionFixtures: ConnectionDto[] = [
     connectedBy: null,
     manageUrl: 'https://github.com/settings/installations/1002',
     createdAt: '2026-10-01T08:00:00.000Z',
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: { available: false, configured: false, configuredAt: null },
     displayValues: [],
   },
   {
@@ -46,7 +46,7 @@ export const connectionFixtures: ConnectionDto[] = [
     connectedBy: null,
     manageUrl: null,
     createdAt: '2026-11-01T08:00:00.000Z',
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: { available: false, configured: false, configuredAt: null },
     displayValues: [],
   },
   {
@@ -61,7 +61,7 @@ export const connectionFixtures: ConnectionDto[] = [
     connectedBy: null,
     manageUrl: 'https://github.com/organizations/acme-co/settings/installations/2001',
     createdAt: '2026-10-20T10:00:00.000Z',
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: { available: false, configured: false, configuredAt: null },
     displayValues: [],
   },
 ];
@@ -114,7 +114,7 @@ export const connectionShowcase = {
     connectedBy: 'Kim Hale',
     manageUrl: 'https://github.com/organizations/harbor-labs/settings/installations/1001',
     createdAt: '2026-09-02T09:15:00.000Z',
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: { available: false, configured: false, configuredAt: null },
     displayValues: [],
   },
   jiraWorking: {
@@ -129,7 +129,7 @@ export const connectionShowcase = {
     connectedBy: 'Kim Hale',
     manageUrl: null,
     createdAt: '2026-10-05T10:00:00.000Z',
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: { available: false, configured: false, configuredAt: null },
     displayValues: [],
   },
   jiraNeedsReconnect: {
@@ -144,7 +144,7 @@ export const connectionShowcase = {
     connectedBy: 'Kim Hale',
     manageUrl: null,
     createdAt: '2026-10-05T10:00:00.000Z',
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: { available: false, configured: false, configuredAt: null },
     displayValues: [],
   },
   trelloUnavailable: {
@@ -159,7 +159,7 @@ export const connectionShowcase = {
     connectedBy: 'Kim Hale',
     manageUrl: null,
     createdAt: '2026-10-12T10:00:00.000Z',
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: { available: false, configured: false, configuredAt: null },
     displayValues: [],
   },
 } satisfies Record<string, ConnectionDto>;
@@ -181,6 +181,7 @@ export const projectConnectionItems = {
     ...connectionShowcase.githubWorking,
     id: projectItemId(1),
     usedBy: { code: true, board: true },
+    webhook: { available: true, configured: false, configuredAt: null },
     displayValues: githubAppValues,
   },
   githubRepositoryOnly: {

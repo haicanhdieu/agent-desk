@@ -941,7 +941,6 @@ const sectionsPanel = (parts: Partial<SectionsPanel> = {}): SectionsPanel => ({
   onSave: noop,
   onClear: noop,
   onSwitchToPolling: noop,
-  onRegisterAgain: noop,
   onTriggerSave: noop,
   ...parts,
 });
@@ -1078,7 +1077,7 @@ const sideTrigger = (over: Partial<SideTriggerView> = {}): SideTriggerView => ({
   mode: 'webhook',
   interval: '5 min',
   modes: ['webhook', 'polling'],
-  registration: { status: 'registered', reason: null },
+  webhookReady: { ready: true, reason: null },
   lastEvent: 'comment, 2 min ago, accepted (webhook)',
   readOnly: false,
   ...over,
@@ -1087,29 +1086,22 @@ const pollingSide = (over: Partial<SideTriggerView> = {}): SideTriggerView =>
   sideTrigger({
     mode: 'polling',
     interval: '10 min',
-    registration: { status: 'not_applicable', reason: null },
     lastEvent: undefined,
     lastChecked: '20s ago, no new comments (polling)',
     ...over,
   });
 const TIP =
-  "Webhooks need admin rights on the repository. For the project's App, enter its webhook secret when you connect.";
+  "Webhooks need admin rights on the repository. For the project's App, set its webhook up from Configure webhook on the connection.";
 const GUIDE = 'https://docs.example.test/webhooks';
 const denied = webhookReasonCopy('no_permission', 'board', 'Jira');
 
-export const DeskAgentConnectionWebhookPending: Story = sectionsBoard('Repository and board, setting up the webhook', {
-  board: boardSet({
-    webhook: 'pending',
-    trigger: sideTrigger({ registration: { status: 'pending', reason: null }, lastEvent: undefined }),
-  }),
-});
-export const DeskAgentConnectionWebhookRegisterAgain: Story = sectionsBoard(
-  'Repository and board, the hook is not working: Register again',
+export const DeskAgentConnectionWebhookNotWorking: Story = sectionsBoard(
+  'Repository and board, the hook is not working: Switch to polling',
   {
     board: boardSet({
       webhook: { reason: 'GitHub refused the hook' },
       trigger: sideTrigger({
-        registration: { status: 'failed', reason: denied.reason, fix: denied.fix },
+        webhookReady: { ready: false, reason: 'deployment_not_ready' },
         lastEvent: undefined,
       }),
     }),
@@ -1147,21 +1139,11 @@ export const DeskAgentConnectionMixed: Story = sideBoard('Repository and board, 
 export const DeskAgentConnectionSettingUp: Story = sideBoard('Repository and board, setting up the webhook', {
   board: sideTrigger({ saving: true, lastEvent: undefined }),
 });
-export const DeskAgentConnectionWebhookFailed: Story = sideBoard('Repository and board, webhook setup failed', {
-  board: pollingSide({ setupFailed: { reason: denied.reason, fix: denied.fix }, tip: TIP, docsUrl: GUIDE }),
-});
-export const DeskAgentConnectionLastFailure: Story = sideBoard('Repository and board, last webhook setup failed', {
-  board: pollingSide({
-    registration: { status: 'failed', reason: denied.reason, fix: denied.fix },
-    tip: TIP,
-    docsUrl: GUIDE,
-  }),
-});
 const noSecret = webhookReasonCopy('secret_missing', 'repository', 'GitHub');
 export const DeskAgentConnectionWebhookUnavailable: Story = sideBoard('Repository and board, webhook not available', {
   code: pollingSide({
     modes: ['polling'],
-    registration: { status: 'skipped', reason: noSecret.reason, fix: noSecret.fix },
+    unavailable: { reason: noSecret.reason, fix: noSecret.fix },
     tip: TIP,
     docsUrl: GUIDE,
   }),
@@ -1169,7 +1151,7 @@ export const DeskAgentConnectionWebhookUnavailable: Story = sideBoard('Repositor
 });
 export const DeskAgentConnectionWebhookMissing: Story = sideBoard('Repository and board, saved webhook has no hook', {
   board: sideTrigger({
-    registration: { status: 'failed', reason: denied.reason, fix: denied.fix },
+    webhookReady: { ready: false, reason: 'not_configured' },
     lastEvent: undefined,
     tip: TIP,
     docsUrl: GUIDE,
@@ -1178,12 +1160,6 @@ export const DeskAgentConnectionWebhookMissing: Story = sideBoard('Repository an
       body: triggerSideCopy.warningBody('board', denied.reason, denied.fix, TIP),
     },
   }),
-});
-export const DeskAgentConnectionChecking: Story = sideBoard('Repository and board, checking the webhook', {
-  board: sideTrigger({ registration: { status: 'pending', reason: null }, lastEvent: undefined }),
-});
-export const DeskAgentConnectionAppLevel: Story = sideBoard('Repository and board, webhooks delivered by the app', {
-  board: sideTrigger({ appLevel: true, registration: { status: 'not_applicable', reason: null } }),
 });
 export const DeskAgentConnectionSaveError: Story = sideBoard('Repository and board, saving the trigger mode failed', {
   board: sideTrigger({ error: 'Internal server error' }),

@@ -3,7 +3,8 @@ import styles from './Form.module.css';
 
 export interface SegmentedControlProps<T extends string> {
   value: T;
-  options: { value: T; label: string }[];
+  /** `disabled` keeps the option in view and focusable (`aria-disabled`) but not pickable; `aria-describedby` says why. */
+  options: { value: T; label: string; disabled?: boolean; 'aria-describedby'?: string }[];
   onChange(v: T): void;
   'aria-label'?: string;
   'aria-labelledby'?: string;
@@ -16,26 +17,36 @@ export function SegmentedControl<T extends string>({ value, options, onChange, .
   const found = options.findIndex((o) => o.value === value);
   const current = found === -1 ? 0 : found;
 
-  const move = (i: number) => {
+  // Step from `from` by `dir` to the next option that is not disabled, wrapping round; stays put when none is.
+  const step = (from: number, dir: 1 | -1) => {
     const n = options.length;
-    const next = ((i % n) + n) % n;
-    onChange(options[next].value);
-    refs.current[next]?.focus();
+    for (let k = 1; k <= n; k += 1) {
+      const i = (((from + dir * k) % n) + n) % n;
+      if (!options[i].disabled) return i;
+    }
+    return from;
+  };
+
+  const move = (i: number) => {
+    onChange(options[i].value);
+    refs.current[i]?.focus();
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (options.length === 0) return;
+    const first = options.findIndex((o) => !o.disabled);
+    const last = options.map((o) => !o.disabled).lastIndexOf(true);
     const keys: Record<string, number> = {
-      ArrowRight: current + 1,
-      ArrowDown: current + 1,
-      ArrowLeft: current - 1,
-      ArrowUp: current - 1,
-      Home: 0,
-      End: options.length - 1,
+      ArrowRight: step(current, 1),
+      ArrowDown: step(current, 1),
+      ArrowLeft: step(current, -1),
+      ArrowUp: step(current, -1),
+      Home: first,
+      End: last,
     };
     if (!(e.key in keys)) return;
     e.preventDefault();
-    move(keys[e.key]);
+    if (keys[e.key] !== -1) move(keys[e.key]);
   };
 
   return (
@@ -49,9 +60,16 @@ export function SegmentedControl<T extends string>({ value, options, onChange, .
           type="button"
           role="radio"
           aria-checked={i === found}
+          // A disabled option stays focusable, so its reason (aria-describedby) can be read.
+          aria-disabled={o.disabled ? true : undefined}
+          aria-describedby={o['aria-describedby']}
           tabIndex={i === current ? 0 : -1}
-          className={i === found ? styles.on : undefined}
-          onClick={() => onChange(o.value)}
+          className={
+            [i === found ? styles.on : '', o.disabled ? styles.off : ''].filter(Boolean).join(' ') || undefined
+          }
+          onClick={() => {
+            if (!o.disabled) onChange(o.value);
+          }}
         >
           {o.label}
         </button>

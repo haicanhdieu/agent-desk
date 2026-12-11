@@ -3,8 +3,8 @@ import {
   CreateProjectRequest,
   ProjectConnectionDto,
   ProjectDto,
-  RegistrationDto,
   UpdateProjectRequest,
+  WEBHOOK_NOT_CONFIGURED,
 } from './projects';
 
 const project = {
@@ -193,14 +193,14 @@ describe('ProjectConnectionDto per side', () => {
   const side = {
     mode: 'webhook',
     modes: ['webhook', 'polling'],
-    registration: { status: 'registered', reason: null, checkedAt: '2026-12-08T00:00:00.000Z' },
+    webhookReady: { ready: true, reason: null },
     webhook: { lastEventAt: null, lastEventAction: null },
     polling: null,
   } as const;
   const conn = {
     mode: 'webhook',
     modes: ['webhook', 'polling'],
-    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    webhookReady: { ready: false, reason: 'not_configured' },
     webhook: null,
     polling: null,
   } as const;
@@ -212,11 +212,29 @@ describe('ProjectConnectionDto per side', () => {
     expect(ProjectConnectionDto.safeParse(conn).success).toBe(false);
   });
 
-  it('RegistrationDto refuses reason "provider says no"', () => {
-    expect(RegistrationDto.safeParse({ status: 'failed', reason: 'rate_limited', checkedAt: null }).success).toBe(true);
-    expect(RegistrationDto.safeParse({ status: 'failed', reason: 'provider says no', checkedAt: null }).success).toBe(
-      false,
-    );
+  it('webhookReady is required and its reason is one of the two not-ready reasons', () => {
+    const { webhookReady: _w, ...noReady } = conn;
+    expect(ProjectConnectionDto.safeParse({ ...noReady, code: null }).success).toBe(false);
+    const ready = (webhookReady: unknown) =>
+      ProjectConnectionDto.safeParse({ ...conn, webhookReady, code: null }).success;
+    expect(ready({ ready: false, reason: 'deployment_not_ready' })).toBe(true);
+    expect(ready({ ready: false, reason: 'provider says no' })).toBe(false);
+    expect(ready({ ready: false, reason: 'secret_missing' })).toBe(false);
+  });
+
+  it('the retired delivery and registration fields are not in the answer', () => {
+    const parsed = ProjectConnectionDto.parse({
+      ...conn,
+      code: null,
+      delivery: 'per_target',
+      registration: { status: 'registered', reason: null, checkedAt: null },
+    });
+    expect(parsed).not.toHaveProperty('delivery');
+    expect(parsed).not.toHaveProperty('registration');
+  });
+
+  it('WEBHOOK_NOT_CONFIGURED is the machine code webhook_not_configured', () => {
+    expect(WEBHOOK_NOT_CONFIGURED).toBe('webhook_not_configured');
   });
 });
 

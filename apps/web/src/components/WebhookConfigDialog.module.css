@@ -1,0 +1,60 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  /* The dialog scrolls inside the viewport; the footer stays put. */
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+}
+.lead {
+  margin: 0;
+  color: var(--text);
+}
+.heading {
+  margin: 0;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--text);
+}
+.values {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 20px;
+  list-style: decimal;
+  font-size: var(--fs-13);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.note {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.secretLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.secretLine > :first-child {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.event {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--muted);
+}
+.busy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

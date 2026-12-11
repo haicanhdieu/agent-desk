@@ -2,14 +2,8 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { connections, withOrg, type Db } from '@agentdesk/db';
 import { isPluginError } from '@agentdesk/plugin-sdk';
-import type {
-  BoardPart,
-  CodePart,
-  ConnectionContext,
-  Credential,
-  DirectoryPart,
-  WebhookTargetResult,
-} from '@agentdesk/plugin-sdk';
+import type { BoardPart, CodePart, ConnectionContext, Credential, DirectoryPart } from '@agentdesk/plugin-sdk';
+import type { WebhookSetupDto } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import type { SecretStore } from '../secrets/secret-store';
 import { connectSetupSecretName, connectionSecretName, connectionWebhookSecretName, isExpiring } from './credential';
@@ -57,12 +51,6 @@ export interface BoundConnection {
   check(): Promise<'ok' | 'reauth' | 'unavailable'>;
   /** Whether the plugin confirms the stored credential is connect method `methodId`; false when it cannot say. */
   confirmMethod(methodId: string): Promise<boolean>;
-  /**
-   * Registers the delivery hook for one target through the connect part, bound with the connection's credential.
-   * A plugin that only has the deprecated `registerWebhook` is treated as an account-scope registration.
-   * Throws `ConnectionUnavailableError` when the plugin can register neither way.
-   */
-  registerWebhookTarget(i: { url: string; secret: string; path: string }): Promise<WebhookTargetResult>;
 }
 
 export interface PluginHost {
@@ -77,6 +65,13 @@ export interface PluginHost {
   saveCredential(orgId: string, connectionId: string, credential: Credential, webhookSecret?: string): Promise<void>;
   /** A SecretStore read only, no db. */
   webhookSecret(orgId: string, connectionId: string): Promise<string | null>;
+  /** Stores the webhook secret a person saved in the Configure webhook dialog, replacing any older one. SecretStore only. */
+  setWebhookSecret(orgId: string, connectionId: string, secret: string): Promise<void>;
+  /**
+   * What a person needs to configure the webhook by hand: the "Webhook URL" value (`origin` plus the intake path)
+   * first, then the plugin's own values. Null when the plugin declares none or is not installed.
+   */
+  webhookSetupOf(provider: string, origin: string, orgId: string, connectionId: string): WebhookSetupDto | null;
   /** Keeps the setup values (App id, key, client secret, ...) a project typed before the redirect, in the SecretStore only. */
   putConnectSetup(orgId: string, projectId: string, provider: string, setup: Record<string, string>): Promise<void>;
   readConnectSetup(orgId: string, projectId: string, provider: string): Promise<Record<string, string> | null>;
@@ -212,19 +207,6 @@ export function createPluginHost(d: {
           throw e;
         }
       },
-      async registerWebhookTarget(i) {
-        const connect = provider?.runtime().connect;
-        try {
-          if (connect?.registerWebhookTarget) return await connect.registerWebhookTarget(ctx, i);
-          if (connect?.registerWebhook) {
-            await connect.registerWebhook(ctx, { url: i.url, secret: i.secret });
-            return { status: 'registered', scope: 'account' };
-          }
-        } catch (e) {
-          return fail(row, e, []);
-        }
-        throw new ConnectionUnavailableError('no installed plugin registers webhooks for this connection');
-      },
     };
   }
 
@@ -259,6 +241,19 @@ export function createPluginHost(d: {
     async webhookSecret(orgId, connectionId) {
       const data = await d.secrets.get(connectionWebhookSecretName(orgId, connectionId));
       return data?.secret ?? null;
+    },
+    async setWebhookSecret(orgId, connectionId, secret) {
+      await d.secrets.put(connectionWebhookSecretName(orgId, connectionId), { secret });
+    },
+    webhookSetupOf(provider, origin, orgId, connectionId) {
+      const setup = d.registry.get(provider)?.manifest.webhookSetup;
+      if (!setup) return null;
+      const url = `${origin}/webhooks/${encodeURIComponent(provider)}/${orgId}/${connectionId}`;
+      return {
+        values: [{ label: 'Webhook URL', value: url }, ...setup.values.map((v) => ({ ...v }))],
+        steps: [...(setup.steps ?? [])],
+        usesSecret: setup.usesSecret,
+      };
     },
     async putConnectSetup(orgId, projectId, provider, setup) {
       await d.secrets.put(connectSetupSecretName(orgId, projectId, provider), setup);

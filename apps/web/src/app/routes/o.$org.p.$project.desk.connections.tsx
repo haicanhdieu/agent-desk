@@ -6,8 +6,10 @@ import { createFileRoute, Outlet, useChildMatches, useRouter } from '@tanstack/r
 import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { toastFromError } from '@/app/boundaries';
+import { useNow } from '@/app/useNow';
 import { ConnectDialog, type ConnectStart } from '@/components/ConnectDialog';
 import { DisconnectDialog } from '@/components/DisconnectDialog';
+import { WebhookConfigDialog } from '@/components/WebhookConfigDialog';
 import { Banner, Button, Icon, useToast } from '@/ds';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { connectFieldErrors, fieldErrorsFromProblem } from '@/features/connections/connect.form';
@@ -15,10 +17,11 @@ import {
   runsInProgressOf,
   useConnectForm,
   useDisconnect,
+  useSaveWebhookConfiguration,
   useStartConnect,
   useUpdateCredential,
 } from '@/features/connections/mutations';
-import { projectConnectionsQuery, providersQuery } from '@/features/connections/queries';
+import { projectConnectionsQuery, providersQuery, useWebhookConfiguration } from '@/features/connections/queries';
 import { userMappingsQuery } from '@/features/connections/userMappings.queries';
 import { projectsQueries } from '@/features/projects/queries';
 import { ProjectConnections, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
@@ -59,6 +62,7 @@ function ConnectionsRoute() {
   const { org, project: projectId } = Route.useParams();
   const search = Route.useSearch();
   const toast = useToast();
+  const now = useNow();
   const router = useRouter();
   const target = { projectId };
   const canManage = useCan(org, 'connection:create', target);
@@ -71,6 +75,10 @@ function ConnectionsRoute() {
   const disconnect = useDisconnect(org, projectId);
   const [dialog, setDialog] = useState<DialogTarget | null>(null);
   const [leaving, setLeaving] = useState<ProjectConnectionItemDto | null>(null);
+  // Configure webhook: the connection whose dialog is open. Its values are read only while it is.
+  const [configuring, setConfiguring] = useState<ProjectConnectionItemDto | null>(null);
+  const webhookConfig = useWebhookConfiguration(org, projectId, configuring?.id ?? null);
+  const saveWebhook = useSaveWebhookConfiguration(org, projectId);
   const [refusal, setRefusal] = useState<{ runsInProgress: number } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<{ requestId: string | null } | null>(null);
@@ -200,6 +208,29 @@ function ConnectionsRoute() {
     );
   };
 
+  const closeWebhook = () => {
+    if (saveWebhook.isPending) return;
+    saveWebhook.reset();
+    setConfiguring(null);
+  };
+  const saveWebhookSecret = (secret: string) => {
+    if (configuring === null || saveWebhook.isPending) return;
+    const row = configuring;
+    const name = providers.data?.find((p) => p.id === row.provider)?.displayName ?? row.provider;
+    saveWebhook.mutate(
+      { connectionId: row.id, secret },
+      {
+        onSuccess: () => {
+          setConfiguring(null);
+          saveWebhook.reset();
+          toast.show({ tone: 'ok', title: `Webhook configured for ${name}.` });
+        },
+      },
+    );
+  };
+  const configuringProvider =
+    configuring === null ? undefined : providers.data?.find((p) => p.id === configuring.provider);
+
   // A reconnect opens on the saved method's fields; with none saved (or one the plugin dropped) on the first method.
   const savedMethod = dialog?.connection?.method?.id;
   const initialMethod =
@@ -244,6 +275,12 @@ function ConnectionsRoute() {
           const provider = providers.data?.find((p) => p.id === connection?.provider);
           if (connection && provider) open({ provider, connection });
         }}
+        onConfigureWebhook={(id) => {
+          const connection = connections.data?.find((c) => c.id === id);
+          if (!connection) return;
+          saveWebhook.reset();
+          setConfiguring(connection);
+        }}
         onDisconnect={(id) => {
           const connection = connections.data?.find((c) => c.id === id);
           if (!connection) return;
@@ -267,6 +304,21 @@ function ConnectionsRoute() {
             onStart={redirect}
             onClose={close}
             {...(initialMethod !== undefined && { initialMethod })}
+          />
+        )}
+        {configuring !== null && (
+          <WebhookConfigDialog
+            open
+            provider={configuringProvider?.displayName ?? configuring.provider}
+            config={webhookConfig.data}
+            loading={webhookConfig.isPending}
+            loadError={webhookConfig.isError}
+            saving={saveWebhook.isPending}
+            saveError={saveWebhook.isError}
+            onSave={saveWebhookSecret}
+            onClose={closeWebhook}
+            onRetry={() => void webhookConfig.refetch()}
+            now={now}
           />
         )}
         {leaving !== null && (

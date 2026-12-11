@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ConnectionHealth, Provider, TriggerMode, WebhookDelivery, WebhookReason } from '../enums';
+import { ConnectionHealth, Provider, TriggerMode, WebhookNotReady } from '../enums';
 import { Id, Timestamp } from './common';
 
 /** A labelled, non-secret value a plugin shows about a connection (for example an App ID). */
@@ -22,8 +22,8 @@ export const ConnectionDto = z.object({
   connectedBy: z.string().nullable(),
   /** The provider's page for changing which repositories this installation can access; null when it is not known. */
   manageUrl: z.string().nullable(),
-  /** How the connection's provider delivers webhooks, whether they can work now, and why not. */
-  webhook: z.object({ delivery: WebhookDelivery, available: z.boolean(), reason: WebhookReason.nullable() }),
+  /** Whether the provider can send webhooks, and whether a person has set the webhook up by hand (and when). */
+  webhook: z.object({ available: z.boolean(), configured: z.boolean(), configuredAt: Timestamp.nullable() }),
   /** Labelled, non-secret values the plugin shows about the connection; empty when it gives none. */
   displayValues: z.array(DisplayValueDto),
   createdAt: Timestamp,
@@ -35,6 +35,33 @@ export const ProjectConnectionItemDto = ConnectionDto.extend({
   usedBy: z.object({ code: z.boolean(), board: z.boolean() }),
 });
 export type ProjectConnectionItemDto = z.infer<typeof ProjectConnectionItemDto>;
+
+/** A labelled value a person copies into the provider's webhook form. */
+export const WebhookValueDto = z.object({ label: z.string(), value: z.string() });
+export type WebhookValueDto = z.infer<typeof WebhookValueDto>;
+
+/** The provider's webhook form: values to copy, the steps to follow, and whether it takes a secret. */
+export const WebhookSetupDto = z.object({
+  values: z.array(WebhookValueDto),
+  steps: z.array(z.string()),
+  usesSecret: z.boolean(),
+});
+export type WebhookSetupDto = z.infer<typeof WebhookSetupDto>;
+
+/** The secret is put-only: it is never returned. */
+export const UpdateWebhookConfigurationRequest = z.object({ secret: z.string().min(16).max(256) });
+export type UpdateWebhookConfigurationRequest = z.infer<typeof UpdateWebhookConfigurationRequest>;
+
+export const WebhookConfigurationDto = z.object({
+  url: z.string(),
+  values: z.array(WebhookValueDto),
+  steps: z.array(z.string()),
+  usesSecret: z.boolean(),
+  configured: z.boolean(),
+  configuredAt: Timestamp.nullable(),
+  lastEventAt: Timestamp.nullable(),
+});
+export type WebhookConfigurationDto = z.infer<typeof WebhookConfigurationDto>;
 
 export const InstallResponse = z.object({ url: z.string() });
 export type InstallResponse = z.infer<typeof InstallResponse>;
@@ -91,7 +118,7 @@ export const RepoDto = z.object({
   /** The trigger modes this repository can use now; never empty. */
   triggerModes: z.array(TriggerMode).min(1),
   /** Why webhook is not offered; null when it is or when no reason applies. */
-  webhookReason: WebhookReason.nullable(),
+  webhookReason: WebhookNotReady.nullable(),
 });
 export type RepoDto = z.infer<typeof RepoDto>;
 
@@ -103,6 +130,6 @@ export const BoardDto = z.object({
   /** The trigger modes this board can use now; never empty. */
   triggerModes: z.array(TriggerMode).min(1),
   /** Why webhook is not offered; null when it is or when no reason applies. */
-  webhookReason: WebhookReason.nullable(),
+  webhookReason: WebhookNotReady.nullable(),
 });
 export type BoardDto = z.infer<typeof BoardDto>;

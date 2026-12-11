@@ -65,6 +65,16 @@ beforeAll(async () => {
     userId: await userIdOf(t, 'alice'),
   });
   if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
+  // A side can take Webhook only once its connection's webhook is set up by hand.
+  for (const id of [codeConnectionId, boardConnectionId]) {
+    const set = await t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${projectId}/connections/${id}/webhook-configuration`,
+      headers: { cookie: alice },
+      payload: { secret: 'a-good-secret-of-16-chars' },
+    });
+    if (set.statusCode !== 200) throw new Error(`webhook configuration failed: ${set.body}`);
+  }
   const sides = await t.app.inject({
     method: 'PATCH',
     url: `/api/projects/${projectId}`,
@@ -213,6 +223,13 @@ describe('dev fake routes on the fake plugin package', () => {
     expect(own.statusCode, own.body).toBe(201);
     const ownId = (own.json() as { id: string }).id;
     const ownConnection = await installFake(t, alice, ownId);
+    const configured = await t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${ownId}/connections/${ownConnection}/webhook-configuration`,
+      headers: { cookie: alice },
+      payload: { secret: 'a-good-secret-of-16-chars' },
+    });
+    expect(configured.statusCode, configured.body).toBe(200);
     const sides = await t.app.inject({
       method: 'PATCH',
       url: `/api/projects/${ownId}`,

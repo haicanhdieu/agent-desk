@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-09
+- Amended by [0053](0053-manual-webhook-configuration.md) (the GitHub App connect form no longer takes a webhook secret)
 - Source: [Project-scoped GitHub App design](../superpowers/specs/2026-12-09-project-scoped-github-app-design.md); [plan](../superpowers/plans/2026-12-09-project-scoped-github-app.md); issue #458
 - Amends: [0036](0036-rbac-permissions-roles-scope.md) (the five connection permissions become project level), [0039](0039-per-org-connections-and-webhook-fan-out.md) (a connection belongs to one project, not to the org), [0045](0045-provider-plugin-sdk-and-independent-plugin-packages.md) (plugin SDK 2.1.0 seams)
 

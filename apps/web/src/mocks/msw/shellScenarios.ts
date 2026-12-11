@@ -43,9 +43,9 @@ export const SHELL_SCENARIOS = [
   'phoneLongNames',
   'phoneLongAgentName',
   'webhookMixed',
-  'webhookSaveFailsOnce',
+  'webhookNotReadyPolling',
   'webhookMissing',
-  'webhookPending',
+  'webhookReady',
 ] as const;
 export type ShellScenario = (typeof SHELL_SCENARIOS)[number];
 
@@ -416,23 +416,22 @@ const seeders: Record<ShellScenario, () => void> = {
       codePollIntervalSeconds: 600,
     });
   },
-  // The provider refuses the first Webhook save with a 400 at the side; the retry works.
-  webhookSaveFailsOnce() {
+  // A side on Polling whose connection's webhook is not configured: Webhook is off, with the (i) beside it.
+  webhookNotReadyPolling() {
     applyOnboardingScenario('singleOrg');
     projectOf(P1).triggerMode = 'polling';
-    webhookMock.saveFailsOnce = true;
+    webhookMock.notConfigured = true;
   },
-  // A saved Webhook with no hook: the warning and Switch to polling.
+  // A saved Webhook on a connection that is not ready: the warning and Switch to polling (BR-10).
   webhookMissing() {
     applyOnboardingScenario('singleOrg');
     projectOf(P1).triggerMode = 'webhook';
-    webhookMock.missingHook = true;
+    webhookMock.notConfigured = true;
   },
-  // A Webhook side that reads pending for two refetches, then registered.
-  webhookPending() {
+  // A side on Webhook whose connection is configured: everything works, nothing is warned.
+  webhookReady() {
     applyOnboardingScenario('singleOrg');
     projectOf(P1).triggerMode = 'webhook';
-    webhookMock.pendingReads = 2;
   },
 };
 

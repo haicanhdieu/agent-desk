@@ -67,9 +67,9 @@ it('the key and every scenario name', () => {
     'phoneLongNames',
     'phoneLongAgentName',
     'webhookMixed',
-    'webhookSaveFailsOnce',
+    'webhookNotReadyPolling',
     'webhookMissing',
-    'webhookPending',
+    'webhookReady',
   ]);
   expect(parseShellScenario('longNames')).toBe('longNames');
   expect(parseShellScenario('nope')).toBeUndefined();

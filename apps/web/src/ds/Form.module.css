@@ -198,6 +198,13 @@ select.input {
 .seg button:focus-visible {
   outline-offset: -2px;
 }
+/* Looks off but stays focusable (aria-disabled), so its reason can be read. */
+.seg button.off,
+.seg button.off:hover {
+  color: var(--muted);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 
 /* Toggle */
 .toggle {

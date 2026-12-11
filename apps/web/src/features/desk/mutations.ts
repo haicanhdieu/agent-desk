@@ -275,8 +275,8 @@ export function useCheckNow(org: string, projectId: string) {
       const current = await qc.fetchQuery({ ...connection, staleTime: 0 });
       const before = current.polling?.lastCheckedAt ?? null;
       await api.projects.pollNow({ params: { projectId } });
-      // On a Webhook side this is "Register again": nothing polls, so there is no poll to wait for. The answer is
-      // the connection as it reads now (the hook registered, or the reason it was refused).
+      // The board side on Webhook (the repository side is the one polling, in a mixed project) shows no poll result
+      // on the board's own state: answer with the connection as it reads now instead of waiting for it.
       if (current.mode === 'webhook') return qc.fetchQuery({ ...connection, staleTime: 0 });
       return waitForPoll(() => qc.fetchQuery({ ...connection, staleTime: 0 }), before);
     },

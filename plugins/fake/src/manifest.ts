@@ -30,6 +30,7 @@ export const fakeManifest: ProviderManifest = {
   intake: ['webhook', 'polling'],
   offers: { code: true, board: true, directory: true },
   secretShapes: ['fake-secret-[A-Za-z0-9]+'],
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Fake comments' }], usesSecret: true },
   webhookTip: 'Test provider: webhooks work when the deployment sets FAKE_WEBHOOK_SECRET.',
   docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/local-dev.md',
 };
@@ -56,4 +57,5 @@ export const fakeBoardManifest: ProviderManifest = {
   intake: ['webhook', 'polling'],
   offers: { code: false, board: true, directory: true },
   secretShapes: ['fake-secret-[A-Za-z0-9]+'],
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Fake board comments' }], usesSecret: true },
 };

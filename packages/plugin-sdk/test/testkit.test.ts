@@ -11,6 +11,7 @@ import {
   type RunnerTool,
   type Ticket,
 } from '../src/index';
+import { CONTRACT_VERSION } from '../src/version';
 import { recordedTransport, runContractChecks, type ContractFixtures, type ContractReport } from '../src/testkit/index';
 
 const SHA = 'a'.repeat(64);
@@ -413,5 +414,36 @@ describe('recordedTransport', () => {
     const res = await t.fetch('https://x.test/other', { method: 'DELETE' });
     expect(res.status).toBe(404);
     expect(t.unmatched()).toEqual(['DELETE https://x.test/other']);
+  });
+});
+
+describe('webhookSetup', () => {
+  const setup = {
+    values: [{ label: 'Content type', value: 'application/json' }],
+    steps: ['Open the repository settings'],
+    usesSecret: true,
+  };
+
+  it('a manifest with webhookSetup passes the contract checks and is recorded', async () => {
+    const pkg = stubPackage({ manifest: { ...manifest, webhookSetup: setup } });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toEqual([]);
+    expect(report.checks.map((c) => c.name)).toContain('webhookSetup parses');
+  });
+
+  it('a manifest without webhookSetup does not record the check', async () => {
+    const report = await runContractChecks({ pkg: stubPackage(), deps, fixtures });
+    expect(report.checks.map((c) => c.name)).not.toContain('webhookSetup parses');
+  });
+
+  it('a webhookSetup without usesSecret fails', async () => {
+    const { usesSecret: _omit, ...partial } = setup;
+    const pkg = stubPackage({ manifest: { ...manifest, webhookSetup: partial } as unknown as ProviderManifest });
+    const report = await runContractChecks({ pkg, deps, fixtures });
+    expect(failed(report)).toContain('manifest parses');
+  });
+
+  it('the SDK contract version is 2.2.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.2.0');
   });
 });

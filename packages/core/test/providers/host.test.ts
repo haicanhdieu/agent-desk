@@ -6,6 +6,8 @@ import {
   type ConnectionContext,
   type ConnectPart,
   type DirectoryPart,
+  type ProviderManifest,
+  type ProviderPackage,
   type ProviderRuntime,
 } from '@agentdesk/plugin-sdk';
 import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
@@ -27,6 +29,7 @@ import {
 } from '../../src/providers/credential';
 import { createProviderRegistry } from '../../src/providers/registry';
 import { stubProviderPackage } from '../../src/providers/testing';
+import { toProviderDto } from '../../src/providers/to-dto';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const OTHER_ORG = '22222222-2222-4222-8222-222222222222';
@@ -197,82 +200,6 @@ describe('plugin host bind', () => {
       }),
     }).host;
     expect(await (await failing.bind(row())).confirmMethod('app')).toBe(false);
-  });
-
-  it('registerWebhookTarget calls the plugin with the bound credential and returns its result', async () => {
-    const secrets = new MemorySecretStore();
-    await secrets.put(connectionSecretName(ORG, CONN), { token: 'mine' });
-    const seen: { ctx: ConnectionContext; i: { url: string; secret: string; path: string } }[] = [];
-    const { host } = setup(
-      {
-        connect: connectWith({
-          registerWebhookTarget: async (ctx, i) => {
-            seen.push({ ctx, i });
-            return { status: 'skipped', reason: 'no_permission', scope: 'target' };
-          },
-        }),
-      },
-      secrets,
-    );
-    const bound = await host.bind(row());
-    const out = await bound.registerWebhookTarget({ url: 'https://h.test/w', secret: 's3', path: 'a/b' });
-    expect(out).toEqual({ status: 'skipped', reason: 'no_permission', scope: 'target' });
-    expect(seen[0]?.ctx.credential).toEqual({ token: 'mine' });
-    expect(seen[0]?.i).toEqual({ url: 'https://h.test/w', secret: 's3', path: 'a/b' });
-  });
-
-  it('registerWebhookTarget falls back to the deprecated registerWebhook as account scope', async () => {
-    const calls: { url: string; secret: string }[] = [];
-    const { host } = setup({
-      connect: connectWith({
-        registerWebhook: async (_ctx, i) => {
-          calls.push(i);
-        },
-      }),
-    });
-    const out = await (await host.bind(row())).registerWebhookTarget({ url: 'u', secret: 's', path: 'a/b' });
-    expect(out).toEqual({ status: 'registered', scope: 'account' });
-    expect(calls).toEqual([{ url: 'u', secret: 's' }]);
-  });
-
-  it('registerWebhookTarget on a plugin that cannot register throws ConnectionUnavailableError', async () => {
-    const { host } = setup({});
-    const bound = await host.bind(row());
-    await expect(bound.registerWebhookTarget({ url: 'u', secret: 's', path: 'a/b' })).rejects.toBeInstanceOf(
-      ConnectionUnavailableError,
-    );
-  });
-
-  it('registerWebhookTarget reauth marks the row revoked and throws ProviderReauthRequiredError', async () => {
-    const { host, updates } = setup({
-      connect: connectWith({
-        registerWebhookTarget: async () => {
-          throw new PluginError('reauth');
-        },
-      }),
-    });
-    const bound = await host.bind(row());
-    await expect(bound.registerWebhookTarget({ url: 'u', secret: 's', path: 'a/b' })).rejects.toBeInstanceOf(
-      ProviderReauthRequiredError,
-    );
-    expect(updates).toEqual([{ status: 'revoked' }]);
-  });
-
-  it('registerWebhookTarget passes a rate_limited PluginError through as ProviderUnavailableError', async () => {
-    const { host } = setup({
-      connect: connectWith({
-        registerWebhookTarget: async () => {
-          throw new PluginError('rate_limited');
-        },
-      }),
-    });
-    const err = await (
-      await host.bind(row())
-    )
-      .registerWebhookTarget({ url: 'u', secret: 's', path: 'a/b' })
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ProviderUnavailableError);
-    expect(err).toMatchObject({ rateLimited: true });
   });
 });
 
@@ -462,6 +389,17 @@ describe('plugin host credentials', () => {
     expect(await host.readConnectSetup(ORG, P, 'alpha')).toBeNull();
   });
 
+  it('setWebhookSecret stores the secret under the webhook secret name only and replaces an older one', async () => {
+    const { host, secrets } = setup();
+    await host.setWebhookSecret(ORG, CONN, 'first-secret-123456');
+    expect(await secrets.get(connectionWebhookSecretName(ORG, CONN))).toEqual({ secret: 'first-secret-123456' });
+    await host.setWebhookSecret(ORG, CONN, 'second-secret-12345');
+    expect(await host.webhookSecret(ORG, CONN)).toBe('second-secret-12345');
+    expect(await host.webhookSecret(ORG, OTHER_CONN)).toBeNull();
+    expect(await host.webhookSecret(OTHER_ORG, CONN)).toBeNull();
+    expect(await secrets.get(connectionSecretName(ORG, CONN))).toBeNull();
+  });
+
   it('deleteConnectionSecrets removes both Secrets', async () => {
     const { host, secrets } = setup();
     await host.saveCredential(ORG, CONN, { token: 't' }, 'whsec');
@@ -470,6 +408,99 @@ describe('plugin host credentials', () => {
     expect(await secrets.get(connectionSecretName(ORG, CONN))).toBeNull();
     expect(await secrets.get(connectionWebhookSecretName(ORG, CONN))).toBeNull();
     expect(await host.webhookSecret(ORG, OTHER_CONN)).toBe('other');
+  });
+});
+
+describe('plugin host webhookSetupOf', () => {
+  const ORIGIN = 'https://agentdesk.test';
+  function withSetup(webhookSetup: ProviderManifest['webhookSetup']) {
+    const base = stubProviderPackage({ id: 'alpha' });
+    const pkg: ProviderPackage = { ...base, manifest: { ...base.manifest, webhookSetup } };
+    const registry = createProviderRegistry({
+      enabled: ['alpha-code', 'alpha-board'],
+      packages: [pkg],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: ORIGIN,
+        log: { warn: () => undefined },
+      }),
+      log: { warn: () => undefined },
+    });
+    return createPluginHost({
+      db: fakeDb().db,
+      secrets: new MemorySecretStore(),
+      registry,
+      clock: { now: () => new Date('2026-01-01T00:00:00Z') },
+      log: { warn: () => undefined },
+    });
+  }
+
+  it('puts the Webhook URL first, built from the origin and the intake path, then the plugin values', () => {
+    const host = withSetup({
+      values: [{ label: 'Content type', value: 'application/json' }],
+      steps: ['Open the repository settings.'],
+      usesSecret: true,
+    });
+    expect(host.webhookSetupOf('alpha', ORIGIN, ORG, CONN)).toEqual({
+      values: [
+        { label: 'Webhook URL', value: `${ORIGIN}/webhooks/alpha/${ORG}/${CONN}` },
+        { label: 'Content type', value: 'application/json' },
+      ],
+      steps: ['Open the repository settings.'],
+      usesSecret: true,
+    });
+  });
+
+  it('keeps usesSecret false (a provider that signs with no stored secret) and gives no steps as an empty list', () => {
+    const host = withSetup({ values: [], usesSecret: false });
+    expect(host.webhookSetupOf('alpha', ORIGIN, ORG, CONN)).toEqual({
+      values: [{ label: 'Webhook URL', value: `${ORIGIN}/webhooks/alpha/${ORG}/${CONN}` }],
+      steps: [],
+      usesSecret: false,
+    });
+  });
+
+  it('is null for a plugin without webhookSetup and for a provider that is not installed', () => {
+    const host = withSetup(undefined);
+    expect(host.webhookSetupOf('alpha', ORIGIN, ORG, CONN)).toBeNull();
+    expect(host.webhookSetupOf('missing', ORIGIN, ORG, CONN)).toBeNull();
+  });
+});
+
+describe('toProviderDto webhookSetup', () => {
+  function provider(webhookSetup: ProviderManifest['webhookSetup']) {
+    const base = stubProviderPackage({ id: 'alpha' });
+    const pkg: ProviderPackage = { ...base, manifest: { ...base.manifest, webhookSetup } };
+    const registry = createProviderRegistry({
+      enabled: ['alpha-code', 'alpha-board'],
+      packages: [pkg],
+      deps: () => ({
+        config: {},
+        fetch: globalThis.fetch,
+        now: () => new Date(),
+        publicOrigin: 'http://localhost',
+        log: { warn: () => undefined },
+      }),
+      log: { warn: () => undefined },
+    });
+    const found = registry.get('alpha');
+    if (!found) throw new Error('alpha not installed');
+    return found;
+  }
+
+  it('maps the manifest webhookSetup, with no steps as an empty list', () => {
+    const dto = toProviderDto(provider({ values: [{ label: 'Events', value: 'Issue comments' }], usesSecret: true }));
+    expect(dto.webhookSetup).toEqual({
+      values: [{ label: 'Events', value: 'Issue comments' }],
+      steps: [],
+      usesSecret: true,
+    });
+  });
+
+  it('is null when the manifest declares none', () => {
+    expect(toProviderDto(provider(undefined)).webhookSetup).toBeNull();
   });
 });
 

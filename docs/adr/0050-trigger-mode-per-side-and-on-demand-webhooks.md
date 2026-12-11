@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-08
+- Amended by [0053](0053-manual-webhook-configuration.md) (webhooks are no longer registered on demand; a person configures them by hand)
 - Source: [Trigger mode per side design](../superpowers/specs/2026-12-07-trigger-mode-per-side-design.md) (Lifecycle, compatibility and side effects); [plan](../superpowers/plans/2026-12-08-trigger-mode-per-side.md); issue #434
 - Amends: [0013](0013-webhook-and-polling-intake.md), [0045](0045-provider-plugin-sdk-and-independent-plugin-packages.md)
 - Supersedes: the Webhook default and single mode of 0013; BR-10 of the [multi-provider projects design](../superpowers/specs/2026-12-04-multi-provider-projects-design.md) (modes from the board manifest only)

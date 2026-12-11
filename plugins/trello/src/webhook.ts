@@ -84,6 +84,10 @@ export function parseCommentCard(rawBody: string, connectionExternalId?: string)
 
 export function createWebhookPart(client: TrelloClient): WebhookPart {
   return {
+    // Trello deliveries are signed with the deployment's own app secret, so without it every delivery is refused.
+    deploymentReady() {
+      return !!client.config.apiSecret;
+    },
     verifyWebhook({ headers, rawBody, callbackUrl }) {
       const header = headerValue(headers, 'x-trello-webhook');
       const secret = client.config.apiSecret;

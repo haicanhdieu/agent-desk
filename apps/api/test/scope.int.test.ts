@@ -189,6 +189,18 @@ describe('BR-28: a project outside the caller scope is 404', () => {
       { method: 'token', fields: { token: 'fake-secret-scope' } },
     ],
     ['projectConnections.remove', 'DELETE', `/api/projects/${p2}/connections/${connectionP2}`, undefined],
+    [
+      'projectConnections.webhookConfigurationGet',
+      'GET',
+      `/api/projects/${p2}/connections/${connectionP2}/webhook-configuration`,
+      undefined,
+    ],
+    [
+      'projectConnections.webhookConfigurationReplace',
+      'PUT',
+      `/api/projects/${p2}/connections/${connectionP2}/webhook-configuration`,
+      { secret: 'a-secret-of-16-chars' },
+    ],
     ['projectConnections.repos', 'GET', `/api/projects/${p2}/connections/${connectionP2}/repos`, undefined],
     ['projectConnections.boards', 'GET', `/api/projects/${p2}/connections/${connectionP2}/boards`, undefined],
     [

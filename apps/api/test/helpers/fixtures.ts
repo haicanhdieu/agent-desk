@@ -208,6 +208,10 @@ export async function makeProject(
     tx.select({ owner: connections.ownerProjectId }).from(connections).where(eq(connections.id, connectionId)),
   );
   const own = owned?.owner === projectId ? connectionId : await installFake(t, cookie, projectId);
+  // ADR-0053: a side can only be saved as Webhook on a configured connection.
+  await withOrg(t.db, orgId, (tx) =>
+    tx.update(connections).set({ webhookConfiguredAt: new Date() }).where(eq(connections.id, own)),
+  );
   const saved = await t.app.inject({
     method: 'PATCH',
     url: `/api/projects/${projectId}`,

@@ -12,6 +12,8 @@ import {
   type ProviderDto,
   type RepoDto,
   type SideTarget,
+  type UpdateWebhookConfigurationRequest,
+  type WebhookConfigurationDto,
 } from '@agentdesk/contracts';
 import type { RequestHandler } from 'msw';
 import { z } from 'zod';
@@ -30,13 +32,55 @@ import { Problem, invalid, jsonResponse, notFound, routeHandler } from './http';
  * Switches of the mock webhook behaviour (trigger mode per side): a Webhook save refused once with a side pointer, a
  * Webhook side that reads pending for the next N refetches, and a saved Webhook with no hook, and a provider that refuses to register it again (`refuseRegister`). Set by the shell scenarios.
  */
-export const webhookMock = { saveFailsOnce: false, pendingReads: 0, missingHook: false, refuseRegister: false };
+export const webhookMock = { notConfigured: false };
 
 export function resetWebhookMock(): void {
-  webhookMock.saveFailsOnce = false;
-  webhookMock.pendingReads = 0;
-  webhookMock.missingHook = false;
-  webhookMock.refuseRegister = false;
+  webhookMock.notConfigured = false;
+}
+
+/** Whether the connection can take Webhook now (as the API: its webhook was configured by hand). */
+export function webhookReadyOf(connectionId: string | null): { ready: boolean; reason: 'not_configured' | null } {
+  const row = connectionId === null ? undefined : mockDb.state.connections.find((c) => c.id === connectionId);
+  const ready = !webhookMock.notConfigured || row?.webhook.configured === true;
+  return ready ? { ready: true, reason: null } : { ready: false, reason: 'not_configured' };
+}
+
+/** The provider's webhook values for a connection, as its plugin declares them (the URL is the mock's own). */
+function webhookSetupOf(row: ConnectionRow): WebhookConfigurationDto {
+  const setup = providerOf(row.provider)?.webhookSetup ?? null;
+  return {
+    url: `https://agentdesk.example.test/webhooks/${row.provider}/${row.orgId}/${row.id}`,
+    values: setup?.values ?? [],
+    steps: setup?.steps ?? [],
+    usesSecret: setup?.usesSecret ?? true,
+    configured: row.webhook.configured,
+    configuredAt: row.webhook.configuredAt,
+    lastEventAt: null,
+  };
+}
+
+/** `GET /api/projects/:projectId/connections/:connectionId/webhook-configuration`: never carries the secret. */
+export function webhookConfigurationOf(
+  orgId: string,
+  project: ProjectRow,
+  connectionId: string,
+): WebhookConfigurationDto {
+  return webhookSetupOf(projectConnectionOf(orgId, project.id, connectionId));
+}
+
+/** `PUT .../webhook-configuration`: the secret is dropped, the connection reads configured. */
+export function saveWebhookConfiguration(
+  orgId: string,
+  project: ProjectRow,
+  connectionId: string,
+  body: UpdateWebhookConfigurationRequest,
+): WebhookConfigurationDto {
+  const row = projectConnectionOf(orgId, project.id, connectionId);
+  if (body.secret.length < 16 || body.secret.length > 256) {
+    throw invalid('/secret', 'The secret must be 16 to 256 characters.');
+  }
+  row.webhook = { ...row.webhook, configured: true, configuredAt: new Date().toISOString() };
+  return webhookSetupOf(row);
 }
 
 const TRELLO = 'trello';
@@ -100,7 +144,7 @@ export function connectWithForm(
     connectedBy: mockDb.currentUser()?.name ?? null,
     manageUrl: null,
     createdAt: new Date().toISOString(),
-    webhook: { delivery: 'none', available: false, reason: null },
+    webhook: { available: provider.webhookSetup !== null, configured: false, configuredAt: null },
     displayValues: [],
   };
   mockDb.state.connections.push(row);
@@ -141,7 +185,7 @@ export function seedLegacyReconnect(): void {
       Object.assign(row, {
         method: null,
         health: 'working',
-        webhook: { delivery: 'none', available: false, reason: null },
+        webhook: { available: false, configured: false, configuredAt: null },
       });
   }
 }
@@ -176,8 +220,9 @@ export const StoredProjectConnectionsScenario = z.enum([
   'repository-needs-reconnect',
   'board-needs-reconnect',
   'platform-app-needs-reconnect',
-  'webhook-pending',
-  'webhook-failing',
+  'webhook-ready',
+  'webhook-not-ready',
+  'webhook-trello',
 ]) satisfies z.ZodType<ProjectConnectionsScenario>;
 
 /** The org's connections in each scenario; each replaces what the org had so the pickers list exactly these. */
@@ -341,7 +386,7 @@ export function startProjectConnection(
       connectedBy: mockDb.currentUser()?.name ?? null,
       manageUrl: null,
       createdAt: new Date().toISOString(),
-      webhook: { delivery: 'app_level', available: true, reason: null },
+      webhook: { available: true, configured: false, configuredAt: null },
       displayValues,
     });
   }
@@ -492,8 +537,9 @@ export type ProjectConnectionsScenario =
   | 'repository-needs-reconnect'
   | 'board-needs-reconnect'
   | 'platform-app-needs-reconnect'
-  | 'webhook-pending'
-  | 'webhook-failing';
+  | 'webhook-ready'
+  | 'webhook-not-ready'
+  | 'webhook-trello';
 
 const projectBoardNeedsReconnect = {
   ...connectionShowcase.jiraNeedsReconnect,
@@ -509,6 +555,18 @@ const {
   githubPlatformAppNeedsReconnect,
   githubTokenWorking,
 } = projectConnectionItems;
+
+/** A Trello connection that no side uses: its webhook dialog shows the API steps and no secret field. */
+const trelloNotUsed = {
+  ...jiraBoardOnly,
+  id: 'c0000000-0000-4000-8000-000000000999',
+  provider: 'trello',
+  accountName: 'Harbor Labs',
+  method: { id: 'api-key', label: 'API key and token' },
+  actingAs: null,
+  displayValues: [],
+  usedBy: { code: false, board: false },
+} satisfies ProjectConnectionItemDto;
 
 /** Each scenario's connections, then what the repository and the board point at (a path in the connection's list). */
 const projectScenarios: Record<
@@ -548,16 +606,17 @@ const projectScenarios: Record<
     code: [githubPlatformAppNeedsReconnect, 'harbor-labs/invoicer-api'],
     board: [githubPlatformAppNeedsReconnect, 'harbor-labs/invoicer-api'],
   },
-  'webhook-pending': {
+  'webhook-ready': {
     connections: [githubBoth],
     code: [githubBoth, 'harbor-labs/invoicer-api'],
     board: [githubBoth, 'harbor-labs/invoicer-api'],
   },
-  'webhook-failing': {
+  'webhook-not-ready': {
     connections: [githubBoth],
     code: [githubBoth, 'harbor-labs/invoicer-api'],
     board: [githubBoth, 'harbor-labs/invoicer-api'],
   },
+  'webhook-trello': { connections: [trelloNotUsed] },
 };
 
 /**
@@ -586,9 +645,8 @@ export function applyProjectConnectionsScenario(
     const row = pick && rows.find((r) => r.id === pick[0].id);
     if (pick && row) assignProjectSide(project, side, row, pick[1]);
   }
-  if (name === 'webhook-pending' || name === 'webhook-failing') {
+  if (name === 'webhook-ready' || name === 'webhook-not-ready') {
     Object.assign(project, { triggerMode: 'webhook', codeTriggerMode: 'webhook' });
-    webhookMock.pendingReads = name === 'webhook-pending' ? 3 : 0;
-    webhookMock.missingHook = name === 'webhook-failing';
+    webhookMock.notConfigured = name === 'webhook-not-ready';
   }
 }

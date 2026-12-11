@@ -25,6 +25,7 @@ export const jiraManifest: ProviderManifest = {
   intake: ['webhook', 'polling'],
   offers: { code: false, board: true, directory: true },
   secretShapes: ['ATATT3[A-Za-z0-9_=-]{20,}'],
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Comment created' }], usesSecret: true },
   webhookTip: 'Webhooks need a Jira account that is allowed to create webhooks (Jira admin).',
   docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-jira.md',
 };

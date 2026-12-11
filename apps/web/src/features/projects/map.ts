@@ -1,11 +1,11 @@
 import {
-  WebhookReason,
   type ConnectionHealth,
   type ProjectConnectionDto,
   type ProjectConnectionItemDto,
   type ProjectDto,
   type ProviderDto,
   type TriggerSideDto,
+  type WebhookReadyDto,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import type { ProjectMenuProps, RepoBlockProps } from '@/components';
@@ -46,16 +46,11 @@ export interface ConnectionProject {
 export type TriggerSide = 'board' | 'code';
 
 /**
- * A saved Webhook side has no working hook when registration failed or was skipped, or when an app-level
- * connection's deployment is not ready (the API answers `not_applicable` with that reason). Same rule as the
- * core `sideNeedsWarning`; web may not import core, so the two stay in step by their tests.
+ * A saved Webhook side delivers nothing new when its connection's webhook is not ready (not configured, or the
+ * deployment cannot take webhooks). Intake does not look at this: a side already saved as Webhook keeps delivering.
  */
-export function webhookSideNeedsWarning(r: { status: string; reason?: string | null }): boolean {
-  return (
-    r.status === 'failed' ||
-    r.status === 'skipped' ||
-    (r.status === 'not_applicable' && r.reason === 'deployment_not_ready')
-  );
+export function webhookSideNeedsWarning(ready: WebhookReadyDto): boolean {
+  return !ready.ready;
 }
 
 export function toConnectionStatus(
@@ -99,8 +94,8 @@ export function toConnectionStatus(
       text: `Polling every ${pollIntervalLabel(seconds)}`,
     };
   }
-  // A Webhook side whose registration failed or was skipped has no hook: that is known at once, not after two silent days.
-  if (webhookSideNeedsWarning(dto.registration)) {
+  // A Webhook side whose connection is not ready has no hook set up: that is known at once, not after two silent days.
+  if (webhookSideNeedsWarning(dto.webhookReady)) {
     return { mode: 'webhook', tone: 'warn', text: `No webhook on ${providerName ?? 'the provider'}` };
   }
   // With no event yet, the project's age stands in for "time since the last event".
@@ -187,6 +182,7 @@ export function projectNoticesOf(
       changeRequestLabel: 'Change request',
       capabilities: { code: false, board: false, directory: false },
       connect: [],
+      webhookSetup: null,
       intake: [],
       webhookTip: null,
       docsUrl: null,
@@ -351,11 +347,10 @@ function sectionWebhookOf(
   // A mixed project whose API answer lacks the code side reads it as the board's (as sideTriggerOf does).
   const sideDto: TriggerSideDto = side === 'code' && connection.code ? connection.code : connection;
   if (sideDto.mode !== 'webhook') return undefined;
-  const { status, reason } = sideDto.registration;
-  if (status === 'pending') return 'pending';
-  if (!webhookSideNeedsWarning(sideDto.registration)) return undefined;
-  const copy = reason ? webhookReasonCopy(reason, SIDE_NOUN[side], providerName || 'the provider') : undefined;
-  return { reason: copy?.reason ?? '' };
+  const { ready, reason } = sideDto.webhookReady;
+  if (ready) return undefined;
+  const copy = webhookReasonCopy(reason ?? 'not_configured', SIDE_NOUN[side], providerName || 'the provider');
+  return { reason: copy.reason };
 }
 
 /** What the route knows about one side while it saves: the pick shown, the save in flight, the problem to show. */
@@ -363,7 +358,6 @@ export interface SideUiState {
   pick?: { mode: TriggerMode; interval: PollInterval };
   saving?: boolean;
   error?: string;
-  setupFailed?: { reason: string; fix: string };
 }
 
 export interface PanelTriggerInput {
@@ -401,8 +395,8 @@ function sideTriggerOf(
   const providerName = providerId === null ? 'the provider' : providerDisplayName(providerId, providers);
   const noun = SIDE_NOUN[side];
   const ui = input.sides?.[side];
-  const { status, reason } = sideDto.registration;
-  const copy = reason ? webhookReasonCopy(reason, noun, providerName) : undefined;
+  const { webhookReady } = sideDto;
+  const copy = webhookReady.reason ? webhookReasonCopy(webhookReady.reason, noun, providerName) : undefined;
   const mode = ui?.pick?.mode ?? sideDto.mode;
   const tip = provider?.webhookTip ?? undefined;
   const lastEventAt = sideDto.webhook?.lastEventAt;
@@ -412,9 +406,11 @@ function sideTriggerOf(
     mode,
     interval: ui?.pick?.interval ?? pollIntervalLabel(intervalSeconds),
     modes: sideDto.modes,
-    registration: { status, reason: copy?.reason ?? null, ...(copy && { fix: copy.fix }) },
+    webhookReady,
+    // Why Webhook is not offered at all (the plugin takes none, or the deployment cannot): the line under the control.
+    ...(copy && !sideDto.modes.includes('webhook') && { unavailable: { reason: copy.reason, fix: copy.fix } }),
     ...(sideDto.mode === 'webhook' &&
-      webhookSideNeedsWarning(sideDto.registration) &&
+      webhookSideNeedsWarning(webhookReady) &&
       copy && {
         warning: {
           title: triggerSideCopy.warningTitle(providerName),
@@ -426,16 +422,10 @@ function sideTriggerOf(
     }),
     ...(lastCheckedAt && { lastChecked: `${relativeTime(lastCheckedAt, now)} (polling)` }),
     ...(nextPollAt && !sideDto.polling?.pausedReason && { nextCheck: `in ${timeLeft(nextPollAt, now)}` }),
-    // App-level delivery registers nothing, in either mode: Webhook is offered and the row is `not_applicable` with no reason.
-    ...(sideDto.delivery === 'app_level' &&
-      sideDto.registration.status === 'not_applicable' &&
-      reason === null &&
-      sideDto.modes.includes('webhook') && { appLevel: true }),
     ...(tip && { tip }),
     ...(provider?.docsUrl && { docsUrl: provider.docsUrl }),
     readOnly: !input.canEdit,
     ...(ui?.saving && { saving: true }),
-    ...(ui?.setupFailed && { setupFailed: ui.setupFailed }),
     ...(ui?.error && { error: ui.error }),
   };
 }
@@ -453,21 +443,16 @@ export function refusedReasonOf(e: ApiError, pointer: string): unknown {
  * What a failed save of one side shows (spec §6): a 400 whose problem pointer names this side and whose reason is a
  * webhook reason becomes the reason block ("Could not set up the webhook: …"); anything else shows the problem title.
  */
-export function triggerSaveFailureOf(
-  e: unknown,
-  side: TriggerSide,
-  dto: ProjectSides,
-  providers: readonly ProviderDto[],
-): Pick<SideUiState, 'error' | 'setupFailed'> {
+export function triggerSaveFailureOf(e: unknown, side: TriggerSide): Pick<SideUiState, 'error'> {
   // A network or server failure reads as the generic text (TC-27.8); a 4xx keeps its problem title.
   if (!(e instanceof ApiError) || e.type === 'network' || e.status === 0 || e.status >= 500)
     return { error: SAVE_FAILED };
   const pointer = side === 'board' ? '/triggerMode' : '/codeTriggerMode';
-  const reason = WebhookReason.safeParse(refusedReasonOf(e, pointer));
-  if (!reason.success) return { error: e.title };
-  const providerId = side === 'code' ? dto.codeProvider : dto.boardProvider;
-  const name = providerId === null ? 'the provider' : providerDisplayName(providerId, providers);
-  return { setupFailed: webhookReasonCopy(reason.data, SIDE_NOUN[side], name) };
+  // Webhook on a connection that is not ready (BR-12): the error line says what to do.
+  if (refusedReasonOf(e, pointer) === 'webhook_not_configured') {
+    return { error: triggerSideCopy.webhookNotConfiguredError };
+  }
+  return { error: e.title };
 }
 
 /** The top bar's project menu rows: the org's projects, the current one marked, each linking to `hrefFor(its id)`. */

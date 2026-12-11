@@ -21,8 +21,8 @@ const boardModules = [
 ];
 
 describe('storybook coverage of prototype boards', () => {
-  it('lists exactly the 688 boards of canvas.json, in order', () => {
-    expect(order).toHaveLength(688);
+  it('lists exactly the 682 boards of canvas.json, in order', () => {
+    expect(order).toHaveLength(682);
     expect(Object.keys(boardStories)).toEqual(order);
   });
 
@@ -184,8 +184,6 @@ describe('Repository and board section, notice and name-only wizard boards (proj
       'ClearBoardConfirm',
       'Clearing',
       'ClearRefused',
-      'WebhookPending',
-      'WebhookRegisterAgain',
     ].map((s) => `DeskAgentConnection${s}`),
     'RunsNoRepository',
     'RunsNoRepositoryMember',
@@ -197,8 +195,8 @@ describe('Repository and board section, notice and name-only wizard boards (proj
     'Setup1NameOnly',
   ];
 
-  it('registers the 27 boards of the prototype in canvas.json and the story ids together', () => {
-    expect(boards).toHaveLength(27);
+  it('registers the 25 boards of the prototype in canvas.json and the story ids together', () => {
+    expect(boards).toHaveLength(25);
     for (const board of boards) expect(order, `canvas.json lacks ${board}`).toContain(board);
     for (const board of boards) expect(Object.keys(boardStories), `storyIds lacks ${board}`).toContain(board);
   });

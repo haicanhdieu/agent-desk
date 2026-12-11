@@ -1,7 +1,9 @@
 import { useId, type ReactNode } from 'react';
+import type { WebhookReadyDto } from '@agentdesk/contracts';
 import { AppLink, Icon, InlineStatus, SegmentedControl } from '@/ds';
 import { connectionCopy as c, pollIntervals, triggerSideCopy as t } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
+import { InfoTip } from './InfoTip';
 import styles from './Composites.module.css';
 
 /** A reason with what to do about it, the provider's tip and the Setup guide link (the tip is plain text). */
@@ -17,21 +19,19 @@ export interface TriggerModeSettingProps {
   label?: string;
   mode: TriggerMode;
   interval: PollInterval;
-  /** The modes this side can use. One mode is shown as text, with no control for it. */
+  /** The modes this side can use; the control always shows (a saved mode that is not offered stays in it). */
   modes?: TriggerMode[];
+  /** Whether the connection's webhook is ready. Not ready: Webhook is off (with an (i) why), Polling stays pickable. */
+  webhookReady?: WebhookReadyDto;
+  /** The repository and board share this connection: both switchers move together, and the hint says so. */
+  shared?: boolean;
   onChange?(next: { mode: TriggerMode; interval: PollInterval }): void;
   /** The reader may see the mode but not change it: text, no control. */
   readOnly?: boolean;
   /** Webhook cannot be offered: why, what to do, the provider tip and the guide. */
   unavailable?: TriggerProblem;
-  /** `setting_up`: the controls are off while the hook is added. `checking`: the hook is being re-checked. */
-  state?: 'idle' | 'setting_up' | 'checking';
-  /** The save of Webhook just failed (role=alert). */
-  setupFailed?: Omit<TriggerProblem, 'fix'> & { fix: string };
-  /** An earlier setup of Webhook failed; the side is on Polling and Webhook is still offered. */
-  lastFailure?: Omit<TriggerProblem, 'fix'> & { fix: string };
-  /** The side's connection delivers webhooks for the whole app: no hook of its own. */
-  appLevelNote?: string;
+  /** `setting_up`: the mode is being saved, so the controls are off. */
+  state?: 'idle' | 'setting_up';
   /** The side's provider tip and Setup guide link, shown next to the options (BR-9). Left out when a problem line shows them. */
   guide?: Pick<TriggerProblem, 'tip' | 'href'>;
   /** The help line under the control; the default says what each mode does. */
@@ -40,6 +40,7 @@ export interface TriggerModeSettingProps {
   error?: string;
 }
 
+const switcher = { display: 'flex', alignItems: 'center', gap: 8 } as const;
 const noBorder = { border: 0, padding: 0, margin: 0, minInlineSize: 0 } as const;
 
 function Guide({ href }: { href?: string }): ReactNode {
@@ -61,39 +62,40 @@ function ProblemLines({ problem, lead }: { problem: TriggerProblem; lead: string
   );
 }
 
-/** One side's trigger: Webhook / Polling (as the connection allows), the interval while polling, and what happened to the hook. */
+/** One side's trigger: Webhook / Polling (as the connection allows), the interval while polling, and why Webhook is off when it is. */
 export function TriggerModeSetting({
   label = c.triggerModeTerm,
   mode,
   interval,
   modes = ['webhook', 'polling'],
+  webhookReady,
+  shared = false,
   onChange,
   readOnly = false,
   unavailable,
   state = 'idle',
-  setupFailed,
-  lastFailure,
-  appLevelNote,
   guide,
   help = c.triggerModeHelp,
   error,
 }: TriggerModeSettingProps) {
-  const ids = { error: useId(), reason: useId(), failed: useId() };
-  const described = [unavailable && ids.reason, error && ids.error, setupFailed && ids.failed]
-    .filter(Boolean)
-    .join(' ');
+  const ids = { error: useId(), reason: useId(), tip: useId() };
+  const notReady = webhookReady !== undefined && !webhookReady.ready;
+  const tipText = t.webhookTip[webhookReady?.reason ?? 'not_configured'];
+  const described = [unavailable && ids.reason, error && ids.error].filter(Boolean).join(' ');
   const aria = {
     ...(described ? { 'aria-describedby': described } : {}),
     ...(error ? { 'aria-invalid': true as const } : {}),
   };
   const busy = state === 'setting_up';
   const modeText = (m: TriggerMode) => c.modes[m].title;
+  // A saved mode that is no longer offered stays in the selector, so the user can still switch away from it.
+  const shownModes = modes.includes(mode) ? modes : [mode, ...modes];
 
   if (readOnly) {
     return (
       <div className={styles.triggerMode}>
         <span>{mode === 'polling' ? t.pollingReadOnly(interval) : t.webhookReadOnly}</span>
-        {appLevelNote && <span className={`muted ${styles.triggerHelp}`}>{appLevelNote}</span>}
+        {notReady && <span className={`muted ${styles.triggerHelp}`}>{t.webhookNotReady}</span>}
       </div>
     );
   }
@@ -101,17 +103,27 @@ export function TriggerModeSetting({
   return (
     <div className={styles.triggerMode}>
       <fieldset disabled={busy} style={noBorder} className={styles.triggerMode}>
-        {modes.length > 1 ? (
+        <span style={switcher}>
           <SegmentedControl
             aria-label={label}
             {...aria}
             value={mode}
-            options={modes.map((m) => ({ value: m, label: modeText(m) }))}
+            options={shownModes.map((m) =>
+              notReady && m === 'webhook'
+                ? { value: m, label: modeText(m), disabled: true, 'aria-describedby': ids.tip }
+                : { value: m, label: modeText(m) },
+            )}
             onChange={(m) => onChange?.({ mode: m, interval })}
           />
-        ) : (
-          <span {...aria}>{modeText(mode)}</span>
-        )}
+          {notReady && (
+            <>
+              <span id={ids.tip} hidden>
+                {tipText}
+              </span>
+              <InfoTip label={t.webhookTipLabel}>{tipText}</InfoTip>
+            </>
+          )}
+        </span>
         {mode === 'polling' && (
           <SegmentedControl
             aria-label={c.intervalLabel}
@@ -127,27 +139,16 @@ export function TriggerModeSetting({
           {t.settingUp}
         </InlineStatus>
       )}
-      {state === 'checking' && <span className={`muted ${styles.triggerHelp}`}>{t.checking}</span>}
       {unavailable && (
         <span id={ids.reason} className={styles.triggerHelp}>
           <ProblemLines problem={unavailable} lead={t.unavailable(unavailable.reason)} />
         </span>
       )}
-      {lastFailure && !setupFailed && (
-        <span className={`muted ${styles.triggerHelp}`}>
-          <ProblemLines problem={lastFailure} lead={t.lastFailure(lastFailure.reason)} />
-        </span>
-      )}
-      {appLevelNote && <span className={`muted ${styles.triggerHelp}`}>{appLevelNote}</span>}
       <span className={styles.triggerHelp}>{help}</span>
-      {guide && (guide.tip || guide.href) && !unavailable && !lastFailure && !setupFailed && (
+      {shared && <span className={`muted ${styles.triggerHelp}`}>{t.sharedConnectionHint}</span>}
+      {guide && (guide.tip || guide.href) && !unavailable && (
         <span className={`muted ${styles.triggerHelp}`}>
           {guide.tip && <span>{guide.tip}</span>} <Guide href={guide.href} />
-        </span>
-      )}
-      {setupFailed && (
-        <span id={ids.failed} role="alert" className={styles.triggerError}>
-          <ProblemLines problem={setupFailed} lead={t.setupFailed(setupFailed.reason)} />
         </span>
       )}
       {error && (

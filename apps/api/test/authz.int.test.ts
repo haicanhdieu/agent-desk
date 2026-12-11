@@ -788,6 +788,8 @@ const DENIAL_TABLE: Record<HttpKey, Expected> = {
   'projectConnections.requestsCreate': tenant(403),
   'projectConnections.credentialUpdate': tenant(403),
   'projectConnections.remove': tenant(403),
+  'projectConnections.webhookConfigurationGet': tenant(403),
+  'projectConnections.webhookConfigurationReplace': tenant(403),
   'projectConnections.repos': tenant(403),
   'projectConnections.boards': tenant(403),
   'projectConnections.providerUsers': tenant(403),

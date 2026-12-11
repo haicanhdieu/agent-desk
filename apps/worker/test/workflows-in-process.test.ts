@@ -101,7 +101,16 @@ describe('schedule workflows', () => {
     expect(reconcile).toHaveBeenCalledOnce();
   });
 
-  it('ReconcileWorkflow then starts the webhook checks that were lost', async () => {
+  it('ReconcileWorkflow does not start webhook checks for a new run', async () => {
+    const order: string[] = [];
+    runtime.activities.reconcile = () => Promise.resolve().then(() => void order.push('reconcile'));
+    runtime.activities.startLostWebhookChecks = () => Promise.resolve(2).then((n) => (order.push('checks'), n));
+    await ReconcileWorkflow();
+    expect(order).toEqual(['reconcile']);
+  });
+
+  it('ReconcileWorkflow replays the webhook checks step for a history that started before the stop', async () => {
+    runtime.unpatched.add('webhook-check-stop');
     const order: string[] = [];
     runtime.activities.reconcile = () => Promise.resolve().then(() => void order.push('reconcile'));
     runtime.activities.startLostWebhookChecks = () => Promise.resolve(2).then((n) => (order.push('checks'), n));

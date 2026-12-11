@@ -8,16 +8,16 @@ Use a real GitHub repo instead of the fake provider while developing. Most work 
 
 GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**:
 
-| Field                     | Value                                                                                                                                               |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Homepage URL              | `http://localhost:5173`                                                                                                                             |
-| Callback URL              | `http://localhost:5173/auth/callback/github`                                                                                                        |
-| Setup URL (post-install)  | `http://localhost:5173/api/connections/github/callback`                                                                                             |
-| Webhook                   | **Off**. GitHub can't reach localhost, so use **Polling** mode. Hooks are added per repository only when a project side saves Webhook, with no cap. |
-| Repository permissions    | Contents: read & write; Issues: read & write; Pull requests: read & write; Metadata: read                                                           |
-| Account permissions       | **Email addresses: read-only** (sign-in fails with `email_not_found` without it)                                                                    |
-| Organization permissions  | **Members: read-only** (without it, org installs are not auto-linked)                                                                               |
-| Where can it be installed | Only on this account                                                                                                                                |
+| Field                     | Value                                                                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Homepage URL              | `http://localhost:5173`                                                                                                                                         |
+| Callback URL              | `http://localhost:5173/auth/callback/github`                                                                                                                    |
+| Setup URL (post-install)  | `http://localhost:5173/api/connections/github/callback`                                                                                                         |
+| Webhook                   | **Off**. GitHub can't reach localhost, so use **Polling** mode. Agent Desk creates no webhook at GitHub; set one up by hand on a deployment (end of section 2). |
+| Repository permissions    | Contents: read & write; Issues: read & write; Pull requests: read & write; Metadata: read                                                                       |
+| Account permissions       | **Email addresses: read-only** (sign-in fails with `email_not_found` without it)                                                                                |
+| Organization permissions  | **Members: read-only** (without it, org installs are not auto-linked)                                                                                           |
+| Where can it be installed | Only on this account                                                                                                                                            |
 
 Then generate a **private key** (`.pem`). A client secret is optional.
 
@@ -26,7 +26,7 @@ Then generate a **private key** (`.pem`). A client secret is optional.
 There is no `.env` step: the four deployment keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`) are gone, and each project connects its own App ([ADR-0052](../adr/0052-project-scoped-connections.md)). Keep `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env` only if you want "Sign in with GitHub".
 
 1. Open the project, then **Connections**, and choose GitHub.
-2. Enter the **App ID**, the **App slug** and the `.pem` private key file. The client id, client secret and webhook secret are optional (the webhook secret is needed only for Webhook mode, which a laptop cannot receive).
+2. Enter the **App ID**, the **App slug** and the `.pem` private key file. The client id and client secret are optional. There is no webhook field: the webhook is set up afterwards with **Configure webhook**, and only if GitHub can reach Agent Desk.
 3. Install the App through the project's slug when GitHub opens, on a **throwaway test repo**. A run can push to it.
 
 If the App is already installed (exactly one installation), there is no install step: Agent Desk connects to that installation and returns to Connections. With a client id and secret it goes through GitHub's authorization page first, so add `http://localhost:5173/api/connections/github/callback` to the App's **Callback URL** list.
@@ -82,3 +82,11 @@ podman save docker.io/library/agentdesk-runner:dev | podman exec -i agentdesk-k3
 ## 5. Clean up
 
 Uninstall the App from the test repo when you're done. If the private key or a secret was exposed anywhere, follow [incident-response.md](incident-response.md).
+
+### Webhook (optional, deployed Agent Desk only)
+
+A new GitHub connection starts with the webhook **not ready**, and Agent Desk never creates a webhook at GitHub ([ADR-0053](../adr/0053-manual-webhook-configuration.md)). On a laptop keep **Polling**. On a deployment GitHub can reach:
+
+1. On **Connections**, open the `...` menu of the GitHub connection and choose **Configure webhook** (needs `connection:create`).
+2. Copy the **Webhook URL**, the **Content type** (`application/json`: GitHub defaults to form encoding, which Agent Desk drops without an error) and the events shown into the App's webhook settings at GitHub, and set the same secret there (type one of at least 16 characters, or select **Generate**, then **Copy**). Select **Save**.
+3. The connection is now ready and **Webhook** can be picked on the Repository and Board sections. Saving a new secret replaces the old one, so update GitHub too.

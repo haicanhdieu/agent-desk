@@ -83,19 +83,8 @@ function DeskAgentPage() {
   // Delete project is an org-level permission: a project admin never sees it (the API refuses it anyway).
   const mayDelete = useCan(org, 'project:delete');
   const { data: project } = useSuspenseQuery(projectsQueries.detail(org, projectId));
-  const { data: connection } = useSuspenseQuery({
-    ...projectsQueries.connection(org, projectId),
-    // Override of the global defaults (frontend.md §3): a Webhook side is registering with its provider (`pending`),
-    // so the page asks again every 5 s until no side is pending; otherwise it does not poll.
-    refetchInterval: (query) => {
-      const d = query.state.data;
-      // Only a Webhook side can be registering; a Polling side never waits on its provider.
-      const registering =
-        (d?.mode === 'webhook' && d.registration.status === 'pending') ||
-        (d?.code?.mode === 'webhook' && d.code.registration.status === 'pending');
-      return registering ? 5000 : false;
-    },
-  });
+  // Agent Desk registers nothing at the provider, so no side waits on one: the page never asks again on a timer.
+  const { data: connection } = useSuspenseQuery(projectsQueries.connection(org, projectId));
   const mayUpdateAgents = useCan(org, 'agent:update', { projectId });
 
   // Each tab loads its own data: the agent list only while Agents is open, so one tab failing never blanks the page.
@@ -168,7 +157,7 @@ function DeskAgentPage() {
   });
 
   // Trigger mode per side: the pick shows at once and is saved; while saves are in flight the latest pick shows, after a
-  // failure the saved mode shows again with the reason or problem title (spec §6). Every save settles through its own
+  // failure the saved mode shows again with the problem title, or what to do when Webhook is not configured (BR-12). Every save settles through its own
   // promise; only the latest pick's outcome is shown, so an older save failing late never hides a newer pick.
   const providerList = useQuery(providersQuery(org));
   const saveTrigger = useSaveTrigger(org, projectId);
@@ -179,12 +168,12 @@ function DeskAgentPage() {
   const focusSide = useRef<TriggerSide | undefined>(undefined);
   const saveSide = (side: TriggerSide, next: Trigger, focusAfter = false) => {
     const n = ++triggerSeq.current[side];
-    // Webhook may need a call to the provider: its pick shows "Setting up the webhook…" until the save answers.
+    // Webhook is checked against the connection on the server: its pick shows "Setting up the webhook…" until the save answers.
     setSideUi((prev) => ({ ...prev, [side]: { pick: next, ...(next.mode === 'webhook' && { saving: true }) } }));
     const settle = (e?: unknown) => {
       if (n !== triggerSeq.current[side]) return;
       if (e === undefined && focusAfter) focusSide.current = side;
-      const failure = e === undefined ? undefined : triggerSaveFailureOf(e, side, project, providerList.data ?? []);
+      const failure = e === undefined ? undefined : triggerSaveFailureOf(e, side);
       setSideUi((prev) => ({ ...prev, [side]: failure }));
     };
     void saveTrigger
@@ -425,8 +414,6 @@ function DeskAgentPage() {
       forgetChange(side);
       setChanging((prev) => prev.filter((s) => s !== side));
     },
-    // Register again is Check now, relabelled: the API registers the hook again and answers with the new state.
-    onRegisterAgain: onCheckNow,
     onTriggerSave: (side: TriggerSide, next: Trigger) => saveSide(side, next),
     onSwitchToPolling,
   };

@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -8,18 +7,9 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, or } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
-import {
-  connections,
-  organization,
-  pollCursors,
-  projects,
-  user,
-  webhookTargets,
-  withOrg,
-  type Db,
-} from '@agentdesk/db';
+import { connections, inboundEvents, organization, pollCursors, projects, user, withOrg, type Db } from '@agentdesk/db';
 import {
   DisplayValueDto,
   can,
@@ -34,17 +24,19 @@ import {
   type ProviderDto,
   type RepoDto,
   type TicketSide,
+  type UpdateWebhookConfigurationRequest,
+  type WebhookConfigurationDto,
+  type WebhookSetupDto,
 } from '@agentdesk/contracts';
 import {
   ConnectionUnavailableError,
   connectionHealth,
-  connectionWebhookOf,
   loadAccess,
   toProviderDto,
   translatePluginError,
-  targetOutcomeOf,
   triggerModesOf,
-  webhookFactsOf,
+  webhookAvailableOf,
+  webhookReadyOf,
   type InstalledProvider,
   type PluginHost,
   type ProviderRegistry,
@@ -122,7 +114,11 @@ export function toConnectionDto(
     actingAs: configString(row.config, 'actingAs'),
     connectedBy,
     manageUrl: manageUrlOf(row.config),
-    webhook: connectionWebhookOf(webhookFactsOf(row, provider)),
+    webhook: {
+      available: webhookAvailableOf(provider),
+      configured: row.webhookConfiguredAt !== null,
+      configuredAt: row.webhookConfiguredAt?.toISOString() ?? null,
+    },
     displayValues: displayValuesOf(row.config),
     createdAt: row.createdAt.toISOString(),
   };
@@ -285,6 +281,74 @@ export class ConnectionsService {
     if (!found) throw new NotFoundException('Connection not found');
     const { usedBy: _usedBy, ...dto } = found;
     return dto;
+  }
+
+  /** What to enter in the provider's webhook form and whether it is set up; never the secret. */
+  async getWebhookConfiguration(
+    orgId: string,
+    projectId: string,
+    connectionId: string,
+  ): Promise<WebhookConfigurationDto> {
+    const row = await this.rowOf(orgId, projectId, connectionId);
+    return this.webhookConfigurationOf(orgId, projectId, row);
+  }
+
+  /**
+   * Saves the webhook secret a person typed, then marks the webhook set up. Secret first, flag second: a failed flag
+   * write leaves the connection not ready and the same call again finishes it. Calls no provider. A plugin that
+   * signs with the deployment's own secret (`usesSecret: false`) has nothing to store, so only the flag is set.
+   */
+  async putWebhookConfiguration(
+    orgId: string,
+    projectId: string,
+    connectionId: string,
+    req: UpdateWebhookConfigurationRequest,
+  ): Promise<WebhookConfigurationDto> {
+    const row = await this.rowOf(orgId, projectId, connectionId);
+    const setup = this.webhookSetupOf(orgId, row);
+    if (setup.usesSecret) await this.host.setWebhookSecret(orgId, connectionId, req.secret);
+    await this.markWebhookConfigured(orgId, projectId, connectionId);
+    return this.webhookConfigurationOf(orgId, projectId, await this.rowOf(orgId, projectId, connectionId));
+  }
+
+  /** The plugin's webhook setup for the connection; a provider that is not installed or declares none is a conflict. */
+  private webhookSetupOf(orgId: string, row: ConnectionRow): WebhookSetupDto {
+    const setup = this.host.webhookSetupOf(row.provider, this.config.PUBLIC_ORIGIN, orgId, row.id);
+    if (!setup) throw new ConflictException('This provider has no webhook setup on this deployment');
+    return setup;
+  }
+
+  private async webhookConfigurationOf(
+    orgId: string,
+    projectId: string,
+    row: ConnectionRow,
+  ): Promise<WebhookConfigurationDto> {
+    const setup = this.webhookSetupOf(orgId, row);
+    // inbound_events has no connection id (a delivery is recorded per project, provider and channel), so with two
+    // connections of one provider in a project this is the latest event of either; it cannot be narrowed here.
+    const [last] = await withOrg(this.db, orgId, (tx) =>
+      tx
+        .select({ at: inboundEvents.receivedAt })
+        .from(inboundEvents)
+        .where(
+          and(
+            eq(inboundEvents.projectId, projectId),
+            eq(inboundEvents.provider, row.provider),
+            eq(inboundEvents.channel, 'webhook'),
+          ),
+        )
+        .orderBy(desc(inboundEvents.receivedAt))
+        .limit(1),
+    );
+    return {
+      url: setup.values[0]?.value ?? '',
+      values: setup.values,
+      steps: setup.steps,
+      usesSecret: setup.usesSecret,
+      configured: row.webhookConfiguredAt !== null,
+      configuredAt: row.webhookConfiguredAt?.toISOString() ?? null,
+      lastEventAt: last?.at.toISOString() ?? null,
+    };
   }
 
   /**
@@ -582,9 +646,8 @@ export class ConnectionsService {
 
   /**
    * Saves a completed connect: the row (created, refreshed, or kept and re-activated on a reconnect), its credential
-   * and its webhook secret (kept on a reconnect, new otherwise) in the SecretStore, and polling sides that were paused
-   * for a revoked token. A connect registers no hook: that happens when a side is saved with Webhook. A reconnect
-   * forgets what was known about the connection's hooks and has the webhook-check workflow look again.
+   * in the SecretStore, and polling sides that were paused for a revoked token. A connect creates no webhook secret and
+   * calls no provider about hooks (ADR-0053): the person configures the webhook by hand, and a reconnect keeps that.
    */
   private async save(i: {
     orgId: string;
@@ -626,33 +689,28 @@ export class ConnectionsService {
       }
       throw err;
     }
-    // A reconnect keeps the webhook secret unless the plugin gives one: a hook registered earlier (or left behind on the
-    // provider) still verifies, and a failed registration cannot strand a secret that matches no hook.
-    const webhookSecret =
-      completed.webhookSecret ?? (await this.host.webhookSecret(orgId, row.id)) ?? randomBytes(32).toString('hex');
-    await this.host.saveCredential(orgId, row.id, completed.credential, webhookSecret);
-    if (i.connectionId) await this.recheckWebhooks(orgId, row.id);
+    // No webhook secret is made here: the person saves one in the Configure webhook dialog. A reconnect keeps the
+    // configuration (secret and flag) it already has; a plugin that still hands one back is stored as it gives it.
+    await this.host.saveCredential(orgId, row.id, completed.credential, completed.webhookSecret);
     await this.resumeRevokedPolling(orgId, row.id);
     return row;
   }
 
-  /**
-   * A reconnect may fix or break what the connection can do with hooks: its stored per-path results and its
-   * connection-wide reason no longer hold. They are cleared, then the webhook-check workflow looks again (best effort:
-   * a failed start is logged and the next deploy check or Check now catches up).
-   */
-  private async recheckWebhooks(orgId: string, connectionId: string): Promise<void> {
-    await withOrg(this.db, orgId, async (tx) => {
-      await tx.delete(webhookTargets).where(eq(webhookTargets.connectionId, connectionId));
-      await tx.update(connections).set({ webhookReason: null }).where(eq(connections.id, connectionId));
-    });
-    try {
-      await this.schedules.startWebhookCheck(orgId, connectionId);
-    } catch (err) {
-      this.logger.warn(
-        `webhook check start failed connectionId=${connectionId} error=${err instanceof Error ? err.name : 'error'}`,
-      );
-    }
+  /** Marks the webhook configured on the first save; later saves keep the first time. */
+  private async markWebhookConfigured(orgId: string, projectId: string, connectionId: string): Promise<void> {
+    // The first save keeps its time: saving again (the same or a new secret) changes nothing here.
+    await withOrg(this.db, orgId, (tx) =>
+      tx
+        .update(connections)
+        .set({ webhookConfiguredAt: new Date() })
+        .where(
+          and(
+            eq(connections.id, connectionId),
+            eq(connections.ownerProjectId, projectId),
+            isNull(connections.webhookConfiguredAt),
+          ),
+        ),
+    );
   }
 
   /** Inserts the connection, or refreshes and re-activates it when this org already has it (idempotent). */
@@ -789,21 +847,12 @@ export class ConnectionsService {
     provider: InstalledProvider | null,
   ) {
     const row = await this.rowOf(orgId, projectId, connectionId);
-    const targets = await withOrg(this.db, orgId, (tx) =>
-      tx.select().from(webhookTargets).where(eq(webhookTargets.connectionId, connectionId)),
-    );
-    const byPath = new Map(targets.map((x) => [x.path, x]));
-    const facts = webhookFactsOf(row, provider);
-    const intake = provider?.manifest.intake ?? [];
-    return (path: string) => {
-      const stored = byPath.get(path);
-      const { modes, webhookReason } = triggerModesOf({
-        intake,
-        ...facts,
-        target: stored ? targetOutcomeOf(stored) : null,
-      });
-      return { triggerModes: modes, webhookReason };
-    };
+    const triggerModes = triggerModesOf({ intake: provider?.manifest.intake ?? [] });
+    const { reason } = webhookReadyOf({
+      available: webhookAvailableOf(provider ?? undefined),
+      configuredAt: row.webhookConfiguredAt,
+    });
+    return () => ({ triggerModes, webhookReason: reason });
   }
 
   async repos(orgId: string, projectId: string, connectionId: string): Promise<RepoDto[]> {
@@ -818,7 +867,7 @@ export class ConnectionsService {
         repoPath: r.repoPath,
         private: r.private,
         defaultBranch: r.defaultBranch,
-        ...modesOf(r.repoPath),
+        ...modesOf(),
       }));
     } catch (e) {
       throw this.unavailable(e);
@@ -837,7 +886,7 @@ export class ConnectionsService {
         path: b.path,
         name: b.name,
         openTickets: b.openTickets,
-        ...modesOf(b.path),
+        ...modesOf(),
       }));
     } catch (e) {
       throw this.unavailable(e);

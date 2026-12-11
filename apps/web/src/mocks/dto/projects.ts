@@ -140,11 +140,14 @@ export const projectOrg: Record<string, string> = {
   [ids.project.storefront]: ids.org.acme,
 };
 
+const ready = { ready: true, reason: null } as const;
+const notReady = { ready: false, reason: 'not_configured' } as const;
+
 export const projectConnectionFixtures: Record<string, ProjectConnectionDto> = {
   [ids.project.invoicerApi]: {
     mode: 'webhook',
     modes: ['webhook'],
-    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    webhookReady: ready,
     code: null,
     webhook: { lastEventAt: '2026-11-12T14:12:00.000Z', lastEventAction: 'issue_comment.created' },
     polling: null,
@@ -152,7 +155,7 @@ export const projectConnectionFixtures: Record<string, ProjectConnectionDto> = {
   [ids.project.invoicerWeb]: {
     mode: 'polling',
     modes: ['polling'],
-    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    webhookReady: notReady,
     code: null,
     webhook: null,
     polling: {
@@ -166,7 +169,7 @@ export const projectConnectionFixtures: Record<string, ProjectConnectionDto> = {
   [ids.project.docsSite]: {
     mode: 'webhook',
     modes: ['webhook'],
-    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    webhookReady: ready,
     code: null,
     webhook: { lastEventAt: '2026-11-10T11:42:00.000Z', lastEventAction: 'issue_comment.created' },
     polling: null,
@@ -174,7 +177,7 @@ export const projectConnectionFixtures: Record<string, ProjectConnectionDto> = {
   [ids.project.billingJobs]: {
     mode: 'polling',
     modes: ['polling'],
-    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    webhookReady: notReady,
     code: null,
     webhook: null,
     polling: {
@@ -188,15 +191,13 @@ export const projectConnectionFixtures: Record<string, ProjectConnectionDto> = {
   [ids.project.storefront]: {
     mode: 'webhook',
     modes: ['webhook'],
-    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    webhookReady: ready,
     code: null,
     webhook: { lastEventAt: null, lastEventAction: null },
     polling: null,
   },
 };
 
-const hooked = { status: 'registered', reason: null, checkedAt: '2026-11-12T14:00:00.000Z' } as const;
-const noHook = { status: 'not_applicable', reason: null, checkedAt: null } as const;
 const polling = (intervalSeconds: 300 | 600 | 900 | 1800, lastError: string | null = null) => ({
   intervalSeconds,
   lastCheckedAt: '2026-11-12T14:11:40.000Z',
@@ -215,13 +216,13 @@ export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
   mixed: {
     mode: 'webhook',
     modes: ['webhook', 'polling'],
-    registration: hooked,
+    webhookReady: ready,
     webhook: heard,
     polling: null,
     code: {
       mode: 'polling',
       modes: ['webhook', 'polling'],
-      registration: noHook,
+      webhookReady: ready,
       webhook: null,
       polling: polling(600),
     },
@@ -229,7 +230,7 @@ export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
   webhookMissing: {
     mode: 'webhook',
     modes: ['webhook', 'polling'],
-    registration: { status: 'failed', reason: 'no_permission', checkedAt: '2026-11-12T14:00:00.000Z' },
+    webhookReady: notReady,
     webhook: { lastEventAt: null, lastEventAction: null },
     polling: null,
     code: null,
@@ -237,7 +238,7 @@ export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
   checking: {
     mode: 'webhook',
     modes: ['webhook', 'polling'],
-    registration: { status: 'pending', reason: null, checkedAt: null },
+    webhookReady: ready,
     webhook: { lastEventAt: null, lastEventAction: null },
     polling: null,
     code: null,
@@ -245,7 +246,7 @@ export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
   lastFailure: {
     mode: 'polling',
     modes: ['webhook', 'polling'],
-    registration: { status: 'failed', reason: 'rate_limited', checkedAt: '2026-11-12T14:00:00.000Z' },
+    webhookReady: ready,
     webhook: null,
     polling: polling(300),
     code: null,
@@ -253,28 +254,9 @@ export const triggerSideFixtures: Record<string, ProjectConnectionDto> = {
   pollingOnly: {
     mode: 'polling',
     modes: ['polling'],
-    registration: { status: 'skipped', reason: 'secret_missing', checkedAt: '2026-11-12T14:00:00.000Z' },
+    webhookReady: { ready: false, reason: 'deployment_not_ready' },
     webhook: null,
     polling: polling(900),
-    code: null,
-  },
-  appLevel: {
-    mode: 'webhook',
-    modes: ['webhook', 'polling'],
-    delivery: 'app_level',
-    registration: noHook,
-    webhook: heard,
-    polling: null,
-    code: null,
-  },
-  // The default for an app-level connection (BR-6): saved on Polling, still delivered by the app.
-  appLevelPolling: {
-    mode: 'polling',
-    modes: ['webhook', 'polling'],
-    delivery: 'app_level',
-    registration: noHook,
-    webhook: null,
-    polling: polling(300),
     code: null,
   },
 };

@@ -1,10 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { ProjectConnectionDto } from '@agentdesk/contracts';
-import { triggerSideFixtures } from '../../src/mocks/dto/projects';
 import { INVOICER_API, ORG, answerJson, seedShell } from './mock';
 
 test('switch the trigger from webhook to polling every 5 min', async ({ page }) => {
-  await offerBothModes(page);
   await page.goto(`/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`);
   const connection = page.getByRole('region', { name: 'Repository and board' });
   await expect(connection.getByRole('radio', { name: 'Webhook' })).toBeChecked();
@@ -24,80 +21,63 @@ test('switch the trigger from webhook to polling every 5 min', async ({ page }) 
 });
 
 const AGENT_TAB = `/o/${ORG}/p/${INVOICER_API}/desk/agent?tab=github`;
-const CONNECTION_PATH = '^/api/projects/[^/]+/connection$';
 const tab = (page: Page) => page.getByRole('region', { name: 'Repository and board' });
 
-/**
- * The stock mock lists only the saved mode in `modes` of the connection answer, as if no mode could be switched. A
- * connection that can carry a hook offers both, so these cases state that in the answer (a mock gap, see the PR notes).
- */
-async function offerBothModes(page: Page): Promise<void> {
-  await page.addInitScript((path) => {
-    const original = window.fetch.bind(window);
-    window.fetch = async (input, init) => {
-      const response = await original(input, init);
-      const req = input instanceof Request ? input : undefined;
-      const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
-      const url = new URL(req ? req.url : String(input), window.location.href);
-      if (method !== 'GET' || !new RegExp(path).test(url.pathname)) return response;
-      const body: unknown = await response.clone().json();
-      return new Response(JSON.stringify({ ...(body as object), modes: ['webhook', 'polling'] }), {
-        status: response.status,
-        headers: { 'content-type': 'application/json' },
-      });
-    };
-  }, CONNECTION_PATH);
-}
+/** The save of a side goes to the project's PATCH route; the reads keep answering from the mock. */
+const PROJECT_PATH = '^/api/projects/[^/]+$';
 
-/** What the project connection answers, for a side the stock mock cannot put in that state. */
-async function answerConnection(page: Page, fixture: string): Promise<void> {
-  const body: ProjectConnectionDto | undefined = triggerSideFixtures[fixture];
-  if (!body) throw new Error(`no per-side fixture named ${fixture}`);
-  await answerJson(page, [{ path: CONNECTION_PATH, body }]);
-}
-
-test.describe('BR-5: both modes offered; last failure and app-level delivery shown', () => {
-  test('TC-5.3: an app-level side offers both modes and says it needs no webhook of its own', async ({ page }) => {
-    await answerConnection(page, 'appLevel');
+test.describe('BR-5: a side on a ready connection offers both modes and keeps what was saved', () => {
+  test('a Webhook side on a ready connection switches to Polling and back to Webhook', async ({ page }) => {
+    await seedShell(page, 'webhookReady');
     await page.goto(AGENT_TAB);
 
     const group = tab(page).getByRole('radiogroup', { name: 'Board trigger mode' });
-    await expect(group.getByRole('radio', { name: 'Webhook' })).toBeVisible();
-    await expect(group.getByRole('radio', { name: 'Polling' })).toBeVisible();
-    const muted = tab(page).getByText('Delivered by the app; this board needs no webhook of its own.');
-    await expect(muted).toBeVisible();
-    // The line shows in either mode: pick the other one and it is still there.
-    const other = (await group.getByRole('radio', { name: 'Webhook' }).isChecked()) ? 'Polling' : 'Webhook';
-    await group.getByRole('radio', { name: other }).check();
-    await expect(group.getByRole('radio', { name: other })).toBeChecked();
-    await expect(muted).toBeVisible();
-    // The side has no hook of its own: nothing mentions one failing or being set up.
+    await expect(group.getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    await expect(group.getByRole('radio', { name: 'Webhook' })).toBeEnabled();
+    // No registration state any more: nothing says a hook is being set up, checked or failed.
     await expect(
-      tab(page).getByText(/Last webhook setup failed|Could not set up the webhook|No webhook on/),
+      tab(page).getByText(/Setting up the webhook|Checking the webhook|Last webhook setup failed/),
     ).toHaveCount(0);
-  });
 
-  test('TC-5.3: an app-level side saved on Polling shows the same note and offers both modes', async ({ page }) => {
-    await answerConnection(page, 'appLevelPolling');
-    await page.goto(AGENT_TAB);
-
-    const group = tab(page).getByRole('radiogroup', { name: 'Board trigger mode' });
+    await group.getByRole('radio', { name: 'Polling' }).click();
     await expect(group.getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await expect(group.getByRole('radio', { name: 'Webhook' })).toBeVisible();
-    await expect(tab(page).getByText('Delivered by the app; this board needs no webhook of its own.')).toBeVisible();
+    await group.getByRole('radio', { name: 'Webhook' }).click();
+    await expect(group.getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    await expect(group.getByRole('radio', { name: 'Polling' })).not.toBeChecked();
   });
+});
 
-  test('TC-5.4: a Polling side whose registration was rate limited still offers Webhook and says why it failed', async ({
+test.describe('BR-12: a refused Webhook save keeps the saved mode', () => {
+  test('TC-12.1: the refusal on the side says to configure the webhook first, and the saved mode shows again', async ({
     page,
   }) => {
-    await answerConnection(page, 'lastFailure');
+    await seedShell(page, 'webhookMixed');
+    // The API refuses Webhook on a connection that is not ready with a 400 that names the side's field.
+    await answerJson(page, [
+      {
+        method: 'PATCH',
+        path: PROJECT_PATH,
+        status: 400,
+        body: {
+          type: 'https://agentdesk.dev/problems/validation',
+          title: 'Webhook is not configured',
+          status: 400,
+          errors: [{ pointer: '/codeTriggerMode', detail: 'webhook_not_configured', reason: 'webhook_not_configured' }],
+        },
+      },
+    ]);
     await page.goto(AGENT_TAB);
 
-    const group = tab(page).getByRole('radiogroup', { name: 'Board trigger mode' });
-    await expect(group.getByRole('radio', { name: 'Webhook' })).toBeVisible();
+    const group = tab(page).getByRole('radiogroup', { name: 'Repository trigger mode' });
     await expect(group.getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await expect(tab(page).getByText(/Last webhook setup failed: .+ is limiting requests\./)).toBeVisible();
-    await expect(tab(page).getByText('Try again in a few minutes, or use Polling.')).toBeVisible();
+    // A click, not `check()`: the pick reverts as soon as the save is refused.
+    await group.getByRole('radio', { name: 'Webhook' }).click();
+
+    await expect(
+      tab(page).getByText('Webhook is not configured for this connection yet. Configure it first, or use Polling.'),
+    ).toBeVisible();
+    await expect(group.getByRole('radio', { name: 'Polling' })).toBeChecked();
+    await expect(group.getByRole('radio', { name: 'Webhook' })).not.toBeChecked();
   });
 });
 
@@ -105,8 +85,7 @@ test.describe('BR-27: a save that fails for any other reason', () => {
   test('TC-27.8: a network failure on the save shows "Something went wrong. Try again." and the saved mode again', async ({
     page,
   }) => {
-    await seedShell(page, 'webhookSaveFailsOnce');
-    await offerBothModes(page);
+    await seedShell(page, 'webhookMixed');
     // Only the save fails, at the network: every read still answers.
     await page.addInitScript(() => {
       const original = window.fetch.bind(window);
@@ -120,7 +99,7 @@ test.describe('BR-27: a save that fails for any other reason', () => {
     });
     await page.goto(AGENT_TAB);
 
-    const group = tab(page).getByRole('radiogroup', { name: 'Board trigger mode' });
+    const group = tab(page).getByRole('radiogroup', { name: 'Repository trigger mode' });
     await expect(group.getByRole('radio', { name: 'Polling' })).toBeChecked();
     // A click, not `check()`: the pick reverts as soon as the save fails.
     await group.getByRole('radio', { name: 'Webhook' }).click();
@@ -128,48 +107,5 @@ test.describe('BR-27: a save that fails for any other reason', () => {
     await expect(tab(page).getByText('Something went wrong. Try again.')).toBeVisible();
     await expect(group.getByRole('radio', { name: 'Polling' })).toBeChecked();
     await expect(group.getByRole('radio', { name: 'Webhook' })).not.toBeChecked();
-  });
-});
-
-test.describe('BR-29: a Webhook side being re-checked', () => {
-  const checking = (page: Page) => tab(page).getByText('Checking the webhook…');
-
-  test('TC-29.1: while the hook is checked the side says so with no warning, then it settles', async ({ page }) => {
-    // The mock answers "pending" for the first two reads of the connection, then "registered"; the page asks again every 5 s.
-    await seedShell(page, 'webhookPending');
-    await offerBothModes(page);
-    await page.goto(AGENT_TAB);
-
-    const board = tab(page).getByRole('radiogroup', { name: 'Board trigger mode' });
-    await expect(board.getByRole('radio', { name: 'Webhook' })).toBeChecked();
-    // Under the row and as the value of "Last event".
-    await expect(checking(page)).toHaveCount(2);
-    await expect(tab(page).getByText(/^No webhook on /)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
-
-    await expect(checking(page)).toHaveCount(0, { timeout: 20_000 });
-    await expect(tab(page).getByText(/^No webhook on /)).toHaveCount(0);
-    await expect(tab(page).getByText('Last event', { exact: true })).toBeVisible();
-  });
-
-  test('TC-29.3: only the Webhook side of a mixed project shows "Checking the webhook…"', async ({ page }) => {
-    await seedShell(page, 'webhookMixed');
-    const mixed = triggerSideFixtures['mixed'];
-    if (!mixed) throw new Error('no per-side fixture named mixed');
-    await answerJson(page, [
-      {
-        path: CONNECTION_PATH,
-        body: { ...mixed, registration: { status: 'pending', reason: null, checkedAt: null } },
-      },
-    ]);
-    await page.goto(AGENT_TAB);
-
-    await expect(tab(page).getByRole('radiogroup', { name: 'Repository trigger mode' })).toBeVisible();
-    // The board's two lines only; the Polling repository shows nothing new.
-    await expect(checking(page)).toHaveCount(2);
-    await expect(
-      tab(page).getByRole('radiogroup', { name: 'Repository trigger mode' }).getByRole('radio', { name: 'Polling' }),
-    ).toBeChecked();
-    await expect(tab(page).getByText(/^No webhook on /)).toHaveCount(0);
   });
 });

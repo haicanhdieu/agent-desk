@@ -17,7 +17,6 @@ import {
   setupTestJobName,
   setupTestLabels,
   stubProviderPackage,
-  WORKFLOW,
   type Config,
 } from '@agentdesk/core';
 import { createDb, type Db } from '@agentdesk/db';
@@ -464,14 +463,13 @@ describe('reconcile: lost webhook checks', () => {
     };
   };
 
-  it('reconcile starts lost checks', async () => {
+  it('starts no check for a Webhook side: the registration step is gone', async () => {
     await asOwner((c) =>
       c.query(`update projects set trigger_mode = 'webhook', code_trigger_mode = 'webhook' where id = $1`, [projectId]),
     );
     const s = starter();
-    expect(await startLostWebhookChecks({ db, starter: s, sources: dbWebhookCheckSources(registry()) })).toBe(1);
-    expect(s.starts).toHaveLength(1);
-    expect(s.starts[0]).toMatchObject({ type: WORKFLOW.webhookCheck, args: [{ orgId: ORG }] });
+    expect(await startLostWebhookChecks({ db, starter: s, sources: dbWebhookCheckSources(registry()) })).toBe(0);
+    expect(s.starts).toEqual([]);
   });
 
   it('starts nothing once every Webhook path has its row', async () => {

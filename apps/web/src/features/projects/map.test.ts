@@ -1,6 +1,7 @@
-import type { ProjectConnectionDto, ProjectDto } from '@agentdesk/contracts';
+import type { ProjectConnectionDto, ProjectDto, WebhookReadyDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { describe, expect, it } from 'vitest';
+import { triggerSideCopy } from '@/mocks/connection';
 import { connectionFixtures } from '@/mocks/dto/connections';
 import { providerFixtures } from '@/mocks/dto/providers';
 import { projectFixtures } from '@/mocks/dto/projects';
@@ -30,7 +31,7 @@ const project = {
 const polling = (over: Partial<NonNullable<ProjectConnectionDto['polling']>> = {}): ProjectConnectionDto => ({
   mode: 'polling',
   modes: ['polling'],
-  registration: { status: 'not_applicable', reason: null, checkedAt: null },
+  webhookReady: { ready: true, reason: null },
   code: null,
   webhook: null,
   polling: {
@@ -45,7 +46,7 @@ const polling = (over: Partial<NonNullable<ProjectConnectionDto['polling']>> = {
 const webhook = (lastEventAt: string | null): ProjectConnectionDto => ({
   mode: 'webhook',
   modes: ['webhook'],
-  registration: { status: 'not_applicable', reason: null, checkedAt: null },
+  webhookReady: { ready: true, reason: null },
   code: null,
   webhook: {
     lastEventAt,
@@ -351,8 +352,7 @@ describe('per-side trigger views in the Repository and board panel', () => {
   const side = (over: Partial<NonNullable<ProjectConnectionDto['code']>> = {}) => ({
     mode: 'webhook' as const,
     modes: ['webhook', 'polling'] as ('webhook' | 'polling')[],
-    delivery: 'per_target' as const,
-    registration: { status: 'registered' as const, reason: null, checkedAt: null },
+    webhookReady: { ready: true, reason: null } as WebhookReadyDto,
     webhook: { lastEventAt: ago(2 * 60_000), lastEventAction: 'comment' },
     polling: null,
     ...over,
@@ -397,100 +397,58 @@ describe('per-side trigger views in the Repository and board panel', () => {
     });
   });
 
-  it('Webhook side pending: checking, no warning', () => {
-    const p = panel(same, conn({ registration: { status: 'pending', reason: null, checkedAt: null } }));
-    expect(p.board.trigger?.registration.status).toBe('pending');
+  it('Webhook side ready: no warning', () => {
+    const p = panel(same, conn());
+    expect(p.board.trigger?.webhookReady).toEqual({ ready: true, reason: null });
     expect(p.board.trigger?.warning).toBeUndefined();
   });
 
-  it('Webhook side skipped no_permission: a warning titled for the provider, with the reason copy', () => {
-    const p = panel(same, conn({ registration: { status: 'skipped', reason: 'no_permission', checkedAt: ago(1000) } }));
+  it('Webhook side not configured: a warning titled for the provider, with the reason and the fix (BR-9)', () => {
+    const p = panel(same, conn({ webhookReady: { ready: false, reason: 'not_configured' } }));
     const view = p.board.trigger;
     expect(view?.warning?.title).toBe('No webhook on GitHub');
-    expect(view?.warning?.body).toContain('The account cannot add webhooks to this board.');
-    expect(view?.registration.reason).toBe('the account cannot add webhooks to this board');
+    expect(view?.warning?.body).toContain(
+      'The webhook is not configured for this connection. Configure it from the connection menu, or use Polling.',
+    );
+    expect(view?.webhookReady).toEqual({ ready: false, reason: 'not_configured' });
   });
 
-  it('Webhook side on an app-level connection not ready: a warning, not Connected', () => {
-    const p = panel(
-      same,
-      conn({ registration: { status: 'not_applicable', reason: 'deployment_not_ready', checkedAt: null } }),
-    );
+  it('Webhook side on a deployment that is not ready: a warning, not Connected', () => {
+    const notReady = { ready: false, reason: 'deployment_not_ready' } as const;
+    const p = panel(same, conn({ webhookReady: notReady }));
     expect(p.board.trigger?.warning?.title).toBe('No webhook on GitHub');
     expect(
-      toConnectionStatus(
-        {
-          ...webhook(ago(1000)),
-          registration: { status: 'not_applicable', reason: 'deployment_not_ready', checkedAt: null },
-        },
-        project,
-        now,
-        'board',
-        'GitHub',
-      ),
-    ).toEqual({ mode: 'webhook', tone: 'warn', text: 'No webhook on GitHub' });
+      toConnectionStatus({ ...webhook(ago(1000)), webhookReady: notReady }, project, now, 'board', 'GitHub'),
+    ).toEqual({
+      mode: 'webhook',
+      tone: 'warn',
+      text: 'No webhook on GitHub',
+    });
   });
 
-  it('Webhook side not_applicable with no reason (app ready): no warning', () => {
-    const p = panel(same, conn({ registration: { status: 'not_applicable', reason: null, checkedAt: null } }));
-    expect(p.board.trigger?.warning).toBeUndefined();
-  });
-
-  // TC-5.3: an app-level side registers nothing and says so under its mode, in either mode.
-  it('a side delivered by the app is marked app-level; a hooked side is not', () => {
-    const appLevel = { delivery: 'app_level' as const };
-    const none = { status: 'not_applicable' as const, reason: null, checkedAt: null };
-    const app = panel(same, conn({ ...appLevel, registration: none }));
-    expect(app.board.trigger?.appLevel).toBe(true);
-    expect(panel(same, conn()).board.trigger?.appLevel).toBeUndefined();
-    const notReady = panel(
-      same,
-      conn({
-        ...appLevel,
-        registration: { status: 'not_applicable', reason: 'deployment_not_ready', checkedAt: null },
-      }),
-    );
-    expect(notReady.board.trigger?.appLevel).toBeUndefined();
-  });
-
-  it('a Polling side on an app-level connection is marked app-level too (BR-6 default)', () => {
-    const pollingSide = {
-      mode: 'polling' as const,
-      webhook: null,
-      polling: {
-        intervalSeconds: 300 as const,
-        lastCheckedAt: null,
-        lastError: null,
-        pausedReason: null,
-        nextPollAt: null,
-      },
-      registration: { status: 'not_applicable' as const, reason: null, checkedAt: null },
-    };
-    expect(panel(boardPolling, conn({ ...pollingSide, delivery: 'app_level' })).board.trigger?.appLevel).toBe(true);
-    expect(
-      panel(boardPolling, conn({ ...pollingSide, delivery: 'per_target' })).board.trigger?.appLevel,
-    ).toBeUndefined();
-  });
-
-  // TC-10.1: the warning body carries the reason and the fix.
-  it('the warning body shows the fix after the reason', () => {
-    const p = panel(same, conn({ registration: { status: 'skipped', reason: 'no_permission', checkedAt: ago(1000) } }));
-    expect(p.board.trigger?.warning?.body).toContain(
-      'The account cannot add webhooks to this board. Reconnect with an account that can, or use Polling.',
-    );
-  });
-
-  it('a Polling side with a failed registration keeps the reason for the last-failure line, with no warning', () => {
+  it('a Polling side that is not ready has no warning: Webhook is just off (BR-8)', () => {
     const p = panel(
       boardPolling,
-      conn({
-        mode: 'polling',
-        webhook: null,
-        registration: { status: 'failed', reason: 'rate_limited', checkedAt: ago(1000) },
-      }),
+      conn({ mode: 'polling', webhook: null, webhookReady: { ready: false, reason: 'not_configured' } }),
     );
     expect(p.board.trigger?.warning).toBeUndefined();
-    expect(p.board.trigger?.registration.reason).toBe('GitHub is limiting requests');
+    expect(p.board.trigger?.webhookReady.ready).toBe(false);
+  });
+
+  it('a side whose plugin offers no Webhook says why, under the control', () => {
+    const p = panel(
+      same,
+      conn({
+        modes: ['polling'],
+        mode: 'polling',
+        webhook: null,
+        webhookReady: { ready: false, reason: 'deployment_not_ready' },
+      }),
+    );
+    expect(p.board.trigger?.unavailable).toEqual({
+      reason: 'webhooks are not set up on this deployment',
+      fix: 'Ask your operator to set them up, or use Polling.',
+    });
   });
 
   it('tip and docsUrl come from the provider', () => {
@@ -524,7 +482,7 @@ describe('worseSideStatus', () => {
     code: {
       mode: 'polling' as const,
       modes: ['polling' as const],
-      registration: { status: 'not_applicable' as const, reason: null, checkedAt: null },
+      webhookReady: { ready: true, reason: null },
       webhook: null,
       polling: {
         intervalSeconds: 900 as const,
@@ -574,13 +532,13 @@ describe('worseSideStatus', () => {
 });
 
 describe('a Webhook side without a hook', () => {
-  const noHook = (status: 'failed' | 'skipped'): ProjectConnectionDto => ({
+  const noHook = (reason: 'not_configured' | 'deployment_not_ready'): ProjectConnectionDto => ({
     ...webhook(ago(1000)),
-    registration: { status, reason: 'no_permission', checkedAt: ago(1000) },
+    webhookReady: { ready: false, reason },
   });
 
-  it.each(['failed', 'skipped'] as const)('says "No webhook on {Provider}" when the registration %s', (status) => {
-    expect(toConnectionStatus(noHook(status), project, now, 'board', 'GitHub')).toEqual({
+  it.each(['not_configured', 'deployment_not_ready'] as const)('says "No webhook on {Provider}" when %s', (reason) => {
+    expect(toConnectionStatus(noHook(reason), project, now, 'board', 'GitHub')).toEqual({
       mode: 'webhook',
       tone: 'warn',
       text: 'No webhook on GitHub',
@@ -589,11 +547,11 @@ describe('a Webhook side without a hook', () => {
 
   it('names the provider in the compact status of a mixed project, with the "Board: " prefix', () => {
     const mixed = {
-      ...noHook('failed'),
+      ...noHook('not_configured'),
       code: {
         mode: 'polling' as const,
         modes: ['polling' as const],
-        registration: { status: 'not_applicable' as const, reason: null, checkedAt: null },
+        webhookReady: { ready: true, reason: null },
         webhook: null,
         polling: {
           intervalSeconds: 900 as const,
@@ -638,12 +596,10 @@ describe('refusedReasonOf', () => {
 });
 
 describe('triggerSaveFailureOf', () => {
-  const dto = { boardProvider: 'github', codeProvider: 'github' } as Parameters<typeof triggerSaveFailureOf>[2];
-
   // TC-27.8: a save that never reached the server reads as the generic save failure, not "Network error".
   it('words a network failure as the save-failed text', () => {
     const e = new ApiError({ status: 0, type: 'network', title: 'Network error' });
-    expect(triggerSaveFailureOf(e, 'board', dto, providerFixtures)).toEqual({
+    expect(triggerSaveFailureOf(e, 'board')).toEqual({
       error: 'Something went wrong. Try again.',
     });
   });
@@ -651,46 +607,51 @@ describe('triggerSaveFailureOf', () => {
   // TC-27.8: a server error reads the same; a 4xx problem keeps its own title.
   it('words a 5xx failure as the save-failed text, and keeps a 4xx title', () => {
     const server = new ApiError({ status: 503, type: 'about:blank', title: 'Service Unavailable' });
-    expect(triggerSaveFailureOf(server, 'board', dto, providerFixtures)).toEqual({
+    expect(triggerSaveFailureOf(server, 'board')).toEqual({
       error: 'Something went wrong. Try again.',
     });
     const refused = new ApiError({ status: 403, type: 'about:blank', title: 'Forbidden' });
-    expect(triggerSaveFailureOf(refused, 'board', dto, providerFixtures)).toEqual({ error: 'Forbidden' });
+    expect(triggerSaveFailureOf(refused, 'board')).toEqual({ error: 'Forbidden' });
+  });
+
+  // BR-12: a 400 webhook_not_configured says what to do, per side.
+  it.each([
+    ['board', '/triggerMode'],
+    ['code', '/codeTriggerMode'],
+  ] as const)('words a webhook_not_configured refusal on the %s side as the configure-first line', (side, pointer) => {
+    // The wire issue carries a reason beside the typed pointer and detail; a variable is not an excess-checked literal.
+    const issue = { pointer, detail: 'd', reason: 'webhook_not_configured' };
+    const e = new ApiError({ status: 400, type: 'about:blank', title: 'Bad request', errors: [issue] });
+    expect(triggerSaveFailureOf(e, side)).toEqual({ error: triggerSideCopy.webhookNotConfiguredError });
   });
 });
 
 describe('the webhook of a Repository or board section', () => {
   const [first] = projectFixtures;
   if (first === undefined) throw new Error('no project fixture');
-  const noHook = (registration: ProjectConnectionDto['registration']): ProjectConnectionDto => ({
+  const noHook = (webhookReady: WebhookReadyDto): ProjectConnectionDto => ({
     mode: 'webhook',
     modes: ['webhook', 'polling'],
-    delivery: 'per_target',
-    registration,
+    webhookReady,
     webhook: { lastEventAt: null, lastEventAction: null },
     polling: null,
     code: null,
   });
-  const view = (registration: ProjectConnectionDto['registration']) =>
-    sectionViewOf(first, [], 'board', providerFixtures, {}, noHook(registration));
+  const view = (webhookReady: WebhookReadyDto) =>
+    sectionViewOf(first, [], 'board', providerFixtures, {}, noHook(webhookReady));
 
-  it('pending: is still being set up', () => {
-    expect(view({ status: 'pending', reason: null, checkedAt: null }).webhook).toBe('pending');
+  it('not configured: carries the reason for the warning', () => {
+    const { webhook } = view({ ready: false, reason: 'not_configured' });
+    expect(webhook).toEqual({ reason: 'the webhook is not configured for this connection' });
   });
 
-  it.each(['failed', 'skipped'] as const)('%s: carries the provider reason for the warning', (status) => {
-    const { webhook } = view({ status, reason: 'no_permission', checkedAt: ago(1000) });
-    expect(webhook).toEqual({ reason: 'the account cannot add webhooks to this board' });
+  it('ready: no webhook state', () => {
+    expect(view({ ready: true, reason: null }).webhook).toBeUndefined();
   });
 
-  it('registered, or an app that needs no hook: no webhook state', () => {
-    expect(view({ status: 'registered', reason: null, checkedAt: null }).webhook).toBeUndefined();
-    expect(view({ status: 'not_applicable', reason: null, checkedAt: null }).webhook).toBeUndefined();
-  });
-
-  it('a side on Polling has no webhook state even after a failed registration', () => {
+  it('a side on Polling has no webhook state even when it is not ready', () => {
     const polling = {
-      ...noHook({ status: 'failed', reason: 'no_permission', checkedAt: null }),
+      ...noHook({ ready: false, reason: 'not_configured' }),
       mode: 'polling' as const,
     };
     expect(sectionViewOf(first, [], 'board', providerFixtures, {}, polling).webhook).toBeUndefined();

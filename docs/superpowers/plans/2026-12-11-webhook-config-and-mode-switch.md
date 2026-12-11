@@ -122,11 +122,11 @@ graph LR
   - `routes.projectConnections.webhookConfigurationGet` and `webhookConfigurationReplace`, paths exactly as in the spec "### API".
   - Error code string `webhook_not_configured` (exported constant `WEBHOOK_NOT_CONFIGURED`).
 
-- [ ] **Step 1: Write failing tests**: in `route-access.test.ts` assert both new routes have a `routeAccess` entry requiring `connection:create` at project level; in `role-matrix.test.ts` assert only roles holding `connection:create` pass; schema tests: secret 16 and 256 chars parse, 15 and 257 fail; `ConnectionDto` and `webhookReady` shapes parse.
-- [ ] **Step 2: Run** `pnpm --filter @agent-desk/contracts test` (use the package's real name); expected: FAIL.
-- [ ] **Step 3: Implement** the names above in the listed files and remove the retired types. Fix remaining compile errors inside `packages/contracts` only; downstream packages are fixed by their own tasks.
-- [ ] **Step 4: Run** the contracts tests and `pnpm --filter <contracts> typecheck`; expected: PASS.
-- [ ] **Step 5: Commit** `feat(contracts): webhook configuration route and ready state`.
+- [x] **Step 1: Write failing tests**: in `route-access.test.ts` assert both new routes have a `routeAccess` entry requiring `connection:create` at project level; in `role-matrix.test.ts` assert only roles holding `connection:create` pass; schema tests: secret 16 and 256 chars parse, 15 and 257 fail; `ConnectionDto` and `webhookReady` shapes parse.
+- [x] **Step 2: Run** `pnpm --filter @agent-desk/contracts test` (use the package's real name); expected: FAIL.
+- [x] **Step 3: Implement** the names above in the listed files and remove the retired types. Fix remaining compile errors inside `packages/contracts` only; downstream packages are fixed by their own tasks.
+- [x] **Step 4: Run** the contracts tests and `pnpm --filter <contracts> typecheck`; expected: PASS.
+- [x] **Step 5: Commit** `feat(contracts): webhook configuration route and ready state`.
 
 ### Task 2: Plugin SDK `webhookSetup`
 
@@ -144,11 +144,11 @@ graph LR
 
 - Produces: `ProviderManifest.webhookSetup?: { values: {label: string, value: string}[]; steps?: string[]; usesSecret: boolean }` (provider data only; the host adds the Webhook URL). SDK version constant `2.2.0`. `registerWebhookTarget` and `registerWebhook` marked `@deprecated`, still in the type.
 
-- [ ] **Step 1: Write failing tests** in `testkit.test.ts`: a manifest with `webhookSetup` passes the testkit check; `usesSecret` missing fails; version is `2.2.0`.
-- [ ] **Step 2: Run** the plugin-sdk tests; expected FAIL.
-- [ ] **Step 3: Implement** the manifest field, deprecations, version bump and the testkit check.
-- [ ] **Step 4: Run** the plugin-sdk tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugin-sdk): add webhookSetup manifest field`.
+- [x] **Step 1: Write failing tests** in `testkit.test.ts`: a manifest with `webhookSetup` passes the testkit check; `usesSecret` missing fails; version is `2.2.0`.
+- [x] **Step 2: Run** the plugin-sdk tests; expected FAIL.
+- [x] **Step 3: Implement** the manifest field, deprecations, version bump and the testkit check.
+- [x] **Step 4: Run** the plugin-sdk tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(plugin-sdk): add webhookSetup manifest field`.
 
 ### Task 3: Migration 0069 and schema
 
@@ -165,11 +165,11 @@ graph LR
 
 - Produces: `connections.webhookConfiguredAt: timestamp with tz, nullable` (column `webhook_configured_at`); backfill sets it to `now()` for connections with a `webhook_targets` row of status `registered`.
 
-- [ ] **Step 1: Write failing tests** in `migrate.int.test.ts`: App connection with no row gives null; token connection with a `registered` row gets a value; connection with a failed or no row gives null. Add an RLS leak case in `rls.int.test.ts` (org B cannot read org A's value).
-- [ ] **Step 2: Run** the db int tests (see `docs/runbooks/tests-and-e2e.md`); expected FAIL.
-- [ ] **Step 3: Implement** the schema column, generate migration 0069 with the repo's drizzle workflow (journal and snapshot), and add the backfill `UPDATE`.
-- [ ] **Step 4: Run** the db int tests; expected PASS.
-- [ ] **Step 5: Commit** `feat(db): add connections.webhook_configured_at`.
+- [x] **Step 1: Write failing tests** in `migrate.int.test.ts`: App connection with no row gives null; token connection with a `registered` row gets a value; connection with a failed or no row gives null. Add an RLS leak case in `rls.int.test.ts` (org B cannot read org A's value).
+- [x] **Step 2: Run** the db int tests (see `docs/runbooks/tests-and-e2e.md`); expected FAIL.
+- [x] **Step 3: Implement** the schema column, generate migration 0069 with the repo's drizzle workflow (journal and snapshot), and add the backfill `UPDATE`.
+- [x] **Step 4: Run** the db int tests; expected PASS.
+- [x] **Step 5: Commit** `feat(db): add connections.webhook_configured_at`.
 
 ### Task 4: Core ready rule and host secret writer
 
@@ -197,10 +197,10 @@ graph LR
   - `to-dto.ts` maps manifest `webhookSetup` to `ProviderDto.webhookSetup`.
   - `temporal-names.ts`: add the `patched` id constant for the reconcile change (name `WEBHOOK_CHECK_STOP_PATCH`).
 
-- [ ] **Step 1: Rewrite** `trigger-modes.test.ts` with `it.each` over configured, unconfigured and deployment-not-ready; add host tests for `setWebhookSecret` (stored, replaces old), `removeWebhookSecret`, `webhookSetupOf` (URL first, Trello `usesSecret:false`). Run; expected FAIL.
-- [ ] **Step 2: Implement** the functions above, delete `webhook-registration.ts` and its int test, update the barrel and `to-dto.ts`.
-- [ ] **Step 3: Run** core tests and typecheck; expected PASS.
-- [ ] **Step 4: Commit** `feat(core): pure webhook ready rule and secret writer`.
+- [x] **Step 1: Rewrite** `trigger-modes.test.ts` with `it.each` over configured, unconfigured and deployment-not-ready; add host tests for `setWebhookSecret` (stored, replaces old), `removeWebhookSecret`, `webhookSetupOf` (URL first, Trello `usesSecret:false`). Run; expected FAIL.
+- [x] **Step 2: Implement** the functions above, delete `webhook-registration.ts` and its int test, update the barrel and `to-dto.ts`.
+- [x] **Step 3: Run** core tests and typecheck; expected PASS.
+- [x] **Step 4: Commit** `feat(core): pure webhook ready rule and secret writer`.
 
 ### Task 5: Provider plugin manifests
 
@@ -229,11 +229,11 @@ graph LR
 - Consumes: Task 2 `ProviderManifest.webhookSetup`.
 - Produces: each plugin declares `webhookSetup` (github events value "Issue comments", `usesSecret: true`; gitlab, jira, fake their own; trello `usesSecret: false` with the four step strings from the spec, placeholders `<your key>` and `<your token>` only). The github manifest has no `webhookSecret` field and connect asks and saves no webhook secret.
 
-- [ ] **Step 1: Write failing tests** (bug 2 first): github `connect.test.ts` asserts the manifest has no webhook secret field and connect output contains none; trello test asserts `usesSecret:false` and the steps contain only the two placeholders; each plugin passes the SDK testkit check.
-- [ ] **Step 2: Run** each plugin's tests; expected FAIL.
-- [ ] **Step 3: Implement** manifests and connect changes; remove any fake-provider hook-registration recording use (keep the `/dev/fake` recording only so tests can assert it stays empty).
-- [ ] **Step 4: Run** all `plugins/*` tests; expected PASS.
-- [ ] **Step 5: Commit** `feat(plugins): declare webhookSetup and drop connect webhook secret`.
+- [x] **Step 1: Write failing tests** (bug 2 first): github `connect.test.ts` asserts the manifest has no webhook secret field and connect output contains none; trello test asserts `usesSecret:false` and the steps contain only the two placeholders; each plugin passes the SDK testkit check.
+- [x] **Step 2: Run** each plugin's tests; expected FAIL.
+- [x] **Step 3: Implement** manifests and connect changes; remove any fake-provider hook-registration recording use (keep the `/dev/fake` recording only so tests can assert it stays empty).
+- [x] **Step 4: Run** all `plugins/*` tests; expected PASS.
+- [x] **Step 5: Commit** `feat(plugins): declare webhookSetup and drop connect webhook secret`.
 
 ### Task 6: API connections, webhook configuration and intake
 
@@ -255,11 +255,11 @@ graph LR
 - Consumes: Task 1 routes and DTOs; Task 4 `webhookReadyOf`, `setWebhookSecret`, `removeWebhookSecret`, `webhookSetupOf`.
 - Produces: `ConnectionsService.getWebhookConfiguration(ctx, projectId, connectionId): Promise<WebhookConfigurationDto>` and `putWebhookConfiguration(ctx, projectId, connectionId, req: UpdateWebhookConfigurationRequest): Promise<WebhookConfigurationDto>` (secret first, then flag, idempotent, audited without the secret); connect writes no random secret and starts not ready; disconnect removes secret and flag; reconnect keeps them and no longer starts a webhook check; intake passes a null secret when the plugin declares `usesSecret:false`; `ConnectionDto.webhook` uses the new shape.
 
-- [ ] **Step 1: Write failing tests** in `webhook-configuration.int.test.ts` (this file also holds the connection and intake cases the spec attributes to `connections.int.test.ts` and `webhooks.int.test.ts`): allowed; 403 for `connection:read` only on GET and PUT before id lookup; 404 other project and other org; secret 15/16/256/257; masked (never in response, logs, audit); PUT replaces and old signature rejected, new accepted; connect saves no random secret and not ready; disconnect removes config; reconnect keeps it; `lastEventAt`; zero fake-provider calls; Webhook sides still deliver on a not-ready connection; registered legacy hook shows ready; Trello null-secret intake. Add role cases to `authz.int.test.ts`, `scope.int.test.ts`, audit-without-secret to `audit.int.test.ts`, `providers.int.test.ts` for `webhookSetup`.
-- [ ] **Step 2: Run** the API int tests for these files; expected FAIL.
-- [ ] **Step 3: Implement** the service, controller (routes via `routes.projectConnections.*`), `routeAccess` use and the intake change; confirm `redactBody` covers `secret`.
-- [ ] **Step 4: Run** the same tests; expected PASS.
-- [ ] **Step 5: Commit** `feat(api): webhook configuration endpoints`.
+- [x] **Step 1: Write failing tests** in `webhook-configuration.int.test.ts` (this file also holds the connection and intake cases the spec attributes to `connections.int.test.ts` and `webhooks.int.test.ts`): allowed; 403 for `connection:read` only on GET and PUT before id lookup; 404 other project and other org; secret 15/16/256/257; masked (never in response, logs, audit); PUT replaces and old signature rejected, new accepted; connect saves no random secret and not ready; disconnect removes config; reconnect keeps it; `lastEventAt`; zero fake-provider calls; Webhook sides still deliver on a not-ready connection; registered legacy hook shows ready; Trello null-secret intake. Add role cases to `authz.int.test.ts`, `scope.int.test.ts`, audit-without-secret to `audit.int.test.ts`, `providers.int.test.ts` for `webhookSetup`.
+- [x] **Step 2: Run** the API int tests for these files; expected FAIL.
+- [x] **Step 3: Implement** the service, controller (routes via `routes.projectConnections.*`), `routeAccess` use and the intake change; confirm `redactBody` covers `secret`.
+- [x] **Step 4: Run** the same tests; expected PASS.
+- [x] **Step 5: Commit** `feat(api): webhook configuration endpoints`.
 
 ### Task 7: API projects: ready check and no registration
 
@@ -276,11 +276,11 @@ graph LR
 - Consumes: Task 4 `webhookReadyOf`; Task 1 DTOs and `WEBHOOK_NOT_CONFIGURED`.
 - Produces: `PATCH /api/projects/:projectId` returns 400 `webhook_not_configured` naming the side's field when a side moves to webhook on a not-ready connection (Webhook to Polling and keeping an existing webhook side are allowed); `POST .../connection/poll` has no Register-again branch and returns 409 "switch to polling to check on demand" on a webhook side; trigger view returns `webhookReady` and no `delivery` or `registration`.
 
-- [ ] **Step 1: Write failing tests** in `projects.int.test.ts`: 400 on Polling to Webhook when not ready (repo and board), unchanged mode; 200 when ready; saved Webhook on not-ready keeps and can go to polling; poll 409; zero provider calls; admin on P1 gets nothing in P2.
-- [ ] **Step 2: Run**; expected FAIL.
-- [ ] **Step 3: Implement** the changes and drop registration code paths.
-- [ ] **Step 4: Run** `projects.int.test.ts` and API typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(api): require configured webhook to switch a side to webhook`.
+- [x] **Step 1: Write failing tests** in `projects.int.test.ts`: 400 on Polling to Webhook when not ready (repo and board), unchanged mode; 200 when ready; saved Webhook on not-ready keeps and can go to polling; poll 409; zero provider calls; admin on P1 gets nothing in P2.
+- [x] **Step 2: Run**; expected FAIL.
+- [x] **Step 3: Implement** the changes and drop registration code paths.
+- [x] **Step 4: Run** `projects.int.test.ts` and API typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(api): require configured webhook to switch a side to webhook`.
 
 ### Task 8: Worker stops webhook checks
 
@@ -304,11 +304,11 @@ graph LR
 - Consumes: Task 4 patched-id constant.
 - Produces: boot never calls `ensureWebhookChecks`; `startLostWebhookChecks` runs only when `!patched(WEBHOOK_CHECK_STOP_PATCH)`; the webhook-check workflow and activities stay registered and return immediately.
 
-- [ ] **Step 1: Write failing tests**: boot and reconcile assert no webhook-check start; replay test with old history still passes.
-- [ ] **Step 2: Run** the worker tests; expected FAIL.
-- [ ] **Step 3: Implement** the stop and no-op, without touching poll or intake workflows.
-- [ ] **Step 4: Run** the worker tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(worker): stop starting webhook checks`.
+- [x] **Step 1: Write failing tests**: boot and reconcile assert no webhook-check start; replay test with old history still passes.
+- [x] **Step 2: Run** the worker tests; expected FAIL.
+- [x] **Step 3: Implement** the stop and no-op, without touching poll or intake workflows.
+- [x] **Step 4: Run** the worker tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(worker): stop starting webhook checks`.
 
 ### Task 9: Web components and stories (Storybook first)
 
@@ -332,6 +332,13 @@ graph LR
 - Modify: `apps/web/src/mocks/dto/connections.ts`
 - Modify: `apps/web/src/mocks/dto/providers.ts`
 - Modify: `apps/web/src/mocks/dto/projects.ts`
+- Create: `apps/web/src/components/WebhookConfigDialog.module.css`, `apps/web/src/components/CopyValue.module.css`, `apps/web/src/components/InfoTip.module.css`
+- Modify: `apps/web/src/components/index.ts` (barrel), `apps/web/src/components/ConnectionRow.test.tsx`
+- Modify: `apps/web/src/ds/SegmentedControl.tsx`, `apps/web/src/ds/index.ts`; Create: `apps/web/src/ds/SegmentedControl.stories.tsx`, `apps/web/src/ds/SegmentedControl.test.tsx` (per-option `disabled`, keeping `aria-disabled` and `aria-describedby`)
+- Modify: `apps/web/src/mocks/connection.ts` (retype `webhookReasonCopy` on a local reason union; add the `not_configured` and `deployment_not_ready` tip copy), `apps/web/src/mocks/dto/boards.ts`
+- Modify (fixture shape only): `apps/web/src/components/ConnectDialog.{stories,test}.tsx`, `SidePicker.{tsx,stories.tsx,test.tsx}`, `ProjectNotices.{tsx,stories.tsx,test.tsx}`, `LinkedAccountGroup.test.tsx`, `apps/web/src/screens/desk.{stories,test}.tsx`, `apps/web/src/features/{projects,runs,setup}/map.test.ts`, `apps/web/src/features/connections/connections.route.test.tsx`
+- Snapshots, if any: `apps/web/src/components/__snapshots__/{WebhookConfigDialog,TriggerModeSetting}.test.tsx.snap`
+- `CopyValue` and `InfoTip` tests live in `WebhookConfigDialog.test.tsx` (no separate test file is owned).
 
 **Interfaces:**
 
@@ -344,10 +351,10 @@ graph LR
   - `ConnectionRow` gets `onConfigureWebhook()` and shows "Configure webhook" only when `canManage`; Register again removed.
   - Fixtures: ready, not ready, saved-Webhook-not-ready, shared connection, configured, member without `connection:create`.
 
-- [ ] **Step 1: Write failing component tests** (dialog states and copy strings from the spec, `InfoTip` keyboard, `TriggerModeSetting` states, `ConnectionRow` item hidden without `canManage`, secret cleared on close). Run `pnpm --filter web test` on these files; expected FAIL.
-- [ ] **Step 2: Implement** the components and stories (default, loading, empty, error, and each state above; axe on stories), tokens only, copy exactly per spec.
-- [ ] **Step 3: Run** the component tests and `pnpm --filter web storybook:test` or the repo's story check; expected PASS.
-- [ ] **Step 4: Commit** `feat(web): webhook dialog, info tip and switcher components`.
+- [x] **Step 1: Write failing component tests** (dialog states and copy strings from the spec, `InfoTip` keyboard, `TriggerModeSetting` states, `ConnectionRow` item hidden without `canManage`, secret cleared on close). Run `pnpm --filter web test` on these files; expected FAIL.
+- [x] **Step 2: Implement** the components and stories (default, loading, empty, error, and each state above; axe on stories), tokens only, copy exactly per spec.
+- [x] **Step 3: Run** the component tests and `pnpm --filter web storybook:test` or the repo's story check; expected PASS.
+- [x] **Step 4: Commit** `feat(web): webhook dialog, info tip and switcher components`.
 
 ### Task 10: Web wiring and mocks
 
@@ -378,10 +385,10 @@ graph LR
 - Consumes: Task 1 routes, Task 9 components and fixtures.
 - Produces: query `useWebhookConfiguration(projectId, connectionId)` and mutation `useSaveWebhookConfiguration()` (secret never cached; invalidates connections list, project connection keys, trigger view); `registerAgain` removed; MSW handlers for GET and PUT with 400 `webhook_not_configured` on a not-ready side; shell scenarios for every state in Task 9's fixtures.
 
-- [ ] **Step 1: Write the bug 1 failing test first** in `agent.tabs.route.test.tsx` (saved webhook, `webhookReady` not ready, radiogroup renders, Polling clickable); add tests for shared hint, member read-only, Switch to polling click, 400 side error line; remove registerAgain tests. Run; expected FAIL.
-- [ ] **Step 2: Implement** the wiring: Configure webhook opens the dialog from the connections routes; `DeskAgentPanels` banner uses `actionsPlacement="below"` and no Register again; map functions use `webhookReady`.
-- [ ] **Step 3: Run** `pnpm --filter web test` and typecheck; expected PASS.
-- [ ] **Step 4: Commit** `feat(web): configure webhook and always-on trigger switcher`.
+- [x] **Step 1: Write the bug 1 failing test first** in `agent.tabs.route.test.tsx` (saved webhook, `webhookReady` not ready, radiogroup renders, Polling clickable); add tests for shared hint, member read-only, Switch to polling click, 400 side error line; remove registerAgain tests. Run; expected FAIL.
+- [x] **Step 2: Implement** the wiring: Configure webhook opens the dialog from the connections routes; `DeskAgentPanels` banner uses `actionsPlacement="below"` and no Register again; map functions use `webhookReady`.
+- [x] **Step 3: Run** `pnpm --filter web test` and typecheck; expected PASS.
+- [x] **Step 4: Commit** `feat(web): configure webhook and always-on trigger switcher`.
 
 ### Task 11: Mock e2e
 
@@ -398,9 +405,9 @@ graph LR
 
 - Consumes: Task 10 scenarios.
 
-- [ ] **Step 1: Write specs**: `connect-methods` (BR-1); `project-connections` (BR-2, BR-3, BR-4, BR-5, BR-19, including a new dialog spec); `repo-board-sections` (BR-8, BR-9, BR-10, BR-11, BR-13, BR-14 click, BR-23; replace the TC-5.x and Register again cases); `trigger` updated for the new DTO. BR-14 layout is proved by story and parity only.
-- [ ] **Step 2: Run only these specs** per `docs/runbooks/tests-and-e2e.md` §3a (mock); expected PASS.
-- [ ] **Step 3: Commit** `test(web): mock e2e for webhook configuration`.
+- [x] **Step 1: Write specs**: `connect-methods` (BR-1); `project-connections` (BR-2, BR-3, BR-4, BR-5, BR-19, including a new dialog spec); `repo-board-sections` (BR-8, BR-9, BR-10, BR-11, BR-13, BR-14 click, BR-23; replace the TC-5.x and Register again cases); `trigger` updated for the new DTO. BR-14 layout is proved by story and parity only.
+- [x] **Step 2: Run only these specs** per `docs/runbooks/tests-and-e2e.md` §3a (mock); expected PASS.
+- [x] **Step 3: Commit** `test(web): mock e2e for webhook configuration`.
 
 ### Task 12: Local e2e
 
@@ -437,6 +444,6 @@ graph LR
 
 - Produces: ADR 0053 amending ADR-0050 and ADR-0052 (manual setup, "ready" means configured, delivery and registration retired, webhook-check no-op for one release); runbooks describe Configure webhook instead of automatic registration.
 
-- [ ] **Step 1: Write** the ADR and update the four runbooks to the new flow (no real secrets or tokens in examples).
-- [ ] **Step 2: Run** `devbox run fix`; expected `fix: clean.`
-- [ ] **Step 3: Commit** `docs: manual webhook configuration ADR and runbooks`.
+- [x] **Step 1: Write** the ADR and update the four runbooks to the new flow (no real secrets or tokens in examples).
+- [x] **Step 2: Run** `devbox run fix`; expected `fix: clean.`
+- [x] **Step 3: Commit** `docs: manual webhook configuration ADR and runbooks`.

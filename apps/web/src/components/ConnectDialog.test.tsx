@@ -83,9 +83,10 @@ describe('ConnectDialog', () => {
         privateKey: pem,
         clientId: '',
         clientSecret: '',
-        webhookSecret: '',
       },
     });
+    // BR-1: the connect form asks for identity and credentials only, never a webhook secret.
+    expect(screen.queryByLabelText(/webhook secret/i)).toBeNull();
   });
 
   it('says the key is stored encrypted and never shown again', () => {

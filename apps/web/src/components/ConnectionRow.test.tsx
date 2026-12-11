@@ -190,6 +190,30 @@ describe('ConnectionRow, project connection', () => {
     expect(screen.getByRole('button', { name: 'Provider users' })).toBeInTheDocument();
   });
 
+  it('BR-2: the menu lists Configure webhook, which calls its handler; there is no Register again', async () => {
+    const onConfigureWebhook = vi.fn();
+    render(row(githubBoth, { onConfigureWebhook, onProviderUsers: vi.fn(), onDisconnect: vi.fn() }));
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    expect(screen.queryByRole('button', { name: /register again/i })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Configure webhook' }));
+    expect(onConfigureWebhook).toHaveBeenCalledWith(githubBoth);
+  });
+
+  it('BR-6: Configure webhook is not in the menu without the manage permission', async () => {
+    render(row(githubBoth, { canManage: false, onConfigureWebhook: vi.fn(), onProviderUsers: vi.fn() }));
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    expect(await screen.findByRole('button', { name: 'Provider users' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Configure webhook' })).toBeNull();
+  });
+
+  it('Configure webhook is not in the menu when the connection cannot take webhooks', async () => {
+    const off = { ...githubBoth, webhook: { available: false, configured: false, configuredAt: null } };
+    render(row(off, { onConfigureWebhook: vi.fn(), onProviderUsers: vi.fn() }));
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    expect(await screen.findByRole('button', { name: 'Provider users' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Configure webhook' })).toBeNull();
+  });
+
   it('Disconnect needs the manage permission; Provider users needs canMapUsers', async () => {
     render(row(githubBoth, { canManage: false, onDisconnect: vi.fn(), onProviderUsers: vi.fn(), canMapUsers: false }));
     expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();

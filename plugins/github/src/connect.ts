@@ -18,7 +18,6 @@ interface AppSetup {
   privateKey: string;
   clientId?: string;
   clientSecret?: string;
-  webhookSecret?: string;
 }
 
 /** A setup value to fix: the error names the field and never carries the value. */
@@ -42,7 +41,6 @@ function readSetup(raw: Record<string, string> | undefined): AppSetup {
     privateKey,
     ...(get('clientId') ? { clientId: get('clientId') } : {}),
     ...(get('clientSecret') ? { clientSecret: get('clientSecret') } : {}),
-    ...(get('webhookSecret') ? { webhookSecret: get('webhookSecret') } : {}),
   };
 }
 
@@ -135,7 +133,6 @@ export function createConnectPart(client: GithubClient): ConnectPart {
       },
       actingAs: null,
       manageUrl: manageUrl(installation.account.login, installation.account.type, installationId),
-      ...(s.webhookSecret ? { webhookSecret: s.webhookSecret } : {}),
       displayValues: [
         { label: 'App ID', value: s.appId },
         { label: 'App slug', value: s.slug },

@@ -19,6 +19,7 @@ export const gitlabManifest: ProviderManifest = {
   intake: ['webhook', 'polling'],
   offers: { code: true, board: true, directory: true },
   secretShapes: ['glpat-[A-Za-z0-9_-]{20,}', 'gloas-[A-Za-z0-9_-]{20,}', 'glrt-[A-Za-z0-9_-]{20,}'],
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Comments' }], usesSecret: true },
   webhookTip:
     'Webhooks need the Maintainer or Owner role on the GitLab project, and GitLab must be able to reach this Agent Desk address.',
   docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-gitlab.md',

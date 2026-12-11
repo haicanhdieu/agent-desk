@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ProviderId, TriggerMode } from '../enums';
+import { WebhookSetupDto } from './connections';
 
 /** Largest `secret-file` the browser reads and sends, in bytes; equals the request value cap. */
 export const SECRET_FILE_MAX_BYTES = 16384;
@@ -64,6 +65,8 @@ export const ProviderDto = z.object({
     .max(200)
     .regex(/^[^<>]*$/)
     .nullable(),
+  /** What a person copies into the provider's webhook form; null when the provider has no webhook. */
+  webhookSetup: WebhookSetupDto.nullable(),
   /** Absolute https link to this provider's setup guide. */
   docsUrl: z
     .string()

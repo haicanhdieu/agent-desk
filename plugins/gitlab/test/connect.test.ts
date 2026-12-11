@@ -58,6 +58,16 @@ const projects = (body: unknown): RecordedExchange => ({
   body,
 });
 
+describe('webhookSetup', () => {
+  it('gitlab: lists the comment events and a signing secret', async () => {
+    const { gitlabManifest } = await import('../src/manifest');
+    expect(gitlabManifest.webhookSetup).toEqual({
+      values: [{ label: 'Events to subscribe to', value: 'Comments' }],
+      usesSecret: true,
+    });
+  });
+});
+
 describe('connect methods', () => {
   it('offers only the token way: no redirect method, no OAuth', async () => {
     expect(gitlabProvider.manifest.connect.map((m) => m.id)).toEqual(['token']);

@@ -1,14 +1,25 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
-import { INVOICER_API, ORG, answerJson, answerRequest, seedLists, setProjectConnectionsScenario } from './mock';
+import { ids } from '../../src/mocks/dto/ids';
+import { triggerSideFixtures } from '../../src/mocks/dto/projects';
+import {
+  INVOICER_API,
+  ORG,
+  answerJson,
+  answerRequest,
+  seedLists,
+  seedShell,
+  setProjectConnectionsScenario,
+} from './mock';
 
 /*
  * The Repository and Board sections of the project's Repository and board page, mocked (BR-6, BR-17, BR-18, BR-19,
- * BR-20, BR-32, BR-41, BR-42, BR-43, BR-46, BR-47, BR-48, BR-50, BR-51, BR-52, BR-53). The mock API holds the state of
+ * BR-20, BR-32, BR-42, BR-43, BR-46, BR-47, BR-48, BR-50, BR-51, BR-52, BR-53). The mock API holds the state of
  * one page load, so a case that changes a section stays on the page (a reload starts the scenario again). The scenarios
  * are in src/mocks/msw/connections.ts: `repository-only`, `board-only`, `same-connection`, `github-and-jira`,
- * `plugin-without-repositories`, `repository-needs-reconnect`, `board-needs-reconnect`, `webhook-pending`,
- * `webhook-failing` and `no-plugin`. A project with runs in progress is seeded with `statuses: { running: n }`, so the
+ * `plugin-without-repositories`, `repository-needs-reconnect`, `board-needs-reconnect`, `webhook-ready`,
+ * `webhook-not-ready` and `no-plugin`; the shell scenarios `webhookNotReadyPolling`, `webhookMissing` and `webhookReady`
+ * (src/mocks/msw/shellScenarios.ts) cover the trigger switcher (BR-8 to BR-14, BR-23). A project with runs in progress is seeded with `statuses: { running: n }`, so the
  * mock API refuses the change itself, as the API does.
  */
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
@@ -200,10 +211,10 @@ test.describe('BR-6: each section shows its own state', () => {
     await expect(section(page, 'Board')).not.toContainText('Needs reconnect');
   });
 
-  test('TC-6.8: a Webhook board whose hook is not working shows the warning, and Repository is unaffected', async ({
+  test('TC-6.8: a Webhook board on a connection that is not ready shows the warning in Board only', async ({
     page,
   }) => {
-    await open(page, 'webhook-failing');
+    await open(page, 'webhook-not-ready');
 
     await expect(section(page, 'Board').getByText('GitHub: hook is not working')).toBeVisible();
     await expect(section(page, 'Repository').getByText(/hook is not working/)).toHaveCount(0);
@@ -345,7 +356,7 @@ test.describe('BR-20: a switch or Clear is refused while runs are in progress', 
 
 test.describe('BR-32: the webhook row carries the old-webhook help', () => {
   test('TC-32.1: a section in Webhook mode shows that Agent Desk cannot remove old webhooks', async ({ page }) => {
-    await open(page, 'webhook-pending');
+    await open(page, 'webhook-ready');
 
     await expect(
       page.getByText(
@@ -355,61 +366,201 @@ test.describe('BR-32: the webhook row carries the old-webhook help', () => {
   });
 });
 
-test.describe('BR-41: a Webhook side that is not registered', () => {
-  test('TC-41.1: a side whose registration is pending shows the neutral "Setting up the webhook" and no warning', async ({
+const modeOf = (page: Page, side: 'Repository' | 'Board', mode: 'Webhook' | 'Polling'): Locator =>
+  triggerMode(page, side).getByRole('radio', { name: mode });
+const whyOff = (page: Page, side: 'Repository' | 'Board'): Locator =>
+  section(page, side).getByRole('button', { name: 'Why is Webhook off?' });
+const TIP = "Webhook is not ready. Configure it from the connection's menu on the Connections page: Configure webhook.";
+const tip = (page: Page): Locator => page.getByRole('status').filter({ hasText: TIP });
+
+/** Opens the Repository and board page of a shell scenario (no project connections scenario). */
+async function openShell(page: Page, scenario: Parameters<typeof seedShell>[1]): Promise<void> {
+  await seedShell(page, scenario);
+  await seedLists(page, NO_RUNS_IN_PROGRESS);
+  await page.goto(REPO_BOARD);
+  await expect(page.getByRole('heading', { name: 'Repository', level: 2, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Board', level: 2, exact: true })).toBeVisible();
+}
+
+/** The answer of a project whose Repository and Board are on two connections, with the same readiness on both. */
+const notReady = { ready: false, reason: 'not_configured' } as const;
+async function answerTwoConnections(page: Page, ready: boolean): Promise<void> {
+  const fixtures = triggerSideFixtures;
+  const base = fixtures['lastFailure'];
+  if (!base) throw new Error('no per-side fixture named lastFailure');
+  const webhookReady = ready ? { ready: true, reason: null } : notReady;
+  const side = { ...base, webhookReady };
+  // Both sides read the same state; the code side carries no `code` of its own.
+  const { code, ...sideOnly } = side;
+  await answerJson(page, [
+    {
+      path: '^/api/projects/[^/]+/connection$',
+      body: { ...sideOnly, code: code ?? sideOnly },
+    },
+  ]);
+}
+
+test.describe('BR-8: a connection that is not ready turns Webhook off on both sections', () => {
+  test('BR-8: the switcher shows on Repository and Board with Webhook disabled, an (i) beside it, and Polling selectable', async ({
     page,
   }) => {
-    await open(page, 'webhook-pending');
+    await seedShell(page, 'webhookMixed');
+    await answerTwoConnections(page, false);
+    await seedLists(page, NO_RUNS_IN_PROGRESS);
+    await page.goto(REPO_BOARD);
 
-    await expect(section(page, 'Board').getByText('Setting up the webhook', { exact: true })).toBeVisible();
+    for (const side of ['Repository', 'Board'] as const) {
+      await expect(triggerMode(page, side)).toBeVisible();
+      await expect(modeOf(page, side, 'Webhook')).toBeDisabled();
+      await expect(modeOf(page, side, 'Polling')).toBeEnabled();
+      await expect(modeOf(page, side, 'Polling')).toBeChecked();
+      await expect(whyOff(page, side)).toBeVisible();
+    }
+  });
+
+  test('BR-8: Polling can be picked and saved while Webhook stays off', async ({ page }) => {
+    await openShell(page, 'webhookNotReadyPolling');
+    await modeOf(page, 'Board', 'Polling').click();
+
+    await expect(modeOf(page, 'Board', 'Polling')).toBeChecked();
+    await expect(modeOf(page, 'Board', 'Webhook')).toBeDisabled();
+  });
+});
+
+test.describe('BR-9: the (i) explains how to set up the webhook', () => {
+  test('BR-9: hovering the (i) shows the tip that points to Configure webhook', async ({ page }) => {
+    await openShell(page, 'webhookNotReadyPolling');
+    await whyOff(page, 'Board').hover();
+
+    await expect(tip(page)).toBeVisible();
+  });
+
+  test('BR-9: keyboard focus on the (i) shows the tip, and Escape closes it', async ({ page }) => {
+    await openShell(page, 'webhookNotReadyPolling');
+    await whyOff(page, 'Board').focus();
+    await expect(tip(page)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(tip(page)).toHaveCount(0);
+    await expect(whyOff(page, 'Board')).toBeFocused();
+  });
+
+  test('BR-9: a tap on the (i) shows the tip', async ({ page }) => {
+    await openShell(page, 'webhookNotReadyPolling');
+    await whyOff(page, 'Board').click();
+
+    await expect(tip(page)).toBeVisible();
+  });
+});
+
+test.describe('BR-10 and BR-14: a saved Webhook on a connection that is not ready', () => {
+  test('BR-10: the switcher still shows, the warning names the reason, and Polling can be picked', async ({ page }) => {
+    await openShell(page, 'webhookMissing');
+
+    await expect(triggerMode(page, 'Board')).toBeVisible();
+    await expect(modeOf(page, 'Board', 'Webhook')).toBeChecked();
+    await expect(modeOf(page, 'Board', 'Webhook')).toBeDisabled();
+    await expect(section(page, 'Board').getByText('GitHub: hook is not working')).toBeVisible();
+    await expect(section(page, 'Board').getByText(/Comments on this board do not start runs\./)).toBeVisible();
+
+    await modeOf(page, 'Board', 'Polling').click();
+    await expect(modeOf(page, 'Board', 'Polling')).toBeChecked();
+    await expect(section(page, 'Board').getByText(/hook is not working/)).toHaveCount(0);
+  });
+
+  test('BR-14: Switch to polling saves Polling and clears the warning', async ({ page }) => {
+    await openShell(page, 'webhookMissing');
+    const board = section(page, 'Board');
+    await board.getByRole('button', { name: 'Switch to polling' }).click();
+
+    await expect(modeOf(page, 'Board', 'Polling')).toBeChecked();
+    await expect(board.getByText(/hook is not working/)).toHaveCount(0);
+    await expect(board.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
+  });
+});
+
+test.describe('BR-11: a ready connection offers both modes', () => {
+  test('BR-11: Webhook and Polling are both enabled on both sections, with no (i) and no warning', async ({ page }) => {
+    await seedShell(page, 'webhookMixed');
+    await answerTwoConnections(page, true);
+    await seedLists(page, NO_RUNS_IN_PROGRESS);
+    await page.goto(REPO_BOARD);
+
+    for (const side of ['Repository', 'Board'] as const) {
+      await expect(modeOf(page, side, 'Webhook')).toBeEnabled();
+      await expect(modeOf(page, side, 'Polling')).toBeEnabled();
+      await expect(whyOff(page, side)).toHaveCount(0);
+    }
     await expect(page.getByText(/hook is not working/)).toHaveCount(0);
   });
+});
 
-  test('TC-41.2: a side not registered shows "hook is not working" with the reason, Register again and Switch to polling', async ({
+test.describe('BR-13: a connection shared by both sections', () => {
+  test('BR-13: one switcher covers both, the hint says the change applies to both, and both sides follow it', async ({
     page,
   }) => {
-    await open(page, 'webhook-failing');
+    await open(page, 'webhook-ready');
 
-    const sec = section(page, 'Board');
-    await expect(sec.getByText('GitHub: hook is not working')).toBeVisible();
-    await expect(sec.getByText(/Comments on this board do not start runs\./)).toBeVisible();
-    await expect(sec.getByText(/cannot add webhooks to this board/i)).toBeVisible();
-    await expect(sec.getByRole('button', { name: 'Register again' })).toBeVisible();
-    await expect(sec.getByRole('button', { name: 'Switch to polling' })).toBeVisible();
+    await expect(
+      page.getByText('Repository and board share this connection, so the change applies to both.'),
+    ).toBeVisible();
+    // The shared connection has one mode control, in Board; Repository has none of its own.
+    await expect(triggerMode(page, 'Repository')).toHaveCount(0);
+    await expect(modeOf(page, 'Board', 'Webhook')).toBeChecked();
+    const menu = page.getByRole('navigation', { name: 'Project menu' });
+    await expect(menu.getByRole('region', { name: 'Repository' })).not.toContainText('Polling');
+
+    await modeOf(page, 'Board', 'Polling').click();
+
+    await expect(modeOf(page, 'Board', 'Polling')).toBeChecked();
+    // The Repository side is on Polling too.
+    await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Polling every');
+  });
+});
+
+test.describe('BR-23: a reader without connection:create sees the state and cannot change it', () => {
+  const READ_PERMISSIONS = ['project:read', 'run:read', 'agent:read', 'connection:read', 'setup:read'] as const;
+
+  async function signInReadOnly(page: Page): Promise<void> {
+    await answerJson(page, [
+      {
+        path: '/me/access$',
+        body: {
+          userId: ids.user.alice,
+          platformAdmin: false,
+          assignments: [
+            {
+              roleKey: 'agent-reader',
+              scope: { type: 'org' },
+              permissions: READ_PERMISSIONS.map((permission) => ({ permission, condition: 'any' })),
+            },
+          ],
+        },
+      },
+    ]);
+  }
+
+  test('BR-23: a not-ready connection reads as text with "Webhook is not ready.", no control, no dialog link', async ({
+    page,
+  }) => {
+    await signInReadOnly(page);
+    await openShell(page, 'webhookMissing');
+
+    const board = section(page, 'Board');
+    await expect(board.getByText('Webhook', { exact: true })).toBeVisible();
+    await expect(board.getByText('Webhook is not ready.')).toBeVisible();
+    await expect(page.getByRole('radiogroup')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
+    await expect(page.getByText('Configure webhook')).toHaveCount(0);
   });
 
-  test('TC-41.3: Register again, accepted by the provider, clears the warning', async ({ page }) => {
-    await open(page, 'webhook-failing');
-    const sec = section(page, 'Board');
-    await sec.getByRole('button', { name: 'Register again' }).click();
+  test('BR-23: a ready connection reads as text without the not-ready line', async ({ page }) => {
+    await signInReadOnly(page);
+    await openShell(page, 'webhookReady');
 
-    await expect(sec.getByText(/hook is not working/)).toHaveCount(0);
-  });
-
-  test('TC-41.4: Register again, refused by the provider, keeps the warning and shows the reason', async ({ page }) => {
-    const reason = 'GitHub refused to add the webhook: the App lacks the permission.';
-    await answerRequest(page, {
-      method: 'POST',
-      path: `/api/projects/${INVOICER_API}/connection/poll$`,
-      times: 1,
-      problem: { status: 409, title: 'Check refused', detail: reason },
-    });
-    await open(page, 'webhook-failing');
-    const sec = section(page, 'Board');
-    await sec.getByRole('button', { name: 'Register again' }).click();
-
-    await expect(sec.getByText(reason)).toBeVisible();
-    await expect(sec.getByText('GitHub: hook is not working')).toBeVisible();
-    await expect(sec.getByText(/cannot add webhooks to this board/i)).toBeVisible();
-  });
-
-  test('TC-41.5: Switch to polling shows Polling mode and clears the warning', async ({ page }) => {
-    await open(page, 'webhook-failing');
-    const sec = section(page, 'Board');
-    await sec.getByRole('button', { name: 'Switch to polling' }).click();
-
-    await expect(triggerMode(page, 'Board').getByRole('radio', { name: 'Polling' })).toBeChecked();
-    await expect(sec.getByText(/hook is not working/)).toHaveCount(0);
+    await expect(section(page, 'Board').getByText('Webhook', { exact: true })).toBeVisible();
+    await expect(page.getByText('Webhook is not ready.')).toHaveCount(0);
+    await expect(page.getByRole('radiogroup')).toHaveCount(0);
   });
 });
 

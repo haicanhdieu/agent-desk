@@ -10,6 +10,7 @@ const base = {
   connect: [],
   intake: ['webhook', 'polling'],
   webhookTip: null,
+  webhookSetup: null,
   docsUrl: null,
 };
 
@@ -120,6 +121,25 @@ describe('ProviderDto webhook tip and docs link', () => {
     expect(ok('https://docs.example.com/connect-trello.md')).toBe(true);
     expect(ok('http://docs.example.com/x')).toBe(false);
     expect(ok('/docs/x')).toBe(false);
+  });
+});
+
+describe('ProviderDto webhookSetup', () => {
+  const ok = (webhookSetup: unknown) => ProviderDto.safeParse({ ...base, id: 'x1', webhookSetup }).success;
+
+  it('is null or a setup with values, steps and usesSecret', () => {
+    expect(ok(null)).toBe(true);
+    expect(
+      ok({ values: [{ label: 'Content type', value: 'application/json' }], steps: ['Add it.'], usesSecret: true }),
+    ).toBe(true);
+    expect(ok({ values: [], steps: [], usesSecret: false })).toBe(true);
+  });
+
+  it('is required, and each part is required', () => {
+    const { webhookSetup: _w, ...rest } = base;
+    expect(ProviderDto.safeParse({ ...rest, id: 'x1' }).success).toBe(false);
+    expect(ok({ values: [], steps: [] })).toBe(false);
+    expect(ok({ values: [{ label: 'x' }], steps: [], usesSecret: true })).toBe(false);
   });
 });
 

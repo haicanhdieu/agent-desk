@@ -247,7 +247,8 @@ describe('the connect flow and the list (BR-3, BR-16, BR-49)', () => {
     expect((await listOf(c.owner, c.p1)).map((i) => i.id)).toEqual([id]);
     expect(await rowsOf(c.orgId)).toEqual([{ id, owner: c.p1, status: 'active' }]);
     expect(await host.readConnectSetup(c.orgId, c.p1, 'fake')).toBeNull();
-    expect(await host.webhookSecret(c.orgId, id)).toMatch(/^[0-9a-f]{64}$/);
+    // Connect saves no random secret: a person sets it in the Configure webhook dialog.
+    expect(await host.webhookSecret(c.orgId, id)).toBeNull();
   });
 
   it('a provider that refuses the redirect lands back on Connections with connectError, and saves nothing', async () => {
@@ -269,8 +270,10 @@ describe('the connect flow and the list (BR-3, BR-16, BR-49)', () => {
   it('a reconnect keeps the connection webhook secret', async () => {
     const c = await buildCast('cn-secret');
     const id = connectionOf(await connectApp(c.owner, c.p1));
+    expect(await host.webhookSecret(c.orgId, id)).toBeNull();
+    await host.setWebhookSecret(c.orgId, id, 'a-good-secret-of-16-chars');
     const first = await host.webhookSecret(c.orgId, id);
-    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(first).toBe('a-good-secret-of-16-chars');
     expect(connectionOf(await connectApp(c.owner, c.p1, { connectionId: id }))).toBe(id);
     expect(await host.webhookSecret(c.orgId, id)).toBe(first);
   });
@@ -865,6 +868,7 @@ describe('disconnect (BR-8, BR-20, BR-21, BR-45)', () => {
     async (status) => {
       const c = await buildCast(`cn-d-${status}`);
       const both = connectionOf(await connectApp(c.owner, c.p1));
+      await host.setWebhookSecret(c.orgId, both, 'a-good-secret-of-16-chars');
       await api('PATCH', base(c.p1), c.owner, { repository: { connectionId: both, path: 'dev/demo' } });
       const [agent] = await sql<{ id: string }>(c.orgId, 'select id from agents where project_id = $1', [c.p1]);
       await sql(
