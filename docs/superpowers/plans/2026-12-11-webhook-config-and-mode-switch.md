@@ -276,11 +276,11 @@ graph LR
 - Consumes: Task 4 `webhookReadyOf`; Task 1 DTOs and `WEBHOOK_NOT_CONFIGURED`.
 - Produces: `PATCH /api/projects/:projectId` returns 400 `webhook_not_configured` naming the side's field when a side moves to webhook on a not-ready connection (Webhook to Polling and keeping an existing webhook side are allowed); `POST .../connection/poll` has no Register-again branch and returns 409 "switch to polling to check on demand" on a webhook side; trigger view returns `webhookReady` and no `delivery` or `registration`.
 
-- [ ] **Step 1: Write failing tests** in `projects.int.test.ts`: 400 on Polling to Webhook when not ready (repo and board), unchanged mode; 200 when ready; saved Webhook on not-ready keeps and can go to polling; poll 409; zero provider calls; admin on P1 gets nothing in P2.
-- [ ] **Step 2: Run**; expected FAIL.
-- [ ] **Step 3: Implement** the changes and drop registration code paths.
-- [ ] **Step 4: Run** `projects.int.test.ts` and API typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(api): require configured webhook to switch a side to webhook`.
+- [x] **Step 1: Write failing tests** in `projects.int.test.ts`: 400 on Polling to Webhook when not ready (repo and board), unchanged mode; 200 when ready; saved Webhook on not-ready keeps and can go to polling; poll 409; zero provider calls; admin on P1 gets nothing in P2.
+- [x] **Step 2: Run**; expected FAIL.
+- [x] **Step 3: Implement** the changes and drop registration code paths.
+- [x] **Step 4: Run** `projects.int.test.ts` and API typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(api): require configured webhook to switch a side to webhook`.
 
 ### Task 8: Worker stops webhook checks
 

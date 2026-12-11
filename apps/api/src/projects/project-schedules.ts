@@ -4,7 +4,6 @@ import {
   ScheduleNotFoundError,
   ScheduleOverlapPolicy,
   WorkflowExecutionAlreadyStartedError,
-  WorkflowIdConflictPolicy,
   WorkflowNotFoundError,
   type Client,
   type ScheduleOptions,
@@ -17,7 +16,6 @@ import {
   pollFinalWorkflowId,
   pollNowWorkflowId,
   pollScheduleId,
-  webhookCheckWorkflowId,
 } from '@agentdesk/core';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 
@@ -99,16 +97,6 @@ export class ProjectSchedules {
       workflowId: pollFinalWorkflowId(projectId, side),
       taskQueue: TASK_QUEUE,
       args: [{ orgId, projectId, finalSides: [side] }],
-    });
-  }
-
-  /** Starts the check of a connection's webhook paths; a check already running for it is replaced. */
-  async startWebhookCheck(orgId: string, connectionId: string): Promise<void> {
-    await this.client.workflow.start(WORKFLOW.webhookCheck, {
-      workflowId: webhookCheckWorkflowId(connectionId),
-      workflowIdConflictPolicy: WorkflowIdConflictPolicy.TERMINATE_EXISTING,
-      taskQueue: TASK_QUEUE,
-      args: [{ orgId, connectionId }],
     });
   }
 

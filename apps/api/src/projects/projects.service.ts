@@ -11,7 +11,6 @@ import {
   projects,
   resourceAllocations,
   runs,
-  webhookTargets,
   withOrg,
   type Db,
   type Tx,
@@ -24,7 +23,7 @@ import {
   pageWindow,
   toPage,
   TriggerMode,
-  WebhookReason,
+  WEBHOOK_NOT_CONFIGURED,
   visibleProjects,
   type AllocationLimits,
   type ConnectionHealth,
@@ -39,6 +38,7 @@ import {
   type TicketSide,
   type TriggerSideDto,
   type UpdateProjectRequest,
+  type WebhookReadyDto,
 } from '@agentdesk/contracts';
 import type { OrgContext } from '../auth/org-context';
 import {
@@ -56,16 +56,10 @@ import {
   connectionHealth,
   ConnectionUnavailableError,
   loadAccess,
-  registerWebhookPath,
-  sideRegistrationOf,
-  systemClock,
-  targetOutcomeOf,
   triggerModesOf,
-  webhookDeliveryOf,
-  webhookFactsOf,
-  webhookReasonOf,
+  webhookReadyOf,
   type BoundConnection,
-  type WebhookRegistrationOutcome,
+  type InstalledProvider,
   type PluginHost,
   type SecretStore,
 } from '@agentdesk/core';
@@ -159,30 +153,39 @@ function resolveSides(
   };
 }
 
-/** A side saved as Webhook: where its hook goes. */
-interface WebhookTarget {
-  side: TicketSide;
-  bound: BoundConnection;
-  path: string;
-}
-
-/** A save-time problem entry: the side's pointer and the reason code, never provider text. */
+/** A save-time problem entry: the side's pointer and the machine code, never provider text. */
 interface WebhookIssue extends ValidationIssue {
-  reason?: WebhookReason;
-  retryAfterSeconds?: number;
+  reason: typeof WEBHOOK_NOT_CONFIGURED;
 }
 
-function webhookProblem(side: TicketSide, detail: string, reason: WebhookReason | null, retryAfter?: number) {
+/** The 400 for switching a side to Webhook on a connection that cannot take it yet (ADR-0053). */
+function webhookNotConfigured(side: TicketSide, ready: WebhookReadyDto): ValidationProblemException {
   const issue: WebhookIssue = {
     pointer: side === 'board' ? '/triggerMode' : '/codeTriggerMode',
-    detail,
-    ...(reason ? { reason } : {}),
-    ...(retryAfter === undefined ? {} : { retryAfterSeconds: retryAfter }),
+    detail:
+      ready.reason === 'deployment_not_ready'
+        ? 'Webhooks are not set up on this deployment. Use Polling.'
+        : 'Webhook is not configured for this connection yet. Configure it first, or use Polling.',
+    reason: WEBHOOK_NOT_CONFIGURED,
   };
   return new ValidationProblemException([issue]);
 }
 
-/** Whether the connection offers the capability and the installed plugin serves it. */
+/**
+ * Whether a connection can take Webhook now: its plugin takes webhooks, the deployment is ready for them (the
+ * plugin's own say, when it has one) and the webhook was configured by hand.
+ */
+function webhookReadyFor(
+  conn: { webhookConfiguredAt: Date | null } | undefined,
+  provider: InstalledProvider | null | undefined,
+): WebhookReadyDto {
+  const available =
+    provider != null &&
+    provider.manifest.intake.includes('webhook') &&
+    (provider.runtime().webhook?.deploymentReady?.() ?? true);
+  return webhookReadyOf({ available, configuredAt: conn?.webhookConfiguredAt ?? null });
+}
+
 /** Strict `owner/name`: two segments of [A-Za-z0-9._-], none of them '.' or '..'. */
 export function assertRepoPathShape(repoPath: string, pointer = '/repoPath'): void {
   const parts = repoPath.split('/');
@@ -684,85 +687,6 @@ export class ProjectsService {
     return this.dtoOf(row, ctx);
   }
 
-  /**
-   * Checks that Webhook can be saved for this path, from the connection's delivery method, the deployment and what was
-   * last recorded for the path. Answers 400 (pointer and reason) when it cannot, before any plugin call. True when the
-   * plugin must register a hook for the path; false for an app-level connection, which needs none.
-   */
-  private async assertWebhookOffered(orgId: string, target: WebhookTarget): Promise<boolean> {
-    const { bound, path, side } = target;
-    const provider = bound.provider;
-    if (!provider) throw webhookProblem(side, 'Webhook is not available on this connection', null);
-    const methodId: unknown = bound.row.config['method'];
-    const method = provider.manifest.connect.find((m) => m.id === methodId);
-    const delivery = webhookDeliveryOf(
-      provider,
-      method ? { kind: method.kind, actsAsPerson: method.actsAsPerson } : null,
-    );
-    const known = await withOrg(this.db, orgId, async (tx) => {
-      const [conn] = await tx
-        .select({ reason: connections.webhookReason })
-        .from(connections)
-        .where(and(eq(connections.id, bound.row.id), eq(connections.orgId, orgId)))
-        .limit(1);
-      const rows = await tx
-        .select()
-        .from(webhookTargets)
-        .where(and(eq(webhookTargets.connectionId, bound.row.id), inArray(webhookTargets.path, [path, ''])));
-      return { connectionReason: conn?.reason ?? null, stored: rows.find((r) => r.path === path) ?? rows[0] ?? null };
-    });
-    const { modes, webhookReason } = triggerModesOf({
-      intake: provider.manifest.intake,
-      delivery,
-      deploymentReady: provider.runtime().webhook?.deploymentReady?.() ?? false,
-      connectionReason: webhookReasonOf(known.connectionReason),
-      target: known.stored ? targetOutcomeOf(known.stored) : null,
-    });
-    if (!modes.includes('webhook')) throw webhookProblem(side, 'Webhook is not available here', webhookReason);
-    return delivery === 'per_target';
-  }
-
-  /**
-   * Makes every side saved as Webhook ready to receive: refuses (400) any that cannot offer it, then registers a hook
-   * for each path on a per-target connection, outside any transaction and before anything is written. Account-scope
-   * registration covers every path of its connection, so it is made once. The first failing reason answers.
-   */
-  private async registerWebhooks(orgId: string, targets: WebhookTarget[]): Promise<number> {
-    const distinct = targets.filter(
-      (t, i) => targets.findIndex((o) => o.bound.row.id === t.bound.row.id && o.path === t.path) === i,
-    );
-    const needsHook: WebhookTarget[] = [];
-    for (const target of distinct) {
-      if (await this.assertWebhookOffered(orgId, target)) needsHook.push(target);
-    }
-    const covered = new Set<string>();
-    for (const target of needsHook) {
-      const connectionId = target.bound.row.id;
-      if (covered.has(connectionId)) continue;
-      let outcome: WebhookRegistrationOutcome;
-      try {
-        outcome = await registerWebhookPath(
-          {
-            db: this.db,
-            host: this.host,
-            publicOrigin: this.config.PUBLIC_ORIGIN,
-            clock: systemClock,
-            log: { info: (fields, message) => this.logger.log(`${message} ${JSON.stringify(fields)}`) },
-          },
-          { orgId, connectionId, path: target.path },
-        );
-      } catch (err) {
-        if (err instanceof ConnectionUnavailableError) throw new NotFoundException('Connection not found');
-        throw err;
-      }
-      if (outcome.status !== 'registered') {
-        throw webhookProblem(target.side, 'Webhook could not be registered', outcome.reason, outcome.retryAfterSeconds);
-      }
-      if (outcome.scope === 'account') covered.add(connectionId);
-    }
-    return needsHook.length;
-  }
-
   /** Refuses 409 before any provider call when a set side would change (a switch or a clear) with a run in progress. */
   private async assertNoRunBlocksSides(orgId: string, projectId: string, targets: SideTargets): Promise<void> {
     const inProgress = await withOrg(this.db, orgId, async (tx) => {
@@ -774,17 +698,17 @@ export class ProjectsService {
   }
 
   /** The Webhook part of an update: the sides the body saves as Webhook, on the project's own connections and paths. */
-  private async registerForUpdate(
+  private async assertWebhookReadyForUpdate(
     orgId: string,
     projectId: string,
     body: UpdateProjectRequest,
     targets: SideTargets,
   ): Promise<void> {
     const current = await withOrg(this.db, orgId, (tx) => this.load(tx, projectId));
-    // The row as it will be once the named sides are applied: its connections decide the hooks to register.
+    // The row as it will be once the named sides are applied: its connections decide what must be ready.
     const row = withSides(current, targets);
     const same = sharesConnection(row);
-    // Refuses a code value that differs from the board's on one connection, before any plugin call.
+    // Refuses a code value that differs from the board's on one connection.
     const sides = resolveSides(same, sidesOf(row), body);
     // A side that is set or switched in this save must be able to run on the mode it ends up with.
     for (const side of ['board', 'code'] as const) {
@@ -798,27 +722,48 @@ export class ProjectsService {
         );
       }
     }
-    const boardSet = targets.board !== undefined && targets.board !== null;
-    const codeSet = targets.code !== undefined && targets.code !== null;
-    const boardSaved = body.triggerMode === 'webhook' || (boardSet && sides.board.mode === 'webhook');
-    const codeSaved = same
-      ? boardSaved || (codeSet && sides.board.mode === 'webhook')
-      : body.codeTriggerMode === 'webhook' || (codeSet && sides.code.mode === 'webhook');
-    if (!boardSaved && !codeSaved) return;
-    const toRegister: WebhookTarget[] = [];
-    if (boardSaved) {
-      if (row.boardConnectionId === null) throw new NotFoundException('Connection not found');
-      const bound = targets.board?.bound ?? (await this.host.load(orgId, row.boardConnectionId));
-      if (!bound) throw new NotFoundException('Connection not found');
-      toRegister.push({ side: 'board', bound, path: row.boardPath || row.repoPath });
+    // Only a side that moves TO Webhook needs a ready connection: a side already saved as Webhook on the same
+    // connection keeps delivering whether or not it is ready, and leaving Webhook is always allowed.
+    const before = sidesOf(current);
+    const connectionOf = (r: ProjectRow, side: TicketSide) =>
+      side === 'board' ? r.boardConnectionId : r.codeConnectionId;
+    const enters = (side: TicketSide) =>
+      sides[side].mode === 'webhook' &&
+      (before[side].mode !== 'webhook' || connectionOf(current, side) !== connectionOf(row, side));
+    // One connection for both sides: one check, named after the board side.
+    const toCheck = (same ? (['board'] as const) : (['board', 'code'] as const)).filter(
+      (side) => enters(side) || (same && side === 'board' && enters('code')),
+    );
+    if (toCheck.length === 0) return;
+    const wanted = toCheck.map((side) => {
+      const connectionId = connectionOf(row, side);
+      if (connectionId === null) throw new NotFoundException('Connection not found');
+      return { side, connectionId };
+    });
+    const found = await withOrg(this.db, orgId, (tx) =>
+      tx
+        .select({
+          id: connections.id,
+          provider: connections.provider,
+          webhookConfiguredAt: connections.webhookConfiguredAt,
+        })
+        .from(connections)
+        .where(
+          and(
+            eq(connections.orgId, orgId),
+            inArray(
+              connections.id,
+              wanted.map((w) => w.connectionId),
+            ),
+          ),
+        ),
+    );
+    for (const { side, connectionId } of wanted) {
+      const conn = found.find((c) => c.id === connectionId);
+      if (!conn) throw new NotFoundException('Connection not found');
+      const ready = webhookReadyFor(conn, this.host.registry.get(conn.provider));
+      if (!ready.ready) throw webhookNotConfigured(side, ready);
     }
-    if (codeSaved) {
-      if (row.codeConnectionId === null) throw new NotFoundException('Connection not found');
-      const bound = targets.code?.bound ?? (await this.host.load(orgId, row.codeConnectionId));
-      if (!bound) throw new NotFoundException('Connection not found');
-      toRegister.push({ side: 'code', bound, path: row.repoPath });
-    }
-    await this.registerWebhooks(orgId, toRegister);
   }
 
   /**
@@ -953,8 +898,8 @@ export class ProjectsService {
     // A refused switch changes nothing (BR-20): the cheap run check comes before the hook is registered at the
     // provider. The locked re-check in the transaction below stays the authority.
     if (touchesSides) await this.assertNoRunBlocksSides(org.orgId, projectId, targets);
-    // A side saved as Webhook gets its hook first, outside any transaction; a refusal writes nothing.
-    if (touchesTrigger || touchesSides) await this.registerForUpdate(org.orgId, projectId, body, targets);
+    // A side that moves to Webhook needs a ready connection (ADR-0053); a refusal writes nothing.
+    if (touchesTrigger || touchesSides) await this.assertWebhookReadyForUpdate(org.orgId, projectId, body, targets);
     const { before, after, ctx, changedSides } = await withOrg(this.db, org.orgId, async (tx) => {
       // FOR UPDATE: the forward-only setupStep check below must not race a concurrent PATCH, and a run create (which
       // takes the same lock) cannot slip between the in-progress count and the side change.
@@ -1120,30 +1065,6 @@ export class ProjectsService {
     await tx
       .delete(pollCursors)
       .where(and(eq(pollCursors.orgId, orgId), eq(pollCursors.projectId, projectId), inArray(pollCursors.side, stale)));
-    // The hook row of a cleared side, unless the side that stays still uses the same connection and path.
-    const target = (row: ProjectRow, side: TicketSide) =>
-      side === 'code'
-        ? row.codeConnectionId === null
-          ? null
-          : { connectionId: row.codeConnectionId, path: row.repoPath }
-        : row.boardConnectionId === null
-          ? null
-          : { connectionId: row.boardConnectionId, path: row.boardPath || row.repoPath };
-    const keep = [target(after, 'code'), target(after, 'board')];
-    for (const side of sides) {
-      const gone = target(before, side);
-      if (!gone) continue;
-      if (keep.some((k) => k && k.connectionId === gone.connectionId && k.path === gone.path)) continue;
-      await tx
-        .delete(webhookTargets)
-        .where(
-          and(
-            eq(webhookTargets.orgId, orgId),
-            eq(webhookTargets.connectionId, gone.connectionId),
-            eq(webhookTargets.path, gone.path),
-          ),
-        );
-    }
   }
 
   /** Re-syncs the poll schedule from the project's stored sides, after the commit that changed them (best effort). */
@@ -1269,26 +1190,15 @@ export class ProjectsService {
       return {
         mode: setting.mode,
         modes: [setting.mode],
-        registration: { status: 'not_applicable', reason: null, checkedAt: null },
+        webhookReady: { ready: false, reason: 'not_configured' },
         webhook: null,
         polling: null,
       };
     }
-    const path = side === 'board' ? row.boardPath || row.repoPath : row.repoPath;
     const [conn] = await tx.select().from(connections).where(eq(connections.id, connectionId)).limit(1);
     const provider = conn ? this.host.registry.get(conn.provider) : undefined;
-    const facts = webhookFactsOf(conn, provider);
-    const targets = await tx
-      .select()
-      .from(webhookTargets)
-      .where(and(eq(webhookTargets.connectionId, connectionId), inArray(webhookTargets.path, [path, ''])));
-    const target = targets.find((r) => r.path === path) ?? targets[0] ?? null;
-    const { modes } = triggerModesOf({
-      intake: provider?.manifest.intake ?? [],
-      ...facts,
-      target: target ? targetOutcomeOf(target) : null,
-    });
-    const registration = sideRegistrationOf({ mode: setting.mode, ...facts, target });
+    const modes = triggerModesOf({ intake: provider?.manifest.intake ?? [] });
+    const webhookReady = webhookReadyFor(conn, provider);
     if (setting.mode === 'webhook') {
       // Events from before the side was recorded have no side: they count for the board.
       const sideFilter = oneConnection
@@ -1305,8 +1215,7 @@ export class ProjectsService {
       return {
         mode: setting.mode,
         modes,
-        delivery: facts.delivery,
-        registration,
+        webhookReady,
         webhook: { lastEventAt: last?.at.toISOString() ?? null, lastEventAction: last?.action ?? null },
         polling: null,
       };
@@ -1322,8 +1231,7 @@ export class ProjectsService {
     return {
       mode: setting.mode,
       modes,
-      delivery: facts.delivery,
-      registration,
+      webhookReady,
       webhook: null,
       polling: {
         intervalSeconds,
@@ -1341,7 +1249,7 @@ export class ProjectsService {
    * The poll itself runs on the worker; its result shows up in `connection`. The guard has already checked `run:create` on the project.
    */
   async pollNow(org: OrgContext, projectId: string): Promise<void> {
-    const { refusal, hooks, polling } = await withOrg(this.db, org.orgId, async (tx) => {
+    const { refusal } = await withOrg(this.db, org.orgId, async (tx) => {
       await assertProjectVisible(tx, projectId);
       const row = await this.load(tx, projectId);
       const settings = sidesOf(row);
@@ -1350,24 +1258,10 @@ export class ProjectsService {
         row.codeConnectionId === row.boardConnectionId ? (['board'] as const) : (['board', 'code'] as const)
       ).filter((s) => sideIsSet(row, s));
       const pollSides = sides.filter((s) => settings[s].mode === 'polling');
-      // "Register again": a Webhook side whose hook is missing or not registered gets its hook registered again.
-      const hooks: { side: TicketSide; connectionId: string; path: string }[] = [];
-      for (const side of sides.filter((s) => settings[s].mode === 'webhook')) {
-        const connectionId = (side === 'board' ? row.boardConnectionId : row.codeConnectionId) ?? '';
-        const path = side === 'board' ? row.boardPath || row.repoPath : row.repoPath;
-        const [target] = await tx
-          .select({ status: webhookTargets.status })
-          .from(webhookTargets)
-          .where(and(eq(webhookTargets.connectionId, connectionId), eq(webhookTargets.path, path)))
-          .limit(1);
-        if (target?.status !== 'registered') hooks.push({ side, connectionId, path });
-      }
-      // Nothing to poll and no hook to register: nothing to do on demand.
-      if (pollSides.length === 0 && hooks.length === 0) {
-        return { refusal: pollRefusal('webhook', undefined, new Date()), hooks, polling: false };
-      }
+      // A Webhook side has nothing to check on demand: only a Polling side can be polled now.
+      if (pollSides.length === 0) return { refusal: pollRefusal('webhook', undefined, new Date()) };
       const refusals: string[] = [];
-      let due = pollSides.length === 0;
+      let due = false;
       for (const side of pollSides) {
         const [cursor] = await tx.select().from(pollCursors).where(sideCursor(projectId, side)).limit(1);
         const refused = pollRefusal('polling', cursor, new Date());
@@ -1375,36 +1269,9 @@ export class ProjectsService {
         if (!refused) due = true;
         else refusals.push(refused);
       }
-      // A registered hook is a success on its own; a poll refusal only counts when no hook is registered.
-      return {
-        refusal: due || hooks.length > 0 ? undefined : refusals[0],
-        hooks,
-        polling: pollSides.length > 0 && due,
-      };
+      return { refusal: due ? undefined : refusals[0] };
     });
     if (refusal) throw new ConflictException(refusal);
-    if (hooks.length > 0) {
-      const targets: WebhookTarget[] = [];
-      for (const hook of hooks) {
-        const bound = await this.host.load(org.orgId, hook.connectionId);
-        if (!bound) throw new NotFoundException('Connection not found');
-        targets.push({ side: hook.side, bound, path: hook.path });
-      }
-      try {
-        // A connection that delivers for the whole account has no hook of its own to register.
-        const attempted = await this.registerWebhooks(org.orgId, targets);
-        if (attempted === 0 && !polling) throw new ConflictException(pollRefusal('webhook', undefined, new Date()));
-      } catch (err) {
-        // The provider's refusal reason, as a 409 (the Check now answer), not the 400 of a settings save.
-        if (!(err instanceof ValidationProblemException)) throw err;
-        const issue = err.issues[0];
-        const reason = issue && 'reason' in issue && typeof issue.reason === 'string' ? issue.reason : null;
-        throw new ConflictException(
-          issue ? `${issue.detail}${reason ? ` (${reason})` : ''}.` : 'Webhook could not be registered.',
-        );
-      }
-    }
-    if (!polling) return;
     try {
       await this.schedules.startManualPoll(org.orgId, projectId);
     } catch (err) {
