@@ -660,8 +660,7 @@ describe('deploymentReady', () => {
     return part;
   };
 
-  it('github: deploymentReady is false, there is no deployment-wide secret', () => {
-    expect(webhookOf({ GITHUB_WEBHOOK_SECRET: 'whsec' }).deploymentReady?.()).toBe(false);
-    expect(webhookOf({}).deploymentReady?.()).toBe(false);
+  it('github: deploymentReady is true, each project brings its own webhook secret', () => {
+    expect(webhookOf({}).deploymentReady?.()).toBe(true);
   });
 });

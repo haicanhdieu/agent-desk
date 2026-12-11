@@ -94,9 +94,10 @@ export function parseIssueComment(
 
 export function createWebhookPart(): WebhookPart {
   return {
-    // Every project has its own App and webhook secret: there is no deployment-wide secret to verify against.
+    // Every project has its own App and webhook secret, so the operator has nothing to set up. Deliveries are verified
+    // on the per-connection route; the deployment-wide route has no secret and still rejects them.
     deploymentReady() {
-      return false;
+      return true;
     },
     verifyWebhook({ headers, rawBody, secret }) {
       const sig = headerValue(headers, 'x-hub-signature-256');

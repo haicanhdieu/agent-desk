@@ -196,6 +196,13 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
     expect(await listOf(o)).toMatchObject([{ accountName: 'me', health: 'working' }]);
   });
 
+  it('an App connection offers Webhook: the deployment has nothing to set up', async () => {
+    const o = await owner();
+    const cb = await connectApp(o, '11', 'good-code', { ...SETUP, webhookSecret: 'hook-secret' });
+    expect(cb.statusCode, cb.body).toBe(302);
+    expect(await listOf(o)).toMatchObject([{ webhook: { delivery: 'app_level', available: true, reason: null } }]);
+  });
+
   it('connecting registers no webhook at the provider (BR-4)', async () => {
     const o = await owner();
     const cb = await connectApp(o, '11');
