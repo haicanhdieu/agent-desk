@@ -165,11 +165,11 @@ graph LR
 
 - Produces: `connections.webhookConfiguredAt: timestamp with tz, nullable` (column `webhook_configured_at`); backfill sets it to `now()` for connections with a `webhook_targets` row of status `registered`.
 
-- [ ] **Step 1: Write failing tests** in `migrate.int.test.ts`: App connection with no row gives null; token connection with a `registered` row gets a value; connection with a failed or no row gives null. Add an RLS leak case in `rls.int.test.ts` (org B cannot read org A's value).
-- [ ] **Step 2: Run** the db int tests (see `docs/runbooks/tests-and-e2e.md`); expected FAIL.
-- [ ] **Step 3: Implement** the schema column, generate migration 0069 with the repo's drizzle workflow (journal and snapshot), and add the backfill `UPDATE`.
-- [ ] **Step 4: Run** the db int tests; expected PASS.
-- [ ] **Step 5: Commit** `feat(db): add connections.webhook_configured_at`.
+- [x] **Step 1: Write failing tests** in `migrate.int.test.ts`: App connection with no row gives null; token connection with a `registered` row gets a value; connection with a failed or no row gives null. Add an RLS leak case in `rls.int.test.ts` (org B cannot read org A's value).
+- [x] **Step 2: Run** the db int tests (see `docs/runbooks/tests-and-e2e.md`); expected FAIL.
+- [x] **Step 3: Implement** the schema column, generate migration 0069 with the repo's drizzle workflow (journal and snapshot), and add the backfill `UPDATE`.
+- [x] **Step 4: Run** the db int tests; expected PASS.
+- [x] **Step 5: Commit** `feat(db): add connections.webhook_configured_at`.
 
 ### Task 4: Core ready rule and host secret writer
 

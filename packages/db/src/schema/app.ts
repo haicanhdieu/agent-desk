@@ -46,6 +46,8 @@ export const connections = pgTable(
     linkedByUserId: text('linked_by_user_id'),
     /** Why webhook delivery cannot work for this connection now (a WebhookReason); null when it can or is unknown. */
     webhookReason: text('webhook_reason'),
+    /** When the user confirmed the webhook is configured at the provider (the ready flag); null until then. */
+    webhookConfiguredAt: ts('webhook_configured_at'),
     /** The one project that owns this connection. Null only for legacy org-level rows until migration 0067 makes it required. */
     ownerProjectId: uuid('owner_project_id').references((): AnyPgColumn => projects.id, { onDelete: 'cascade' }),
     createdAt: ts('created_at').notNull().defaultNow(),
