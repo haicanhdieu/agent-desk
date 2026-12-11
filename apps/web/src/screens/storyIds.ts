@@ -620,12 +620,8 @@ export const boardStories = {
   DeskAgentConnectionSame: { title: desk, exportName: 'DeskAgentConnectionSame' },
   DeskAgentConnectionMixed: { title: desk, exportName: 'DeskAgentConnectionMixed' },
   DeskAgentConnectionSettingUp: { title: desk, exportName: 'DeskAgentConnectionSettingUp' },
-  DeskAgentConnectionWebhookFailed: { title: desk, exportName: 'DeskAgentConnectionWebhookFailed' },
-  DeskAgentConnectionLastFailure: { title: desk, exportName: 'DeskAgentConnectionLastFailure' },
   DeskAgentConnectionWebhookUnavailable: { title: desk, exportName: 'DeskAgentConnectionWebhookUnavailable' },
   DeskAgentConnectionWebhookMissing: { title: desk, exportName: 'DeskAgentConnectionWebhookMissing' },
-  DeskAgentConnectionChecking: { title: desk, exportName: 'DeskAgentConnectionChecking' },
-  DeskAgentConnectionAppLevel: { title: desk, exportName: 'DeskAgentConnectionAppLevel' },
   DeskAgentConnectionSaveError: { title: desk, exportName: 'DeskAgentConnectionSaveError' },
   DeskAgentConnectionLoading: { title: desk, exportName: 'DeskAgentConnectionLoading' },
   DeskAgentConnectionError: { title: desk, exportName: 'DeskAgentConnectionError' },
@@ -706,8 +702,6 @@ export const boardStories = {
   DeskAgentConnectionClearBoardConfirm: { title: desk, exportName: 'DeskAgentConnectionClearBoardConfirm' },
   DeskAgentConnectionClearing: { title: desk, exportName: 'DeskAgentConnectionClearing' },
   DeskAgentConnectionClearRefused: { title: desk, exportName: 'DeskAgentConnectionClearRefused' },
-  DeskAgentConnectionWebhookPending: { title: desk, exportName: 'DeskAgentConnectionWebhookPending' },
-  DeskAgentConnectionWebhookRegisterAgain: { title: desk, exportName: 'DeskAgentConnectionWebhookRegisterAgain' },
   RunsNoRepository: { title: runs, exportName: 'RunsNoRepository' },
   RunsNoRepositoryMember: { title: runs, exportName: 'RunsNoRepositoryMember' },
   RunsNoBoard: { title: runs, exportName: 'RunsNoBoard' },
@@ -723,6 +717,11 @@ export type BoardName = keyof typeof boardStories;
 /** Screen states with no board of their own in canvas.json. Each one is a variant of `board`. */
 export const stateStories = {
   OverviewGitLab: { title: 'Screens/Overview', exportName: 'GitLab', board: 'Main' },
+  DeskAgentConnectionWebhookNotWorking: {
+    title: desk,
+    exportName: 'DeskAgentConnectionWebhookNotWorking',
+    board: 'DeskAgentConnectionWebhookMissing',
+  },
   Setup2DefaultAgentFallback: { title: setup, exportName: 'Setup2DefaultAgentFallback', board: 'Setup2DefaultAgent' },
   Setup2AgentClaude: { title: setup, exportName: 'Setup2AgentClaude', board: 'Setup2DefaultAgent' },
   Setup2AgentOpenCode: { title: setup, exportName: 'Setup2AgentOpenCode', board: 'Setup2DefaultAgent' },
