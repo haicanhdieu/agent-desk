@@ -11,7 +11,9 @@ import { renderRoute } from '@/test/renderRoute';
 const base = `/o/alice/p/${ids.project.invoicerApi}`;
 /** The Board section's trigger: a shared connection also repeats the switch under Repository. */
 const boardTrigger = () => {
-  const found = screen.getByRole('radiogroup', { name: 'Board trigger mode' }).closest('fieldset');
+  // The mode fieldset sits in a span beside the (i); the interval fieldset is its sibling in the same trigger block.
+  const found = screen.getByRole('radiogroup', { name: 'Board trigger mode' }).closest('fieldset')
+    ?.parentElement?.parentElement;
   if (!found) throw new Error('no board trigger controls');
   return within(found);
 };
