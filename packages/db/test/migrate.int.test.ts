@@ -3541,7 +3541,7 @@ describe('migrations 0065 and 0066 on old-schema data', () => {
 describe('migration 0069: connections.webhook_configured_at backfill', () => {
   let old: Awaited<ReturnType<typeof startPgAt>>;
   const orgId = randomUUID();
-  const ids = { none: '', registered: '', failed: '', mixed: '' };
+  const ids = { none: '', registered: '', failed: '', mixed: '', received: '', polled: '' };
 
   const insertConnection = async (client: pg.Client, externalId: string): Promise<string> => {
     const p = await client.query<{ id: string }>(
@@ -3564,6 +3564,19 @@ describe('migration 0069: connections.webhook_configured_at backfill', () => {
       status,
     ]);
 
+  const event = async (client: pg.Client, boardConnectionId: string, channel: string) => {
+    const p = await client.query<{ id: string }>(
+      `insert into projects (org_id, name, repo_path, board_path, board_connection_id)
+       values ($1, $2, '', 'board/1', $3) returning id`,
+      [orgId, `board-${randomUUID()}`, boardConnectionId],
+    );
+    await client.query(
+      `insert into inbound_events (provider, channel, delivery_id, org_id, project_id, outcome, side)
+       values ('fake', $1, $2, $3, $4, 'started', 'board')`,
+      [channel, randomUUID(), orgId, p.rows[0]?.id],
+    );
+  };
+
   beforeAll(async () => {
     old = await startPgAt('0068_run_repository');
     await query(old.ownerUrl, `insert into organization (id, name, slug, created_at) values ($1, $1, $1, now())`, [
@@ -3582,6 +3595,10 @@ describe('migration 0069: connections.webhook_configured_at backfill', () => {
       await target(client, ids.failed, 'dev/demo', 'failed');
       await target(client, ids.mixed, 'dev/a', 'failed');
       await target(client, ids.mixed, 'dev/b', 'registered');
+      ids.received = await insertConnection(client, 'wh-received');
+      ids.polled = await insertConnection(client, 'wh-polled');
+      await event(client, ids.received, 'webhook');
+      await event(client, ids.polled, 'poll');
       await client.query('commit');
     } finally {
       await client.end();
@@ -3624,5 +3641,13 @@ describe('migration 0069: connections.webhook_configured_at backfill', () => {
 
   it('a connection with one registered row among failed ones backfills as ready', async () => {
     expect((await configuredAt())[ids.mixed]).toBeInstanceOf(Date);
+  });
+
+  it('a connection whose project already received a webhook delivery backfills as ready', async () => {
+    expect((await configuredAt())[ids.received]).toBeInstanceOf(Date);
+  });
+
+  it('a connection whose project only polled stays not ready', async () => {
+    expect((await configuredAt())[ids.polled]).toBeNull();
   });
 });
