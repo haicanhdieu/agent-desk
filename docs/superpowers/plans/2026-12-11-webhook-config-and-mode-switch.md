@@ -304,11 +304,11 @@ graph LR
 - Consumes: Task 4 patched-id constant.
 - Produces: boot never calls `ensureWebhookChecks`; `startLostWebhookChecks` runs only when `!patched(WEBHOOK_CHECK_STOP_PATCH)`; the webhook-check workflow and activities stay registered and return immediately.
 
-- [ ] **Step 1: Write failing tests**: boot and reconcile assert no webhook-check start; replay test with old history still passes.
-- [ ] **Step 2: Run** the worker tests; expected FAIL.
-- [ ] **Step 3: Implement** the stop and no-op, without touching poll or intake workflows.
-- [ ] **Step 4: Run** the worker tests and typecheck; expected PASS.
-- [ ] **Step 5: Commit** `feat(worker): stop starting webhook checks`.
+- [x] **Step 1: Write failing tests**: boot and reconcile assert no webhook-check start; replay test with old history still passes.
+- [x] **Step 2: Run** the worker tests; expected FAIL.
+- [x] **Step 3: Implement** the stop and no-op, without touching poll or intake workflows.
+- [x] **Step 4: Run** the worker tests and typecheck; expected PASS.
+- [x] **Step 5: Commit** `feat(worker): stop starting webhook checks`.
 
 ### Task 9: Web components and stories (Storybook first)
 
