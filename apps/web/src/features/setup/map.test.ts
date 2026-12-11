@@ -111,14 +111,17 @@ describe('readySidesOf', () => {
     });
   });
 
-  // A saved Webhook side whose hook failed or was skipped is not "set up": the line says there is no webhook.
-  it.each(['failed', 'skipped'] as const)('a Webhook side with registration %s reads as no webhook', (status) => {
-    const connection: ProjectConnectionDto = {
-      ...side({ registration: { status, reason: 'no_permission', checkedAt: null } }),
-      code: side({}),
-    };
-    const out = readySidesOf(intervals, connection, now);
-    expect(out?.lastEvent.sides[0]).toEqual({ label: 'Board', text: 'no webhook' });
-    expect(out?.lastEvent.sides[1]).toEqual({ label: 'Repository', text: 'Webhook set up, no comment yet' });
-  });
+  // A saved Webhook side that is not ready is not "set up": the line says there is no webhook.
+  it.each(['not_configured', 'deployment_not_ready'] as const)(
+    'a Webhook side that is not ready (%s) reads as no webhook',
+    (reason) => {
+      const connection: ProjectConnectionDto = {
+        ...side({ webhookReady: { ready: false, reason } }),
+        code: side({}),
+      };
+      const out = readySidesOf(intervals, connection, now);
+      expect(out?.lastEvent.sides[0]).toEqual({ label: 'Board', text: 'no webhook' });
+      expect(out?.lastEvent.sides[1]).toEqual({ label: 'Repository', text: 'Webhook set up, no comment yet' });
+    },
+  );
 });

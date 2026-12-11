@@ -845,30 +845,19 @@ describe('DeskAgent', () => {
       expect(within(section('Repository')).getByRole('button', { name: 'Save repository' })).toBeDisabled();
     });
 
-    it('BR-41: a webhook that is still being set up says so; one that is not working offers to register again', async () => {
-      const onRegisterAgain = vi.fn();
+    it('BR-41: a webhook that is not working says so and offers Switch to polling', async () => {
       const onSwitchToPolling = vi.fn();
-      const { rerender } = open(
-        panel({ board: { ...set('board', 'Jira', 'harbor-labs', 'ACME'), webhook: 'pending' } }),
-      );
-      expect(within(section('Board')).getByText('Setting up the webhook')).toBeInTheDocument();
-      rerender(
-        <DeskAgent
-          {...base}
-          tab="github"
-          connectionPanel={panel({
-            board: { ...set('board', 'Jira', 'harbor-labs', 'ACME'), webhook: { reason: 'GitHub refused the hook' } },
-            onRegisterAgain,
-            onSwitchToPolling,
-          })}
-        />,
+      open(
+        panel({
+          board: { ...set('board', 'Jira', 'harbor-labs', 'ACME'), webhook: { reason: 'GitHub refused the hook' } },
+          onSwitchToPolling,
+        }),
       );
       const brd = within(section('Board'));
       expect(brd.getByText('Jira: hook is not working')).toBeInTheDocument();
       expect(brd.getByText(/Comments on this board do not start runs\./)).toBeInTheDocument();
       expect(brd.getByText(/GitHub refused the hook/)).toBeInTheDocument();
-      await userEvent.click(brd.getByRole('button', { name: 'Register again' }));
-      expect(onRegisterAgain).toHaveBeenCalledWith('board');
+      expect(brd.queryByRole('button', { name: 'Register again' })).toBeNull();
       await userEvent.click(brd.getByRole('button', { name: 'Switch to polling' }));
       expect(onSwitchToPolling).toHaveBeenCalledWith('board');
     });
@@ -883,7 +872,7 @@ describe('DeskAgent', () => {
               mode: 'webhook',
               interval: '5 min',
               modes: ['webhook', 'polling'],
-              registration: { status: 'failed', reason: 'GitHub refused the hook' },
+              webhookReady: { ready: false, reason: 'deployment_not_ready' },
               readOnly: true,
             },
           },

@@ -38,7 +38,7 @@ import {
   RunDto,
   RunEventDto,
   RunListItem,
-  WebhookReason,
+  WebhookNotReady,
   RunListResponse,
   SetupScriptDto,
   SkillDto,
@@ -324,8 +324,8 @@ describe('project connection handlers (project Connections page, Repository and 
       'repository-needs-reconnect',
       'board-needs-reconnect',
       'platform-app-needs-reconnect',
-      'webhook-pending',
-      'webhook-failing',
+      'webhook-ready',
+      'webhook-not-ready',
     ] as const) {
       scenarios.projectConnections(name);
       for (const item of await api.projectConnections.list({ params })) {
@@ -340,8 +340,8 @@ describe('project connection handlers (project Connections page, Repository and 
           'repository-needs-reconnect',
           'board-needs-reconnect',
           'platform-app-needs-reconnect',
-          'webhook-pending',
-          'webhook-failing',
+          'webhook-ready',
+          'webhook-not-ready',
         ].includes(name),
       );
     }
@@ -830,7 +830,7 @@ describe('MSW handler semantics', () => {
   });
 
   it('words every webhook reason with a reason and a fix, naming the side and the provider', () => {
-    for (const reason of WebhookReason.options) {
+    for (const reason of WebhookNotReady.options) {
       const copy = webhookReasonCopy(reason, 'board', 'Jira');
       expect(copy.reason.length, reason).toBeGreaterThan(0);
       expect(copy.fix.length, reason).toBeGreaterThan(0);
@@ -859,39 +859,100 @@ describe('MSW handler semantics', () => {
     expect(conn.code?.webhook).toBeNull();
   });
 
-  it('refuses Webhook once with a 400 pointing at the side, then saves it on the retry', async () => {
-    webhookMock.saveFailsOnce = true;
-    const err = await rejection(api.projects.update({ params: { projectId: P }, body: { triggerMode: 'webhook' } }));
-    expect(err.status).toBe(400);
-    expect(err.errors?.[0]?.pointer).toBe('/triggerMode');
-    await expect(
-      api.projects.update({ params: { projectId: P }, body: { triggerMode: 'webhook' } }),
-    ).resolves.toMatchObject({ triggerMode: 'webhook' });
-    webhookMock.saveFailsOnce = true;
+  it('refuses Webhook on a connection that is not ready with a 400 at the side, and keeps the saved mode', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    Object.assign(row, { triggerMode: 'polling', codeTriggerMode: 'polling' });
+    webhookMock.notConfigured = true;
+    const board = await rejection(api.projects.update({ params: { projectId: P }, body: { triggerMode: 'webhook' } }));
+    expect(board.status).toBe(400);
+    expect(board.errors?.[0]).toMatchObject({ pointer: '/triggerMode', detail: 'webhook_not_configured' });
     const code = await rejection(
       api.projects.update({ params: { projectId: P }, body: { codeTriggerMode: 'webhook' } }),
     );
-    expect(code.errors?.[0]?.pointer).toBe('/codeTriggerMode');
+    expect(code.errors?.[0]).toMatchObject({ pointer: '/codeTriggerMode', detail: 'webhook_not_configured' });
+    const saved = await api.projects.get({ params: { projectId: P } });
+    expect(saved).toMatchObject({ triggerMode: 'polling', codeTriggerMode: 'polling' });
   });
 
-  it('reads a pending Webhook side as pending until the next refetch, then as registered', async () => {
-    const row = mockDb.state.projects.find((p) => p.id === P);
-    if (!row) throw new Error('fixture project missing');
-    row.triggerMode = 'webhook';
-    webhookMock.pendingReads = 1;
-    const first = await api.projects.connection({ params: { projectId: P } });
-    expect(first.registration.status).toBe('pending');
-    const second = await api.projects.connection({ params: { projectId: P } });
-    expect(second.registration.status).toBe('registered');
+  it('takes Webhook once the connection is ready, and always lets a side leave it', async () => {
+    await expect(
+      api.projects.update({ params: { projectId: P }, body: { triggerMode: 'webhook' } }),
+    ).resolves.toMatchObject({ triggerMode: 'webhook' });
+    webhookMock.notConfigured = true;
+    await expect(
+      api.projects.update({ params: { projectId: P }, body: { triggerMode: 'polling' } }),
+    ).resolves.toMatchObject({ triggerMode: 'polling' });
   });
 
-  it('shows the warning when a saved Webhook has no hook', async () => {
+  it('reads each side ready or not by its own connection', async () => {
     const row = mockDb.state.projects.find((p) => p.id === P);
     if (!row) throw new Error('fixture project missing');
-    row.triggerMode = 'webhook';
-    webhookMock.missingHook = true;
+    Object.assign(row, { boardConnectionId: ids.connection.dev, triggerMode: 'webhook' });
+    expect(await api.projects.connection({ params: { projectId: P } })).toMatchObject({
+      webhookReady: { ready: true, reason: null },
+    });
+    webhookMock.notConfigured = true;
     const conn = await api.projects.connection({ params: { projectId: P } });
-    expect(conn.registration).toMatchObject({ status: 'failed', reason: 'no_permission' });
+    expect(conn.webhookReady).toEqual({ ready: false, reason: 'not_configured' });
+    expect(conn.code?.webhookReady).toEqual({ ready: false, reason: 'not_configured' });
+  });
+
+  describe('webhook configuration', () => {
+    const connectionId = () => {
+      const row = mockDb.state.projects.find((p) => p.id === P);
+      if (!row?.boardConnectionId) throw new Error('fixture project has no board connection');
+      return row.boardConnectionId;
+    };
+
+    it('serves the values to copy and never the secret, then reads configured after a save', async () => {
+      const params = { projectId: P, connectionId: connectionId() };
+      const before = await api.projectConnections.webhookConfigurationGet({ params });
+      expect(before).toMatchObject({ configured: false, configuredAt: null });
+      expect(before.url).toContain(params.connectionId);
+      const saved = await api.projectConnections.webhookConfigurationReplace({
+        params,
+        body: { secret: 'a-secret-of-16-chars' },
+      });
+      expect(saved.configured).toBe(true);
+      expect(saved.configuredAt).not.toBeNull();
+      expect(JSON.stringify(saved)).not.toContain('a-secret-of-16-chars');
+      expect(await api.projectConnections.webhookConfigurationGet({ params })).toMatchObject({ configured: true });
+    });
+
+    it('a saved configuration makes the connection ready for Webhook', async () => {
+      webhookMock.notConfigured = true;
+      const params = { projectId: P, connectionId: connectionId() };
+      await rejection(api.projects.update({ params: { projectId: P }, body: { triggerMode: 'webhook' } }));
+      await api.projectConnections.webhookConfigurationReplace({ params, body: { secret: 'a-secret-of-16-chars' } });
+      await expect(
+        api.projects.update({ params: { projectId: P }, body: { triggerMode: 'webhook' } }),
+      ).resolves.toMatchObject({ triggerMode: 'webhook' });
+    });
+
+    it('refuses a secret outside 16 to 256 characters with a 400 at /secret', async () => {
+      const params = { projectId: P, connectionId: connectionId() };
+      const err = await rejection(
+        api.projectConnections.webhookConfigurationReplace({ params, body: { secret: 'x' } }),
+      );
+      expect(err.status).toBe(400);
+    });
+
+    it('answers 404 for a connection of another project', async () => {
+      const err = await rejection(
+        api.projectConnections.webhookConfigurationGet({ params: { projectId: P, connectionId: ids.connection.acme } }),
+      );
+      expect(err.status).toBe(404);
+    });
+  });
+
+  it('shows the warning source when a saved Webhook sits on a connection that is not ready', async () => {
+    const row = mockDb.state.projects.find((p) => p.id === P);
+    if (!row) throw new Error('fixture project missing');
+    row.triggerMode = 'webhook';
+    webhookMock.notConfigured = true;
+    const conn = await api.projects.connection({ params: { projectId: P } });
+    expect(conn).toMatchObject({ mode: 'webhook', webhookReady: { ready: false, reason: 'not_configured' } });
   });
 
   it('lists boards for the repository-only GitHub connection', async () => {
@@ -905,30 +966,7 @@ describe('MSW handler semantics', () => {
     expect(boards.length).toBeGreaterThan(0);
   });
 
-  it('BR-41: Check now on a Webhook side is accepted by default and registers the hook', async () => {
-    const row = mockDb.state.projects.find((p) => p.id === P);
-    if (!row) throw new Error('fixture project missing');
-    row.triggerMode = 'webhook';
-    webhookMock.missingHook = true;
-    await expect(api.projects.pollNow({ params: { projectId: P } })).resolves.toBeNull();
-    const conn = await api.projects.connection({ params: { projectId: P } });
-    expect(conn.registration.status).toBe('registered');
-  });
-
-  it('BR-41: Check now on a Webhook side whose provider refuses answers 409 with the reason and keeps the warning', async () => {
-    const row = mockDb.state.projects.find((p) => p.id === P);
-    if (!row) throw new Error('fixture project missing');
-    row.triggerMode = 'webhook';
-    webhookMock.missingHook = true;
-    webhookMock.refuseRegister = true;
-    const err = await rejection(api.projects.pollNow({ params: { projectId: P } }));
-    expect(err.status).toBe(409);
-    expect(err.message).toContain('no_permission');
-    const conn = await api.projects.connection({ params: { projectId: P } });
-    expect(conn.registration.status).toBe('failed');
-  });
-
-  it('BR-41: Check now on a Webhook side with a working hook has nothing to register or poll: 409', async () => {
+  it('Check now on a Webhook side has nothing to poll and registers nothing: 409', async () => {
     const row = mockDb.state.projects.find((p) => p.id === P);
     if (!row) throw new Error('fixture project missing');
     row.triggerMode = 'webhook';

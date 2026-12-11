@@ -33,7 +33,7 @@ import {
 } from '@/components';
 import { DisconnectDialog } from '@/components/DisconnectDialog';
 import { SidePicker, type SidePickerProps } from '@/components/SidePicker';
-import type { ConnectionHealth, RunnerSize, SideTarget, WebhookRegistrationStatus } from '@agentdesk/contracts';
+import type { ConnectionHealth, RunnerSize, SideTarget, WebhookReadyDto } from '@agentdesk/contracts';
 import { connectionCopy as c, disconnectCopy as d, triggerSideCopy as t } from '@/mocks/connection';
 import type { PollInterval, TriggerMode } from '@/mocks/types';
 import styles from './Screens.module.css';
@@ -190,11 +190,13 @@ function SideStatus({ health }: { health: ConnectionHealth }) {
 export interface SideTriggerView {
   mode: TriggerMode;
   interval: PollInterval;
-  /** The modes this side's connection can use; without `webhook` the option is hidden and `registration` says why. */
+  /** The modes this side's connection can use; the control always shows, and a saved mode that is not offered stays in it. */
   modes: TriggerMode[];
-  /** `reason` and `fix` are already worded (`webhookReasonCopy`); `reason` is null when nothing went wrong. */
-  registration: { status: WebhookRegistrationStatus; reason: string | null; fix?: string };
-  /** A saved Webhook with no working hook: the banner above the side's connection rows. */
+  /** Whether the connection's webhook is ready; not ready turns Webhook off, with an (i) why (BR-8, BR-9). */
+  webhookReady: WebhookReadyDto;
+  /** Why Webhook is not offered at all (already worded), when `modes` lacks it. */
+  unavailable?: { reason: string; fix: string };
+  /** A saved Webhook that is not ready: the banner above the side's connection rows. */
   warning?: { title: string; body: string };
   /** The last webhook event, worded ("comment, 2 min ago, accepted (webhook)"); absent reads "none yet" on a Webhook side. */
   lastEvent?: string;
@@ -206,15 +208,11 @@ export interface SideTriggerView {
   tip?: string;
   /** The plugin's `docsUrl`, for the "Setup guide" link. */
   docsUrl?: string;
-  /** The side's connection delivers webhooks for the whole app: Webhook needs no hook of its own. */
-  appLevel?: boolean;
   /** No `project:update`: the mode is text. */
   readOnly: boolean;
   /** A save is in flight: the latest pick shows and the controls are off. */
   saving?: boolean;
-  /** The save of Webhook just failed with a reason from the provider. */
-  setupFailed?: { reason: string; fix: string };
-  /** Any other save error, from the problem title. */
+  /** Any save error, from the problem title (or what to do when Webhook is not configured). */
   error?: string;
 }
 
@@ -246,11 +244,8 @@ const s = {
   cancel: 'Cancel',
   saving: 'Saving…',
   noPeopleMapped: 'No people mapped yet',
-  webhookPending: 'Setting up the webhook',
-  webhookPendingBody: (noun: string) => `Comments on this ${noun} start runs once the provider confirms the hook.`,
   webhookWarningTitle: (provider: string) => `${provider}: hook is not working`,
   webhookWarningBody: (noun: string, reason: string) => `Comments on this ${noun} do not start runs. ${reason}`,
-  registerAgain: 'Register again',
   webhookHelp:
     "Agent Desk cannot remove old webhooks at the provider. Delete the old webhook in the provider's settings.",
 } as const;
@@ -262,29 +257,21 @@ function sideRows(
   same: boolean,
   onSave: (side: TriggerSide, next: { mode: TriggerMode; interval: PollInterval }) => void,
 ) {
-  const noun = NOUN[side];
-  const { registration } = view;
-  const hasWebhook = view.modes.includes('webhook');
-  const pending = view.mode === 'webhook' && registration.status === 'pending';
-  const failedBefore = view.mode === 'polling' && ['failed', 'skipped'].includes(registration.status);
-  const problem = registration.reason
-    ? { reason: registration.reason, fix: registration.fix ?? '', tip: view.tip, href: view.docsUrl }
-    : undefined;
+  const unavailable = view.unavailable ? { ...view.unavailable, tip: view.tip, href: view.docsUrl } : undefined;
   const row = (
     <TriggerModeSetting
       label={side === 'board' ? t.boardLabel : t.repositoryLabel}
       mode={view.mode}
       interval={view.interval}
       modes={view.modes}
+      webhookReady={view.webhookReady}
+      shared={same}
       onChange={(next) => onSave(side, next)}
       readOnly={view.readOnly}
-      state={view.saving && view.mode === 'webhook' ? 'setting_up' : pending ? 'checking' : 'idle'}
-      unavailable={!hasWebhook && problem ? problem : undefined}
-      lastFailure={hasWebhook && failedBefore && problem ? { ...problem, fix: problem.fix ?? '' } : undefined}
-      setupFailed={view.setupFailed ? { ...view.setupFailed, tip: view.tip, href: view.docsUrl } : undefined}
-      appLevelNote={view.appLevel ? t.appLevel(noun) : undefined}
+      state={view.saving && view.mode === 'webhook' ? 'setting_up' : 'idle'}
+      unavailable={unavailable}
       {...((view.tip || view.docsUrl) && { guide: { tip: view.tip, href: view.docsUrl } })}
-      help={same ? t.sameConnectionHelp : t.modeHelp}
+      help={t.modeHelp}
       error={view.error}
     />
   );
@@ -292,8 +279,8 @@ function sideRows(
     view.mode === 'webhook'
       ? {
           term: 'Last event',
-          text: pending ? t.checking : (view.lastEvent ?? t.lastEventNone),
-          ok: !pending && view.lastEvent !== undefined && !view.warning,
+          text: view.lastEvent ?? t.lastEventNone,
+          ok: view.lastEvent !== undefined && !view.warning,
         }
       : view.lastChecked !== undefined
         ? { term: 'Last checked', text: view.lastChecked, ok: true }
@@ -335,8 +322,8 @@ export interface SectionView {
   clearing?: boolean;
   /** The server refused with 409: runs are in progress. Shown in the section, or in the Clear confirm when it is open. */
   refusal?: { runsInProgress: number; runsHref: string };
-  /** The section's webhook: still being registered, or not working (with the provider's reason). */
-  webhook?: 'pending' | { reason: string };
+  /** The section's saved Webhook is not ready: the provider's reason, worded. */
+  webhook?: { reason: string };
   /** How many people are mapped on the section's connection; 0 says "No people mapped yet". */
   mappingCount: number;
   /** The section's trigger mode rows; only drawn for a set section. */
@@ -360,8 +347,6 @@ export interface ConnectionPanelProps {
   onClear(side: TriggerSide): void;
   /** The warning's action: save Polling for the side at once. */
   onSwitchToPolling(side: TriggerSide): void;
-  /** The warning's other action: ask the provider to register the hook again. */
-  onRegisterAgain(side: TriggerSide): void;
   /** The project's Connections page, for "Open Connections". */
   connectionsHref: string;
   /** A side picked a trigger mode or an interval. */
@@ -394,7 +379,6 @@ export function ConnectionPanel({
   onSave,
   onClear,
   onSwitchToPolling,
-  onRegisterAgain,
   connectionsHref,
   onTriggerSave,
   onCheckNow,
@@ -435,13 +419,6 @@ export function ConnectionPanel({
   const warning = (side: TriggerSide) => {
     const view = views[side];
     const provider = view.summary?.provider ?? '';
-    if (view.webhook === 'pending') {
-      return (
-        <Banner tone="off" icon={<Icon name="info" size={16} />} title={s.webhookPending} live="polite">
-          {s.webhookPendingBody(NOUN[side])}
-        </Banner>
-      );
-    }
     if (view.webhook !== undefined) {
       return (
         <Banner
@@ -449,16 +426,12 @@ export function ConnectionPanel({
           icon={<Icon name="warning" size={16} />}
           title={s.webhookWarningTitle(provider)}
           live="polite"
+          actionsPlacement="below"
           actions={
             view.trigger?.readOnly ? undefined : (
-              <>
-                <Button size="sm" onClick={() => onRegisterAgain(side)}>
-                  {s.registerAgain}
-                </Button>
-                <Button size="sm" onClick={() => onSwitchToPolling(side)}>
-                  {c.switchToPolling}
-                </Button>
-              </>
+              <Button size="sm" onClick={() => onSwitchToPolling(side)}>
+                {c.switchToPolling}
+              </Button>
             )
           }
         >

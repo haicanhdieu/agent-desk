@@ -25,6 +25,8 @@ export interface ProjectConnectionsProps {
   onConnect: (provider: string) => void;
   onReconnect: (id: string) => void;
   onDisconnect: (id: string) => void;
+  /** Opens the webhook configuration dialog; the row menu shows Configure webhook only when it is given. */
+  onConfigureWebhook?: ((id: string) => void) | undefined;
   /** Where a working connection's Provider users page is. */
   providerUsersHref: (id: string) => string;
   /** Follows an address; defaults to a full page load. The route passes the router's navigate. */
@@ -55,6 +57,7 @@ export function ProjectConnections({
   onConnect,
   onReconnect,
   onDisconnect,
+  onConfigureWebhook,
   providerUsersHref,
   navigate = (href) => window.location.assign(href),
   onRetry,
@@ -136,6 +139,7 @@ export function ProjectConnections({
                       canMapUsers={canMapUsers}
                       onReconnect={(row) => onReconnect(row.id)}
                       onDisconnect={(row) => onDisconnect(row.id)}
+                      {...(onConfigureWebhook && { onConfigureWebhook: (row) => onConfigureWebhook(row.id) })}
                       // The row menu hands back a callback, not a link: the page follows the address it is given.
                       onProviderUsers={(row) => navigate(providerUsersHref(row.id))}
                       {...(mappingCounts?.[c.id] !== undefined && { mappingCount: mappingCounts[c.id] })}

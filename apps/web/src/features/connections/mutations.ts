@@ -5,6 +5,7 @@ import {
   type ConnectStartResponse,
   type CredentialUpdateRequest,
   type ProjectConnectFormRequest,
+  type WebhookConfigurationDto,
 } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { useMutation, useQueryClient, type QueryClient, type UseMutationResult } from '@tanstack/react-query';
@@ -67,6 +68,26 @@ export function useUpdateCredential(
     mutationFn: ({ connectionId, body }) =>
       api.projectConnections.credentialUpdate({ params: { projectId, connectionId }, body }),
     onSettled: () => settled(queryClient, org, projectId),
+  });
+}
+
+/**
+ * Saves a connection's webhook secret (the dialog's Save). The answer never carries the secret and the secret is not
+ * kept anywhere else: only the connection list, the project's connection state and the trigger view are read again.
+ */
+export function useSaveWebhookConfiguration(
+  org: string,
+  projectId: string,
+): UseMutationResult<WebhookConfigurationDto, ApiError, { connectionId: string; secret: string }> {
+  const queryClient = useQueryClient();
+  return useMutation<WebhookConfigurationDto, ApiError, { connectionId: string; secret: string }>({
+    mutationFn: ({ connectionId, secret }) =>
+      api.projectConnections.webhookConfigurationReplace({ params: { projectId, connectionId }, body: { secret } }),
+    onSettled: () =>
+      Promise.all([
+        settled(queryClient, org, projectId),
+        queryClient.invalidateQueries({ queryKey: projectsQueries.connection(org, projectId).queryKey }),
+      ]),
   });
 }
 

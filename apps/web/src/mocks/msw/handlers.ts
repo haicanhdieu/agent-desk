@@ -69,8 +69,10 @@ import {
   removeProjectConnection,
   repoListOf,
   replaceProjectCredential,
+  saveWebhookConfiguration,
   startProjectConnection,
-  webhookMock,
+  webhookConfigurationOf,
+  webhookReadyOf,
 } from './connections';
 import { PR_STATES_SLOW_MS, prStateItems } from './prStates';
 import { signInMethods } from './profile';
@@ -536,22 +538,11 @@ function toProjectDto(row: ProjectRow): ProjectDto {
 
 function connectionDto(row: ProjectRow): ProjectConnectionDto {
   const trig = db().triggers[row.id] ?? defaultTriggerState();
-  // Trigger mode per side: a Webhook side that reads pending for the next refetch(es), or one whose hook is missing.
-  const webhookSide = row.triggerMode === 'webhook';
-  const pending = webhookSide && webhookMock.pendingReads > 0;
-  if (pending) webhookMock.pendingReads -= 1;
-  const registration: ProjectConnectionDto['registration'] = pending
-    ? { status: 'pending', reason: null, checkedAt: null }
-    : webhookSide && webhookMock.missingHook
-      ? { status: 'failed', reason: 'no_permission', checkedAt: now() }
-      : webhookSide
-        ? { status: 'registered', reason: null, checkedAt: now() }
-        : { status: 'not_applicable', reason: null, checkedAt: null };
   const mixed = row.codeConnectionId !== row.boardConnectionId;
   return {
     mode: row.triggerMode,
     modes: ['webhook', 'polling'],
-    registration,
+    webhookReady: webhookReadyOf(row.boardConnectionId),
     webhook: row.triggerMode === 'webhook' ? trig.webhook : null,
     polling: row.triggerMode === 'polling' ? { intervalSeconds: row.pollIntervalSeconds, ...trig.polling } : null,
     // The code side has its own mode and interval when the repository sits on another connection than the board.
@@ -559,7 +550,7 @@ function connectionDto(row: ProjectRow): ProjectConnectionDto {
       ? {
           mode: row.codeTriggerMode,
           modes: ['webhook', 'polling'],
-          registration: { status: 'not_applicable', reason: null, checkedAt: null },
+          webhookReady: webhookReadyOf(row.codeConnectionId),
           webhook: row.codeTriggerMode === 'webhook' ? trig.webhook : null,
           polling:
             row.codeTriggerMode === 'polling'
@@ -877,6 +868,17 @@ const impl: Impl = {
     const { orgId } = session();
     return replaceProjectCredential(orgId, projectRow(params.projectId), params.connectionId, body);
   },
+  // As the API: both reads and writes of the webhook configuration need `connection:create` on the project.
+  'projectConnections.webhookConfigurationGet': ({ params }) => {
+    const { user, orgId } = projectInScope(params.projectId);
+    if (!canOnProject(user, 'connection:create', params.projectId)) throw forbiddenProblem();
+    return webhookConfigurationOf(orgId, projectRow(params.projectId), params.connectionId);
+  },
+  'projectConnections.webhookConfigurationReplace': ({ params, body }) => {
+    const { user, orgId } = projectInScope(params.projectId);
+    if (!canOnProject(user, 'connection:create', params.projectId)) throw forbiddenProblem();
+    return saveWebhookConfiguration(orgId, projectRow(params.projectId), params.connectionId, body);
+  },
   'projectConnections.remove': ({ params }) => {
     const { orgId } = session();
     return removeProjectConnection(orgId, projectRow(params.projectId), params.connectionId);
@@ -1057,10 +1059,16 @@ const impl: Impl = {
     const { orgId } = session();
     if (repository !== undefined) applyProjectSide(orgId, row, 'code', repository);
     if (board !== undefined) applyProjectSide(orgId, row, 'board', board);
-    // A Webhook the provider refuses: 400 pointing at the side, the saved mode stays (trigger mode per side).
-    if (webhookMock.saveFailsOnce && (body.triggerMode === 'webhook' || body.codeTriggerMode === 'webhook')) {
-      webhookMock.saveFailsOnce = false;
-      throw invalid(body.triggerMode === 'webhook' ? '/triggerMode' : '/codeTriggerMode', 'no_permission');
+    // As the API: switching a side to Webhook on a connection that is not ready is a 400 on the side's field, and the
+    // saved mode stays. Leaving a Webhook side alone is always allowed.
+    for (const [mode, pointer, connectionId] of [
+      [body.triggerMode, '/triggerMode', row.boardConnectionId],
+      [body.codeTriggerMode, '/codeTriggerMode', row.codeConnectionId],
+    ] as const) {
+      if (mode === 'webhook' && !webhookReadyOf(connectionId).ready) {
+        // The mock names the refusal in `detail` (the API also sends it as `reason`); the web reads either.
+        throw invalid(pointer, 'webhook_not_configured');
+      }
     }
     Object.assign(row, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)));
     const trig = db().triggers[row.id] ?? defaultTriggerState();
@@ -1119,24 +1127,10 @@ const impl: Impl = {
     const row = projectRow(params.projectId);
     const trig = db().triggers[row.id] ?? defaultTriggerState();
     const reason = trig.polling.pausedReason;
-    // As the API: on a Webhook side whose hook is missing Check now is "Register again" (each side on its own mode).
-    // The provider accepts by default; `refuseRegister` makes it refuse with its reason (409). With no side polling
-    // and no hook to register there is nothing to do (409).
+    // As the API: Agent Desk registers nothing at the provider, so with no side polling there is nothing to check (409).
     const mixed = row.codeConnectionId !== row.boardConnectionId;
     const modes = mixed ? [row.triggerMode, row.codeTriggerMode] : [row.triggerMode];
-    const webhookSide = modes.includes('webhook');
-    if (webhookSide && webhookMock.missingHook) {
-      if (webhookMock.refuseRegister) {
-        throw new Problem({
-          status: 409,
-          title: 'Conflict',
-          type: 'conflict',
-          detail: 'Webhook could not be registered (no_permission).',
-        });
-      }
-      webhookMock.missingHook = false;
-      if (!modes.includes('polling')) return null;
-    } else if (!modes.includes('polling')) {
+    if (!modes.includes('polling')) {
       throw new Problem({
         status: 409,
         title: 'Conflict',

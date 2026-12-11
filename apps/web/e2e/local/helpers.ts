@@ -45,7 +45,6 @@ import {
   RunTranscriptResponse,
   pageOf,
   type RunTranscriptEntryDto,
-  type WebhookRegistrationStatus,
 } from '@agentdesk/contracts';
 import { z } from 'zod';
 
@@ -1448,24 +1447,28 @@ export async function fakeHooks(page: Page, externalId: string): Promise<{ path:
   return FakeHooks.parse(await ok(res, 200, 'fake hooks'));
 }
 
-/** Waits until the project's side shows the registration status (`GET /api/projects/:id/connection`). */
+/** What a local spec waits for on a side: a hook that works (`registered`, `not_applicable`) or one that does not. */
+type SideRegistration = 'registered' | 'not_applicable' | 'skipped' | 'failed' | 'pending';
+
+/** Waits until the project's side shows the webhook ready (or not) on `GET /api/projects/:id/connection`. */
 export async function waitForSideRegistration(
   page: Page,
   projectId: string,
   side: 'board' | 'code',
-  status: WebhookRegistrationStatus,
+  status: SideRegistration,
 ): Promise<void> {
+  const ready = status === 'registered' || status === 'not_applicable';
   await expect
     .poll(
       async () => {
         const res = await page.request.get(`/api/projects/${projectId}/connection`);
         const dto = ProjectConnectionDto.parse(await ok(res, 200, 'project connection'));
         // `code` is null when one side covers both: the board side is then the answer for either.
-        return side === 'code' && dto.code ? dto.code.registration.status : dto.registration.status;
+        return (side === 'code' && dto.code ? dto.code.webhookReady : dto.webhookReady).ready;
       },
-      { message: `${side} side registration of ${projectId} is ${status}`, timeout: 30_000 },
+      { message: `${side} side webhook of ${projectId} is ${ready ? 'ready' : 'not ready'}`, timeout: 30_000 },
     )
-    .toBe(status);
+    .toBe(ready);
 }
 
 /** An issue on the fake-board board at `boardPath`, shown as `FB-<n>`; returns that ref. */

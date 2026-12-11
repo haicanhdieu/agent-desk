@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { ProjectConnectionDto, ProviderDto, WebhookReason } from '@agentdesk/contracts';
+import type { ProjectConnectionDto, ProviderDto, WebhookReadyDto } from '@agentdesk/contracts';
 import { agentsFixture } from '../../src/mocks/dto/agents';
 import { agentListId, ids } from '../../src/mocks/dto/ids';
 import { triggerSideFixtures } from '../../src/mocks/dto/projects';
@@ -400,10 +400,10 @@ function sideFixture(name: string): ProjectConnectionDto {
   return found;
 }
 
-/** A side that cannot carry a hook: Polling only, with the registration reason. */
-function pollingOnlyBecause(reason: WebhookReason): ProjectConnectionDto {
+/** A side that cannot carry a hook: Polling only, with the reason the webhook is not ready. */
+function pollingOnlyBecause(reason: NonNullable<WebhookReadyDto['reason']>): ProjectConnectionDto {
   const base = sideFixture('pollingOnly');
-  return { ...base, registration: { status: 'skipped', reason, checkedAt: '2026-11-12T14:00:00.000Z' } };
+  return { ...base, webhookReady: { ready: false, reason } };
 }
 
 /** The provider catalog with a tip and a guide on each provider, `docsUrl` left out for those named in `noGuide`. */
@@ -438,18 +438,20 @@ async function mergeIntoAnswer(page: Page, path: string, fields: Record<string, 
 }
 
 test.describe('BR-4: Polling only when no hook is possible', () => {
-  test('TC-4.2: a side whose key is not the deployment key shows Polling as text with the reason and the fix', async ({
+  test('TC-4.2: a side whose webhook is not configured shows Polling as text with the reason and the fix', async ({
     page,
   }) => {
-    await answerJson(page, [{ path: CONNECTION_PATH, body: pollingOnlyBecause('key_not_deployment') }]);
+    await answerJson(page, [{ path: CONNECTION_PATH, body: pollingOnlyBecause('not_configured') }]);
     await page.goto(connectionTab);
 
     await expect(tabPanel(page).getByText('Polling', { exact: true })).toBeVisible();
     await expect(tabPanel(page).getByRole('radio', { name: 'Webhook' })).toHaveCount(0);
     await expect(
-      tabPanel(page).getByText("Webhook is not available for this connection: the key is not this deployment's key."),
+      tabPanel(page).getByText(
+        'Webhook is not available for this connection: the webhook is not configured for this connection.',
+      ),
     ).toBeVisible();
-    await expect(tabPanel(page).getByText("Reconnect with the deployment's key, or use Polling.")).toBeVisible();
+    await expect(tabPanel(page).getByText('Configure it from the connection menu, or use Polling.')).toBeVisible();
   });
 
   test('TC-4.3: a side on a deployment whose app-level delivery is not ready is Polling only and says to ask the operator', async ({

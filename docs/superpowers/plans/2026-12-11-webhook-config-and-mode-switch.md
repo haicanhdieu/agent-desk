@@ -385,10 +385,10 @@ graph LR
 - Consumes: Task 1 routes, Task 9 components and fixtures.
 - Produces: query `useWebhookConfiguration(projectId, connectionId)` and mutation `useSaveWebhookConfiguration()` (secret never cached; invalidates connections list, project connection keys, trigger view); `registerAgain` removed; MSW handlers for GET and PUT with 400 `webhook_not_configured` on a not-ready side; shell scenarios for every state in Task 9's fixtures.
 
-- [ ] **Step 1: Write the bug 1 failing test first** in `agent.tabs.route.test.tsx` (saved webhook, `webhookReady` not ready, radiogroup renders, Polling clickable); add tests for shared hint, member read-only, Switch to polling click, 400 side error line; remove registerAgain tests. Run; expected FAIL.
-- [ ] **Step 2: Implement** the wiring: Configure webhook opens the dialog from the connections routes; `DeskAgentPanels` banner uses `actionsPlacement="below"` and no Register again; map functions use `webhookReady`.
-- [ ] **Step 3: Run** `pnpm --filter web test` and typecheck; expected PASS.
-- [ ] **Step 4: Commit** `feat(web): configure webhook and always-on trigger switcher`.
+- [x] **Step 1: Write the bug 1 failing test first** in `agent.tabs.route.test.tsx` (saved webhook, `webhookReady` not ready, radiogroup renders, Polling clickable); add tests for shared hint, member read-only, Switch to polling click, 400 side error line; remove registerAgain tests. Run; expected FAIL.
+- [x] **Step 2: Implement** the wiring: Configure webhook opens the dialog from the connections routes; `DeskAgentPanels` banner uses `actionsPlacement="below"` and no Register again; map functions use `webhookReady`.
+- [x] **Step 3: Run** `pnpm --filter web test` and typecheck; expected PASS.
+- [x] **Step 4: Commit** `feat(web): configure webhook and always-on trigger switcher`.
 
 ### Task 11: Mock e2e
 

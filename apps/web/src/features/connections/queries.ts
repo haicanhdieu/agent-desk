@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 
 export const providersKey = (org: string) => ['org', org, 'providers'] as const;
@@ -21,6 +21,23 @@ export const projectConnectionsQuery = (org: string, projectId: string) =>
     queryFn: () => api.projectConnections.list({ params: { projectId } }),
     refetchOnWindowFocus: 'always',
   });
+
+/**
+ * The webhook values of one connection (URL, provider values, steps) and whether it is configured; never the secret.
+ * Read only while the Configure webhook dialog is open, and always fresh: the last event time moves.
+ */
+export const webhookConfigurationQuery = (org: string, projectId: string, connectionId: string, enabled = true) =>
+  queryOptions({
+    queryKey: [...projectConnectionsKey(org, projectId), connectionId, 'webhook-configuration'] as const,
+    queryFn: () => api.projectConnections.webhookConfigurationGet({ params: { projectId, connectionId } }),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+  });
+
+/** The same read, named for what the screens call it. */
+export const useWebhookConfiguration = (org: string, projectId: string, connectionId: string | null) =>
+  useQuery(webhookConfigurationQuery(org, projectId, connectionId ?? '', connectionId !== null));
 
 /** The repositories one of the project's connections lists; read only while a picker is open on a working connection. */
 export const connectionReposQuery = (org: string, projectId: string, connectionId: string, enabled = true) =>
