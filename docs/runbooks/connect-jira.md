@@ -51,17 +51,25 @@ A comment starts a run only when its author is mapped to an Agent Desk user.
 3. Make sure that Agent Desk user may create runs on the project (role with `run:create`).
 4. Post a command comment on `QA-1` as that Atlassian account. After the next poll a run starts for the ticket. A comment from an unmapped account starts nothing (`ignored_owner_unlinked`).
 
+### Webhook (optional)
+
+Agent Desk creates no webhook in Jira ([ADR-0053](../adr/0053-manual-webhook-configuration.md)). To get comments at once instead of by polling:
+
+1. Open the `...` menu of the Jira connection and choose **Configure webhook** (needs `connection:create`).
+2. Copy the **Webhook URL** and the events shown into a webhook in Jira's settings (admin right needed), and use the same secret there (type 16 or more characters, or **Generate** then **Copy**). Select **Save**.
+3. The connection is ready and **Webhook** can be picked on the project's board side.
+
 ## Troubleshooting
 
-| Symptom                                                | Cause and fix                                                                                                                    |
-| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| No **Jira** card                                       | `jira-board` missing in `PROVIDER_PLUGINS`, or api not restarted                                                                 |
-| Connect fails with "not found"                         | The site must be like `https://your-team.atlassian.net`, no path, Atlassian Cloud only                                           |
-| Connection shows needs reconnect                       | Token refused (401/403). Create a new API token and connect again                                                                |
-| Comments are not seen quickly                          | Set the project to **Polling** and wait for the next poll                                                                        |
-| Api log: `webhook registration` with a failed `status` | Site refused the webhook call (admin right needed); polling still works                                                          |
-| A Jira comment starts no run                           | The commenter's Atlassian account is not mapped (see "Map provider users"), or the mapped user lacks `run:create` on the project |
-| Provider users list is empty or errors                 | The token's account lacks "Browse users and groups"; enter the account id by hand                                                |
+| Symptom                                | Cause and fix                                                                                                                      |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| No **Jira** card                       | `jira-board` missing in `PROVIDER_PLUGINS`, or api not restarted                                                                   |
+| Connect fails with "not found"         | The site must be like `https://your-team.atlassian.net`, no path, Atlassian Cloud only                                             |
+| Connection shows needs reconnect       | Token refused (401/403). Create a new API token and connect again                                                                  |
+| Comments are not seen quickly          | Set the project to **Polling** and wait for the next poll                                                                          |
+| Webhook is disabled on the project     | The webhook is not ready: open **Configure webhook** on the connection and save it (see "Webhook (optional)"). Polling still works |
+| A Jira comment starts no run           | The commenter's Atlassian account is not mapped (see "Map provider users"), or the mapped user lacks `run:create` on the project   |
+| Provider users list is empty or errors | The token's account lacks "Browse users and groups"; enter the account id by hand                                                  |
 
 ## Sources
 

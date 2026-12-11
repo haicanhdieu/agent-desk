@@ -437,6 +437,6 @@ graph LR
 
 - Produces: ADR 0053 amending ADR-0050 and ADR-0052 (manual setup, "ready" means configured, delivery and registration retired, webhook-check no-op for one release); runbooks describe Configure webhook instead of automatic registration.
 
-- [ ] **Step 1: Write** the ADR and update the four runbooks to the new flow (no real secrets or tokens in examples).
-- [ ] **Step 2: Run** `devbox run fix`; expected `fix: clean.`
-- [ ] **Step 3: Commit** `docs: manual webhook configuration ADR and runbooks`.
+- [x] **Step 1: Write** the ADR and update the four runbooks to the new flow (no real secrets or tokens in examples).
+- [x] **Step 2: Run** `devbox run fix`; expected `fix: clean.`
+- [x] **Step 3: Commit** `docs: manual webhook configuration ADR and runbooks`.
