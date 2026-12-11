@@ -1,6 +1,8 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { connectionSecretName } from '@agentdesk/core';
+import { connections, withOrg } from '@agentdesk/db';
 import type { ConnectionDto, ProjectConnectionItemDto, ProjectDto } from '@agentdesk/contracts';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
@@ -256,6 +258,69 @@ describe('the GitHub App callback runs its own user authorization (BR-38)', () =
     expect(String(cb.headers['location'])).toMatch(/connectError=github$/);
     expect(stub.seen).toHaveLength(0);
     expect(api.seen).toHaveLength(seenBefore);
+  });
+});
+
+describe('Reconnect with another App: a new installation of the same account (BR-7)', () => {
+  /** Reconnects the connection and comes back from GitHub with the installation of the App entered now. */
+  async function reconnect(o: Owner, connectionId: string, installation: number, login: string) {
+    app.installations.set(String(installation), login);
+    stub.reset({ installations: [{ id: installation, login }] });
+    const started = await inject('POST', `/api/projects/${o.projectId}/connection-requests`, o.cookie, {
+      provider: 'github',
+      method: 'app',
+      setup: SETUP,
+      connectionId,
+    });
+    expect(started.statusCode, started.body).toBe(201);
+    const state = new URL((started.json() as { url: string }).url).searchParams.get('state') ?? '';
+    return inject(
+      'GET',
+      `/api/connections/github/callback?installation_id=${installation}&code=good-code&state=${encodeURIComponent(state)}`,
+      o.cookie,
+    );
+  }
+
+  const stored = (o: Owner) =>
+    withOrg(t.db, o.orgId, (tx) =>
+      tx
+        .select({ id: connections.id, externalId: connections.externalId })
+        .from(connections)
+        .where(eq(connections.ownerProjectId, o.projectId))
+        .orderBy(connections.externalId),
+    );
+
+  async function connected(): Promise<{ o: Owner; id: string }> {
+    const o = await owner();
+    expect((await connectApp(o, '11')).statusCode).toBe(302);
+    const [row] = await stored(o);
+    return { o, id: row?.id ?? '' };
+  }
+
+  it('keeps the connection and moves it to the new installation', async () => {
+    const { o, id } = await connected();
+    const cb = await reconnect(o, id, 22, 'me');
+    expect(String(cb.headers['location'])).toContain(`connected=github&connection=${id}`);
+    expect(await stored(o)).toEqual([{ id, externalId: '22' }]);
+  });
+
+  it('refuses an installation of another account and changes nothing', async () => {
+    const { o, id } = await connected();
+    const cb = await reconnect(o, id, 23, 'someone-else');
+    expect(String(cb.headers['location'])).toMatch(/connectError=github$/);
+    expect(await stored(o)).toEqual([{ id, externalId: '11' }]);
+  });
+
+  it('refuses an installation another connection of the project already has', async () => {
+    const { o, id } = await connected();
+    app.installations.set('22', 'me');
+    stub.reset({ installations: [{ id: 22, login: 'me' }] });
+    expect((await connectApp(o, '22')).statusCode).toBe(302);
+    const before = await stored(o);
+    const cb = await reconnect(o, id, 22, 'me');
+    expect(cb.statusCode, cb.body).toBe(302);
+    expect(String(cb.headers['location'])).toMatch(/connectError=github$/);
+    expect(await stored(o)).toEqual(before);
   });
 });
 
