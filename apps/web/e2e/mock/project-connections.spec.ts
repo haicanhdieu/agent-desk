@@ -827,69 +827,15 @@ test.describe('BR-5: an empty or short secret', () => {
 
 test.describe('BR-19: Trello shows the API steps', () => {
   const trello = providerFixtures.find((p) => p.id === 'trello');
-  const TRELLO_ID = 'c0000000-0000-4000-8000-000000000999';
-  const row = {
-    ...projectConnectionItems.jiraBoardOnly,
-    id: TRELLO_ID,
-    provider: 'trello',
-    accountName: 'Harbor Labs',
-    method: { id: 'api-key', label: 'API key and token' },
-    actingAs: null,
-    displayValues: [],
-  };
 
   test('BR-19: the dialog lists the steps with placeholders for the key and token, and has no secret field, and Save works', async ({
     page,
   }) => {
     const setup = trello?.webhookSetup;
     if (!setup) throw new Error('the mock Trello plugin has no webhook setup');
-    await setProjectConnectionsScenario(page, 'no-plugin');
-    await answerJson(page, [
-      { path: LIST, body: [row] },
-      {
-        path: `/api/projects/${INVOICER_API}/connections/${TRELLO_ID}/webhook-configuration$`,
-        body: {
-          url: `https://agentdesk.example.test/webhooks/trello/org/${TRELLO_ID}`,
-          values: setup.values,
-          steps: setup.steps,
-          usesSecret: setup.usesSecret,
-          configured: false,
-          configuredAt: null,
-          lastEventAt: null,
-        },
-      },
-    ]);
-    // The Trello row exists only in the GET answers above, so the mock store would 404 the Save.
-    // Answer the Save like the real API does (the configuration, now configured). The answer is
-    // in the page, so the Save never reaches the network: count the PUT where it is answered.
-    await answerJson(page, [
-      {
-        method: 'PUT',
-        path: `/api/projects/${INVOICER_API}/connections/${TRELLO_ID}/webhook-configuration$`,
-        body: {
-          url: `https://agentdesk.example.test/webhooks/trello/org/${TRELLO_ID}`,
-          values: setup.values,
-          steps: setup.steps,
-          usesSecret: setup.usesSecret,
-          configured: true,
-          configuredAt: '2026-12-11T00:00:00.000Z',
-          lastEventAt: null,
-        },
-      },
-    ]);
-    await page.addInitScript(() => {
-      const answered = window.fetch.bind(window);
-      Object.assign(window, { __webhookSaves: 0 });
-      window.fetch = (input, init) => {
-        const req = input instanceof Request ? input : undefined;
-        const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
-        const path = new URL(req ? req.url : String(input), window.location.href).pathname;
-        if (method === 'PUT' && path.endsWith('/webhook-configuration')) {
-          Object.assign(window, { __webhookSaves: Number(Reflect.get(window, '__webhookSaves')) + 1 });
-        }
-        return answered(input, init);
-      };
-    });
+    // The Trello connection is in the mock store, so the Save PUT is answered as configured.
+    await setProjectConnectionsScenario(page, 'webhook-trello');
+    const saves = countSaves(page);
     await openConnections(page);
     const dialog = await openWebhookDialog(page, rowOf(page, 'Trello'), 'Trello');
 
@@ -906,6 +852,6 @@ test.describe('BR-19: Trello shows the API steps', () => {
     await expect(dialog.getByRole('button', { name: 'Close' })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    expect(await page.evaluate(() => Reflect.get(window, '__webhookSaves'))).toBe(1);
+    expect(saves.count()).toBe(1);
   });
 });

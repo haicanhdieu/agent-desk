@@ -222,6 +222,7 @@ export const StoredProjectConnectionsScenario = z.enum([
   'platform-app-needs-reconnect',
   'webhook-ready',
   'webhook-not-ready',
+  'webhook-trello',
 ]) satisfies z.ZodType<ProjectConnectionsScenario>;
 
 /** The org's connections in each scenario; each replaces what the org had so the pickers list exactly these. */
@@ -537,7 +538,8 @@ export type ProjectConnectionsScenario =
   | 'board-needs-reconnect'
   | 'platform-app-needs-reconnect'
   | 'webhook-ready'
-  | 'webhook-not-ready';
+  | 'webhook-not-ready'
+  | 'webhook-trello';
 
 const projectBoardNeedsReconnect = {
   ...connectionShowcase.jiraNeedsReconnect,
@@ -553,6 +555,18 @@ const {
   githubPlatformAppNeedsReconnect,
   githubTokenWorking,
 } = projectConnectionItems;
+
+/** A Trello connection that no side uses: its webhook dialog shows the API steps and no secret field. */
+const trelloNotUsed = {
+  ...jiraBoardOnly,
+  id: 'c0000000-0000-4000-8000-000000000999',
+  provider: 'trello',
+  accountName: 'Harbor Labs',
+  method: { id: 'api-key', label: 'API key and token' },
+  actingAs: null,
+  displayValues: [],
+  usedBy: { code: false, board: false },
+} satisfies ProjectConnectionItemDto;
 
 /** Each scenario's connections, then what the repository and the board point at (a path in the connection's list). */
 const projectScenarios: Record<
@@ -602,6 +616,7 @@ const projectScenarios: Record<
     code: [githubBoth, 'harbor-labs/invoicer-api'],
     board: [githubBoth, 'harbor-labs/invoicer-api'],
   },
+  'webhook-trello': { connections: [trelloNotUsed] },
 };
 
 /**
