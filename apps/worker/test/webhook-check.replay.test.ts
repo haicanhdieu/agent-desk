@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
@@ -7,6 +8,10 @@ import { TASK_QUEUE, WEBHOOK_CHECK_STOP_PATCH, WORKFLOW } from '@agentdesk/core'
 import { createTimeSkippingTestEnv } from './helpers/temporal-env';
 
 const workflowsPath = fileURLToPath(new URL('../src/workflows/index.ts', import.meta.url));
+
+const oldReconcileHistory = fileURLToPath(
+  new URL('./fixtures/reconcile-restarts-webhook-checks-history.json', import.meta.url),
+);
 
 let env: TestWorkflowEnvironment;
 let worker: Worker;
@@ -97,5 +102,12 @@ describe('ReconcileWorkflow after the webhook check stop', () => {
     );
     expect(patchIds.join('')).toContain(WEBHOOK_CHECK_STOP_PATCH);
     await Worker.runReplayHistory({ workflowsPath }, history, handle.workflowId);
+  });
+
+  it('a history recorded before the stop (marker and startLostWebhookChecks) replays without nondeterminism', async () => {
+    // `reconcile-restarts-webhook-checks` was recorded from the workflow before `webhook-check-stop`: the old patch
+    // marker, then the reconcile and startLostWebhookChecks activities. The stop must keep that step on replay.
+    const json: unknown = JSON.parse(await readFile(oldReconcileHistory, 'utf8'));
+    await Worker.runReplayHistory({ workflowsPath }, json, 'fixture-reconcile-restarts-webhook-checks');
   });
 });
