@@ -170,11 +170,11 @@ function WebhookConfigBody({
             </div>
             {config.steps.length > 0 && (
               <>
-                <ul className={styles.steps}>
+                <ol className={styles.steps}>
                   {config.steps.map((step) => (
                     <li key={step}>{step}</li>
                   ))}
-                </ul>
+                </ol>
                 {config.steps.some((step) => step.includes('<your')) && <p className={styles.note}>{t.placeholders}</p>}
               </>
             )}

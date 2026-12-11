@@ -206,6 +206,14 @@ describe('ConnectionRow, project connection', () => {
     expect(screen.queryByRole('button', { name: 'Configure webhook' })).toBeNull();
   });
 
+  it('Configure webhook is not in the menu when the connection cannot take webhooks', async () => {
+    const off = { ...githubBoth, webhook: { available: false, configured: false, configuredAt: null } };
+    render(row(off, { onConfigureWebhook: vi.fn(), onProviderUsers: vi.fn() }));
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for GitHub connection' }));
+    expect(await screen.findByRole('button', { name: 'Provider users' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Configure webhook' })).toBeNull();
+  });
+
   it('Disconnect needs the manage permission; Provider users needs canMapUsers', async () => {
     render(row(githubBoth, { canManage: false, onDisconnect: vi.fn(), onProviderUsers: vi.fn(), canMapUsers: false }));
     expect(screen.queryByRole('button', { name: /^Actions for/ })).toBeNull();

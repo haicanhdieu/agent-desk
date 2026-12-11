@@ -22,8 +22,8 @@ const trello: WebhookConfigurationDto = {
   ...config,
   values: [],
   steps: [
-    '1. Open the Trello API key page and note your key and token.',
-    '3. Send POST https://api.trello.com/1/tokens/<your token>/webhooks/?key=<your key> with callbackURL set to the Webhook URL above.',
+    'Open the Trello API key page and note your key and token.',
+    'Send POST https://api.trello.com/1/tokens/<your token>/webhooks/?key=<your key> with callbackURL set to the Webhook URL above.',
   ],
   usesSecret: false,
 };

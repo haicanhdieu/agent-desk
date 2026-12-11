@@ -172,10 +172,6 @@ export const triggerSideCopy = {
     'Webhook is near-instant. Polling works without a public URL; runs start up to one interval later. Only the chosen mode starts runs.',
   unavailable: (reason: string) => `Webhook is not available for this connection: ${reason}.`,
   settingUp: 'Setting up the webhook…',
-  setupFailed: (reason: string) => `Could not set up the webhook: ${reason}.`,
-  lastFailure: (reason: string) => `Last webhook setup failed: ${reason}.`,
-  checking: 'Checking the webhook…',
-  appLevel: (noun: SideNoun) => `Delivered by the app; this ${noun} needs no webhook of its own.`,
   warningTitle: (provider: string) => `No webhook on ${provider}`,
   warningBody: (noun: SideNoun, reason: string, fix: string, tip?: string) =>
     [`Comments on this ${noun} do not start runs.`, `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`, fix, tip]

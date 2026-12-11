@@ -706,6 +706,37 @@ test.describe('BR-2: the menu of a connected connection', () => {
   });
 });
 
+test.describe('BR-6: who sees Configure webhook', () => {
+  test('BR-6: a role without connection:create has no Configure webhook in the menu', async ({ page }) => {
+    await answerJson(page, [
+      {
+        path: '/api/me/access$',
+        body: {
+          userId: 'user-alice',
+          platformAdmin: false,
+          assignments: [
+            {
+              roleKey: 'mapping-reader',
+              scope: { type: 'project', projectId: INVOICER_API },
+              permissions: [
+                { permission: 'connection:read', condition: 'any' },
+                { permission: 'connection-user-mapping:read', condition: 'any' },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+    await setProjectConnectionsScenario(page, 'same-connection');
+    await openConnections(page);
+    await rowOf(page).getByRole('button', { name: 'Actions for GitHub connection' }).click();
+
+    await expect(page.getByRole('button', { name: 'Provider users', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Configure webhook', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toHaveCount(0);
+  });
+});
+
 test.describe('BR-3: the Configure webhook dialog', () => {
   test('BR-3: it shows a read-only Webhook URL and the provider values with copy buttons, and an editable secret', async ({
     page,

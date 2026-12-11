@@ -27,8 +27,8 @@
   flex-direction: column;
   gap: 6px;
   margin: 0;
-  padding: 0;
-  list-style: none;
+  padding: 0 0 0 20px;
+  list-style: decimal;
   font-size: var(--fs-13);
   color: var(--text);
   overflow-wrap: anywhere;

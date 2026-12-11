@@ -66,7 +66,8 @@ export function ConnectionRow({
   const canReconnect = canManage && provider !== null && connection.health !== 'unavailable';
   const canProviderUsers = onProviderUsers !== undefined && canMapUsers && connection.health === 'working';
   const canDisconnect = canManage && onDisconnect !== undefined;
-  const canConfigureWebhook = canManage && onConfigureWebhook !== undefined;
+  // A connection that cannot take webhooks (no setup declared, or the deployment is not ready) has nothing to configure.
+  const canConfigureWebhook = canManage && onConfigureWebhook !== undefined && connection.webhook.available;
   const hasMenu = canReconnect || canProviderUsers || canConfigureWebhook || canDisconnect;
   const label = `Actions for ${name} connection`;
   const madeWith = [connection.method?.label, connection.actingAs && `as ${connection.actingAs}`].filter(Boolean);

@@ -181,6 +181,7 @@ export const projectConnectionItems = {
     ...connectionShowcase.githubWorking,
     id: projectItemId(1),
     usedBy: { code: true, board: true },
+    webhook: { available: true, configured: false, configuredAt: null },
     displayValues: githubAppValues,
   },
   githubRepositoryOnly: {
