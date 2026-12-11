@@ -111,6 +111,9 @@ export {
   type PopoverCardProps,
 } from './RunFacts';
 export { TriggerModeSetting, type TriggerModeSettingProps } from './TriggerModeSetting';
+export { CopyValue, type CopyValueProps } from './CopyValue';
+export { InfoTip, type InfoTipProps } from './InfoTip';
+export { WebhookConfigDialog, type WebhookConfigDialogProps } from './WebhookConfigDialog';
 export { PluginList, type PluginListProps, type PluginState } from './PluginList';
 export { SetupPhases, type SetupPhase, type SetupPhaseState } from './SetupPhases';
 export {

@@ -332,6 +332,13 @@ graph LR
 - Modify: `apps/web/src/mocks/dto/connections.ts`
 - Modify: `apps/web/src/mocks/dto/providers.ts`
 - Modify: `apps/web/src/mocks/dto/projects.ts`
+- Create: `apps/web/src/components/WebhookConfigDialog.module.css`, `apps/web/src/components/CopyValue.module.css`, `apps/web/src/components/InfoTip.module.css`
+- Modify: `apps/web/src/components/index.ts` (barrel), `apps/web/src/components/ConnectionRow.test.tsx`
+- Modify: `apps/web/src/ds/SegmentedControl.tsx`, `apps/web/src/ds/index.ts`; Create: `apps/web/src/ds/SegmentedControl.stories.tsx`, `apps/web/src/ds/SegmentedControl.test.tsx` (per-option `disabled`, keeping `aria-disabled` and `aria-describedby`)
+- Modify: `apps/web/src/mocks/connection.ts` (retype `webhookReasonCopy` on a local reason union; add the `not_configured` and `deployment_not_ready` tip copy), `apps/web/src/mocks/dto/boards.ts`
+- Modify (fixture shape only): `apps/web/src/components/ConnectDialog.{stories,test}.tsx`, `SidePicker.{tsx,stories.tsx,test.tsx}`, `ProjectNotices.{tsx,stories.tsx,test.tsx}`, `LinkedAccountGroup.test.tsx`, `apps/web/src/screens/desk.{stories,test}.tsx`, `apps/web/src/features/{projects,runs,setup}/map.test.ts`, `apps/web/src/features/connections/connections.route.test.tsx`
+- Snapshots, if any: `apps/web/src/components/__snapshots__/{WebhookConfigDialog,TriggerModeSetting}.test.tsx.snap`
+- `CopyValue` and `InfoTip` tests live in `WebhookConfigDialog.test.tsx` (no separate test file is owned).
 
 **Interfaces:**
 
@@ -344,10 +351,10 @@ graph LR
   - `ConnectionRow` gets `onConfigureWebhook()` and shows "Configure webhook" only when `canManage`; Register again removed.
   - Fixtures: ready, not ready, saved-Webhook-not-ready, shared connection, configured, member without `connection:create`.
 
-- [ ] **Step 1: Write failing component tests** (dialog states and copy strings from the spec, `InfoTip` keyboard, `TriggerModeSetting` states, `ConnectionRow` item hidden without `canManage`, secret cleared on close). Run `pnpm --filter web test` on these files; expected FAIL.
-- [ ] **Step 2: Implement** the components and stories (default, loading, empty, error, and each state above; axe on stories), tokens only, copy exactly per spec.
-- [ ] **Step 3: Run** the component tests and `pnpm --filter web storybook:test` or the repo's story check; expected PASS.
-- [ ] **Step 4: Commit** `feat(web): webhook dialog, info tip and switcher components`.
+- [x] **Step 1: Write failing component tests** (dialog states and copy strings from the spec, `InfoTip` keyboard, `TriggerModeSetting` states, `ConnectionRow` item hidden without `canManage`, secret cleared on close). Run `pnpm --filter web test` on these files; expected FAIL.
+- [x] **Step 2: Implement** the components and stories (default, loading, empty, error, and each state above; axe on stories), tokens only, copy exactly per spec.
+- [x] **Step 3: Run** the component tests and `pnpm --filter web storybook:test` or the repo's story check; expected PASS.
+- [x] **Step 4: Commit** `feat(web): webhook dialog, info tip and switcher components`.
 
 ### Task 10: Web wiring and mocks
 

@@ -1,5 +1,17 @@
-import type { WebhookReason } from '@agentdesk/contracts';
+import type { WebhookNotReady } from '@agentdesk/contracts';
 import type { ConnectionStatus, ConnectionWarning, PollInterval, TriggerMode } from './types';
+
+/** The reasons a webhook cannot be offered that the copy words: the contract's two, and the older ones still in use. */
+export type WebhookReasonKey =
+  | WebhookNotReady
+  | 'no_permission'
+  | 'key_not_deployment'
+  | 'secret_missing'
+  | 'reauth'
+  | 'not_found'
+  | 'rate_limited'
+  | 'conflict'
+  | 'unavailable';
 
 // Trigger mode (webhook or polling) and connection status. Every user-facing string for this
 // lives here so it is easy to keep in step with design/prototype (Setup1, Setup1Polling,
@@ -109,7 +121,7 @@ export type SideNoun = 'repository' | 'board';
  * "Webhook is not available for this connection: {reason}"; the full stop is added where it is drawn.
  */
 export function webhookReasonCopy(
-  reason: WebhookReason,
+  reason: WebhookReasonKey,
   noun: SideNoun,
   provider: string,
 ): { reason: string; fix: string } {
@@ -123,6 +135,11 @@ export function webhookReasonCopy(
       return {
         reason: "the key is not this deployment's key",
         fix: "Reconnect with the deployment's key, or use Polling.",
+      };
+    case 'not_configured':
+      return {
+        reason: 'the webhook is not configured for this connection',
+        fix: 'Configure it from the connection menu, or use Polling.',
       };
     case 'secret_missing':
     case 'deployment_not_ready':
@@ -165,12 +182,22 @@ export const triggerSideCopy = {
       .filter(Boolean)
       .join(' '),
   setupGuide: 'Setup guide',
+  // The (i) beside a disabled Webhook option, and the shared-connection hint.
+  webhookTipLabel: 'Why is Webhook off?',
+  webhookTip: {
+    not_configured:
+      "Webhook is not ready. Configure it from the connection's menu on the Connections page: Configure webhook.",
+    deployment_not_ready: 'Webhooks are not set up on this deployment. Ask your operator, or use Polling.',
+  } satisfies Record<WebhookNotReady, string>,
+  sharedConnectionHint: 'Repository and board share this connection, so the change applies to both.',
+  webhookNotConfiguredError: 'Webhook is not configured for this connection yet. Configure it first, or use Polling.',
   checkNowCaption: 'Checks only the sides on Polling.',
   lastEventNone: 'none yet',
   loading: { repository: 'Loading the repository connection', board: 'Loading the board connection' },
   loadError: 'Could not load the connection. Try again.',
   pollingReadOnly: (interval: PollInterval) => `Polling · check every ${interval}`,
   webhookReadOnly: 'Webhook',
+  webhookNotReady: 'Webhook is not ready.',
 
   // Setup step 1: a mode group per side.
   setupModeLabel: {

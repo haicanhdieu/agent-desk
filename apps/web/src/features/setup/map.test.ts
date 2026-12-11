@@ -72,7 +72,7 @@ describe('readySidesOf', () => {
   const side = (over: Partial<TriggerSideDto>): TriggerSideDto => ({
     mode: 'webhook',
     modes: ['webhook', 'polling'],
-    registration: { status: 'registered', reason: null, checkedAt: null },
+    webhookReady: { ready: true, reason: null },
     webhook: { lastEventAt: null, lastEventAction: null },
     polling: null,
     ...over,

@@ -44,8 +44,27 @@ export const Unavailable: Story = {
   },
 };
 
-/** The saved mode is Webhook but only Polling is offered: the text shows the saved mode. */
+/** The saved mode is Webhook but only Polling is offered: the switcher still shows the saved mode. */
 export const SavedWebhookOnlyPollingOffered: Story = { args: { mode: 'webhook', modes: ['polling'] } };
+/** BR-11: the connection's webhook is ready: both options are enabled. */
+export const WebhookReady: Story = { args: { webhookReady: { ready: true, reason: null } } };
+/** BR-8, BR-9: not ready: Webhook is off with an (i) that says how to set it up; Polling can be picked. */
+export const WebhookNotReady: Story = { args: { webhookReady: { ready: false, reason: 'not_configured' } } };
+export const WebhookNotReadyOnThisDeployment: Story = {
+  args: { webhookReady: { ready: false, reason: 'deployment_not_ready' } },
+};
+/** BR-10: saved as Webhook but not ready: the switcher still shows, and Polling can be picked. */
+export const SavedWebhookNotReady: Story = {
+  args: { mode: 'webhook', webhookReady: { ready: false, reason: 'not_configured' } },
+};
+/** BR-13: the repository and the board share this connection, so both switchers move together. */
+export const SharedConnection: Story = {
+  args: { webhookReady: { ready: true, reason: null }, shared: true },
+};
+/** BR-23: a member without the permission to change it sees the state as text. */
+export const ReadOnlyNotReady: Story = {
+  args: { readOnly: true, webhookReady: { ready: false, reason: 'not_configured' } },
+};
 export const LastFailure: Story = {
   args: { lastFailure: { reason: denied.reason, fix: denied.fix, tip: TIP, href: GUIDE } },
 };

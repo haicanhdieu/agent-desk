@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { fn, userEvent, within } from 'storybook/test';
 import { connectionShowcase, projectConnectionItems } from '@/mocks/dto/connections';
@@ -37,12 +38,15 @@ export const NeedsReconnectReadOnly: Story = {
 /** Its plugin is not installed: nothing to reconnect with. */
 export const Unavailable: Story = { args: { connection: trelloUnavailable, provider: null } };
 
-/** The two connection-level webhook lines: the app delivers them, or webhooks are off with the reason. */
+/** The connection-level webhook line: webhooks are off when the provider cannot send them. */
 export const OrgConnectionsWebhook: Story = {
   render: (args) => (
     <>
-      <ConnectionRow {...args} webhook={{ delivery: 'app_level', available: true, reason: null }} />
-      <ConnectionRow {...args} webhook={{ delivery: 'per_target', available: false, reason: 'secret_missing' }} />
+      <ConnectionRow
+        {...args}
+        webhook={{ available: true, configured: true, configuredAt: '2026-12-10T09:00:00.000Z' }}
+      />
+      <ConnectionRow {...args} webhook={{ available: false, configured: false, configuredAt: null }} />
     </>
   ),
 };
@@ -60,6 +64,7 @@ const projectArgs = {
   onReconnect: fn(),
   onDisconnect: fn(),
   onProviderUsers: fn(),
+  onConfigureWebhook: fn(),
   mappingCount: 3,
 };
 
@@ -81,18 +86,27 @@ export const ProjectNeedsReconnect: Story = {
 };
 /** The provider did not answer: "{provider} did not answer. Agent Desk will check again." */
 export const ProjectUnavailable: Story = { args: { ...projectArgs, connection: trelloItem, provider: null } };
-/** The row menu: Reconnect, Provider users, Disconnect. */
+const roomForMenu = [
+  (S: ComponentType) => (
+    <>
+      <S />
+      <li aria-hidden style={{ listStyle: 'none', minHeight: 220 }} />
+    </>
+  ),
+];
+const openMenu = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  await userEvent.click(within(canvasElement).getByRole('button', { name: 'Actions for GitHub connection' }));
+};
+
+/** The row menu: Reconnect, Provider users, Configure webhook, Disconnect (BR-2). */
 export const MenuOpen: Story = {
   args: { ...projectArgs, connection: githubBoth, provider: github },
-  decorators: [
-    (S) => (
-      <>
-        <S />
-        <li aria-hidden style={{ listStyle: 'none', minHeight: 220 }} />
-      </>
-    ),
-  ],
-  play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Actions for GitHub connection' }));
-  },
+  decorators: roomForMenu,
+  play: openMenu,
+};
+/** BR-6: without the permission to create connections there is no Configure webhook (nor Reconnect or Disconnect). */
+export const MenuOpenWithoutManage: Story = {
+  args: { ...projectArgs, canManage: false, connection: githubBoth, provider: github },
+  decorators: roomForMenu,
+  play: openMenu,
 };

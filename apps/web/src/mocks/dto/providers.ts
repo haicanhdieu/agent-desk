@@ -44,7 +44,6 @@ const github: ProviderDto = {
         },
         { key: 'clientId', label: 'Client ID', type: 'text', optional: true },
         { key: 'clientSecret', label: 'Client secret', type: 'secret', optional: true },
-        { key: 'webhookSecret', label: 'Webhook secret', type: 'secret', optional: true },
       ],
     },
     {
@@ -58,6 +57,7 @@ const github: ProviderDto = {
   ],
   intake: ['webhook', 'polling'],
   webhookTip: null,
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Issue comments' }], steps: [], usesSecret: true },
   docsUrl: null,
 };
 
@@ -82,6 +82,7 @@ const gitlab: ProviderDto = {
   ],
   intake: ['webhook', 'polling'],
   webhookTip: null,
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Comments' }], steps: [], usesSecret: true },
   docsUrl: null,
 };
 
@@ -107,6 +108,7 @@ const jira: ProviderDto = {
   ],
   intake: ['polling'],
   webhookTip: null,
+  webhookSetup: null,
   docsUrl: null,
 };
 
@@ -131,6 +133,16 @@ const trello: ProviderDto = {
   ],
   intake: ['webhook', 'polling'],
   webhookTip: null,
+  webhookSetup: {
+    values: [],
+    steps: [
+      '1. Open the Trello API key page and note your key and token.',
+      '2. Create a token with read and write access.',
+      '3. Send POST https://api.trello.com/1/tokens/<your token>/webhooks/?key=<your key> with callbackURL set to the Webhook URL above, idModel set to your board id, and description set to Agent Desk.',
+      '4. Trello signs deliveries itself, so there is no secret to enter here.',
+    ],
+    usesSecret: false,
+  },
   docsUrl: null,
 };
 
@@ -151,6 +163,7 @@ const fake: ProviderDto = {
   ],
   intake: ['webhook', 'polling'],
   webhookTip: null,
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Fake comments' }], steps: [], usesSecret: true },
   docsUrl: null,
 };
 
@@ -172,6 +185,7 @@ const fakeBoard: ProviderDto = {
   ],
   intake: ['polling'],
   webhookTip: null,
+  webhookSetup: null,
   docsUrl: null,
 };
 

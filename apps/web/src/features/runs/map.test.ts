@@ -814,7 +814,7 @@ describe('toConnectionWarning links (BR-60)', () => {
   const silentDto: ProjectConnectionDto = {
     mode: 'webhook',
     modes: ['webhook'],
-    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    webhookReady: { ready: true, reason: null },
     code: null,
     webhook: { lastEventAt: null, lastEventAction: null },
     polling: null,
@@ -823,7 +823,7 @@ describe('toConnectionWarning links (BR-60)', () => {
   const failingDto: ProjectConnectionDto = {
     mode: 'polling',
     modes: ['polling'],
-    registration: { status: 'not_applicable', reason: null, checkedAt: null },
+    webhookReady: { ready: true, reason: null },
     code: null,
     webhook: null,
     polling: { intervalSeconds: 300, lastCheckedAt: null, lastError: 'x', pausedReason: null, nextPollAt: null },
@@ -864,7 +864,7 @@ describe('toConnectionWarning links (BR-60)', () => {
       code: {
         mode: 'webhook',
         modes: ['webhook'],
-        registration: { status: 'not_applicable', reason: null, checkedAt: null },
+        webhookReady: { ready: true, reason: null },
         webhook: { lastEventAt: null, lastEventAction: null },
         polling: null,
       },

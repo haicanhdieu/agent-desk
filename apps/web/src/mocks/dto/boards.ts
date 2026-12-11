@@ -8,7 +8,7 @@ const base = {
   status: 'active',
   connectedBy: 'Kim Hale',
   createdAt: '2026-10-20T10:00:00.000Z',
-  webhook: { delivery: 'none', available: false, reason: null },
+  webhook: { available: false, configured: false, configuredAt: null },
   displayValues: [] as ConnectionDto['displayValues'],
 } as const;
 
