@@ -239,6 +239,20 @@ describe('connection ownership copy step', () => {
     expect(await secrets.get(connectionSecretName(orgId, c2))).toEqual({ privateKey: `key-${c}` });
   });
 
+  it('M2: a copy keeps the source webhook_configured_at, so a configured webhook stays ready', async () => {
+    const orgId = await seedOrg();
+    const secrets = new MemorySecretStore();
+    const c = await seedConn(orgId, secrets);
+    const configuredAt = new Date('2026-12-01T00:00:00Z');
+    await withOrg(db, orgId, (tx) =>
+      tx.update(connections).set({ webhookConfiguredAt: configuredAt }).where(eq(connections.id, c)),
+    );
+    const p1 = await seedProject(orgId, 'p1', { code: c }, at(1));
+    await runConnectionOwnershipMigration(deps(secrets));
+    const [copy] = await ownedBy(orgId, p1);
+    expect(copy?.webhookConfiguredAt).toEqual(configuredAt);
+  });
+
   it('M3: provider user mappings are copied per project and the old ones go with the old row', async () => {
     const orgId = await seedOrg();
     const secrets = new MemorySecretStore();

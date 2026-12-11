@@ -152,6 +152,7 @@ async function copyForProject(d: Deps, orgId: string, sourceId: string, projectI
         status: source.status,
         linkedByUserId: source.linkedByUserId,
         webhookReason: null,
+        webhookConfiguredAt: source.webhookConfiguredAt,
         ownerProjectId: projectId,
       })
       .onConflictDoNothing({ target: connections.id });

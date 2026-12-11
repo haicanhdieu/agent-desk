@@ -345,3 +345,50 @@ describe('intake', () => {
     }
   });
 });
+
+describe('PUT webhook-configuration: providers with another setup', () => {
+  async function freshProject(): Promise<{ project: string; connection: string }> {
+    const project = (await makeProject(t, owner, await installFake(t, owner), { sides: false })).projectId;
+    return { project, connection: await ownedConnection(project) };
+  }
+  const fakeManifest = () => {
+    const manifest = t.app.get<PluginHost>(PLUGIN_HOST).registry.get('fake')?.manifest;
+    if (!manifest?.webhookSetup) throw new Error('the fake plugin declares no webhookSetup');
+    return manifest;
+  };
+  const configuredAt = async (id: string): Promise<Date | null> =>
+    (await admin.query<{ at: Date | null }>('select webhook_configured_at as at from connections where id = $1', [id]))
+      .rows[0]?.at ?? null;
+
+  it('a provider that takes no secret: PUT marks the connection ready and stores no secret', async () => {
+    const { project, connection } = await freshProject();
+    const manifest = fakeManifest();
+    const before = manifest.webhookSetup;
+    manifest.webhookSetup = { ...before, values: before?.values ?? [], usesSecret: false };
+    try {
+      await t.secrets.delete(connectionWebhookSecretName(orgId, connection));
+      const res = await put(owner, SECRET, project, connection);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await t.secrets.get(connectionWebhookSecretName(orgId, connection))).toBeNull();
+      expect(await configuredAt(connection)).not.toBeNull();
+    } finally {
+      manifest.webhookSetup = before;
+    }
+  });
+
+  it('a provider with no webhook setup answers 409 on GET and PUT and marks nothing', async () => {
+    const { project, connection } = await freshProject();
+    const manifest = fakeManifest();
+    const before = manifest.webhookSetup;
+    const stored = await t.secrets.get(connectionWebhookSecretName(orgId, connection));
+    delete manifest.webhookSetup;
+    try {
+      expect((await get(owner, project, connection)).statusCode).toBe(409);
+      expect((await put(owner, SECRET, project, connection)).statusCode).toBe(409);
+      expect(await configuredAt(connection)).toBeNull();
+      expect(await t.secrets.get(connectionWebhookSecretName(orgId, connection))).toEqual(stored);
+    } finally {
+      manifest.webhookSetup = before;
+    }
+  });
+});
