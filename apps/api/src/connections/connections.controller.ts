@@ -6,12 +6,14 @@ import {
   CredentialUpdateRequest,
   Provider,
   ProjectConnectFormRequest,
+  UpdateWebhookConfigurationRequest,
   routes,
   type BoardDto,
   type ConnectionDto,
   type ConnectStartResponse,
   type ProjectConnectionItemDto,
   type RepoDto,
+  type WebhookConfigurationDto,
 } from '@agentdesk/contracts';
 import { CurrentSessionUser, type SessionUser } from '../access/session-user';
 import { CurrentOrg, type OrgContext } from '../auth/org-context';
@@ -26,6 +28,7 @@ const CallbackQuery = new ZodPipe(z.record(z.string(), z.string()));
 const ConnectFormBody = new ZodPipe(ProjectConnectFormRequest);
 const RequestBody = new ZodPipe(ConnectionRequestBody);
 const CredentialBody = new ZodPipe(CredentialUpdateRequest);
+const WebhookConfigurationBody = new ZodPipe(UpdateWebhookConfigurationRequest);
 
 /** Registered here (not in the route table): the provider redirects the browser to this path after install. */
 const CALLBACK_PATH = 'api/connections/:provider/callback';
@@ -76,6 +79,23 @@ export class ConnectionsController {
     @Param(ConnectionParams) params: { projectId: string; connectionId: string },
   ): Promise<void> {
     return this.service.remove(org.orgId, org.userId, params.projectId, params.connectionId);
+  }
+
+  @Get(routePath(routes.projectConnections.webhookConfigurationGet))
+  projectWebhookConfigurationGet(
+    @CurrentOrg() org: OrgContext,
+    @Param(ConnectionParams) params: { projectId: string; connectionId: string },
+  ): Promise<WebhookConfigurationDto> {
+    return this.service.getWebhookConfiguration(org.orgId, params.projectId, params.connectionId);
+  }
+
+  @Put(routePath(routes.projectConnections.webhookConfigurationReplace))
+  projectWebhookConfigurationReplace(
+    @CurrentOrg() org: OrgContext,
+    @Param(ConnectionParams) params: { projectId: string; connectionId: string },
+    @Body(WebhookConfigurationBody) body: UpdateWebhookConfigurationRequest,
+  ): Promise<WebhookConfigurationDto> {
+    return this.service.putWebhookConfiguration(org.orgId, params.projectId, params.connectionId, body);
   }
 
   @Get(routePath(routes.projectConnections.repos))

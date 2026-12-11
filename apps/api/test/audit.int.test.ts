@@ -542,6 +542,31 @@ describe('project connections audit (BR-37, BR-11)', () => {
     for (const row of tagged) expect(row.projectIds, row.action).toEqual([f.p1]);
   });
 
+  it('saving the webhook configuration is audited without the secret', async () => {
+    const f = await buildProjectCast('pc-whcfg');
+    const webhookSecret = 'webhook-secret-auditone';
+    const made = await send('POST', `/api/projects/${f.p1}/connections`, f.a, {
+      provider: 'fake',
+      method: 'token',
+      fields: { token: 'fake-secret-whcfg' },
+    });
+    const connectionId = (made.json() as { id: string }).id;
+    const saved = await t.app.inject({
+      method: 'PUT',
+      url: `/api/projects/${f.p1}/connections/${connectionId}/webhook-configuration`,
+      headers: { cookie: f.a },
+      payload: { secret: webhookSecret },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.body).not.toContain(webhookSecret);
+    const page = await projectEntries(f, f.p1, f.a);
+    expect(page.items.map((e) => e.action)).toContain('PUT projectConnections.webhookConfigurationReplace');
+    expect(JSON.stringify(page)).not.toContain(webhookSecret);
+    const rows = await withOrg(t.db, f.orgId, (tx) => tx.select().from(auditLog).where(eq(auditLog.orgId, f.orgId)));
+    expect(JSON.stringify(rows)).not.toContain(webhookSecret);
+    expect(JSON.stringify(logLines)).not.toContain(webhookSecret);
+  });
+
   it('BR-11 no secret in any response body of the connection routes', async () => {
     const f = await buildProjectCast('pc-body');
     const secret = 'fake-secret-bodyone';

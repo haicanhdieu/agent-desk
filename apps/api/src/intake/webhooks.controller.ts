@@ -116,8 +116,11 @@ export class WebhooksController {
     const rawBody = raw.toString('utf8');
 
     // Secret store reads only until the signature is verified: no database access before that.
-    const secret = await this.host.webhookSecret(orgId.data, connectionId.data);
-    if (secret === null) throw new UnauthorizedException('Invalid signature');
+    // A plugin that signs with the deployment's own secret (`usesSecret: false`) stores none: it verifies with null.
+    const stored = await this.host.webhookSecret(orgId.data, connectionId.data);
+    const setup = this.host.webhookSetupOf(provider, this.config.PUBLIC_ORIGIN, orgId.data, connectionId.data);
+    const secret = stored ?? (setup?.usesSecret === false ? null : undefined);
+    if (secret === undefined) throw new UnauthorizedException('Invalid signature');
     const credential = (await this.secrets.get(connectionSecretName(orgId.data, connectionId.data))) ?? undefined;
     const callbackUrl = new URL(
       `/webhooks/${provider}/${orgId.data}/${connectionId.data}`,

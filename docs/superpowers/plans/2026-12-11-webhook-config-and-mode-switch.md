@@ -255,11 +255,11 @@ graph LR
 - Consumes: Task 1 routes and DTOs; Task 4 `webhookReadyOf`, `setWebhookSecret`, `removeWebhookSecret`, `webhookSetupOf`.
 - Produces: `ConnectionsService.getWebhookConfiguration(ctx, projectId, connectionId): Promise<WebhookConfigurationDto>` and `putWebhookConfiguration(ctx, projectId, connectionId, req: UpdateWebhookConfigurationRequest): Promise<WebhookConfigurationDto>` (secret first, then flag, idempotent, audited without the secret); connect writes no random secret and starts not ready; disconnect removes secret and flag; reconnect keeps them and no longer starts a webhook check; intake passes a null secret when the plugin declares `usesSecret:false`; `ConnectionDto.webhook` uses the new shape.
 
-- [ ] **Step 1: Write failing tests** in `webhook-configuration.int.test.ts` (this file also holds the connection and intake cases the spec attributes to `connections.int.test.ts` and `webhooks.int.test.ts`): allowed; 403 for `connection:read` only on GET and PUT before id lookup; 404 other project and other org; secret 15/16/256/257; masked (never in response, logs, audit); PUT replaces and old signature rejected, new accepted; connect saves no random secret and not ready; disconnect removes config; reconnect keeps it; `lastEventAt`; zero fake-provider calls; Webhook sides still deliver on a not-ready connection; registered legacy hook shows ready; Trello null-secret intake. Add role cases to `authz.int.test.ts`, `scope.int.test.ts`, audit-without-secret to `audit.int.test.ts`, `providers.int.test.ts` for `webhookSetup`.
-- [ ] **Step 2: Run** the API int tests for these files; expected FAIL.
-- [ ] **Step 3: Implement** the service, controller (routes via `routes.projectConnections.*`), `routeAccess` use and the intake change; confirm `redactBody` covers `secret`.
-- [ ] **Step 4: Run** the same tests; expected PASS.
-- [ ] **Step 5: Commit** `feat(api): webhook configuration endpoints`.
+- [x] **Step 1: Write failing tests** in `webhook-configuration.int.test.ts` (this file also holds the connection and intake cases the spec attributes to `connections.int.test.ts` and `webhooks.int.test.ts`): allowed; 403 for `connection:read` only on GET and PUT before id lookup; 404 other project and other org; secret 15/16/256/257; masked (never in response, logs, audit); PUT replaces and old signature rejected, new accepted; connect saves no random secret and not ready; disconnect removes config; reconnect keeps it; `lastEventAt`; zero fake-provider calls; Webhook sides still deliver on a not-ready connection; registered legacy hook shows ready; Trello null-secret intake. Add role cases to `authz.int.test.ts`, `scope.int.test.ts`, audit-without-secret to `audit.int.test.ts`, `providers.int.test.ts` for `webhookSetup`.
+- [x] **Step 2: Run** the API int tests for these files; expected FAIL.
+- [x] **Step 3: Implement** the service, controller (routes via `routes.projectConnections.*`), `routeAccess` use and the intake change; confirm `redactBody` covers `secret`.
+- [x] **Step 4: Run** the same tests; expected PASS.
+- [x] **Step 5: Commit** `feat(api): webhook configuration endpoints`.
 
 ### Task 7: API projects: ready check and no registration
 
