@@ -496,26 +496,28 @@ test.describe('BR-11: a ready connection offers both modes', () => {
 });
 
 test.describe('BR-13: a connection shared by both sections', () => {
-  test('BR-13: one switcher covers both, the hint says the change applies to both, and both sides follow it', async ({
-    page,
-  }) => {
-    await open(page, 'webhook-ready');
+  const HINT = 'Repository and board share this connection, so the change applies to both.';
 
-    await expect(
-      page.getByText('Repository and board share this connection, so the change applies to both.'),
-    ).toBeVisible();
-    // The shared connection has one mode control, in Board; Repository has none of its own.
-    await expect(triggerMode(page, 'Repository')).toHaveCount(0);
-    await expect(modeOf(page, 'Board', 'Webhook')).toBeChecked();
-    const menu = page.getByRole('navigation', { name: 'Project menu' });
-    await expect(menu.getByRole('region', { name: 'Repository' })).not.toContainText('Polling');
+  for (const picked of ['Repository', 'Board'] as const) {
+    test(`BR-13: both sections have a switcher and the hint, and a pick on ${picked} moves both`, async ({ page }) => {
+      await open(page, 'webhook-ready');
 
-    await modeOf(page, 'Board', 'Polling').click();
+      for (const side of ['Repository', 'Board'] as const) {
+        await expect(section(page, side).getByText(HINT)).toBeVisible();
+        await expect(modeOf(page, side, 'Webhook')).toBeChecked();
+      }
+      const menu = page.getByRole('navigation', { name: 'Project menu' });
+      await expect(menu.getByRole('region', { name: 'Repository' })).not.toContainText('Polling');
 
-    await expect(modeOf(page, 'Board', 'Polling')).toBeChecked();
-    // The Repository side is on Polling too.
-    await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Polling every');
-  });
+      await modeOf(page, picked, 'Polling').click();
+
+      for (const side of ['Repository', 'Board'] as const) {
+        await expect(modeOf(page, side, 'Polling')).toBeChecked();
+      }
+      // The saved setting reached the Repository side too.
+      await expect(menu.getByRole('region', { name: 'Repository' })).toContainText('Polling every');
+    });
+  }
 });
 
 test.describe('BR-23: a reader without connection:create sees the state and cannot change it', () => {

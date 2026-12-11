@@ -108,7 +108,7 @@ test.describe('BR-13: read-only for a reader without project:update', () => {
     await signInWith(page, []);
     await page.goto(CONNECTION_TAB);
 
-    await expect(connectionTab(page).getByText('Webhook', { exact: true })).toBeVisible();
+    await expect(connectionTab(page).getByText('Webhook', { exact: true })).toHaveCount(2);
     await expect(connectionTab(page).getByText(/hook is not working/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Switch to polling' })).toHaveCount(0);
   });

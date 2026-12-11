@@ -9,6 +9,12 @@ import { applyShellScenario } from '@/mocks/msw/shellScenarios';
 import { renderRoute } from '@/test/renderRoute';
 
 const base = `/o/alice/p/${ids.project.invoicerApi}`;
+/** The Board section's trigger: a shared connection also repeats the switch under Repository. */
+const boardTrigger = () => {
+  const found = screen.getByRole('radiogroup', { name: 'Board trigger mode' }).closest('fieldset');
+  if (!found) throw new Error('no board trigger controls');
+  return within(found);
+};
 const switcher = () => screen.getByRole('button', { name: /^Switch project/ });
 
 // The switcher's list is one request for the whole set (100 rows). Opening the menu focuses its "All projects" link,
@@ -305,18 +311,20 @@ describe('switching project from Agent & settings (BR-68)', () => {
     server.use(http.patch(`*/api/projects/${P1}`, () => new Promise<Response>(() => undefined)));
     const { user, router } = await renderRoute(`${at(P1, 'agent')}?tab=github`, { scenario: distinct });
     await screen.findByRole('heading', { level: 1, name: 'Repository and board' });
-    expect(await screen.findByRole('radio', { name: 'Webhook' })).toBeChecked();
-    await user.click(screen.getByRole('radio', { name: 'Polling' }));
-    expect(screen.getByRole('radio', { name: 'Polling' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: '5 min' })).toBeChecked();
+    await screen.findByRole('radiogroup', { name: 'Board trigger mode' });
+    expect(boardTrigger().getByRole('radio', { name: 'Webhook' })).toBeChecked();
+    await user.click(boardTrigger().getByRole('radio', { name: 'Polling' }));
+    expect(boardTrigger().getByRole('radio', { name: 'Polling' })).toBeChecked();
+    expect(boardTrigger().getByRole('radio', { name: '5 min' })).toBeChecked();
 
     await switchTo(router, at(P2, 'agent'));
     await agentsHeading();
     expect(selectedItem()).toEqual(['Agents']);
     await user.click(menuLink('Repository and board'));
 
-    expect(await screen.findByRole('radio', { name: 'Polling' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: '30 min' })).toBeChecked();
+    await screen.findByRole('radiogroup', { name: 'Board trigger mode' });
+    expect(boardTrigger().getByRole('radio', { name: 'Polling' })).toBeChecked();
+    expect(boardTrigger().getByRole('radio', { name: '30 min' })).toBeChecked();
   });
 });
 
