@@ -859,6 +859,37 @@ test.describe('BR-19: Trello shows the API steps', () => {
         },
       },
     ]);
+    // The Trello row exists only in the GET answers above, so the mock store would 404 the Save.
+    // Answer the Save like the real API does (the configuration, now configured). The answer is
+    // in the page, so the Save never reaches the network: count the PUT where it is answered.
+    await answerJson(page, [
+      {
+        method: 'PUT',
+        path: `/api/projects/${INVOICER_API}/connections/${TRELLO_ID}/webhook-configuration$`,
+        body: {
+          url: `https://agentdesk.example.test/webhooks/trello/org/${TRELLO_ID}`,
+          values: setup.values,
+          steps: setup.steps,
+          usesSecret: setup.usesSecret,
+          configured: true,
+          configuredAt: '2026-12-11T00:00:00.000Z',
+          lastEventAt: null,
+        },
+      },
+    ]);
+    await page.addInitScript(() => {
+      const answered = window.fetch.bind(window);
+      Object.assign(window, { __webhookSaves: 0 });
+      window.fetch = (input, init) => {
+        const req = input instanceof Request ? input : undefined;
+        const method = (init?.method ?? req?.method ?? 'GET').toUpperCase();
+        const path = new URL(req ? req.url : String(input), window.location.href).pathname;
+        if (method === 'PUT' && path.endsWith('/webhook-configuration')) {
+          Object.assign(window, { __webhookSaves: Number(Reflect.get(window, '__webhookSaves')) + 1 });
+        }
+        return answered(input, init);
+      };
+    });
     await openConnections(page);
     const dialog = await openWebhookDialog(page, rowOf(page, 'Trello'), 'Trello');
 
@@ -873,9 +904,8 @@ test.describe('BR-19: Trello shows the API steps', () => {
     await expect(dialog.getByLabel('Webhook secret')).toHaveCount(0);
     // Without a secret the dialog still offers Save: it marks the webhook configured (a Trello connection can become ready).
     await expect(dialog.getByRole('button', { name: 'Close' })).toHaveCount(0);
-    const saves = countSaves(page);
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    expect(saves.count()).toBe(1);
+    expect(await page.evaluate(() => Reflect.get(window, '__webhookSaves'))).toBe(1);
   });
 });
