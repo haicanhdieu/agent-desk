@@ -91,7 +91,7 @@ function displayValuesOf(config: ConnectionRow['config']): ConnectionDto['displa
 }
 
 /** Whether the provider takes webhooks at all and this deployment can receive them (a plugin may say it cannot). */
-export function webhookAvailableOf(provider: InstalledProvider | undefined): boolean {
+export function webhookAvailableOf(provider: InstalledProvider | null | undefined): boolean {
   if (!provider?.manifest.intake.includes('webhook')) return false;
   return provider.runtime().webhook?.deploymentReady?.() ?? true;
 }

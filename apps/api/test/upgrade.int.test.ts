@@ -241,12 +241,13 @@ describe('upgrade from 0021', () => {
     });
   });
 
-  it('BR-23: a Webhook side reads pending before the check has run', async () => {
+  it('BR-23: a Webhook side reads not configured until its webhook is set up, with no registration', async () => {
     const res = await get(`/api/projects/${projectId}/connection`, alice);
     expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).not.toHaveProperty('registration');
     expect(res.json()).toMatchObject({
       mode: 'webhook',
-      registration: { status: 'pending', reason: null, checkedAt: null },
+      webhookReady: { ready: false, reason: 'not_configured' },
       webhook: { lastEventAt: null, lastEventAction: null },
       polling: null,
       code: null,
