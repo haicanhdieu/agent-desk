@@ -509,11 +509,11 @@ graph LR
 - Consumes: Task 4 and Task 5 props; Task 1 routes.
 - Produces: `useWebhookConfiguration` runs only while the dialog is open (`staleTime` 0, `gcTime` 0); `useCreateWebhook` and `useRemoveWebhook` call `routes.projectConnections.webhookCreate` and `webhookRemove`, are not optimistic, and invalidate status, the connections list, the project connection and the trigger view; a 404 on remove shows the already-deleted notice and re-reads status with no success toast; toasts "Webhook created.", "Webhook removed. The board is on Polling." (current board) and "Webhook removed." (old board); the route chooses mutations from `ProviderDto.webhookSetup.managed`, never a provider id; the dialog cannot be closed while writing.
 
-- [ ] **Step 1: Write failing route tests** (MSW): create then remove flows and their invalidations, 404 notice, remove failure keeps Active, status failure shows Try again, member sees no menu item, wiring uses `managed` data with a made-up provider.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- connections.route`. Expected: FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run the same command and typecheck. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): wire create and remove webhook mutations`.
+- [x] **Step 1: Write failing route tests** (MSW): create then remove flows and their invalidations, 404 notice, remove failure keeps Active, status failure shows Try again, member sees no menu item, wiring uses `managed` data with a made-up provider.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- connections.route`. Expected: FAIL.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** Run the same command and typecheck. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): wire create and remove webhook mutations`.
 
 ### Task 18: Provider-agnostic guard test
 

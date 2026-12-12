@@ -14,9 +14,12 @@ import { Banner, Button, Icon, useToast } from '@/ds';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
 import { connectFieldErrors, fieldErrorsFromProblem } from '@/features/connections/connect.form';
 import {
+  createWebhookFailureOf,
   runsInProgressOf,
   useConnectForm,
+  useCreateWebhook,
   useDisconnect,
+  useRemoveWebhook,
   useSaveWebhookConfiguration,
   useStartConnect,
   useUpdateCredential,
@@ -79,6 +82,10 @@ function ConnectionsRoute() {
   const [configuring, setConfiguring] = useState<ProjectConnectionItemDto | null>(null);
   const webhookConfig = useWebhookConfiguration(org, projectId, configuring?.id ?? null);
   const saveWebhook = useSaveWebhookConfiguration(org, projectId);
+  const createWebhook = useCreateWebhook(org, projectId);
+  const removeWebhook = useRemoveWebhook(org, projectId);
+  // The webhook was already gone at the provider when it was removed: a notice, not an error.
+  const [alreadyDeleted, setAlreadyDeleted] = useState(false);
   const [refusal, setRefusal] = useState<{ runsInProgress: number } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<{ requestId: string | null } | null>(null);
@@ -208,13 +215,44 @@ function ConnectionsRoute() {
     );
   };
 
-  const closeWebhook = () => {
-    if (saveWebhook.isPending) return;
+  const writingWebhook = saveWebhook.isPending || createWebhook.isPending || removeWebhook.isPending;
+  const resetWebhook = () => {
     saveWebhook.reset();
+    createWebhook.reset();
+    removeWebhook.reset();
+    setAlreadyDeleted(false);
+  };
+  const closeWebhook = () => {
+    if (writingWebhook) return;
+    resetWebhook();
     setConfiguring(null);
   };
+  const createManagedWebhook = () => {
+    if (configuring === null || writingWebhook) return;
+    removeWebhook.reset();
+    setAlreadyDeleted(false);
+    createWebhook.mutate(
+      { connectionId: configuring.id },
+      { onSuccess: () => toast.show({ tone: 'ok', title: 'Webhook created.' }) },
+    );
+  };
+  const removeManagedWebhook = (webhookId: string) => {
+    if (writingWebhook) return;
+    const current = webhookConfig.data?.managed?.webhooks.find((w) => w.id === webhookId)?.current === true;
+    createWebhook.reset();
+    setAlreadyDeleted(false);
+    removeWebhook.mutate(
+      { webhookId },
+      {
+        onSuccess: () =>
+          toast.show({ tone: 'ok', title: current ? 'Webhook removed. The board is on Polling.' : 'Webhook removed.' }),
+        // Gone at the provider already: no error and no success toast; the status is read again on settle.
+        onError: (e) => setAlreadyDeleted(e instanceof ApiError && e.status === 404),
+      },
+    );
+  };
   const saveWebhookSecret = (secret: string) => {
-    if (configuring === null || saveWebhook.isPending) return;
+    if (configuring === null || writingWebhook) return;
     const row = configuring;
     const name = providers.data?.find((p) => p.id === row.provider)?.displayName ?? row.provider;
     saveWebhook.mutate(
@@ -230,6 +268,7 @@ function ConnectionsRoute() {
   };
   const configuringProvider =
     configuring === null ? undefined : providers.data?.find((p) => p.id === configuring.provider);
+  const managedSetup = configuringProvider?.webhookSetup?.managed;
 
   // A reconnect opens on the saved method's fields; with none saved (or one the plugin dropped) on the first method.
   const savedMethod = dialog?.connection?.method?.id;
@@ -278,7 +317,7 @@ function ConnectionsRoute() {
         onConfigureWebhook={(id) => {
           const connection = connections.data?.find((c) => c.id === id);
           if (!connection) return;
-          saveWebhook.reset();
+          resetWebhook();
           setConfiguring(connection);
         }}
         onDisconnect={(id) => {
@@ -319,6 +358,17 @@ function ConnectionsRoute() {
             onClose={closeWebhook}
             onRetry={() => void webhookConfig.refetch()}
             now={now}
+            // The provider's own data picks the managed flow, never its id.
+            {...(managedSetup !== undefined && {
+              onCreate: createManagedWebhook,
+              onRemove: removeManagedWebhook,
+              creating: createWebhook.isPending,
+              removing: removeWebhook.isPending,
+              alreadyDeleted,
+              removeError: removeWebhook.isError && !alreadyDeleted,
+              ...(createWebhook.isError && { createError: createWebhookFailureOf(createWebhook.error) }),
+              ...(managedSetup.messages !== undefined && { messages: managedSetup.messages }),
+            })}
           />
         )}
         {leaving !== null && (

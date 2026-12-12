@@ -31,6 +31,8 @@ export const webhookConfigurationQuery = (org: string, projectId: string, connec
     queryKey: [...projectConnectionsKey(org, projectId), connectionId, 'webhook-configuration'] as const,
     queryFn: () => api.projectConnections.webhookConfigurationGet({ params: { projectId, connectionId } }),
     enabled,
+    // A failed read says so with Try again; it is not retried behind the person's back.
+    retry: false,
     staleTime: 0,
     gcTime: 0,
   });

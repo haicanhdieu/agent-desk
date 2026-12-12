@@ -1,4 +1,6 @@
 import {
+  ManagedWebhookReason,
+  PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
   RUNS_IN_PROGRESS_PROBLEM_TYPE,
   type ConnectionDto,
   type ConnectionRequestBody,
@@ -89,6 +91,51 @@ export function useSaveWebhookConfiguration(
         queryClient.invalidateQueries({ queryKey: projectsQueries.connection(org, projectId).queryKey }),
       ]),
   });
+}
+
+/** What a webhook change touches: the status, the connections, the project's connection health and its trigger view. */
+const webhookSettled = (queryClient: QueryClient, org: string, projectId: string) =>
+  Promise.all([
+    settled(queryClient, org, projectId),
+    queryClient.invalidateQueries({ queryKey: projectsQueries.connection(org, projectId).queryKey }),
+  ]);
+
+/** Creates the managed webhook on the project's board. Not optimistic: the provider decides. */
+export function useCreateWebhook(
+  org: string,
+  projectId: string,
+): UseMutationResult<WebhookConfigurationDto, ApiError, { connectionId: string }> {
+  const queryClient = useQueryClient();
+  return useMutation<WebhookConfigurationDto, ApiError, { connectionId: string }>({
+    mutationFn: ({ connectionId }) =>
+      api.projectConnections.webhookCreate({ params: { projectId }, body: { connectionId } }),
+    onSettled: () => webhookSettled(queryClient, org, projectId),
+  });
+}
+
+/** Removes one managed webhook of the project at the provider. Not optimistic. */
+export function useRemoveWebhook(
+  org: string,
+  projectId: string,
+): UseMutationResult<null, ApiError, { webhookId: string }> {
+  const queryClient = useQueryClient();
+  return useMutation<null, ApiError, { webhookId: string }>({
+    mutationFn: ({ webhookId }) => api.projectConnections.webhookRemove({ params: { projectId, webhookId } }),
+    onSettled: () => webhookSettled(queryClient, org, projectId),
+  });
+}
+
+/**
+ * Why a create was refused, for the dialog: the reason the API named on its error entry; the reconnect problem type
+ * when it named none; otherwise the provider could not be asked (`unavailable`).
+ */
+export function createWebhookFailureOf(e: unknown): ManagedWebhookReason | 'unavailable' {
+  if (!(e instanceof ApiError)) return 'unavailable';
+  for (const entry of e.errors ?? []) {
+    const reason = 'reason' in entry ? ManagedWebhookReason.safeParse(entry.reason) : undefined;
+    if (reason?.success) return reason.data;
+  }
+  return e.type.endsWith(PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE) ? 'reauth' : 'unavailable';
 }
 
 /** Removes a connection; the sections it served become not set. A 409 means runs are still in progress. */
