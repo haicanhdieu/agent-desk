@@ -41,16 +41,35 @@ export const WebhookValueDto = z.object({ label: z.string(), value: z.string() }
 export type WebhookValueDto = z.infer<typeof WebhookValueDto>;
 
 /** The provider's webhook form: values to copy, the steps to follow, and whether it takes a secret. */
+/** Why a managed webhook could not be created or read; shown from `WebhookSetupDto.managed.messages` when the plugin gives text. */
+export const ManagedWebhookReason = z.enum([
+  'webhook_board_missing',
+  'webhook_secret_missing',
+  'webhook_unreachable',
+  'reauth',
+]);
+export type ManagedWebhookReason = z.infer<typeof ManagedWebhookReason>;
+
 export const WebhookSetupDto = z.object({
   values: z.array(WebhookValueDto),
   steps: z.array(z.string()),
   usesSecret: z.boolean(),
+  /** Present when the desk creates and removes the webhook itself; absent means the manual flow. */
+  managed: z
+    .object({
+      listensFor: z.string().min(1),
+      messages: z.partialRecord(ManagedWebhookReason, z.string().min(1)).optional(),
+    })
+    .optional(),
 });
 export type WebhookSetupDto = z.infer<typeof WebhookSetupDto>;
 
 /** The secret is put-only: it is never returned. */
 export const UpdateWebhookConfigurationRequest = z.object({ secret: z.string().min(16).max(256) });
 export type UpdateWebhookConfigurationRequest = z.infer<typeof UpdateWebhookConfigurationRequest>;
+
+export const CreateWebhookRequestSchema = z.object({ connectionId: z.string().uuid() });
+export type CreateWebhookRequest = z.infer<typeof CreateWebhookRequestSchema>;
 
 export const WebhookConfigurationDto = z.object({
   url: z.string(),
@@ -60,6 +79,18 @@ export const WebhookConfigurationDto = z.object({
   configured: z.boolean(),
   configuredAt: Timestamp.nullable(),
   lastEventAt: Timestamp.nullable(),
+  /** Present for a provider whose webhook the desk manages; absent means the manual flow. */
+  managed: z
+    .object({
+      board: z.object({ path: z.string(), name: z.string() }).nullable(),
+      listensFor: z.string(),
+      webhooks: z.array(
+        z.object({ id: z.string(), board: z.object({ path: z.string(), name: z.string() }), current: z.boolean() }),
+      ),
+      secretSet: z.boolean(),
+    })
+    .nullable()
+    .optional(),
 });
 export type WebhookConfigurationDto = z.infer<typeof WebhookConfigurationDto>;
 

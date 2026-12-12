@@ -35,6 +35,8 @@ export const routeAccess: Record<RouteKey, RouteAccess> = {
   'projectConnections.remove': project('connection:create'),
   'projectConnections.webhookConfigurationGet': project('connection:create'),
   'projectConnections.webhookConfigurationReplace': project('connection:create'),
+  'projectConnections.webhookCreate': project('connection:create'),
+  'projectConnections.webhookRemove': project('connection:create'),
   'projectConnections.repos': project('connection:read'),
   'projectConnections.boards': project('connection:read'),
   'projectConnections.providerUsers': project('connection-user-mapping:create'),

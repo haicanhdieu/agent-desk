@@ -15,6 +15,15 @@ export const ConnectFieldDto = z.object({
   maxBytes: z.number().int().positive().optional(),
   optional: z.boolean().optional(),
   pattern: z.string().optional(),
+  /** Plain text shown under the field; never markup. */
+  help: z.string().min(1).optional(),
+  /** An https link for the person; `url` may hold `{fieldKey}` of a text field. */
+  link: z
+    .object({
+      label: z.string().min(1),
+      url: z.string().refine((u) => u.startsWith('https://'), { message: 'link url must use https' }),
+    })
+    .optional(),
   messages: z
     .object({
       required: z.string().min(1).optional(),
@@ -41,6 +50,13 @@ export const ConnectMethodDto = z.discriminatedUnion('kind', [
     kind: z.literal('form'),
     fields: z.array(ConnectFieldDto).min(1),
     actsAsPerson: z.literal(false),
+    /** An origin the person must allow at the provider; `value` defaults to the desk's own origin. */
+    origin: z
+      .object({ label: z.string().min(1), value: z.string().min(1).optional(), help: z.string().min(1) })
+      .optional(),
+    messages: z
+      .object({ refused: z.object({ title: z.string().min(1), body: z.string().min(1) }).optional() })
+      .optional(),
   }),
 ]);
 export type ConnectMethodDto = z.infer<typeof ConnectMethodDto>;

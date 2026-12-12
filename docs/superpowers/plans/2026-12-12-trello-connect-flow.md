@@ -152,11 +152,11 @@ graph LR
 - Produces (`schemas/connections.ts`): `ManagedWebhookReason = 'webhook_board_missing' | 'webhook_secret_missing' | 'webhook_unreachable' | 'reauth'` (use the existing reauth code name if one exists); `WebhookConfigurationDto.managed?: { board: { path: string; name: string } | null; listensFor: string; webhooks: { id: string; board: { path: string; name: string }; current: boolean }[]; secretSet: boolean } | null`; `CreateWebhookRequestSchema = z.object({ connectionId: z.string().uuid() })`.
 - Produces (`routes.ts`): `routes.projectConnections.webhookCreate` (POST, 201 `WebhookConfigurationDto`, body `CreateWebhookRequest`) and `routes.projectConnections.webhookRemove` (DELETE, 204), both `project('connection:create')` in `route-access.ts`.
 
-- [ ] **Step 1: Write failing tests** in the four test files: `providers.test.ts` parses a field with `help` and `link`, rejects an `http:` link, parses `origin` and `messages.refused`, parses `webhookSetup.managed`; `connections.test.ts` parses a managed `WebhookConfigurationDto` and one without `managed` (unchanged shape for the manual flow) and rejects a non-uuid `connectionId`; `routes.test.ts` flattened route count rises by 2 and both paths match the spec exactly; `route-access.test.ts` has both entries at `connection:create` project level.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/contracts test`. Expected: FAIL on the new cases.
-- [ ] **Step 3:** Add the schemas, the two routes and the two `routeAccess` entries with the signatures above.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/contracts test && pnpm --filter @agentdesk/contracts typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(contracts): managed webhook routes and connect field help`.
+- [x] **Step 1: Write failing tests** in the four test files: `providers.test.ts` parses a field with `help` and `link`, rejects an `http:` link, parses `origin` and `messages.refused`, parses `webhookSetup.managed`; `connections.test.ts` parses a managed `WebhookConfigurationDto` and one without `managed` (unchanged shape for the manual flow) and rejects a non-uuid `connectionId`; `routes.test.ts` flattened route count rises by 2 and both paths match the spec exactly; `route-access.test.ts` has both entries at `connection:create` project level.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/contracts test`. Expected: FAIL on the new cases.
+- [x] **Step 3:** Add the schemas, the two routes and the two `routeAccess` entries with the signatures above.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/contracts test && pnpm --filter @agentdesk/contracts typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(contracts): managed webhook routes and connect field help`.
 
 ### Task 2: Plugin SDK 2.3.0 seam
 

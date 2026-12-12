@@ -148,7 +148,7 @@ describe('contracts', () => {
       method: 'POST',
       path: '/api/projects/:projectId/connection/poll',
     });
-    expect(Object.keys(flat)).toHaveLength(133);
+    expect(Object.keys(flat)).toHaveLength(135);
     expect(flat['providers.list']).toMatchObject({ method: 'GET', path: '/api/providers' });
     expect(flat['projectConnections.connect']).toMatchObject({
       method: 'POST',
@@ -238,6 +238,19 @@ describe('project connection routes', () => {
       method: 'DELETE',
       path: `${base}/connections/:connectionId/user-mappings/:mappingId`,
     });
+  });
+
+  it('registers the managed webhook create and remove routes', () => {
+    const c = routes.projectConnections;
+    const id = '00000000-0000-4000-8000-000000000001';
+    expect(c.webhookCreate).toMatchObject({ method: 'POST', path: '/api/projects/:projectId/webhooks' });
+    expect(c.webhookRemove).toMatchObject({ method: 'DELETE', path: '/api/projects/:projectId/webhooks/:webhookId' });
+    expect(c.webhookCreate.body.safeParse({ connectionId: id }).success).toBe(true);
+    expect(c.webhookRemove.params.safeParse({ projectId: id, webhookId: '5f1b2c3d4e5f6a7b8c9d0e1f' }).success).toBe(
+      true,
+    );
+    expect(c.webhookRemove.params.safeParse({ projectId: id, webhookId: '../x' }).success).toBe(false);
+    expect(c.webhookRemove.params.safeParse({ projectId: 'x', webhookId: 'abc' }).success).toBe(false);
   });
 
   it('validates projectId, connectionId and mappingId in the params', () => {

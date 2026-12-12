@@ -143,6 +143,56 @@ describe('ProviderDto webhookSetup', () => {
   });
 });
 
+describe('ProviderDto connect help and managed webhook', () => {
+  const formMethod = (extra: Record<string, unknown>, field: Record<string, unknown> = {}) => ({
+    ...base,
+    id: 'x1',
+    connect: [
+      {
+        id: 'form',
+        kind: 'form',
+        label: 'Form',
+        description: 'd',
+        actsAsPerson: false,
+        fields: [{ key: 'apiKey', label: 'API key', type: 'text', ...field }],
+        ...extra,
+      },
+    ],
+  });
+  const ok = (v: unknown) => ProviderDto.safeParse(v).success;
+
+  it('parses a field with help and an https link that holds a field placeholder', () => {
+    const field = { help: 'Find it here.', link: { label: 'Open', url: 'https://x.test/k?key={apiKey}' } };
+    expect(ok(formMethod({}, field))).toBe(true);
+  });
+
+  it('refuses an http link and an empty help', () => {
+    expect(ok(formMethod({}, { link: { label: 'Open', url: 'http://x.test' } }))).toBe(false);
+    expect(ok(formMethod({}, { help: '' }))).toBe(false);
+  });
+
+  it('parses a form method origin and a refused message', () => {
+    expect(ok(formMethod({ origin: { label: 'Origin', value: 'https://desk.test', help: 'Allow it.' } }))).toBe(true);
+    expect(ok(formMethod({ origin: { label: 'Origin', help: 'Allow it.' } }))).toBe(true);
+    expect(ok(formMethod({ origin: { label: 'Origin' } }))).toBe(false);
+    expect(ok(formMethod({ messages: { refused: { title: 'No', body: 'Because.' } } }))).toBe(true);
+    expect(ok(formMethod({ messages: { refused: { title: 'No' } } }))).toBe(false);
+  });
+
+  it('parses webhookSetup.managed with optional per-reason messages', () => {
+    const p = (managed: unknown) => ({
+      ...base,
+      id: 'x1',
+      webhookSetup: { values: [], steps: [], usesSecret: false, managed },
+    });
+    expect(ok(p({ listensFor: 'Card changes' }))).toBe(true);
+    expect(ok(p({ listensFor: 'Card changes', messages: { webhook_unreachable: 'Cannot reach.' } }))).toBe(true);
+    expect(ok(p({ listensFor: 'Card changes', messages: { nope: 'x' } }))).toBe(false);
+    expect(ok(p({}))).toBe(false);
+    expect(ok({ ...base, id: 'x1', webhookSetup: { values: [], steps: [], usesSecret: false } })).toBe(true);
+  });
+});
+
 describe('Provider', () => {
   it('accepts "fake-board" and rejects "GitHub"', () => {
     expect(Provider.safeParse('fake-board').success).toBe(true);
