@@ -220,20 +220,84 @@ const importersOf = (target, filter) => {
 const CASE_RE =
   /(?<![\w$.])(?:test|it)((?:\.(?:only|skip|fixme|fail|fails|slow|concurrent|sequential|each|for))*)\s*(?=[(`])/g;
 const SERIAL_BLOCK_RE = /\bdescribe(?:\.\w+)*\.serial(?:\.\w+)*\s*\(/g;
-const SERIAL_FILE_RE = /\bdescribe\.configure\(\s*\{[^}]*\bmode\s*:\s*['"`]serial['"`]/;
-const caseEnd = (text, openParen) => {
-  let depth = 0;
-  let quote = null;
-  for (let i = openParen; i < text.length; i++) {
+const SERIAL_FILE_RE = /\bdescribe\.configure\(\s*\{[^}]*\bmode\s*:\s*['"`]serial['"`]/g;
+/**
+ * The source with the inside of strings, templates, comments and regex literals blanked (same length, same lines), so a
+ * case is only found in code and brackets in text do not count.
+ */
+const codeOf = (text) => {
+  const out = text.split('');
+  const blank = (from, to) => {
+    for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  // the index of the closing quote or slash on the same line, else -1 (an apostrophe in JSX text is not a string)
+  const closing = (i, q) => {
+    let inClass = false;
+    for (let k = i + 1; k < text.length && text[k] !== '\n'; k++) {
+      if (text[k] === '\\') k++;
+      else if (q === '/' && text[k] === '[') inClass = true;
+      else if (q === '/' && text[k] === ']') inClass = false;
+      else if (text[k] === q && !inClass) return k;
+    }
+    return -1;
+  };
+  const templates = []; // brace depth of each `${` that is open
+  const template = (i) => {
+    // from a backtick or a closing `}`: to the closing backtick or the next `${`
+    for (let k = i + 1; k < text.length; k++) {
+      if (text[k] === '\\') k++;
+      else if (text[k] === '`') {
+        blank(i + 1, k);
+        return k;
+      } else if (text[k] === '$' && text[k + 1] === '{') {
+        blank(i + 1, k);
+        templates.push(0);
+        return k + 1;
+      }
+    }
+    blank(i + 1, text.length);
+    return text.length;
+  };
+  let last = ''; // the last code character that is not a space
+  for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (quote) {
-      if (c === '\\') i++;
-      else if (c === quote) quote = null;
-    } else if (c === '/' && text[i + 1] === '/') i = text.indexOf('\n', i) < 0 ? text.length : text.indexOf('\n', i);
-    else if (c === '/' && text[i + 1] === '*') i = text.indexOf('*/', i) < 0 ? text.length : text.indexOf('*/', i) + 1;
-    else if (c === "'" || c === '"' || c === '`') quote = c;
-    else if (c === '(') depth++;
-    else if (c === ')' && --depth === 0) return i;
+    let end = -1;
+    if (c === '/' && text[i + 1] === '/') {
+      end = text.indexOf('\n', i);
+      blank(i, end < 0 ? text.length : end);
+      i = end < 0 ? text.length : end;
+      continue;
+    }
+    if (c === '/' && text[i + 1] === '*') {
+      end = text.indexOf('*/', i + 2);
+      blank(i, end < 0 ? text.length : end + 2);
+      i = end < 0 ? text.length : end + 1;
+      continue;
+    }
+    const regex = c === '/' && text[i + 1] !== '>' && (last === '' || '(,=:[!&|?{};+-*%~^'.includes(last));
+    if (c === "'" || c === '"' || regex) {
+      end = closing(i, c);
+      if (end >= 0) {
+        blank(i + 1, end);
+        i = end;
+      }
+    } else if (c === '`') i = template(i);
+    else if (c === '{' && templates.length) templates[templates.length - 1]++;
+    else if (c === '}' && templates.length) {
+      if (templates[templates.length - 1] === 0) {
+        templates.pop();
+        i = template(i);
+      } else templates[templates.length - 1]--;
+    }
+    if (c !== ' ' && c !== '\n' && c !== '\t' && c !== '\r') last = c;
+  }
+  return out.join('');
+};
+const caseEnd = (code, openParen) => {
+  let depth = 0;
+  for (let i = openParen; i < code.length; i++) {
+    if (code[i] === '(') depth++;
+    else if (code[i] === ')' && --depth === 0) return i;
   }
   return -1;
 };
@@ -255,19 +319,20 @@ const patternOf = (title, { template = false, table = false } = {}) => {
 const TITLE_RE = /^\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/;
 const parseCases = (file) => {
   const text = read(file);
+  const code = codeOf(text);
   const cases = [];
-  for (const m of text.matchAll(CASE_RE)) {
+  for (const m of code.matchAll(CASE_RE)) {
     let open = m.index + m[0].length;
     const table = /\.(each|for)\b/.test(m[1]);
     if (table) {
       // skip the table: `.each(rows)(` or `.each`rows`(`
-      const end = text[open] === '`' ? text.indexOf('`', open + 1) : caseEnd(text, open);
+      const end = code[open] === '`' ? code.indexOf('`', open + 1) : caseEnd(code, open);
       if (end < 0) return { cases: [], serial: [], text, unreadable: true };
-      open = text.indexOf('(', end + 1);
+      open = code.indexOf('(', end + 1);
     }
-    const t = open < 0 || text[open] !== '(' ? null : TITLE_RE.exec(text.slice(open + 1, open + 2000));
+    const t = open < 0 || code[open] !== '(' ? null : TITLE_RE.exec(text.slice(open + 1, open + 2000));
     if (!t) continue;
-    const end = caseEnd(text, open);
+    const end = caseEnd(code, open);
     if (end < 0) return { cases: [], serial: [], text, unreadable: true };
     const title = t[2].replace(/\\(['"`\\])/g, '$1');
     cases.push({
@@ -277,9 +342,11 @@ const parseCases = (file) => {
       end: lineAt(text, end),
     });
   }
-  const serial = SERIAL_FILE_RE.test(text) ? [{ start: 1, end: Infinity }] : [];
-  for (const m of text.matchAll(SERIAL_BLOCK_RE)) {
-    const end = caseEnd(text, m.index + m[0].length - 1);
+  // the word "serial" is inside a string, so match the source and check that the call itself is code
+  const fileSerial = [...text.matchAll(SERIAL_FILE_RE)].some((m) => code[m.index] === 'd');
+  const serial = fileSerial ? [{ start: 1, end: Infinity }] : [];
+  for (const m of code.matchAll(SERIAL_BLOCK_RE)) {
+    const end = caseEnd(code, m.index + m[0].length - 1);
     if (end >= 0) serial.push({ start: lineAt(text, m.index), end: lineAt(text, end) });
   }
   return { cases, serial, text };

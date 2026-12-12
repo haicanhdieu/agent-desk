@@ -116,6 +116,23 @@ describe('select-tests.mjs', () => {
     expect(pattern).not.toMatch(/['"`]|\$\{|\$\(/); // safe to quote in a shell
   });
 
+  it('reads cases from code only: test source held in strings, comments or a regex is not a case', () => {
+    const base = branch(
+      {},
+      {
+        'packages/a/src/x.test.ts': [
+          "// it('in a comment', () => {",
+          'const fixture = "it(\'in a string\', () => {";',
+          'const tpl = `test(\'in a template ${ one(")") }`;',
+          "const re = /it\\('in a regex/;",
+          "it('real', () => { run(\"it('nested\"); });",
+          '',
+        ].join('\n'),
+      },
+    );
+    expect(picked(base)).toEqual(['packages/a/src/x.test.ts::real (line 5)']);
+  });
+
   it('adds the earlier cases of a serial group, which a later case depends on', () => {
     const spec = [
       "test('TC-0: alone', async () => {});",
