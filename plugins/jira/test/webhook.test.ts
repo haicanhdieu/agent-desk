@@ -74,6 +74,7 @@ describe('parseWebhook', () => {
         body: '@agent-desk please look at this',
         author: 'Mia Krystof',
         authorId: '5b10a2844c20165700ede21g',
+        authorIsDesk: true,
         authorTrusted: true,
         createdAt: '2026-11-12T09:00:00.000Z',
       },
@@ -94,6 +95,42 @@ describe('parseWebhook', () => {
       expect(parsed?.event).toBeDefined();
       expect(parsed?.event).not.toHaveProperty('authorId');
     }
+  });
+
+  describe('who is the desk', () => {
+    const BOT_ACCOUNT = 'bot-account-1';
+    const parseAs = async (author: unknown, externalId?: string) => {
+      const payload = JSON.parse(rawBody) as { comment: { author: unknown } };
+      payload.comment.author = author;
+      return webhook().parseWebhook({
+        headers: {},
+        rawBody: JSON.stringify(payload),
+        ...(externalId === undefined ? {} : { connection: { connectionId: 'c1', externalId } }),
+      });
+    };
+
+    it('a commenter whose display name is the bot name but whose account id differs is not the desk', async () => {
+      const parsed = await parseAs(
+        { accountId: 'someone-else', displayName: 'agentdesk[bot]', accountType: 'atlassian' },
+        `acme.atlassian.net:${BOT_ACCOUNT}`,
+      );
+      expect(parsed?.event.authorIsDesk).toBe(false);
+    });
+
+    it('the connection account (by account id, whatever its account type) is the desk', async () => {
+      for (const accountType of ['atlassian', 'app']) {
+        const parsed = await parseAs(
+          { accountId: BOT_ACCOUNT, displayName: 'Whatever', accountType },
+          `acme.atlassian.net:${BOT_ACCOUNT}`,
+        );
+        expect(parsed?.event.authorIsDesk).toBe(true);
+      }
+    });
+
+    it('an unknown connection account means nobody is the desk', async () => {
+      const parsed = await parseAs({ accountId: BOT_ACCOUNT, displayName: 'agentdesk[bot]', accountType: 'atlassian' });
+      expect(parsed?.event.authorIsDesk).toBe(false);
+    });
   });
 
   it('keeps the authorId of an Atlassian account', async () => {

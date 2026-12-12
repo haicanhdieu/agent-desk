@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { ParsedWebhook, WebhookPart } from '@agentdesk/plugin-sdk';
 import type { GitlabClient } from './client';
-import { authorIdField } from './directory';
+import { authorIdField, isDeskUser } from './directory';
 import { formatIssueRef, formatMergeRequestRef } from './refs';
 
 /** GitLab's Developer role: the lowest one that may command the desk. */
@@ -65,7 +65,7 @@ function isoTime(value: string): string | null {
  * Parses an already-verified delivery. Only newly created notes on an issue (side board) or a merge request (side
  * code) produce an event. A delivery carries no access level, so the author is never marked trusted here.
  */
-export function parseNote(headers: Record<string, string>, rawBody: string): ParsedWebhook | null {
+export function parseNote(headers: Record<string, string>, rawBody: string, deskUserId?: string): ParsedWebhook | null {
   if (!NOTE_EVENTS.has(headerValue(headers, 'x-gitlab-event') ?? '')) return null;
   let json: unknown;
   try {
@@ -106,6 +106,7 @@ export function parseNote(headers: Record<string, string>, rawBody: string): Par
       body: note.note ?? '',
       author: p.user.username,
       ...authorIdField(p.user),
+      authorIsDesk: isDeskUser(p.user, deskUserId),
       authorTrusted: false,
       createdAt,
     },
@@ -150,7 +151,7 @@ export function createWebhookPart(client: GitlabClient): WebhookPart {
       return Promise.resolve(ok ? 'ok' : 'bad_signature');
     },
     async parseWebhook({ headers, rawBody, connection, credential }) {
-      const parsed = parseNote(headers, rawBody);
+      const parsed = parseNote(headers, rawBody, connection?.externalId);
       if (!parsed) return null;
       const { event } = parsed;
       // The project id is the signed payload's own; `externalId` is the connection's when the route knows it.

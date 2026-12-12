@@ -3,6 +3,7 @@ import { runs, type Tx } from '@agentdesk/db';
 import { can } from '@agentdesk/contracts';
 import type { TicketEvent } from '@agentdesk/plugin-sdk';
 import { normalizeLinkedRefs } from '../providers/linked-refs';
+import { isDeskAuthor } from '../router/desk-author';
 import { loadAccess } from './load-access';
 import { findProviderUserMapping } from './provider-user-mapping';
 
@@ -20,7 +21,7 @@ export interface RunOwnerInput {
   projectId: string;
   /** The connection of the event's side (board or code): the mapping is looked up on it. */
   connectionId: string;
-  event: Pick<TicketEvent, 'author' | 'authorId' | 'ticketRef' | 'createdAt'>;
+  event: Pick<TicketEvent, 'author' | 'authorId' | 'authorIsDesk' | 'ticketRef' | 'createdAt'>;
   botLogin: string;
   /** Issue refs the commented PR links to (`Ticket.linkedRefs`). Untrusted: normalised here. Only a bot comment reads it. */
   linkedIssueRefs?: readonly string[];
@@ -133,7 +134,7 @@ export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<Run
   let originRunId: string | null = null;
   let mappedUserId: string | undefined;
 
-  if (botLogin !== '' && event.author === botLogin) {
+  if (isDeskAuthor(event, botLogin)) {
     const origin = await findOrigin(tx, projectId, event, input.linkedIssueRefs ?? []);
     if (!origin) return unlinked('bot comment has no single originating run');
     if (!origin.ownerUserId) return unlinked('originating run has no owner');
@@ -166,10 +167,10 @@ export async function resolveRunOwner(tx: Tx, input: RunOwnerInput): Promise<Run
  */
 export function runOwnerLogFields(
   owner: RunOwner,
-  event: Pick<TicketEvent, 'author' | 'authorId'>,
+  event: Pick<TicketEvent, 'author' | 'authorId' | 'authorIsDesk'>,
   botLogin: string,
 ): { origin: 'human' | 'bot'; outcome: string; ownerUserId?: string; originRunId?: string; providerUserId?: string } {
-  const origin = botLogin !== '' && event.author === botLogin ? 'bot' : 'human';
+  const origin = isDeskAuthor(event, botLogin) ? 'bot' : 'human';
   // The provider user id is logged for a human only; the commenter's login is never logged.
   const who = origin === 'human' && event.authorId ? { providerUserId: event.authorId } : {};
   if (owner.kind === 'ignored') return { origin, outcome: owner.outcome, ...who };

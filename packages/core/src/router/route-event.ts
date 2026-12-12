@@ -1,5 +1,6 @@
 import type { RuleDto, TicketKind } from '@agentdesk/contracts';
 import type { Ticket, TicketEvent } from '@agentdesk/plugin-sdk';
+import { isDeskAuthor } from './desk-author';
 import { parseCommand } from './parse-command';
 
 /** The slice of a rule the router reads. Structural, so a parsed DB row or a RuleDto both fit. */
@@ -49,9 +50,11 @@ export type RouteDecision =
   | { kind: 'ignored'; outcome: IgnoredOutcome; detail: string };
 
 /** The comment author may trigger runs: the desk's own bot, or an author the plugin marked trusted. */
-export function isAuthorizedAuthor(event: Pick<TicketEvent, 'author' | 'authorTrusted'>, botLogin: string): boolean {
-  const isBot = botLogin !== '' && event.author === botLogin;
-  return isBot || event.authorTrusted;
+export function isAuthorizedAuthor(
+  event: Pick<TicketEvent, 'author' | 'authorIsDesk' | 'authorTrusted'>,
+  botLogin: string,
+): boolean {
+  return isDeskAuthor(event, botLogin) || event.authorTrusted;
 }
 
 const ignored = (outcome: IgnoredOutcome, detail: string): RouteDecision => ({ kind: 'ignored', outcome, detail });

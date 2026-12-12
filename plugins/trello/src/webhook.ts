@@ -82,6 +82,8 @@ export function parseCommentCard(rawBody: string, connectionExternalId?: string)
       author: action.memberCreator?.username ?? 'unknown',
       // A member Trello no longer knows has no author id: the comment cannot be tied to a person.
       ...(action.idMemberCreator && action.memberCreator ? { authorId: action.idMemberCreator } : {}),
+      // The desk is the connection's own member, matched on the member id (a username is not stable).
+      authorIsDesk: !!connectionExternalId && action.idMemberCreator === connectionExternalId,
       authorTrusted: true,
       createdAt: new Date(at).toISOString(),
     },

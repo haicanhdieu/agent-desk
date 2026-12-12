@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { PluginError, type BoardPart, type PollResult, type TicketEvent } from '@agentdesk/plugin-sdk';
 import { adfToText, textToAdf } from './adf';
 import { issueKey, projectKey, type JiraClient } from './client';
-import { atlassianAuthorId } from './directory';
+import { atlassianAuthorId, isDeskAccount } from './directory';
 import { isoTime } from './webhook';
 
 /** Issues looked at per poll. Later ones are picked up as the cursor moves on (the search is oldest first). */
@@ -146,6 +146,7 @@ export function createBoardPart(client: JiraClient): BoardPart {
             body: adfToText(c.body),
             author: c.author?.displayName ?? 'unknown',
             ...(authorId ? { authorId } : {}),
+            authorIsDesk: isDeskAccount(c.author, ctx.externalId),
             authorTrusted: true,
             createdAt,
           });

@@ -27,6 +27,19 @@ export function atlassianAuthorId(
   return author?.accountId && isAtlassianPerson(author) ? author.accountId : undefined;
 }
 
+/**
+ * Whether a comment author is the connection's own account. The connection's external id is `<site host>:<accountId>`;
+ * the author is matched on the stable account id, never on the display name, whatever the account type. An unknown
+ * connection account or an author without an id is not the desk.
+ */
+export function isDeskAccount(
+  author: { accountId?: string | undefined } | null | undefined,
+  connectionExternalId: string | undefined,
+): boolean {
+  const deskAccountId = connectionExternalId?.replace(/^[a-z0-9-]+(\.[a-z0-9-]+)+:/i, '');
+  return !!deskAccountId && !!author?.accountId && author.accountId === deskAccountId;
+}
+
 function mappable(p: Person): boolean {
   return isAtlassianPerson(p) && p.active !== false;
 }

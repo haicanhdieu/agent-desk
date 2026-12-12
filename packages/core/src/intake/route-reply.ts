@@ -4,6 +4,7 @@ import { can, type RunReply } from '@agentdesk/contracts';
 import type { IntakeTicketEvent } from './process-ticket-event';
 import { findProviderUserMapping } from '../access/provider-user-mapping';
 import { loadAccess } from '../access/load-access';
+import { isDeskAuthor } from '../router/desk-author';
 import { isAuthorizedAuthor } from '../router/route-event';
 import { parseReply } from '../router/parse-reply';
 
@@ -33,7 +34,7 @@ export async function routeReply(
   const parsed = parseReply(event.body);
   if (!parsed) return ignore('ignored_no_command', 'first line is not a reply');
 
-  if (botLogin !== '' && event.author === botLogin) return ignore('ignored_reply_bot', 'the desk never answers itself');
+  if (isDeskAuthor(event, botLogin)) return ignore('ignored_reply_bot', 'the desk never answers itself');
   if (parsed.kind === 'empty') return ignore('ignored_reply_empty', 'no text after /reply');
   if (!isAuthorizedAuthor(event, '')) {
     return ignore('ignored_unauthorized', 'the comment author is not trusted on this ticket');

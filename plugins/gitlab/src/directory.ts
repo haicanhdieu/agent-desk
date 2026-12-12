@@ -35,6 +35,14 @@ export function humanAuthorId(
   return author && isHumanAccount(author) ? String(author.id) : undefined;
 }
 
+/**
+ * Whether a note author is the connection's own user, matched on the numeric user id (the connection's external id),
+ * never on the username. Bots and any other account type count as the desk only when their id is the connection's.
+ */
+export function isDeskUser(author: { id: number } | null | undefined, deskUserId: string | undefined): boolean {
+  return !!deskUserId && !!author && String(author.id) === deskUserId;
+}
+
 /** The `authorId` property of a ticket event, absent when the author cannot be mapped. */
 export function authorIdField(author: { id: number; username: string; bot?: boolean | undefined } | null | undefined): {
   authorId?: string;

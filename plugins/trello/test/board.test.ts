@@ -98,12 +98,27 @@ describe('pollEvents', () => {
           body: 'first comment',
           author: 'asmith',
           authorId: '5e1a2b3c4d5e6f7a8b9c0002',
+          authorIsDesk: false,
           authorTrusted: true,
           createdAt: '2026-11-12T09:30:00.000Z',
         },
         expect.objectContaining({ commentId: '6021c0ffee0123456789abce', ticketRef: '13', author: 'jdoe' }),
       ],
     });
+  });
+
+  it('marks only the connection member (by member id) as the desk', async () => {
+    const { part } = boardOf([get(new RegExp(`/boards/${BOARD}/actions\\?`), fixture('board.actions.json'))]);
+    const result = await part.pollEvents(ctx, {
+      boardPath: BOARD,
+      cursor: { since: '2026-11-12T09:00:00.000Z', etag: null },
+    });
+    const events = result.kind === 'events' ? result.events : [];
+    // ctx.externalId is jdoe's member id; asmith is someone else.
+    expect(events.map((e) => [e.author, e.authorIsDesk])).toEqual([
+      ['asmith', false],
+      ['jdoe', true],
+    ]);
   });
 
   it('a comment by a member Trello no longer knows has no authorId', async () => {

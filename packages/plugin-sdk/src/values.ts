@@ -60,6 +60,12 @@ export const TicketEventSchema = z.object({
   body: z.string(),
   author: z.string(),
   authorId: z.string().optional(),
+  /**
+   * Whether the author is the connection's own account, decided by the plugin on the provider's stable account id.
+   * Set (true or false) by a provider whose display text is not unique; when absent the core falls back to comparing
+   * `author` with the bot login. Never inferred from a display name.
+   */
+  authorIsDesk: z.boolean().optional(),
   authorTrusted: z.boolean(),
   createdAt: z.string(),
 });

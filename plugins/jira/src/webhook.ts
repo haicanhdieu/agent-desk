@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { ParsedWebhook, WebhookPart } from '@agentdesk/plugin-sdk';
 import { adfToText } from './adf';
 import { projectOfIssue } from './client';
-import { atlassianAuthorId } from './directory';
+import { atlassianAuthorId, isDeskAccount } from './directory';
 
 export function headerValue(headers: Record<string, string>, name: string): string | undefined {
   const wanted = name.toLowerCase();
@@ -84,6 +84,7 @@ export function parseComment(
       body: adfToText(comment.body),
       author: comment.author?.displayName ?? 'unknown',
       ...(authorId ? { authorId } : {}),
+      authorIsDesk: isDeskAccount(comment.author, connectionExternalId),
       authorTrusted: true,
       createdAt,
     },

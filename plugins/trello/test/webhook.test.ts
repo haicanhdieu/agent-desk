@@ -277,10 +277,26 @@ describe('parseWebhook', () => {
         body: '@agent-desk please look at this\n\n```\n$(rm -rf /)\n```',
         author: 'jdoe',
         authorId: '5e1a2b3c4d5e6f7a8b9c0001',
+        authorIsDesk: false,
         authorTrusted: true,
         createdAt: '2026-11-12T09:30:00.000Z',
       },
     });
+  });
+
+  it('only the connection member (by member id) is the desk, whatever the username says', async () => {
+    const body = JSON.parse(rawBody) as { action: { memberCreator: { username: string } } };
+    body.action.memberCreator.username = 'agentdesk';
+    const raw = JSON.stringify(body);
+    const as = (externalId?: string) =>
+      webhookOf().parseWebhook({
+        headers: {},
+        rawBody: raw,
+        ...(externalId === undefined ? {} : { connection: { connectionId: 'c1', externalId } }),
+      });
+    expect((await as('5e1a2b3c4d5e6f7a8b9c0099'))?.event.authorIsDesk).toBe(false);
+    expect((await as())?.event.authorIsDesk).toBe(false);
+    expect((await as('5e1a2b3c4d5e6f7a8b9c0001'))?.event.authorIsDesk).toBe(true);
   });
 
   it('a comment by a member Trello no longer knows has no authorId', async () => {

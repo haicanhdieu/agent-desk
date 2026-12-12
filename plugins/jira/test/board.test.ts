@@ -126,6 +126,7 @@ describe('pollEvents', () => {
           body: 'Please look at this',
           author: 'Mia Krystof',
           authorId: '5b10a2844c20165700ede21g',
+          authorIsDesk: true,
           authorTrusted: true,
           createdAt: '2026-11-12T09:00:00.000Z',
         },
@@ -163,6 +164,25 @@ describe('pollEvents', () => {
     expect(result.kind === 'events' && result.events.map((e) => e.commentId)).toEqual(['10100']);
     const fetched = calls.find((c) => c.method === 'GET');
     expect(fetched?.url).toContain('orderBy=-created');
+  });
+
+  it('a commenter named like the bot but with another account id is not the desk; the connection account is', async () => {
+    const search = fixture('search.comments.json') as {
+      issues: { fields: { comment: { comments: { author: unknown }[] } } }[];
+    };
+    const [older, newer] = search.issues[0]!.fields.comment.comments;
+    older!.author = { accountId: 'impostor', displayName: 'agentdesk[bot]', accountType: 'atlassian' };
+    newer!.author = { accountId: 'bot-account-1', displayName: 'Desk', accountType: 'app' };
+    const { board } = boardOf([{ method: 'POST', url: `${SITE}/rest/api/3/search/jql`, status: 200, body: search }]);
+    const result = await board.pollEvents(
+      { ...ctx, externalId: 'acme.atlassian.net:bot-account-1' },
+      { boardPath: 'ABC', cursor: { since: '2026-10-01T00:00:00.000Z', etag: null } },
+    );
+    const events = result.kind === 'events' ? result.events : [];
+    expect(events.map((e) => [e.author, e.authorIsDesk])).toEqual([
+      ['agentdesk[bot]', false],
+      ['Desk', true],
+    ]);
   });
 
   it('gives an app or customer author no authorId', async () => {

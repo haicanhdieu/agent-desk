@@ -15,6 +15,7 @@ import {
 } from '@agentdesk/db';
 import { RuleTarget, type ProviderId, type RunReply, type TicketSide } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
+import { isDeskAuthor } from '../router/desk-author';
 import { parseCommand } from '../router/parse-command';
 import { parseReply } from '../router/parse-reply';
 import { routeReply } from './route-reply';
@@ -432,7 +433,7 @@ async function prefetchTicket(
     // A project that cannot take events is decided (ignored) in the routing transaction; no plugin is called for it.
     if (connectionProblem(deps.host, proj, event.side) !== null || codeHostIssue(event, proj)) return undefined;
     // The desk's own bot is trusted to cause a fetch: its owner comes from the PR's links, which need the ticket.
-    if (event.author === deps.botLogin) return proj;
+    if (isDeskAuthor(event, deps.botLogin)) return proj;
     // A comment whose owner would be refused is never fetched for: an untrusted commenter cannot make the desk call the provider.
     const owner = await resolveRunOwner(tx, {
       projectId,
@@ -688,7 +689,9 @@ async function decideInTx(
         connectionId: sideConnectionId(proj, event),
         event,
         botLogin: deps.botLogin,
-        ...(event.author === deps.botLogin ? { linkedIssueRefs: await linkedIssueRefsOf(fetchTicket, deps.log) } : {}),
+        ...(isDeskAuthor(event, deps.botLogin)
+          ? { linkedIssueRefs: await linkedIssueRefsOf(fetchTicket, deps.log) }
+          : {}),
       });
       // The decision row keeps the mapped user (null when unmapped or a bot comment) next to the author id.
       await tx
@@ -706,7 +709,7 @@ async function decideInTx(
   });
   if (decision.kind === 'ignored') {
     const result = await finish(decision.outcome, decision.detail);
-    if (decision.outcome !== 'ignored_owner_unlinked' || event.author !== deps.botLogin) return result;
+    if (decision.outcome !== 'ignored_owner_unlinked' || !isDeskAuthor(event, deps.botLogin)) return result;
     // Once per trigger comment: the same comment can come through both channels, and each delivery is routed.
     const [earlier] = await tx
       .select({ id: inboundEvents.id })

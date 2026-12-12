@@ -88,6 +88,7 @@ export function createBoardPart(client: TrelloClient): BoardPart {
         body: a.data.text ?? '',
         author: a.memberCreator?.username ?? 'unknown',
         ...(a.idMemberCreator && a.memberCreator ? { authorId: a.idMemberCreator } : {}),
+        authorIsDesk: !!ctx.externalId && a.idMemberCreator === ctx.externalId,
         authorTrusted: true,
         createdAt: new Date(at).toISOString(),
       }));
