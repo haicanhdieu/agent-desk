@@ -421,9 +421,9 @@ graph LR
 
 - Consumes: the real Trello plugin on the intake route; Tasks 7 and 10.
 
-- [ ] **Step 1: Write the tests** (failing until Tasks 6 to 12 are in; if they pass at once, say so): on a Webhook board a `/command` comment signed with the connection secret starts a run (BR-22); wrong, missing, other-project or no-secret delivery answers 401 and writes nothing; `POST /webhooks/trello` is refused; a Polling board starts a run with no webhook (BR-25); project delete makes no provider removal call and a later delivery to the old URL is refused (T8).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api test -- webhooks.int`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(api): intake signature and project delete for managed webhooks`.
+- [x] **Step 1: Write the tests** (failing until Tasks 6 to 12 are in; if they pass at once, say so): on a Webhook board a `/command` comment signed with the connection secret starts a run (BR-22); wrong, missing, other-project or no-secret delivery answers 401 and writes nothing; `POST /webhooks/trello` is refused; a Polling board starts a run with no webhook (BR-25); project delete makes no provider removal call and a later delivery to the old URL is refused (T8).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api test -- webhooks.int`. Expected: PASS.
+- [x] **Step 3:** Commit `test(api): intake signature and project delete for managed webhooks`.
 
 ### Task 14: WebhookConfigDialog managed body
 
