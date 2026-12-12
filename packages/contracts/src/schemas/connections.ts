@@ -40,7 +40,6 @@ export type ProjectConnectionItemDto = z.infer<typeof ProjectConnectionItemDto>;
 export const WebhookValueDto = z.object({ label: z.string(), value: z.string() });
 export type WebhookValueDto = z.infer<typeof WebhookValueDto>;
 
-/** The provider's webhook form: values to copy, the steps to follow, and whether it takes a secret. */
 /** Why a managed webhook could not be created or read; shown from `WebhookSetupDto.managed.messages` when the plugin gives text. */
 export const ManagedWebhookReason = z.enum([
   'webhook_board_missing',
@@ -50,6 +49,7 @@ export const ManagedWebhookReason = z.enum([
 ]);
 export type ManagedWebhookReason = z.infer<typeof ManagedWebhookReason>;
 
+/** The provider's webhook form: values to copy, the steps to follow, and whether it takes a secret. */
 export const WebhookSetupDto = z.object({
   values: z.array(WebhookValueDto),
   steps: z.array(z.string()),

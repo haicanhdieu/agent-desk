@@ -884,7 +884,6 @@ export class ProjectsService {
     return dto;
   }
 
-  /** A provider call whose plugin is gone answers 409; every other failure is the host's own mapped error. */
   /**
    * A managed provider's webhook belongs to one board: when the board is changed or cleared, the connection's flag is
    * cleared. True when the connection is managed, so the caller returns the board to Polling in the same update.

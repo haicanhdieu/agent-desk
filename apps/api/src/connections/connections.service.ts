@@ -631,17 +631,24 @@ export class ConnectionsService {
         if (running > 0) throw new RunsInProgressException(running);
         await this.projectsService.clearSides(tx, orgId, projectId, sides);
       }
-      // The runs check has passed: the provider's webhooks go while the credential is still stored. Best effort, so a
-      // provider that fails never keeps the person from disconnecting.
-      if (this.host.isManagedWebhook(row.provider)) {
-        const credential = (await this.secrets.get(connectionSecretName(orgId, connectionId))) ?? {};
-        await this.managed.removeAll(orgId, connectionId, credential);
-      }
-      await tx
-        .delete(connections)
-        .where(and(eq(connections.id, connectionId), eq(connections.ownerProjectId, projectId)));
       return sides.length > 0;
     });
+    // The runs check has passed (a 409 above removed nothing). The provider's webhooks go while the credential is
+    // still stored, outside the transaction: a slow provider must not hold the project row lock or a pooled
+    // connection. Best effort, so a provider that fails never keeps the person from disconnecting.
+    if (this.host.isManagedWebhook(row.provider)) {
+      const credential = (await this.secrets.get(connectionSecretName(orgId, connectionId))) ?? {};
+      await this.managed.removeAll(orgId, connectionId, credential);
+    }
+    try {
+      await withOrg(this.db, orgId, (tx) =>
+        tx.delete(connections).where(and(eq(connections.id, connectionId), eq(connections.ownerProjectId, projectId))),
+      );
+    } catch (e) {
+      // The sides are already cleared: their schedules must follow even when the row delete fails.
+      if (cleared) await this.projectsService.afterSidesChanged(orgId, projectId);
+      throw e;
+    }
     // The row is already gone, so a retry would answer 404: the schedule update of the cleared sides must not depend on
     // the Secret delete. A failed delete is logged (ids only) and the removal stands.
     try {
@@ -713,8 +720,9 @@ export class ConnectionsService {
     // An App the project brings itself: the method asks for its values before the redirect.
     const ownApp = 'setup' in method && method.setup !== undefined;
     let row: ConnectionRow;
+    let existed: boolean;
     try {
-      row = await this.upsert({
+      ({ row, existed } = await this.upsert({
         ownApp,
         orgId,
         userId,
@@ -723,7 +731,7 @@ export class ConnectionsService {
         completed,
         fresh,
         connectionId: i.connectionId,
-      });
+      }));
     } catch (err) {
       // (org_id, owner_project_id, provider, external_id) is unique: a concurrent connect for the same account inserted it first.
       if (isUniqueViolation(err)) {
@@ -736,7 +744,8 @@ export class ConnectionsService {
     // No webhook secret is made here: the person saves one in the Configure webhook dialog. A reconnect keeps the
     // configuration (secret and flag) it already has; a plugin that still hands one back is stored as it gives it.
     // A new key or token cannot manage the webhooks the old one made: they go first, with the old credential.
-    if (i.connectionId && this.host.isManagedWebhook(provider.manifest.id)) {
+    // This holds for a reconnect and for a connect of an account the project already has (the row is reused).
+    if (existed && this.host.isManagedWebhook(provider.manifest.id)) {
       const old = await this.secrets.get(connectionSecretName(orgId, row.id));
       if (old && !sameCredential(old, completed.credential))
         await this.dropManagedWebhooks(orgId, userId, projectId, row, old);
@@ -746,7 +755,6 @@ export class ConnectionsService {
     return row;
   }
 
-  /** Marks the webhook configured on the first save; later saves keep the first time. */
   /**
    * Removes the connection's webhooks at the provider with the credential that made them (best effort), clears the
    * flag, and returns the project's board to Polling when this connection serves it.
@@ -774,6 +782,8 @@ export class ConnectionsService {
     }
   }
 
+  /** Marks the webhook configured on the first save; later saves keep the first time. */
+
   private async markWebhookConfigured(orgId: string, projectId: string, connectionId: string): Promise<void> {
     // The first save keeps its time: saving again (the same or a new secret) changes nothing here.
     await withOrg(this.db, orgId, (tx) =>
@@ -800,7 +810,7 @@ export class ConnectionsService {
     fresh: ConnectionRow['config'];
     connectionId?: string | undefined;
     ownApp: boolean;
-  }): Promise<ConnectionRow> {
+  }): Promise<{ row: ConnectionRow; existed: boolean }> {
     const { orgId, userId, projectId, providerId, completed, fresh } = i;
     return withOrg(this.db, orgId, async (tx) => {
       // Only this project's own rows: the same account in another project is another connection.
@@ -828,7 +838,7 @@ export class ConnectionsService {
           })
           .where(eq(connections.id, existing.id))
           .returning();
-        return updated ?? existing;
+        return { row: updated ?? existing, existed: true };
       }
       const [inserted] = await tx
         .insert(connections)
@@ -844,7 +854,7 @@ export class ConnectionsService {
         })
         .returning();
       if (!inserted) throw new Error('connection insert returned no row');
-      return inserted;
+      return { row: inserted, existed: false };
     });
   }
 

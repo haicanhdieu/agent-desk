@@ -436,7 +436,7 @@ async function failBoardHook(p: Mixed): Promise<void> {
   const { page } = world.owner;
   await scriptWebhookOutcome(page, p.boardExternalId, 'skipped:no_permission');
   const res = await page.request.put(`/api/projects/${p.id}/connections/${p.board.id}/credential`, {
-    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey } },
+    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey, apiSecret: 'secret' } },
   });
   expect([200, 201], await res.text()).toContain(res.status());
   await waitForSideRegistration(page, p.id, 'board', 'skipped');

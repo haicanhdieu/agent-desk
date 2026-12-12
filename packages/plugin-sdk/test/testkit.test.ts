@@ -471,6 +471,19 @@ describe('webhookSetup', () => {
       expect(failed(report)).toEqual([]);
     });
 
+    it('a managed message keyed by an unknown reason fails the manifest', async () => {
+      const unknown = {
+        ...manifest,
+        webhookSetup: { ...setup, managed: { listensFor: 'card comments', messages: { not_a_reason: 'No' } } },
+      };
+      const report = await runContractChecks({
+        pkg: stubPackage({ manifest: unknown as unknown as ProviderManifest, webhookAdmin: admin }),
+        deps,
+        fixtures,
+      });
+      expect(failed(report)).toContain('manifest parses');
+    });
+
     it('a plugin that declares managed without webhookAdmin fails', async () => {
       const report = await runContractChecks({ pkg: stubPackage({ manifest: managed }), deps, fixtures });
       expect(failed(report)).toContain('managed webhook has webhookAdmin');

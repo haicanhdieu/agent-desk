@@ -56,8 +56,14 @@ beforeAll(async () => {
   const board = await post(`/api/projects/${projectId}/connections`, {
     provider: 'fake-board',
     method: 'key',
-    fields: { site: 'https://fake-board.example.test', email: 'kim@example.test', apiKey: 'fake-secret-board1' },
+    fields: {
+      site: 'https://fake-board.example.test',
+      email: 'kim@example.test',
+      apiKey: 'fake-secret-board1',
+      apiSecret: 'fake-api-secret',
+    },
   });
+  if (board.statusCode !== 201) throw new Error(`board connect failed: ${board.body}`);
   boardConnectionId = (board.json() as { id: string }).id;
   // Alice's provider user on the fake board is mapped to her, so a comment by that provider user has an Agent Desk owner.
   const mapped = await post(`/api/projects/${projectId}/connections/${boardConnectionId}/user-mappings`, {
@@ -65,28 +71,32 @@ beforeAll(async () => {
     userId: await userIdOf(t, 'alice'),
   });
   if (mapped.statusCode !== 201) throw new Error(`mapping create failed: ${mapped.body}`);
-  // A side can take Webhook only once its connection's webhook is set up by hand.
-  for (const id of [codeConnectionId, boardConnectionId]) {
-    const set = await t.app.inject({
-      method: 'PUT',
-      url: `/api/projects/${projectId}/connections/${id}/webhook-configuration`,
-      headers: { cookie: alice },
-      payload: { secret: 'a-good-secret-of-16-chars' },
-    });
-    if (set.statusCode !== 200) throw new Error(`webhook configuration failed: ${set.body}`);
-  }
-  const sides = await t.app.inject({
-    method: 'PATCH',
-    url: `/api/projects/${projectId}`,
+  // A side can take Webhook only once its connection's webhook is set up: the code side by hand, the board (a managed
+  // provider) by Agent Desk once the board is chosen.
+  const hand = await t.app.inject({
+    method: 'PUT',
+    url: `/api/projects/${projectId}/connections/${codeConnectionId}/webhook-configuration`,
     headers: { cookie: alice },
-    payload: {
-      repository: { connectionId: codeConnectionId, path: 'dev/demo' },
-      board: { connectionId: boardConnectionId, path: 'dev/demo' },
-      triggerMode: 'webhook',
-      codeTriggerMode: 'webhook',
-    },
+    payload: { secret: 'a-good-secret-of-16-chars' },
   });
-  if (sides.statusCode !== 200) throw new Error(`project sides failed: ${sides.body}`);
+  if (hand.statusCode !== 200) throw new Error(`webhook configuration failed: ${hand.body}`);
+  const patch = async (payload: object) => {
+    const res = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/projects/${projectId}`,
+      headers: { cookie: alice },
+      payload,
+    });
+    if (res.statusCode !== 200) throw new Error(`project sides failed: ${res.body}`);
+  };
+  await patch({
+    repository: { connectionId: codeConnectionId, path: 'dev/demo' },
+    board: { connectionId: boardConnectionId, path: 'dev/demo' },
+    codeTriggerMode: 'webhook',
+  });
+  const hook = await post(`/api/projects/${projectId}/webhooks`, { connectionId: boardConnectionId });
+  if (hook.statusCode !== 201) throw new Error(`managed webhook failed: ${hook.body}`);
+  await patch({ triggerMode: 'webhook' });
   const skill = await t.app.inject({
     method: 'PUT',
     url: `/api/projects/${projectId}/skills/fix`,

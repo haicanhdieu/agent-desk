@@ -334,7 +334,7 @@ test('TC-12.4 a member sees the no-webhook warning on the Projects list and no S
   await scriptWebhookOutcome(o.page, fakeBoardExternalId(FAKE_BOARD_SITE, email), 'skipped:no_permission');
   const apiKey = `fake-secret-${randomBytes(6).toString('hex')}`;
   const reconnected = await o.api.put(`/api/projects/${projectId}/connections/${board.id}/credential`, {
-    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email, apiKey } },
+    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email, apiKey, apiSecret: 'secret' } },
   });
   expect([200, 201], await reconnected.text()).toContain(reconnected.status());
   await waitForSideRegistration(o.page, projectId, 'board', 'skipped');

@@ -295,7 +295,7 @@ async function sideProject(code: Mode, board: Mode): Promise<SideProject> {
 /** Reconnects the board connection with its saved key: the webhook check runs again for its Webhook sides. */
 async function reconnectBoardByKey(p: SideProject): Promise<void> {
   const res = await w().admin.page.request.put(`/api/projects/${p.id}/connections/${p.boardId}/credential`, {
-    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey } },
+    data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p.email, apiKey: p.apiKey, apiSecret: 'secret' } },
   });
   expect([200, 201], await res.text()).toContain(res.status());
 }
@@ -652,7 +652,12 @@ test('TC-5.2: after the reconnect a command comment starts a run again', async (
   await restoreConnection(admin.page, p1.externalId);
   const reconnect = await admin.page.request.put(
     `/api/projects/${p1.projectId}/connections/${p1.connection.id}/credential`,
-    { data: { method: 'key', fields: { site: FAKE_BOARD_SITE, email: p1.email, apiKey: p1.secret } } },
+    {
+      data: {
+        method: 'key',
+        fields: { site: FAKE_BOARD_SITE, email: p1.email, apiKey: p1.secret, apiSecret: 'secret' },
+      },
+    },
   );
   expect([200, 201], await reconnect.text()).toContain(reconnect.status());
   await waitForHealth(admin.page, p1.projectId, p1.connection.id, 'working');

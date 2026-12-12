@@ -1097,6 +1097,24 @@ describe('managed webhooks on connect, disconnect and reconnect', () => {
       expect(await t.secrets.get(connectionSecretName(c.orgId, m.id))).toEqual({ apiKey: 'fake-secret-board2' });
     });
 
+    it('connecting the same account again with a new key removes the old webhook and clears the flag', async () => {
+      const c = await buildCast('cn-mw-connect-again');
+      const m = await managed(c);
+      await withHook(c, m);
+      expect(await modeOf(c)).toBe('webhook');
+      const again = await api('POST', `${base(c.p1)}/connections`, c.owner, {
+        provider: 'fake-board',
+        method: 'key',
+        fields: { ...m.fields, apiKey: 'fake-secret-board6' },
+      });
+      expect(again.statusCode, again.body).toBe(201);
+      expect((again.json() as ConnectionDto).id).toBe(m.id);
+      expect(await controls().managedHooks(m.external)).toEqual([]);
+      expect(await flagOf(c, m.id)).toBeNull();
+      expect(await modeOf(c)).toBe('polling');
+      expect(await t.secrets.get(connectionSecretName(c.orgId, m.id))).toEqual({ apiKey: 'fake-secret-board6' });
+    });
+
     it('only a new secret keeps the webhook, the flag and the mode', async () => {
       const c = await buildCast('cn-mw-secret');
       const m = await managed(c);

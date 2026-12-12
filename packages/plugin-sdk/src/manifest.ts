@@ -126,7 +126,13 @@ export const ProviderManifestSchema = z.object({
       managed: z
         .strictObject({
           listensFor: z.string().min(1),
-          messages: z.record(z.string(), z.string().min(1)).optional(),
+          // The reasons the host shows text for (the contracts' ManagedWebhookReason); any other key is refused.
+          messages: z
+            .partialRecord(
+              z.enum(['webhook_board_missing', 'webhook_secret_missing', 'webhook_unreachable', 'reauth']),
+              z.string().min(1),
+            )
+            .optional(),
         })
         .optional(),
     })
