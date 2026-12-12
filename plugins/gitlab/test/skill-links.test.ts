@@ -29,8 +29,11 @@ const ex = (method: string, url: string | RegExp, status: number, body?: unknown
   status,
   ...(body === undefined ? {} : { body }),
 });
-const branch = (isProtected: boolean): RecordedExchange =>
-  ex('GET', `${API}/repository/branches/main`, 200, { name: 'main', protected: isProtected, commit: { id: 'c0ffee' } });
+const mergeRequest = (): RecordedExchange =>
+  ex('POST', `${API}/merge_requests`, 201, {
+    iid: 7,
+    web_url: 'https://gitlab.com/acme/widgets/-/merge_requests/7',
+  });
 const treeOf = (folder: string, entries: unknown): RecordedExchange =>
   ex('GET', new RegExp(`repository/tree\\?.*path=${encodeURIComponent(folder)}`), 200, entries);
 const fileOf = (path: string, body: unknown): RecordedExchange =>
@@ -165,25 +168,26 @@ describe('GitLab skill links: git writes', () => {
   const blob = (ref: string, path: string): string => git(bare, 'show', `${ref}:${path}`);
   const create = { name: 'ship', body: '# ship', message: 'Add ship' };
 
-  it('commits the shared SKILL.md and a mode-120000 relative link per agent folder, as one commit', async () => {
-    const { store } = storeOf([branch(false), treeOf('.claude/skills', []), treeOf('.agents/skills', [])], localGit);
+  it('commits the shared SKILL.md and a mode-120000 relative link per agent folder, as one commit on a new branch', async () => {
+    const { store } = storeOf([treeOf('.claude/skills', []), treeOf('.agents/skills', []), mergeRequest()], localGit);
     const r = await store.writeSkill(ctx, target, create);
-    expect(r).toMatchObject({ kind: 'commit', targetBranch: 'main' });
-    const lines = tree('main').split('\n').filter(Boolean);
+    expect(r).toMatchObject({ kind: 'change_request', targetBranch: 'main' });
+    const source = r.kind === 'change_request' ? r.sourceBranch : '';
+    expect(tree('main')).toBe(''); // the default branch is never written to
+    const lines = tree(source).split('\n').filter(Boolean);
     expect(lines.map((l) => l.replace(/ [0-9a-f]{40}\t/, ' ')).sort()).toEqual([
       '100644 .agent/skills/ship/SKILL.md'.replace(' ', ' blob '),
       '120000 .agents/skills/ship'.replace(' ', ' blob '),
       '120000 .claude/skills/ship'.replace(' ', ' blob '),
     ]);
-    expect(blob('main', '.claude/skills/ship')).toBe('../../.agent/skills/ship');
-    expect(blob('main', '.agents/skills/ship')).toBe('../../.agent/skills/ship');
-    expect(blob('main', '.agent/skills/ship/SKILL.md')).toBe('# ship');
-    expect(git(bare, 'rev-list', '--count', 'main').trim()).toBe('2'); // the seed and one skill commit
-    expect(r.kind === 'commit' && r.commitSha).toBe(git(bare, 'rev-parse', 'main').trim());
+    expect(blob(source, '.claude/skills/ship')).toBe('../../.agent/skills/ship');
+    expect(blob(source, '.agents/skills/ship')).toBe('../../.agent/skills/ship');
+    expect(blob(source, '.agent/skills/ship/SKILL.md')).toBe('# ship');
+    expect(git(bare, 'rev-list', '--count', source).trim()).toBe('2'); // the seed and one skill commit
   });
 
   it('the token travels only in the git process environment, never in an argument', async () => {
-    const { store } = storeOf([branch(false)], localGit);
+    const { store } = storeOf([mergeRequest()], localGit);
     await store.writeSkill(ctx, target, create);
     expect(calls.length).toBeGreaterThan(3);
     for (const c of calls) expect(c.args.join(' ')).not.toContain(TOKEN);
@@ -202,7 +206,7 @@ describe('GitLab skill links: git writes', () => {
     vi.stubEnv('HTTPS_PROXY', 'http://proxy.internal:3128');
     vi.stubEnv('UNRELATED_SECRET', 'nope');
     try {
-      const { store } = storeOf([branch(false)], localGit);
+      const { store } = storeOf([mergeRequest()], localGit);
       await store.writeSkill(ctx, target, create);
       expect(calls[0]?.env).toMatchObject({
         GIT_SSL_CAINFO: '/etc/ssl/corp-ca.pem',
@@ -214,17 +218,8 @@ describe('GitLab skill links: git writes', () => {
     }
   });
 
-  it('on a protected branch it pushes a new branch and opens a merge request; main is untouched', async () => {
-    const { store } = storeOf(
-      [
-        branch(true),
-        ex('POST', `${API}/merge_requests`, 201, {
-          iid: 7,
-          web_url: 'https://gitlab.com/acme/widgets/-/merge_requests/7',
-        }),
-      ],
-      localGit,
-    );
+  it('it pushes a new branch and opens a merge request whether or not the default branch is protected; main is untouched', async () => {
+    const { store } = storeOf([mergeRequest()], localGit);
     const r = await store.writeSkill(ctx, target, create);
     expect(r).toMatchObject({ kind: 'change_request', id: '7', targetBranch: 'main' });
     const source = r.kind === 'change_request' ? r.sourceBranch : '';
@@ -234,37 +229,38 @@ describe('GitLab skill links: git writes', () => {
   });
 
   it('delete removes the shared skill and the links that resolve to it, and nothing else', async () => {
-    const { store } = storeOf([branch(false), treeOf('.claude/skills', []), treeOf('.agents/skills', [])], localGit);
-    await store.writeSkill(ctx, target, create);
+    const { store } = storeOf([treeOf('.claude/skills', []), treeOf('.agents/skills', []), mergeRequest()], localGit);
+    const created = await store.writeSkill(ctx, target, create);
+    // The create went to a branch; land it so the delete has a shared skill and links to remove.
+    const first = created.kind === 'change_request' ? created.sourceBranch : '';
+    git(bare, 'update-ref', 'refs/heads/main', `refs/heads/${first}`);
     const { store: second } = storeOf(
       [
-        branch(false),
         treeOf('.agent/skills', [{ name: 'ship', type: 'tree', mode: '040000' }]),
         fileOf('.agent/skills/ship/SKILL.md', skillFile),
         treeOf('.claude/skills', [symlinkEntry]),
         fileOf('.claude/skills/ship', b64('../../.agent/skills/ship')),
         treeOf('.agents/skills', [{ name: 'ship', type: 'blob', mode: '100644' }]), // not a link: stays
         treeOf('.opencode/skills', []),
+        mergeRequest(),
       ],
       localGit,
     );
-    await second.deleteSkill(ctx, target, { name: 'ship', message: 'Delete ship' });
-    const left = tree('main');
+    const deleted = await second.deleteSkill(ctx, target, { name: 'ship', message: 'Delete ship' });
+    expect(deleted.kind).toBe('change_request');
+    const left = tree(deleted.kind === 'change_request' ? deleted.sourceBranch : 'main');
     expect(left).not.toContain('.agent/skills/ship');
     expect(left).not.toContain('.claude/skills/ship');
     expect(left).toContain('.agents/skills/ship'); // the remote still has the link the mock called a file
   });
 
   it('create stops with a conflict, committing nothing, when a link path is taken', async () => {
-    const { store } = storeOf(
-      [branch(false), treeOf('.claude/skills', [{ name: 'ship', type: 'blob', mode: '100644' }])],
-      neverGit,
-    );
+    const { store } = storeOf([treeOf('.claude/skills', [{ name: 'ship', type: 'blob', mode: '100644' }])], neverGit);
     await expect(store.writeSkill(ctx, target, create)).rejects.toMatchObject({ code: 'conflict' });
   });
 
   it('create stops with a conflict when the shared skill already exists', async () => {
-    const { store } = storeOf([branch(false), ...sharedStore], neverGit);
+    const { store } = storeOf([...sharedStore], neverGit);
     await expect(store.writeSkill(ctx, target, create)).rejects.toMatchObject({ code: 'conflict' });
   });
 
@@ -272,10 +268,10 @@ describe('GitLab skill links: git writes', () => {
     const { store } = storeOf(
       [
         ...sharedStore,
-        branch(false),
         treeOf('.claude/skills', [symlinkEntry]),
         fileOf('.claude/skills/ship', b64('../../.agent/skills/ship')),
         treeOf('.agents/skills', []),
+        mergeRequest(),
       ],
       localGit,
     );
@@ -291,10 +287,11 @@ describe('GitLab skill links: git writes', () => {
     });
     expect(r.created).toEqual([{ folder: '.agents/skills', name: 'ship' }]);
     expect(r.conflicts).toEqual([]);
-    expect(r.change).toMatchObject({ kind: 'commit' });
-    expect(tree('main')).toContain('120000');
-    expect(blob('main', '.agents/skills/ship')).toBe('../../.agent/skills/ship');
-    expect(tree('main')).not.toContain('.claude/skills/ship');
+    expect(r.change).toMatchObject({ kind: 'change_request' });
+    const source = r.change?.kind === 'change_request' ? r.change.sourceBranch : '';
+    expect(tree(source)).toContain('120000');
+    expect(blob(source, '.agents/skills/ship')).toBe('../../.agent/skills/ship');
+    expect(tree(source)).not.toContain('.claude/skills/ship');
   });
 
   it('with nothing missing there is no git call and no change', async () => {
@@ -329,7 +326,7 @@ describe('GitLab skill links: git writes', () => {
             Object.assign(new Error('x'), { stderr: '! [rejected] main -> main (fetch first) secret-host' }),
           )
         : localGit(args, opts);
-    const { store } = storeOf([branch(false), treeOf('.claude/skills', []), treeOf('.agents/skills', [])], moved);
+    const { store } = storeOf([treeOf('.claude/skills', []), treeOf('.agents/skills', [])], moved);
     const err = await store.writeSkill(ctx, target, create).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'conflict' });
     expect(JSON.stringify(err)).not.toContain('secret-host');
@@ -340,7 +337,7 @@ describe('GitLab skill links: git writes', () => {
       args[0] === 'clone'
         ? Promise.reject(Object.assign(new Error('x'), { stderr: 'fatal: Authentication failed for remote' }))
         : localGit(args, opts);
-    const { store } = storeOf([branch(false), treeOf('.claude/skills', []), treeOf('.agents/skills', [])], refused);
+    const { store } = storeOf([treeOf('.claude/skills', []), treeOf('.agents/skills', [])], refused);
     await expect(store.writeSkill(ctx, target, create)).rejects.toMatchObject({
       code: 'unavailable',
       upstreamStatus: 403,
@@ -349,13 +346,13 @@ describe('GitLab skill links: git writes', () => {
 
   it('with no agent folders to link, a new skill is a plain commits-API write and git is not used', async () => {
     const { store, sent } = storeOf(
-      [branch(false), ex('POST', `${API}/repository/commits`, 201, { id: 'abc123' })],
+      [ex('POST', `${API}/repository/commits`, 201, { id: 'abc123' }), mergeRequest()],
       neverGit,
     );
-    await expect(store.writeSkill(ctx, { ...target, linkFolders: [] }, create)).resolves.toEqual({
-      kind: 'commit',
-      commitSha: 'abc123',
+    await expect(store.writeSkill(ctx, { ...target, linkFolders: [] }, create)).resolves.toMatchObject({
+      kind: 'change_request',
       targetBranch: 'main',
+      id: '7',
     });
     expect(sent.some((s) => s.includes('/repository/commits'))).toBe(true);
   });
@@ -376,16 +373,17 @@ describe('GitLab skill links: git writes', () => {
     });
 
     it('a new skill is linked in the other folders only: nothing is written through the folder link', async () => {
-      const { store } = storeOf([branch(false), ...viaStore, treeOf('.agents/skills', [])], localGit);
-      await expect(store.writeSkill(ctx, target, create)).resolves.toMatchObject({ kind: 'commit' });
-      const paths = tree('main');
+      const { store } = storeOf([...viaStore, treeOf('.agents/skills', []), mergeRequest()], localGit);
+      const r = await store.writeSkill(ctx, target, create);
+      expect(r).toMatchObject({ kind: 'change_request' });
+      const paths = tree(r.kind === 'change_request' ? r.sourceBranch : 'main');
       expect(paths).toContain('.agent/skills/ship/SKILL.md');
       expect(paths).toContain('.agents/skills/ship');
       expect(paths).not.toContain('.claude/skills/ship');
     });
 
     it('a folder link to somewhere else stops a create with a conflict before git runs', async () => {
-      const { store } = storeOf([branch(false), ...foreign, treeOf('.agents/skills', [])], neverGit);
+      const { store } = storeOf([...foreign, treeOf('.agents/skills', [])], neverGit);
       await expect(store.writeSkill(ctx, target, create)).rejects.toMatchObject({ code: 'conflict' });
     });
 
@@ -415,12 +413,13 @@ describe('GitLab skill links: git writes', () => {
       git(seed, 'commit', '-q', '-m', 'shared store and a folder link');
       git(seed, 'push', '-q', 'origin', 'main');
       const { store } = storeOf(
-        [branch(false), ...sharedStore, ...viaStore, treeOf('.agents/skills', []), treeOf('.opencode/skills', [])],
+        [...sharedStore, ...viaStore, treeOf('.agents/skills', []), treeOf('.opencode/skills', []), mergeRequest()],
         localGit,
       );
-      await store.deleteSkill(ctx, target, { name: 'ship', message: 'Delete ship' });
-      expect(tree('main')).not.toContain('.agent/skills/ship');
-      expect(tree('main')).toContain('.claude/skills');
+      const r = await store.deleteSkill(ctx, target, { name: 'ship', message: 'Delete ship' });
+      const source = r.kind === 'change_request' ? r.sourceBranch : 'main';
+      expect(tree(source)).not.toContain('.agent/skills/ship');
+      expect(tree(source)).toContain('.claude/skills');
     });
   });
 
@@ -428,7 +427,6 @@ describe('GitLab skill links: git writes', () => {
     const { store, bodies } = storeOf(
       [
         ...sharedStore,
-        branch(true),
         treeOf('.claude/skills', []),
         treeOf('.agents/skills', []),
         ex('POST', `${API}/merge_requests`, 201, {
@@ -455,7 +453,7 @@ describe('GitLab skill links: git writes', () => {
       (stderr: string): GitRunner =>
       (args, opts) =>
         args[0] === 'clone' ? Promise.reject(Object.assign(new Error('x'), { stderr })) : localGit(args, opts);
-    const empty = [branch(false), treeOf('.claude/skills', []), treeOf('.agents/skills', [])];
+    const empty = [treeOf('.claude/skills', []), treeOf('.agents/skills', [])];
     const odd = storeOf(empty, failWith('fatal: repository /acme/403/401.git not found'));
     const err = await odd.store.writeSkill(ctx, target, create).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'unavailable' });
@@ -477,7 +475,7 @@ describe('GitLab skill links: git writes', () => {
   });
 
   it('git is told not to follow redirects', async () => {
-    const { store } = storeOf([branch(false), treeOf('.claude/skills', []), treeOf('.agents/skills', [])], localGit);
+    const { store } = storeOf([treeOf('.claude/skills', []), treeOf('.agents/skills', []), mergeRequest()], localGit);
     await store.writeSkill(ctx, target, create);
     expect(calls[0]?.env).toMatchObject({ GIT_CONFIG_KEY_1: 'http.followRedirects', GIT_CONFIG_VALUE_1: 'false' });
   });

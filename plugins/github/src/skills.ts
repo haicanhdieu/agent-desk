@@ -52,7 +52,7 @@ const DirEntries = z.array(z.object({ name: z.string(), type: z.string() }));
 const SymlinkResponse = z.object({ type: z.literal('symlink'), target: z.string() });
 export const FileResponse = z.object({ sha: z.string(), content: z.string(), encoding: z.string() });
 const WriteResponse = z.object({ commit: z.object({ sha: z.string() }) });
-const BranchResponse = z.object({ protected: z.boolean(), commit: z.object({ sha: z.string() }) });
+const BranchResponse = z.object({ commit: z.object({ sha: z.string() }) });
 const PullResponse = z.object({ number: z.number(), html_url: z.string() });
 const ErrorBody = z.object({ message: z.string() });
 // The Git Data API, which is how a commit gets a symlink (the contents API writes regular files only).
@@ -331,8 +331,9 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
   }
 
   /**
-   * Commits straight to the default branch, or, when that branch is protected, to a new branch that gets a PR. The
-   * choice comes only from the branch's own `protected` flag; a failed write is never retried as a PR.
+   * Puts every skill write on a new branch that gets a PR: nothing is committed to the default branch, whether or not
+   * it is protected, so a person reviews each change to the agent's instructions. A failed write is never retried
+   * another way.
    */
   async function submit(
     ctx: ConnectionContext,
@@ -361,7 +362,6 @@ export function createSkillStore(deps: PluginDeps, client: GithubClient): SkillS
       BranchResponse,
       (await client.request(auth, 'GET', `/repos/${owner}/${repo}/branches/${pathSegments(targetBranch)}`)).data,
     );
-    if (!meta.protected) return { kind: 'commit', commitSha: await commit(), targetBranch };
 
     // The suffix keeps concurrent submissions apart; creating a ref never overwrites an existing one.
     const sourceBranch = `agent-desk/skill-${action}-${name}-${deps.now().getTime().toString(36)}`;

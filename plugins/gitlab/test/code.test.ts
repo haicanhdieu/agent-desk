@@ -43,19 +43,36 @@ describe('GitLab code part', () => {
     ]);
   });
 
-  it('mintWorkspaceToken returns the stored token with the credential expiry', async () => {
-    const { code } = setup();
+  const USER_URL = `${API}/user`;
+  const userExchange = (username: string, bot: boolean): RecordedExchange => ({
+    method: 'GET',
+    url: USER_URL,
+    status: 200,
+    body: { id: 7, username, bot },
+  });
+
+  it('mintWorkspaceToken returns the stored token of a user or project token with the credential expiry', async () => {
     const withExpiry = { ...ctx, credential: { ...ctx.credential, expiresAt: '2026-11-12T12:00:00.000Z' } };
-    expect(await code.mintWorkspaceToken(withExpiry, { repoPath: 'acme/widgets' })).toEqual({
+    const first = setup([userExchange('project_5_bot_abc', true)]);
+    expect(await first.code.mintWorkspaceToken(withExpiry, { repoPath: 'acme/widgets' })).toEqual({
       token: ctx.credential.token,
       expiresAt: '2026-11-12T12:00:00.000Z',
     });
-    expect((await code.mintWorkspaceToken(ctx, { repoPath: 'acme/widgets' })).expiresAt).toBe(
+    const second = setup([userExchange('john_smith', false)]);
+    expect((await second.code.mintWorkspaceToken(ctx, { repoPath: 'acme/widgets' })).expiresAt).toBe(
       '2026-11-12T11:00:00.000Z',
     );
+    const third = setup();
     await expect(
-      code.mintWorkspaceToken({ ...ctx, credential: {} }, { repoPath: 'acme/widgets' }),
+      third.code.mintWorkspaceToken({ ...ctx, credential: {} }, { repoPath: 'acme/widgets' }),
     ).rejects.toMatchObject({ code: 'reauth' });
+  });
+
+  it('mintWorkspaceToken refuses a group access token, which would reach every repo of the group', async () => {
+    const { code } = setup([userExchange('group_9_bot_abcdef', true)]);
+    await expect(code.mintWorkspaceToken(ctx, { repoPath: 'acme/widgets' })).rejects.toMatchObject({
+      code: 'unavailable',
+    });
   });
 
   it('repoUrl and fileUrlBase point at the configured host', async () => {

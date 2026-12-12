@@ -172,20 +172,27 @@ describe('readSkill', () => {
 });
 
 describe('writeSkill', () => {
-  it('commits a new skill to the default branch when it is not protected', async () => {
+  it('opens a change request for a new skill even when the default branch is not protected', async () => {
     const t = spied([
       mint,
       ex('GET', dir, 200, []),
       unprotected,
+      ex('POST', refsUrl, 201, {}),
       ex('PUT', newSkillFile, 201, { commit: { sha: 'c1' } }),
+      ex('POST', pullsUrl, 201, { number: 9, html_url: 'https://github.com/acme/widgets/pull/9' }),
     ]);
-    await expect(codeOf(t.fetch).writeSkill(conn, target, create)).resolves.toEqual({
-      kind: 'commit',
-      commitSha: 'c1',
+    await expect(codeOf(t.fetch).writeSkill(conn, target, create)).resolves.toMatchObject({
+      kind: 'change_request',
+      sourceBranch: SOURCE_BRANCH,
       targetBranch: 'main',
+      id: '9',
     });
     const put = t.seen.find((s) => s.method === 'PUT');
-    expect(bodyOf(put)).toEqual({ message: 'Add new-skill', content: Buffer.from('# hi').toString('base64') });
+    expect(bodyOf(put)).toEqual({
+      message: 'Add new-skill',
+      content: Buffer.from('# hi').toString('base64'),
+      branch: SOURCE_BRANCH,
+    });
     expect(put?.headers.authorization).toBe('Bearer ghs_0123456789abcdefghijklmnopqrstuv');
   });
 
@@ -194,12 +201,17 @@ describe('writeSkill', () => {
       mint,
       ex('GET', skillFile, 200, fixture('contents.skill-file.json')),
       unprotected,
+      ex('POST', refsUrl, 201, {}),
       ex('PUT', skillFile, 200, { commit: { sha: 'c2' } }),
+      ex('POST', pullsUrl, 201, { number: 11, html_url: 'https://github.com/acme/widgets/pull/11' }),
     ]);
     await expect(
       codeOf(t.fetch).writeSkill(conn, target, { name: 'deploy', body: 'v2', message: 'Update', sha: 'abc123' }),
-    ).resolves.toMatchObject({ kind: 'commit', commitSha: 'c2' });
+    ).resolves.toMatchObject({ kind: 'change_request', id: '11' });
     expect(bodyOf(t.seen.find((s) => s.method === 'PUT'))).toMatchObject({ sha: 'abc123', message: 'Update' });
+    expect(bodyOf(t.seen.find((s) => s.method === 'PUT')).branch).toEqual(
+      expect.stringMatching(/^agent-desk\/skill-update-/),
+    );
   });
 
   it('opens a change request from a new branch when the default branch is protected', async () => {
@@ -228,7 +240,14 @@ describe('writeSkill', () => {
   });
 
   it.each([409, 422])('a stale or clashing write (%i) is a conflict', async (status) => {
-    const t = spied([mint, ex('GET', dir, 200, []), unprotected, ex('PUT', newSkillFile, status)]);
+    const t = spied([
+      mint,
+      ex('GET', dir, 200, []),
+      unprotected,
+      ex('POST', refsUrl, 201, {}),
+      ex('PUT', newSkillFile, status),
+      ex('DELETE', `${REPO}/git/refs/heads/${SOURCE_BRANCH}`, 204),
+    ]);
     await expect(codeOf(t.fetch).writeSkill(conn, target, create)).rejects.toMatchObject({ code: 'conflict' });
   });
 
@@ -307,19 +326,24 @@ describe('writeSkill', () => {
 });
 
 describe('deleteSkill', () => {
-  it('deletes the SKILL.md at the sha it has now and commits to the default branch', async () => {
+  it('deletes the SKILL.md at the sha it has now on a new branch, even when the default branch is not protected', async () => {
+    const source = `agent-desk/skill-delete-deploy-${NOW.getTime().toString(36)}`;
     const t = spied([
       mint,
       ex('GET', skillFile, 200, fixture('contents.skill-file.json')),
       unprotected,
+      ex('POST', refsUrl, 201, {}),
       ex('DELETE', skillFile, 200, { commit: { sha: 'c3' } }),
+      ex('POST', pullsUrl, 201, { number: 10, html_url: 'https://github.com/acme/widgets/pull/10' }),
     ]);
-    await expect(codeOf(t.fetch).deleteSkill(conn, target, { name: 'deploy', message: 'Remove' })).resolves.toEqual({
-      kind: 'commit',
-      commitSha: 'c3',
-      targetBranch: 'main',
+    await expect(
+      codeOf(t.fetch).deleteSkill(conn, target, { name: 'deploy', message: 'Remove' }),
+    ).resolves.toMatchObject({ kind: 'change_request', sourceBranch: source, targetBranch: 'main' });
+    expect(bodyOf(t.seen.find((s) => s.method === 'DELETE'))).toEqual({
+      message: 'Remove',
+      sha: 'abc123',
+      branch: source,
     });
-    expect(bodyOf(t.seen.find((s) => s.method === 'DELETE'))).toEqual({ message: 'Remove', sha: 'abc123' });
   });
 
   it('opens a change request when the default branch is protected', async () => {

@@ -40,7 +40,6 @@ export const REPO_FILE_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const TreeEntries = z.array(z.object({ name: z.string(), type: z.string(), mode: z.string().optional() }));
 export const FileResponse = z.object({ blob_id: z.string(), content: z.string(), encoding: z.string() });
 const CommitResponse = z.object({ id: z.string().min(1) });
-const BranchResponse = z.object({ protected: z.boolean() });
 const MergeRequestResponse = z.object({ iid: z.number().int(), web_url: z.string() });
 
 type SkillAction = 'create' | 'update' | 'delete' | 'link';
@@ -205,9 +204,9 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: Gi
   }
 
   /**
-   * Commits one file action straight to the default branch, or, when that branch is protected, to a new branch that
-   * gets a merge request. The choice comes only from the branch's own `protected` flag; a failed write is never
-   * retried as a merge request.
+   * Puts every skill write on a new branch that gets a merge request: nothing is committed to the default branch,
+   * whether or not it is protected, so a person reviews each change to the agent's instructions. A failed write is never
+   * retried another way.
    */
   async function submit(
     ctx: ConnectionContext,
@@ -231,18 +230,6 @@ export function createSkillStore(deps: PluginDeps, client: GitlabClient, git: Gi
         throw e;
       }
     };
-
-    const meta = client.parse(
-      BranchResponse,
-      (
-        await client.request(
-          token,
-          'GET',
-          `/projects/${project}/repository/branches/${encodeURIComponent(targetBranch)}`,
-        )
-      ).data,
-    );
-    if (!meta.protected) return { kind: 'commit', commitSha: await commit(targetBranch), targetBranch };
 
     // The suffix keeps concurrent submissions apart; GitLab refuses to create a branch that exists.
     const sourceBranch = `agent-desk/skill-${action}-${name}-${deps.now().getTime().toString(36)}`;

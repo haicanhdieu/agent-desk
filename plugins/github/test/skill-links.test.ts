@@ -88,17 +88,24 @@ const treeCommit = (branch = 'main', commit = 'c9'): RecordedExchange[] => [
   ex('POST', `${GIT}/commits`, 201, { sha: commit }),
   ex('PATCH', `${GIT}/refs/heads/${branch}`, 200, {}),
 ];
+/** The branch every skill write goes to, and the calls that create it and open the pull request from it. */
+const sourceOf = (action: string, name: string): string =>
+  `agent-desk/skill-${action}-${name}-${NOW.getTime().toString(36)}`;
+const newBranch = ex('POST', `${REPO}/git/refs`, 201, {});
+const openPull = (n = 9): RecordedExchange =>
+  ex('POST', `${REPO}/pulls`, 201, { number: n, html_url: `https://github.com/acme/widgets/pull/${n}` });
 const link = (to: string): unknown => ({ type: 'symlink', target: to });
 const CANON = '../../.agent/skills/new-skill';
 const create = { name: 'new-skill', body: '# hi', message: 'Add new-skill' };
 const skillFile = fixture('contents.skill-file.json');
 
 describe('writeSkill with agent links', () => {
-  it('creates the shared SKILL.md and a mode-120000 relative link per agent folder in one commit', async () => {
-    const t = spied([mint, unprotected, ...treeCommit()]);
-    await expect(codeOf(t.fetch).writeSkill(conn, target, create)).resolves.toEqual({
-      kind: 'commit',
-      commitSha: 'c9',
+  it('creates the shared SKILL.md and a mode-120000 relative link per agent folder in one commit on a new branch, even when the default branch is not protected', async () => {
+    const source = sourceOf('create', 'new-skill');
+    const t = spied([mint, unprotected, newBranch, ...treeCommit(source), openPull()]);
+    await expect(codeOf(t.fetch).writeSkill(conn, target, create)).resolves.toMatchObject({
+      kind: 'change_request',
+      sourceBranch: source,
       targetBranch: 'main',
     });
     const blobs = t.seen.filter((s) => s.url === `${GIT}/blobs`).map((s) => bodyOf(s).content);
@@ -116,11 +123,12 @@ describe('writeSkill with agent links', () => {
       tree: 'tree1',
     });
     expect(bodyOf(t.seen.find((s) => s.method === 'PATCH'))).toEqual({ sha: 'c9', force: false });
+    expect(t.seen.some((s) => s.method === 'PATCH' && s.url === `${GIT}/refs/heads/main`)).toBe(false);
     // The contents API, which cannot write a link, is not used for the create.
     expect(t.seen.some((s) => s.method === 'PUT')).toBe(false);
   });
 
-  it('on a protected branch the same commit goes to a new branch with a pull request', async () => {
+  it('a protected default branch gets the same new branch and pull request', async () => {
     const source = `agent-desk/skill-create-new-skill-${NOW.getTime().toString(36)}`;
     const t = spied([
       mint,
@@ -165,13 +173,16 @@ describe('writeSkill with agent links', () => {
   });
 
   it('a branch that moved under the commit is a conflict (the ref update is never forced)', async () => {
-    const moved = treeCommit().map((e) => (e.method === 'PATCH' ? ex('PATCH', `${GIT}/refs/heads/main`, 422) : e));
-    const t = spied([mint, unprotected, ...moved]);
+    const source = sourceOf('create', 'new-skill');
+    const moved = treeCommit(source).map((e) =>
+      e.method === 'PATCH' ? ex('PATCH', `${GIT}/refs/heads/${source}`, 422) : e,
+    );
+    const t = spied([mint, unprotected, newBranch, ...moved]);
     await expect(codeOf(t.fetch).writeSkill(conn, target, create)).rejects.toMatchObject({ code: 'conflict' });
   });
 
   it('reads the branch head before any check and builds the commit on it, so a path taken meanwhile is a conflict', async () => {
-    const t = spied([mint, unprotected, ...treeCommit()]);
+    const t = spied([mint, unprotected, newBranch, ...treeCommit(sourceOf('create', 'new-skill')), openPull()]);
     await codeOf(t.fetch).writeSkill(conn, target, create);
     const heads = t.seen.filter((s) => s.url === `${GIT}/ref/heads/main`);
     expect(heads).toHaveLength(1);
@@ -185,11 +196,13 @@ describe('writeSkill with agent links', () => {
     const t = spied([
       mint,
       unprotected,
+      newBranch,
       ex('PUT', `${CONTENTS}/.agent/skills/new-skill/SKILL.md`, 201, { commit: { sha: 'c1' } }),
+      openPull(),
     ]);
     await expect(codeOf(t.fetch).writeSkill(conn, { ...target, linkFolders: [] }, create)).resolves.toMatchObject({
-      kind: 'commit',
-      commitSha: 'c1',
+      kind: 'change_request',
+      id: '9',
     });
   });
 
@@ -198,11 +211,13 @@ describe('writeSkill with agent links', () => {
       mint,
       ex('GET', `${CONTENTS}/.agent/skills/deploy/SKILL.md`, 200, skillFile),
       unprotected,
+      newBranch,
       ex('PUT', `${CONTENTS}/.agent/skills/deploy/SKILL.md`, 200, { commit: { sha: 'c2' } }),
+      openPull(),
     ]);
     await expect(
       codeOf(t.fetch).writeSkill(conn, target, { name: 'deploy', body: 'v2', message: 'Update', sha: 'abc123' }),
-    ).resolves.toMatchObject({ kind: 'commit', commitSha: 'c2' });
+    ).resolves.toMatchObject({ kind: 'change_request', id: '9' });
     expect(t.seen.filter((s) => s.method === 'PUT')).toHaveLength(1);
   });
 });
@@ -218,11 +233,13 @@ describe('deleteSkill with agent links', () => {
       ex('GET', `${CONTENTS}/.agents/skills/deploy`, 200, skillFile), // a regular file: not ours
       ex('GET', `${CONTENTS}/.opencode/skills/deploy`, 200, link('../../.agent/skills/deploy')),
       unprotected,
-      ...treeCommit(),
+      newBranch,
+      ...treeCommit(sourceOf('delete', 'deploy')),
+      openPull(),
     ]);
     await expect(codeOf(t.fetch).deleteSkill(conn, target, { name: 'deploy', message: 'rm' })).resolves.toMatchObject({
-      kind: 'commit',
-      commitSha: 'c9',
+      kind: 'change_request',
+      sourceBranch: sourceOf('delete', 'deploy'),
     });
     expect(bodyOf(t.seen.find((s) => s.url === `${GIT}/trees`)).tree).toEqual([
       { path: '.agent/skills/deploy/SKILL.md', mode: '100644', type: 'blob', sha: null },
@@ -239,12 +256,14 @@ describe('deleteSkill with agent links', () => {
       ex('GET', `${CONTENTS}/.agent/skills`, 404),
       ex('GET', legacy, 200, skillFile),
       unprotected,
+      newBranch,
       ex('DELETE', legacy, 200, { commit: { sha: 'c3' } }),
+      openPull(),
     ]);
     await expect(codeOf(t.fetch).deleteSkill(conn, target, { name: 'deploy', message: 'rm' })).resolves.toMatchObject({
-      commitSha: 'c3',
+      kind: 'change_request',
     });
-    expect(t.seen.some((s) => s.url.startsWith(GIT))).toBe(false);
+    expect(t.seen.some((s) => /\/git\/(blobs|trees|commits)/.test(s.url))).toBe(false);
   });
 });
 
@@ -315,11 +334,13 @@ describe('createSkillLinks', () => {
       ex('GET', `${CONTENTS}/.claude/skills/deploy`, 200, link('../../.agent/skills/deploy')),
       ex('GET', `${CONTENTS}/.agents/skills/deploy`, 404),
       unprotected,
-      ...treeCommit(),
+      newBranch,
+      ...treeCommit(sourceOf('link', 'deploy')),
+      openPull(),
     ]);
     const r = await codeOf(t.fetch).createSkillLinks(conn, target, input);
-    expect(r).toEqual({
-      change: { kind: 'commit', commitSha: 'c9', targetBranch: 'main' },
+    expect(r).toMatchObject({
+      change: { kind: 'change_request', targetBranch: 'main' },
       created: [{ folder: '.agents/skills', name: 'deploy' }],
       conflicts: [],
     });
@@ -336,7 +357,9 @@ describe('createSkillLinks', () => {
       ex('GET', `${CONTENTS}/.claude/skills/deploy`, 200, skillFile),
       ex('GET', `${CONTENTS}/.agents/skills/deploy`, 404),
       unprotected,
-      ...treeCommit(),
+      newBranch,
+      ...treeCommit(sourceOf('link', 'deploy')),
+      openPull(),
     ]);
     const r = await codeOf(t.fetch).createSkillLinks(conn, target, input);
     expect(r.conflicts).toEqual([{ folder: '.claude/skills', name: 'deploy' }]);
@@ -357,7 +380,7 @@ describe('createSkillLinks', () => {
     expect(t.seen.filter((s) => s.method !== 'GET' && !s.url.includes('access_tokens'))).toEqual([]);
   });
 
-  it('on a protected branch the links come as a pull request', async () => {
+  it('the links come as a pull request on a protected default branch too', async () => {
     const source = `agent-desk/skill-link-deploy-${NOW.getTime().toString(36)}`;
     const t = spied([
       mint,
@@ -425,7 +448,14 @@ describe('a link folder that is itself a symlink (this repo: .claude/skills -> .
   });
 
   it('a new skill is linked in the other folders only: nothing is written through the folder link', async () => {
-    const t = spied([mint, viaStore, unprotected, ...treeCommit()]);
+    const t = spied([
+      mint,
+      viaStore,
+      unprotected,
+      newBranch,
+      ...treeCommit(sourceOf('create', 'new-skill')),
+      openPull(),
+    ]);
     await codeOf(t.fetch).writeSkill(conn, target, create);
     expect(bodyOf(t.seen.find((s) => s.url === `${GIT}/trees`)).tree).toEqual([
       { path: '.agent/skills/new-skill/SKILL.md', mode: '100644', type: 'blob', sha: 'blob1' },
@@ -463,7 +493,9 @@ describe('a link folder that is itself a symlink (this repo: .claude/skills -> .
       ex('GET', `${CONTENTS}/.agent/skills/deploy/SKILL.md`, 200, skillFile),
       viaStore,
       unprotected,
-      ...treeCommit(),
+      newBranch,
+      ...treeCommit(sourceOf('delete', 'deploy')),
+      openPull(),
     ]);
     await codeOf(t.fetch).deleteSkill(conn, target, { name: 'deploy', message: 'rm' });
     expect(bodyOf(t.seen.find((s) => s.url === `${GIT}/trees`)).tree).toEqual([

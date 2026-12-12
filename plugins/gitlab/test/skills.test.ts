@@ -47,16 +47,6 @@ const readExchanges: RecordedExchange[] = [
   { method: 'GET', url: /repository\/tree\?.*path=\.claude%2Fskills/, status: 200, body: json('repository.tree.json') },
   { method: 'GET', url: FILE_URL, status: 200, body: json('repository.files.json') },
 ];
-const unprotected: RecordedExchange = {
-  method: 'GET',
-  url: `${API}/repository/branches/main`,
-  status: 200,
-  body: { name: 'main', protected: false, commit: { id: 'c0ffee' } },
-};
-const protectedBranch: RecordedExchange = {
-  ...unprotected,
-  body: { name: 'main', protected: true, commit: { id: 'c0ffee' } },
-};
 
 describe('GitLab skills', () => {
   it('lists the skill folders of the default folder', async () => {
@@ -75,16 +65,23 @@ describe('GitLab skills', () => {
     await expect(code.readSkill(ctx, target, '../x')).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it('writes a new skill as one commit on an unprotected branch', async () => {
+  it('a new skill never goes to the default branch: it goes to a new branch with a merge request', async () => {
     const { code, sent } = setup([
-      unprotected,
       { method: 'POST', url: `${API}/repository/commits`, status: 201, body: { id: 'abc123' } },
+      {
+        method: 'POST',
+        url: `${API}/merge_requests`,
+        status: 201,
+        body: { iid: 12, web_url: 'https://gitlab.com/acme/widgets/-/merge_requests/12' },
+      },
     ]);
     const res = await code.writeSkill(ctx, target, { name: 'ship', body: '# ship', message: 'Add ship' });
-    expect(res).toEqual({ kind: 'commit', commitSha: 'abc123', targetBranch: 'main' });
+    expect(res).toMatchObject({ kind: 'change_request', targetBranch: 'main', id: '12' });
+    const source = res.kind === 'change_request' ? res.sourceBranch : '';
     const commit = sent.find((s) => s.method === 'POST');
     expect(commit?.body).toEqual({
-      branch: 'main',
+      branch: source,
+      start_branch: 'main',
       commit_message: 'Add ship',
       actions: [
         {
@@ -95,11 +92,11 @@ describe('GitLab skills', () => {
         },
       ],
     });
+    expect(sent.some((s) => s.method === 'POST' && (s.body as { branch?: string }).branch === 'main')).toBe(false);
   });
 
-  it('skills write on a protected branch opens a merge request', async () => {
+  it('a skill write with a protected default branch opens a merge request the same way', async () => {
     const { code, sent } = setup([
-      protectedBranch,
       { method: 'POST', url: `${API}/repository/commits`, status: 201, body: { id: 'abc123' } },
       {
         method: 'POST',
@@ -126,11 +123,16 @@ describe('GitLab skills', () => {
     });
   });
 
-  it('updates in place when the sha is current and refuses when it is stale', async () => {
+  it('updates through a merge request when the sha is current and refuses when it is stale', async () => {
     const { code, sent } = setup([
       ...readExchanges,
-      unprotected,
       { method: 'POST', url: `${API}/repository/commits`, status: 201, body: { id: 'def456' } },
+      {
+        method: 'POST',
+        url: `${API}/merge_requests`,
+        status: 201,
+        body: { iid: 12, web_url: 'https://gitlab.com/acme/widgets/-/merge_requests/12' },
+      },
     ]);
     await expect(
       code.writeSkill(ctx, target, { name: 'review', body: 'x', message: 'm', sha: 'stale' }),
@@ -140,20 +142,25 @@ describe('GitLab skills', () => {
     });
     expect(sent.some((s) => s.method === 'POST')).toBe(false);
     const res = await code.writeSkill(ctx, target, { name: 'review', body: 'new', message: 'm', sha: BLOB });
-    expect(res).toMatchObject({ kind: 'commit', commitSha: 'def456' });
+    expect(res).toMatchObject({ kind: 'change_request', targetBranch: 'main' });
     expect(sent.find((s) => s.method === 'POST')?.body).toMatchObject({
       actions: [{ action: 'update', file_path: '.claude/skills/review/SKILL.md' }],
     });
   });
 
-  it('deletes a skill with a delete action', async () => {
+  it('deletes a skill with a delete action on a branch with a merge request', async () => {
     const { code, sent } = setup([
       ...readExchanges,
-      unprotected,
       { method: 'POST', url: `${API}/repository/commits`, status: 201, body: { id: 'del789' } },
+      {
+        method: 'POST',
+        url: `${API}/merge_requests`,
+        status: 201,
+        body: { iid: 12, web_url: 'https://gitlab.com/acme/widgets/-/merge_requests/12' },
+      },
     ]);
     const res = await code.deleteSkill(ctx, target, { name: 'review', message: 'Drop review' });
-    expect(res).toEqual({ kind: 'commit', commitSha: 'del789', targetBranch: 'main' });
+    expect(res).toMatchObject({ kind: 'change_request', targetBranch: 'main' });
     expect(sent.find((s) => s.method === 'POST')?.body).toMatchObject({
       commit_message: 'Drop review',
       actions: [{ action: 'delete', file_path: '.claude/skills/review/SKILL.md' }],
@@ -162,7 +169,6 @@ describe('GitLab skills', () => {
 
   it('maps a refused merge request to a permission failure', async () => {
     const { code } = setup([
-      protectedBranch,
       { method: 'POST', url: `${API}/repository/commits`, status: 403, body: { message: 'nope' } },
     ]);
     await expect(code.writeSkill(ctx, target, { name: 'ship', body: '# ship', message: 'm' })).rejects.toMatchObject({

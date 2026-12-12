@@ -20,6 +20,8 @@ const MR_REF = /^!([1-9]\d{0,9})$/;
 const MAX_REF = 2147483647;
 /** What a stored token is worth to a run when the credential names no expiry: the host asks again after this. */
 const STORED_TOKEN_TTL_MS = 3_600_000;
+/** The bot user GitLab creates for a group access token. */
+const GROUP_TOKEN_USER = /^group_\d+_bot/;
 const MAX_MERGE_REQUESTS = 100;
 // A username and user id become the commit identity in the run pod, so only what GitLab itself issues gets through.
 const GITLAB_USERNAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
@@ -200,11 +202,14 @@ export function createCodePart(deps: PluginDeps, client: GitlabClient): CodePart
       }));
     },
 
-    mintWorkspaceToken(ctx) {
+    async mintWorkspaceToken(ctx) {
       const token = ctx.credential.token;
-      if (!token) return Promise.reject(new PluginError('reauth'));
+      if (!token) throw new PluginError('reauth');
+      // A group access token reaches every repo in the group, so it never goes to a run pod.
+      const user = await client.currentUser(token);
+      if (GROUP_TOKEN_USER.test(user.username)) throw new PluginError('unavailable');
       const expiresAt = ctx.credential.expiresAt ?? new Date(deps.now().getTime() + STORED_TOKEN_TTL_MS).toISOString();
-      return Promise.resolve({ token, expiresAt });
+      return { token, expiresAt };
     },
 
     repoUrl(_ctx, { repoPath }) {
