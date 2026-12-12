@@ -885,6 +885,23 @@ export class ProjectsService {
   }
 
   /** A provider call whose plugin is gone answers 409; every other failure is the host's own mapped error. */
+  /**
+   * A managed provider's webhook belongs to one board: when the board is changed or cleared, the connection's flag is
+   * cleared. True when the connection is managed, so the caller returns the board to Polling in the same update.
+   */
+  private async resetManagedBoard(tx: Tx, orgId: string, connectionId: string): Promise<boolean> {
+    const [conn] = await tx
+      .select({ provider: connections.provider })
+      .from(connections)
+      .where(and(eq(connections.orgId, orgId), eq(connections.id, connectionId)));
+    if (!conn || !this.host.isManagedWebhook(conn.provider)) return false;
+    await tx
+      .update(connections)
+      .set({ webhookConfiguredAt: null })
+      .where(and(eq(connections.orgId, orgId), eq(connections.id, connectionId)));
+    return true;
+  }
+
   async update(org: OrgContext, projectId: string, body: UpdateProjectRequest): Promise<ProjectDto> {
     // The sides the body names are checked first, outside any transaction (provider calls): access, ownership, capability.
     const targets: SideTargets =
@@ -936,6 +953,14 @@ export class ProjectsService {
         // The sides now share one connection: they share one trigger setting, the board's.
         set.codeTriggerMode = plan.triggerMode;
         set.codePollIntervalSeconds = plan.pollIntervalSeconds;
+      }
+      // A managed board's webhook belongs to that board: changing or clearing it returns the board to Polling and
+      // clears the connection's flag in this same update (the schedule is synced below through changedSides).
+      if (changedSides.includes('board') && before.boardConnectionId !== null) {
+        if (await this.resetManagedBoard(tx, org.orgId, before.boardConnectionId)) {
+          set.triggerMode = 'polling';
+          if (sharesConnection(before)) set.codeTriggerMode = 'polling';
+        }
       }
       if (body.runnerSize !== undefined) {
         await this.assertRunnerSizeFits(tx, before, body.runnerSize);

@@ -403,11 +403,11 @@ graph LR
 
 - Produces: in `ProjectsService.update`, changing or clearing a managed board clears `webhook_configured_at` and sets Polling in the same update (schedule updates through the existing path); `BoardDto.webhookReason` is `not_configured` for other boards; a Webhook switch is refused until a webhook exists for the current board.
 
-- [ ] **Step 1: Write failing tests** (`FakeTemporalClient` for schedules): board change on a Webhook board gives Polling and clears the flag; clearing does the same; an unrelated update keeps both; Webhook refused with no webhook (BR-11); a gone webhook leaves the saved mode (BR-13); another project is untouched.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api test -- projects.int`. Expected: FAIL.
-- [ ] **Step 3:** Implement in `projects.service.ts`.
-- [ ] **Step 4:** Run the same command. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): board change returns a managed board to polling`.
+- [x] **Step 1: Write failing tests** (`FakeTemporalClient` for schedules): board change on a Webhook board gives Polling and clears the flag; clearing does the same; an unrelated update keeps both; Webhook refused with no webhook (BR-11); a gone webhook leaves the saved mode (BR-13); another project is untouched.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api test -- projects.int`. Expected: FAIL.
+- [x] **Step 3:** Implement in `projects.service.ts`.
+- [x] **Step 4:** Run the same command. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): board change returns a managed board to polling`.
 
 ### Task 13: Intake signature, polling run start and project delete proofs
 
