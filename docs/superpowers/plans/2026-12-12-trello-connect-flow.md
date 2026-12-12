@@ -267,11 +267,11 @@ graph LR
 - Produces: manifest fields in order `apiKey` (text), `apiSecret` (secret), `token` (secret) with the spec's help, link, origin, `messages.invalid`, `messages.refused`, `webhookTip` and `webhookSetup.managed.listensFor = 'card comments'`; the Create token link `https://trello.com/1/authorize?...` with `{apiKey}` for the key, read and write, no expiry. `completeConnect` returns credential `{ apiKey, token }` and `webhookSecret = apiSecret`. `TrelloClient.request` supports `DELETE` (used by Task 7). `client.authFor` reads a credential without `apiKey` as needs reconnect. `config.ts` and `deploymentReady` no longer read `TRELLO_API_KEY` or `TRELLO_API_SECRET`.
 - Refusal rule: token equal to `apiSecret` gives field `token`, no call; `/members/me` 401 triggers the key-only probe `GET /members/trello?fields=id&key=<key>`: 2xx gives field `token`, 401 gives field `apiKey`, anything else gives the generic reauth; no answer gives unavailable. **The probe is NOT verified against live Trello** (it relies on key-only reads of public member data); record this in the PR and in `connect-trello.md` (Task 19).
 
-- [ ] **Step 1: Write failing tests** in `connect.test.ts` with `recordedTransport`: token equals secret gives `setup_field_invalid` on `token` and makes no request; me 401 plus probe 2xx gives field `token`; probe 401 gives `apiKey`; probe 500 gives generic reauth; no answer gives provider unavailable; the probe URL carries the key and no token or secret; `completeConnect` returns `webhookSecret` equal to the secret. `contract.test.ts`: manifest help, link, origin and messages exist; a credential with no `apiKey` reads as needs reconnect; polling still works with a key and token.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-trello test`. Expected: FAIL.
-- [ ] **Step 3:** Implement the manifest, `connect.ts` refusal logic, the `DELETE` method, `authFor` and the env removal.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/plugin-trello test && pnpm --filter @agentdesk/plugin-trello typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(trello): per-project key, token and secret with named refusals`.
+- [x] **Step 1: Write failing tests** in `connect.test.ts` with `recordedTransport`: token equals secret gives `setup_field_invalid` on `token` and makes no request; me 401 plus probe 2xx gives field `token`; probe 401 gives `apiKey`; probe 500 gives generic reauth; no answer gives provider unavailable; the probe URL carries the key and no token or secret; `completeConnect` returns `webhookSecret` equal to the secret. `contract.test.ts`: manifest help, link, origin and messages exist; a credential with no `apiKey` reads as needs reconnect; polling still works with a key and token.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-trello test`. Expected: FAIL.
+- [x] **Step 3:** Implement the manifest, `connect.ts` refusal logic, the `DELETE` method, `authFor` and the env removal.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/plugin-trello test && pnpm --filter @agentdesk/plugin-trello typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(trello): per-project key, token and secret with named refusals`.
 
 ### Task 7: Trello webhook admin and signature
 

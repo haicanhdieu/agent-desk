@@ -92,12 +92,38 @@ export class TrelloClient {
   /** The stored key and token of a connection; a connection without them has to be reconnected. */
   authFor(ctx: ConnectionContext): TrelloAuth {
     const { apiKey, token } = ctx.credential;
-    const key = apiKey || this.config.apiKey;
-    if (!key || !token) throw new PluginError('reauth');
-    return { apiKey: key, token };
+    if (!apiKey || !token) throw new PluginError('reauth');
+    return { apiKey, token };
   }
 
-  async request(auth: TrelloAuth, method: 'GET' | 'POST', path: string, opts: RequestOptions = {}): Promise<ApiResult> {
+  /**
+   * Asks Trello whether it accepts an API key alone (a read of public member data, no token, no authorization
+   * header). Not verified against live Trello. A 2xx means the key is accepted, a 401 that it is refused, any
+   * other answer is `unknown`; no answer at all is `unavailable`.
+   */
+  async probeKey(apiKey: string): Promise<'accepted' | 'refused' | 'unknown'> {
+    const url = new URL(`${API_BASE}/members/trello`);
+    url.searchParams.set('fields', 'id');
+    url.searchParams.set('key', apiKey);
+    let res: Response;
+    try {
+      res = await this.deps.fetch(url.toString(), {
+        method: 'GET',
+        headers: { accept: 'application/json', 'user-agent': 'agent-desk' },
+      });
+    } catch {
+      throw new PluginError('unavailable');
+    }
+    if (res.ok) return 'accepted';
+    return res.status === 401 ? 'refused' : 'unknown';
+  }
+
+  async request(
+    auth: TrelloAuth,
+    method: 'GET' | 'POST' | 'DELETE',
+    path: string,
+    opts: RequestOptions = {},
+  ): Promise<ApiResult> {
     const url = new URL(`${API_BASE}${path}`);
     for (const [k, v] of Object.entries(opts.query ?? {})) url.searchParams.set(k, String(v));
     const headers: Record<string, string> = {

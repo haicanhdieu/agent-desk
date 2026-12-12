@@ -1,24 +1,44 @@
-import { z } from 'zod';
 import { PluginError, type CompletedConnection, type ConnectPart } from '@agentdesk/plugin-sdk';
 import type { TrelloClient } from './client';
 
-const ExistingHooks = z.array(z.object({ callbackURL: z.string(), idModel: z.string() }));
 const MANAGE_URL = 'https://trello.com/my/account';
 
 export function createConnectPart(client: TrelloClient): ConnectPart {
   const boardOnly = { code: false, board: true };
+  const refuse = (field: 'apiKey' | 'token'): PluginError =>
+    new PluginError('conflict', { reason: 'setup_field_invalid', field });
+
+  /** Trello refused the pair: say which value, when the key alone can tell. Anything else is the generic reauth. */
+  async function nameRefusedValue(apiKey: string): Promise<PluginError> {
+    const probe = await client.probeKey(apiKey);
+    if (probe === 'accepted') return refuse('token');
+    if (probe === 'refused') return refuse('apiKey');
+    return new PluginError('reauth');
+  }
 
   async function completeKey(fields: Record<string, string> | undefined): Promise<CompletedConnection> {
     const apiKey = fields?.apiKey?.trim();
+    const apiSecret = fields?.apiSecret?.trim();
     const token = fields?.token?.trim();
-    if (!apiKey || !token) throw new PluginError('reauth');
-    const member = await client.currentMember({ apiKey, token });
+    if (!apiKey || !apiSecret || !token) throw new PluginError('reauth');
+    // The Secret pasted where the token goes is the usual slip; no call is needed to see it.
+    if (token === apiSecret) throw refuse('token');
+    let member: Awaited<ReturnType<TrelloClient['currentMember']>>;
+    try {
+      member = await client.currentMember({ apiKey, token });
+    } catch (e) {
+      if (e instanceof PluginError && e.code === 'reauth' && e.upstreamStatus === 401) {
+        throw await nameRefusedValue(apiKey);
+      }
+      throw e;
+    }
     return {
       externalId: member.id,
       accountName: member.username,
       capabilities: boardOnly,
       config: {},
       credential: { apiKey, token },
+      webhookSecret: apiSecret,
       actingAs: null,
       manageUrl: MANAGE_URL,
     };
@@ -42,30 +62,6 @@ export function createConnectPart(client: TrelloClient): ConnectPart {
       } catch (e) {
         return e instanceof PluginError && e.code === 'reauth' ? 'reauth' : 'unavailable';
       }
-    },
-
-    /**
-     * One webhook for one board (`path` is the board id), signed by Trello with the app secret (the per-connection
-     * secret is not used). Only a connection made with the deployment's own key can verify those deliveries, so a
-     * missing app secret or a pasted key skips the whole connection. A board that already has a webhook for this URL
-     * is left alone: a second one would only deliver every event twice. No other board is listed or touched.
-     */
-    async registerWebhookTarget(ctx, { url, path: boardId }) {
-      const auth = client.authFor(ctx);
-      if (!client.config.apiSecret) return { status: 'skipped', reason: 'secret_missing', scope: 'connection' };
-      if (auth.apiKey !== client.config.apiKey) {
-        return { status: 'skipped', reason: 'key_not_deployment', scope: 'connection' };
-      }
-      const existing = client.parse(
-        ExistingHooks,
-        (await client.request(auth, 'GET', `/tokens/${encodeURIComponent(auth.token)}/webhooks`)).data,
-      );
-      if (!existing.some((h) => h.callbackURL === url && h.idModel === boardId)) {
-        await client.request(auth, 'POST', '/webhooks', {
-          body: { callbackURL: url, idModel: boardId, description: 'Agent Desk' },
-        });
-      }
-      return { status: 'registered', scope: 'target' };
     },
   };
 }

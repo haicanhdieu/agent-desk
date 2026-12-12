@@ -2,7 +2,7 @@ import type { ProviderManifest } from '@agentdesk/plugin-sdk';
 
 export const trelloManifest: ProviderManifest = {
   id: 'trello',
-  contractVersion: '2.0.0',
+  contractVersion: '2.3.0',
   displayName: 'Trello',
   logo: null,
   // Trello is a board only; the label is required by the manifest but never shown for a Trello side.
@@ -14,10 +14,46 @@ export const trelloManifest: ProviderManifest = {
       description: 'Agent Desk acts with the key and token you paste, on the boards that token can reach.',
       kind: 'form',
       fields: [
-        { key: 'apiKey', label: 'API key', type: 'text' },
-        { key: 'token', label: 'API token', type: 'secret' },
+        {
+          key: 'apiKey',
+          label: 'API key',
+          type: 'text',
+          help: 'In your Trello app, open Trello Auth and copy the API key.',
+          link: { label: "Open Trello's app page", url: 'https://trello.com/apps/admin' },
+          messages: { invalid: 'Trello refused this API key.' },
+        },
+        {
+          key: 'apiSecret',
+          label: 'API secret',
+          type: 'secret',
+          help: "The Secret on the same page. Agent Desk uses it to check Trello's deliveries.",
+        },
+        {
+          key: 'token',
+          label: 'API token',
+          type: 'secret',
+          help: 'Not the Secret. Create it for the API key above, select Allow, and paste it here.',
+          // Read and write, no expiry; the link carries the (public) key only, never a token.
+          link: {
+            label: 'Create token on Trello',
+            url: 'https://trello.com/1/authorize?key={apiKey}&name=Agent%20Desk&scope=read,write&expiration=never&response_type=token',
+          },
+          messages: {
+            invalid: 'Trello refused this token. Create it with Create token on Trello; the Secret is not the token.',
+          },
+        },
       ],
       actsAsPerson: false,
+      origin: {
+        label: 'Allowed origin',
+        help: "Trello asks for it when you create the app. Add it to the app's allowed origins.",
+      },
+      messages: {
+        refused: {
+          title: 'Trello refused the key or token',
+          body: 'Check both values. The Secret is not the token.',
+        },
+      },
     },
   ],
   intake: ['webhook', 'polling'],
@@ -26,15 +62,9 @@ export const trelloManifest: ProviderManifest = {
   secretShapes: ['(?:ATTA)?[0-9a-f]{64}'],
   webhookSetup: {
     values: [],
-    steps: [
-      "Open the Trello API key page and note the deployment's key (the one set as TRELLO_API_KEY). Only that key can sign deliveries.",
-      'Create a token with read and write access for that key.',
-      'Send POST https://api.trello.com/1/tokens/<your token>/webhooks/?key=<your key> with callbackURL set to the Webhook URL above, idModel set to your board id, and description set to Agent Desk.',
-      'Trello signs deliveries itself, so there is no secret to enter here.',
-    ],
     usesSecret: false,
+    managed: { listensFor: 'card comments' },
   },
-  webhookTip:
-    "Webhooks need the deployment's own Trello API key and secret (TRELLO_API_KEY, TRELLO_API_SECRET). A pasted key from another app can only poll.",
+  webhookTip: 'Webhooks need a public address Trello can reach. Create one with Configure webhook on Connections.',
   docsUrl: 'https://github.com/haicanhdieu/agent-desk/blob/main/docs/runbooks/connect-trello.md',
 };
