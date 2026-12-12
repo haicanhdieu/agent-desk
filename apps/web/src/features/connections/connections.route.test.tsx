@@ -175,6 +175,27 @@ describe('project Connections page', () => {
     expect(screen.queryByRole('listitem', { name: 'Jira connection' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    [503, 'provider-unavailable', 'Jira did not answer. Try again in a moment.'],
+    [409, 'provider-reauthorization-required', 'Jira refused the details. Check them and try again.'],
+  ])('a %s answer of type %s shows the banner "%s"', async (status, type, text) => {
+    server.use(
+      http.post('*/api/projects/:projectId/connections', () =>
+        HttpResponse.json({ title: 'Provider problem', status, type }, { status }),
+      ),
+    );
+    const { user } = await open('owner');
+    await heading();
+    await user.click(within(cardOf('Jira')).getByRole('button', { name: 'Connect' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Connect Jira' });
+    await user.type(within(dialog).getByLabelText('Site URL'), 'https://harbor-labs.atlassian.net');
+    await user.type(within(dialog).getByLabelText('Email'), 'kim.hale@harborlabs.dev');
+    await user.type(within(dialog).getByLabelText('API token'), 's3cret');
+    await user.click(within(dialog).getByRole('button', { name: 'Connect' }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole('listitem', { name: 'Jira connection' })).not.toBeInTheDocument();
+  });
+
   it('shows the declared field errors and sends nothing while a field is wrong', async () => {
     const { user } = await open('owner');
     await heading();
@@ -452,12 +473,12 @@ describe('managed webhook on the Connections page', () => {
 
   it('removing an old-board webhook toasts plain "Webhook removed." and keeps the current one', async () => {
     const { user, dialog } = await openDialog({ status: 'active-and-old-board' });
-    await user.click(await within(dialog).findByRole('button', { name: 'Remove webhook for Backlog' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Remove the webhook on Backlog' }));
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('Webhook removed.')).toBeInTheDocument();
     expect(screen.queryByText('Webhook removed. The board is on Polling.')).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(within(dialog).queryByRole('button', { name: 'Remove webhook for Backlog' })).not.toBeInTheDocument(),
+      expect(within(dialog).queryByRole('button', { name: 'Remove the webhook on Backlog' })).not.toBeInTheDocument(),
     );
     expect(within(dialog).getByText('Active on Trello')).toBeInTheDocument();
   });
@@ -478,7 +499,9 @@ describe('managed webhook on the Connections page', () => {
     const { user, dialog } = await openDialog({ status: 'active', remove: 'fails' });
     await user.click(await within(dialog).findByRole('button', { name: 'Remove from Trello' }));
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
-    expect(await within(dialog).findByText('Could not remove the webhook. Try again.')).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText('Could not remove the webhook. Nothing was changed. Try again.'),
+    ).toBeInTheDocument();
     expect(within(dialog).getByText('Active on Trello')).toBeInTheDocument();
     expect(screen.queryByText(/^Webhook removed/)).not.toBeInTheDocument();
   });
@@ -495,7 +518,7 @@ describe('managed webhook on the Connections page', () => {
 
   it('a failed status read shows Try again, never Not created, and Try again reads it', async () => {
     const { user, dialog } = await openDialog({ status: 'read-fails' });
-    expect(await within(dialog).findByText('Could not load the webhook configuration.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Could not check the webhook at Trello.')).toBeInTheDocument();
     expect(within(dialog).queryByText('Not created')).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
     // The managed body is a new dialog once the status is known.

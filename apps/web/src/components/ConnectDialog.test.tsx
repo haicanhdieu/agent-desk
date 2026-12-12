@@ -278,7 +278,7 @@ describe('ConnectDialog data-driven help', () => {
     render(<ConnectDialog {...props({ provider: trelloLike })} />);
     expect(linkNamed("Open Trello's app page")).toHaveAttribute('href', 'https://trello.com/apps/admin');
     expect(linkNamed('Create token on Trello')).toBeNull();
-    expect(field('API token')).toHaveAccessibleDescription(/Enter the API key above to get this link\./);
+    expect(field('API token')).toHaveAccessibleDescription(/Enter the API key to get the link\./);
 
     await userEvent.type(field('API token'), 'T0KEN');
     await userEvent.type(field('API secret'), 'S3CRET');
@@ -292,7 +292,7 @@ describe('ConnectDialog data-driven help', () => {
 
     await userEvent.clear(field('API key'));
     expect(linkNamed('Create token on Trello')).toBeNull();
-    expect(field('API token')).toHaveAccessibleDescription(/Enter the API key above to get this link\./);
+    expect(field('API token')).toHaveAccessibleDescription(/Enter the API key to get the link\./);
   });
 
   it('empty and spaces-only fields give field errors and nothing is submitted', async () => {
@@ -350,7 +350,7 @@ describe('ConnectDialog data-driven help', () => {
 
   it('an unreachable provider shows its own banner', () => {
     render(<ConnectDialog {...props({ provider: acme, formError: { requestId: null }, error: 'unavailable' })} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Agent Desk could not reach Acme Board');
+    expect(screen.getByRole('alert')).toHaveTextContent('Acme Board did not answer. Try again in a moment.');
     expect(screen.getByRole('alert')).not.toHaveTextContent('refused');
   });
 

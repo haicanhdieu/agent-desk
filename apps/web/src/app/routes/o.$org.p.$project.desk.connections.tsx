@@ -12,7 +12,7 @@ import { DisconnectDialog } from '@/components/DisconnectDialog';
 import { WebhookConfigDialog } from '@/components/WebhookConfigDialog';
 import { Banner, Button, Icon, useToast } from '@/ds';
 import { requireProjectPermission, useCan } from '@/features/access/guards';
-import { connectFieldErrors, fieldErrorsFromProblem } from '@/features/connections/connect.form';
+import { connectFailureOf, connectFieldErrors, fieldErrorsFromProblem } from '@/features/connections/connect.form';
 import {
   createWebhookFailureOf,
   runsInProgressOf,
@@ -26,6 +26,7 @@ import {
 } from '@/features/connections/mutations';
 import { projectConnectionsQuery, providersQuery, useWebhookConfiguration } from '@/features/connections/queries';
 import { userMappingsQuery } from '@/features/connections/userMappings.queries';
+import { projectPaths } from '@/features/desk/frame';
 import { projectsQueries } from '@/features/projects/queries';
 import { ProjectConnections, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
 
@@ -88,7 +89,10 @@ function ConnectionsRoute() {
   const [alreadyDeleted, setAlreadyDeleted] = useState(false);
   const [refusal, setRefusal] = useState<{ runsInProgress: number } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<{ requestId: string | null } | null>(null);
+  const [formError, setFormError] = useState<{
+    requestId: string | null;
+    kind: 'refused' | 'unavailable' | 'other';
+  } | null>(null);
 
   const failed = [providers, connections].find((q) => q.isError);
   const ready = providers.data !== undefined && connections.data !== undefined;
@@ -147,7 +151,7 @@ function ConnectionsRoute() {
   const failure = (e: unknown) => {
     const fields = fieldErrorsFromProblem(e);
     setFieldErrors(fields);
-    setFormError(Object.keys(fields).length > 0 ? null : { requestId: requestIdOf(e) });
+    setFormError(Object.keys(fields).length > 0 ? null : { requestId: requestIdOf(e), kind: connectFailureOf(e) });
   };
   const connected = (provider: ProviderDto) => {
     close();
@@ -339,6 +343,7 @@ function ConnectionsRoute() {
             saving={saving}
             fieldErrors={fieldErrors}
             formError={formError}
+            {...(formError !== null && { error: formError.kind })}
             onSubmit={submit}
             onStart={redirect}
             onClose={close}
@@ -367,6 +372,7 @@ function ConnectionsRoute() {
               alreadyDeleted,
               removeError: removeWebhook.isError && !alreadyDeleted,
               ...(createWebhook.isError && { createError: createWebhookFailureOf(createWebhook.error) }),
+              boardHref: projectPaths(org, projectId).agent,
               ...(managedSetup.messages !== undefined && { messages: managedSetup.messages }),
             })}
           />

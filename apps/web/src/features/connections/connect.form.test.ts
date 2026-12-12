@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { managedProviderFixtures, providerFixtures } from '@/mocks/dto/providers';
 import {
   connectFieldErrors,
+  connectFailureOf,
   connectFormSchema,
   fieldErrorsFromProblem,
   fieldLink,
@@ -150,6 +151,18 @@ describe('setup fields', () => {
   });
 });
 
+describe('connect failure', () => {
+  const problem = (status: number, type: string) => new ApiError({ status, type, title: 'Provider problem' });
+
+  it('a provider outage is unavailable, a provider refusal is refused, anything else is other', () => {
+    expect(connectFailureOf(problem(503, 'https://agentdesk.dev/problems/provider-unavailable'))).toBe('unavailable');
+    expect(connectFailureOf(problem(429, 'provider-unavailable'))).toBe('unavailable');
+    expect(connectFailureOf(problem(409, 'provider-reauthorization-required'))).toBe('refused');
+    expect(connectFailureOf(problem(500, 'about:blank'))).toBe('other');
+    expect(connectFailureOf(new Error('network'))).toBe('other');
+  });
+});
+
 const managed = (id: string) => {
   const found = managedProviderFixtures.find((p) => p.id === id);
   if (!found) throw new Error(`no provider fixture ${id}`);
@@ -170,7 +183,7 @@ describe('field links', () => {
   });
 
   it('a link built from a text field is a hint until that field is typed, spaces included', () => {
-    const hint = { kind: 'hint', text: 'Enter the API key above to get this link.' };
+    const hint = { kind: 'hint', text: 'Enter the API key to get the link.' };
     expect(fieldLink(tokenField, trelloFields, {})).toEqual(hint);
     expect(fieldLink(tokenField, trelloFields, { key: '   ' })).toEqual(hint);
   });

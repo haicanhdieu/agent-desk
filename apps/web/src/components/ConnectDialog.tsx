@@ -198,8 +198,8 @@ function ConnectDialogBody({
   const banner =
     error === 'unavailable'
       ? {
-          title: `Agent Desk could not reach ${provider.displayName}`,
-          body: 'Try again in a moment. If it keeps happening, check that the service is up.',
+          title: `Could not connect to ${provider.displayName}`,
+          body: `${provider.displayName} did not answer. Try again in a moment.`,
         }
       : error === 'refused'
         ? (refused ?? {

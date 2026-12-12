@@ -578,7 +578,10 @@ test.describe('BR-20: Configure webhook needs connection:create', () => {
     await answerJson(page, [{ path: '/api/me/access$', body: access([admin(OTHER_PROJECT)]) }]);
     await seed(page, {});
     await page.goto(CONNECTIONS);
-    await expect(page.getByRole('heading', { name: "You don't have access", level: 1 })).toBeVisible();
+    // Another project's data is not shown and does not exist for this admin (BR-21): no page, no menu item.
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Connections', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Configure webhook' })).toHaveCount(0);
   });
 });

@@ -1,4 +1,8 @@
-import { SECRET_FILE_MAX_BYTES } from '@agentdesk/contracts';
+import {
+  PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE,
+  PROVIDER_UNAVAILABLE_PROBLEM_TYPE,
+  SECRET_FILE_MAX_BYTES,
+} from '@agentdesk/contracts';
 import type { ConnectFieldDto, ConnectFormRequest, ConnectMethodDto, ProviderDto } from '@agentdesk/contracts';
 import { ApiError } from '@agentdesk/contracts/client';
 import { z } from 'zod';
@@ -63,6 +67,14 @@ export function fieldErrorsFromProblem(error: unknown): Record<string, string> {
     if (key !== undefined) errors[key] ??= err.detail;
   }
   return errors;
+}
+
+/** Why a connect failed as a whole, for the dialog's banner: the provider refused, did not answer, or something else. */
+export function connectFailureOf(error: unknown): 'refused' | 'unavailable' | 'other' {
+  if (!(error instanceof ApiError)) return 'other';
+  if (error.type.endsWith(PROVIDER_UNAVAILABLE_PROBLEM_TYPE)) return 'unavailable';
+  if (error.type.endsWith(PROVIDER_REAUTH_REQUIRED_PROBLEM_TYPE)) return 'refused';
+  return 'other';
 }
 
 /** A file the person picked for a `secret-file` field: its size and the text read in the browser. */
@@ -144,7 +156,7 @@ export function fieldLink(
     return encodeURIComponent(value);
   });
   if (unusable || !href.startsWith('https://')) return undefined;
-  if (missing !== undefined) return { kind: 'hint', text: `Enter the ${missing.label} above to get this link.` };
+  if (missing !== undefined) return { kind: 'hint', text: `Enter the ${missing.label} to get the link.` };
   return { kind: 'link', label, href };
 }
 

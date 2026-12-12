@@ -291,7 +291,9 @@ describe('WebhookConfigDialog managed body', () => {
   it('BR-30: a failed check shows Try again and never Not created', async () => {
     const onRetry = vi.fn();
     render(<WebhookConfigDialog {...mprops({ config: undefined, loadError: true, onRetry })} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the webhook configuration.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not check the webhook at Example Board Provider.');
+    expect(screen.queryByRole('button', { name: 'Create webhook' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove from Example Board Provider' })).toBeNull();
     expect(screen.queryByText('Not created')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
@@ -299,7 +301,8 @@ describe('WebhookConfigDialog managed body', () => {
 
   it('while checking shows a skeleton and no Not created', () => {
     render(<WebhookConfigDialog {...mprops({ config: undefined, loading: true })} />);
-    expect(screen.getByRole('status', { name: 'Loading the webhook configuration' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Checking Example Board Provider…' })).toBeInTheDocument();
+    expect(screen.getByText('Checking Example Board Provider…')).toBeInTheDocument();
     expect(screen.queryByText('Not created')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Create webhook' })).toBeNull();
   });
@@ -327,11 +330,13 @@ describe('WebhookConfigDialog managed body', () => {
     const onRemove = vi.fn();
     render(<WebhookConfigDialog {...mprops({ config: managed({ webhooks: [ACTIVE] }), onRemove })} />);
     await userEvent.click(screen.getByRole('button', { name: 'Remove from Example Board Provider' }));
-    expect(screen.getByText(/Remove this webhook from Example Board Provider\?/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Remove the webhook from Example Board Provider? The board goes back to Polling.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onRemove).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Remove this webhook/)).toBeNull();
+    expect(screen.queryByText(/Remove the webhook from/)).toBeNull();
   });
 
   it('BR-12: confirming removes that webhook', async () => {
@@ -357,7 +362,9 @@ describe('WebhookConfigDialog managed body', () => {
 
   it('BR-29: a failed remove shows an error and the webhook stays Active', () => {
     render(<WebhookConfigDialog {...mprops({ config: managed({ webhooks: [ACTIVE] }), removeError: true })} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not remove the webhook. Try again.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Could not remove the webhook. Nothing was changed. Try again.',
+    );
     expect(screen.getByText('Active on Example Board Provider')).toBeInTheDocument();
   });
 
@@ -371,10 +378,12 @@ describe('WebhookConfigDialog managed body', () => {
   it('BR-15: an old-board webhook has its own Remove while Create stays enabled', async () => {
     const onRemove = vi.fn();
     render(<WebhookConfigDialog {...mprops({ config: managed({ webhooks: [OLD_ROW] }), onRemove })} />);
-    expect(screen.getByText('Old roadmap')).toBeInTheDocument();
+    expect(screen.getByText('A webhook is still on Old roadmap.')).toBeInTheDocument();
     expect(screen.getByText('Not created')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create webhook' })).toBeEnabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Remove webhook for Old roadmap' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the webhook on Old roadmap' }));
+    expect(screen.getByText('Remove the webhook on Old roadmap from Example Board Provider?')).toBeInTheDocument();
+    expect(screen.queryByText(/Polling/)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
     expect(onRemove).toHaveBeenCalledWith('wh-0');
   });
@@ -382,15 +391,19 @@ describe('WebhookConfigDialog managed body', () => {
   it('BR-15: the current webhook shows next to an old-board one, which is disabled while removing', () => {
     render(<WebhookConfigDialog {...mprops({ config: managed({ webhooks: [ACTIVE, OLD_ROW] }), removing: true })} />);
     expect(screen.getByText('Active on Example Board Provider')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove webhook for Old roadmap' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remove the webhook on Old roadmap' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Remove from Example Board Provider' })).toBeDisabled();
   });
 
   it('BR-16: with no board it says so and Create is not possible', () => {
-    render(<WebhookConfigDialog {...mprops({ config: managed({ board: null }) })} />);
-    expect(
-      screen.getByText('No board is chosen for this project. Choose one to create a webhook.'),
-    ).toBeInTheDocument();
+    render(
+      <WebhookConfigDialog {...mprops({ config: managed({ board: null }), boardHref: '/o/acme/p/p1/desk/agent' })} />,
+    );
+    expect(screen.getByText(/^Pick a board on/)).toHaveTextContent('Pick a board on Repository and board first.');
+    expect(screen.getByRole('link', { name: 'Repository and board' })).toHaveAttribute(
+      'href',
+      '/o/acme/p/p1/desk/agent',
+    );
     expect(screen.getByRole('button', { name: 'Create webhook' })).toBeDisabled();
   });
 
@@ -400,11 +413,11 @@ describe('WebhookConfigDialog managed body', () => {
   });
 
   it.each([
-    ['webhook_board_missing', 'No board is chosen for this project. Choose one to create a webhook.'],
+    ['webhook_board_missing', 'Pick a board on Repository and board first.'],
     ['webhook_secret_missing', 'The signing secret is not set. Reconnect to set it, then create the webhook.'],
     ['webhook_unreachable', 'Example Board Provider could not reach Agent Desk. Check the public URL and try again.'],
     ['reauth', 'The connection needs to be reconnected before a webhook can be created.'],
-    ['unavailable', 'Could not create the webhook. Try again.'],
+    ['unavailable', 'Example Board Provider did not answer. Try again.'],
   ] as const)('BR-19: a %s create refusal shows its text', (createError, text) => {
     render(<WebhookConfigDialog {...mprops({ createError })} />);
     expect(screen.getByRole('alert')).toHaveTextContent(text);
@@ -445,7 +458,7 @@ describe('WebhookConfigDialog managed body, refetch states', () => {
   it('a failed re-check keeps the managed body, shows the error and Try again, and Create is off', async () => {
     const onRetry = vi.fn();
     render(<WebhookConfigDialog {...props({ config: cfg, loadError: true, onRetry })} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the webhook configuration.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not check the webhook at GitHub.');
     expect(screen.getByRole('button', { name: 'Create webhook' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
@@ -453,7 +466,7 @@ describe('WebhookConfigDialog managed body, refetch states', () => {
 
   it('a re-check in flight shows a loading status and Create is off', () => {
     render(<WebhookConfigDialog {...props({ config: cfg, loading: true })} />);
-    expect(screen.getByRole('status', { name: 'Loading the webhook configuration' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Checking GitHub…' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create webhook' })).toBeDisabled();
   });
 });
