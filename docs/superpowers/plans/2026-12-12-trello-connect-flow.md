@@ -339,11 +339,11 @@ graph LR
 - Consumes: Task 2 `webhookAdmin`, manifest `webhookSetup.managed`; Task 1 `ProviderDto`.
 - Produces: `host.webhookAdmin(providerId): ProviderRuntime['webhookAdmin'] | undefined`, `host.isManagedWebhook(providerId): boolean`; `toProviderDto(manifest, opts: { publicOrigin: string })` fills `method.origin.value` with the origin (scheme, host, port; no path) and carries `help`, `link`, `messages` and `webhookSetup.managed` through unchanged.
 
-- [ ] **Step 1: Write failing tests**: origin of `https://desk.example.test/app` is `https://desk.example.test`; manifest help and managed data reach the DTO; a manual provider has no `managed`.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/core test -- providers`. Expected: FAIL.
-- [ ] **Step 3:** Implement the two members and the `to-dto.ts` change.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/core test && pnpm --filter @agentdesk/core typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(core): bind webhookAdmin and supply the allowed origin`.
+- [x] **Step 1: Write failing tests**: origin of `https://desk.example.test/app` is `https://desk.example.test`; manifest help and managed data reach the DTO; a manual provider has no `managed`.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/core test -- providers`. Expected: FAIL.
+- [x] **Step 3:** Implement the two members and the `to-dto.ts` change.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/core test && pnpm --filter @agentdesk/core typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(core): bind webhookAdmin and supply the allowed origin`.
 
 ### Task 10: Managed webhook service and routes
 

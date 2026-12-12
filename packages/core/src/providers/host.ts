@@ -2,7 +2,14 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { connections, withOrg, type Db } from '@agentdesk/db';
 import { isPluginError } from '@agentdesk/plugin-sdk';
-import type { BoardPart, CodePart, ConnectionContext, Credential, DirectoryPart } from '@agentdesk/plugin-sdk';
+import type {
+  BoardPart,
+  CodePart,
+  ConnectionContext,
+  Credential,
+  DirectoryPart,
+  ProviderRuntime,
+} from '@agentdesk/plugin-sdk';
 import type { WebhookSetupDto } from '@agentdesk/contracts';
 import type { Clock } from '../clock';
 import type { SecretStore } from '../secrets/secret-store';
@@ -78,6 +85,10 @@ export interface PluginHost {
   deleteConnectSetup(orgId: string, projectId: string, provider: string): Promise<void>;
   /** Removes the credential Secret and the webhook Secret of one connection. */
   deleteConnectionSecrets(orgId: string, connectionId: string): Promise<void>;
+  /** The plugin's webhook admin part (list, create, remove); undefined when the provider is not installed or has none. */
+  webhookAdmin(providerId: string): ProviderRuntime['webhookAdmin'] | undefined;
+  /** True when the plugin's manifest declares `webhookSetup.managed`: the desk creates and removes the webhook itself. */
+  isManagedWebhook(providerId: string): boolean;
 }
 
 /** Methods of the code and board parts that take no connection context first: bound as they are. */
@@ -267,6 +278,12 @@ export function createPluginHost(d: {
     async deleteConnectionSecrets(orgId, connectionId) {
       await d.secrets.delete(connectionSecretName(orgId, connectionId));
       await d.secrets.delete(connectionWebhookSecretName(orgId, connectionId));
+    },
+    webhookAdmin(providerId) {
+      return d.registry.get(providerId)?.runtime().webhookAdmin;
+    },
+    isManagedWebhook(providerId) {
+      return d.registry.get(providerId)?.manifest.webhookSetup?.managed !== undefined;
     },
   };
 }

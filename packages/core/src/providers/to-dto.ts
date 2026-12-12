@@ -2,8 +2,9 @@ import type { ConnectionHealth, ProviderDto } from '@agentdesk/contracts';
 import type { InstalledProvider, ProviderRegistry } from './registry';
 
 /** The API shape of an installed provider. Copies only the data fields, never the runtime or secret shapes. */
-export function toProviderDto(p: InstalledProvider): ProviderDto {
+export function toProviderDto(p: InstalledProvider, opts?: { publicOrigin?: string }): ProviderDto {
   const m = p.manifest;
+  const origin = originOf(opts?.publicOrigin);
   return {
     id: m.id,
     displayName: m.displayName,
@@ -11,7 +12,13 @@ export function toProviderDto(p: InstalledProvider): ProviderDto {
     changeRequestLabel: m.changeRequestLabel,
     capabilities: { ...p.capabilities },
     connect: m.connect.map((c) => {
-      if (c.kind === 'form') return { ...c, fields: c.fields.map((f) => ({ ...f })) };
+      if (c.kind === 'form') {
+        const fields = c.fields.map((f) => ({ ...f }));
+        // The allowed origin is the one the desk serves; the plugin only says how to describe it.
+        return c.origin && origin !== null
+          ? { ...c, fields, origin: { ...c.origin, value: origin } }
+          : { ...c, fields };
+      }
       // A redirect method carries the fields the person fills in before the redirect.
       return c.setup ? { ...c, setup: c.setup.map((f) => ({ ...f })) } : { ...c };
     }),
@@ -21,11 +28,29 @@ export function toProviderDto(p: InstalledProvider): ProviderDto {
           values: m.webhookSetup.values.map((v) => ({ ...v })),
           steps: [...(m.webhookSetup.steps ?? [])],
           usesSecret: m.webhookSetup.usesSecret,
+          ...(m.webhookSetup.managed
+            ? {
+                managed: {
+                  listensFor: m.webhookSetup.managed.listensFor,
+                  ...(m.webhookSetup.managed.messages ? { messages: { ...m.webhookSetup.managed.messages } } : {}),
+                },
+              }
+            : {}),
         }
       : null,
     webhookTip: m.webhookTip ?? null,
     docsUrl: m.docsUrl ?? null,
   };
+}
+
+/** Scheme, host and port of a public address, no path; null when it is absent or not a URL. */
+function originOf(publicOrigin: string | undefined): string | null {
+  if (!publicOrigin) return null;
+  try {
+    return new URL(publicOrigin).origin;
+  } catch {
+    return null;
+  }
 }
 
 /**
