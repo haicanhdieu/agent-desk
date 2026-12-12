@@ -124,3 +124,21 @@ describe.each(NODE_APPS)('apps/%s runtime image ships the plugins', (app) => {
     expect(read(`apps/${app}/Dockerfile`)).toMatch(/^COPY plugins plugins$/m);
   });
 });
+
+describe('images/runner/Dockerfile', () => {
+  const text = read('images/runner/Dockerfile');
+
+  it('pins the base image by sha256 digest', () => {
+    const from = text.split('\n').filter((l) => l.startsWith('FROM '));
+    expect(from.length).toBeGreaterThanOrEqual(1);
+    for (const line of from) expect(line).toMatch(/^FROM \S+@sha256:[0-9a-f]{64}( AS \w+)?$/);
+  });
+
+  it('is smoke-run with a read-only root and a writable /tmp', () => {
+    const smoke = read('scripts/smoke-app-images.sh');
+    const runner = /^ {2}runner\)([\s\S]*?)^ {4};;$/m.exec(smoke)?.[1] ?? '';
+    expect(smoke).toContain('--read-only');
+    expect(runner).toContain('"${run_args[@]}"');
+    expect(runner).not.toMatch(/docker run --rm (-e|--entrypoint)/);
+  });
+});

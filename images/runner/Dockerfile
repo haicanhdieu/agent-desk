@@ -1,6 +1,6 @@
 # Agent Desk runner image (ADR-0107, ADR-0113). Local/dev build:
 #   podman build -t agentdesk-runner:dev images/runner
-FROM node:22-slim
+FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 
 ARG CLAUDE_CODE_VERSION=2.1.323
 # Codex and OpenCode CLIs: exact versions from the spikes (packages/core/test/fixtures/agents/*/spike.json), never

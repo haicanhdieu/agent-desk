@@ -44,20 +44,20 @@ case "$name" in
       -e DATABASE_ADMIN_URL=postgres://smoke:smoke@127.0.0.1:1/smoke \
       -e TEMPORAL_ADDRESS=127.0.0.1:1 -e TEMPORAL_NAMESPACE=smoke \
       -e BETTER_AUTH_SECRET=smoke-test-secret-smoke-test-secret \
-      -e RUNNER_IMAGE=smoke-runner \
+      -e RUNNER_IMAGE=smoke-runner -e NODE_ENV=development \
       "$image")"
     wait_for http://127.0.0.1:3000/healthz || fail "/healthz did not return 200 within 60s"
     body="$(curl -fsS http://127.0.0.1:3000/healthz)"
     [ "$body" = '{"status":"ok"}' ] || fail "unexpected /healthz body: $body"
     # The migrate entry starts and, with no configuration, stops with a clear message.
-    if out="$(docker run --rm "${run_args[@]}" "$image" node --import tsx src/migrate.ts 2>&1)"; then
+    if out="$(docker run --rm "${run_args[@]}" -e NODE_ENV=development "$image" node --import tsx src/migrate.ts 2>&1)"; then
       fail "migrate exited 0 without configuration"
     fi
     grep -q 'Missing required environment variable DATABASE_ADMIN_URL' <<<"$out" || fail "unexpected migrate output: $out"
     ;;
   worker)
     # No configuration: the worker loads every module, then stops on the configuration error.
-    if out="$(docker run --rm "${run_args[@]}" "$image" 2>&1)"; then
+    if out="$(docker run --rm "${run_args[@]}" -e NODE_ENV=development "$image" 2>&1)"; then
       fail "worker exited 0 without configuration"
     fi
     grep -q 'Invalid configuration' <<<"$out" || fail "unexpected worker output: $out"
@@ -79,11 +79,11 @@ case "$name" in
     [ "$code" = "404" ] || fail "a missing asset returned $code, want 404"
     ;;
   runner)
-    docker run --rm --entrypoint sh "$image" -c 'git --version && gh --version && tmux -V && claude --version' >/dev/null ||
+    docker run --rm "${run_args[@]}" --entrypoint sh "$image" -c 'git --version && gh --version && tmux -V && claude --version' >/dev/null ||
       fail "a tool the runner needs is missing"
     # The real entrypoint rejects an unknown agent before it touches anything else.
     status=0
-    out="$(docker run --rm -e AGENT=smoke "$image" 2>&1)" || status=$?
+    out="$(docker run --rm "${run_args[@]}" -e AGENT=smoke "$image" 2>&1)" || status=$?
     [ "$status" = "2" ] || fail "entrypoint exited $status, want 2: $out"
     grep -q 'unsupported agent' <<<"$out" || fail "unexpected entrypoint output: $out"
     ;;
