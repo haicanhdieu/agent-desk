@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { connectionSecretName, type InstalledProvider, type PluginHost } from '@agentdesk/core';
 import type { BoardDto, ConnectionDto, ProjectConnectionItemDto, ProviderDto, RepoDto } from '@agentdesk/contracts';
+import { CONFIG, type Config } from '../src/config/config.module';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin } from './helpers/auth';
 import { expectContract } from './helpers/contract';
 import { fakeHooks, freshStateDir } from './helpers/fixtures';
 
-const PLUGINS = 'github-code,github-board,fake-code,fake-board,fake-board-board';
+const PLUGINS = 'github-code,github-board,fake-code,fake-board,fake-board-board,trello-board';
 type InstalledConnect = ReturnType<InstalledProvider['runtime']>['connect'];
 /** What the fake App method asks for before it starts: sent with every redirect request to the fake plugin. */
 const APP = { appId: '123', privateKey: '-----BEGIN PRIVATE KEY-----\nMIIfake\n-----END PRIVATE KEY-----' };
@@ -16,6 +18,7 @@ const BOARD_FIELDS = {
   site: 'https://fake-board.example.test',
   email: 'kim@example.test',
   apiKey: 'fake-secret-board1',
+  apiSecret: 'fake-secret-bsecret1',
 };
 
 let t: TestApp;
@@ -143,10 +146,17 @@ describe('GET /api/providers', () => {
     for (const cookie of [admin, member, viewer, projectAdmin]) {
       const res = await inject('GET', '/api/providers', cookie);
       const providers = expectContract('providers.list', res) as ProviderDto[];
-      expect(providers.map((p) => p.displayName)).toEqual(['Fake', 'Fake Board', 'GitHub']);
+      expect(providers.map((p) => p.displayName)).toEqual(['Fake', 'Fake Board', 'GitHub', 'Trello']);
     }
     const fake = ((await inject('GET', '/api/providers', admin)).json() as ProviderDto[]).find((p) => p.id === 'fake');
     expect(fake?.connect.map((m) => m.id)).toEqual(['app', 'token']);
+  });
+
+  it('gives a method that asks for an allowed origin the origin of PUBLIC_ORIGIN', async () => {
+    const providers = (await inject('GET', '/api/providers', admin)).json() as ProviderDto[];
+    const method = providers.find((p) => p.id === 'trello')?.connect.find((m) => m.kind === 'form');
+    const origin = new URL(t.app.get<Config>(CONFIG).PUBLIC_ORIGIN).origin;
+    expect(method?.kind === 'form' ? method.origin?.value : undefined).toBe(origin);
   });
 
   it('is 401 without a session', async () => {
@@ -231,11 +241,16 @@ describe('form connect', () => {
       method: { id: 'key', label: 'Use an API key' },
     });
     expect(await t.secrets.get(connectionSecretName(orgId, dto.id))).toEqual({ apiKey: BOARD_FIELDS.apiKey });
-    expect(await host.webhookSecret(orgId, dto.id)).toBeNull();
+    // The signing secret the form carries is the webhook secret; no webhook is created at the provider.
+    expect(await host.webhookSecret(orgId, dto.id)).toBe(BOARD_FIELDS.apiSecret);
   });
 
   it("a missing declared field answers 400 with that field's error", async () => {
-    const res = await connectBoard(admin, { site: BOARD_FIELDS.site, email: BOARD_FIELDS.email });
+    const res = await connectBoard(admin, {
+      site: BOARD_FIELDS.site,
+      email: BOARD_FIELDS.email,
+      apiSecret: BOARD_FIELDS.apiSecret,
+    });
     expect(res.statusCode).toBe(400);
     const errors = (res.json() as { errors: { pointer: string; detail: string }[] }).errors;
     expect(errors.map((e) => e.pointer)).toEqual(['/fields/apiKey']);
@@ -273,6 +288,72 @@ describe('form connect', () => {
     expect(res.body).not.toContain('refuse');
     expect((await list(admin)).length).toBe(before);
     expect(t.secrets.names().length).toBe(names);
+  });
+
+  describe('a refused value', () => {
+    const warnings = () => {
+      const spy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      return () => spy.mock.calls.map((c) => String(c[0])).join('\n');
+    };
+    const logged = /provider=fake-board method=key code=\S+ upstreamStatus=\S+/;
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ['refuse-key', 'apiKey'],
+      ['refuse-token', 'apiSecret'],
+    ])(
+      'connect: a provider that refuses %s answers 400 on /fields/%s, with no secret in the body or log',
+      async (apiKey, field) => {
+        const log = warnings();
+        const before = (await list(admin)).length;
+        const res = await connectBoard(admin, { ...BOARD_FIELDS, apiKey, email: `${apiKey}@example.test` });
+        expect(res.statusCode, res.body).toBe(400);
+        const errors = (res.json() as { errors: { pointer: string; detail: string }[] }).errors;
+        expect(errors.map((e) => e.pointer)).toEqual([`/fields/${field}`]);
+        expect(errors[0]?.detail).toBeTruthy();
+        expect(res.body).not.toContain(BOARD_FIELDS.apiSecret);
+        expect((await list(admin)).length).toBe(before);
+        expect(log()).toMatch(logged);
+        expect(log()).not.toContain(BOARD_FIELDS.apiSecret);
+        expect(log()).not.toContain(apiKey);
+      },
+    );
+
+    it('credential update: a refused key answers 400 on /fields/apiKey and keeps the stored credential', async () => {
+      const email = 'refused-put@example.test';
+      const conn = (await connectBoard(admin, { ...BOARD_FIELDS, email })).json() as ConnectionDto;
+      const log = warnings();
+      const res = await inject('PUT', `${connectionsUrl()}/${conn.id}/credential`, admin, {
+        fields: { ...BOARD_FIELDS, email, apiKey: 'refuse-key' },
+      });
+      expect(res.statusCode, res.body).toBe(400);
+      expect((res.json() as { errors: { pointer: string }[] }).errors.map((e) => e.pointer)).toEqual([
+        '/fields/apiKey',
+      ]);
+      expect(await t.secrets.get(connectionSecretName(orgId, conn.id))).toEqual({ apiKey: BOARD_FIELDS.apiKey });
+      expect(log()).toMatch(logged);
+    });
+
+    it('a refusal that names no value is a 409 reauth, an outage is a 503', async () => {
+      const reauth = await connectBoard(admin, {
+        ...BOARD_FIELDS,
+        apiKey: 'refuse-unknown',
+        email: 'unknown@example.test',
+      });
+      expect(reauth.statusCode, reauth.body).toBe(409);
+      const down = await connectBoard(admin, { ...BOARD_FIELDS, apiKey: 'refuse', email: 'down@example.test' });
+      expect(down.statusCode, down.body).toBe(503);
+    });
+
+    it('one character is a good secret, spaces only are refused', async () => {
+      const ok = await connectBoard(admin, { ...BOARD_FIELDS, apiSecret: 'a', email: 'one-char@example.test' });
+      expect(ok.statusCode, ok.body).toBe(201);
+      const blank = await connectBoard(admin, { ...BOARD_FIELDS, apiSecret: '   ', email: 'blank@example.test' });
+      expect(blank.statusCode, blank.body).toBe(400);
+      expect((blank.json() as { errors: { pointer: string }[] }).errors.map((e) => e.pointer)).toEqual([
+        '/fields/apiSecret',
+      ]);
+    });
   });
 
   it('connecting the same account again refreshes the one row', async () => {

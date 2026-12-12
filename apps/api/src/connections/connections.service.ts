@@ -31,6 +31,7 @@ import {
 import {
   ConnectionUnavailableError,
   connectionHealth,
+  connectionSecretName,
   loadAccess,
   toProviderDto,
   translatePluginError,
@@ -40,6 +41,7 @@ import {
   type InstalledProvider,
   type PluginHost,
   type ProviderRegistry,
+  type SecretStore,
 } from '@agentdesk/core';
 import { orgMembership } from '../access/check-access';
 import { writeAuditEntry } from '../audit/audit-entry';
@@ -51,7 +53,9 @@ import { DB } from '../db/db.module';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { ProjectSchedules } from '../projects/project-schedules';
 import { ProjectsService, RunsInProgressException, countRunsInProgress } from '../projects/projects.service';
+import { SECRET_STORE } from '../secrets/secret-store.module';
 import { signState, verifyState } from './install-state';
+import { ManagedWebhooksService } from './managed-webhooks.service';
 
 type ConnectionRow = typeof connections.$inferSelect;
 type Method = ProviderDto['connect'][number];
@@ -168,6 +172,20 @@ function codeOf(e: unknown): string {
   return e instanceof Error ? e.name : 'error';
 }
 
+/** The status the provider answered with, for the log; `none` when it gave no answer. */
+function upstreamStatusOf(e: unknown): string {
+  if (typeof e === 'object' && e !== null && 'upstreamStatus' in e && typeof e.upstreamStatus === 'number') {
+    return String(e.upstreamStatus);
+  }
+  return 'none';
+}
+
+/** Whether two credentials hold the same values under the same names. */
+function sameCredential(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
+}
+
 /** The connect could not finish; the person lands back on the Connections page with that said. */
 class ConnectRefused extends Error {
   constructor(readonly reason: 'provider' | 'account') {
@@ -185,6 +203,8 @@ export class ConnectionsService {
     @Inject(PLUGIN_HOST) private readonly host: PluginHost,
     @Inject(ProjectSchedules) private readonly schedules: ProjectSchedules,
     @Inject(ProjectsService) private readonly projectsService: ProjectsService,
+    @Inject(SECRET_STORE) private readonly secrets: SecretStore,
+    @Inject(ManagedWebhooksService) private readonly managed: ManagedWebhooksService,
   ) {}
 
   private requireProvider(id: string): InstalledProvider {
@@ -593,7 +613,7 @@ export class ConnectionsService {
    * side uses has nothing to protect and goes at once. Run history keeps its own repository and ticket links.
    */
   async remove(orgId: string, _userId: string, projectId: string, connectionId: string): Promise<void> {
-    await this.rowOf(orgId, projectId, connectionId);
+    const row = await this.rowOf(orgId, projectId, connectionId);
     const cleared = await withOrg(this.db, orgId, async (tx) => {
       const [project] = await tx
         .select({ code: projects.codeConnectionId, board: projects.boardConnectionId })
@@ -610,6 +630,12 @@ export class ConnectionsService {
         const running = await countRunsInProgress(tx, projectId);
         if (running > 0) throw new RunsInProgressException(running);
         await this.projectsService.clearSides(tx, orgId, projectId, sides);
+      }
+      // The runs check has passed: the provider's webhooks go while the credential is still stored. Best effort, so a
+      // provider that fails never keeps the person from disconnecting.
+      if (this.host.isManagedWebhook(row.provider)) {
+        const credential = (await this.secrets.get(connectionSecretName(orgId, connectionId))) ?? {};
+        await this.managed.removeAll(orgId, connectionId, credential);
       }
       await tx
         .delete(connections)
@@ -640,6 +666,24 @@ export class ConnectionsService {
         redirectUri: this.redirectUri(provider),
       });
     } catch (e) {
+      // Provider, method, code and upstream status only: never a value the person typed.
+      this.logger.warn(
+        `connect refused provider=${provider.manifest.id} method=${method.id} code=${codeOf(e)} upstreamStatus=${upstreamStatusOf(e)}`,
+      );
+      const key = setupFieldOf(e);
+      const declared = method.fields.find((f) => f.key === key);
+      if (key !== null && declared) {
+        // The message is the field's own, never the value.
+        throw new ValidationProblemException([
+          {
+            pointer: `/fields/${pointerKey(key)}`,
+            detail:
+              declared.messages?.invalid ??
+              declared.messages?.mismatch ??
+              `This ${declared.label.toLowerCase()} is not accepted.`,
+          },
+        ]);
+      }
       throw pluginFailure(e);
     }
   }
@@ -691,12 +735,45 @@ export class ConnectionsService {
     }
     // No webhook secret is made here: the person saves one in the Configure webhook dialog. A reconnect keeps the
     // configuration (secret and flag) it already has; a plugin that still hands one back is stored as it gives it.
+    // A new key or token cannot manage the webhooks the old one made: they go first, with the old credential.
+    if (i.connectionId && this.host.isManagedWebhook(provider.manifest.id)) {
+      const old = await this.secrets.get(connectionSecretName(orgId, row.id));
+      if (old && !sameCredential(old, completed.credential))
+        await this.dropManagedWebhooks(orgId, userId, projectId, row, old);
+    }
     await this.host.saveCredential(orgId, row.id, completed.credential, completed.webhookSecret);
     await this.resumeRevokedPolling(orgId, row.id);
     return row;
   }
 
   /** Marks the webhook configured on the first save; later saves keep the first time. */
+  /**
+   * Removes the connection's webhooks at the provider with the credential that made them (best effort), clears the
+   * flag, and returns the project's board to Polling when this connection serves it.
+   */
+  private async dropManagedWebhooks(
+    orgId: string,
+    userId: string,
+    projectId: string,
+    row: ConnectionRow,
+    credential: Record<string, string>,
+  ): Promise<void> {
+    await this.managed.removeAll(orgId, row.id, credential);
+    await withOrg(this.db, orgId, (tx) =>
+      tx.update(connections).set({ webhookConfiguredAt: null }).where(eq(connections.id, row.id)),
+    );
+    const [project] = await withOrg(this.db, orgId, (tx) =>
+      tx
+        .select({ board: projects.boardConnectionId, mode: projects.triggerMode })
+        .from(projects)
+        .where(eq(projects.id, projectId))
+        .limit(1),
+    );
+    if (project?.board === row.id && project.mode !== 'polling') {
+      await this.projectsService.update({ orgId, userId }, projectId, { triggerMode: 'polling' });
+    }
+  }
+
   private async markWebhookConfigured(orgId: string, projectId: string, connectionId: string): Promise<void> {
     // The first save keeps its time: saving again (the same or a new secret) changes nothing here.
     await withOrg(this.db, orgId, (tx) =>

@@ -384,11 +384,11 @@ graph LR
 - Consumes: Task 10 `ManagedWebhooksService.removeAll`; Task 9 `toProviderDto` origin.
 - Produces: connect and credential answer 400 with pointer `/fields/<key>` and the field's `messages.invalid` for `setup_field_invalid` (as `startRequest` does), otherwise 409 reauth or 503; the API logs provider, method, code and upstream status only. `GET /api/providers` passes the `PUBLIC_ORIGIN` origin. Disconnect (managed provider): after the runs-in-progress 409 check and before secrets are deleted, `removeAll` best effort, failure logged by id. `save` (reconnect): after new values are accepted and before `saveCredential`, if key or token differ, `removeAll` with the old credential, clear the flag, set Polling; same key and token keeps both. `BOARD_FIELDS` in `providers.int.test.ts` includes the secret.
 
-- [ ] **Step 1: Write failing tests**: refused key and refused token answer 400 with the right pointer and the log has `upstreamStatus` and no secret; providers list carries the origin; `a` as secret connects, spaces-only is refused; connect creates no webhook; disconnect removes the webhook, still disconnects when the provider fails, and removes nothing when refused for runs in progress; reconnect with new token removes, with new key removes, with only a new secret keeps webhook and mode; order is accept, remove with old token, save; refused or different account removes nothing; removal failure still reconnects with Polling; 403 and 404 matrix as in Task 10.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api test -- connections providers`. Expected: FAIL.
-- [ ] **Step 3:** Implement the service and controller changes.
-- [ ] **Step 4:** Run the same command. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): name the refused value and clean up webhooks on disconnect and reconnect`.
+- [x] **Step 1: Write failing tests**: refused key and refused token answer 400 with the right pointer and the log has `upstreamStatus` and no secret; providers list carries the origin; `a` as secret connects, spaces-only is refused; connect creates no webhook; disconnect removes the webhook, still disconnects when the provider fails, and removes nothing when refused for runs in progress; reconnect with new token removes, with new key removes, with only a new secret keeps webhook and mode; order is accept, remove with old token, save; refused or different account removes nothing; removal failure still reconnects with Polling; 403 and 404 matrix as in Task 10.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api test -- connections providers`. Expected: FAIL.
+- [x] **Step 3:** Implement the service and controller changes.
+- [x] **Step 4:** Run the same command. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): name the refused value and clean up webhooks on disconnect and reconnect`.
 
 ### Task 12: Board change resets webhook flag and mode
 
