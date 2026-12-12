@@ -316,6 +316,20 @@ export async function runContractChecks(i: {
     add('webhookSetup parses', true, 'ok');
   }
 
+  if (manifest.webhookSetup?.managed !== undefined) {
+    const admin = rt.webhookAdmin;
+    const complete =
+      admin !== undefined &&
+      typeof admin.list === 'function' &&
+      typeof admin.create === 'function' &&
+      typeof admin.remove === 'function';
+    add(
+      'managed webhook has webhookAdmin',
+      complete,
+      complete ? 'ok' : 'webhookSetup.managed needs webhookAdmin with list, create and remove',
+    );
+  }
+
   const values = Object.values(fixtures.connection.credential);
   const unmatched = manifest.secretShapes.filter((s) => !values.some((v) => new RegExp(s).test(v)));
   add(

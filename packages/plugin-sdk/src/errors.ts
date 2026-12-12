@@ -7,7 +7,8 @@ export type PluginErrorReason =
   | 'skill_cr_permission'
   | 'skill_not_found'
   | 'repo_file_unreadable'
-  | 'setup_field_invalid';
+  | 'setup_field_invalid'
+  | 'webhook_unreachable';
 
 export interface PluginErrorDetails {
   reason?: PluginErrorReason;

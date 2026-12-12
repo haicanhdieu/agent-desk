@@ -19,6 +19,11 @@ describe('PluginError', () => {
     expect(e).toBeInstanceOf(Error);
   });
 
+  it('keeps the webhook_unreachable reason', () => {
+    const e = new PluginError('conflict', { reason: 'webhook_unreachable' });
+    expect(e.reason).toBe('webhook_unreachable');
+  });
+
   it('keeps the field of a setup_field_invalid conflict', () => {
     const e = new PluginError('conflict', { reason: 'setup_field_invalid', field: 'appId' });
     expect(e.reason).toBe('setup_field_invalid');

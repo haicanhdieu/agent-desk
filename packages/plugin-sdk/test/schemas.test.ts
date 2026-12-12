@@ -74,6 +74,14 @@ describe('ProviderManifestSchema', () => {
 });
 
 describe('ConnectMethodSchema setup fields', () => {
+  const form = {
+    id: 'keys',
+    label: 'Keys',
+    description: 'Paste your keys.',
+    kind: 'form',
+    actsAsPerson: false,
+    fields: [{ key: 'token', label: 'Token', type: 'secret' }],
+  };
   const redirect = {
     id: 'app',
     label: 'Install the App',
@@ -104,6 +112,41 @@ describe('ConnectMethodSchema setup fields', () => {
     const setup = [{ key: 'name', label: 'Name', type: 'text', pattern: '[' }];
     expect(ConnectMethodSchema.safeParse({ ...redirect, setup }).success).toBe(false);
   });
+
+  it('a field with help and an https link parses and keeps both', () => {
+    const fields = [
+      {
+        key: 'token',
+        label: 'Token',
+        type: 'secret',
+        help: 'Created on the provider',
+        link: { label: 'Create a token', url: 'https://example.com/authorize?key={apiKey}' },
+      },
+    ];
+    const parsed = ConnectMethodSchema.safeParse({ ...form, fields });
+    const field = parsed.success && parsed.data.kind === 'form' ? parsed.data.fields[0] : undefined;
+    expect(field?.help).toBe('Created on the provider');
+    expect(field?.link?.url).toBe('https://example.com/authorize?key={apiKey}');
+  });
+
+  it('a field link over http is refused', () => {
+    const fields = [{ key: 't', label: 'T', type: 'text', link: { label: 'Go', url: 'http://example.com/x' } }];
+    expect(ConnectMethodSchema.safeParse({ ...form, fields }).success).toBe(false);
+  });
+
+  it('a form method with origin and messages.refused parses and keeps both', () => {
+    const parsed = ConnectMethodSchema.safeParse({
+      ...form,
+      origin: { label: 'Allowed origin', help: 'Add this to the provider key' },
+      messages: { refused: { title: 'Refused', body: 'The provider refused a value' } },
+    });
+    expect(parsed.success && parsed.data.kind === 'form' && parsed.data.origin?.label).toBe('Allowed origin');
+    expect(parsed.success && parsed.data.kind === 'form' && parsed.data.messages?.refused?.title).toBe('Refused');
+  });
+
+  it('an origin with no help is refused', () => {
+    expect(ConnectMethodSchema.safeParse({ ...form, origin: { label: 'Allowed origin' } }).success).toBe(false);
+  });
 });
 
 describe('CompletedConnectionSchema', () => {
@@ -125,6 +168,11 @@ describe('CompletedConnectionSchema', () => {
     });
     expect(parsed.success && parsed.data.displayValues?.[0]?.label).toBe('App ID');
     expect(CompletedConnectionSchema.safeParse(completed).success).toBe(true);
+  });
+
+  it('a one-character webhookSecret parses and an empty one is refused', () => {
+    expect(CompletedConnectionSchema.safeParse({ ...completed, webhookSecret: 'a' }).success).toBe(true);
+    expect(CompletedConnectionSchema.safeParse({ ...completed, webhookSecret: '' }).success).toBe(false);
   });
 
   it('displayValues label over 40 chars is refused', () => {
@@ -182,8 +230,8 @@ describe('ProviderManifestSchema tips', () => {
 });
 
 describe('CONTRACT_VERSION', () => {
-  it('CONTRACT_VERSION is 2.2.0', () => {
-    expect(CONTRACT_VERSION).toBe('2.2.0');
+  it('CONTRACT_VERSION is 2.3.0', () => {
+    expect(CONTRACT_VERSION).toBe('2.3.0');
   });
 });
 

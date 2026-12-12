@@ -179,11 +179,11 @@ graph LR
 - Produces (`errors.ts`): `PluginErrorReason` adds `webhook_unreachable`. `remove` of an id the provider no longer has throws the SDK's existing not-found reason (if none exists, add `not_found`).
 - Produces (`values.ts`): `CompletedConnectionSchema.webhookSecret` is `z.string().min(1).optional()`. `version.ts` is `2.3.0`.
 
-- [ ] **Step 1: Write failing tests**: manifest with field `help`/`link`, `origin`, `messages.refused` and `webhookSetup.managed` validates; a one-character `webhookSecret` validates, an empty one does not; the testkit contract check fails a plugin that declares `webhookSetup.managed` without `webhookAdmin` and passes one that has all three methods.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk test`. Expected: FAIL.
-- [ ] **Step 3:** Implement the members above; extend `testkit/checks.ts` with the managed-webhook check.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/plugin-sdk test && pnpm --filter @agentdesk/plugin-sdk typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(plugin-sdk): webhookAdmin and connect field help (2.3.0)`.
+- [x] **Step 1: Write failing tests**: manifest with field `help`/`link`, `origin`, `messages.refused` and `webhookSetup.managed` validates; a one-character `webhookSecret` validates, an empty one does not; the testkit contract check fails a plugin that declares `webhookSetup.managed` without `webhookAdmin` and passes one that has all three methods.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-sdk test`. Expected: FAIL.
+- [x] **Step 3:** Implement the members above; extend `testkit/checks.ts` with the managed-webhook check.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/plugin-sdk test && pnpm --filter @agentdesk/plugin-sdk typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(plugin-sdk): webhookAdmin and connect field help (2.3.0)`.
 
 ### Task 3: Web fixtures and mock scenarios
 
