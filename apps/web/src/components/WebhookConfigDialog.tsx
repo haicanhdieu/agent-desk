@@ -448,9 +448,12 @@ function WebhookConfigBody({
             <h3 className={styles.heading}>{t.putThese(provider)}</h3>
             <div className={styles.values}>
               <CopyValue label={t.urlLabel} value={config.url} />
-              {config.values.map((v) => (
-                <CopyValue key={v.label} label={v.label} value={v.value} />
-              ))}
+              {/* The API lists the Webhook URL first in `values`; it is already shown above from `url`. */}
+              {config.values
+                .filter((v) => !(v.label === t.urlLabel && v.value === config.url))
+                .map((v) => (
+                  <CopyValue key={v.label} label={v.label} value={v.value} />
+                ))}
             </div>
             {config.steps.length > 0 && (
               <>

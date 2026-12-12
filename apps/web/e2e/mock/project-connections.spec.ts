@@ -957,6 +957,16 @@ test.describe('BR-3: the Configure webhook dialog', () => {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Issue comments');
   });
 
+  test('BR-3: the Webhook URL label and value show once, not twice', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'same-connection');
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page));
+
+    await expect(dialog.getByText('Webhook URL', { exact: true })).toHaveCount(1);
+    await expect(dialog.getByText(/^https:\/\/agentdesk\.example\.test\/webhooks\/github\//)).toHaveCount(1);
+    await expect(dialog.getByRole('button', { name: 'Copy Webhook URL' })).toHaveCount(1);
+  });
+
   test('BR-3: Generate fills the secret and Copy secret copies it', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await setProjectConnectionsScenario(page, 'same-connection');
