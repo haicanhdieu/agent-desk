@@ -13,6 +13,7 @@ import type { SecretStore } from '@agentdesk/core';
 import type { Db } from '@agentdesk/db';
 import { AppModule } from './app.module';
 import { runConnectionOwnershipMigration } from './connections/connection-ownership-migration';
+import { runPlatformAdminAuditSeed } from './platform/platform-admin-audit-seed';
 import { DB } from './db/db.module';
 import { SECRET_STORE } from './secrets/secret-store.module';
 import { captureWebhookRawBody } from './intake/raw-body';
@@ -57,11 +58,16 @@ function mountDocs(app: INestApplication): void {
   SwaggerModule.setup('api/docs', app, document, { jsonDocumentUrl: 'api/docs/json' });
 }
 
+async function defaultBootSteps(d: { db: Db; secrets: SecretStore; log: Logger }): Promise<void> {
+  await runConnectionOwnershipMigration(d);
+  await runPlatformAdminAuditSeed(d);
+}
+
 /** Steps that must finish before the API serves: the Nest app resolves their dependencies by token. */
 export async function runBootSteps(
   app: { get(token: symbol): unknown },
   log: Logger,
-  step: (d: { db: Db; secrets: SecretStore; log: Logger }) => Promise<unknown> = runConnectionOwnershipMigration,
+  step: (d: { db: Db; secrets: SecretStore; log: Logger }) => Promise<unknown> = defaultBootSteps,
 ): Promise<void> {
   // Nest providers are registered under these tokens with exactly these types.
   const db = app.get(DB) as Db;
