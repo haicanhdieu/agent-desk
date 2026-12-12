@@ -708,3 +708,58 @@ describe('platformOrgStats', () => {
     expect(JSON.stringify(r.rows)).not.toMatch(/#stats|fix|hello|echo hi/);
   });
 });
+
+describe('owner role reads through the definer functions only', () => {
+  async function ownerRows(stmt: string, orgId?: string): Promise<number> {
+    const client = new pg.Client({ connectionString: pgx.ownerUrl });
+    await client.connect();
+    try {
+      await client.query('begin');
+      if (orgId) await client.query(`select set_config('app.org_id', $1, true)`, [orgId]);
+      const r = await client.query<{ n: number }>(`select count(*)::int as n from ${stmt}`);
+      await client.query('commit');
+      return r.rows[0]?.n ?? -1;
+    } finally {
+      await client.end();
+    }
+  }
+
+  it('the owner with no org context sees no connection, project or run', async () => {
+    expect(await ownerRows('connections')).toBe(0);
+    expect(await ownerRows('projects')).toBe(0);
+    expect(await ownerRows('runs')).toBe(0);
+  });
+
+  it('the owner inside one org still sees only that org', async () => {
+    expect(await ownerRows('projects where org_id <> $$' + ORG_A + '$$', ORG_A)).toBe(0);
+    expect(await ownerRows('projects', ORG_A)).toBeGreaterThan(0);
+  });
+
+  it('clears the definer setting after resolve_project, queued_runs_without_workflow and platform_org_stats', async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(`select * from resolve_project('fake', 'acct-1', 'dev/demo', 'board')`);
+      await client.query(`select * from queued_runs_without_workflow(30)`);
+      await client.query(`select * from platform_org_stats(array['${ORG_A}']::uuid[])`);
+      const setting = await client.query(`select current_setting('agentdesk.definer_fn', true) as v`);
+      expect(setting.rows[0].v ?? '').toBe('');
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+  });
+
+  it('the app role cannot widen what the owner policies expose by setting the definer flag', async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(`select set_config('agentdesk.definer_fn', 'resolve_project', true)`);
+      const r = await client.query('select 1 from projects');
+      expect(r.rowCount).toBe(0);
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+  });
+});
