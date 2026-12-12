@@ -16,7 +16,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Provider } from '@agentdesk/contracts';
 import { connectionSecretName, type PluginHost, type SecretStore } from '@agentdesk/core';
-import { DevRoutesGuard } from '../dev/fake.controller';
+import { DevRoutesGuard } from '../dev/dev-routes.guard';
 import { CONFIG, type Config } from '../config/config.module';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { SECRET_STORE } from '../secrets/secret-store.module';

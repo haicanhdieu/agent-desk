@@ -4,7 +4,8 @@ import { z } from 'zod';
 import type { FakeDevControls } from '@agentdesk/plugin-fake/dev';
 import { ZodPipe } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
-import { DevRoutesGuard, devControls } from './fake.controller';
+import { DevRoutesGuard } from './dev-routes.guard';
+import { devControls } from './fake.controller';
 
 const AuthorizeQuery = z.object({
   kind: z.enum(['connect', 'link']).default('connect'),

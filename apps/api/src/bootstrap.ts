@@ -16,6 +16,7 @@ import { runConnectionOwnershipMigration } from './connections/connection-owners
 import { runPlatformAdminAuditSeed } from './platform/platform-admin-audit-seed';
 import { DB } from './db/db.module';
 import { SECRET_STORE } from './secrets/secret-store.module';
+import { CONFIG, type Config } from './config/config.module';
 import { captureWebhookRawBody } from './intake/raw-body';
 
 export function createAdapter(): FastifyAdapter {
@@ -43,12 +44,12 @@ export function configureApp(app: NestFastifyApplication, logger: Logger): void 
   });
   captureWebhookRawBody(fastify);
   app.useGlobalFilters(new ProblemFilter(logger));
-  mountDocs(app);
+  mountDocs(app, app.get<Config>(CONFIG).NODE_ENV);
 }
 
-function mountDocs(app: INestApplication): void {
+function mountDocs(app: INestApplication, nodeEnv: Config['NODE_ENV']): void {
   // The spec and UI are served outside production only.
-  if (process.env.NODE_ENV === 'production') return;
+  if (nodeEnv === 'production') return;
   const config = new DocumentBuilder()
     .setTitle('Agent Desk API')
     .setVersion('0.0.0')

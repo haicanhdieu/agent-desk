@@ -2,13 +2,11 @@ import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Body,
-  CanActivate,
   Controller,
   Delete,
   Get,
   HttpCode,
   Inject,
-  Injectable,
   NotFoundException,
   Param,
   Post,
@@ -32,6 +30,7 @@ import {
 import { OrgDb } from '../auth/org-context';
 import { ZodPipe } from '../common/zod-validation';
 import { CONFIG, type Config } from '../config/config.module';
+import { DevRoutesGuard } from './dev-routes.guard';
 import { IntakeService } from '../intake/intake.service';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 
@@ -128,22 +127,6 @@ const ManagedFailurePipe = new ZodPipe(DevManagedFailureBody);
 const DevHooksQuery = z.object({ externalId: ExternalId });
 const HooksPipe = new ZodPipe(DevHooksQuery);
 const ExternalIdPipe = new ZodPipe(ExternalId);
-
-/** Dev routes exist only when `PROVIDER_PLUGINS` names a fake plugin, and never in production. */
-export function devRoutesEnabled(config: Pick<Config, 'PROVIDER_PLUGINS' | 'NODE_ENV'>): boolean {
-  return config.PROVIDER_PLUGINS.some((id) => id.startsWith('fake')) && config.NODE_ENV !== 'production';
-}
-
-/** Answers 404 before any input is read when the dev routes are off. Runs after the session guard. */
-@Injectable()
-export class DevRoutesGuard implements CanActivate {
-  constructor(@Inject(CONFIG) private readonly config: Config) {}
-
-  canActivate(): boolean {
-    if (!devRoutesEnabled(this.config)) throw new NotFoundException('Not found');
-    return true;
-  }
-}
 
 /** The fake plugin's dev controls over this deployment's fake state folder. */
 export function devControls(config: Config): { store: FakeStore; controls: FakeDevControls } {

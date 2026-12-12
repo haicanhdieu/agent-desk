@@ -23,6 +23,8 @@ import { statusFrameKey } from './status-key';
 
 const BACKLOG_PAGE = 500;
 const RESYNC_LIMIT = 200;
+/** Most access checks the safety tick runs at once, so many open streams do not burst the database pool. */
+const RECHECK_CONCURRENCY = 10;
 
 /** Test seam. */
 export interface SseHooks {
@@ -102,16 +104,19 @@ export class SseService implements OnModuleDestroy {
     if (this.rechecking) return;
     this.rechecking = true;
     try {
-      await Promise.all(
-        [...this.allowed].map(async ([writer, stillAllowed]) => {
-          try {
-            if (!(await stillAllowed())) writer.end();
-          } catch (err) {
-            this.log.warn(`stream access recheck failed: ${err instanceof Error ? err.message : 'unknown'}`);
-            writer.end();
-          }
-        }),
-      );
+      const streams = [...this.allowed];
+      for (let i = 0; i < streams.length; i += RECHECK_CONCURRENCY) {
+        await Promise.all(
+          streams.slice(i, i + RECHECK_CONCURRENCY).map(async ([writer, stillAllowed]) => {
+            try {
+              if (!(await stillAllowed())) writer.end();
+            } catch (err) {
+              this.log.warn(`stream access recheck failed: ${err instanceof Error ? err.message : 'unknown'}`);
+              writer.end();
+            }
+          }),
+        );
+      }
     } finally {
       this.rechecking = false;
     }
