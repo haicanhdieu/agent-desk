@@ -116,8 +116,8 @@ const toBuffer = (data: RawData): Buffer =>
  * `GET /api/runs/:runId/terminal` as a WebSocket. The Nest guard stack does not apply to a raw Fastify route, so this
  * authorizes on its own, before any exec:
  *
- *  - `Origin`, when present, must equal PUBLIC_ORIGIN (cross-site WebSocket hijacking: the cookie rides along on a
- *    cross-site upgrade). A missing Origin is allowed: only non-browser clients omit it, and they still need a session.
+ *  - `Origin` is required and must equal PUBLIC_ORIGIN (cross-site WebSocket hijacking: the cookie rides along on a
+ *    cross-site upgrade). An upgrade without Origin is refused: the session is a cookie, and browsers always send it.
  *  - session (better-auth cookie) -> 4401; then `terminal:attach` on the target's project from the caller's role
  *    assignments (ownership for a member's `own` grant) -> 4403 (ADR-0104, ADR-0110);
  *  - a run that is missing, out of scope or in another org is 4403 too (4404 would leak existence);
@@ -357,7 +357,7 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
   ): Promise<AuthzResult> {
     const deny = (code: number, why: string): AuthzResult => ({ ok: false, code, why });
     const origin = req.headers.origin;
-    if (origin !== undefined && origin !== new URL(this.config.PUBLIC_ORIGIN).origin)
+    if (origin === undefined || origin !== new URL(this.config.PUBLIC_ORIGIN).origin)
       return deny(CLOSE.forbidden, 'origin');
     return this.check(toHeaders(req), target, runId, { requestedOrg });
   }
