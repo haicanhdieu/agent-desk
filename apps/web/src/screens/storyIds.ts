@@ -846,7 +846,13 @@ export const stateStories = {
 } as const satisfies Record<string, BoardStory & { board: BoardName }>;
 
 /** Screen stories added after the prototype was retired, keyed by `<group>.<export>`. They have no board. */
-export const screenStories = {} as const satisfies Record<string, BoardStory>;
+export const screenStories = {
+  ProjectConnectionsManagedNeedsReconnect: {
+    title: connections,
+    exportName: 'ProjectConnectionsManagedNeedsReconnect',
+  },
+  ProjectConnectionsManagedProvider: { title: connections, exportName: 'ProjectConnectionsManagedProvider' },
+} as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */
 export function storyId(board: BoardName): string {
