@@ -35,7 +35,7 @@ export const webhookDialogCopy = {
 
 export interface WebhookConfigDialogProps {
   open: boolean;
-  /** The provider's display name ("GitHub"). */
+  /** The provider's display name ("Example Provider"). */
   provider: string;
   /** The values to put in the provider and whether a secret is saved; undefined while loading or when it failed. */
   config: WebhookConfigurationDto | undefined;
@@ -49,7 +49,7 @@ export interface WebhookConfigDialogProps {
   onSave(secret: string): void;
   onClose(): void;
   onRetry(): void;
-  /** Managed webhook: creates it at the provider. Unused by the body until the managed body lands. */
+  /** Managed webhook: creates it at the provider. */
   onCreate?: () => void;
   /** Managed webhook: removes the one with this id. */
   onRemove?: (webhookId: string) => void;
@@ -59,6 +59,8 @@ export interface WebhookConfigDialogProps {
   removeError?: boolean;
   /** The webhook was already gone at the provider when it was removed. */
   alreadyDeleted?: boolean;
+  /** The provider's own text per reason (from its manifest); it replaces the generic text. */
+  messages?: Partial<Record<ManagedWebhookReason, string>>;
   /** For the last event time; the screen passes its clock (stories and tests pass a fixed one). */
   now?: Date;
 }
@@ -78,7 +80,204 @@ const noop = () => undefined;
  * outlives the dialog; a saved secret is never shown.
  */
 export function WebhookConfigDialog({ open, ...rest }: WebhookConfigDialogProps) {
-  return open ? <WebhookConfigBody {...rest} /> : null;
+  if (!open) return null;
+  const { config } = rest;
+  if (config?.managed) return <ManagedWebhookBody {...rest} config={config} managed={config.managed} />;
+  return <WebhookConfigBody {...rest} />;
+}
+
+type Managed = NonNullable<WebhookConfigurationDto['managed']>;
+
+const managedCopy = {
+  lead: (provider: string) => `Agent Desk creates and removes the ${provider} webhook for you.`,
+  board: 'Board',
+  noBoardValue: 'No board chosen',
+  listensFor: (what: string) => `Listens for ${what}`,
+  notCreated: 'Not created',
+  active: (provider: string) => `Active on ${provider}`,
+  create: 'Create webhook',
+  creating: 'Creating…',
+  removeFrom: (provider: string) => `Remove from ${provider}`,
+  removeOld: (board: string) => `Remove webhook for ${board}`,
+  remove: 'Remove',
+  removing: 'Removing…',
+  otherBoards: 'Webhooks for other boards',
+  confirmCurrent: (provider: string) =>
+    `Remove this webhook from ${provider}? Events stop arriving and the board switches to polling.`,
+  confirmOld: (board: string) => `Remove the webhook for ${board}? The current board's webhook is not changed.`,
+  removeError: 'Could not remove the webhook. Try again.',
+  alreadyDeleted: (provider: string) => `This webhook was already deleted in ${provider}`,
+  reasons: {
+    webhook_board_missing: 'No board is chosen for this project. Choose one to create a webhook.',
+    webhook_secret_missing: 'The signing secret is not set. Reconnect to set it, then create the webhook.',
+    webhook_unreachable: (provider: string) =>
+      `${provider} could not reach Agent Desk. Check the public URL and try again.`,
+    reauth: 'The connection needs to be reconnected before a webhook can be created.',
+    unavailable: 'Could not create the webhook. Try again.',
+  },
+} as const;
+
+/** The managed body: every word that names a provider comes from `provider` and the plugin's own data. */
+function ManagedWebhookBody({
+  provider,
+  config,
+  managed,
+  loading,
+  loadError,
+  onClose,
+  onRetry,
+  onCreate,
+  onRemove,
+  creating,
+  removing,
+  createError,
+  removeError,
+  alreadyDeleted,
+  messages,
+  now,
+}: Omit<WebhookConfigDialogProps, 'open'> & { config: WebhookConfigurationDto; managed: Managed }) {
+  const t = webhookDialogCopy;
+  const m = managedCopy;
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const current = managed.webhooks.find((w) => w.current);
+  const others = managed.webhooks.filter((w) => !w.current);
+  const confirming = managed.webhooks.find((w) => w.id === confirmId);
+  const busy = Boolean(creating || removing);
+  const reasonText = (reason: ManagedWebhookReason | 'unavailable'): string => {
+    if (reason === 'unavailable') return m.reasons.unavailable;
+    if (reason === 'webhook_unreachable') return messages?.[reason] ?? m.reasons.webhook_unreachable(provider);
+    return messages?.[reason] ?? m.reasons[reason];
+  };
+  const noBoard = managed.board === null;
+
+  return (
+    <Dialog
+      open
+      title={t.title}
+      onClose={busy ? noop : onClose}
+      footer={
+        confirming ? (
+          <>
+            <Button variant="ghost" autoFocus disabled={removing} onClick={() => setConfirmId(null)}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="solid-danger"
+              disabled={removing}
+              aria-busy={removing || undefined}
+              onClick={() => onRemove?.(confirming.id)}
+            >
+              {removing ? m.removing : m.remove}
+            </Button>
+          </>
+        ) : current ? (
+          <>
+            <Button variant="danger" disabled={busy} onClick={() => setConfirmId(current.id)}>
+              {m.removeFrom(provider)}
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={onClose}>
+              {t.close}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="ghost" disabled={busy} onClick={onClose}>
+              {t.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy || noBoard || loading || loadError}
+              aria-busy={creating || undefined}
+              onClick={() => onCreate?.()}
+            >
+              {creating ? m.creating : m.create}
+            </Button>
+          </>
+        )
+      }
+    >
+      <div className={styles.body}>
+        <p className={styles.lead}>{m.lead(provider)}</p>
+        <div className={styles.values}>
+          <p className={styles.note}>
+            {m.board}: <span className={styles.boardName}>{managed.board?.name ?? m.noBoardValue}</span>
+          </p>
+          <CopyValue label={t.urlLabel} value={config.url} />
+          <p className={styles.note}>{m.listensFor(managed.listensFor)}</p>
+          <p className={styles.status}>{current ? m.active(provider) : m.notCreated}</p>
+        </div>
+        {noBoard && <p className={styles.note}>{messages?.webhook_board_missing ?? m.reasons.webhook_board_missing}</p>}
+        {!managed.secretSet && (
+          <p className={styles.note}>{messages?.webhook_secret_missing ?? m.reasons.webhook_secret_missing}</p>
+        )}
+        {others.length > 0 && (
+          <>
+            <h3 className={styles.heading}>{m.otherBoards}</h3>
+            <ul className={styles.rows}>
+              {others.map((w) => (
+                <li key={w.id} className={styles.row}>
+                  <span className={styles.boardName}>{w.board.name}</span>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={busy}
+                    aria-label={m.removeOld(w.board.name)}
+                    onClick={() => setConfirmId(w.id)}
+                  >
+                    {m.remove}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {confirming && (
+          <Banner tone="warn" icon={<Icon name="warning" size={16} />}>
+            {confirming.current ? m.confirmCurrent(provider) : m.confirmOld(confirming.board.name)}
+          </Banner>
+        )}
+        {current && (
+          <p className={styles.event}>
+            {config.lastEventAt ? t.lastEvent(relativeTime(config.lastEventAt, now ?? new Date())) : t.noEvent}
+          </p>
+        )}
+        {loading && (
+          <div className={styles.busy} role="status" aria-busy="true" aria-label={t.loading}>
+            <Skeleton variant="block" height={52} />
+          </div>
+        )}
+        {alreadyDeleted && (
+          <Banner tone="warn" icon={<Icon name="warning" size={16} />} live="polite">
+            {m.alreadyDeleted(provider)}
+          </Banner>
+        )}
+        {removeError && (
+          <Banner tone="err" icon={<Icon name="warning" size={16} />} live="assertive">
+            {m.removeError}
+          </Banner>
+        )}
+        {createError && (
+          <Banner tone="err" icon={<Icon name="warning" size={16} />} live="assertive">
+            {reasonText(createError)}
+          </Banner>
+        )}
+        {loadError && (
+          <Banner
+            tone="err"
+            icon={<Icon name="warning" size={16} />}
+            live="assertive"
+            actions={
+              <Button size="sm" onClick={onRetry}>
+                {t.retry}
+              </Button>
+            }
+          >
+            {t.loadError}
+          </Banner>
+        )}
+      </div>
+    </Dialog>
+  );
 }
 
 function WebhookConfigBody({
@@ -169,9 +368,7 @@ function WebhookConfigBody({
             {t.loadError}
           </Banner>
         )}
-        {/* Placeholder until the managed body replaces it. */}
-        {config?.managed && <p className={styles.note}>Managed webhook: not implemented.</p>}
-        {config !== undefined && !config.managed && (
+        {config !== undefined && (
           <>
             <h3 className={styles.heading}>{t.putThese(provider)}</h3>
             <div className={styles.values}>

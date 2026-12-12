@@ -440,11 +440,11 @@ graph LR
 - Consumes: Task 4 props and stories.
 - Produces: one dialog; absent `config.managed` renders today's manual body unchanged; present renders the managed body from data with the spec's generic copy (`{displayName}` only). Replaces the Task 4 placeholder. The doc comment naming GitHub is reworded to a neutral example.
 
-- [ ] **Step 1: Write failing component cases** (managed only; existing cases unchanged): checking, check failed with Try again, not created with Create, Active read-only with Remove and Close, confirm with Cancel focused, old-board row with its own Remove while Create stays enabled, already deleted notice, no board, create refused, secret missing, unreachable and no answer, per-row busy and disabled, a plugin message replaces the generic text, a made-up provider name renders from data.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- WebhookConfigDialog`. Expected: FAIL.
-- [ ] **Step 3:** Implement the body; no provider id or name test anywhere.
-- [ ] **Step 4:** Run the same command plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(web): managed webhook body in the Configure webhook dialog`.
+- [x] **Step 1: Write failing component cases** (managed only; existing cases unchanged): checking, check failed with Try again, not created with Create, Active read-only with Remove and Close, confirm with Cancel focused, old-board row with its own Remove while Create stays enabled, already deleted notice, no board, create refused, secret missing, unreachable and no answer, per-row busy and disabled, a plugin message replaces the generic text, a made-up provider name renders from data.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- WebhookConfigDialog`. Expected: FAIL.
+- [x] **Step 3:** Implement the body; no provider id or name test anywhere.
+- [x] **Step 4:** Run the same command plus `pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `feat(web): managed webhook body in the Configure webhook dialog`.
 
 ### Task 15: ConnectDialog data-driven help
 
