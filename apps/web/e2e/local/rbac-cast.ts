@@ -164,7 +164,8 @@ async function setUpProject(
   orgId: string,
   repoPath: string,
 ): Promise<{ projectId: string; connectionId: string }> {
-  const project = await createFakeProject(who, { repoPath, triggerMode: 'webhook' });
+  // A name per repository: two projects both named `New project` match one row locator twice (strict mode).
+  const project = await createFakeProject(who, { repoPath, name: `Cast ${repoPath}`, triggerMode: 'webhook' });
   const connectionId = project.codeConnectionId ?? '';
   await setRunnerSize(who.api, project.id, CAST_RUNNER_SIZE);
   await seedProjectLimits(who.api, orgId, project.id, AMPLE_LIMITS);
