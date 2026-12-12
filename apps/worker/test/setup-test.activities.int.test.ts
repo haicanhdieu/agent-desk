@@ -465,7 +465,7 @@ describe('createSetupTestJob project env', () => {
     const secret = await kube.readSecret(name);
     expect(secret).toMatchObject({ E2E_SECRET: SECRET_A });
     expect(Object.keys(secret ?? {})).not.toContain('E2E_OTHER');
-    expect(Object.keys(await kube.podEnv(name))).not.toContain('E2E_OTHER');
+    expect(Object.keys((await kube.podEnv(name)) ?? {})).not.toContain('E2E_OTHER');
     expect(JSON.stringify(jobs)).not.toContain('E2E_OTHER');
     await acts.finalizeSetupTest(ref);
   });

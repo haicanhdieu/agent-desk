@@ -13,6 +13,18 @@ import { createTestApp, type TestApp } from './helpers/app';
 import { createOrg, inviteAndLogin, userIdOf } from './helpers/auth';
 import { DEVELOP_REPO, adoptConnection, freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
+// Plugins get the guarded fetch, which calls undici directly and not the global fetch: the Trello stand-in sits at that call.
+vi.mock('../../../packages/core/node_modules/undici', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../packages/core/node_modules/undici')>();
+  return {
+    ...actual,
+    fetch: ((input: Parameters<typeof actual.fetch>[0], init?: Parameters<typeof actual.fetch>[1]) =>
+      new URL(String(input)).hostname === 'api.trello.com'
+        ? trelloStandIn(input as URL, init as RequestInit)
+        : actual.fetch(input, init)) as typeof actual.fetch,
+  };
+});
+
 let t: TestApp;
 let alice: string;
 let projectId: string;
@@ -1367,7 +1379,8 @@ describe('Trello board on the intake route (managed webhook)', () => {
           orgId,
           provider: 'trello',
           capabilities: { code: false, board: true },
-          externalId: `${MEMBER.slice(0, -2)}${String(n).padStart(2, '0')}`,
+          // Never the commenter's own id (MEMBER): the desk's own account is told apart by that id.
+          externalId: `${MEMBER.slice(0, -2)}${String(n + 1).padStart(2, '0')}`,
           accountName: 'jdoe',
           config: { method: 'key' },
           linkedByUserId: aliceUserId,

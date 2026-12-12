@@ -69,13 +69,13 @@ function handleFromEmail(email: string): string {
 }
 
 /** The account row without the provider's access, refresh and id tokens. */
-function withoutProviderTokens<T extends object>(row: T): T {
-  const copy: Record<string, unknown> = { ...row };
-  for (const key of ['accessToken', 'refreshToken', 'idToken']) {
-    if (key in copy) copy[key] = null;
-  }
-  // Same shape as the input: only token values change, to null.
-  return copy as T;
+function withoutProviderTokens<T extends Record<string, unknown>>(row: T): T {
+  return {
+    ...row,
+    ...Object.fromEntries(
+      ['accessToken', 'refreshToken', 'idToken'].filter((key) => key in row).map((key) => [key, null]),
+    ),
+  };
 }
 
 /**

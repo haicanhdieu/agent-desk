@@ -142,7 +142,10 @@ async function fill(base: string, runId: string, n: number): Promise<Client[]> {
 
 /** The close code, or 'attached' when the socket was let in (it would never close on its own). */
 const verdict = (c: Client): Promise<number | 'attached'> =>
-  Promise.race([c.closed, c.attached.then((ok) => (ok ? ('attached' as const) : c.closed))]);
+  Promise.race([
+    c.closed,
+    c.attached.then(async (ok): Promise<number | 'attached'> => (ok ? 'attached' : await c.closed)),
+  ]);
 
 const closeAll = async (cs: Client[]): Promise<void> => {
   for (const c of cs) c.ws.close();
