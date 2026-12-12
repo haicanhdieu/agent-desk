@@ -378,7 +378,7 @@ async function pickMode(
 // ---- BR-5 and BR-6: a refused Webhook is still offered; Polling is the default ----
 
 test.describe('BR-5: Webhook stays offered after a refusal', () => {
-  test('TC-5.2: after a refused Webhook save on the repository, Webhook is still offered with the last failure', async () => {
+  test('TC-5.2: after a refused Webhook save on the repository (webhook not configured), Webhook is still offered and Polling stays checked', async () => {
     const { page } = w();
     const account = randomInt(100_000, 999_999);
     const { projectId } = await createProjectWith(page, {
@@ -387,17 +387,16 @@ test.describe('BR-5: Webhook stays offered after a refusal', () => {
       board: { path: BOARD_PATH },
     });
     projectIds.push(projectId);
-    await scriptWebhookOutcome(page, `fake-${account}`, 'skipped:no_permission');
+    // No webhook is configured on the connection (ADR-0053), so the save is refused.
     const refused = await page.request.patch(`/api/projects/${projectId}`, { data: { codeTriggerMode: 'webhook' } });
-    expect(refused.status(), await refused.text()).toBe(400);
+    const refusedBody = await refused.text();
+    expect(refused.status(), refusedBody).toBe(400);
+    expect(refusedBody).toContain('webhook_not_configured');
 
     await openDesk(projectId);
     await expect(modeRadio(page, 'Webhook', 'Repository trigger mode')).toBeVisible();
     await expect(modeRadio(page, 'Polling', 'Repository trigger mode')).toHaveAttribute('aria-checked', 'true');
-    await expect(
-      page.getByText('Last webhook setup failed: the account cannot add webhooks to this repository.'),
-    ).toBeVisible();
-    await expect(page.getByText('Reconnect with an account that can, or use Polling.')).toBeVisible();
+    await expect(page.getByText('Last webhook setup failed', { exact: false })).toHaveCount(0);
   });
 });
 

@@ -577,7 +577,9 @@ async function startWizard(page: Page): Promise<string> {
     board: { connection, path: REPO },
   });
   await openAgentStepOfNewProject(page, handle, projectId);
-  // A new project polls by default; the specs built on this wizard deliver webhooks, so its one connection is saved Webhook.
+  // A new project polls by default; the specs built on this wizard deliver webhooks, so its one connection is saved Webhook,
+  // which the API accepts only once the connection's webhook is configured (BR-11).
+  await configureFakeWebhook(page.request, projectId, connection);
   await ok(
     await page.request.patch(`/api/projects/${projectId}`, { data: { triggerMode: 'webhook' } }),
     200,
