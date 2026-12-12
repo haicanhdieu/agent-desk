@@ -574,9 +574,9 @@ graph LR
 
 Covers (mock only): BR-2 (TC-2.1 to 2.3), BR-5 (TC-5.1 to 5.5), BR-27 (TC-27.1 to 27.5), BR-30 (TC-30.1, 30.2), BR-36 (TC-36.1 to 36.3), BR-37 (TC-37.1 to 37.3), BR-38 (TC-38.1 to 38.3), tall dialog on a phone viewport (footer reachable), and in `project-connections.spec.ts` BR-23 (TC-23.1 to 23.3) plus changed fields. BR-11, BR-14, BR-18, BR-21, BR-22, BR-25, BR-31 to BR-34 are "Not e2e" and proved by Tasks 10 to 13. Q1 to Q3 of the spec: assert an error on the named field, a warning naming Switch to polling, and an unreachable Connections page, as the spec says.
 
-- [ ] **Step 1:** Write the specs with literal titles starting `TC-<n.m>` and a fixed viewport for the tall case.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then only these specs: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connect-provider-help.spec.ts e2e/mock/connect-methods.spec.ts e2e/mock/project-connections.spec.ts`. Expected: PASS. **Skip local e2e verification; run no `e2e/local` spec.**
-- [ ] **Step 3:** Commit `test(web): mock e2e for the connect dialog help and confirmations`.
+- [x] **Step 1:** Write the specs with literal titles starting `TC-<n.m>` and a fixed viewport for the tall case.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web exec vite build --mode mock`, then only these specs: `pnpm --filter @agentdesk/web exec playwright test e2e/mock/connect-provider-help.spec.ts e2e/mock/connect-methods.spec.ts e2e/mock/project-connections.spec.ts`. Expected: PASS. **Skip local e2e verification; run no `e2e/local` spec.**
+- [x] **Step 3:** Commit `test(web): mock e2e for the connect dialog help and confirmations`.
 
 ### Task 21: Mock e2e, managed webhook dialog
 

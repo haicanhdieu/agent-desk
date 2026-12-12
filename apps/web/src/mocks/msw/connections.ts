@@ -434,6 +434,10 @@ export const StoredProjectConnectionsScenario = z.enum([
   'webhook-ready',
   'webhook-not-ready',
   'webhook-trello',
+  'managed-board',
+  'managed-board-webhook-mode',
+  'managed-board-no-board',
+  'managed-board-needs-reconnect',
 ]) satisfies z.ZodType<ProjectConnectionsScenario>;
 
 /** The org's connections in each scenario; each replaces what the org had so the pickers list exactly these. */

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { projectConnectionItems } from '../../src/mocks/dto/connections';
 import { providersByType, providerFixtures } from '../../src/mocks/dto/providers';
+import { MANAGED_WEBHOOK_SCENARIO_KEY, type ManagedWebhookScenario } from '../../src/mocks/msw/connections';
 import {
   INVOICER_API,
   ORG,
@@ -579,6 +580,196 @@ test.describe('BR-48: Clear keeps the connection', () => {
     await page.getByRole('link', { name: 'Connections', exact: true }).first().click();
     await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toBeVisible();
     await expect(rowOf(page, 'Jira')).toContainText('Used for: Not used');
+  });
+});
+
+/*
+ * trello-connect-flow, mocked: the Trello-like managed provider (src/mocks/dto/providers.ts `trelloManaged`) and what
+ * Trello answers (src/mocks/msw/connections.ts `ManagedWebhookScenario`). The scenario is chosen before the page loads;
+ * the project scenarios `managed-board*` put its connection on the board "Roadmap".
+ */
+async function useManagedWebhook(page: Page, scenario: ManagedWebhookScenario = {}): Promise<void> {
+  await page.addInitScript(
+    ([key, value]) => {
+      sessionStorage.setItem(key, value);
+    },
+    [MANAGED_WEBHOOK_SCENARIO_KEY, JSON.stringify(scenario)] as const,
+  );
+}
+
+test.describe('BR-23: a connection with no key of its own', () => {
+  test('TC-23.1: a Trello connection with no key of its own shows Needs reconnect', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board-needs-reconnect');
+    await useManagedWebhook(page);
+    await openConnections(page);
+
+    await expect(rowOf(page, 'Trello')).toContainText('Needs reconnect');
+  });
+
+  test('TC-23.2: a Trello connection with its key and token shows Working, not Needs reconnect', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page);
+    await openConnections(page);
+
+    await expect(rowOf(page, 'Trello')).toContainText('Working');
+    await expect(rowOf(page, 'Trello')).not.toContainText('Needs reconnect');
+  });
+
+  test('TC-23.3: Reconnect on that row opens the dialog with three empty fields', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board-needs-reconnect');
+    await useManagedWebhook(page);
+    await openConnections(page);
+    await rowOf(page, 'Trello').getByRole('button', { name: 'Reconnect', exact: true }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    await expect(dialog).toBeVisible();
+    for (const label of ['API key', 'API secret', 'API token']) {
+      await expect(dialog.getByLabel(label, { exact: true })).toHaveValue('');
+    }
+  });
+});
+
+test.describe('BR-30: the webhook status check fails', () => {
+  test('TC-30.1: the dialog shows a load error with Try again, never Not created', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, { status: 'read-fails' });
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page, 'Trello'), 'Trello');
+
+    await expect(dialog.getByText('Could not check the webhook at Trello.')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(dialog.getByText('Not created')).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Create webhook' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: /Remove/ })).toHaveCount(0);
+  });
+
+  test('TC-30.2: Try again after Trello recovers shows Not created with Create webhook', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, { status: 'read-fails' });
+    await openConnections(page);
+    const dialog = await openWebhookDialog(page, rowOf(page, 'Trello'), 'Trello');
+    await dialog.getByRole('button', { name: 'Try again' }).click();
+
+    await expect(dialog.getByText('Not created')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Create webhook' })).toBeVisible();
+  });
+});
+
+test.describe('BR-36: Reconnect warns that new credentials remove the webhook', () => {
+  const NOTE =
+    'New credentials remove the webhook and set the board to Polling. Create it again with Configure webhook. If the old credentials no longer work, delete the old webhook at Trello.';
+
+  async function openReconnect(page: Page): Promise<Locator> {
+    await openConnections(page);
+    await rowOf(page, 'Trello').getByRole('button', { name: 'Actions for Trello connection' }).click();
+    await page.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
+
+  test('TC-36.1: with a webhook on the current board, the note shows before submit', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, { status: 'active' });
+    const dialog = await openReconnect(page);
+
+    await expect(dialog.getByText(NOTE)).toBeVisible();
+  });
+
+  test('TC-36.2: with no webhook, the note is not shown', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, { status: 'none' });
+    const dialog = await openReconnect(page);
+
+    await expect(dialog.getByLabel('API key', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/New credentials remove the webhook/)).toHaveCount(0);
+  });
+
+  test('TC-36.3: the Connect dialog of a first connection shows no reconnect note', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'no-plugin');
+    await useManagedWebhook(page, { status: 'active' });
+    await openConnections(page);
+    const card = availableRegion(page)
+      .getByRole('listitem')
+      .filter({ has: page.getByText('Trello', { exact: true }) })
+      .last();
+    await card.getByRole('button', { name: 'Connect' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Connect Trello' });
+
+    await expect(dialog.getByLabel('API key', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/New credentials remove the webhook/)).toHaveCount(0);
+  });
+});
+
+test.describe('BR-37: clearing the board names the webhook that stays', () => {
+  const NOTE = 'The webhook stays at Trello. Remove it with Configure webhook on Connections.';
+
+  async function pressClear(page: Page): Promise<Locator> {
+    await openConnections(page);
+    await goToRepoBoard(page);
+    await section(page, 'Board').getByRole('button', { name: 'Clear' }).click();
+    const confirm = page.getByRole('dialog', { name: 'Clear the board?' });
+    await expect(confirm).toBeVisible();
+    return confirm;
+  }
+
+  test('TC-37.1: with a webhook on the current board, the confirmation includes the note', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, { status: 'active' });
+    const confirm = await pressClear(page);
+
+    await expect(confirm.getByText(NOTE)).toBeVisible();
+  });
+
+  test('TC-37.2: with no webhook, the confirmation has no such note', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, { status: 'none' });
+    const confirm = await pressClear(page);
+
+    await expect(confirm.getByText('The connection stays on Connections.')).toBeVisible();
+    await expect(confirm.getByText(NOTE)).toHaveCount(0);
+  });
+
+  test('TC-37.3: Cancel leaves the board picked', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, { status: 'active' });
+    const confirm = await pressClear(page);
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+
+    await expect(confirm).toHaveCount(0);
+    await expect(section(page, 'Board').getByText('Roadmap')).toBeVisible();
+  });
+});
+
+test.describe('BR-38: the Disconnect confirmation names the webhook', () => {
+  const NOTE = 'Agent Desk also removes its webhook from Trello. If Trello cannot be reached, delete it there.';
+
+  test('TC-38.1: a connection whose provider manages the webhook says it is removed too', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, { status: 'active' });
+    await openConnections(page);
+    const dialog = await openDisconnect(page, rowOf(page, 'Trello'), 'Trello');
+
+    await expect(dialog.getByText(NOTE)).toBeVisible();
+  });
+
+  test('TC-38.2: a provider with a manual webhook has no such note', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'webhook-trello');
+    await openConnections(page);
+    const dialog = await openDisconnect(page, rowOf(page, 'Trello'), 'Trello');
+
+    await expect(dialog.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible();
+    await expect(dialog.getByText(/also removes its webhook/)).toHaveCount(0);
+  });
+
+  test('TC-38.3: confirming Disconnect removes the connection from the list', async ({ page }) => {
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, { status: 'active' });
+    await openConnections(page);
+    const dialog = await openDisconnect(page, rowOf(page, 'Trello'), 'Trello');
+    await dialog.getByRole('button', { name: 'Disconnect', exact: true }).click();
+
+    await expect(rowOf(page, 'Trello')).toHaveCount(0);
   });
 });
 
