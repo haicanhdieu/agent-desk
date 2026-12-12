@@ -6,7 +6,7 @@
 # default claude), RESUME_NOTE (optional, resume only: untrusted ticket text; written to $HOME/.agentdesk/resume-note.txt and never put in a command line, the first prompt is a fixed frame that names the file),
 # AGENT_CREDENTIAL_FILE (optional secret, a pasted credentials file; only prepare.sh of the kind reads it, then it is unset),
 # AGENT_CREDENTIAL_VERSION (optional, non-secret), AGENT_MODEL (optional, passed to the agent as --model), ANTHROPIC_BASE_URL (optional custom API
-# address, only its origin is printed), and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
+# address, only its origin is printed; resolved again at pod start and refused when non-public, exit 80), and CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. AGENTDESK_REPO_DIR, AGENTDESK_LIB_DIR,
 # AGENTDESK_HOME_SKEL and AGENTDESK_RUN_DIR (default /run/agentdesk, the in-memory volume that holds the `stop` and
 # `agent-exit` files) are test seams. Untrusted values are only ever expanded as quoted values, never evaluated.
 # No `set -x`: the clone URL is a secret.
@@ -73,6 +73,17 @@ if [ "${RUN_MODE:-}" != setup_test ]; then
   printf 'agentdesk: agent %s model %s effort %s endpoint %s\n' "$AGENT_DIR" "${launch_model//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
     "${launch_effort//[!A-Za-z0-9._:\/@+\[\]-]/?}" \
     "${launch_endpoint//[!A-Za-z0-9._:\/@+\[\]-]/?}"
+
+  # Pod-start check of the custom API address (all agents; fresh and resume): the name is resolved again here and the
+  # agent is not started when it points at a private, loopback, link-local or other non-public address. The address goes
+  # to the helper in the environment, never in argv, and is never printed. A missing or failing helper refuses too.
+  # A name can change its answer after this check (DNS rebinding); only an egress rule on the pod closes that window.
+  if [ -n "$endpoint_url" ]; then
+    if ! AGENTDESK_GUARD_URL="$endpoint_url" node "$LIB_DIR/agents/endpoint-guard.mjs" </dev/null; then
+      echo 'agentdesk: agent address refused (not a public address)'
+      exit 80
+    fi
+  fi
 fi
 
 # Helpers for the optional agents/<kind>/prepare.sh (sourced below, after the launch line; its output is discarded).

@@ -35,6 +35,7 @@ export async function runEntrypoint(
     AGENTDESK_RUN_DIR: join(dir, 'run'), // the stop and agent-exit files; a test passes its own to pre-create them
     REPO_CLONE_URL: 'https://example.invalid/o/r.git',
     PROMPT: 'do the thing',
+    AGENTDESK_GUARD_RESOLVE: JSON.stringify({ '*': ['93.184.216.34'] }), // every name resolves to a public address: no DNS
     ...env,
   };
   const { stdout, exitCode } = await new Promise<{ stdout: string; exitCode: number }>((resolve, reject) => {

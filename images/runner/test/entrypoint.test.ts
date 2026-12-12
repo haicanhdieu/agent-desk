@@ -1151,6 +1151,8 @@ describe('entrypoint kind-driven agent files (BR-52, BR-68)', () => {
       if (name !== 'agents' && name !== 'node_modules' && name !== 'test')
         symlinkSync(join(root, name), join(lib, name));
     }
+    mkdirSync(join(lib, 'agents'), { recursive: true });
+    symlinkSync(join(root, 'agents', 'endpoint-guard.mjs'), join(lib, 'agents', 'endpoint-guard.mjs'));
     for (const [kind, files] of Object.entries(kinds)) {
       mkdirSync(join(lib, 'agents', kind), { recursive: true });
       for (const [name, content] of Object.entries(files)) writeFileSync(join(lib, 'agents', kind, name), content);
