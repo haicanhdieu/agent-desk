@@ -242,9 +242,9 @@ graph LR
 
 **Blocker from the spec ("Storybook first"):** Tasks 15, 16, 17 and 18 do not start before this task is merged.
 
-- [ ] **Step 1:** Add stories: ConnectDialog (origin, help, link absent with hint, link after key, refused field, refused banner, unreachable, reconnect note, saving, made-up "Acme Board" without help), DisconnectDialog (managed disconnect, clear), Dialog (tall, scrolling body with fixed footer), connections screen (needs reconnect row, managed provider).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS.
-- [ ] **Step 3:** Commit `docs(web): connect and disconnect dialog stories`.
+- [x] **Step 1:** Add stories: ConnectDialog (origin, help, link absent with hint, link after key, refused field, refused banner, unreachable, reconnect note, saving, made-up "Acme Board" without help), DisconnectDialog (managed disconnect, clear), Dialog (tall, scrolling body with fixed footer), connections screen (needs reconnect row, managed provider).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS.
+- [x] **Step 3:** Commit `docs(web): connect and disconnect dialog stories`.
 
 ### Task 6: Trello plugin, connect flow and per-project credentials
 

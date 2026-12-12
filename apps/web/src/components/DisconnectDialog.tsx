@@ -20,6 +20,10 @@ export interface DisconnectDialogProps {
   busy: boolean;
   /** The server refused with 409: runs are still in progress. */
   refusal?: { runsInProgress: number; runsHref: string };
+  /** The provider's webhook is managed by Agent Desk: it is removed with the connection or section. */
+  managedWebhook?: boolean;
+  /** Which note set to show; `mode` still decides the dialog's title and actions. */
+  variant?: 'disconnect' | 'clear';
   onConfirm: () => void;
   onCancel: () => void;
 }

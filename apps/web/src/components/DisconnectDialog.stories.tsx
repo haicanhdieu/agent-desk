@@ -34,6 +34,12 @@ export const Board: Story = { args: { provider: 'Jira', serves: { code: false, b
 export const NotUsed: Story = { args: { serves: { code: false, board: false } } };
 /** A cleared section was in Webhook mode: the old hook stays at the provider. */
 export const WithWebhookNote: Story = { args: { webhookNote: true } };
+/** A managed provider: Agent Desk removes its own webhook when the connection goes. */
+export const ManagedDisconnect: Story = { args: { provider: 'Trello', managedWebhook: true, variant: 'disconnect' } };
+/** Clearing a section of a managed provider. */
+export const ManagedClear: Story = {
+  args: { mode: 'clear', side: 'board', provider: 'Trello', managedWebhook: true, variant: 'clear' },
+};
 /** The webhook-mode read has not settled: Disconnect waits. */
 export const CheckingWebhook: Story = { args: { webhookCheck: 'checking' } };
 /** The webhook-mode read failed: an error, and Disconnect stays off. */

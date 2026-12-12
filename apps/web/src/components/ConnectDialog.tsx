@@ -25,6 +25,12 @@ export interface ConnectDialogProps {
   /** A redirect method: the person goes to the provider, with the setup fields the method declares (none: `{}`). */
   onStart: (start: ConnectStart) => void;
   onClose: () => void;
+  /** The connection being reconnected has a webhook at the provider: a note says it stays. */
+  webhookConfigured?: boolean;
+  /** The field key the provider refused, so its message sits on that field. */
+  refusedField?: string;
+  /** Why the request failed as a whole: the provider refused, could not be reached, or something else. */
+  error?: 'refused' | 'unavailable' | 'other';
   /** Stories only: text typed already. Secret fields never take a starting value. */
   initialFields?: Record<string, string>;
   /** Stories only: the method the dialog opens on (and, for a method with fields, the step with its fields). */
