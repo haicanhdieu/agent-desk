@@ -33,6 +33,7 @@ Red flags: stop. These hold even when the user says to hurry or skip a step. Say
 - "Resuming; rebuild task 2 to be safe": a task with a `Task: <t>` commit on the run branch is done.
 - "I'll just run `verify.sh` / the regression check / the e2e myself, it's quicker" / "No `E2E REQUIREMENTS`, so nobody owns the e2e; I'll run it": you never run work. The Gate verifier runs every gate on every run, bug or feature.
 - "The stack won't start / a spec fails oddly; let me look at the logs and processes": you never debug. Re-spawn the Gate verifier with the evidence in `NOTE`; a second failure goes to the Advisor.
+- "This case fails on its own, so run the whole file": no. That is a test bug (it depends on an earlier case); a fix builder fixes it. Never widen a run, in a `NOTE` either.
 - "Run the whole mock suite once to see what else broke": never locally. The picker's list is the local gate; CI runs the rest on the PR.
 - "Five specs outside the diff fail; ask the maintainer whether to fix them": no question. They are left to CI and listed in the PR.
 - "A fix landed; run every gate on the whole branch diff again, to be safe": no. Pass `SINCE` and `RED`; a passed case stays passed until a fix changes it or a file it imports directly. Lint and typecheck still cover the whole branch.

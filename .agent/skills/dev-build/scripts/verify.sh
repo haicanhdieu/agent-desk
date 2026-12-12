@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # One-shot verification for a branch: fix once, then lint / typecheck / tests per touched
-# package. Lint and typecheck cover every package the branch touches. The tests are the files select-tests.mjs picks
-# for the change (the changed tests, the tests beside a changed file, the tests that import it directly, one import
-# level; never `vitest --changed`, never a whole package), so a run costs seconds. Remote CI runs everything and is the
-# backstop.
+# package. Lint and typecheck cover every package the branch touches. The tests are the cases select-tests.mjs picks for
+# the change, run with their files and a -t pattern (never a whole file or package, never `vitest --changed`), so a run
+# costs seconds. Remote CI runs everything and is the backstop.
 #
 #   verify.sh <worktree> <base> [--since <sha>] [--red <file>] [--e2e-ids <file>...]
 #
 # <base> is origin/main. --since <sha> scopes the tests to the fix (the head of the last gate result); a sha that is
-# not an ancestor of HEAD falls back to the branch scope. --red lists test files that were red or had no result: they
-# always run. Nothing selected for a class starts no test process. Never a full suite: the runner's resources are capped.
+# not an ancestor of HEAD falls back to the branch scope. --red lists cases ("<file>::<title>") that were red or had no
+# result: they always run. Nothing selected for a class starts no test process. Never a full suite: the runner's resources are capped.
 # Prints SCOPE, the picker's list, one COMMAND / EXIT / OUTPUT block per command, a TIMING line per job and a final
 # VERIFY line; exit 0 only if all pass. On exit it appends one row to <git dir>/dev-build/gates.tsv (a killed run
 # writes none: that is the signal "no result").
@@ -89,10 +88,9 @@ pick=(node "$lib/select-tests.mjs" . "$base")
 jobs=$("${pick[@]}" --format jobs) || { echo "FAIL: the test picker failed"; fail=1; jobs=''; }
 
 want_int=no
-while IFS='|' read -r cls dir tfiles; do
-  [ -n "$tfiles" ] || continue
-  n=$(printf '%s\n' $tfiles | wc -l | tr -d ' ')
-  case $cls in unit) sel_unit=$((sel_unit + n)) ;; int) want_int=yes; sel_int=$((sel_int + n)) ;; esac
+while IFS='|' read -r cls dir job; do
+  [ -n "$job" ] || continue
+  case $cls in unit) sel_unit=$((sel_unit + 1)) ;; int) want_int=yes; sel_int=$((sel_int + 1)) ;; esac
 done <<JOBS
 $jobs
 JOBS
@@ -101,6 +99,8 @@ if [ "$want_int" = yes ] && [ "$runner_pod" = no ] && ! docker ps >/dev/null 2>&
   echo "FAIL: integration tests needed but no container engine is running (unavailable, not passed)"
   fail=1; want_int=no
 fi
+
+. "$lib/jobs.sh" # job_files, job_pattern, test_groups
 
 # 3. Build the job lists. Light jobs (lint, typecheck) run CHECK_CONCURRENCY at a time (1 in a run pod, else 2; VERIFY_MAX_PARALLEL overrides), not all at once: each is a
 #    memory-heavy node process. Test jobs then run one at a time: several jsdom/vitest suites
@@ -117,23 +117,23 @@ done
 if printf '%s\n' "$files" | grep -q '^scripts/'; then
   light+=("scripts.typecheck|pnpm typecheck")
 fi
-while IFS='|' read -r cls dir tfiles; do
-  case $cls in unit) suffix=test ;; int) [ "$want_int" = yes ] || continue; suffix=testint ;; *) continue ;; esac
-  [ -n "$tfiles" ] || continue # never an empty file list: `vitest run` without a file is the whole package
+while IFS='|' read -r cls dir id; do
+  [ -n "$dir" ] || continue
+  [ "$cls" = unit ] || [ "$want_int" = yes ] || continue
   if [ "$dir" = scripts ]; then
-    rel=$(printf '%s\n' $tfiles | sed 's#^scripts/##' | tr '\n' ' ')
-    tests+=("scripts.$suffix|pnpm exec vitest run --root scripts $rel")
+    tests+=("$id|pnpm exec vitest run --root scripts $(job_files "$cls" "$dir")")
   else
-    rel=$(printf '%s\n' $tfiles | sed "s#^$dir/##" | tr '\n' ' ')
-    tests+=("${dir//\//_}.$suffix|pnpm --filter $(pkgname "$dir") exec vitest run $rel--passWithNoTests")
+    tests+=("$id|pnpm --filter $(pkgname "$dir") exec vitest run $(job_files "$cls" "$dir") --passWithNoTests")
   fi
+  job_pattern "$cls" "$dir" >"$out/$id.t"
 done <<JOBS
-$jobs
+$(test_groups unit int)
 JOBS
 
-exec_job() { # exec_job "<id>|<command>"  (command is split on spaces; no quoting needed)
-  local id=${1%%|*} cmd=${1#*|} t0=$SECONDS
-  set -f; $cmd >"$out/$id.log" 2>&1; echo $? >"$out/$id.rc"; set +f
+exec_job() { # exec_job "<id>|<command>"  (command is split on spaces; the -t pattern comes from $out/<id>.t)
+  local id=${1%%|*} cmd=${1#*|} t0=$SECONDS t=()
+  [ ! -f "$out/$id.t" ] || t=(-t "$(cat "$out/$id.t")")
+  set -f; $cmd ${t[@]+"${t[@]}"} >"$out/$id.log" 2>&1; echo $? >"$out/$id.rc"; set +f
   echo $((SECONDS - t0)) >"$out/$id.sec"
 }
 max_parallel=${VERIFY_MAX_PARALLEL:-${CHECK_CONCURRENCY:-2}}; started=0
@@ -147,6 +147,7 @@ for j in ${tests[@]+"${tests[@]}"}; do exec_job "$j"; done
 
 for j in ${light[@]+"${light[@]}"} ${tests[@]+"${tests[@]}"}; do
   id=${j%%|*}; cmd=${j#*|}; rc=$(cat "$out/$id.rc" 2>/dev/null || echo 1)
+  [ ! -f "$out/$id.t" ] || cmd="$cmd -t \"$(cat "$out/$id.t")\""
   echo "COMMAND: $cmd"; echo "EXIT: $rc"; echo "OUTPUT (last 20 lines):"; tail -20 "$out/$id.log"
   [ "$rc" -eq 0 ] || fail=1
 done

@@ -42,6 +42,10 @@ const picked = (base: string, ...extra: string[]): string[] =>
     .filter((l) => l.startsWith('  '))
     .map((l) => l.trim().replace(/\s+\[.*\]$/, ''));
 
+/** A test file with one case per title; `body` is what each case does. */
+const cases = (body: string, ...titles: string[]): string =>
+  titles.map((t) => `it('${t}', () => { ${body} });\n`).join('');
+
 const PKG = { 'packages/a/package.json': '{"name":"@t/a","exports":{".":"./src/index.ts","./sub":"./src/sub.ts"}}' };
 
 beforeEach(() => {
@@ -57,22 +61,119 @@ afterEach(() => {
 describe('select-tests.mjs', () => {
   it('selects changed test files by class and not a deleted one', () => {
     const base = branch(
-      { 'packages/a/src/gone.test.ts': 'a' },
-      { 'packages/a/src/x.test.ts': 'a', 'packages/a/test/y.int.test.ts': 'b' },
+      { 'packages/a/src/gone.test.ts': cases('a', 'gone') },
+      { 'packages/a/src/x.test.ts': cases('a', 'x'), 'packages/a/test/y.int.test.ts': cases('b', 'y') },
     );
     sh('git rm -q packages/a/src/gone.test.ts && git commit -q -m rm');
     const out = run(base).stdout;
     expect(out).toContain('SELECTED unit packages/a: 1');
     expect(out).toContain('SELECTED int packages/a: 1');
-    expect(picked(base)).toEqual(['packages/a/src/x.test.ts', 'packages/a/test/y.int.test.ts']);
+    expect(picked(base)).toEqual(['packages/a/src/x.test.ts::x (line 1)', 'packages/a/test/y.int.test.ts::y (line 1)']);
+  });
+
+  it('selects only the unit cases the diff touches, never the whole test file', () => {
+    const before = cases('a()', 'first', 'second', 'third');
+    const base = branch(
+      { 'packages/a/src/x.test.ts': before },
+      { 'packages/a/src/x.test.ts': before.replace("'second', () => { a()", "'second', () => { b()") },
+    );
+    expect(picked(base)).toEqual(['packages/a/src/x.test.ts::second (line 2)']);
+    expect(run(base, '--format', 'jobs').stdout.trim()).toBe('unit|packages/a|packages/a/src/x.test.ts::second$');
+  });
+
+  it('selects, in a test that imports a changed source, only the cases that use a changed export', () => {
+    const src = 'export function one() { return 1; }\nexport function two() { return 2; }\n';
+    const base = branch(
+      {
+        'packages/a/src/x.ts': src,
+        'packages/a/test/b.test.ts':
+          "import { one, two } from '../src/x';\n" + cases('one();', 'uses one') + cases('two();', 'uses two'),
+      },
+      { 'packages/a/src/x.ts': src.replace('return 2', 'return 3') },
+    );
+    expect(picked(base)).toEqual(['packages/a/test/b.test.ts::uses two (line 3)']);
+  });
+
+  it('joins the cases of one file into one -t pattern, and turns table and template titles into wildcards', () => {
+    const base = branch(
+      {},
+      {
+        'packages/a/src/x.test.ts': [
+          "it.each([['a', 1]])('%s maps to (%d)', () => {});",
+          'it(`row ${n} costs $5`, () => {});',
+          "it('says \\'no\\' \"twice\"', () => {});",
+          '',
+        ].join('\n'),
+      },
+    );
+    const [line] = run(base, '--format', 'jobs').stdout.trim().split('\n');
+    const pattern = (line ?? '').split('::')[1] ?? '';
+    const re = new RegExp(pattern);
+    expect(re.test('group a maps to (1)')).toBe(true);
+    expect(re.test('row 7 costs $5')).toBe(true);
+    expect(re.test(`says 'no' "twice"`)).toBe(true);
+    expect(re.test('some other case')).toBe(false);
+    expect(pattern).not.toMatch(/['"`]|\$\{|\$\(/); // safe to quote in a shell
+  });
+
+  it('reads cases from code only: test source held in strings, comments or a regex is not a case', () => {
+    const base = branch(
+      {},
+      {
+        'packages/a/src/x.test.ts': [
+          "// it('in a comment', () => {",
+          'const fixture = "it(\'in a string\', () => {";',
+          'const tpl = `test(\'in a template ${ one(")") }`;',
+          "const re = /it\\('in a regex/;",
+          "it('real', () => { run(\"it('nested\"); });",
+          '',
+        ].join('\n'),
+      },
+    );
+    expect(picked(base)).toEqual(['packages/a/src/x.test.ts::real (line 5)']);
+  });
+
+  it('adds the earlier cases of a serial group, which a later case depends on', () => {
+    const spec = [
+      "test('TC-0: alone', async () => {});",
+      "test.describe.serial('flow', () => {",
+      "  test('TC-1: create', async () => {});",
+      "  test('TC-2: use', async () => { await a(); });",
+      "  test('TC-3: delete', async () => {});",
+      '});',
+      '',
+    ].join('\n');
+    const base = branch(
+      { 'apps/web/e2e/mock/s.spec.ts': spec },
+      { 'apps/web/e2e/mock/s.spec.ts': spec.replace('await a();', 'await b();') },
+    );
+    expect(picked(base)).toEqual([
+      'apps/web/e2e/mock/s.spec.ts::TC-1: create (line 3)',
+      'apps/web/e2e/mock/s.spec.ts::TC-2: use (line 4)',
+    ]);
+  });
+
+  it('never turns a --red line without a case title into a whole-file run', () => {
+    const base = branch({ 'packages/a/src/x.test.ts': cases('a', 'x') }, { 'docs/n.md': 'n' });
+    const red = join(dir, 'red.txt');
+    writeFileSync(red, 'packages/a/src/x.test.ts\n');
+    expect(picked(base, '--red', red)).toEqual([]);
+    expect(run(base, '--red', red).stdout).toContain('UNCOVERED: packages/a/src/x.test.ts');
   });
 
   it('selects the test beside a changed source file, unit and integration', () => {
     const base = branch(
-      { 'packages/a/src/x.test.ts': 't', 'packages/a/src/x.int.test.ts': 't', 'packages/a/src/z.test.ts': 't' },
+      {
+        'packages/a/src/x.test.ts': cases('x;', 'unit'),
+        'packages/a/src/x.int.test.ts': cases('x;', 'int'),
+        'packages/a/src/z.test.ts': cases('x;', 'other'),
+      },
       { 'packages/a/src/x.ts': 'export const x = 1;' },
     );
-    expect(picked(base)).toEqual(['packages/a/src/x.test.ts', 'packages/a/src/x.int.test.ts']);
+    expect(picked(base)).toEqual([
+      'packages/a/src/x.test.ts::unit (line 1)',
+      'packages/a/src/x.int.test.ts::int (line 1)',
+    ]);
   });
 
   it('selects direct importers one level deep, not importers of importers', () => {
@@ -80,17 +181,17 @@ describe('select-tests.mjs', () => {
       {
         'packages/a/src/x.ts': 'export const x = 1;',
         'packages/a/src/mid.ts': "import { x } from './x';",
-        'packages/a/test/b.test.ts': "import { x } from '../src/x';",
-        'packages/a/test/c.test.ts': "import { m } from '../src/mid';",
-        'packages/a/test/d.test.ts': "import { x } from '../src/x.js';",
-        'packages/a/test/e.test.ts': "vi.mock('../src/x');",
+        'packages/a/test/b.test.ts': "import { x } from '../src/x';\n" + cases('x;', 'b'),
+        'packages/a/test/c.test.ts': "import { m } from '../src/mid';\n" + cases('x;', 'c'),
+        'packages/a/test/d.test.ts': "import { x } from '../src/x.js';\n" + cases('x;', 'd'),
+        'packages/a/test/e.test.ts': "vi.mock('../src/x');\n" + cases('x;', 'e'),
       },
       { 'packages/a/src/x.ts': 'export const x = 2;' },
     );
     expect(picked(base)).toEqual([
-      'packages/a/test/b.test.ts',
-      'packages/a/test/d.test.ts',
-      'packages/a/test/e.test.ts',
+      'packages/a/test/b.test.ts::b (line 2)',
+      'packages/a/test/d.test.ts::d (line 2)',
+      'packages/a/test/e.test.ts::e (line 2)',
     ]);
   });
 
@@ -100,18 +201,18 @@ describe('select-tests.mjs', () => {
         ...PKG,
         'packages/a/src/x/index.ts': 'export const x = 1;',
         'packages/a/src/sub.ts': 'export const s = 1;',
-        'packages/a/test/f.test.ts': "import { x } from '../src/x';",
+        'packages/a/test/f.test.ts': "import { x } from '../src/x';\n" + cases('x;', 'f'),
         'packages/a/tsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }',
-        'packages/a/test/g.test.ts': "import { x } from '@/x';",
+        'packages/a/test/g.test.ts': "import { x } from '@/x';\n" + cases('x;', 'g'),
         'packages/b/package.json': '{"name":"@t/b"}',
-        'packages/b/src/h.test.ts': "import { s } from '@t/a/sub';",
+        'packages/b/src/h.test.ts': "import { s } from '@t/a/sub';\n" + cases('s;', 'h'),
       },
       { 'packages/a/src/x/index.ts': 'export const x = 2;', 'packages/a/src/sub.ts': 'export const s = 2;' },
     );
     expect(picked(base)).toEqual([
-      'packages/a/test/f.test.ts',
-      'packages/a/test/g.test.ts',
-      'packages/b/src/h.test.ts',
+      'packages/a/test/f.test.ts::f (line 2)',
+      'packages/a/test/g.test.ts::g (line 2)',
+      'packages/b/src/h.test.ts::h (line 2)',
     ]);
   });
 
@@ -121,7 +222,7 @@ describe('select-tests.mjs', () => {
       'packages/a/src/index.ts': 'export * from "./inner";',
       'packages/a/src/inner.ts': 'export const i = 1;',
       'packages/b/package.json': '{"name":"@t/b"}',
-      'packages/b/src/r.test.ts': "import { i } from '@t/a';",
+      'packages/b/src/r.test.ts': "import { i } from '@t/a';\n" + cases('i;', 'r'),
     };
     const inner = branch(files, { 'packages/a/src/inner.ts': 'export const i = 2;' });
     expect(picked(inner)).toEqual([]);
@@ -133,11 +234,11 @@ describe('select-tests.mjs', () => {
         ...PKG,
         'packages/a/src/index.ts': 'export {};',
         'packages/b/package.json': '{"name":"@t/b"}',
-        'packages/b/src/r.test.ts': "import {} from '@t/a';",
+        'packages/b/src/r.test.ts': "import { e } from '@t/a';\n" + cases('e;', 'r'),
       },
       { 'packages/a/src/index.ts': 'export const e = 1;' },
     );
-    expect(picked(base)).toEqual(['packages/b/src/r.test.ts']);
+    expect(picked(base)).toEqual(['packages/b/src/r.test.ts::r (line 2)']);
   });
 
   const SPEC = [
@@ -213,17 +314,20 @@ describe('select-tests.mjs', () => {
     );
     expect(picked(base)).toEqual(['apps/web/e2e/local/a.spec.ts::TC-2.1: uses h (line 2)']);
     expect(run(base, '--format', 'jobs').stdout.trim()).toBe(
-      'e2e:local|apps/web|apps/web/e2e/local/a.spec.ts::TC-2.1: uses h',
+      'e2e:local|apps/web|apps/web/e2e/local/a.spec.ts::TC-2\\.1: uses h$',
     );
   });
 
   it('always selects what was red last time', () => {
-    const base = branch({ 'packages/a/src/x.test.ts': 't', 'apps/web/e2e/mock/s.spec.ts': SPEC }, { 'docs/n.md': 'n' });
+    const base = branch(
+      { 'packages/a/src/x.test.ts': cases('t', 'x'), 'apps/web/e2e/mock/s.spec.ts': SPEC },
+      { 'docs/n.md': 'n' },
+    );
     const red = join(dir, 'red.txt');
-    writeFileSync(red, 'packages/a/src/x.test.ts\napps/web/e2e/mock/s.spec.ts::TC-1.1: first\n');
+    writeFileSync(red, 'packages/a/src/x.test.ts::group > x\napps/web/e2e/mock/s.spec.ts::TC-1.1: first\n');
     expect(picked(base, '--red', red)).toEqual([
-      'packages/a/src/x.test.ts',
-      'apps/web/e2e/mock/s.spec.ts::TC-1.1: first',
+      'packages/a/src/x.test.ts::x (line 1)',
+      'apps/web/e2e/mock/s.spec.ts::TC-1.1: first (line 2)',
     ]);
     expect(run(base, '--red', red).stdout).toContain('[red last time]');
   });
@@ -254,10 +358,10 @@ describe('select-tests.mjs', () => {
 
   it('scopes to the fix with --since', () => {
     const base = commit({ 'README.md': 'x' }, 'base');
-    const first = commit({ 'packages/a/src/x.test.ts': 'a' }, 'one');
-    commit({ 'packages/a/src/y.test.ts': 'b' }, 'two');
-    expect(picked(base)).toEqual(['packages/a/src/x.test.ts', 'packages/a/src/y.test.ts']);
-    expect(picked(base, '--since', first)).toEqual(['packages/a/src/y.test.ts']);
+    const first = commit({ 'packages/a/src/x.test.ts': cases('a', 'x') }, 'one');
+    commit({ 'packages/a/src/y.test.ts': cases('b', 'y') }, 'two');
+    expect(picked(base)).toEqual(['packages/a/src/x.test.ts::x (line 1)', 'packages/a/src/y.test.ts::y (line 1)']);
+    expect(picked(base, '--since', first)).toEqual(['packages/a/src/y.test.ts::y (line 1)']);
   });
 
   it('prints 0 selected for a docs-only diff, no file lines, no jobs, exit 0', () => {
@@ -287,32 +391,38 @@ describe('select-tests.mjs', () => {
 
   it('selects the scripts tests that name a changed shell script', () => {
     const base = branch(
-      { 'scripts/foo-sh.test.ts': "run('foo.sh')", 'scripts/bar.test.ts': 'nothing' },
+      {
+        'scripts/foo-sh.test.ts': cases("run('foo.sh')", 'runs foo') + cases('nothing', 'other'),
+        'scripts/bar.test.ts': cases('nothing', 'bar'),
+      },
       { 'scripts/foo.sh': '#!/bin/sh' },
     );
-    expect(picked(base)).toEqual(['scripts/foo-sh.test.ts']);
+    expect(picked(base)).toEqual(['scripts/foo-sh.test.ts::runs foo (line 1)']);
   });
 
   it('prints the same list on every run', () => {
     const base = branch(
       {
-        'packages/a/src/x.ts': '1',
-        'packages/a/test/b.test.ts': "import '../src/x';",
-        'packages/a/test/c.test.ts': "import '../src/x';",
+        'packages/a/src/x.ts': 'export const x = 1;',
+        'packages/a/test/b.test.ts': "import { x } from '../src/x';\n" + cases('x;', 'b'),
+        'packages/a/test/c.test.ts': "import { x } from '../src/x';\n" + cases('x;', 'c'),
       },
-      { 'packages/a/src/x.ts': '2', 'packages/a/src/q.test.ts': 'q' },
+      { 'packages/a/src/x.ts': 'export const x = 2;', 'packages/a/src/q.test.ts': cases('q', 'q') },
     );
     expect(run(base).stdout).toBe(run(base).stdout);
   });
 
   it('prints one job line per class and package, and one per e2e case', () => {
     const base = branch(
-      { 'packages/a/src/x.test.ts': 't', 'apps/web/e2e/mock/s.spec.ts': SPEC },
-      { 'packages/a/src/x.test.ts': 'u', 'apps/web/e2e/mock/s.spec.ts': SPEC.replace('await b();', 'await c();') },
+      { 'packages/a/src/x.test.ts': cases('t', 'one', 'two'), 'apps/web/e2e/mock/s.spec.ts': SPEC },
+      {
+        'packages/a/src/x.test.ts': cases('u', 'one', 'two'),
+        'apps/web/e2e/mock/s.spec.ts': SPEC.replace('await b();', 'await c();'),
+      },
     );
     expect(run(base, '--format', 'jobs').stdout.trim().split('\n')).toEqual([
-      'unit|packages/a|packages/a/src/x.test.ts',
-      'e2e:mock|apps/web|apps/web/e2e/mock/s.spec.ts::TC-1.2: second',
+      'unit|packages/a|packages/a/src/x.test.ts::(one|two)$',
+      'e2e:mock|apps/web|apps/web/e2e/mock/s.spec.ts::TC-1\\.2: second$',
     ]);
   });
 

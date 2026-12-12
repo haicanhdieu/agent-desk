@@ -8,9 +8,11 @@ The truth for each failure is the requirement. With {E2E_FILES} not `none`, that
 
 Code tools: Serena check, mandatory before any code work: its tools may be deferred and invisible in your tool list, so "I don't see it" proves nothing. Run `ToolSearch` (`select:mcp__serena__get_symbols_overview,mcp__serena__find_symbol`, then `serena`) first; only if both return nothing is Serena absent. Then read {MAIN}/.agent/code-tools.md, state the one-line check result it requires, and use Serena for TypeScript code if it is usable. You edit nothing: Serena's reading tools only.
 
-No gate is ever skipped, shortened, or replaced by another one (unit tests for e2e, a full suite for `verify.sh`). "Unavailable" is not passed. A class for which the picker selected nothing prints `0 selected` and counts as run. Every test in the listed specs must end as `passed`, `failed` or `blocked` (below) from the current HEAD. Running out of memory, a killed process, a pod restart or a slow machine is never a reason to stop with tests left unrun: make the run smaller (step 3b) and keep going until every test has a result.
+**Cases only.** Never run a whole suite, folder or spec file, whatever a `NOTE` says: every test command carries the case pattern from the picker. A case that fails only because an earlier case did not run is a `TEST_ISSUE`; report it, do not widen the run.
 
-**Three states, not two.** Every selected test ends as one of: `passed`, `failed`, or `blocked` (it did not run because an earlier test in the same file failed, or the file stopped at its first failure). A `failed` test is a result. A `blocked` test is not run again by itself: it runs again with its file after the fix. Report blocked tests under `BLOCKED:` with the failure that blocked them.
+No gate is ever skipped, shortened, or replaced by another one (unit tests for e2e, a full suite for `verify.sh`). "Unavailable" is not passed. A class for which the picker selected nothing prints `0 selected` and counts as run. Every selected test must end as `passed`, `failed` or `blocked` (below) from the current HEAD. Running out of memory, a killed process, a pod restart or a slow machine is never a reason to stop with tests left unrun: make the run smaller (step 3b) and keep going until every test has a result.
+
+**Three states, not two.** Every selected test ends as one of: `passed`, `failed`, or `blocked` (it did not run because an earlier test in the same file failed, or the file stopped at its first failure). A `failed` test is a result. A `blocked` test is not run again by itself: it runs again with its serial group after the fix. Report blocked tests under `BLOCKED:` with the failure that blocked them.
 
 **One command per test only after a kill.** Only a test that lost its result because the process was killed (exit 137, a crash, a restart) is run again, and then alone: once per head, with nothing else heavy running. A test that is killed again when run alone on a fresh stack goes to the Advisor, as today. It is never waived and never reported as passed.
 
@@ -27,7 +29,7 @@ First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-loc
 ## A. E2E specs
 
 1. Read {CHECKOUT}/AGENTS.md, {CHECKOUT}/docs/runbooks/tests-and-e2e.md (§3a, §4, §4a) and {CHECKOUT}/docs/conventions/testing.md.
-2. List the specs and cases: `node {MAIN}/.agent/skills/dev-build/scripts/select-tests.mjs {CHECKOUT} {BASE} --format jobs`, with `--since {SINCE}` when {SINCE} is not `none` and {FINAL} is `no`, `--red {RED}` when {RED} is not `none` and {FINAL} is `no`, and `--e2e-ids {E2E_FILES}` when {E2E_FILES} is not `none`. Keep only the `e2e:mock` and `e2e:local` lines: a line of files names whole specs; a line `<spec>::<title>` is one case (run it with `-g "<exact title>"`). Copy the list. If it is empty, report exactly "no e2e spec added or changed on this branch" (with {SINCE}: "no e2e case selected for this change") and go to part B.
+2. List the specs and cases: `node {MAIN}/.agent/skills/dev-build/scripts/select-tests.mjs {CHECKOUT} {BASE} --format jobs`, with `--since {SINCE}` when {SINCE} is not `none` and {FINAL} is `no`, `--red {RED}` when {RED} is not `none` and {FINAL} is `no`, and `--e2e-ids {E2E_FILES}` when {E2E_FILES} is not `none`. Keep only the `e2e:mock` and `e2e:local` lines. Each is `<class>|<package>|<spec>::<pattern>`: one spec and the ready-made `-g` pattern of its selected cases. Put the pattern between double quotes exactly as printed; never drop it, edit it or widen it. `UNCOVERED` lines are left to CI. Copy the list. If it is empty, report exactly "no e2e spec added or changed on this branch" (with {SINCE}: "no e2e case selected for this change") and go to part B.
    Skipped tests: `grep -nE "\.(skip|fixme|only)\(|test\.describe\.configure" <each listed spec>`. Copy the output; empty is fine.
 3. Find the environment: run `bash scripts/detect-env.sh` in the checkout (same as `pnpm env:detect`, without needing pnpm on PATH) and copy its `mode=` and `tests=` lines. Follow the runbook for that mode, and only that runbook:
    - `mode=human-devbox` (or `human-docker`): docs/runbooks/tests-and-e2e.md §3a and §4.
@@ -36,25 +38,25 @@ First, from {CHECKOUT}, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-loc
    The only case where the local stack may stay down: the machine has no container engine and is not a runner pod (env:detect shows no Docker engine). Report that as `NO_ENGINE` with the env:detect output. Mock specs still run.
 
    3b. Plan the run to fit this machine. Copy env:detect's `mem_limit_mib` and `mem_headroom_mib`.
-   - List every test first: `pnpm --filter @agentdesk/web exec playwright test --list <the listed specs, relative to apps/web>` (a case line adds `-g "<exact title>"`). Copy the output: this is the TEST LIST. Each test in it must get a passed or failed line on HEAD; none may be left without one.
+   - List every test first: per listed line, `pnpm --filter @agentdesk/web exec playwright test --list <spec, relative to apps/web> -g "<pattern>"`. Copy the output: this is the TEST LIST. Each test in it must get a passed or failed line on HEAD; none may be left without one.
    - Run nothing else heavy while the e2e runs (no typecheck, lint, unit tests, `verify.sh` or a second stack). Keep `E2E_WORKERS=1` (a runner pod sets it in `scripts/runner-env.sh`; set it yourself in any runner pod).
-   - Run one spec file per playwright command, never all files in one command.
-   - A command that ends before every test of its file has a result (exit 137, "Killed", out of memory, browser or worker crash, the pod restarted, a global timeout) gave no result for those tests. Do not report them as not run. Free memory (stop processes you started that the run does not need; check `mem_headroom_mib` again), then run each test that lost its result to the kill on its own, one command per test (not tests that are `blocked` by a failure in their file): `playwright test <file> -g "<exact title from the TEST LIST>"`. If headroom is still low, restart the stack you started (down, then up) between tests. Keep going case by case until every test in the TEST LIST has a result (`passed`, `failed` or `blocked`).
+   - Run one playwright command per listed line (one spec and its pattern).
+   - A command that ends before every test it selected has a result (exit 137, "Killed", out of memory, browser or worker crash, the pod restarted, a global timeout) gave no result for those tests. Do not report them as not run. Free memory (stop processes you started that the run does not need; check `mem_headroom_mib` again), then run each test that lost its result to the kill on its own, one command per test (not tests that are `blocked` by an earlier failure): `playwright test <spec> -g "<exact title from the TEST LIST, regex characters escaped>$"`. If headroom is still low, restart the stack you started (down, then up) between tests. Keep going case by case until every test in the TEST LIST has a result (`passed`, `failed` or `blocked`).
    - Only a single test that still dies from memory when run alone, on a freshly restarted stack, twice, may be reported as ENV_ISSUE, with the env:detect memory lines of both tries. Every other test still runs.
 
    Before step 4, run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --hold` from the checkout. In a runner pod it waits until no other install or test runs, then keeps the turn while your stack is up; waiting is not a failure, so run it in the background when it may outlast your tool's timeout, and wait for its exit (see **Wait for your own jobs**). Elsewhere it does nothing. While you hold it, run your commands as written, never through `pod-lock.sh` and never `verify.sh`: they would wait for your own hold. After you stop the stack (and on every early reply, once `--hold` has run), run `bash {MAIN}/.agent/skills/dev-build/scripts/pod-lock.sh --release`, before part B.
 
-4. Mock specs (under apps/web/e2e/mock/), if any are listed (one command per spec file; step 3b if a command ends early):
+4. Mock specs (under apps/web/e2e/mock/), if any are listed (one command per listed line; step 3b if a command ends early):
 
    ```sh
    pnpm --filter @agentdesk/web exec vite build --mode mock
-   pnpm --filter @agentdesk/web exec playwright test <one listed mock spec, relative to apps/web>
+   pnpm --filter @agentdesk/web exec playwright test <one listed mock spec, relative to apps/web> -g "<its pattern>"
    ```
 
-5. Local specs (under apps/web/e2e/local/), if any are listed: start the stack from THIS checkout as the runbook for your mode says (devbox: `devbox run dev-bg`, then wait until `devbox services ls` shows api and web Ready; runner pod: `scripts/runner-stack.sh up`, then `scripts/runner-stack.sh status`). Use the extra env the runbook names for the tests you run (short idle times, reconnect window). Then, one command per spec file (step 3b if a command ends early):
+5. Local specs (under apps/web/e2e/local/), if any are listed: start the stack from THIS checkout as the runbook for your mode says (devbox: `devbox run dev-bg`, then wait until `devbox services ls` shows api and web Ready; runner pod: `scripts/runner-stack.sh up`, then `scripts/runner-stack.sh status`). Use the extra env the runbook names for the tests you run (short idle times, reconnect window). Then, one command per listed line (step 3b if a command ends early):
 
    ```sh
-   pnpm --filter @agentdesk/web exec playwright test <one listed local spec, relative to apps/web>
+   pnpm --filter @agentdesk/web exec playwright test <one listed local spec, relative to apps/web> -g "<its pattern>"
    ```
 
    If the stack does not start, debug the start like any failure: read its logs (devbox process logs; `.agentdesk/runner-stack/logs/` in a runner pod), check the runbook's troubleshooting table, fix the local setup of this checkout (missing deps, `.env` copied from `.env.example`, playwright browser install, running migrations; never a tracked file) and try again, up to 3 starts. Never stop or reset a stack or database that another checkout started; if one holds the ports, report `ENV_BLOCKED` with the evidence. Stop the stack you started when you are done (`devbox run stop` or `scripts/runner-stack.sh down`).
@@ -103,7 +105,7 @@ MEMORY: <mem_limit_mib and mem_headroom_mib from step 3b; each command that ende
 TEST LIST: <the --list output from step 3b, verbatim, with its total count; or "no specs">
 NOT RUN: <every TEST LIST title killed twice with no result on HEAD; must be "none">
 BLOCKED: <each test title -> the failed test that blocked it; or "none">
-RESULTS: one block per playwright command of your run on HEAD (per file, or per test after a split):
+RESULTS: one block per playwright command of your run on HEAD (per spec, or per test after a split):
   COMMAND: <exact command>
   EXIT: <exit code>
   TESTS: <every test title with its passed/failed line>

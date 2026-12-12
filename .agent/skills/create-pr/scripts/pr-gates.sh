@@ -84,10 +84,9 @@ echo "SCOPE: since=$scope"
 picker=("$lib/../../dev-build/scripts/select-tests.mjs" . "$base")
 node "${picker[@]}" --format log
 jobs=$(node "${picker[@]}" --format jobs) || { echo "FAIL: the test picker failed"; fail=1; jobs=''; }
-while IFS='|' read -r cls dir tfiles; do
-  [ -n "$tfiles" ] || continue
-  n=$(printf '%s\n' $tfiles | wc -l | tr -d ' ')
-  case $cls in unit) sel_unit=$((sel_unit + n)) ;; int) sel_int=$((sel_int + n)) ;; esac
+while IFS='|' read -r cls dir job; do
+  [ -n "$job" ] || continue
+  case $cls in unit) sel_unit=$((sel_unit + 1)) ;; int) sel_int=$((sel_int + 1)) ;; esac
 done <<JOBS
 $jobs
 JOBS
@@ -110,18 +109,18 @@ pkgname() { # package name of a directory; @agentdesk/<dir> when it has none
   local n; n=$(node -e 'try{process.stdout.write(require(process.argv[1]).name||"")}catch{}' "$PWD/$1/package.json" 2>/dev/null)
   echo "${n:-@agentdesk/${1#*/}}"
 }
-covered_test() { # covered_test <id> <package name> "<files> " "<options>"; collects changed-line coverage
-  tests+=("$1|pnpm --filter $2 exec vitest run $3--passWithNoTests $4 --coverage.enabled --coverage.reporter=json --coverage.reportsDirectory=$out/cov/$1")
+covered_test() { # covered_test <id> <package name> "<files>" "<options>"; collects changed-line coverage
+  tests+=("$1|pnpm --filter $2 exec vitest run $3 --passWithNoTests $4 --coverage.enabled --coverage.reporter=json --coverage.reportsDirectory=$out/cov/$1")
   reports="$reports $out/cov/$1/coverage-final.json"
 }
-rel_files() { printf '%s\n' $2 | sed "s#^$1/##" | tr '\n' ' '; } # rel_files <dir> "<files>"
+. "$lib/../../dev-build/scripts/jobs.sh" # job_files, job_pattern, test_groups
 int_jobs() { # the picker's integration files, in the gated packages that have any (web has none)
-  while IFS='|' read -r cls dir tfiles; do
-    case $cls in int) ;; *) continue ;; esac
-    case $dir in apps/web | images/*) continue ;; esac
-    [ -n "$tfiles" ] && covered_test "${dir//\//_}.testint" "$(pkgname "$dir")" "$(rel_files "$dir" "$tfiles")" ""
+  while IFS='|' read -r cls dir id; do
+    case $dir in '' | apps/web | images/*) continue ;; esac
+    covered_test "$id" "$(pkgname "$dir")" "$(job_files "$cls" "$dir")" ""
+    job_pattern "$cls" "$dir" >"$out/$id.t"
   done <<JOBS
-$jobs
+$(test_groups int)
 JOBS
 }
 for dir in $pkgs; do
@@ -131,18 +130,18 @@ done
 if printf '%s\n' "$files" | grep -q '^scripts/'; then
   light+=("scripts.typecheck|pnpm exec tsc -p scripts")
 fi
-while IFS='|' read -r cls dir tfiles; do
-  case $cls in unit) ;; *) continue ;; esac
-  [ -n "$tfiles" ] || continue # never an empty file list: `vitest run` without a file is the whole package
-  rel=$(rel_files "$dir" "$tfiles")
+while IFS='|' read -r cls dir id; do
+  [ -n "$dir" ] || continue
+  rel=$(job_files "$cls" "$dir")
   case $dir in
-    scripts) tests+=("scripts.test|pnpm exec vitest run --root scripts $rel") ;;
-    images/*) tests+=("${dir//\//_}.test|pnpm --filter $(pkgname "$dir") exec vitest run $rel--passWithNoTests") ;; # not coverage-gated
-    apps/web) covered_test "${dir//\//_}.test" "$(pkgname "$dir")" "$rel" "--testTimeout=15000" ;;
-    *) covered_test "${dir//\//_}.test" "$(pkgname "$dir")" "$rel" "" ;;
+    scripts) tests+=("$id|pnpm exec vitest run --root scripts $rel") ;;
+    images/*) tests+=("$id|pnpm --filter $(pkgname "$dir") exec vitest run $rel --passWithNoTests") ;; # not coverage-gated
+    apps/web) covered_test "$id" "$(pkgname "$dir")" "$rel" "--testTimeout=15000" ;;
+    *) covered_test "$id" "$(pkgname "$dir")" "$rel" "" ;;
   esac
+  job_pattern "$cls" "$dir" >"$out/$id.t"
 done <<JOBS
-$jobs
+$(test_groups unit)
 JOBS
 [ "$want_int" = yes ] && int_jobs
 
@@ -170,9 +169,10 @@ if [ -n "$images" ]; then
   fi
 fi
 
-exec_job() { # exec_job "<id>|<command>"  (command is split on spaces; no quoting needed)
-  local id=${1%%|*} cmd=${1#*|} t0=$SECONDS
-  set -f; $cmd >"$out/$id.log" 2>&1; echo $? >"$out/$id.rc"; set +f
+exec_job() { # exec_job "<id>|<command>"  (command is split on spaces; the -t pattern comes from $out/<id>.t)
+  local id=${1%%|*} cmd=${1#*|} t0=$SECONDS t=()
+  [ ! -f "$out/$id.t" ] || t=(-t "$(cat "$out/$id.t")")
+  set -f; $cmd ${t[@]+"${t[@]}"} >"$out/$id.log" 2>&1; echo $? >"$out/$id.rc"; set +f
   echo $((SECONDS - t0)) >"$out/$id.sec"
 }
 max_parallel=${VERIFY_MAX_PARALLEL:-${CHECK_CONCURRENCY:-2}}; started=0
@@ -187,6 +187,7 @@ for j in ${tests[@]+"${tests[@]}"} ${builds[@]+"${builds[@]}"}; do exec_job "$j"
 report() { # report "<id>|<command>"...
   for j in "$@"; do
     id=${j%%|*}; cmd=${j#*|}; rc=$(cat "$out/$id.rc" 2>/dev/null || echo 1)
+    [ ! -f "$out/$id.t" ] || cmd="$cmd -t \"$(cat "$out/$id.t")\""
     echo "COMMAND: $cmd"; echo "EXIT: $rc"; echo "OUTPUT (last 20 lines):"; tail -20 "$out/$id.log"
     echo "TIMING: $id $(cat "$out/$id.sec" 2>/dev/null || echo 0)"
     [ "$rc" -eq 0 ] || fail=1
