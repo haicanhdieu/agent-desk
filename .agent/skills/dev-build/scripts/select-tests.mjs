@@ -261,22 +261,21 @@ const codeOf = (text) => {
   let last = ''; // the last code character that is not a space
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    let end = -1;
     if (c === '/' && text[i + 1] === '/') {
-      end = text.indexOf('\n', i);
+      const end = text.indexOf('\n', i);
       blank(i, end < 0 ? text.length : end);
       i = end < 0 ? text.length : end;
       continue;
     }
     if (c === '/' && text[i + 1] === '*') {
-      end = text.indexOf('*/', i + 2);
+      const end = text.indexOf('*/', i + 2);
       blank(i, end < 0 ? text.length : end + 2);
       i = end < 0 ? text.length : end + 1;
       continue;
     }
     const regex = c === '/' && text[i + 1] !== '>' && (last === '' || '(,=:[!&|?{};+-*%~^'.includes(last));
     if (c === "'" || c === '"' || regex) {
-      end = closing(i, c);
+      const end = closing(i, c);
       if (end >= 0) {
         blank(i + 1, end);
         i = end;
