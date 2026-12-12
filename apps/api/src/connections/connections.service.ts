@@ -643,7 +643,9 @@ export class ConnectionsService {
       try {
         credential = (await this.secrets.get(connectionSecretName(orgId, connectionId))) ?? {};
       } catch (e) {
-        this.logger.warn(`connection secret read failed orgId=${orgId} connectionId=${connectionId} code=${codeOf(e)}`);
+        this.logger.warn(
+          `connection secret read failed, provider webhooks not removed orgId=${orgId} connectionId=${connectionId} code=${codeOf(e)}`,
+        );
       }
       await this.managed.removeAll(orgId, connectionId, credential);
     }
