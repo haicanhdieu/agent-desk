@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { RepoDto } from '@agentdesk/contracts';
 import { z } from 'zod';
@@ -6,7 +6,9 @@ import {
   AMPLE_LIMITS,
   API,
   asPlatformAdmin,
+  connectFake,
   connectFakeBoard,
+  createBareProject,
   createOrg,
   createProjectWith,
   finishFakeAuthorize,
@@ -39,10 +41,13 @@ interface World {
   projectAdmin: Actor;
   /** Org admin of org B, which holds no connection of org A. */
   otherOrgAdmin: Actor;
-  /** Org A's connection `Fake account 4`, used by the project the project admin administers. */
+  /** Project P1's connection `Fake account 4`; P1 is the project the project admin administers. */
   connectionId: string;
-  /** The project that holds `connectionId`. */
+  /** P1, the project that holds `connectionId`. */
   projectId: string;
+  /** Project P2 of the same org (the project admin has no grant on it) and its connection `Fake account 5`. */
+  otherProjectId: string;
+  otherConnectionId: string;
 }
 
 let world: World | undefined;
@@ -79,16 +84,30 @@ test.beforeAll(async ({ browser, request }) => {
     await seedOrgLimits(pa, other.id, AMPLE_LIMITS);
 
     const admin = await join(org.id, 'admin', 'admin', { type: 'org' });
-    // Given: a connection of org A and a project on it, so a project-only admin exists.
+    // Given: project P1 with its own connection and project P2 with another one, so a project-only admin exists.
     const { projectId, code: connection } = await createProjectWith(admin.page, {
       connect: { method: 'app', account: 4 },
       repo: 'dev/demo-2',
     });
+    const { projectId: otherProjectId } = await createBareProject(admin.page, { name: `Connections P2 ${tag}` });
+    const otherConnection = await connectFake(admin.page, otherProjectId, 'app', 5);
     const member = await join(org.id, 'member', 'member', { type: 'org' });
     const viewer = await join(org.id, 'viewer', 'viewer', { type: 'org' });
     const projectAdmin = await join(org.id, 'padmin', 'admin', { type: 'project', projectIds: [projectId] });
     const otherOrgAdmin = await join(other.id, 'other', 'admin', { type: 'org' });
-    world = { pa, slug, admin, member, viewer, projectAdmin, otherOrgAdmin, connectionId: connection.id, projectId };
+    world = {
+      pa,
+      slug,
+      admin,
+      member,
+      viewer,
+      projectAdmin,
+      otherOrgAdmin,
+      connectionId: connection.id,
+      projectId,
+      otherProjectId,
+      otherConnectionId: otherConnection.id,
+    };
   } catch (error) {
     await Promise.all(contexts.map((c) => c.close().catch(() => null)));
     await pa.dispose();
@@ -245,10 +264,17 @@ test('TC-2.4: details the provider refuses show the banner, keep the fields and 
   await expect(rows(page, 'Fake Board')).toHaveCount(before);
 });
 
-/** The people who may not open Connections: no tab in the side menu, "You don't have access", and 403 from the API. */
+/** The project's own side menu (Connections is a project page, ADR-0052). */
+const projectRunsUrl = (projectId: string): string => `/o/${w().slug}/p/${projectId}/runs`;
+
+/**
+ * The people who may not open the project's Connections: no tab in the project side menu, "You don't have access",
+ * and 403 from the project connection routes, a made-up connection id included (the permission is checked before any
+ * id lookup, ADR-0036).
+ */
 async function expectNoConnectionsAccess(actor: Actor): Promise<void> {
   const { page } = actor;
-  await page.goto(`/o/${w().slug}/projects`);
+  await page.goto(projectRunsUrl(w().projectId));
   const menu = await openSideMenu(page);
   await expect(menu.getByRole('link').first()).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toHaveCount(0);
@@ -259,8 +285,20 @@ async function expectNoConnectionsAccess(actor: Actor): Promise<void> {
     page.getByRole('link', { name: 'Go to projects' }).or(page.getByRole('button', { name: 'Go to projects' })),
   ).toBeVisible();
 
-  const res = await page.request.get('/api/connections');
-  expect(res.status(), await res.text()).toBe(403);
+  await expectProjectConnectionApi(page, w().projectId, randomUUID(), 403);
+}
+
+/** The project's connection list and one connection's repositories answer `status` to this person. */
+async function expectProjectConnectionApi(
+  page: Page,
+  projectId: string,
+  connectionId: string,
+  status: number,
+): Promise<void> {
+  const list = await page.request.get(`/api/projects/${projectId}/connections`);
+  expect(list.status(), await list.text()).toBe(status);
+  const repos = await page.request.get(`/api/projects/${projectId}/connections/${connectionId}/repos`);
+  expect(repos.status(), await repos.text()).toBe(status);
 }
 
 test('TC-3.1: a member has no Connections tab, no page and gets 403 from the API', async () => {
@@ -271,27 +309,46 @@ test('TC-3.2: a viewer gets no page and 403 from the API', async () => {
   const { page } = w().viewer;
   await page.goto(connectionsUrl());
   await expect(page.getByRole('heading', { name: "You don't have access", level: 1 })).toBeVisible();
-  const res = await page.request.get('/api/connections');
-  expect(res.status(), await res.text()).toBe(403);
+  await expectProjectConnectionApi(page, w().projectId, randomUUID(), 403);
 });
 
-test('TC-3.3: an admin of one project only has no Connections tab and gets 403 from the API', async () => {
-  await expectNoConnectionsAccess(w().projectAdmin);
+test('TC-3.3: an admin of one project has the Connections tab and the API on that project', async () => {
+  const { page } = w().projectAdmin;
+  await page.goto(projectRunsUrl(w().projectId));
+  const menu = await openSideMenu(page);
+  await expect(menu.getByRole('link', { name: 'Connections', exact: true })).toBeVisible();
+
+  await openConnections(page);
+  await expect(rows(page, 'Fake').filter({ hasText: 'Fake account 4' })).toBeVisible();
+  await expectProjectConnectionApi(page, w().projectId, w().connectionId, 200);
+});
+
+test("TC-3.3: an admin of one project gets 404 for another project's connections and sees nothing of them", async () => {
+  const { page } = w().projectAdmin;
+  // Out of scope: the permission is project level, so project scope answers (404), never 403 (ADR-0036).
+  await expectProjectConnectionApi(page, w().otherProjectId, w().otherConnectionId, 404);
+  const list = await page.request.get(`/api/projects/${w().otherProjectId}/connections`);
+  expect(await list.text()).not.toContain(w().otherConnectionId);
+  const repos = await page.request.get(
+    `/api/projects/${w().otherProjectId}/connections/${w().otherConnectionId}/repos`,
+  );
+  expect(await repos.text()).not.toContain('Fake account 5');
+
+  await page.goto(`/o/${w().slug}/p/${w().otherProjectId}/desk/connections`);
+  await expect(page.getByRole('heading', { name: 'Connections', level: 1 })).toHaveCount(0);
+  await expect(page.getByText('Fake account 5')).toHaveCount(0);
 });
 
 test("TC-3.4: another org's admin gets 404 for the connection and sees nothing of it", async () => {
   const { page } = w().otherOrgAdmin;
-  const res = await page.request.get(`/api/connections/${w().connectionId}/repos`);
-  const text = await res.text();
-  expect(res.status(), text).toBe(404);
-  expect(text).not.toContain('Fake account 4');
-
-  const list = await page.request.get('/api/connections');
-  expect(list.status()).toBe(200);
+  await expectProjectConnectionApi(page, w().projectId, w().connectionId, 404);
+  const repos = await page.request.get(`/api/projects/${w().projectId}/connections/${w().connectionId}/repos`);
+  expect(await repos.text()).not.toContain('Fake account 4');
+  const list = await page.request.get(`/api/projects/${w().projectId}/connections`);
   expect(await list.text()).not.toContain(w().connectionId);
 });
 
-test('TC-3.5: an org admin opens Connections, sees the org connections and the Connect buttons', async () => {
+test("TC-3.5: an org admin opens the project's Connections, sees its connections and the Connect buttons", async () => {
   const { page } = w().admin;
   await openConnections(page);
   await expect(rows(page, 'Fake').filter({ hasText: 'Fake account 4' })).toBeVisible();
@@ -314,7 +371,7 @@ test('TC-11.1: a saved secret is not shown again in the dialog or the API', asyn
   await expect(dialog.getByLabel('API key', { exact: true })).toHaveValue('');
   await expect(dialog).not.toContainText(secret);
 
-  const res = await page.request.get('/api/connections');
+  const res = await page.request.get(`/api/projects/${w().projectId}/connections`);
   const text = await res.text();
   expect(res.status(), text).toBe(200);
   expect(text).not.toContain(secret);
@@ -347,7 +404,9 @@ test('TC-37.2: connecting as a person is gone: the choice does not offer it and 
   await expect(dialog.getByRole('radio', { name: 'App install' })).toBeVisible();
   await expect(dialog.getByRole('radio', { name: 'As a person' })).toHaveCount(0);
 
-  const res = await page.request.post('/api/connections/fake/install', { data: { method: 'person' } });
+  const res = await page.request.post(`/api/projects/${w().projectId}/connection-requests`, {
+    data: { provider: 'fake', method: 'person' },
+  });
   expect(res.status(), await res.text()).toBe(400);
 });
 
@@ -369,13 +428,13 @@ test('TC-38.1: an admin who never signed in with the provider connects it and pi
   await expect(row).toBeVisible();
   await expect(row).toContainText('Working');
 
-  const list = await page.request.get('/api/connections');
+  const list = await page.request.get(`/api/projects/${w().projectId}/connections`);
   const made = z
     .array(z.object({ id: z.string(), accountName: z.string() }))
     .parse(JSON.parse(await list.text()))
     .find((c) => c.accountName === 'Fake account 3');
   expect(made, 'the connection is in the API list').toBeTruthy();
-  const repos = await page.request.get(`/api/connections/${made?.id ?? ''}/repos`);
+  const repos = await page.request.get(`/api/projects/${w().projectId}/connections/${made?.id ?? ''}/repos`);
   const text = await repos.text();
   expect(repos.status(), text).toBe(200);
   expect(
