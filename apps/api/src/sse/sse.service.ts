@@ -4,6 +4,7 @@ import { and, asc, eq, gt, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { projects, runEvents, runs, withOrg, type Db } from '@agentdesk/db';
 import {
   FINAL_RUN_STATUSES,
+  routeAccess,
   isSettled,
   ProjectRunEvent,
   RunEventMessage,
@@ -12,6 +13,7 @@ import {
   PauseReason,
   WaitingOn,
 } from '@agentdesk/contracts';
+import { checkTenantAccess } from '../access/check-access';
 import type { OrgContext } from '../auth/org-context';
 import { CONFIG, type Config } from '../config/config.module';
 import { DB } from '../db/db.module';
@@ -38,6 +40,10 @@ interface RunPage {
 export class SseService implements OnModuleDestroy {
   private readonly log = new Logger(SseService.name);
   private readonly open = new Set<SseWriter>();
+  /** Per open stream: re-runs the route's tenant access check for the same caller and target. */
+  private readonly allowed = new Map<SseWriter, () => Promise<boolean>>();
+  private recheckTimer: NodeJS.Timeout | null = null;
+  private rechecking = false;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -53,6 +59,7 @@ export class SseService implements OnModuleDestroy {
 
   /** Server shutdown: open streams would otherwise keep the HTTP server from closing. */
   onModuleDestroy(): void {
+    this.stopRecheck();
     for (const w of [...this.open]) w.shutdown();
   }
 
@@ -64,14 +71,58 @@ export class SseService implements OnModuleDestroy {
    * Registers the writer before any await, so a socket that closes while we are still reading is cleaned up (subscriber
    * and registry entry); the response is not touched until `begin`.
    */
-  private track(reply: FastifyReply, unsubscribe: () => void): SseWriter {
+  private track(reply: FastifyReply, unsubscribe: () => void, stillAllowed: () => Promise<boolean>): SseWriter {
     const writer = new SseWriter(reply.raw, this.drainTimeoutMs);
     this.open.add(writer);
+    this.allowed.set(writer, stillAllowed);
+    this.startRecheck();
     writer.onClose(() => {
       this.open.delete(writer);
+      this.allowed.delete(writer);
+      if (this.open.size === 0) this.stopRecheck();
       unsubscribe();
     });
     return writer;
+  }
+
+  /** Access is decided when a stream opens; this repeats the same decision on the safety tick while any stream is open. */
+  private startRecheck(): void {
+    if (this.recheckTimer) return;
+    this.recheckTimer = setInterval(() => void this.recheckAll(), this.config.SSE_SAFETY_TICK_MS);
+    this.recheckTimer.unref();
+  }
+
+  private stopRecheck(): void {
+    if (this.recheckTimer) clearInterval(this.recheckTimer);
+    this.recheckTimer = null;
+  }
+
+  /** Ends every stream whose caller no longer passes the route's access check; a failed check also ends it (fail closed), the client reconnects through the guard. */
+  private async recheckAll(): Promise<void> {
+    if (this.rechecking) return;
+    this.rechecking = true;
+    try {
+      await Promise.all(
+        [...this.allowed].map(async ([writer, stillAllowed]) => {
+          try {
+            if (!(await stillAllowed())) writer.end();
+          } catch (err) {
+            this.log.warn(`stream access recheck failed: ${err instanceof Error ? err.message : 'unknown'}`);
+            writer.end();
+          }
+        }),
+      );
+    } finally {
+      this.rechecking = false;
+    }
+  }
+
+  private canStillRead(
+    org: OrgContext,
+    key: 'runs.events' | 'projects.events',
+    params: Record<string, string>,
+  ): () => Promise<boolean> {
+    return async () => (await checkTenantAccess(this.db, org, routeAccess[key], params)).ok;
   }
 
   /** Takes the response out of Fastify's hands (keeping headers its hooks set, like x-request-id) and starts SSE. */
@@ -145,6 +196,7 @@ export class SseService implements OnModuleDestroy {
         gen += 1;
         if (started && !flushing) void flush();
       }),
+      this.canStillRead(org, 'runs.events', { runId }),
     );
     let page: RunPage | null;
     const pageGen = gen;
@@ -281,6 +333,7 @@ export class SseService implements OnModuleDestroy {
         if (s) emit(s.runId, s.number, s.status, s.seq);
         else void resync();
       }),
+      this.canStillRead(org, 'projects.events', { projectId }),
     );
     try {
       const exists = await withOrg(this.db, org.orgId, (tx) =>
