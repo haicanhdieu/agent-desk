@@ -140,11 +140,12 @@ async function startRedirectConnect(page: Page, provider: string, way: string): 
 /** The `fake-board` dialog on its form: the declared fields filled as given (the secret is `apiKey`). */
 async function fillBoardForm(
   dialog: Locator,
-  fields: { site?: string; email?: string; apiKey?: string },
+  fields: { site?: string; email?: string; apiKey?: string; apiSecret?: string },
 ): Promise<void> {
   if (fields.site !== undefined) await dialog.getByLabel('Site', { exact: true }).fill(fields.site);
   if (fields.email !== undefined) await dialog.getByLabel('Email', { exact: true }).fill(fields.email);
   if (fields.apiKey !== undefined) await dialog.getByLabel('API key', { exact: true }).fill(fields.apiKey);
+  if (fields.apiSecret !== undefined) await dialog.getByLabel('API secret', { exact: true }).fill(fields.apiSecret);
 }
 
 const BOARD_SITE = 'https://fake-board.example.test';
@@ -188,7 +189,12 @@ test('TC-2.2: connecting by a form with a secret field adds a working connection
   const email = `tc22-${tag}@board.test`;
   await card(page, 'Fake Board').getByRole('button', { name: 'Connect', exact: true }).click();
   const dialog = dialogOf(page, 'Fake Board');
-  await fillBoardForm(dialog, { site: BOARD_SITE, email, apiKey: `fake-secret-${randomBytes(6).toString('hex')}` });
+  await fillBoardForm(dialog, {
+    site: BOARD_SITE,
+    email,
+    apiKey: `fake-secret-${randomBytes(6).toString('hex')}`,
+    apiSecret: `fake-secret-${randomBytes(6).toString('hex')}`,
+  });
   await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
 
   await expect(dialog).toBeHidden();
@@ -219,7 +225,7 @@ test('TC-2.4: details the provider refuses show the banner, keep the fields and 
   const dialog = dialogOf(page, 'Fake Board');
   const email = `tc24-${tag}@board.test`;
   // The fake provider refuses an API key of `refuse`.
-  await fillBoardForm(dialog, { site: BOARD_SITE, email, apiKey: 'refuse' });
+  await fillBoardForm(dialog, { site: BOARD_SITE, email, apiKey: 'refuse', apiSecret: 'secret' });
   await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
 
   await expect(dialog.getByText('Could not connect to Fake Board')).toBeVisible();

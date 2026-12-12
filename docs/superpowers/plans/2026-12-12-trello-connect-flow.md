@@ -318,11 +318,11 @@ graph LR
 - Consumes: Task 2 `webhookAdmin` type.
 - Produces: `fake-board` with a required secret field (its `webhookSecret` is the submitted value), `webhookAdmin` list, create and remove; hooks are tied to the creating token (list and remove only with it, as Trello does); connect values that refuse key, refuse token, answer unknown and give no answer (existing `refuse` kept); dev controls to delete a hook and to script create, remove and list failures (exported from `dev.ts` for `apps/api/src/dev/fake.controller.ts`, Task 10). `fake` keeps the manual webhook flow.
 
-- [ ] **Step 1: Write failing tests**: required secret; create, list, remove round trip; hook invisible to a different token; scripted failures; delete control makes `remove` throw not-found.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/plugin-fake test`. Expected: FAIL.
-- [ ] **Step 3:** Implement the above. Edit `connectFakeBoard` and `fillBoardForm` so they still compile and fill the "API secret" field. Do not run any local e2e.
-- [ ] **Step 4:** Run `pnpm --filter @agentdesk/plugin-fake test && pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
-- [ ] **Step 5:** Commit `test(fake): fake-board managed webhooks and secret field`.
+- [x] **Step 1: Write failing tests**: required secret; create, list, remove round trip; hook invisible to a different token; scripted failures; delete control makes `remove` throw not-found.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/plugin-fake test`. Expected: FAIL.
+- [x] **Step 3:** Implement the above. Edit `connectFakeBoard` and `fillBoardForm` so they still compile and fill the "API secret" field. Do not run any local e2e.
+- [x] **Step 4:** Run `pnpm --filter @agentdesk/plugin-fake test && pnpm --filter @agentdesk/web typecheck`. Expected: PASS.
+- [x] **Step 5:** Commit `test(fake): fake-board managed webhooks and secret field`.
 
 ### Task 9: Core host binding and provider DTO
 

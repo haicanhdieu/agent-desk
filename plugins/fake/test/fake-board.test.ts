@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PluginDeps, ProviderRuntime } from '@agentdesk/plugin-sdk';
 import { fakeBoardProvider } from '../src/index';
+import { fakeDevControls } from '../src/dev';
 import { FakeStore } from '../src/store';
 import { fakeSignature } from '../src/webhook';
 
@@ -38,6 +39,7 @@ describe('fake-board provider', () => {
       ['site', 'url'],
       ['email', 'text'],
       ['apiKey', 'secret'],
+      ['apiSecret', 'secret'],
     ]);
     expect(rt.code).toBeUndefined();
   });
@@ -45,9 +47,10 @@ describe('fake-board provider', () => {
   it('the key form connects with the given details', async () => {
     const done = await rt.connect.completeConnect({
       methodId: 'key',
-      fields: { site: 'https://fb.example.test', email: 'a@b.test', apiKey: 'fake-secret-k1' },
+      fields: { site: 'https://fb.example.test', email: 'a@b.test', apiKey: 'fake-secret-k1', apiSecret: 's' },
       redirectUri: 'https://desk.test/cb',
     });
+    expect(done.webhookSecret).toBe('s');
     expect(done.capabilities).toEqual({ code: false, board: true });
     expect(done.accountName).toBe('a@b.test');
     expect(done.credential).toEqual({ apiKey: 'fake-secret-k1' });
@@ -57,10 +60,42 @@ describe('fake-board provider', () => {
     await expect(
       rt.connect.completeConnect({
         methodId: 'key',
-        fields: { site: 'https://fb.example.test', email: 'a@b.test', apiKey: 'refuse' },
+        fields: { site: 'https://fb.example.test', email: 'a@b.test', apiKey: 'refuse', apiSecret: 's' },
         redirectUri: 'https://desk.test/cb',
       }),
     ).rejects.toMatchObject({ name: 'PluginError', code: 'unavailable' });
+  });
+
+  describe('connect values', () => {
+    const form = { site: 'https://fb.example.test', email: 'a@b.test', apiKey: 'fake-secret-k1', apiSecret: 's' };
+    const connect = (fields: Record<string, string>) =>
+      rt.connect.completeConnect({ methodId: 'key', fields, redirectUri: 'https://desk.test/cb' });
+
+    it('requires the API secret', async () => {
+      const without = { site: form.site, email: form.email, apiKey: form.apiKey };
+      await expect(connect(without)).rejects.toMatchObject({ code: 'unavailable' });
+      await expect(connect({ ...form, apiSecret: '' })).rejects.toMatchObject({ code: 'unavailable' });
+    });
+
+    it('refuse-key names the apiKey field', async () => {
+      await expect(connect({ ...form, apiKey: 'refuse-key' })).rejects.toMatchObject({
+        code: 'conflict',
+        reason: 'setup_field_invalid',
+        field: 'apiKey',
+      });
+    });
+
+    it('refuse-token names the apiSecret field', async () => {
+      await expect(connect({ ...form, apiKey: 'refuse-token' })).rejects.toMatchObject({
+        code: 'conflict',
+        reason: 'setup_field_invalid',
+        field: 'apiSecret',
+      });
+    });
+
+    it('refuse-unknown is a refusal that names no field', async () => {
+      await expect(connect({ ...form, apiKey: 'refuse-unknown' })).rejects.toMatchObject({ code: 'reauth' });
+    });
   });
 
   it('fake-board tickets are FB-12 and comments come back as FB-12', async () => {
@@ -112,6 +147,90 @@ describe('fake-board provider', () => {
 
     it('keeps the inner part deployment readiness', () => {
       expect(rt.webhook?.deploymentReady?.()).toBe(true);
+    });
+  });
+
+  describe('managed webhooks', () => {
+    const url = 'https://desk.test/webhooks/fake-board/o/c1';
+    const mine = { ...ctx, credential: { apiKey: 'fake-secret-k1' } };
+    const other = { ...ctx, credential: { apiKey: 'fake-secret-k2' } };
+
+    it('declares a managed webhook and has webhookAdmin', () => {
+      expect(fakeBoardProvider.manifest.webhookSetup?.managed?.listensFor).toEqual(expect.any(String));
+      expect(rt.webhookAdmin).toBeDefined();
+    });
+
+    it('create, list and remove round trip', async () => {
+      const admin = rt.webhookAdmin!;
+      expect(await admin.list(mine, { url })).toEqual([]);
+      const { id } = await admin.create(mine, { url, path: boardPath });
+      expect(id).toMatch(/^[0-9a-f]{24}$/);
+      expect(await admin.list(mine, { url })).toEqual([{ id, path: boardPath }]);
+      await admin.remove(mine, { id });
+      expect(await admin.list(mine, { url })).toEqual([]);
+    });
+
+    it('create twice for one url and board gives one hook', async () => {
+      const admin = rt.webhookAdmin!;
+      const a = await admin.create(mine, { url, path: boardPath });
+      const b = await admin.create(mine, { url, path: boardPath });
+      expect(b).toEqual(a);
+      expect(await admin.list(mine, { url })).toHaveLength(1);
+    });
+
+    it('list returns only hooks for the given callback url', async () => {
+      const admin = rt.webhookAdmin!;
+      await admin.create(mine, { url, path: boardPath });
+      expect(await admin.list(mine, { url: 'https://desk.test/webhooks/fake-board/o/c2' })).toEqual([]);
+    });
+
+    it('a hook is invisible and cannot be removed with a different token', async () => {
+      const admin = rt.webhookAdmin!;
+      const { id } = await admin.create(mine, { url, path: boardPath });
+      expect(await admin.list(other, { url })).toEqual([]);
+      await expect(admin.remove(other, { id })).rejects.toMatchObject({ code: 'not_found' });
+      expect(await admin.list(mine, { url })).toHaveLength(1);
+    });
+
+    it('removing an unknown id is not found', async () => {
+      await expect(rt.webhookAdmin!.remove(mine, { id: 'a'.repeat(24) })).rejects.toMatchObject({
+        code: 'not_found',
+      });
+    });
+
+    it('the delete control makes the hook vanish and remove throw not found', async () => {
+      const admin = rt.webhookAdmin!;
+      const { id } = await admin.create(mine, { url, path: boardPath });
+      await fakeDevControls(store).deleteManagedHook(ctx.externalId, id);
+      expect(await admin.list(mine, { url })).toEqual([]);
+      await expect(admin.remove(mine, { id })).rejects.toMatchObject({ code: 'not_found' });
+    });
+
+    it.each([
+      ['create', 'unavailable'],
+      ['remove', 'reauth'],
+      ['list', 'unavailable'],
+    ] as const)('a scripted %s failure throws %s until cleared', async (op, code) => {
+      const admin = rt.webhookAdmin!;
+      const controls = fakeDevControls(store);
+      const { id } = await admin.create(mine, { url, path: boardPath });
+      await controls.failManagedWebhook(ctx.externalId, op, code);
+      const call = {
+        create: () => admin.create(mine, { url, path: 'dev/other' }),
+        remove: () => admin.remove(mine, { id }),
+        list: () => admin.list(mine, { url }),
+      }[op];
+      await expect(call()).rejects.toMatchObject({ name: 'PluginError', code });
+      await controls.failManagedWebhook(ctx.externalId, op, null);
+      await expect(call()).resolves.not.toThrow();
+    });
+
+    it('a scripted create failure can be webhook_unreachable', async () => {
+      await fakeDevControls(store).failManagedWebhook(ctx.externalId, 'create', 'webhook_unreachable');
+      await expect(rt.webhookAdmin!.create(mine, { url, path: boardPath })).rejects.toMatchObject({
+        code: 'unavailable',
+        reason: 'webhook_unreachable',
+      });
     });
   });
 });

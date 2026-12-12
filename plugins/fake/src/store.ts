@@ -140,6 +140,21 @@ const ticketWrites = new Map<string, Promise<void>>();
 
 const StoredHook = z.object({ path: z.string(), url: z.string() });
 
+export const StoredManagedHook = z.object({ id: z.string(), path: z.string(), url: z.string(), token: z.string() });
+export type StoredManagedHook = z.infer<typeof StoredManagedHook>;
+export const MANAGED_OPS = ['create', 'remove', 'list'] as const;
+export type ManagedOp = (typeof MANAGED_OPS)[number];
+/** What a scripted managed-webhook failure throws: a plugin error code, or `webhook_unreachable` (create only in Trello). */
+export const ManagedFailure = z.enum([
+  'reauth',
+  'unavailable',
+  'rate_limited',
+  'not_found',
+  'conflict',
+  'webhook_unreachable',
+]);
+export type ManagedFailure = z.infer<typeof ManagedFailure>;
+
 const FAILURE_CODES = ['reauth', 'unavailable', 'rate_limited', 'not_found', 'conflict', 'bad_signature'] as const;
 
 export type FakeWebhookOutcome =
@@ -372,6 +387,75 @@ export class FakeStore {
       (await this.readOrNull(this.outcomeFile(externalId, path))) ??
       (await this.readOrNull(this.outcomeFile(externalId, null)));
     return marker === null ? { kind: 'registered' } : parseWebhookOutcome(marker);
+  }
+
+  private managedHooksFile(externalId: string): string {
+    return this.path('managed-hooks', `${encodeURIComponent(externalId).replace(/\./g, '%2E')}.json`);
+  }
+
+  private managedFailureFile(externalId: string, op: ManagedOp): string {
+    return this.path('managed-failure', encodeURIComponent(externalId).replace(/\./g, '%2E'), op);
+  }
+
+  /** The managed webhooks recorded for a connection, oldest first. `token` is the hash of the creating credential. */
+  async managedHooks(externalId: string): Promise<StoredManagedHook[]> {
+    const raw = await this.readOrNull(this.managedHooksFile(externalId));
+    return raw === null ? [] : z.array(StoredManagedHook).parse(JSON.parse(raw));
+  }
+
+  /** Runs `change` over the connection's managed hooks, queued per file so two concurrent calls cannot lose a write. */
+  private async changeManagedHooks<T>(
+    externalId: string,
+    change: (hooks: StoredManagedHook[]) => { hooks: StoredManagedHook[]; result: T },
+  ): Promise<T> {
+    const file = this.managedHooksFile(externalId);
+    const previous = ticketWrites.get(file) ?? Promise.resolve();
+    const next = previous.then(async () => {
+      const { hooks, result } = change(await this.managedHooks(externalId));
+      await this.atomicWrite(file, JSON.stringify(hooks));
+      return result;
+    });
+    ticketWrites.set(
+      file,
+      next.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return next;
+  }
+
+  /** Records a managed hook for the token; the same url, path and token gives the same id and no second hook. */
+  createManagedHook(i: { externalId: string; token: string; path: string; url: string }): Promise<{ id: string }> {
+    const id = sha1(`${i.externalId}\n${i.token}\n${i.url}\n${i.path}`).slice(0, 24);
+    return this.changeManagedHooks(i.externalId, (hooks) => {
+      if (hooks.some((h) => h.id === id)) return { hooks, result: { id } };
+      return { hooks: [...hooks, { id, path: i.path, url: i.url, token: i.token }], result: { id } };
+    });
+  }
+
+  /** Removes the hook; with a `token` only that token's hook (a hook is invisible to another token). False when absent. */
+  removeManagedHook(i: { externalId: string; id: string; token?: string }): Promise<boolean> {
+    return this.changeManagedHooks(i.externalId, (hooks) => {
+      const kept = hooks.filter((h) => !(h.id === i.id && (i.token === undefined || h.token === i.token)));
+      return { hooks: kept, result: kept.length !== hooks.length };
+    });
+  }
+
+  /** Scripts every later `op` on the connection's managed hooks to throw `failure`; null clears it. */
+  async setManagedFailure(externalId: string, op: ManagedOp, failure: ManagedFailure | null): Promise<void> {
+    const file = this.managedFailureFile(externalId, op);
+    if (failure === null) {
+      await rm(file, { force: true });
+      return;
+    }
+    ManagedFailure.parse(failure);
+    await this.atomicWrite(file, failure);
+  }
+
+  async managedFailure(externalId: string, op: ManagedOp): Promise<ManagedFailure | null> {
+    const raw = await this.readOrNull(this.managedFailureFile(externalId, op));
+    return raw === null ? null : ManagedFailure.parse(raw);
   }
 
   /** Board and code calls on a revoked connection fail like a provider that rejected the credential. */

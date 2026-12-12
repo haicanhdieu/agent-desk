@@ -1314,12 +1314,13 @@ export async function connectFake(
 export async function connectFakeBoard(
   page: Page,
   projectId: string,
-  fields: Partial<Record<'site' | 'email' | 'apiKey', string>> = {},
+  fields: Partial<Record<'site' | 'email' | 'apiKey' | 'apiSecret', string>> = {},
 ): Promise<ConnectionDto> {
   const form = {
     site: FAKE_BOARD_SITE,
     email: `e2e-${randomBytes(4).toString('hex')}@board.test`,
     apiKey: `fake-secret-${randomBytes(6).toString('hex')}`,
+    apiSecret: `fake-secret-${randomBytes(6).toString('hex')}`,
     ...fields,
   };
   const res = await page.request.post(`/api/projects/${projectId}/connections`, {
