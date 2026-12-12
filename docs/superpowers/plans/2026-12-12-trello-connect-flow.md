@@ -199,9 +199,9 @@ graph LR
 - Consumes: Task 1 DTO types.
 - Produces: provider fixtures as data: a Trello-like managed provider (the Trello manifest texts of the spec's "Copy from the Trello plugin manifest"), a generic managed provider "Example Board Provider", a made-up "Acme Board" with no help, and a manual provider; MSW scenario switches for status (none, active, old-board rows, gone, read fails), create (ok, key refused, secret missing, unreachable, no answer, already there), remove (ok, fails, not found), connect (accepts, refuses key, refuses token, refuses with no field, unavailable), and a Trello row with no own key (needs reconnect). Scenarios are selectable per test so the e2e tasks need no helper changes.
 
-- [ ] **Step 1:** Add fixtures and scenarios; keep existing exports and defaults unchanged so current specs stay valid.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS.
-- [ ] **Step 3:** Commit `test(web): managed webhook fixtures and mock scenarios`.
+- [x] **Step 1:** Add fixtures and scenarios; keep existing exports and defaults unchanged so current specs stay valid.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS.
+- [x] **Step 3:** Commit `test(web): managed webhook fixtures and mock scenarios`.
 
 ### Task 4: WebhookConfigDialog stories and props (Storybook first)
 

@@ -196,6 +196,143 @@ const fakeBoard: ProviderDto = {
   docsUrl: null,
 };
 
+/**
+ * The origin the provider list supplies for a provider that asks the person to allow one (public origin, no path).
+ * The texts below are data: a Trello-like provider repeats the Trello plugin manifest copy so the screens can be
+ * proven against it; no component reads a provider name.
+ */
+export const MOCK_PUBLIC_ORIGIN = 'https://desk.example.test';
+
+/** A Trello-like provider whose webhook the desk creates itself, with every help text of the Trello manifest. */
+export const trelloManaged: ProviderDto = {
+  id: 'trello-managed',
+  displayName: 'Trello',
+  logo: null,
+  changeRequestLabel: 'Change request',
+  capabilities: { code: false, board: true, directory: true },
+  connect: [
+    {
+      kind: 'form',
+      id: 'api-key',
+      label: 'API key, secret and token',
+      description: 'Agent Desk acts as the account that owns the token.',
+      fields: [
+        {
+          key: 'key',
+          label: 'API key',
+          type: 'text',
+          help: 'In your Trello app, open Trello Auth and copy the API key.',
+          link: { label: "Open Trello's app page", url: 'https://trello.com/apps/admin' },
+          messages: { invalid: 'Trello refused this API key.' },
+        },
+        {
+          key: 'secret',
+          label: 'API secret',
+          type: 'secret',
+          help: "The Secret on the same page. Agent Desk uses it to check Trello's deliveries.",
+        },
+        {
+          key: 'token',
+          label: 'API token',
+          type: 'secret',
+          help: 'Not the Secret. Create it for the API key above, select Allow, and paste it here.',
+          link: {
+            label: 'Create token on Trello',
+            url: 'https://trello.com/1/authorize?key={key}&name=Agent%20Desk&scope=read,write&expiration=never&response_type=token',
+          },
+          messages: {
+            invalid: 'Trello refused this token. Create it with Create token on Trello; the Secret is not the token.',
+          },
+        },
+      ],
+      actsAsPerson: false,
+      origin: {
+        label: 'Allowed origin',
+        value: MOCK_PUBLIC_ORIGIN,
+        help: "Trello asks for it when you create the app. Add it to the app's allowed origins.",
+      },
+      messages: {
+        refused: { title: 'Trello refused the key or token', body: 'Check both values. The Secret is not the token.' },
+      },
+    },
+  ],
+  intake: ['webhook', 'polling'],
+  webhookTip: 'Webhooks need a public address Trello can reach. Create one with Configure webhook on Connections.',
+  webhookSetup: {
+    values: [],
+    steps: [],
+    usesSecret: false,
+    managed: {
+      listensFor: 'card comments',
+      messages: {
+        reauth: "Trello refused the connection's credentials. Reconnect this connection.",
+        webhook_unreachable: 'Trello could not reach Agent Desk. It needs a public address.',
+      },
+    },
+  },
+  docsUrl: null,
+};
+
+/** A generic managed provider with no provider-specific text: the dialog must work from the data alone. */
+export const exampleBoard: ProviderDto = {
+  id: 'example-board',
+  displayName: 'Example Board Provider',
+  logo: null,
+  changeRequestLabel: 'Change request',
+  capabilities: { code: false, board: true, directory: true },
+  connect: [
+    {
+      kind: 'form',
+      id: 'api-key',
+      label: 'API key and token',
+      description: 'Agent Desk acts as the account that owns the token.',
+      fields: [
+        { key: 'key', label: 'API key', type: 'text', help: 'Copy the API key from the provider.' },
+        { key: 'token', label: 'API token', type: 'secret', help: 'Create a token for that key.' },
+      ],
+      actsAsPerson: false,
+      origin: { label: 'Allowed origin', value: MOCK_PUBLIC_ORIGIN, help: 'Allow this origin at the provider.' },
+      messages: { refused: { title: 'The provider refused the key or token', body: 'Check both values.' } },
+    },
+  ],
+  intake: ['webhook', 'polling'],
+  webhookTip: null,
+  webhookSetup: { values: [], steps: [], usesSecret: false, managed: { listensFor: 'card changes' } },
+  docsUrl: null,
+};
+
+/** A made-up provider whose manifest declares no help, no origin, no refusal text and no managed webhook (manual). */
+export const acmeBoard: ProviderDto = {
+  id: 'acme-board',
+  displayName: 'Acme Board',
+  logo: null,
+  changeRequestLabel: 'Change request',
+  capabilities: { code: false, board: true, directory: true },
+  connect: [
+    {
+      kind: 'form',
+      id: 'api-key',
+      label: 'API key and token',
+      description: 'Agent Desk acts as the account that owns the token.',
+      fields: [
+        { key: 'key', label: 'API key', type: 'text' },
+        { key: 'token', label: 'API token', type: 'secret' },
+      ],
+      actsAsPerson: false,
+    },
+  ],
+  intake: ['webhook', 'polling'],
+  webhookTip: null,
+  webhookSetup: { values: [{ label: 'Events to subscribe to', value: 'Card comments' }], steps: [], usesSecret: true },
+  docsUrl: null,
+};
+
+/**
+ * Providers only a managed-webhook scenario adds to the catalog (`providerFixtures` stays as it was, so every other
+ * spec sees the same provider list).
+ */
+export const managedProviderFixtures: ProviderDto[] = [trelloManaged, exampleBoard, acmeBoard];
+
 /** Every provider the mock deployment has installed, in the order the Connections page lists them. */
 export const providerFixtures: ProviderDto[] = [github, gitlab, jira, trello, fake, fakeBoard];
 
