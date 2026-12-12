@@ -136,9 +136,14 @@ describe('opencode entrypoint', () => {
       const env = { ...baseEnv(home), AGENT_MODEL: 'opencode/big-pickle' };
       await runEntrypoint(env, GIT);
       const r = await runEntrypoint({ ...env, RUN_MODE: 'resume' }, {});
-      const calls = runSession(sessionCmd(r), { AGENT_MODEL: 'opencode/big-pickle', RESUME_NOTE: 'carry on' });
+      const calls = runSession(sessionCmd(r), {
+        AGENT_MODEL: 'opencode/big-pickle',
+        AGENTDESK_RESUME_NOTE_FILE: '/vol/resume-note.txt',
+      });
       const tui = calls.at(-1)!;
-      expect(tui.argv).toEqual(['--continue', '--prompt=carry on']);
+      expect(tui.argv).toHaveLength(2);
+      expect(tui.argv[0]).toBe('--continue');
+      expect(tui.argv[1]).toMatch(/^--prompt=.*\/vol\/resume-note\.txt.*untrusted/);
     });
   });
 

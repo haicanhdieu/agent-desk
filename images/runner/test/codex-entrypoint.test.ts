@@ -141,13 +141,15 @@ describe('codex entrypoint', () => {
         HOME: work,
         STUB_LOG: log,
         AGENT_MODEL: 'gpt-6-sol',
-        RESUME_NOTE: 'carry on',
+        AGENTDESK_RESUME_NOTE_FILE: '/vol/resume-note.txt',
       },
     });
     const argv = (JSON.parse(readFileSync(log, 'utf8').trim()) as { argv: string[] }).argv;
     expect(argv.slice(0, 2)).toEqual(['resume', '--last']);
     expect(argv).toContain('--model=gpt-6-sol');
-    expect(argv.at(-1)).toBe('carry on');
+    expect(argv.at(-2)).toBe('--');
+    expect(argv.at(-1)).toContain('/vol/resume-note.txt');
+    expect(argv.at(-1)).toContain('untrusted');
   });
 
   describe('auth_json credential file (shared rule with OpenCode)', () => {

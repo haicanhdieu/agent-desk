@@ -17,8 +17,8 @@ import { runEntrypoint } from './harness.js';
 
 const START_CMD =
   'exec claude --permission-mode bypassPermissions ${AGENT_MODEL:+--model "$AGENT_MODEL"} ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"} "$PROMPT"';
-const RESUME_CMD =
-  'exec claude --permission-mode bypassPermissions ${AGENT_MODEL:+--model "$AGENT_MODEL"} ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"} --continue ${RESUME_NOTE:+"$RESUME_NOTE"}';
+const RESUME_CMD_START =
+  'exec claude --permission-mode bypassPermissions ${AGENT_MODEL:+--model "$AGENT_MODEL"} ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"} --continue ${AGENTDESK_RESUME_NOTE_FILE:+"Agent Desk: ';
 
 type Result = Awaited<ReturnType<typeof runEntrypoint>>;
 
@@ -407,24 +407,46 @@ describe('entrypoint home on the volume and resume mode', () => {
 
     const hostileNote = 'Agent Desk: killed (OOMKilled, exit 137). "q" $(touch /tmp/pwn) `back` ; rm -rf /';
 
-    it('resume keeps a 100,000-character multiline RESUME_NOTE as one argv element', async () => {
+    const noteFileOf = (home: string) => join(home, '.agentdesk', 'resume-note.txt');
+    const frameOf = (argv: string[]) => argv.at(-1) ?? '';
+
+    it('resume writes a 100,000-character multiline RESUME_NOTE to a file on the volume, not into argv', async () => {
       const longNote = `Agent Desk: octo answered on the ticket:\nstart\n${'line "q" $(x)\n'.repeat(7200)}end`;
       expect(longNote.length).toBeGreaterThan(100_000);
       const env = { RESUME_NOTE: longNote, PROMPT: 'p' };
       const { home, repo } = resumable();
       const r = await runEntrypoint({ ...env, RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
-      const argv = argvOf(newSession(r)?.argv.at(-1) ?? '', env);
-      expect(argv.slice(-2)).toEqual(['--continue', longNote]);
+      expect(readFileSync(noteFileOf(home), 'utf8')).toBe(longNote);
+      expect(statSync(noteFileOf(home)).mode & 0o777).toBe(0o600);
+      const argv = argvOf(newSession(r)?.argv.at(-1) ?? '', { AGENTDESK_RESUME_NOTE_FILE: noteFileOf(home) });
+      expect(argv.at(-2)).toBe('--continue');
+      expect(frameOf(argv)).not.toContain('start');
+      expect(frameOf(argv).length).toBeLessThan(1000);
     });
 
-    it('resume with RESUME_NOTE passes it as one argv element after --continue', async () => {
+    it('resume passes a fixed untrusted-text frame naming the file, never the note text', async () => {
       rmSync('/tmp/pwn', { force: true });
       const env = { RESUME_NOTE: hostileNote, PROMPT: 'p' };
       const { home, repo } = resumable();
       const r = await runEntrypoint({ ...env, RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
-      const argv = argvOf(newSession(r)?.argv.at(-1) ?? '', env);
-      expect(argv.slice(-2)).toEqual(['--continue', hostileNote]);
+      expect(readFileSync(noteFileOf(home), 'utf8')).toBe(hostileNote);
+      const argv = argvOf(newSession(r)?.argv.at(-1) ?? '', { AGENTDESK_RESUME_NOTE_FILE: noteFileOf(home) });
+      expect(argv.at(-2)).toBe('--continue');
+      expect(frameOf(argv)).toContain(noteFileOf(home));
+      expect(frameOf(argv)).toContain('untrusted');
+      expect(frameOf(argv)).not.toContain('OOMKilled');
+      expect(argv.join(' ')).not.toContain('pwn');
       expect(existsSync('/tmp/pwn')).toBe(false);
+    });
+
+    it('resume with RESUME_NOTE does not leave it in the pane environment', async () => {
+      const { home, repo } = resumable();
+      const r = await runEntrypoint(
+        { RESUME_NOTE: hostileNote, PROMPT: 'p', RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo },
+        {},
+      );
+      expect(r.stdout.join('\n')).not.toContain('OOMKilled');
+      expect(newSession(r)?.argv.at(-1)).not.toContain('OOMKilled');
     });
 
     it('resume without RESUME_NOTE ends with --continue', async () => {
@@ -432,6 +454,7 @@ describe('entrypoint home on the volume and resume mode', () => {
       const { home, repo } = resumable();
       const r = await runEntrypoint({ ...env, RUN_MODE: 'resume', HOME: home, AGENTDESK_REPO_DIR: repo }, {});
       expect(argvOf(newSession(r)?.argv.at(-1) ?? '', env).at(-1)).toBe('--continue');
+      expect(existsSync(join(home, '.agentdesk', 'resume-note.txt'))).toBe(false);
     });
 
     it('a fresh start ignores RESUME_NOTE', async () => {
@@ -643,7 +666,8 @@ describe('entrypoint home on the volume and resume mode', () => {
       expect(at('agentdesk: session resumed')).toBeLessThan(at('agentdesk: session started'));
       expect(r.calls.some((c) => c.cmd === 'git' && c.argv[0] === 'clone')).toBe(false);
       const cmd = newSession(r)?.argv.at(-1);
-      expect(cmd).toBe(RESUME_CMD);
+      expect(cmd?.startsWith(RESUME_CMD_START)).toBe(true);
+      expect(cmd).not.toContain('$RESUME_NOTE');
       expect(cmd).not.toContain('PROMPT');
       expect(newSession(r)?.argv).toContain(repo);
       expect(r.stdout).not.toContain('agentdesk: plugins begin');
