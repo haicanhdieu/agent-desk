@@ -108,8 +108,9 @@ test.afterAll(async () => {
   await done.pa.dispose();
 });
 
-const connectionsUrl = (): string => `/o/${w().slug}/settings/connections`;
-const availableTools = (page: Page): Locator => page.getByRole('region', { name: 'Available tools' });
+/** Connections is a project page: the one project of the world holds the connection `Fake account 4`. */
+const connectionsUrl = (): string => `/o/${w().slug}/p/${w().projectId}/desk/connections`;
+const availableTools = (page: Page): Locator => page.getByRole('region', { name: 'Available plugins' });
 const connected = (page: Page): Locator => page.getByRole('region', { name: 'Connected' });
 /** The card of one provider under "Available tools". */
 const card = (page: Page, name: string): Locator =>
@@ -160,7 +161,7 @@ test('TC-1.1: Available tools has one card per installed provider with its name 
   // The mark is decorative (a logo, or a monogram without one): the name beside it is what a person reads.
   await expect(
     available.getByRole('list', { name: 'Capabilities of Fake', exact: true }).getByRole('listitem'),
-  ).toHaveText(['Code', 'Board']);
+  ).toHaveText(['Repository', 'Board']);
   await expect(
     available.getByRole('list', { name: 'Capabilities of Fake Board', exact: true }).getByRole('listitem'),
   ).toHaveText(['Board']);

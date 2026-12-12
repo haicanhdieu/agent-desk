@@ -3,6 +3,7 @@ import type { ConnectFieldDto, ConnectMethodDto, ProviderDto } from '@agentdesk/
 import { Banner, Button, Dialog, Field, Icon, RadioCard, TextInput } from '@/ds';
 import {
   fieldLink,
+  connectFieldErrors,
   requiredFieldErrors,
   setupFieldErrors,
   type FieldLink,
@@ -173,7 +174,18 @@ function ConnectDialogBody({
       });
       return;
     }
-    const missing = requiredFieldErrors(method, values);
+    // A typed value that is not valid (a URL without its scheme) is named beside the empty required fields; an empty
+    // field shows the message its manifest declares, else the field's own.
+    const required = requiredFieldErrors(method, values);
+    const declared = method.kind === 'form' ? method.fields : [];
+    const own = connectFieldErrors(provider, { method: method.id, fields: values });
+    const missing: Record<string, string> = {};
+    for (const [key, message] of Object.entries(own)) {
+      if ((values[key] ?? '').trim() !== '' || key in required) missing[key] = message;
+    }
+    for (const [key, message] of Object.entries(required)) {
+      if (declared.find((f) => f.key === key)?.messages?.required !== undefined) missing[key] = message;
+    }
     if (Object.keys(missing).length > 0) {
       setLocalErrors(missing);
       return;

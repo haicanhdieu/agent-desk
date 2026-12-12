@@ -308,6 +308,17 @@ describe('ConnectDialog data-driven help', () => {
     expect(screen.queryByText('Enter the API key.')).toBeNull();
   });
 
+  it('a typed value that is not a full URL gets the URL error beside the empty fields, and nothing is submitted', async () => {
+    const onSubmit = vi.fn();
+    render(<ConnectDialog {...props({ onSubmit })} />);
+    await userEvent.type(field('Site URL'), 'your-team');
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter a full URL, like https://your-team.atlassian.net.')).toBeInTheDocument();
+    expect(field('Site URL')).toHaveAttribute('aria-invalid', 'true');
+    expect(field('API token')).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('a server field error shows the manifest invalid message for that field', () => {
     render(<ConnectDialog {...props({ provider: trelloLike, fieldErrors: { token: 'Bad value from the server' } })} />);
     expect(screen.getByText(/Trello refused this token\. Create it with Create token on Trello/)).toBeInTheDocument();

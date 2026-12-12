@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runs, runUsageEntries, setupTests, withOrg } from '@agentdesk/db';
 import {
@@ -201,6 +202,8 @@ describe('BR-28: a project outside the caller scope is 404', () => {
       `/api/projects/${p2}/connections/${connectionP2}/webhook-configuration`,
       { secret: 'a-secret-of-16-chars' },
     ],
+    ['projectConnections.webhookCreate', 'POST', `/api/projects/${p2}/webhooks`, { connectionId: connectionP2 }],
+    ['projectConnections.webhookRemove', 'DELETE', `/api/projects/${p2}/webhooks/${randomUUID()}`, undefined],
     ['projectConnections.repos', 'GET', `/api/projects/${p2}/connections/${connectionP2}/repos`, undefined],
     ['projectConnections.boards', 'GET', `/api/projects/${p2}/connections/${connectionP2}/boards`, undefined],
     [
