@@ -67,6 +67,19 @@ describe('WebhookConfigDialog', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows the Webhook URL once when the API also lists it first in values', () => {
+    const withUrlValue: WebhookConfigurationDto = {
+      ...config,
+      values: [{ label: 'Webhook URL', value: config.url }, ...config.values],
+    };
+    render(<WebhookConfigDialog {...props({ config: withUrlValue })} />);
+    const dialog = screen.getByRole('dialog', { name: 'Configure webhook' });
+    expect(within(dialog).getAllByText('Webhook URL')).toHaveLength(1);
+    expect(within(dialog).getAllByText(config.url)).toHaveLength(1);
+    expect(within(dialog).getAllByRole('button', { name: 'Copy Webhook URL' })).toHaveLength(1);
+    expect(within(dialog).getByText('Issue comments')).toBeInTheDocument();
+  });
+
   it('renders nothing while closed', () => {
     render(<WebhookConfigDialog {...props({ open: false })} />);
     expect(screen.queryByRole('dialog')).toBeNull();
