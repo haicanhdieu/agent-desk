@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import type { ConnectionDto, ProjectConnectionItemDto, WebhookConfigurationDto } from '@agentdesk/contracts';
 import { connectionWebhookSecretName, type PluginHost } from '@agentdesk/core';
 import { FAKE_SIGNATURE_HEADER, fakeSignature } from '@agentdesk/plugin-fake';
+import { FakeStore, fakeDevControls } from '@agentdesk/plugin-fake/dev';
 import { ConnectionsService } from '../src/connections/connections.service';
 import { PLUGIN_HOST } from '../src/providers/plugin-host.module';
 import { createTestApp, type TestApp } from './helpers/app';
@@ -33,7 +34,7 @@ let connP1: string;
 let connP2: string;
 let externalP1: string;
 
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 const send = (method: Method, url: string, cookie: string, payload?: object) =>
   t.app.inject({ method, url, headers: { cookie }, ...(payload === undefined ? {} : { payload }) });
 
@@ -92,7 +93,13 @@ function delivery(over: { secret: string; connection?: string; external?: string
 beforeAll(async () => {
   stateDir = freshStateDir();
   process.env.FAKE_STATE_DIR = stateDir;
-  t = await createTestApp({ env: { FAKE_STATE_DIR: stateDir }, wideFakeRepos: true });
+  t = await createTestApp({
+    env: {
+      FAKE_STATE_DIR: stateDir,
+      PROVIDER_PLUGINS: 'github-code,github-board,fake-code,fake-board,fake-board-board',
+    },
+    wideFakeRepos: true,
+  });
   const u = new URL(t.pg.adminUrl);
   u.pathname = '/agentdesk';
   admin = new pg.Pool({ connectionString: u.toString() });
@@ -390,5 +397,286 @@ describe('PUT webhook-configuration: providers with another setup', () => {
     } finally {
       manifest.webhookSetup = before;
     }
+  });
+});
+
+describe('managed webhooks: create, status and remove (fake-board)', () => {
+  let m1: { project: string; connection: string; external: string };
+  let m2: { project: string; connection: string; external: string };
+  let mAdmin: string;
+  let mMember: string;
+  const NO_SUCH = 'a'.repeat(24);
+  const controls = () => fakeDevControls(new FakeStore(stateDir, () => new Date()));
+
+  /** A project that owns a fake-board connection (with its secret) and that connection's board `dev/demo`. */
+  async function managedProject(handle: string, board: string | null = 'dev/demo') {
+    const created = await send('POST', '/api/projects', owner, { name: handle });
+    const project = created.json<{ id: string }>().id;
+    const connected = await send('POST', `/api/projects/${project}/connections`, owner, {
+      provider: 'fake-board',
+      method: 'key',
+      fields: {
+        site: 'https://fake-board.example.test',
+        email: `${handle}@example.test`,
+        apiKey: 'fake-secret-board1',
+        apiSecret: SECRET,
+      },
+    });
+    expect(connected.statusCode, connected.body).toBeLessThan(300);
+    const connection = connected.json<{ id: string }>().id;
+    if (board !== null) {
+      const saved = await send('PATCH', `/api/projects/${project}`, owner, {
+        board: { connectionId: connection, path: board },
+      });
+      expect(saved.statusCode, saved.body).toBe(200);
+    }
+    return { project, connection, external: await externalIdOf(connection) };
+  }
+  const create = (cookie: string, project: string, connection: string) =>
+    send('POST', `/api/projects/${project}/webhooks`, cookie, { connectionId: connection });
+  const remove = (cookie: string, project: string, webhookId: string) =>
+    send('DELETE', `/api/projects/${project}/webhooks/${webhookId}`, cookie);
+  const status = (cookie: string, m: { project: string; connection: string }) => get(cookie, m.project, m.connection);
+  const setMode = (project: string, mode: 'webhook' | 'polling') =>
+    admin.query(`update projects set trigger_mode = $1, code_trigger_mode = $1 where id = $2`, [mode, project]);
+  const modeOf = async (project: string): Promise<string | undefined> =>
+    (await admin.query<{ m: string }>('select trigger_mode as m from projects where id = $1', [project])).rows[0]?.m;
+  const flagOf = async (connection: string): Promise<Date | null> =>
+    (
+      await admin.query<{ at: Date | null }>('select webhook_configured_at as at from connections where id = $1', [
+        connection,
+      ])
+    ).rows[0]?.at ?? null;
+  const reasonsOf = (res: { json(): unknown }): (string | undefined)[] =>
+    ((res.json() as { errors?: { reason?: string }[] }).errors ?? []).map((e) => e.reason);
+
+  beforeAll(async () => {
+    m1 = await managedProject('mw-one');
+    m2 = await managedProject('mw-two');
+    mAdmin = await inviteAndLogin(t, orgId, 'mw-adm', 'admin', { type: 'project', projectIds: [m1.project] });
+    mMember = await inviteAndLogin(t, orgId, 'mw-mem', 'member', { type: 'project', projectIds: [m1.project] });
+  });
+
+  it('a project admin creates the webhook: status shows it Active and the mode stays Polling', async () => {
+    const m = await managedProject('mw-create');
+    expect(await modeOf(m.project)).toBe('polling');
+    const before = await status(owner, m);
+    expect(before.statusCode, before.body).toBe(200);
+    expect(
+      (expectContract('projectConnections.webhookConfigurationGet', before) as WebhookConfigurationDto).managed,
+    ).toMatchObject({
+      board: { path: 'dev/demo' },
+      webhooks: [],
+      secretSet: true,
+    });
+    expect((before.json() as WebhookConfigurationDto).configured).toBe(false);
+
+    const res = await create(owner, m.project, m.connection);
+    expect(res.statusCode, res.body).toBe(201);
+    const dto = expectContract('projectConnections.webhookCreate', res) as WebhookConfigurationDto;
+    expect(dto.configured).toBe(true);
+    expect(dto.managed?.webhooks).toMatchObject([{ board: { path: 'dev/demo' }, current: true }]);
+
+    const after = (await status(owner, m)).json<WebhookConfigurationDto>();
+    expect(after.configured).toBe(true);
+    expect(after.managed?.webhooks).toHaveLength(1);
+    expect(await modeOf(m.project)).toBe('polling');
+    expect(await flagOf(m.connection)).not.toBeNull();
+  });
+
+  it('creating twice leaves one webhook', async () => {
+    const m = await managedProject('mw-twice');
+    expect((await create(owner, m.project, m.connection)).statusCode).toBe(201);
+    expect((await create(owner, m.project, m.connection)).statusCode).toBe(201);
+    expect(await controls().managedHooks(m.external)).toHaveLength(1);
+  });
+
+  it('BR-11: Webhook cannot be picked until the webhook is created', async () => {
+    const m = await managedProject('mw-br11');
+    const refused = await send('PATCH', `/api/projects/${m.project}`, owner, { triggerMode: 'webhook' });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(reasonsOf(refused)).toContain('webhook_not_configured');
+    expect(await modeOf(m.project)).toBe('polling');
+    expect((await create(owner, m.project, m.connection)).statusCode).toBe(201);
+    expect((await send('PATCH', `/api/projects/${m.project}`, owner, { triggerMode: 'webhook' })).statusCode).toBe(200);
+    expect(await modeOf(m.project)).toBe('webhook');
+  });
+
+  it('PUT webhook-configuration answers 409 for a managed provider and marks nothing', async () => {
+    const m = await managedProject('mw-put');
+    expect((await put(owner, SECRET, m.project, m.connection)).statusCode).toBe(409);
+    expect(await flagOf(m.connection)).toBeNull();
+  });
+
+  it('BR-18: a missing secret refuses the create with webhook_secret_missing and creates nothing', async () => {
+    const m = await managedProject('mw-nosecret');
+    await t.secrets.delete(connectionWebhookSecretName(orgId, m.connection));
+    const res = await create(owner, m.project, m.connection);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(reasonsOf(res)).toEqual(['webhook_secret_missing']);
+    expect(await controls().managedHooks(m.external)).toEqual([]);
+    expect(await flagOf(m.connection)).toBeNull();
+    expect((await status(owner, m)).json<WebhookConfigurationDto>().managed?.secretSet).toBe(false);
+  });
+
+  it('a project with no board refuses the create with webhook_board_missing', async () => {
+    const m = await managedProject('mw-noboard', null);
+    const res = await create(owner, m.project, m.connection);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(reasonsOf(res)).toEqual(['webhook_board_missing']);
+    expect((await status(owner, m)).json<WebhookConfigurationDto>().managed?.board).toBeNull();
+  });
+
+  it.each([
+    ['webhook_unreachable', 409, 'webhook_unreachable'],
+    ['reauth', 409, 'reauth'],
+    ['unavailable', 503, undefined],
+    ['rate_limited', 429, undefined],
+  ] as const)('a scripted create failure %s answers %i and changes nothing', async (failure, code, reason) => {
+    const m = await managedProject(`mw-fail-${failure}`);
+    await send('POST', `/dev/fake/connections/${m.external}/managed-failure`, owner, { op: 'create', failure });
+    const res = await create(owner, m.project, m.connection);
+    expect(res.statusCode, res.body).toBe(code);
+    if (reason !== undefined) expect(reasonsOf(res)).toEqual([reason]);
+    expect(await flagOf(m.connection)).toBeNull();
+    expect(await controls().managedHooks(m.external)).toEqual([]);
+  });
+
+  it('removing the current board webhook clears the flag and puts the board on Polling', async () => {
+    const m = await managedProject('mw-remove');
+    const dto = (await create(owner, m.project, m.connection)).json<WebhookConfigurationDto>();
+    await send('PATCH', `/api/projects/${m.project}`, owner, { triggerMode: 'webhook' });
+    expect(await modeOf(m.project)).toBe('webhook');
+    const id = dto.managed?.webhooks[0]?.id ?? '';
+    const res = await remove(owner, m.project, id);
+    expect(res.statusCode, res.body).toBe(204);
+    expect(await modeOf(m.project)).toBe('polling');
+    expect(await flagOf(m.connection)).toBeNull();
+    expect(await controls().managedHooks(m.external)).toEqual([]);
+    expect((await status(owner, m)).json<WebhookConfigurationDto>().configured).toBe(false);
+  });
+
+  it('removing an old-board webhook keeps the current webhook, the flag and the mode', async () => {
+    const m = await managedProject('mw-old');
+    const first = await create(owner, m.project, m.connection);
+    const oldId = first.json<WebhookConfigurationDto>().managed?.webhooks[0]?.id ?? '';
+    // The board changes (set in SQL: the board-change reset is another task's); a webhook is still on the old one.
+    await admin.query(`update projects set board_path = 'dev/demo-2' where id = $1`, [m.project]);
+    await admin.query('update connections set webhook_configured_at = null where id = $1', [m.connection]);
+    const second = await create(owner, m.project, m.connection);
+    expect(second.statusCode, second.body).toBe(201);
+    const listed = second.json<WebhookConfigurationDto>().managed?.webhooks ?? [];
+    expect(listed).toHaveLength(2);
+    expect(listed.find((w) => w.id === oldId)?.current).toBe(false);
+    await setMode(m.project, 'webhook');
+
+    const res = await remove(owner, m.project, oldId);
+    expect(res.statusCode, res.body).toBe(204);
+    const hooks = await controls().managedHooks(m.external);
+    expect(hooks.map((h) => h.path)).toEqual(['dev/demo-2']);
+    expect(await modeOf(m.project)).toBe('webhook');
+    expect(await flagOf(m.connection)).not.toBeNull();
+  });
+
+  it('BR-35: removing a webhook already deleted at the provider answers 404 and leaves the mode', async () => {
+    const m = await managedProject('mw-gone');
+    const id =
+      (await create(owner, m.project, m.connection)).json<WebhookConfigurationDto>().managed?.webhooks[0]?.id ?? '';
+    await setMode(m.project, 'webhook');
+    expect((await send('DELETE', `/dev/fake/connections/${m.external}/managed-hooks/${id}`, owner)).statusCode).toBe(
+      204,
+    );
+    expect((await remove(owner, m.project, id)).statusCode).toBe(404);
+    expect(await modeOf(m.project)).toBe('webhook');
+    // The next status read finds it gone and corrects the flag, without touching the mode.
+    const read = (await status(owner, m)).json<WebhookConfigurationDto>();
+    expect(read.configured).toBe(false);
+    expect(read.managed?.webhooks).toEqual([]);
+    expect(await flagOf(m.connection)).toBeNull();
+    expect(await modeOf(m.project)).toBe('webhook');
+  });
+
+  it('a provider that answers not found on the delete gives 404 and changes nothing', async () => {
+    const m = await managedProject('mw-nf');
+    const id =
+      (await create(owner, m.project, m.connection)).json<WebhookConfigurationDto>().managed?.webhooks[0]?.id ?? '';
+    await setMode(m.project, 'webhook');
+    await send('POST', `/dev/fake/connections/${m.external}/managed-failure`, owner, {
+      op: 'remove',
+      failure: 'not_found',
+    });
+    expect((await remove(owner, m.project, id)).statusCode).toBe(404);
+    expect(await modeOf(m.project)).toBe('webhook');
+    expect(await flagOf(m.connection)).not.toBeNull();
+  });
+
+  it('BR-29: a provider failure on remove answers 503 and changes nothing', async () => {
+    const m = await managedProject('mw-rmfail');
+    const id =
+      (await create(owner, m.project, m.connection)).json<WebhookConfigurationDto>().managed?.webhooks[0]?.id ?? '';
+    await setMode(m.project, 'webhook');
+    await send('POST', `/dev/fake/connections/${m.external}/managed-failure`, owner, {
+      op: 'remove',
+      failure: 'unavailable',
+    });
+    expect((await remove(owner, m.project, id)).statusCode).toBe(503);
+    expect(await controls().managedHooks(m.external)).toHaveLength(1);
+    expect(await modeOf(m.project)).toBe('webhook');
+    expect(await flagOf(m.connection)).not.toBeNull();
+  });
+
+  it('status corrects a stale flag both ways and never changes the mode', async () => {
+    const m = await managedProject('mw-reconcile');
+    await admin.query('update connections set webhook_configured_at = now() where id = $1', [m.connection]);
+    expect((await status(owner, m)).json<WebhookConfigurationDto>().configured).toBe(false);
+    expect(await flagOf(m.connection)).toBeNull();
+    await create(owner, m.project, m.connection);
+    await admin.query('update connections set webhook_configured_at = null where id = $1', [m.connection]);
+    expect((await status(owner, m)).json<WebhookConfigurationDto>().configured).toBe(true);
+    expect(await flagOf(m.connection)).not.toBeNull();
+    expect(await modeOf(m.project)).toBe('polling');
+  });
+
+  it('a member and a viewer get 403 on create, remove and status, and no provider call is made', async () => {
+    const admins = vi.spyOn(t.app.get<PluginHost>(PLUGIN_HOST), 'webhookAdmin');
+    try {
+      for (const who of [mMember, viewer]) {
+        expect((await create(who, m1.project, m1.connection)).statusCode).toBe(403);
+        expect((await remove(who, m1.project, NO_SUCH)).statusCode).toBe(403);
+        expect((await status(who, m1)).statusCode).toBe(403);
+      }
+      expect(admins).not.toHaveBeenCalled();
+      expect(await controls().managedHooks(m1.external)).toEqual([]);
+    } finally {
+      admins.mockRestore();
+    }
+  });
+
+  it('an admin of one project gets 404 for another project, its connection and its webhook', async () => {
+    const created = await create(owner, m2.project, m2.connection);
+    const id = created.json<WebhookConfigurationDto>().managed?.webhooks[0]?.id ?? '';
+    expect((await create(mAdmin, m2.project, m2.connection)).statusCode).toBe(404);
+    expect((await create(mAdmin, m1.project, m2.connection)).statusCode).toBe(404);
+    expect((await status(mAdmin, m2)).statusCode).toBe(404);
+    expect((await get(mAdmin, m1.project, m2.connection)).statusCode).toBe(404);
+    expect((await remove(mAdmin, m2.project, id)).statusCode).toBe(404);
+    // Another project's webhook id under this admin's own project: not found, and it is still there.
+    expect((await remove(mAdmin, m1.project, id)).statusCode).toBe(404);
+    expect(await controls().managedHooks(m2.external)).toHaveLength(1);
+  });
+
+  it('another org gets 404 on create, remove and status', async () => {
+    expect((await create(outsider, m1.project, m1.connection)).statusCode).toBe(404);
+    expect((await remove(outsider, m1.project, NO_SUCH)).statusCode).toBe(404);
+    expect((await status(outsider, m1)).statusCode).toBe(404);
+  });
+
+  it('a webhook id with a path segment is refused before any provider call', async () => {
+    const res = await send('DELETE', `/api/projects/${m1.project}/webhooks/a%2F..%2Fb`, owner);
+    expect(res.statusCode, res.body).toBe(400);
+  });
+
+  it('a made-up webhook id is 404 for an admin', async () => {
+    expect((await remove(mAdmin, m1.project, NO_SUCH)).statusCode).toBe(404);
   });
 });

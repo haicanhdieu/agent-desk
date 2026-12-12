@@ -362,11 +362,11 @@ graph LR
 - Consumes: Task 9 host members; Task 8 dev controls.
 - Produces: `ManagedWebhooksService` with `status(orgId, projectId, connectionId): Promise<WebhookConfigurationDto>` (live provider read; reconciles `webhook_configured_at` both ways; never changes the mode), `create(orgId, projectId, connectionId): Promise<WebhookConfigurationDto>` (sets the flag, never switches the mode, no second webhook, old-board ones do not block; conflicts 409 for board missing, secret missing, unreachable, reauth; 503 and 429), `remove(orgId, projectId, webhookId): Promise<void>` (finds the id among this project's managed connections, each filtered by callback URL, else 404; removing the current board's clears the flag and sets Polling through `ProjectsService.update`; an old-board one changes nothing else; provider failure changes nothing; provider not-found gives 404; shape-checks `webhookId` first), and `removeAll(orgId, connectionId, credential): Promise<void>` (best effort, used by Task 11). Controller routes `webhookCreate` and `webhookRemove`; `GET .../webhook-configuration` returns `managed` for a managed provider; `PUT` answers 409 for a managed provider.
 
-- [ ] **Step 1: Write failing tests** (real guard and `withOrg`, `fake-board`): admin create then status shows Active and mode unchanged; create twice gives one; PUT is 409; remove current board gives Polling and flag cleared; remove old-board keeps current webhook and mode; already-deleted gives 404 and mode unchanged; member and viewer get 403 on create, remove and status including a made-up id, with no provider call; admin of P1 gets 404 for a P2 connection and webhook; org B gets 404; another project's `webhookId` is 404 and the webhook is still there; a `webhookId` with a path segment is refused; BR-11 (Webhook mode refused until created) and BR-18 (secret missing message code).
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/api test -- webhook-configuration`. Expected: FAIL.
-- [ ] **Step 3:** Implement the service, routes and module registration; extend `fake.controller.ts` with the delete and fail controls.
-- [ ] **Step 4:** Run the same command. Expected: PASS.
-- [ ] **Step 5:** Commit `feat(api): create and remove managed webhooks`.
+- [x] **Step 1: Write failing tests** (real guard and `withOrg`, `fake-board`): admin create then status shows Active and mode unchanged; create twice gives one; PUT is 409; remove current board gives Polling and flag cleared; remove old-board keeps current webhook and mode; already-deleted gives 404 and mode unchanged; member and viewer get 403 on create, remove and status including a made-up id, with no provider call; admin of P1 gets 404 for a P2 connection and webhook; org B gets 404; another project's `webhookId` is 404 and the webhook is still there; a `webhookId` with a path segment is refused; BR-11 (Webhook mode refused until created) and BR-18 (secret missing message code).
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/api test -- webhook-configuration`. Expected: FAIL.
+- [x] **Step 3:** Implement the service, routes and module registration; extend `fake.controller.ts` with the delete and fail controls.
+- [x] **Step 4:** Run the same command. Expected: PASS.
+- [x] **Step 5:** Commit `feat(api): create and remove managed webhooks`.
 
 ### Task 11: Connect refusal, disconnect and reconnect cleanup
 
