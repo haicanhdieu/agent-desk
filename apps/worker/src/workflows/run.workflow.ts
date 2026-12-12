@@ -1079,7 +1079,13 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         c,
         created?.nextRefreshSeconds,
         () => pod.done,
-        () => stop('cancelled'),
+        () => {
+          // A reopened succeeded session keeps its result, so `stop` ignores this cancel (ADR 0108): say so in the log.
+          if (reopenKeeps && reopened && !(phase === 'resuming' && !sessionUp)) {
+            log.warn('organization suspended: the cancel is ignored for a reopened session, the pod keeps running');
+          }
+          stop('cancelled');
+        },
       );
     }
     return pod;

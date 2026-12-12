@@ -41,40 +41,64 @@ function stubGithub(profile: { id: number; login: string; email: string }) {
   vi.stubGlobal('fetch', stub);
 }
 
+/** One GitHub sign-in through the real auth handler, against the stubbed provider. */
+async function signInWithGithub(profile: { id: number; login: string; email: string }): Promise<void> {
+  const social = createAuth({ ...t.config, GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' }, t.db);
+  stubGithub(profile);
+  try {
+    const start = await social.handler(
+      new Request(`${BASE}/sign-in/social`, {
+        method: 'POST',
+        headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: 'github', callbackURL: '/', errorCallbackURL: '/sign-in' }),
+      }),
+    );
+    const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state');
+    const cookie = start.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
+    const done = await social.handler(
+      new Request(`${BASE}/callback/github?code=x&state=${state}`, { headers: { cookie } }),
+    );
+    expect(done.status).toBe(302);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+}
+
+const tokensOf = async (email: string) =>
+  (
+    await t.db.pool.query(
+      `select a.provider_id, a.access_token, a.refresh_token, a.id_token
+         from account a join "user" u on u.id = a.user_id where u.email = $1`,
+      [email],
+    )
+  ).rows;
+
 describe('provider tokens', () => {
   it('a sign-in leaves no provider access, refresh or id token in the account table', async () => {
     const orgId = (await createOrg(t, 'Tok Org', 'tok-org')).id;
     await invite(t, orgId, 'tokuser@example.com', 'viewer', { type: 'org' });
-    const social = createAuth({ ...t.config, GITHUB_CLIENT_ID: 'cid', GITHUB_CLIENT_SECRET: 'csecret' }, t.db);
-    stubGithub({ id: 515151, login: 'tokuser', email: 'tokuser@example.com' });
-    try {
-      const start = await social.handler(
-        new Request(`${BASE}/sign-in/social`, {
-          method: 'POST',
-          headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
-          body: JSON.stringify({ provider: 'github', callbackURL: '/', errorCallbackURL: '/sign-in' }),
-        }),
-      );
-      const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state');
-      const cookie = start.headers
-        .getSetCookie()
-        .map((c) => c.split(';')[0])
-        .join('; ');
-      const done = await social.handler(
-        new Request(`${BASE}/callback/github?code=x&state=${state}`, { headers: { cookie } }),
-      );
-      expect(done.status).toBe(302);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-    const rows = (
-      await t.db.pool.query(
-        `select a.provider_id, a.access_token, a.refresh_token, a.id_token
-           from account a join "user" u on u.id = a.user_id where u.email = $1`,
-        ['tokuser@example.com'],
-      )
-    ).rows;
+    await signInWithGithub({ id: 515151, login: 'tokuser', email: 'tokuser@example.com' });
+    const rows = await tokensOf('tokuser@example.com');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toEqual({ provider_id: 'github', access_token: null, refresh_token: null, id_token: null });
+  });
+
+  it('a second sign-in of an existing account also leaves no token in the row', async () => {
+    const orgId = (await createOrg(t, 'Tok Org 2', 'tok-org-2')).id;
+    await invite(t, orgId, 'tokuser2@example.com', 'viewer', { type: 'org' });
+    const profile = { id: 616161, login: 'tokuser2', email: 'tokuser2@example.com' };
+    await signInWithGithub(profile);
+    // A row written before the hooks existed holds tokens; the next sign-in updates it.
+    await t.db.pool.query(
+      `update account set access_token = 'old_a', refresh_token = 'old_r', id_token = 'old_i'
+         where user_id = (select id from "user" where email = $1)`,
+      [profile.email],
+    );
+    await signInWithGithub(profile);
+    const rows = await tokensOf(profile.email);
+    expect(rows).toEqual([{ provider_id: 'github', access_token: null, refresh_token: null, id_token: null }]);
   });
 });

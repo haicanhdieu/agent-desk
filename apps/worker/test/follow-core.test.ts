@@ -13,6 +13,10 @@ import {
   createSecretAccumulator,
   followPodLog,
   noteRefreshedSecret,
+  peekRefreshedSecrets,
+  refreshedSecretJobCount,
+  REFRESHED_SECRETS_MAX_AGE_MS,
+  REFRESHED_SECRETS_MAX_JOBS,
   outputBudget,
   waitForPod,
   type ContactEvents,
@@ -724,5 +728,25 @@ describe('createReconnector backoff', () => {
       lostSinceMs: Date.now() - 100,
     });
     await expect(r.lost('x')).rejects.toBeInstanceOf(ContactLostError);
+  });
+});
+
+describe('refreshed secret map bounds', () => {
+  it('drops an entry older than the max age when a later one is noted', () => {
+    const t0 = 1_000_000;
+    noteRefreshedSecret('aged-job', 'old-token', t0);
+    expect(peekRefreshedSecrets('aged-job', t0 + 1)).toEqual(['old-token']);
+    noteRefreshedSecret('other-job', 'x', t0 + REFRESHED_SECRETS_MAX_AGE_MS + 1);
+    expect(peekRefreshedSecrets('aged-job', t0 + REFRESHED_SECRETS_MAX_AGE_MS + 1)).toBeUndefined();
+  });
+
+  it('keeps the number of jobs under the cap, dropping the oldest', () => {
+    const t0 = 5_000_000;
+    for (let i = 0; i < REFRESHED_SECRETS_MAX_JOBS + 20; i++) noteRefreshedSecret(`cap-job-${i}`, `v${i}`, t0 + i);
+    expect(refreshedSecretJobCount()).toBeLessThanOrEqual(REFRESHED_SECRETS_MAX_JOBS);
+    expect(peekRefreshedSecrets('cap-job-0', t0 + 1000)).toBeUndefined();
+    expect(peekRefreshedSecrets(`cap-job-${REFRESHED_SECRETS_MAX_JOBS + 19}`, t0 + 1000)).toEqual([
+      `v${REFRESHED_SECRETS_MAX_JOBS + 19}`,
+    ]);
   });
 });

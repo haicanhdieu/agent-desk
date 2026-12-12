@@ -309,7 +309,64 @@ describe('guarded plugin fetch', () => {
     const lookup = ((_h: string, _o: unknown, cb: (e: null, a: string, f: number) => void) =>
       cb(null, '10.1.2.3', 4)) as unknown as typeof dnsLookup;
     const guarded = createGuardedPluginFetch({ dispatcher: createGuardedAgent({ lookup }) });
-    await expect(guarded('https://rebind.example.test/x')).rejects.toBeInstanceOf(Error);
+    await expect(guarded('https://rebind.example.test/x')).rejects.toMatchObject({ kind: 'blocked_address' });
+  });
+
+  it('drops credential headers on a redirect to another origin and keeps them on the same origin', async () => {
+    const seen: Record<string, string | string[] | undefined>[] = [];
+    const agent = new MockAgent();
+    agent.disableNetConnect();
+    const guarded = createGuardedPluginFetch({ dispatcher: agent });
+    for (const headers of [
+      { Authorization: 'Bearer t', Cookie: 'a=b', 'Proxy-Authorization': 'x', 'X-Keep': '1' },
+      [
+        ['authorization', 'Bearer t'],
+        ['x-keep', '1'],
+      ] as [string, string][],
+      new Headers({ Authorization: 'Bearer t', 'X-Keep': '1' }),
+    ]) {
+      agent
+        .get('https://api.example.test')
+        .intercept({ path: '/a' })
+        .reply(302, '', { headers: { location: 'https://cdn.example.test/b' } });
+      agent
+        .get('https://cdn.example.test')
+        .intercept({ path: '/b' })
+        .reply(200, (opts) => {
+          seen.push(opts.headers as Record<string, string>);
+          return 'ok';
+        });
+      await guarded('https://api.example.test/a', { headers });
+    }
+    const lowered = seen.map((h) => Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), v])));
+    for (const h of lowered) {
+      expect(h['authorization']).toBeUndefined();
+      expect(h['cookie']).toBeUndefined();
+      expect(h['proxy-authorization']).toBeUndefined();
+      expect(h['x-keep']).toBe('1');
+    }
+  });
+
+  it('keeps credential headers on a redirect within the same origin', async () => {
+    const seen: Record<string, string>[] = [];
+    const agent = new MockAgent();
+    agent.disableNetConnect();
+    const pool = agent.get('https://api.example.test');
+    pool.intercept({ path: '/a' }).reply(302, '', { headers: { location: '/b' } });
+    pool.intercept({ path: '/b' }).reply(200, (opts) => {
+      seen.push(opts.headers as Record<string, string>);
+      return 'ok';
+    });
+    const guarded = createGuardedPluginFetch({ dispatcher: agent });
+    await guarded('https://api.example.test/a', { headers: { Authorization: 'Bearer t' } });
+    expect(Object.keys(seen[0] ?? {}).map((k) => k.toLowerCase())).toContain('authorization');
+  });
+
+  it('refuses a Request as input', async () => {
+    const guarded = createGuardedPluginFetch({ dispatcher: never });
+    await expect(guarded(new Request('https://api.example.test/a', { method: 'POST', body: 'x' }))).rejects.toThrow(
+      /Request/,
+    );
   });
 
   it('refuses a redirect to a private address', async () => {

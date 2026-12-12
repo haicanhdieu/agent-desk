@@ -3705,3 +3705,38 @@ describe('migration 0069: connections.webhook_configured_at backfill', () => {
     expect((await configuredAt())[ids.boardSideless]).toBeInstanceOf(Date);
   });
 });
+
+describe('migration 0072: provider tokens cleared from account rows', () => {
+  let old: Awaited<ReturnType<typeof startPgAt>>;
+
+  beforeAll(async () => {
+    old = await startPgAt('0071_terminal_leases');
+    await query(
+      old.ownerUrl,
+      `insert into "user" (id, name, email, handle) values ('u-tok', 'T', 'tok@example.com', 'tok')`,
+    );
+    await query(
+      old.ownerUrl,
+      `insert into account (id, account_id, provider_id, user_id, access_token, refresh_token, id_token, password, scope, updated_at)
+       values ('a-tok', 'gh-1', 'github', 'u-tok', 'gho_old', 'ghr_old', 'idt_old', 'hash', 'read:user', now())`,
+    );
+    await old.migrateRest();
+  }, 180_000);
+
+  afterAll(async () => {
+    await old?.stop();
+  });
+
+  it('clears the access, refresh and id token of a row that already holds them and keeps the rest', async () => {
+    const rows = await query<{
+      access_token: string | null;
+      refresh_token: string | null;
+      id_token: string | null;
+      password: string | null;
+      scope: string | null;
+    }>(old.ownerUrl, `select access_token, refresh_token, id_token, password, scope from account where id = 'a-tok'`);
+    expect(rows).toEqual([
+      { access_token: null, refresh_token: null, id_token: null, password: 'hash', scope: 'read:user' },
+    ]);
+  });
+});

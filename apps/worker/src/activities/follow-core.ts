@@ -55,18 +55,49 @@ export const REDACTION_REFRESH_MS = 30_000;
 /** Rotated values kept beyond the first read (one token per ~45 min, so about 6 h, far past a token's 1 h life). */
 export const REDACTION_EXTRA_KEEP = 8;
 
+/** How long a Job's noted values stay, and how many Jobs the map holds at most. */
+export const REFRESHED_SECRETS_MAX_AGE_MS = 2 * 60 * 60_000;
+export const REFRESHED_SECRETS_MAX_JOBS = 256;
+
 /**
  * Values a refresh activity just wrote into a Job's Secret, by Job name, for the follower of that Job in this worker
  * to redact at once. The follower still re-reads the Secret (`REDACTION_REFRESH_MS`); this closes the gap before the
- * next re-read. Kept bounded: the newest `REDACTION_EXTRA_KEEP` values per Job, dropped when its follower ends.
+ * next re-read. It only helps when the follower runs in the same process as the refresh activity: on another replica
+ * the entry is never read, so it is also bounded by age (`REFRESHED_SECRETS_MAX_AGE_MS`) and by the number of Jobs
+ * (`REFRESHED_SECRETS_MAX_JOBS`, oldest dropped first), besides the newest `REDACTION_EXTRA_KEEP` values per Job and
+ * the removal when the follower ends.
  */
-const refreshedSecrets = new Map<string, string[]>();
+const refreshedSecrets = new Map<string, { values: string[]; at: number }>();
 
-export function noteRefreshedSecret(jobName: string, value: string): void {
+function pruneRefreshedSecrets(now: number): void {
+  for (const [job, entry] of refreshedSecrets) {
+    if (now - entry.at > REFRESHED_SECRETS_MAX_AGE_MS) refreshedSecrets.delete(job);
+  }
+  // Map keeps insertion order and a noted Job is re-inserted, so the first keys are the least recently noted.
+  while (refreshedSecrets.size > REFRESHED_SECRETS_MAX_JOBS) {
+    const oldest = refreshedSecrets.keys().next();
+    if (oldest.done) break;
+    refreshedSecrets.delete(oldest.value);
+  }
+}
+
+export function noteRefreshedSecret(jobName: string, value: string, now: number = Date.now()): void {
   if (value === '') return;
-  const kept = (refreshedSecrets.get(jobName) ?? []).filter((v) => v !== value);
+  const kept = (refreshedSecrets.get(jobName)?.values ?? []).filter((v) => v !== value);
   kept.push(value);
-  refreshedSecrets.set(jobName, kept.slice(Math.max(0, kept.length - REDACTION_EXTRA_KEEP)));
+  refreshedSecrets.delete(jobName);
+  refreshedSecrets.set(jobName, { values: kept.slice(Math.max(0, kept.length - REDACTION_EXTRA_KEEP)), at: now });
+  pruneRefreshedSecrets(now);
+}
+
+/** The values noted for a Job that have not aged out, or undefined. */
+export function peekRefreshedSecrets(jobName: string, now: number = Date.now()): string[] | undefined {
+  const entry = refreshedSecrets.get(jobName);
+  return entry && now - entry.at <= REFRESHED_SECRETS_MAX_AGE_MS ? entry.values : undefined;
+}
+
+export function refreshedSecretJobCount(): number {
+  return refreshedSecrets.size;
 }
 
 export interface SecretAccumulator {
@@ -426,7 +457,7 @@ export async function followPodLog<R>(env: FollowEnv, hooks: FollowHooks<R>): Pr
   let refreshedAt = env.clock.now().getTime();
   /** Re-reads the list when due, accumulating. A failure keeps the last good list (the error may hold secrets). */
   const refreshSecrets = async (): Promise<void> => {
-    const noted = refreshedSecrets.get(hooks.jobName);
+    const noted = peekRefreshedSecrets(hooks.jobName);
     if (noted) secrets = accumulator.merge(noted);
     const at = env.clock.now().getTime();
     if (at - refreshedAt < refreshMs) return;

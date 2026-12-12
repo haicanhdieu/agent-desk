@@ -73,6 +73,15 @@ export function createProviderRegistry(i: {
 
 const MAX_PLUGIN_REDIRECTS = 5;
 
+const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization']);
+
+/** A copy of `headers` (a plain object, an array of pairs or a `Headers`) without the credential headers. */
+function withoutCredentialHeaders(headers: NonNullable<RequestInit['headers']>): Headers {
+  const out = new Headers(headers);
+  for (const name of CREDENTIAL_HEADERS) out.delete(name);
+  return out;
+}
+
 function assertPublicTarget(url: URL): void {
   let host = url.hostname.toLowerCase();
   if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
@@ -91,15 +100,20 @@ function assertPublicTarget(url: URL): void {
 export function createGuardedPluginFetch(opts?: { dispatcher?: Dispatcher }): typeof fetch {
   const dispatcher = opts?.dispatcher ?? createGuardedAgent();
   const guarded = async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
-    let url = new URL(input instanceof Request ? input.url : String(input));
-    let method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    // A Request would carry its own headers and body, which this loop does not forward: refuse it so the gap is loud.
+    if (input instanceof Request)
+      throw new Error('guarded plugin fetch does not accept a Request; pass a URL and init');
+    let url = new URL(String(input));
+    let method = init?.method ?? 'GET';
     let body = init?.body;
+    let headers = init?.headers;
     const wantsFollow = (init?.redirect ?? 'follow') === 'follow';
     for (let hop = 0; ; hop++) {
       assertPublicTarget(url);
       // Cast: undici's fetch types and the DOM lib types describe the same call shape.
       const res = (await undiciFetch(url, {
         ...(init as object),
+        headers,
         method,
         body: body as undefined,
         redirect: 'manual',
@@ -114,7 +128,10 @@ export function createGuardedPluginFetch(opts?: { dispatcher?: Dispatcher }): ty
       if (!wantsFollow || res.status < 300 || res.status >= 400 || location === null) return res;
       if (hop >= MAX_PLUGIN_REDIRECTS) throw new GuardedHttpError('redirect');
       await res.body?.cancel();
-      url = new URL(location, url);
+      const next = new URL(location, url);
+      // Like the global fetch, never carry credentials to another origin.
+      if (next.origin !== url.origin && headers !== undefined) headers = withoutCredentialHeaders(headers);
+      url = next;
       if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
         method = 'GET';
         body = undefined;
