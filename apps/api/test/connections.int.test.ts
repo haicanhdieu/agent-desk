@@ -657,6 +657,73 @@ describe('the install callback (BR-13, review focus)', () => {
     expect((await listOf(c.owner, c.p1))[0]?.displayValues).toEqual([{ label: 'App ID', value: '456' }]);
   });
 
+  describe("a reconnect with the project's own App reuses the row by an immutable provider id only", () => {
+    const rowsOf = (orgId: string) =>
+      withOrg(t.db, orgId, (tx) =>
+        tx.select({ externalId: connections.externalId }).from(connections).where(eq(connections.orgId, orgId)),
+      );
+
+    /** Completes as the provider would, but with the installation id and account id the case names. */
+    async function connectAs(
+      c: Awaited<ReturnType<typeof buildCast>>,
+      who: { externalId: string; accountId?: string },
+      connectionId?: string,
+    ) {
+      const connect = host.registry.get('fake')?.runtime().connect;
+      if (!connect) throw new Error('fake plugin missing');
+      const real = connect.completeConnect.bind(connect);
+      const spy = vi.spyOn(connect, 'completeConnect').mockImplementation(async (i) => {
+        const done = await real(i);
+        return {
+          ...done,
+          externalId: who.externalId,
+          accountName: 'renamed-login',
+          config: { ...done.config, ...(who.accountId ? { accountId: who.accountId } : {}) },
+        };
+      });
+      try {
+        return await connectApp(c.owner, c.p1, connectionId ? { connectionId } : {});
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    it('the same account name with another installation and another account id does not take over the row', async () => {
+      const c = await buildCast('cn-m3-name');
+      const id = connectionOf(await connectAs(c, { externalId: 'inst-1', accountId: 'acct-1' }));
+      const refused = await connectAs(c, { externalId: 'inst-2', accountId: 'acct-2' }, id);
+      expect(refused.searchParams.get('connectError')).toBe('fake');
+      expect(refused.searchParams.get('connection')).toBeNull();
+      const rows = await rowsOf(c.orgId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.externalId).toBe('inst-1');
+    });
+
+    it('a reconnect with no account id on the new result fails closed even when the name matches', async () => {
+      const c = await buildCast('cn-m3-noid');
+      const id = connectionOf(await connectAs(c, { externalId: 'inst-1', accountId: 'acct-1' }));
+      const refused = await connectAs(c, { externalId: 'inst-2' }, id);
+      expect(refused.searchParams.get('connectError')).toBe('fake');
+      expect(refused.searchParams.get('connection')).toBeNull();
+      expect((await rowsOf(c.orgId))[0]?.externalId).toBe('inst-1');
+    });
+
+    it('the same account id on a new installation keeps the row', async () => {
+      const c = await buildCast('cn-m3-sameid');
+      const id = connectionOf(await connectAs(c, { externalId: 'inst-1', accountId: 'acct-1' }));
+      expect(connectionOf(await connectAs(c, { externalId: 'inst-2', accountId: 'acct-1' }, id))).toBe(id);
+      const rows = await rowsOf(c.orgId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.externalId).toBe('inst-2');
+    });
+
+    it('the same installation id keeps the row', async () => {
+      const c = await buildCast('cn-m3-sameinst');
+      const id = connectionOf(await connectAs(c, { externalId: 'inst-1', accountId: 'acct-1' }));
+      expect(connectionOf(await connectAs(c, { externalId: 'inst-1', accountId: 'acct-1' }, id))).toBe(id);
+    });
+  });
+
   it('a successful callback resumes the revoked polling of the connection owner; a failed unpause keeps token_revoked for retry', async () => {
     const c = await buildCast('cn-resume');
     const id = connectionOf(await connectApp(c.owner, c.p1));

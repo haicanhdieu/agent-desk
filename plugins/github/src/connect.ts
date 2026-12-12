@@ -8,7 +8,9 @@ const AppInfo = z.object({ id: z.number().int(), slug: z.string().min(1) });
 const AppInstallations = z.array(z.object({ id: z.number().int() }));
 const InstallationInfo = z.object({
   app_id: z.number().int().optional(),
-  account: z.object({ login: z.string().min(1), type: z.string().optional() }).nullable(),
+  account: z
+    .object({ id: z.number().int().optional(), login: z.string().min(1), type: z.string().optional() })
+    .nullable(),
 });
 
 /** What the person typed for the project's App. The key is held only to sign and to be stored in the credential. */
@@ -125,7 +127,12 @@ export function createConnectPart(client: GithubClient): ConnectPart {
       externalId: installationId,
       accountName: installation.account.login,
       capabilities: both,
-      config: { appId: s.appId, slug: s.slug },
+      // The account's numeric id never changes when the login is renamed: a reconnect with another installation matches on it.
+      config: {
+        appId: s.appId,
+        slug: s.slug,
+        ...(installation.account.id === undefined ? {} : { accountId: String(installation.account.id) }),
+      },
       credential: {
         privateKey: s.privateKey,
         ...(s.clientId ? { clientId: s.clientId } : {}),

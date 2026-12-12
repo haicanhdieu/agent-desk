@@ -832,9 +832,13 @@ export class ConnectionsService {
       if (i.connectionId && !existing) throw new NotFoundException('Connection not found');
       if (existing) {
         // A reconnect keeps the row, and projects and webhooks find it by its account: it must be the same account.
-        // Another App of the project's own gives that account a new external id, so there the account name decides.
+        // Another App of the project's own gives that account a new external id, so there the provider's immutable
+        // account id decides. A login can be renamed and claimed by someone else, so the name never does, and a
+        // missing id on either side refuses.
+        const oldAccountId = configString(existing.config, 'accountId');
         const sameAccount =
-          existing.externalId === completed.externalId || (i.ownApp && existing.accountName === completed.accountName);
+          existing.externalId === completed.externalId ||
+          (i.ownApp && oldAccountId !== null && oldAccountId === configString(fresh, 'accountId'));
         if (!sameAccount) throw new ConnectRefused('account');
         const [updated] = await tx
           .update(connections)

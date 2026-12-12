@@ -330,6 +330,20 @@ describe('completeConnect', () => {
     expect(JSON.stringify(done)).not.toContain('ghu_');
   });
 
+  it('completeConnect(app) keeps the account id, which a rename does not change, in the config', async () => {
+    const withId = {
+      ...installationOf(123),
+      body: { id: 4242, app_id: 123, account: { id: 777, login: 'acme-renamed', type: 'Organization' } },
+    };
+    const done = await complete(spied([withId]), { installation_id: '4242' });
+    expect(done.config).toEqual({ appId: '123', slug: 'agent-desk', accountId: '777' });
+  });
+
+  it('completeConnect(app) gives no account id when the provider sent none', async () => {
+    const done = await complete(spied([installationOf(123)]), { installation_id: '4242' });
+    expect(done.config).not.toHaveProperty('accountId');
+  });
+
   it('a return from the user authorization takes the one installation the user can see', async () => {
     const t = spied([oauthOk, installations, installationOf(123)]);
     const done = await complete(t, { code: 'the-code' }, { ...SETUP, clientId: 'cid', clientSecret: 'csecret' });
