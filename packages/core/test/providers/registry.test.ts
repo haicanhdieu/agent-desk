@@ -1,3 +1,5 @@
+import type { lookup as dnsLookup } from 'node:dns';
+import { MockAgent } from 'undici';
 import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '@agentdesk/db';
 import type { ProviderPackage, WebhookAdminPart } from '@agentdesk/plugin-sdk';
@@ -6,9 +8,11 @@ import { MemorySecretStore } from '../../src/secrets/memory-secret-store';
 import { toProviderDto } from '../../src/providers/to-dto';
 import {
   createConfiguredProviderRegistry,
+  createGuardedPluginFetch,
   createProviderRegistry,
   resolvePluginConfig,
 } from '../../src/providers/registry';
+import { createGuardedAgent } from '../../src/net/guarded-http';
 import { stubProviderPackage } from '../../src/providers/testing';
 
 const deps = () => ({
@@ -280,5 +284,56 @@ describe('managed webhook binding and provider dto', () => {
     const dto = toProviderDto(p, { publicOrigin: 'https://desk.example.test' });
     expect(dto.webhookSetup).not.toBeNull();
     expect(dto.webhookSetup).not.toHaveProperty('managed');
+  });
+});
+
+describe('guarded plugin fetch', () => {
+  const never = new MockAgent();
+  never.disableNetConnect();
+
+  it('refuses a loopback, private, link-local or localhost address before connecting', async () => {
+    const guarded = createGuardedPluginFetch({ dispatcher: never });
+    for (const url of [
+      'http://127.0.0.1/x',
+      'https://10.0.0.5/x',
+      'https://169.254.169.254/latest/meta-data',
+      'https://[::1]/x',
+      'https://localhost/x',
+      'https://api.localhost./x',
+    ]) {
+      await expect(guarded(url)).rejects.toMatchObject({ kind: 'blocked_address' });
+    }
+  });
+
+  it('refuses a name that resolves to a private address', async () => {
+    const lookup = ((_h: string, _o: unknown, cb: (e: null, a: string, f: number) => void) =>
+      cb(null, '10.1.2.3', 4)) as unknown as typeof dnsLookup;
+    const guarded = createGuardedPluginFetch({ dispatcher: createGuardedAgent({ lookup }) });
+    await expect(guarded('https://rebind.example.test/x')).rejects.toBeInstanceOf(Error);
+  });
+
+  it('refuses a redirect to a private address', async () => {
+    const agent = new MockAgent();
+    agent.disableNetConnect();
+    agent
+      .get('https://api.example.test')
+      .intercept({ path: '/a' })
+      .reply(302, '', { headers: { location: 'http://169.254.169.254/' } });
+    const guarded = createGuardedPluginFetch({ dispatcher: agent });
+    await expect(guarded('https://api.example.test/a')).rejects.toMatchObject({ kind: 'blocked_address' });
+  });
+
+  it('still reaches a public host and follows a redirect to another public host', async () => {
+    const agent = new MockAgent();
+    agent.disableNetConnect();
+    agent
+      .get('https://api.example.test')
+      .intercept({ path: '/a' })
+      .reply(302, '', { headers: { location: 'https://cdn.example.test/b' } });
+    agent.get('https://cdn.example.test').intercept({ path: '/b' }).reply(200, 'ok');
+    const guarded = createGuardedPluginFetch({ dispatcher: agent });
+    const res = await guarded('https://api.example.test/a');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('ok');
   });
 });

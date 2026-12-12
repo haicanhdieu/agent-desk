@@ -6,9 +6,12 @@ import {
   type ProviderPackage,
   type ProviderRuntime,
 } from '@agentdesk/plugin-sdk';
+import { isBlockedIp } from '@agentdesk/contracts';
+import { fetch as undiciFetch, type Dispatcher } from 'undici';
 import { parsePluginConfig, type Config } from '../config';
 import type { Clock } from '../clock';
 import { setSecretShapes } from '../redact';
+import { createGuardedAgent, GuardedHttpError } from '../net/guarded-http';
 import { BUILTIN_PROVIDER_PACKAGES } from './builtin';
 
 export interface InstalledProvider {
@@ -68,6 +71,59 @@ export function createProviderRegistry(i: {
   };
 }
 
+const MAX_PLUGIN_REDIRECTS = 5;
+
+function assertPublicTarget(url: URL): void {
+  let host = url.hostname.toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+  host = host.replace(/\.+$/, '');
+  const web = url.protocol === 'https:' || url.protocol === 'http:';
+  if (!web || host === '' || host === 'localhost' || host.endsWith('.localhost') || isBlockedIp(host)) {
+    throw new GuardedHttpError('blocked_address');
+  }
+}
+
+/**
+ * The `fetch` handed to plugins. Refuses a request whose host is localhost or an IP literal that is private,
+ * loopback, link-local or otherwise not public, and a name that resolves to such an address when it connects.
+ * Redirects are followed by hand so every hop is checked. `dispatcher` is a test seam.
+ */
+export function createGuardedPluginFetch(opts?: { dispatcher?: Dispatcher }): typeof fetch {
+  const dispatcher = opts?.dispatcher ?? createGuardedAgent();
+  const guarded = async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
+    let url = new URL(input instanceof Request ? input.url : String(input));
+    let method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+    let body = init?.body;
+    const wantsFollow = (init?.redirect ?? 'follow') === 'follow';
+    for (let hop = 0; ; hop++) {
+      assertPublicTarget(url);
+      // Cast: undici's fetch types and the DOM lib types describe the same call shape.
+      const res = (await undiciFetch(url, {
+        ...(init as object),
+        method,
+        body: body as undefined,
+        redirect: 'manual',
+        dispatcher,
+      }).catch((err: unknown) => {
+        for (let e: unknown = err, i = 0; i < 5 && e instanceof Error; i++, e = e.cause) {
+          if (e.name === 'BlockedLookupError') throw new GuardedHttpError('blocked_address');
+        }
+        throw err;
+      })) as unknown as Response;
+      const location = res.headers.get('location');
+      if (!wantsFollow || res.status < 300 || res.status >= 400 || location === null) return res;
+      if (hop >= MAX_PLUGIN_REDIRECTS) throw new GuardedHttpError('redirect');
+      await res.body?.cancel();
+      url = new URL(location, url);
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
+        method = 'GET';
+        body = undefined;
+      }
+    }
+  };
+  return guarded as typeof fetch;
+}
+
 /**
  * The plugins' settings from `env`, except the fake state dir: the deployment config resolves a relative one against
  * the repo root, so the api and the worker (which run in different folders) share one state dir. The env value is
@@ -89,12 +145,13 @@ export function createConfiguredProviderRegistry(
   log: { warn(f: object, m: string): void },
 ): ProviderRegistry {
   const pluginConfig = resolvePluginConfig(config, env);
+  const pluginFetch = createGuardedPluginFetch();
   return createProviderRegistry({
     enabled: config.PROVIDER_PLUGINS,
     packages: BUILTIN_PROVIDER_PACKAGES,
     deps: () => ({
       config: pluginConfig,
-      fetch: globalThis.fetch,
+      fetch: pluginFetch,
       now: () => clock.now(),
       publicOrigin: config.PUBLIC_ORIGIN,
       log: { warn: (f, m) => log.warn(f, m) },
