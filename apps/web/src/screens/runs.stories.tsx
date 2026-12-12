@@ -822,7 +822,7 @@ export const RunsProviderUnavailable: Story = {
   render: () =>
     withNotices('boardUnavailable', <ProjectNotices needsReconnect={[]} unavailable={[providerOf('jira')]} />),
 };
-// The prototype canvas still has this board (design/prototype/project/canvas.json), so the story id stays; the banner
+// The prototype canvas still has this board (design/archived-prototype/project/canvas.json), so the story id stays; the banner
 // it showed is gone (provider user mapping replaced account linking), so it renders the runs list with no notice.
 export const RunsUnlinkedBanner: Story = {
   name: 'Runs, no project notice (the link-your-account banner is gone)',

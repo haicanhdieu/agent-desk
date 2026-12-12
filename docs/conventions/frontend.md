@@ -1,6 +1,6 @@
 # Frontend guidelines
 
-How we build `apps/web`: a Vite SPA on TanStack Router + TanStack Query, rendering a design system that matches the prototype pixel for pixel.
+How we build `apps/web`: a Vite SPA on TanStack Router + TanStack Query, rendering a design system first built pixel for pixel from an HTML prototype that is now retired (`design/archived-prototype/`, never read it). Storybook is the source of truth for the UI.
 These rules keep presentational code renderable in Storybook, keep data typed end to end by `@agentdesk/contracts`, and keep the UI accessible.
 
 **Applies to:** `apps/web/**`, `packages/contracts/src/client/**`. Source of truth: `docs/superpowers/specs/2026-11-12-frontend-design.md`, `docs/superpowers/plans/2026-11-12-frontend-local.md`, `design/parity-notes.md`.
@@ -81,10 +81,10 @@ export const runsQueries = {
 
 ## 5. Styling and design tokens
 
-- **MUST** use CSS Modules per component (`Button.module.css`); class names mirror the prototype (`.btn`, `.st-pill`). Why: each rule traces back to a prototype rule. `src/test/cssModules.test.ts` fails on a referenced class that does not exist.
+- **MUST** use CSS Modules per component (`Button.module.css`); class names follow the existing ones (`.btn`, `.st-pill`). Why: one vocabulary across modules. `src/test/cssModules.test.ts` fails on a referenced class that does not exist.
 - **MUST NOT** write a raw color (hex, `rgb()`, named) outside `src/ds/tokens.css`; use `var(--token)`. Why: the palette lives in one file, pinned by `tokens.test.ts`. Lint check for raw colors (planned: stylelint `color-no-hex` with an allowlist for `tokens.css`).
-- **MUST** use `--fs-*` for font sizes and `--radius-*` for radii. Why: the prototype's type and radius scales are tokenised.
-- Spacing has no token scale yet: pixel values for padding/gap/margin **MUST** be copied from the prototype, not invented. A spacing scale is (planned); don't introduce ad hoc `--space-*` variables in a module.
+- **MUST** use `--fs-*` for font sizes and `--radius-*` for radii. Why: the type and radius scales are tokenised.
+- Spacing has no token scale yet: pixel values for padding/gap/margin **MUST** be copied from a comparable existing component, not invented. A spacing scale is (planned); don't introduce ad hoc `--space-*` variables in a module.
 - **MUST** add a new token to `tokens.css` (and the `Foundations/Colors` story) before using a new color. Why: the foundations stories are the palette's documentation.
 - **MUST NOT** use inline `style` for colors or typography; inline style is acceptable for computed geometry (widths, percentages).
 - **MUST** use `StatusTone` (`ok | warn | err | late | idle | off`) for status-bearing props; amber (`--idle`) is reserved for "needs you". Dark theme only.
@@ -117,22 +117,17 @@ A Desk page fits the window: the top bar, page header, tab strip and action foot
 ## 7. Storybook
 
 - **MUST** give every exported component in `ds/` and `components/` a story next to it. Why: Storybook is the catalog and the smoke/axe test input. A coverage check for `ds/` + `components/` exports is (planned); `src/test/coverage.test.ts` already enforces it for screens.
-- Titles: `Foundations/<Topic>`, `Primitives/<Name>` (ds), `Components/<Name>` (components), `Screens/<Group>` (one file per group `screens/<group>.stories.tsx`). Screen story export names equal the prototype board name (`RunIdle`, `DeskSkills`) and set `parameters.layout: 'fullscreen'` plus the board viewport.
+- Titles: `Foundations/<Topic>`, `Primitives/<Name>` (ds), `Components/<Name>` (components), `Screens/<Group>` (one file per group `screens/<group>.stories.tsx`). Screen story export names are PascalCase state names (`RunIdle`, `DeskSkills`), set `parameters.layout: 'fullscreen'` plus a viewport, and are listed in `screens/storyIds.ts` (`screenStories` for new ones).
 - **MUST** cover each meaningful state in stories: default, loading (`Skeleton`), empty, error, disabled, long text (ellipsis), and each `StatusTone` / run status the component accepts.
 - **MUST** feed stories from `@/mocks` fixtures, never from live data.
 - Every story is rendered and axe-checked by `src/test/stories.smoke.test.tsx` on `pnpm test`; a story that throws or has an axe violation fails the build.
 
-## 8. Visual parity
+## 8. Visual parity (legacy)
 
-1. Change a `ds`, `components` or `screens` file that affects a board.
-2. Build Storybook and run the parity script; steps are in the runbook [storybook-and-parity.md](../runbooks/storybook-and-parity.md).
-3. Compare `apps/web/parity-out/<Board>.story.png` against `<Board>.proto.png` for every board you touched.
+`pnpm parity` screenshots screen stories next to the boards of the retired prototype; steps are in [storybook-and-parity.md](../runbooks/storybook-and-parity.md). The boards are frozen: they are not updated, and a later design change is expected to differ from them.
 
-- **MUST** leave no drift beyond what `design/parity-notes.md` lists; fix it or record it there with a reason (intentional state difference, needs browser check, not fixed).
-- **MUST** add a new prototype board to `canvas.json`, `screens/storyIds.ts` and `scripts/parity.mjs` together. Why: `coverage.test.ts` requires the lists to match.
-- **MUST** regenerate `design/prototype/interactive/` (`_tools/build-boards.mjs`, then `_checks/nav-check.mjs`) in the same PR that adds or changes a board. Why: the interactive prototype is generated from the boards; a stale one misleads the next design review.
-- **MUST NOT** rewrite UI copy taken from the prototype in the same PR as a code change. Copy changes go through the copy pass.
-- Automated pixel-diff threshold in CI is (planned); today parity is a reviewed screenshot pass.
+- **MUST NOT** add or change a board, or read `design/archived-prototype/`.
+- **MUST NOT** rewrite existing UI copy in the same PR as a code change. Copy changes go through the copy pass.
 
 ## 9. Loading, empty and error states
 
@@ -184,9 +179,8 @@ Every route and data-backed component **MUST** handle all four states; the mappi
 - [ ] Route file name matches the URL; search params validated with Zod; redirects relative only.
 - [ ] Data goes through `features/*` queries/mutations and the contracts `api`; keys start with `['org', org]`; DTOs mapped in tested `map.ts`.
 - [ ] No new global store; state lives in URL, Query or the component.
-- [ ] No raw colors; `--fs-*`/`--radius-*` used; spacing copied from the prototype.
+- [ ] No raw colors; `--fs-*`/`--radius-*` used; spacing copied from existing components.
 - [ ] Every new/changed `ds`/`components` export has stories covering its states; smoke + axe test passes.
-- [ ] Parity run for touched boards; drift fixed or recorded in `design/parity-notes.md`.
 - [ ] Loading, empty, error (404/403/5xx/form/inline) states handled.
 - [ ] Keyboard, focus, labels, non-color status checked.
 - [ ] Forms validate with the contracts request schema; problem pointers map to fields; secrets never cached.

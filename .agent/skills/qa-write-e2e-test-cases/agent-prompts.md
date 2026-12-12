@@ -4,7 +4,7 @@ Spawn each with the Agent tool. Fill the `<…>` slots and send the prompt as wr
 
 Every prompt carries the reading rule, because a subagent does not inherit it from you.
 
-`<source list>` is every entry of `scope.json` `sources`, with its sections: the scope doc **and** the sibling specs, ADRs, PRD or Architecture sections and prototype boards found in step 0 of [guides/extracting-rules.md](guides/extracting-rules.md). Never pass only the sections the scope doc cites; a subagent that sees only the scope doc asks questions the sibling sources answer.
+`<source list>` is every entry of `scope.json` `sources`, with its sections: the scope doc **and** the sibling specs, ADRs, PRD or Architecture sections found in step 0 of [guides/extracting-rules.md](guides/extracting-rules.md). Never pass only the sections the scope doc cites; a subagent that sees only the scope doc asks questions the sibling sources answer.
 
 ## Tier and effort
 
@@ -31,7 +31,7 @@ missing here is behaviour that never gets tested. You get one pass; there is no 
 
 Follow <skill>/guides/reviewing-rules.md exactly. Output shape: <skill>/schemas.md ("reviews").
 
-Sources to read (scope doc, then sibling specs, ADRs and prototype boards): <source list>
+Sources to read (scope doc, then sibling specs and ADRs): <source list>
 Draft to review (open only after your blind pass): <workdir>/scope.json
 
 Write your blind list to <workdir>/reviews/rules-blind.md
@@ -45,7 +45,7 @@ column). An open question lives once in the scope.json openQuestions registry, w
 listing every requirement or rule it touches; report a question registered twice.
 
 Reading rule: read only the sources above, any other file under docs/superpowers/specs/, docs/adr/
-or the "docs/Agent Desk — *" docs that covers the same feature, the prototype boards they cite, and
+or the "docs/Agent Desk — *" docs that covers the same feature, and
 files in <workdir> (not inventory.json). Do not open apps/*/src, packages/*/src, stories, mocks,
 fixtures, implementation plans (docs/superpowers/plans/) or the running app; the implementation
 may be wrong.
@@ -68,7 +68,7 @@ Follow <skill>/guides/writing-cases.md exactly, including its coverage and valid
 Output shape: <skill>/schemas.md.
 
 Cluster: <CL-id> "<cluster title>", rules <BR-id, BR-id, …>, all in <workdir>/scope.json
-Sources (scope doc, then sibling specs, ADRs and prototype boards): <source list>
+Sources (scope doc, then sibling specs and ADRs): <source list>
 Open questions already registered: the registry in <workdir>/scope.json
 Environment: <env name>; tests will live in <targetDir>
 Existing test titles: <workdir>/inventory-e2e.txt (read it) and <workdir>/inventory-lower.txt
@@ -82,7 +82,7 @@ restates a registry question.
 
 Resolve before asking: before any open question, and before naming a label, format, state or
 control, check the registry, then search the sources above (and the other specs, ADRs and
-PRD/Architecture docs) and open the boards they cite. Where a source answers, use its wording and
+PRD/Architecture docs). Where a source answers, use its wording and
 cite file and section in the case note. Where none does, do not block the case: follow the closest
 stated convention, assert only what the sources support (format-agnostic where the format is
 unstated), reference the registry question as {"ref":"Qn"} and note the dependent case "Depends
@@ -91,7 +91,7 @@ your rules, write it under the first only and name the others in your reply. Nev
 registry question.
 
 Reading rule: read only the requirement sources above, any other file under docs/superpowers/specs/,
-docs/adr/ or the "docs/Agent Desk — *" docs that covers your rules, the prototype boards they cite,
+docs/adr/ or the "docs/Agent Desk — *" docs that covers your rules,
 files in <workdir> (not inventory.json), and existing spec files under apps/web/e2e/ (to confirm
 coverage only, never to learn an expected result). Do not open apps/*/src, packages/*/src, stories,
 mocks, fixtures, implementation plans (docs/superpowers/plans/) or the running app.
@@ -116,7 +116,7 @@ enough to apply as written.
 Follow <skill>/guides/reviewing-cases.md exactly. Output shape: <skill>/schemas.md ("reviews").
 
 Cluster: <CL-id>, rules <BR-id, BR-id, …>, all in <workdir>/scope.json
-Sources (scope doc, then sibling specs, ADRs and prototype boards): <source list>
+Sources (scope doc, then sibling specs and ADRs): <source list>
 Open questions already registered: the registry in <workdir>/scope.json
 Drafts (open only after listing the conditions yourself): <workdir>/rules/<BR-id>.json for each rule above
 Existing test titles: <workdir>/inventory-e2e.txt (read it) and <workdir>/inventory-lower.txt
@@ -131,7 +131,7 @@ the closest stated convention and assert format-agnostically. A rule file must r
 question as {"ref":"Qn"}, never restate it; report each restatement or repeat as the guide says.
 
 Reading rule: read only the requirement sources above, any other file under docs/superpowers/specs/,
-docs/adr/ or the "docs/Agent Desk — *" docs that covers these rules, the prototype boards they cite,
+docs/adr/ or the "docs/Agent Desk — *" docs that covers these rules,
 files in <workdir> (not inventory.json), and existing spec files under apps/web/e2e/ (to confirm
 coverage only). Do not open apps/*/src, packages/*/src, stories, mocks, fixtures, implementation
 plans (docs/superpowers/plans/) or the running app.

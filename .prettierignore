@@ -7,7 +7,7 @@ pnpm-lock.yaml
 storybook-static
 parity-out
 **/routeTree.gen.ts
-design/prototype
+design/archived-prototype
 **/drizzle/meta
 **/*.tsbuildinfo
 coverage

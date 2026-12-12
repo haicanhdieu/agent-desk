@@ -21,7 +21,7 @@ const profile = 'Screens/Profile';
 const providerReturn = 'Screens/Provider return';
 const providerUsers = 'Screens/Provider users';
 
-/** The boards of design/prototype/project/canvas.json, in canvas order. */
+/** The boards of the retired prototype (design/archived-prototype/project/canvas.json), in canvas order. Frozen. */
 export const boardStories = {
   Main: { title: 'Screens/Overview', exportName: 'Main' },
   SignIn: { title: entry, exportName: 'SignIn' },
@@ -844,6 +844,9 @@ export const stateStories = {
   ProviderReturnFailed: { title: providerReturn, exportName: 'Failed', board: 'ProjectConnections' },
   ProviderReturnLinkFailed: { title: providerReturn, exportName: 'LinkFailed', board: 'ProjectConnections' },
 } as const satisfies Record<string, BoardStory & { board: BoardName }>;
+
+/** Screen stories added after the prototype was retired, keyed by `<group>.<export>`. They have no board. */
+export const screenStories = {} as const satisfies Record<string, BoardStory>;
 
 /** Storybook's own id rule: toId(title, startCase(exportName)), e.g. `screens-run-detail--run-starting`. */
 export function storyId(board: BoardName): string {

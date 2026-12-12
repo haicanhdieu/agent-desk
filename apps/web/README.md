@@ -14,7 +14,7 @@ run terminal, MSW for mock mode, Storybook (react-vite), Vitest and Playwright.
 | `pnpm test:e2e:local`  | Playwright suite in `e2e/local` against the real stack (`pnpm dev` at the repo root); reuses a running dev server |
 | `pnpm typecheck`       | `tsc --noEmit`                                                                                                    |
 | `pnpm lint`            | ESLint                                                                                                            |
-| `pnpm parity`          | Screenshots each screen story next to its prototype board (`parity-out/`, after `build-storybook`)                |
+| `pnpm parity`          | Screenshots each screen story next to its archived prototype board (`parity-out/`, after `build-storybook`)       |
 
 Path alias `@/` maps to `src/`. Dark theme only.
 
@@ -47,5 +47,5 @@ app derives or guards it until the contracts catch up.
 
 Stories sit next to components (`src/ds`, `src/components`), one file per screen group in
 `src/screens/<group>.stories.tsx`. Titles are `Foundations/*`, `Primitives/*`, `Components/*`, `Screens/<Group>`;
-screen story export names equal the prototype board base name. The prototype snapshot lives in
-`../../design/prototype`.
+screen story export names are PascalCase state names. The HTML prototype in
+`../../design/archived-prototype` is retired: do not read it. A new screen story goes in `screenStories`.

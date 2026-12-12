@@ -4,7 +4,7 @@ How to turn requirement sources into the `requirements` and `rules` of `scope.js
 
 ## What you may read
 
-Read only requirement sources: the spec or description the user gave (the scope doc), and every other requirement source that covers the same feature: `docs/superpowers/specs/*.md`, `docs/Agent Desk — PRD (PoC).md`, `docs/Agent Desk — Architecture (PoC).md`, `docs/adr/*`, `docs/conventions/*` where they state product behaviour, and the prototype boards and images any of these cite. Do not open `apps/*/src`, `packages/*/src`, stories, mocks, fixtures or implementation plans (`docs/superpowers/plans/`). The implementation may be wrong, and a rule copied from it would make the tests agree with the bug.
+Read only requirement sources: the spec or description the user gave (the scope doc), and every other requirement source that covers the same feature: `docs/superpowers/specs/*.md`, `docs/Agent Desk — PRD (PoC).md`, `docs/Agent Desk — Architecture (PoC).md`, `docs/adr/*`, `docs/conventions/*` where they state product behaviour, and the images any of these cite. Do not open `apps/*/src`, `packages/*/src`, stories, mocks, fixtures or implementation plans (`docs/superpowers/plans/`). The implementation may be wrong, and a rule copied from it would make the tests agree with the bug.
 
 ## Step 0: find every source
 
@@ -13,7 +13,7 @@ The scope doc is rarely the only document that describes its feature. A PRD stat
 1. List the candidates: `ls docs/superpowers/specs docs/adr docs/conventions`, plus the PRD and Architecture docs in `docs/`.
 2. Pick the feature's terms from the scope doc: screen and route names, entity names, control labels, states, statuses, the requirement ids (`FR-17`). Grep the candidates for them in one pass, case-insensitive, with alternatives (`grep -rniE "dashboard|run list|cancel|FR-1[7-9]|FR-2[01]" docs/superpowers/specs docs/adr docs/*.md`).
 3. Read the matching sections, not the whole files. Look especially for sections on screens, routes, errors, loading and empty states, realtime updates, and copy.
-4. Open every prototype board or image those sections cite.
+4. Open every image those sections cite.
 5. Record each document you used in `scope.json` `sources`, with the sections in `note`. The list must hold everything a rule or a resolved question draws on: the subagents read exactly this list and nothing else.
 
 Requirements extracted from a sibling source are in scope only as far as they describe the scoped feature; a sibling spec's other features stay out.
@@ -25,7 +25,7 @@ Go through the in-scope sections of every source top to bottom and record every 
 - Take statements from prose, tables, lists, captions and notes alike. Table cells and footnotes are where rules hide.
 - One statement per requirement. A sentence with two independent claims becomes two requirements, each a verbatim fragment.
 - Include statements you expect to exclude (styling, internal design). Excluding is a recorded decision, not a silent skip.
-- For a board or image with no copyable text, describe what it shows and set `verbatim: false` with a `note`.
+- For an image with no copyable text, describe what it shows and set `verbatim: false` with a `note`.
 
 Signals that a sentence is a requirement: must, can, cannot, only, always, never, until, after, when, if, unless, at most, at least, by default, required, optional, disabled, hidden, shown, a named state, a named role, a number with a unit.
 
@@ -79,7 +79,7 @@ Exclude these, each with a reason in `excluded[]`:
 
 Never guess and never look at the code or the app to find out. For every gap, in this order:
 
-1. **Search the sibling sources** found in step 0, and any you missed: grep the specs, ADRs, PRD and Architecture docs for the control, state or value in question, and open the boards they cite. Labels, formats, ordering, and loading, empty and error states usually live in a sibling spec rather than the scope doc.
+1. **Search the sibling sources** found in step 0, and any you missed: grep the specs, ADRs, PRD and Architecture docs for the control, state or value in question,. Labels, formats, ordering, and loading, empty and error states usually live in a sibling spec rather than the scope doc.
 2. **A source answers:** use that answer in the rule as the expected outcome, cite it (file and section) in the rule's `note` or the requirement's `source`, add the statement to `requirements[]`, add the document to `sources`, and raise no question.
 3. **Sources contradict each other:** the newer accepted document wins and the rule follows it; register the contradiction as one open question.
 4. **No source answers:** write the rule for the part that is stated, and follow the closest behaviour or convention a source does state (for example, the app's general error-state convention for a screen whose own error state is unstated). Register **one** open question for the gap in `openQuestions`, phrased so a product owner can answer in a sentence, with `about` listing every requirement or rule it touches. The case files of those rules reference it by id; none restates it. Before adding a question, read the ones already registered: if one covers the gap, extend its `about` instead.
