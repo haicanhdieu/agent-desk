@@ -1,0 +1,284 @@
+import type { ReactNode } from 'react';
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, userEvent, within } from 'storybook/test';
+import type { ProjectConnectionItemDto, ProviderDto } from '@agentdesk/contracts';
+import { AppShell } from '@/components';
+import { ConnectDialog, type ConnectDialogProps } from '@/components/ConnectDialog';
+import { DisconnectDialog, type DisconnectDialogProps } from '@/components/DisconnectDialog';
+import { connectionShowcase, projectConnectionItems } from '../mocks/dto/connections';
+import { providerFixtures, trelloManaged } from '../mocks/dto/providers';
+import { ProjectConnections, type ProjectConnectionsProps } from '@/screens/ProjectConnections';
+import { ProviderReturn } from '@/screens/ProviderReturn';
+import { ProjectShellFrame } from '@/screens/projectShellFrame';
+import { viewport } from '@/screens/viewports';
+
+const noop = () => undefined;
+const REQUEST_ID = 'req_01JD7Q3M8V2K';
+const RUNS_HREF = '/o/harbor-labs/p/invoicer-api/runs';
+
+const meta = {
+  title: 'Next/gitlab-connection-parity/Screens/Connections',
+  parameters: { layout: 'fullscreen' },
+  globals: viewport(1440, 900),
+} satisfies Meta;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const { githubBoth, githubRepositoryOnly, githubNotUsed, jiraBoardOnly, trelloUnavailable } = projectConnectionItems;
+const jiraNeedsReconnect: ProjectConnectionItemDto = {
+  ...connectionShowcase.jiraNeedsReconnect,
+  usedBy: { code: false, board: true },
+};
+const pick = (id: string): ProviderDto => {
+  const found = providerFixtures.find((p) => p.id === id);
+  if (!found) throw new Error(`no provider fixture ${id}`);
+  return found;
+};
+const github = pick('github');
+const jira = pick('jira');
+const plugins = ['github', 'gitlab', 'jira', 'trello'].map(pick);
+const pluginsWithoutTrello = plugins.filter((p) => p.id !== 'trello');
+
+/** The project's shell, as the Connections route draws it. */
+function Frame({ height = 900, children }: { height?: number; children: ReactNode }) {
+  return (
+    <ProjectShellFrame page={null} height={height} crumbs={[{ label: 'Connections' }]}>
+      {children}
+    </ProjectShellFrame>
+  );
+}
+
+const page = (over: Partial<ProjectConnectionsProps> = {}, layer?: ReactNode) => (
+  <Frame>
+    <ProjectConnections
+      state="ready"
+      providers={plugins}
+      connections={[githubRepositoryOnly, jiraBoardOnly]}
+      canManage
+      canMapUsers
+      onConnect={noop}
+      onReconnect={noop}
+      onDisconnect={noop}
+      providerUsersHref={(id) => `/o/harbor-labs/p/invoicer-api/desk/connections/${id}/people`}
+      onRetry={noop}
+      {...over}
+    >
+      {layer}
+    </ProjectConnections>
+  </Frame>
+);
+
+const connectDialog = (over: Partial<ConnectDialogProps> = {}) => (
+  <ConnectDialog
+    provider={jira}
+    open
+    saving={false}
+    fieldErrors={{}}
+    formError={null}
+    onSubmit={noop}
+    onStart={noop}
+    onClose={noop}
+    {...over}
+  />
+);
+const appDialog = (over: Partial<ConnectDialogProps> = {}) =>
+  connectDialog({ provider: github, initialMethod: 'app', ...over });
+const appTyped = { appId: '1234567', slug: 'harbor-labs-desk' };
+const jiraTyped = { siteUrl: 'https://harbor-labs.atlassian.net', email: 'kim.hale@harborlabs.dev' };
+const pem = '-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n';
+
+const disconnect = (over: Partial<DisconnectDialogProps> = {}) => (
+  <DisconnectDialog
+    open
+    mode="disconnect"
+    provider="GitHub"
+    serves={{ code: true, board: true }}
+    webhookNote={false}
+    busy={false}
+    onConfirm={noop}
+    onCancel={noop}
+    {...over}
+  />
+);
+
+export const ProjectConnectionsPage: Story = {
+  name: 'Connections: connected plugins and available plugins',
+  render: () => page(),
+};
+export const ProjectConnectionsLoading: Story = {
+  name: 'Connections, loading',
+  render: () => page({ state: 'loading' }),
+};
+export const ProjectConnectionsEmpty: Story = {
+  name: 'Connections, none yet',
+  render: () => page({ connections: [] }),
+};
+export const ProjectConnectionsError: Story = {
+  name: 'Connections, failed to load',
+  render: () => page({ state: 'error', requestId: REQUEST_ID }),
+};
+export const ProjectConnectionsNeedsReconnect: Story = {
+  name: 'Connections, one needs reconnect',
+  render: () => page({ connections: [githubRepositoryOnly, jiraNeedsReconnect] }),
+};
+
+const trelloManagedNeedsReconnect: ProjectConnectionItemDto = {
+  ...connectionShowcase.trelloUnavailable,
+  provider: trelloManaged.id,
+  health: 'needs_reconnect',
+  usedBy: { code: false, board: true },
+};
+
+export const ProjectConnectionsManagedNeedsReconnect: Story = {
+  name: 'Connections, a managed provider needs reconnect',
+  render: () =>
+    page({ providers: [...plugins, trelloManaged], connections: [githubRepositoryOnly, trelloManagedNeedsReconnect] }),
+};
+
+export const ProjectConnectionsManagedProvider: Story = {
+  name: 'Connections, a managed provider connected',
+  render: () =>
+    page({
+      providers: [...plugins, trelloManaged],
+      connections: [
+        githubRepositoryOnly,
+        {
+          ...trelloManagedNeedsReconnect,
+          health: 'working',
+          webhook: { available: true, configured: false, configuredAt: null },
+        },
+      ],
+    }),
+};
+export const ProjectConnectionsUnavailable: Story = {
+  name: 'Connections, plugin removed: Unavailable, not under Available plugins',
+  render: () => page({ connections: [githubRepositoryOnly, trelloUnavailable], providers: pluginsWithoutTrello }),
+};
+export const ProjectConnectionsNotUsed: Story = {
+  name: 'Connections, a plugin the project does not use yet',
+  render: () => page({ connections: [githubNotUsed, jiraBoardOnly] }),
+};
+export const ProjectConnectionsRowMenu: Story = {
+  name: 'Connections, row menu: Reconnect, Provider users, Disconnect',
+  render: () => page({ connections: [githubBoth, jiraBoardOnly], openMenuConnectionId: githubBoth.id }),
+};
+export const ProjectConnectionsConnecting: Story = {
+  name: 'Connections, connecting: the button is busy',
+  render: () => page({ connecting: 'gitlab' }),
+};
+export const ProjectConnectionsConnectMethod: Story = {
+  name: 'Connect GitHub, choose how',
+  render: () => page({}, connectDialog({ provider: github })),
+};
+export const ProjectConnectionsConnectFields: Story = {
+  name: 'Connect GitHub, the App fields the plugin declares',
+  render: () => page({}, appDialog()),
+};
+export const ProjectConnectionsConnectFilePicked: Story = {
+  name: 'Connect GitHub, private key picked: only the file name shows',
+  render: () => page({}, appDialog({ initialFields: appTyped })),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body);
+    await userEvent.upload(
+      canvas.getByLabelText('Private key'),
+      new File([pem], 'harbor-labs-desk.private-key.pem', { type: 'text/plain' }),
+    );
+    await expect(await canvas.findByText('harbor-labs-desk.private-key.pem')).toBeInTheDocument();
+  },
+};
+export const ProjectConnectionsConnectFieldErrors: Story = {
+  name: 'Connect GitHub, field errors in the plugin words',
+  render: () =>
+    page(
+      {},
+      appDialog({
+        fieldErrors: {
+          appId: 'Enter the numeric App ID.',
+          slug: 'Enter the App slug.',
+          privateKey: 'Choose the private key file (.pem) for this App.',
+        },
+      }),
+    ),
+};
+export const ProjectConnectionsConnectKeyMismatch: Story = {
+  name: 'Connect GitHub, the key does not match: the file is cleared, App ID and slug stay',
+  render: () =>
+    page({}, appDialog({ initialFields: appTyped, fieldErrors: { slug: 'This slug does not match the App ID.' } })),
+};
+export const ProjectConnectionsConnectRedirecting: Story = {
+  name: 'Connect GitHub, on the way to GitHub',
+  render: () => page({ connecting: 'github' }, appDialog({ initialFields: appTyped, saving: true })),
+};
+export const ProjectConnectionsConnectFormError: Story = {
+  name: 'Connect Jira, failed: the text stays, the secret is cleared',
+  render: () => page({}, connectDialog({ formError: { requestId: REQUEST_ID }, initialFields: jiraTyped })),
+};
+export const ProjectConnectionsReconnectFields: Story = {
+  name: 'Reconnect GitHub, the same fields, non-secret fields empty',
+  render: () => page({}, appDialog()),
+};
+export const ProjectConnectionsReturnError: Story = {
+  name: 'Back from the provider, not finished: Back to Connections',
+  decorators: [
+    (S) => (
+      <AppShell height={900} topBar={null}>
+        <S />
+      </AppShell>
+    ),
+  ],
+  render: () => (
+    <ProviderReturn
+      state={{ kind: 'failed', requestId: REQUEST_ID }}
+      what="connection"
+      restartHref="/o/harbor-labs/p/invoicer-api/desk/connections"
+      restartLabel="Back to Connections"
+    />
+  ),
+};
+export const ProjectConnectionsDisconnect: Story = {
+  name: 'Disconnect, the plugin serves the repository and the board',
+  render: () => page({ connections: [githubBoth, jiraBoardOnly] }, disconnect()),
+};
+export const ProjectConnectionsDisconnectRepository: Story = {
+  name: 'Disconnect, the plugin serves the repository',
+  render: () => page({}, disconnect({ serves: { code: true, board: false } })),
+};
+export const ProjectConnectionsDisconnectBoard: Story = {
+  name: 'Disconnect, the plugin serves the board',
+  render: () => page({}, disconnect({ provider: 'Jira', serves: { code: false, board: true } })),
+};
+export const ProjectConnectionsDisconnectNotUsed: Story = {
+  name: 'Disconnect, the plugin is not used',
+  render: () =>
+    page({ connections: [githubNotUsed, jiraBoardOnly] }, disconnect({ serves: { code: false, board: false } })),
+};
+export const ProjectConnectionsDisconnecting: Story = {
+  name: 'Disconnecting: the dialog is busy',
+  render: () => page({}, disconnect({ busy: true })),
+};
+export const ProjectConnectionsDisconnectRefused: Story = {
+  name: 'Disconnect refused: runs are in progress',
+  render: () => page({}, disconnect({ refusal: { runsInProgress: 3, runsHref: RUNS_HREF } })),
+};
+export const ProjectConnectionsPhone: Story = {
+  name: 'Phone: connections as cards',
+  globals: viewport(390, 844),
+  render: () => (
+    <div style={{ width: 390, height: 844 }}>
+      <ProjectShellFrame page={null} height={844} crumbs={[{ label: 'Connections' }]}>
+        <ProjectConnections
+          state="ready"
+          providers={plugins}
+          connections={[githubRepositoryOnly, jiraNeedsReconnect]}
+          canManage
+          canMapUsers
+          onConnect={noop}
+          onReconnect={noop}
+          onDisconnect={noop}
+          providerUsersHref={(id) => `/o/harbor-labs/p/invoicer-api/desk/connections/${id}/people`}
+          onRetry={noop}
+        />
+      </ProjectShellFrame>
+    </div>
+  ),
+};
