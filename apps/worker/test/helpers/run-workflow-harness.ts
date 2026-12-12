@@ -93,6 +93,8 @@ export interface Script {
   refreshFailsForGood?: boolean;
   /** While true, every refreshWorkspaceToken attempt throws a non-retryable ProviderReauthRequired (the connection needs a reconnect). Set it to false to stand for the reconnect. */
   refreshNeedsReconnect?: boolean;
+  /** While true, every refreshWorkspaceToken attempt throws a non-retryable OrgSuspended (the organization was suspended while the pod ran). */
+  refreshOrgSuspended?: boolean;
   /** How long parkRun says the session is kept (seconds from `at`); unset means nothing is kept (null expiry). */
   parkKeepSeconds?: number;
   /** What createRunSecretAndJob and refreshWorkspaceToken report as the next refresh delay (seconds). */
@@ -214,6 +216,7 @@ export function activities(): RunActivities {
       const s = script(ctx.runId);
       s.calls.push('refreshWorkspaceToken');
       if (s.refreshFailsForGood) throw ApplicationFailure.nonRetryable('the run Secret is gone');
+      if (s.refreshOrgSuspended) throw ApplicationFailure.nonRetryable('the organization is suspended', 'OrgSuspended');
       if (s.refreshNeedsReconnect) {
         throw ApplicationFailure.nonRetryable('the connection needs to be reconnected', 'ProviderReauthRequired');
       }

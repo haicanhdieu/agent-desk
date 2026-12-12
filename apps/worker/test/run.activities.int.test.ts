@@ -999,6 +999,37 @@ describe('createRunSecretAndJob in a suspended organization', () => {
     expect(await kube.getRunPod(`run-${runId}`)).toBeNull();
   });
 
+  it('refreshWorkspaceToken refuses a live run non-retryably (OrgSuspended) and mints and writes no token', async () => {
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    const minting = rotatingHost();
+    const acts = createRunActivities(deps({ host: minting.host }));
+    await acts.createRunSecretAndJob(ctx);
+    const mintsBefore = minting.mints();
+    const secretBefore = await kube.readSecret(`run-${runId}`);
+    await setOrgStatus(ORG, 'suspended');
+    const err = await acts.refreshWorkspaceToken(ctx).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApplicationFailure);
+    expect((err as ApplicationFailure).nonRetryable).toBe(true);
+    expect((err as ApplicationFailure).type).toBe('OrgSuspended');
+    expect(minting.mints()).toBe(mintsBefore);
+    expect(await kube.readSecret(`run-${runId}`)).toEqual(secretBefore);
+    await acts.deleteJob(ctx);
+    await acts.deleteRunVolume(ctx);
+  });
+
+  it('postComment posts nothing and writes no outbox marker for a suspended organization', async () => {
+    const runId = await seedRun('x');
+    const ctx = await ctxFor(runId);
+    await setOrgStatus(ORG, 'suspended');
+    const before = (await store.listPosted()).length;
+    const acts = createRunActivities(deps());
+    await acts.postComment(ctx, 'start');
+    await acts.postComment(ctx, 'finish', { status: 'cancelled' });
+    expect((await store.listPosted()).length).toBe(before);
+    expect(Object.keys((await load(runId)).run?.outbox ?? {})).toEqual([]);
+  });
+
   it("another organization's suspension does not stop this organization's run", async () => {
     const runId = await seedRun('x');
     const ctx = await ctxFor(runId);

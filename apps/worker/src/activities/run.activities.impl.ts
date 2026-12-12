@@ -314,7 +314,7 @@ interface RunDetails {
   agentId: string | null;
   /** The person the run belongs to (null when unowned); their mapping and name credit the run's commits. */
   ownerUserId: string | null;
-  /** The organization's status now: a suspended organization's run is not started (a resume still is). */
+  /** The organization's status now: a suspended organization's run is not started (a resume still is); a live run is stopped and posts nothing. */
   orgStatus: 'active' | 'suspended';
   /** The agent's last note (already capped and redacted when stored) and when the run last became idle; null when unset. */
   agentNote: string | null;
@@ -685,6 +685,10 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   async function refreshWorkspaceToken(ctx: RunContext): Promise<TokenRefreshPlan | undefined> {
     const d = await mustDetails(ctx.orgId, ctx.runId);
     if (isFinal(d.status)) return undefined;
+    // A live run of a suspended organization gets no new token; the workflow stops the run on this failure.
+    if (d.orgStatus === 'suspended') {
+      throw ApplicationFailure.nonRetryable('the organization is suspended', 'OrgSuspended');
+    }
     const name = runJobName(ctx.runId);
     let known: string[] = [];
     try {
@@ -1008,6 +1012,8 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
 
   async function postComment(ctx: RunContext, kind: CommentKind, fd?: FinishDetails): Promise<void> {
     const d = await mustDetails(ctx.orgId, ctx.runId);
+    // A suspended organization's tickets get nothing from its runs.
+    if (d.orgStatus === 'suspended') return;
     // The finish comment names the end status, so a re-opened run that ends differently posts again; the same status
     // does not. Marker without a status (written before statuses were recorded) counts as posted.
     const status = kind === 'finish' ? (fd?.status ?? d.status) : undefined;

@@ -1075,7 +1075,12 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     // existed replays without it.
     if (patched(TOKEN_REFRESH_PATCH)) {
       // `created` is undefined for a result recorded before the activity reported a delay.
-      void refreshTokenWhileRunning(c, created?.nextRefreshSeconds, () => pod.done);
+      void refreshTokenWhileRunning(
+        c,
+        created?.nextRefreshSeconds,
+        () => pod.done,
+        () => stop('cancelled'),
+      );
     }
     return pod;
   }
@@ -1469,6 +1474,7 @@ async function refreshTokenWhileRunning(
   c: RunContext,
   firstPlannedSeconds: number | undefined,
   isDone: () => boolean,
+  onOrgSuspended: () => void,
 ): Promise<void> {
   let failures = 0;
   let plannedSeconds = firstPlannedSeconds;
@@ -1485,6 +1491,11 @@ async function refreshTokenWhileRunning(
         failures += 1;
         log.warn('workspace token refresh failed', { error: errorKind(err), failures });
         if (err instanceof ActivityFailure && err.cause instanceof ApplicationFailure && err.cause.nonRetryable) {
+          // A suspended organization's live run is stopped, as a cancel stops it.
+          if (err.cause.type === 'OrgSuspended') {
+            onOrgSuspended();
+            return;
+          }
           // A rejected credential clears when the person reconnects: keep trying, slowly, until then.
           if (err.cause.type === 'ProviderReauthRequired' && patched(TOKEN_REFRESH_REAUTH_PATCH)) continue;
           return;
