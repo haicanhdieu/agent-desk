@@ -60,12 +60,12 @@ afterEach(() => {
 });
 
 describe('detect-env.sh', () => {
-  it('reports unknown and unit tests only when nothing is available', () => {
+  it('reports unknown and unit test cases only when nothing is available', () => {
     const r = run();
     expect(r.status).toBe(0);
     expect(field(r.out, 'mode')).toBe('unknown');
     expect(field(r.out, 'docker_engine')).toBe('no');
-    expect(field(r.out, 'tests')).toMatch(/^pnpm test:unit/);
+    expect(field(r.out, 'tests')).toMatch(/^cases only: .*vitest run <file> -t .*unit tests/);
   });
 
   it('reports human-devbox when devbox is on PATH', () => {

@@ -155,12 +155,13 @@ describe('verify.sh test scope', { timeout: 60_000 }, () => {
   };
 
   beforeEach(recorder);
+  const spec = (title: string): string => `it('${title}', () => {});\n`;
 
   it('runs the changed test files by name, with no --changed', () => {
-    commitFiles({ 'packages/a/index.ts': 'export const a = 2;\n', 'packages/a/index.test.ts': 't' }, 'test');
+    commitFiles({ 'packages/a/index.ts': 'export const a = 2;\n', 'packages/a/index.test.ts': spec('does x') }, 'test');
     const r = verifyOut();
     expect(r.code).toBe(0);
-    expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run index.test.ts --passWithNoTests']);
+    expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run index.test.ts --passWithNoTests -t does x$']);
     expect(args().join('\n')).not.toContain('--changed');
   });
 
@@ -173,38 +174,46 @@ describe('verify.sh test scope', { timeout: 60_000 }, () => {
   });
 
   it('--since scopes the tests to the fix and keeps lint and typecheck on the whole branch', () => {
-    commitFiles({ 'packages/a/a.test.ts': 't' }, 'one');
+    commitFiles({ 'packages/a/a.test.ts': spec('a case') }, 'one');
     const first = sh(repo, 'git rev-parse HEAD');
-    commitFiles({ 'packages/b/b.test.ts': 't' }, 'two');
+    commitFiles({ 'packages/b/b.test.ts': spec('b case') }, 'two');
     const r = verifyOut(['--since', first]);
     expect(r.code).toBe(0);
     expect(r.out).toContain(`SCOPE: since=${first}`);
-    expect(tests()).toEqual(['--filter @agentdesk/b exec vitest run b.test.ts --passWithNoTests']);
+    expect(tests()).toEqual(['--filter @agentdesk/b exec vitest run b.test.ts --passWithNoTests -t b case$']);
     expect(args()).toContain('--filter @agentdesk/a lint');
     expect(args()).toContain('--filter @agentdesk/b typecheck');
   });
 
   it('falls back to the branch scope when --since is not an ancestor of HEAD', () => {
-    commitFiles({ 'packages/a/a.test.ts': 't' }, 'one');
+    commitFiles({ 'packages/a/a.test.ts': spec('a case') }, 'one');
     const r = verifyOut(['--since', 'deadbeef']);
     expect(r.out).toContain('SCOPE: since=branch (given sha is not an ancestor)');
-    expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run a.test.ts --passWithNoTests']);
+    expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run a.test.ts --passWithNoTests -t a case$']);
   });
 
   it('--red runs a test file the fix did not touch', () => {
-    commitFiles({ 'packages/a/a.test.ts': 't', 'packages/b/b.test.ts': 't' }, 'one');
+    commitFiles({ 'packages/a/a.test.ts': spec('a case'), 'packages/b/b.test.ts': spec('b case') }, 'one');
     const first = sh(repo, 'git rev-parse HEAD');
     commitFiles({ 'packages/b/other.ts': 'export {};\n' }, 'two');
     const red = join(dir, 'red.txt');
-    writeFileSync(red, 'packages/a/a.test.ts\n');
+    writeFileSync(red, 'packages/a/a.test.ts::a case\n');
     verifyOut(['--since', first, '--red', red]);
-    expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run a.test.ts --passWithNoTests']);
+    expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run a.test.ts --passWithNoTests -t a case$']);
   });
 
-  it('runs only the scripts tests that changed, never the whole scripts suite', () => {
-    commitFiles({ 'scripts/foo.test.ts': 't', 'scripts/foo.sh': '#!/bin/sh\n' }, 'scripts');
+  it('runs several files of a package with one pattern that names only their selected cases', () => {
+    commitFiles({ 'packages/a/a.test.ts': spec('a case'), 'packages/a/b.test.ts': spec('b case') }, 'two');
     verifyOut();
-    expect(tests()).toEqual(['exec vitest run --root scripts foo.test.ts']);
+    expect(tests()).toEqual([
+      '--filter @agentdesk/a exec vitest run a.test.ts b.test.ts --passWithNoTests -t a case$|b case$',
+    ]);
+  });
+
+  it('runs only the scripts cases that changed, never the whole scripts suite', () => {
+    commitFiles({ 'scripts/foo.test.ts': spec('foo case'), 'scripts/foo.sh': '#!/bin/sh\n' }, 'scripts');
+    verifyOut();
+    expect(tests()).toEqual(['exec vitest run --root scripts foo.test.ts -t foo case$']);
     expect(args().join('\n')).not.toContain('test:scripts');
   });
 
@@ -212,7 +221,7 @@ describe('verify.sh test scope', { timeout: 60_000 }, () => {
     writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexit 1\n');
     chmodSync(join(bin, 'docker'), 0o755);
     expect(verifyOut().code).toBe(0);
-    commitFiles({ 'packages/a/x.int.test.ts': 't' }, 'int');
+    commitFiles({ 'packages/a/x.int.test.ts': spec('int case') }, 'int');
     const r = verifyOut();
     expect(r.code).toBe(1);
     expect(r.out).toContain('no container engine is running');
@@ -222,13 +231,13 @@ describe('verify.sh test scope', { timeout: 60_000 }, () => {
   it('runs an integration file when an engine runs', () => {
     writeFileSync(join(bin, 'docker'), '#!/bin/sh\nexit 0\n');
     chmodSync(join(bin, 'docker'), 0o755);
-    commitFiles({ 'packages/a/x.int.test.ts': 't' }, 'int');
+    commitFiles({ 'packages/a/x.int.test.ts': spec('int case') }, 'int');
     expect(verifyOut().code).toBe(0);
-    expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run x.int.test.ts --passWithNoTests']);
+    expect(tests()).toEqual(['--filter @agentdesk/a exec vitest run x.int.test.ts --passWithNoTests -t int case$']);
   });
 
   it('writes one gate record row with the head, scope, counts, seconds per job and exit', () => {
-    commitFiles({ 'packages/a/a.test.ts': 't' }, 'one');
+    commitFiles({ 'packages/a/a.test.ts': spec('a case') }, 'one');
     const head = sh(repo, 'git rev-parse HEAD');
     const r = verifyOut();
     expect(r.out).toMatch(/TIMING: packages_a\.test \d+/);

@@ -89,18 +89,21 @@ disk_free() { df -Pk "$1" 2>/dev/null | awk 'NR==2{print int($4/1024)}'; }
 disk_free_repo=$(disk_free "$PWD")
 disk_free_home=$(disk_free "$HOME")
 
-# What to run. Thresholds come from the measured full flow (docs/runbooks/runner-pod.md, "Budget").
+# What to run. Thresholds come from the measured full flow (docs/runbooks/runner-pod.md, "Budget"). Always named test
+# cases, never a whole suite or file (AGENTS.md); the full suites are CI's.
+unit='cases only: pnpm --filter <pkg> exec vitest run <file> -t "<case>"'
+e2e='pnpm --filter @agentdesk/web exec playwright test <spec> -g "<case>"'
 case "$mode" in
-  human-devbox) tests='devbox run check; e2e: devbox run dev-bg && devbox run e2e-local' ;;
-  human-docker) tests='pnpm test (Testcontainers); e2e: pnpm dev, then pnpm test:e2e:local' ;;
+  human-devbox) tests="$unit; e2e: devbox run dev-bg, then $e2e" ;;
+  human-docker) tests="$unit (Testcontainers); e2e: pnpm dev, then $e2e" ;;
   runner-pod)
     if [ "$postgres_bin" = yes ] && [ "$temporal_cli" = yes ]; then
-      tests='source scripts/runner-env.sh && pnpm test; e2e: scripts/runner-stack.sh up && pnpm test:e2e:local'
+      tests="source scripts/runner-env.sh, $unit; e2e: scripts/runner-stack.sh up, then $e2e"
     else
-      tests='pnpm test:unit (integration needs RUNNER_SETUP_PROFILE=test bash scripts/runner-setup.sh)'
+      tests="$unit, unit tests (integration needs RUNNER_SETUP_PROFILE=test bash scripts/runner-setup.sh)"
     fi
     ;;
-  *) tests='pnpm test:unit (no container engine or runner tools found)' ;;
+  *) tests="$unit, unit tests (no container engine or runner tools found)" ;;
 esac
 
 keys=(mode uid runner_signal docker_engine devbox postgres_bin temporal_cli temporal_test_server chromium env_sourced

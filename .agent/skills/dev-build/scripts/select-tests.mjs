@@ -1,26 +1,25 @@
 #!/usr/bin/env node
-// Picks the test files and e2e cases a change touches. It is the only place that decides what a gate runs.
+// Picks the test cases a change touches. It is the only place that decides what a gate runs. A gate runs cases, never a
+// whole test file, folder or suite: every job names the file and a name pattern (vitest -t, playwright -g).
 //
 //   node select-tests.mjs <checkout> <base> [--since <sha>] [--red <file>] [--e2e-ids <file>...] [--format log|jobs]
 //
 //   --since <sha>    scope = the fix: diff <sha>...HEAD. Without it, scope = the branch: diff <base>...HEAD.
-//   --red <file>     one line per case that was red or had no result: "<test file>" or "<spec file>::<title>".
+//   --red <file>     one line per case that was red or had no result: "<test or spec file>::<title>".
 //   --e2e-ids <file> the ticket's E2E requirements; case ids are read from rows that start "| TC-".
 //   --format log     the human list (default): SCOPE, SELECTED, UNCOVERED, LEFT TO CI, LIGHT lines.
-//   --format jobs    one line per job: "<class>|<package>|<file> <file> ..." (whole files), and one line per e2e case
-//                    "<class>|<package>|<spec>::<title>" (the title may hold spaces).
+//   --format jobs    one line per test file: "<class>|<package>|<file>::<pattern>". <pattern> is the ready-made
+//                    -t / -g regex of the file's selected cases; it holds no quote, backtick or literal "$", so it can
+//                    go between quotes in a shell command as it is.
 //   Exit: 0 ok (also with nothing selected), 2 bad input (unknown sha, missing checkout).
 //
-// Rules (one import level deep, never `vitest --changed`): a changed test file; the test beside a changed source
-// file; the test files that import a changed source file directly (relative, path alias, workspace sub-path,
-// vi.mock); every case that was red; the ticket's cases when product code changed; the tests that name a changed
-// shell script, .mjs, .py, Dockerfile or nginx.conf. It only reads git and files and starts no test process.
-//
-// E2E is case-level only, never a whole spec file: the cases whose line range the diff touches (a changed or added
-// line inside the test block); the cases that call, by name, an export a changed e2e helper file added or changed.
-// Importing a changed helper selects nothing. A diff that cannot be mapped to a case (a line outside every test
-// block, an unreadable spec, a helper line outside every export, a whole-file --red line) selects no case and prints
-// "UNCOVERED: <file>".
+// Rules (one import level deep, never `vitest --changed`): in a changed test or spec file, the cases whose line range
+// the diff touches; in the test beside a changed source file and in the tests that import it directly (relative, path
+// alias, workspace sub-path, vi.mock), the cases that use, by name, an export the diff added or changed (the same for a
+// changed e2e helper); in the scripts tests, the cases that name a changed shell script, .mjs, .py, Dockerfile or
+// nginx.conf; every case that was red; the ticket's cases when product code changed; and, in a serial group, the
+// cases before a selected one. A diff that cannot be mapped to a case selects nothing and prints "UNCOVERED: <file>":
+// CI covers it, never a whole-file run here. It only reads git and files and starts no test process.
 // Plain Node, no dependencies.
 
 import { spawnSync } from 'node:child_process';
@@ -96,13 +95,21 @@ const classOfTest = (f) =>
   isSpec(f) ? (f.includes('/e2e/mock/') ? 'e2e:mock' : 'e2e:local') : INT_RE.test(f) ? 'int' : 'unit';
 
 // ---- picks ----
-const picks = new Map(); // key -> { cls, pkg, file, title, line, reasons }
+const picks = new Map(); // key -> { cls, pkg, file, title, pattern, line, reasons }
 const covered = new Set(); // changed source files that produced a pick
-const add = (cls, file, reason, { title = null, line = null, source = null } = {}) => {
-  const key = `${cls}\0${file}\0${title ?? ''}`;
-  const p = picks.get(key) ?? { cls, pkg: pkgOf(file), file, title, line, reasons: new Set() };
-  if (line !== null && p.line === null) p.line = line;
-  p.reasons.add(reason);
+const add = (file, c, reason, source = null) => {
+  const cls = classOfTest(file);
+  const key = `${cls}\0${file}\0${c.title}`;
+  const p = picks.get(key) ?? {
+    cls,
+    pkg: pkgOf(file),
+    file,
+    title: c.title,
+    pattern: c.pattern,
+    line: c.start ?? null,
+    reasons: new Set(),
+  };
+  if (reason !== 'earlier case of a serial group' || p.reasons.size === 0) p.reasons.add(reason);
   picks.set(key, p);
   if (source) covered.add(source);
 };
@@ -209,8 +216,11 @@ const importersOf = (target, filter) => {
   return [...importGraph].filter(([f, set]) => set.has(target) && filter(f)).map(([f]) => f);
 };
 
-// ---- e2e case parsing ----
-const CASE_RE = /\b(?:test|it)(?:\.(?:only|skip|fixme|fail|slow))?\s*\(\s*(['"`])((?:\\.|(?!\1).)*)\1/g;
+// ---- case parsing (vitest and playwright) ----
+const CASE_RE =
+  /(?<![\w$.])(?:test|it)((?:\.(?:only|skip|fixme|fail|fails|slow|concurrent|sequential|each|for))*)\s*(?=[(`])/g;
+const SERIAL_BLOCK_RE = /\bdescribe(?:\.\w+)*\.serial(?:\.\w+)*\s*\(/g;
+const SERIAL_FILE_RE = /\bdescribe\.configure\(\s*\{[^}]*\bmode\s*:\s*['"`]serial['"`]/;
 const caseEnd = (text, openParen) => {
   let depth = 0;
   let quote = null;
@@ -228,20 +238,73 @@ const caseEnd = (text, openParen) => {
   return -1;
 };
 const lineAt = (text, offset) => text.slice(0, offset).split('\n').length;
-const parseSpec = (file) => {
+// Quotes, backticks, "$" and backslashes become ".", so a pattern can sit between shell quotes (titles are repo text).
+const literal = (s) =>
+  s
+    .replace(/['"`$\\]/g, '\0')
+    .replace(/[.*+?^{}()|[\]]/g, '\\$&')
+    .replace(/\0/g, '.');
+/** The -t / -g regex of one title: `${...}` in a template and the %s / $name slots of a table title match anything. */
+const patternOf = (title, { template = false, table = false } = {}) => {
+  const slots = [];
+  if (template) slots.push('\\$\\{[^}]*\\}');
+  if (table) slots.push('%[sdifjoOp#%$]', '\\$[A-Za-z_#][\\w.]*');
+  const parts = slots.length ? title.split(new RegExp(slots.join('|'))) : [title];
+  return parts.map(literal).join('.*');
+};
+const TITLE_RE = /^\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/;
+const parseCases = (file) => {
   const text = read(file);
   const cases = [];
   for (const m of text.matchAll(CASE_RE)) {
-    const open = text.indexOf('(', m.index);
+    let open = m.index + m[0].length;
+    const table = /\.(each|for)\b/.test(m[1]);
+    if (table) {
+      // skip the table: `.each(rows)(` or `.each`rows`(`
+      const end = text[open] === '`' ? text.indexOf('`', open + 1) : caseEnd(text, open);
+      if (end < 0) return { cases: [], serial: [], text, unreadable: true };
+      open = text.indexOf('(', end + 1);
+    }
+    const t = open < 0 || text[open] !== '(' ? null : TITLE_RE.exec(text.slice(open + 1, open + 2000));
+    if (!t) continue;
     const end = caseEnd(text, open);
-    if (end < 0) return { cases: [], text, unreadable: true };
-    cases.push({ title: m[2], start: lineAt(text, m.index), end: lineAt(text, end) });
+    if (end < 0) return { cases: [], serial: [], text, unreadable: true };
+    const title = t[2].replace(/\\(['"`\\])/g, '$1');
+    cases.push({
+      title,
+      pattern: patternOf(title, { template: t[1] === '`', table }),
+      start: lineAt(text, m.index),
+      end: lineAt(text, end),
+    });
   }
-  return { cases, text };
+  const serial = SERIAL_FILE_RE.test(text) ? [{ start: 1, end: Infinity }] : [];
+  for (const m of text.matchAll(SERIAL_BLOCK_RE)) {
+    const end = caseEnd(text, m.index + m[0].length - 1);
+    if (end >= 0) serial.push({ start: lineAt(text, m.index), end: lineAt(text, end) });
+  }
+  return { cases, serial, text };
+};
+/** The cases of a test file that use one of `names` in their body (import statements do not count). */
+const casesUsing = ({ cases, text }, names) => {
+  // blank out import statements (also multi-line ones), keeping the line numbers
+  const body = text.replace(/^import\b[^;'"]*?from\s*['"][^'"\n]+['"];?/gm, (m) => m.replace(/[^\n]/g, '')).split('\n');
+  const hits = [];
+  const outside = [];
+  for (const name of names) {
+    const re = new RegExp(`(?<![\\w$])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`);
+    body.forEach((l, i) => {
+      if (!re.test(l)) return;
+      const c = cases.find((x) => i + 1 >= x.start && i + 1 <= x.end);
+      if (c) hits.push({ c, name });
+      else outside.push({ name });
+    });
+  }
+  return { hits, outside };
 };
 const uncoveredE2e = new Set(); // e2e files whose diff could not be mapped to a case
-// exports of an e2e helper file with the line range each declaration spans (up to the next export)
-const EXPORT_RE = /^export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|enum)\s+([A-Za-z_$][\w$]*)/;
+// exports of a source or e2e helper file with the line range each declaration spans (up to the next export)
+const EXPORT_RE =
+  /^export\s+(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|enum)\s+([A-Za-z_$][\w$]*)/;
 const exportRanges = (text) => {
   const ls = text.split('\n');
   const starts = [];
@@ -276,52 +339,55 @@ const touchedLines = (file) => {
 };
 
 // ---- rules ----
-for (const f of changed) {
-  if (isSpec(f)) {
-    const { cases, unreadable } = parseSpec(f);
-    if (unreadable) uncoveredE2e.add(f);
-    else
-      for (const n of touchedLines(f)) {
-        const c = cases.find((x) => n >= x.start && n <= x.end);
-        if (c) add(classOfTest(f), f, 'changed e2e case', { title: c.title, line: c.start });
-        else uncoveredE2e.add(f);
-      }
-  } else if (isE2eDir(f) && /\.ts$/.test(f)) {
-    // a helper: the cases that call, by name, an export the diff added or changed
-    const ranges = exportRanges(read(f));
-    const names = new Set();
-    for (const n of touchedLines(f)) {
-      const r = ranges.find((x) => n >= x.start && n <= x.end);
-      if (r) names.add(r.name);
-      else uncoveredE2e.add(f);
+const changedExports = (file, onOutside = () => {}) => {
+  const ranges = exportRanges(read(file));
+  const names = new Set();
+  for (const n of touchedLines(file)) {
+    const r = ranges.find((x) => n >= x.start && n <= x.end);
+    if (r) names.add(r.name);
+    else onOutside();
+  }
+  return names;
+};
+const addTouched = (file, reason) => {
+  const { cases, unreadable } = parseCases(file);
+  let outside = unreadable;
+  let hit = false;
+  if (!unreadable)
+    for (const n of touchedLines(file)) {
+      const c = cases.find((x) => n >= x.start && n <= x.end);
+      if (c) {
+        add(file, c, reason);
+        hit = true;
+      } else outside = true;
     }
+  // a spec reports every change outside its cases; a unit test file only when it yields no case at all
+  if (isSpec(file) ? outside : !hit) uncoveredE2e.add(file);
+};
+for (const f of changed) {
+  if (isSpec(f)) addTouched(f, 'changed e2e case');
+  else if (isE2eDir(f) && /\.ts$/.test(f)) {
+    // a helper: the cases that call, by name, an export the diff added or changed
+    const names = changedExports(f, () => uncoveredE2e.add(f));
     for (const s of importersOf(f, isSpec)) {
-      const { cases, text, unreadable } = parseSpec(s);
-      if (unreadable) {
+      const parsed = parseCases(s);
+      if (parsed.unreadable) {
         uncoveredE2e.add(s);
         continue;
       }
-      // blank out import statements (also multi-line ones), keeping the line numbers
-      const body = text
-        .replace(/^import\b[^;'"]*?from\s*['"][^'"\n]+['"];?/gm, (m) => m.replace(/[^\n]/g, ''))
-        .split('\n');
-      for (const name of names) {
-        const re = new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
-        const used = body.map((l, i) => (re.test(l) ? i + 1 : 0)).filter(Boolean);
-        for (const n of used) {
-          const c = cases.find((x) => n >= x.start && n <= x.end);
-          if (c) add(classOfTest(s), s, `calls changed e2e helper export ${name}`, { title: c.title, line: c.start });
-          else uncoveredE2e.add(s);
-        }
-      }
+      const { hits, outside } = casesUsing(parsed, names);
+      for (const { c, name } of hits) add(s, c, `calls changed e2e helper export ${name}`);
+      if (outside.length > 0) uncoveredE2e.add(s);
     }
-  } else if (isTest(f)) {
-    add(classOfTest(f), f, 'changed test file');
-  } else if (isSource(f)) {
+  } else if (isTest(f)) addTouched(f, 'changed test case');
+  else if (isSource(f)) {
+    const names = changedExports(f);
     const stem = f.replace(/\.(ts|tsx|mts|cts)$/, '');
-    for (const t of [`${stem}.test.ts`, `${stem}.test.tsx`, `${stem}.int.test.ts`, `${stem}.int.test.tsx`])
-      if (tracked.has(t)) add(classOfTest(t), t, `test beside ${f}`, { source: f });
-    for (const t of importersOf(f, isTest)) add(classOfTest(t), t, `imports ${f}`, { source: f });
+    const beside = [`${stem}.test.ts`, `${stem}.test.tsx`, `${stem}.int.test.ts`, `${stem}.int.test.tsx`];
+    for (const t of new Set([...beside.filter((x) => tracked.has(x)), ...importersOf(f, isTest)])) {
+      const parsed = parseCases(t);
+      for (const { c, name } of casesUsing(parsed, names).hits) add(t, c, `uses ${name} of ${f}`, f);
+    }
   }
 }
 
@@ -339,19 +405,29 @@ for (const n of names) {
   const owners = changed.filter((f) => posix.basename(f) === n);
   for (const t of [...tracked].sort()) {
     if (!isTest(t) || !(t.startsWith('scripts/') || t.startsWith('images/runner/test/'))) continue;
-    if (read(t).includes(n)) add(classOfTest(t), t, `names ${n}`, { source: owners[0] });
+    const parsed = parseCases(t);
+    const lineList = parsed.text.split('\n');
+    for (const c of parsed.cases)
+      if (lineList.slice(c.start - 1, c.end).some((l) => l.includes(n))) add(t, c, `names ${n}`, owners[0]);
   }
 }
 
-// --red: always selected
+// --red: always selected. A line without a case title is never a whole file.
 if (opt.red) {
   for (const line of lines(read2(opt.red))) {
     const [file, ...rest] = line.split('::');
     if (!tracked.has(file)) continue;
-    if (rest.length > 0) add(classOfTest(file), file, 'red last time', { title: rest.join('::') });
-    else if (isSpec(file))
-      uncoveredE2e.add(file); // an e2e line without a case title is never a whole file
-    else add(classOfTest(file), file, 'red last time');
+    if (rest.length === 0) {
+      uncoveredE2e.add(file);
+      continue;
+    }
+    // a reporter prints "describe > title": the case is the last part
+    const title = rest
+      .join('::')
+      .split(/ [>›] /)
+      .pop();
+    const known = parseCases(file).cases.find((c) => c.title === title || new RegExp(`^${c.pattern}$`).test(title));
+    add(file, known ?? { title, pattern: literal(title) }, 'red last time');
   }
 }
 
@@ -365,19 +441,19 @@ if (opt.e2eIds.length > 0 && changed.some((f) => /^(apps|packages)\//.test(f) &&
     }
   const branchSpecs = lines(gitOut('diff', '--name-only', '--diff-filter=d', `${base}...HEAD`)).filter(isSpec);
   for (const s of branchSpecs.sort())
-    for (const c of parseSpec(s).cases) {
+    for (const c of parseCases(s).cases) {
       const id = [...ids].find((x) => new RegExp(`${x.replace(/[.]/g, '\\.')}(?![\\w]|\\.\\d)`).test(c.title));
-      if (id) add(classOfTest(s), s, `ticket case ${id}`, { title: c.title, line: c.start });
+      if (id) add(s, c, `ticket case ${id}`);
     }
 }
 
-// a whole-file pick covers its cases
-for (const [key, p] of [...picks]) {
-  if (p.title === null) continue;
-  const whole = picks.get(`${p.cls}\0${p.file}\0`);
-  if (whole) {
-    for (const r of p.reasons) whole.reasons.add(r);
-    picks.delete(key);
+// a serial group: a case needs the ones before it, so they run with it (still cases, in one command)
+for (const file of new Set([...picks.values()].filter((p) => isSpec(p.file)).map((p) => p.file))) {
+  const { cases, serial } = parseCases(file);
+  for (const group of serial) {
+    const inGroup = cases.filter((c) => c.start >= group.start && c.end <= group.end);
+    const last = inGroup.findLastIndex((c) => picks.has(`${classOfTest(file)}\0${file}\0${c.title}`));
+    for (const c of inGroup.slice(0, last + 1)) add(file, c, 'earlier case of a serial group');
   }
 }
 
@@ -388,7 +464,8 @@ const sorted = [...picks.values()].sort(
     CLASS_ORDER.indexOf(a.cls) - CLASS_ORDER.indexOf(b.cls) ||
     a.pkg.localeCompare(b.pkg) ||
     a.file.localeCompare(b.file) ||
-    (a.title ?? '').localeCompare(b.title ?? ''),
+    (a.line ?? 0) - (b.line ?? 0) ||
+    a.title.localeCompare(b.title),
 );
 const groups = new Map();
 for (const p of sorted) {
@@ -399,9 +476,11 @@ const light = [...new Set(branchAll.map(pkgOf).filter((p) => p !== '.'))].sort()
 
 if (opt.format === 'jobs') {
   for (const [k, ps] of groups) {
-    const whole = ps.filter((p) => p.title === null).map((p) => p.file);
-    if (whole.length > 0) console.log(`${k}|${whole.join(' ')}`);
-    for (const p of ps.filter((x) => x.title !== null)) console.log(`${k}|${p.file}::${p.title}`);
+    for (const file of new Set(ps.map((p) => p.file))) {
+      const patterns = [...new Set(ps.filter((p) => p.file === file).map((p) => p.pattern))];
+      // "$" anchors the end of the name, so "TC-5.1" does not also run "TC-5.10"
+      console.log(`${k}|${file}::${patterns.length === 1 ? `${patterns[0]}$` : `(${patterns.join('|')})$`}`);
+    }
   }
   process.exit(0);
 }
@@ -420,7 +499,7 @@ for (const [k, n, ps] of headers) {
   const [cls, pkg] = k.split('|');
   console.log(`SELECTED ${cls} ${pkg}: ${n}`);
   for (const p of ps) {
-    const label = p.title === null ? p.file : `${p.file}::${p.title}${p.line ? ` (line ${p.line})` : ''}`;
+    const label = `${p.file}::${p.title}${p.line ? ` (line ${p.line})` : ''}`;
     console.log(`  ${label}  [${[...p.reasons].sort().join('; ')}]`);
   }
 }

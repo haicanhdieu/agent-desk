@@ -32,21 +32,23 @@ Create a todo per step.
 2. **Local CI preflight (default on).** One script is the local gate for the current head. Every gate covers only what the diff against `origin/main` touches:
 
    ```sh
-   bash <main checkout>/.agent/skills/create-pr/scripts/pr-gates.sh <worktree> origin/main --e2e
+   bash <main checkout>/.agent/skills/create-pr/scripts/pr-gates.sh <worktree> origin/main
    ```
 
-   | Gate              | What runs                                                                                                                                                                                                        |
-   | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | Format            | `devbox run fix` on changed files; must print `fix: clean.` (it replaces repo-wide `format:check`)                                                                                                               |
-   | Lint, typecheck   | each touched package, `images/runner` included; `tsc -p scripts` for `scripts/`                                                                                                                                  |
-   | Unit tests        | the tests the picker selects for the branch: changed test files, the test beside a changed file, and tests that import a changed file directly; for a changed shell script or image file, the tests that name it |
-   | Integration tests | the picker's integration files, when the diff touches one or `packages/db`, or when changed-line coverage is short without them                                                                                  |
-   | Coverage          | the lines the diff adds meet `patch.lines` in `coverage-thresholds.json`                                                                                                                                         |
-   | Build             | web bundle when web or contracts sources change; image build and smoke run when its Dockerfile, `nginx.conf`, `.dockerignore` or `images/runner` changes                                                         |
-   | E2E (`--e2e`)     | only the added or changed Playwright specs, and specs importing a changed helper; it starts and stops the stack for local specs                                                                                  |
+   Add `--e2e` only when nobody has e2e results for this head.
+
+   | Gate              | What runs                                                                                                                                                |
+   | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Format            | `devbox run fix` on changed files; must print `fix: clean.` (it replaces repo-wide `format:check`)                                                       |
+   | Lint, typecheck   | each touched package, `images/runner` included; `tsc -p scripts` for `scripts/`                                                                          |
+   | Unit tests        | only the cases the picker selects for the branch, run with `-t`: cases the diff touches, and cases that use a changed export (or name a changed script)  |
+   | Integration tests | the picker's integration cases, when the diff touches one or `packages/db`, or when changed-line coverage is short without them                          |
+   | Coverage          | the lines the diff adds meet `patch.lines` in `coverage-thresholds.json`                                                                                 |
+   | Build             | web bundle when web or contracts sources change; image build and smoke run when its Dockerfile, `nginx.conf`, `.dockerignore` or `images/runner` changes |
+   | E2E (`--e2e`)     | only the selected cases of the added or changed specs, and of specs using a changed helper, run with `-g`; it starts and stops the stack for local specs |
 
    No full suite runs locally. A changed `package.json` or test config prints `LEFT TO CI` and runs nothing extra. Package, baseline and sensitive-path coverage floors need full coverage, so remote CI checks them; this step never replaces CI.
-   - **Reuse.** Run the script once. If it already passed on this head, it says `REUSED` and ends at once; nothing runs twice. A `verify.sh` pass does not replace it (it has no coverage or build gate), but never run both on the same head for the same scope: when another workflow's last gate ran this script, this step only reads its result. A caller with e2e results for this head (dev-build's Gate verifier) has covered the e2e gate: run the script without `--e2e`.
+   - **Reuse.** Run the script once. If it already passed on this head, it says `REUSED` and ends at once; nothing runs twice. A `verify.sh` pass does not replace it (it has no coverage or build gate), but never run both on the same head for the same scope: when another workflow's last gate ran this script, this step only reads its result. A caller with e2e results for this head (dev-build's Gate verifier) has covered the e2e gate: run the script without `--e2e`. Every test run is cases only: never a whole suite, folder or file.
    - **Wait on the exit.** Start the script in the background with its output in a log file and wait for it to **exit**. There is no time limit: every selected test must finish. Use your tool's wait for a background command, or wait on its process id; repeat the wait as often as needed. Never wait for a line in the log, and never wrap the script in `timeout`. Read the result only after the exit: the exit code, then the `VERIFY:` line. A process that is gone with no `VERIFY:` line was killed: report "killed, no result" and run the script once more; a second kill is a stop for the caller, never a pass.
    - If `fix` changed files, commit them and run the script again.
    - Every check must pass. A failing, cancelled or unavailable check blocks the PR: report it and stop, unless the user explicitly bypasses preflight. Never weaken a check to make it pass, and never count remote CI as local evidence.

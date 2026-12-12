@@ -142,7 +142,7 @@ Commands for every level (unit, one file, watch, mocked e2e, full local e2e) are
 - **MUST** add a matrix entry to the `unit` job in `.github/workflows/ci.yml` when you add a package with unit tests. Why: otherwise its tests never run in CI.
 - **Unit sharding:** a `unit` matrix entry may carry `shard` and `total` (the worker runs as four entries); CI then appends `--shard=<shard>/<total>` to the script and uploads `coverage-<pkg>-unit-<shard>`, which the coverage merge unions per package. The target is every `test / unit` job under 5 minutes; raise a package's `total` (and add entries) when its job nears it.
 - **Sharding:** `.github/ci-shards.json` maps a package to its shard count (`{"db": 1, "api": 3, ...}`). Raise a number when that package's integration job passes ~8 minutes; the hard cap is 20 minutes per job.
-- **MUST** have `pnpm test`, `pnpm typecheck` and `pnpm lint` green before asking for review. CI re-runs them; the only required status check is `gate / ci-passed`.
+- **MUST** have typecheck, lint and the change's tests green before asking for review. Agents run named test cases only, never a whole suite or file ([AGENTS.md](../../AGENTS.md)); CI runs the full suites; the only required status check is `gate / ci-passed`.
 
 ## 10. Coverage gate
 
@@ -169,4 +169,4 @@ CI measures line and branch coverage (vitest v8) from unit and integration tests
 - [ ] No secrets in fixtures; no state shared between tests.
 - [ ] New stories pass smoke + axe.
 - [ ] Changed lines at least 80% covered; no ignore comment, wider exclude or lowered threshold without a `## Coverage exceptions` section.
-- [ ] `pnpm test`, `pnpm typecheck`, `pnpm lint` green.
+- [ ] The change's test cases, `pnpm typecheck` and `pnpm lint` green (full suites: CI).

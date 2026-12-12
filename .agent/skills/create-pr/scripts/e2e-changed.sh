@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs only the e2e specs the picker selects for the branch (never the whole suite). Called by `verify.sh --e2e`.
+# Runs only the e2e cases the picker selects for the branch (never a whole spec file). Called by `pr-gates.sh --e2e`.
 #
 #   e2e-changed.sh <worktree> <base> <runner_pod yes|no>
 #
@@ -9,23 +9,21 @@ set -u
 wt=${1:?worktree}; base=${2:?base}; runner_pod=${3:-no}
 cd "$wt" || exit 2
 
-# The case list is the picker's (branch scope), so the gate and the preflight can never disagree. The picker names cases
-# only, one `e2e:<target>|<pkg>|<spec>::<title>` line per case; a case runs with -g, never as a whole spec file.
+# The case list is the picker's (branch scope), so the gate and the preflight can never disagree: one
+# `e2e:<target>|<pkg>|<spec>::<pattern>` line per spec, run as one command with -g.
 picked=$(node "$(dirname "${BASH_SOURCE[0]}")/../../dev-build/scripts/select-tests.mjs" . "$base" --format jobs | grep -E '^e2e:.*::' || true)
 mock=$(printf '%s\n' "$picked" | grep -E '^e2e:mock\|' || true)
 local_cases=$(printf '%s\n' "$picked" | grep -E '^e2e:local\|' || true)
 [ -n "$mock$local_cases" ] || { echo "e2e: no changed case"; exit 0; }
 rc=0
 
-# run_cases <mock|local> <lines>: one playwright run per case (-g takes a regex, so the exact title is escaped).
+# run_cases <mock|local> <lines>: one playwright run per spec, so the cases of a serial group keep their order.
 run_cases() {
   target=$1
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    spec=${line#*|}; spec=${spec#*|}; title=${spec#*::}; spec=${spec%%::*}
-    spec=${spec#apps/web/}
-    grep_re=$(printf '%s' "$title" | sed 's/[][\\.*^$+?(){}|\/]/\\&/g')
-    E2E_TARGET=$target pnpm --filter @agentdesk/web exec playwright test "$spec" -g "$grep_re" || rc=1
+    spec=${line#*|}; spec=${spec#*|}; pattern=${spec#*::}; spec=${spec%%::*}
+    E2E_TARGET=$target pnpm --filter @agentdesk/web exec playwright test "${spec#apps/web/}" -g "$pattern" || rc=1
   done < <(printf '%s\n' "$2")
 }
 

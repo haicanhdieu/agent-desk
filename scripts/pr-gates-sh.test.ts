@@ -76,6 +76,8 @@ describe('pr-gates.sh', () => {
     sh(repo, 'git add -A && git commit -q -m more');
   };
 
+  const spec = (title: string): string => `it('${title}', () => {});\n`;
+
   /** Runs verify.sh with stubs that record their arguments; returns one line per call. */
   const calls = async (
     args: string[] = [],
@@ -100,12 +102,13 @@ describe('pr-gates.sh', () => {
   };
 
   it("runs only the picker's test files, shared packages included, and gates changed-line coverage", async () => {
-    commit({ 'coverage-thresholds.json': '{}', 'packages/a/index.test.ts': 't' });
+    commit({ 'coverage-thresholds.json': '{}', 'packages/a/index.test.ts': spec('does x') });
     const { code, log } = await calls();
     expect(code).toBe(0);
     expect(log).toContain(
       'pnpm --filter @agentdesk/a exec vitest run index.test.ts --passWithNoTests --coverage.enabled',
     );
+    expect(log).toMatch(/run index\.test\.ts .*-t does x\$\n/);
     expect(log).not.toMatch(/--changed|test:unit|test:scripts|pnpm typecheck/);
     expect(log).toMatch(/patch-coverage\.ts .*coverage-thresholds\.json/);
   });
@@ -126,15 +129,20 @@ describe('pr-gates.sh', () => {
   });
 
   it("runs only the picker's integration files in the coverage fallback", async () => {
-    commit({ 'coverage-thresholds.json': '{}', 'packages/a/index.test.ts': 't', 'packages/a/index.int.test.ts': 't' });
+    commit({
+      'coverage-thresholds.json': '{}',
+      'packages/a/index.test.ts': spec('unit case'),
+      'packages/a/index.int.test.ts': spec('int case'),
+    });
     const { log } = await calls();
     // an int file is changed, so the integration job runs at the start, named by file and never by --changed
     expect(log).toContain('exec vitest run index.int.test.ts --passWithNoTests --coverage.enabled');
+    expect(log).toMatch(/run index\.int\.test\.ts .*-t int case\$\n/);
     expect(log).not.toContain('--changed');
   });
 
   it('writes one gate record row and reuses a pass on the same head', async () => {
-    commit({ 'packages/a/index.test.ts': 't' });
+    commit({ 'packages/a/index.test.ts': spec('does x') });
     const head = sh(repo, 'git rev-parse HEAD');
     await calls();
     const rec = join(repo, sh(repo, 'git rev-parse --git-path dev-build'), 'gates.tsv');
@@ -149,10 +157,10 @@ describe('pr-gates.sh', () => {
   });
 
   it('does not reuse after a new commit, with a dirty tree, after a failed row, or with other options', async () => {
-    commit({ 'packages/a/index.test.ts': 't' });
+    commit({ 'packages/a/index.test.ts': spec('does x') });
     await calls();
     const runs = (log: string): number => log.split('\n').filter((l) => l.includes('vitest')).length;
-    commit({ 'packages/a/more.test.ts': 't' });
+    commit({ 'packages/a/more.test.ts': spec('more') });
     expect(runs((await calls()).log)).toBe(2); // a new head runs again
     writeFileSync(join(repo, 'dirty.txt'), 'x');
     expect(runs((await calls()).log)).toBe(3); // a dirty tree runs again
@@ -164,7 +172,7 @@ describe('pr-gates.sh', () => {
   });
 
   it('does not reuse when the base moved', async () => {
-    commit({ 'packages/a/index.test.ts': 't' });
+    commit({ 'packages/a/index.test.ts': spec('does x') });
     await calls();
     const runs = (log: string): number => log.split('\n').filter((l) => l.includes('vitest')).length;
     // the same head, a later base: another merge-base, another scope
@@ -174,7 +182,7 @@ describe('pr-gates.sh', () => {
   it('checks the runner image package and runs the tests that name a changed shell script', async () => {
     commit({
       'images/runner/entrypoint.sh': 'echo hi\n',
-      'scripts/entry.test.ts': '// drives entrypoint.sh\n',
+      'scripts/entry.test.ts': "it('drives it', () => { run('entrypoint.sh'); });\n",
     });
     const { log } = await calls();
     expect(log).toContain('pnpm --filter @agentdesk/runner lint');
@@ -186,12 +194,12 @@ describe('pr-gates.sh', () => {
   it('picks only test files that name a changed script, and none from node_modules', async () => {
     commit({
       'scripts/tool.sh': 'echo hi\n',
-      'scripts/tool.test.ts': '// drives tool.sh\n',
+      'scripts/tool.test.ts': "it('drives tool', () => { run('tool.sh'); });\n",
       'scripts/other.sh': '# not a test, but names tool.sh\n',
-      'scripts/node_modules/dep/dep.test.ts': '// names tool.sh\n',
+      'scripts/node_modules/dep/dep.test.ts': "it('dep', () => { run('tool.sh'); });\n",
     });
     const { log } = await calls();
-    expect(log).toMatch(/pnpm exec vitest run --root scripts tool\.test\.ts\n/);
+    expect(log).toMatch(/pnpm exec vitest run --root scripts tool\.test\.ts -t drives tool\$\n/);
   });
 
   it('builds the web app only when web files change', async () => {
@@ -207,8 +215,19 @@ describe('pr-gates.sh', () => {
     });
     expect((await calls()).log).not.toContain('playwright');
     const { log } = await calls(['--e2e']);
-    expect(log).toContain('exec playwright test e2e/mock/run.spec.ts -g TC-1\\.1: runs');
+    expect(log).toContain('exec playwright test e2e/mock/run.spec.ts -g TC-1\\.1: runs$\n');
     expect(log).not.toContain('e2e/local');
+  });
+
+  it('runs the cases of one spec in one playwright command, so a serial group keeps its order', async () => {
+    commit({
+      'apps/web/e2e/mock/run.spec.ts':
+        "test('TC-1.1: runs', async () => {});\ntest('TC-1.2: stops', async () => {});\n",
+    });
+    const { log } = await calls(['--e2e']);
+    expect(log.split('\n').filter((l) => l.includes('playwright test'))).toEqual([
+      'pnpm --filter @agentdesk/web exec playwright test e2e/mock/run.spec.ts -g (TC-1\\.1: runs|TC-1\\.2: stops)$',
+    ]);
   });
 
   it('refuses to test local specs against a stack it did not start', async () => {

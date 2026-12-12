@@ -12,6 +12,15 @@
             "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/archived-prototype-guard.mjs"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/test-scope-guard.mjs"
+          }
+        ]
       }
     ]
   }

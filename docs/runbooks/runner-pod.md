@@ -45,6 +45,8 @@ The worker's Temporal tests (`createLocal`, `createTimeSkipping`) run as **unit*
 
 ## 3. Run the tests
 
+Agents run named test cases only ([AGENTS.md](../../AGENTS.md)); commands here that run a file or a suite are for people and CI.
+
 In every new shell, load the env first. It sets `TEST_PG_MODE=local`, `TEST_PG_BIN_DIR`, `TEMPORAL_CLI_PATH`, `TEMPORAL_TEST_SERVER_PATH`, and for `full` also `LD_LIBRARY_PATH`, `FONTCONFIG_FILE` and `PLAYWRIGHT_BROWSERS_PATH`:
 
 ```sh

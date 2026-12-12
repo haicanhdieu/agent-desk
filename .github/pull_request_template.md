@@ -21,7 +21,7 @@
 Full detail: [docs/conventions/code-review-checklist.md](../docs/conventions/code-review-checklist.md)
 
 - [ ] One concern, about 5,000 changed lines or fewer (or explained below)
-- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` pass locally
+- [ ] `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build` and the change's test cases pass locally (full suites: CI)
 - [ ] Tests added or updated for new behavior and fixed bugs
 - [ ] Shapes from `packages/contracts`; inputs validated with Zod
 - [ ] Tenancy: new tables have `org_id` + RLS; DB access only via `withOrg`
