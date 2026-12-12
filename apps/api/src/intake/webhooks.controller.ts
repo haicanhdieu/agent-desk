@@ -10,11 +10,13 @@ import {
   Req,
   Res,
   UnauthorizedException,
+  UseGuards,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { Provider } from '@agentdesk/contracts';
 import { connectionSecretName, type PluginHost, type SecretStore } from '@agentdesk/core';
+import { DevRoutesGuard } from '../dev/fake.controller';
 import { CONFIG, type Config } from '../config/config.module';
 import { PLUGIN_HOST } from '../providers/plugin-host.module';
 import { SECRET_STORE } from '../secrets/secret-store.module';
@@ -64,6 +66,7 @@ export class WebhooksController {
    * nothing and answers the same for any id, so it reveals no connection.
    */
   @Head(':provider')
+  @UseGuards(DevRoutesGuard)
   @HttpCode(200)
   headDeployment(@Param('provider') providerParam: string): void {
     this.webhookPart(providerParam);
@@ -75,8 +78,13 @@ export class WebhooksController {
     this.webhookPart(providerParam);
   }
 
-  /** The deployment-wide route: the plugin verifies with its own deployment secret. */
+  /**
+   * The deployment-wide route is legacy and dev-only: it fans an event out to every matching project in every org, so
+   * it answers 404 unless the dev routes are on (a fake plugin installed, not production). Real deliveries use the
+   * per-connection route.
+   */
   @Post(':provider')
+  @UseGuards(DevRoutesGuard)
   @HttpCode(200)
   async receive(
     @Param('provider') providerParam: string,
