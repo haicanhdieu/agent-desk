@@ -18,6 +18,7 @@ Comments, branches and merge requests are made with the pasted token, so GitLab 
 
 - [ ] The public address of Agent Desk, with `https://` and no trailing slash, equal to the operator's `PUBLIC_ORIGIN`.
 - [ ] For a self-hosted GitLab: its address, which **must start with `https://`**. The plugin refuses any other scheme, and an address with a query, a `#` part, or a user name or password in it. A path prefix is allowed. The host must resolve to a public address: the plugin's guarded requests refuse localhost, private, loopback and link-local addresses, so a GitLab on a private network cannot be connected (there is no allow-list). Leave `GITLAB_BASE_URL` empty for gitlab.com.
+- [ ] A dedicated GitLab bot account to create the token with: the connected account must be a dedicated bot account, not a person: the plugin treats every comment written by the connected account as the desk's own, so a person's own `/command` and `/reply` comments from that account are ignored.
 
 ## 2. What the operator does
 
