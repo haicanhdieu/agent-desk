@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const conf = readFileSync(fileURLToPath(new URL('../nginx.conf', import.meta.url)), 'utf8');
+const conf = readFileSync(resolve(import.meta.dirname, '../nginx.conf'), 'utf8');
 
 // nginx drops server-level add_header lines in any location that sets its own, so check each location block.
 function locations(): { name: string; body: string }[] {
