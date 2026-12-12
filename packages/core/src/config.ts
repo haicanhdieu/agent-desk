@@ -72,8 +72,9 @@ export const ConfigSchema = z
     HOST: blankDefault(z.string().min(1).default('0.0.0.0')),
     PUBLIC_ORIGIN: z.url(),
     DATABASE_APP_URL: z.string().min(1),
-    DATABASE_OWNER_URL: z.string().min(1),
-    DATABASE_ADMIN_URL: z.string().min(1),
+    // Migrate entrypoint only (apps/api/src/migrate.ts reads them from the environment); api and worker run without.
+    DATABASE_OWNER_URL: optional(z.string().min(1)),
+    DATABASE_ADMIN_URL: optional(z.string().min(1)),
     TEMPORAL_ADDRESS: z.string().min(1),
     TEMPORAL_NAMESPACE: z.string().min(1),
     BETTER_AUTH_SECRET: z.string().min(32),

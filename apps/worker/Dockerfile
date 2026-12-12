@@ -48,6 +48,8 @@ COPY --from=build /app /app
 
 # Read-only root file system: tsx and Node write their caches under HOME, so mount a writable /tmp.
 ENV HOME=/tmp
+# The production refusals (dev login, fake kube, fake plugins) apply only when this is set.
+ENV NODE_ENV=production
 USER 10001:10001
 WORKDIR /app/apps/worker
 CMD ["node", "--import", "tsx", "src/main.ts"]

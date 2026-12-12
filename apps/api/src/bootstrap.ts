@@ -46,13 +46,14 @@ export function configureApp(app: NestFastifyApplication, logger: Logger): void 
 }
 
 function mountDocs(app: INestApplication): void {
+  // The spec and UI are served outside production only.
+  if (process.env.NODE_ENV === 'production') return;
   const config = new DocumentBuilder()
     .setTitle('Agent Desk API')
     .setVersion('0.0.0')
     .setOpenAPIVersion('3.1.0')
     .build();
   const document = cleanupOpenApiDoc(SwaggerModule.createDocument(app, config));
-  // Public: no session required for the spec or the UI.
   SwaggerModule.setup('api/docs', app, document, { jsonDocumentUrl: 'api/docs/json' });
 }
 

@@ -445,3 +445,23 @@ describe('.env.example price keys', () => {
     expect(text).toMatch(/^MODEL_PRICES_URL=$/m);
   });
 });
+
+describe('database owner and admin URLs', () => {
+  it('are optional in the app config, so api and worker start without them', () => {
+    const { DATABASE_OWNER_URL: _owner, DATABASE_ADMIN_URL: _admin, ...appOnly } = base;
+    const c = parseConfig(appOnly);
+    expect(c.DATABASE_OWNER_URL).toBeUndefined();
+    expect(c.DATABASE_ADMIN_URL).toBeUndefined();
+  });
+});
+
+describe('app images run in production mode', () => {
+  it.each(['apps/api/Dockerfile', 'apps/worker/Dockerfile'])(
+    '%s sets NODE_ENV=production in the runtime stage',
+    (file) => {
+      const text = readFileSync(resolve(__dirname, '../../../', file), 'utf8');
+      const runtime = text.slice(text.lastIndexOf('AS runtime'));
+      expect(runtime).toMatch(/^ENV NODE_ENV=production$/m);
+    },
+  );
+});
