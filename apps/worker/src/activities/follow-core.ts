@@ -93,7 +93,12 @@ export function noteRefreshedSecret(jobName: string, value: string, now: number 
 /** The values noted for a Job that have not aged out, or undefined. */
 export function peekRefreshedSecrets(jobName: string, now: number = Date.now()): string[] | undefined {
   const entry = refreshedSecrets.get(jobName);
-  return entry && now - entry.at <= REFRESHED_SECRETS_MAX_AGE_MS ? entry.values : undefined;
+  if (!entry) return undefined;
+  if (now - entry.at > REFRESHED_SECRETS_MAX_AGE_MS) {
+    refreshedSecrets.delete(jobName);
+    return undefined;
+  }
+  return entry.values;
 }
 
 export function refreshedSecretJobCount(): number {

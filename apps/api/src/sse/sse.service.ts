@@ -105,18 +105,22 @@ export class SseService implements OnModuleDestroy {
     this.rechecking = true;
     try {
       const streams = [...this.allowed];
-      for (let i = 0; i < streams.length; i += RECHECK_CONCURRENCY) {
-        await Promise.all(
-          streams.slice(i, i + RECHECK_CONCURRENCY).map(async ([writer, stillAllowed]) => {
-            try {
-              if (!(await stillAllowed())) writer.end();
-            } catch (err) {
-              this.log.warn(`stream access recheck failed: ${err instanceof Error ? err.message : 'unknown'}`);
-              writer.end();
-            }
-          }),
-        );
-      }
+      let next = 0;
+      // Sliding pool: a slot takes the next stream as soon as its check ends, so one slow check holds only its own slot.
+      const worker = async (): Promise<void> => {
+        while (next < streams.length) {
+          const entry = streams[next++];
+          if (!entry) return;
+          const [writer, stillAllowed] = entry;
+          try {
+            if (!(await stillAllowed())) writer.end();
+          } catch (err) {
+            this.log.warn(`stream access recheck failed: ${err instanceof Error ? err.message : 'unknown'}`);
+            writer.end();
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(RECHECK_CONCURRENCY, streams.length) }, worker));
     } finally {
       this.rechecking = false;
     }

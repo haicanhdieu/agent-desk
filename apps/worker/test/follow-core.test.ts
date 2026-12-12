@@ -732,6 +732,14 @@ describe('createReconnector backoff', () => {
 });
 
 describe('refreshed secret map bounds', () => {
+  it('removes an expired entry when it is peeked, with no later note', () => {
+    const t0 = 5_000_000;
+    noteRefreshedSecret('idle-job', 'idle-token', t0);
+    const before = refreshedSecretJobCount();
+    expect(peekRefreshedSecrets('idle-job', t0 + REFRESHED_SECRETS_MAX_AGE_MS + 1)).toBeUndefined();
+    expect(refreshedSecretJobCount()).toBe(before - 1);
+  });
+
   it('drops an entry older than the max age when a later one is noted', () => {
     const t0 = 1_000_000;
     noteRefreshedSecret('aged-job', 'old-token', t0);

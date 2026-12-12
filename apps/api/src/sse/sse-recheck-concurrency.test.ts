@@ -59,4 +59,22 @@ describe('SSE safety recheck concurrency', () => {
     expect(ended[CAP + 2]).toBe(1);
     expect(ended.reduce((a, b) => a + b, 0)).toBe(2);
   });
+
+  it('keeps checking the other streams while one check never resolves', async () => {
+    const { internals } = build();
+    const total = CAP * 3;
+    let checked = 0;
+    for (let i = 0; i < total; i++) {
+      const writer = { end: vi.fn() } as unknown as SseWriter;
+      internals.allowed.set(writer, async () => {
+        if (i === 0) return new Promise<boolean>(() => undefined);
+        await new Promise((r) => setTimeout(r, 2));
+        checked++;
+        return true;
+      });
+    }
+    void internals.recheckAll();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(checked).toBe(total - 1);
+  });
 });
