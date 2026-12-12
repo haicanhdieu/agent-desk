@@ -68,6 +68,16 @@ function handleFromEmail(email: string): string {
   return email.split('@')[0] || 'user';
 }
 
+/** The account row without the provider's access, refresh and id tokens. */
+function withoutProviderTokens<T extends object>(row: T): T {
+  const copy: Record<string, unknown> = { ...row };
+  for (const key of ['accessToken', 'refreshToken', 'idToken']) {
+    if (key in copy) copy[key] = null;
+  }
+  // Same shape as the input: only token values change, to null.
+  return copy as T;
+}
+
 /**
  * `oidcProviders` are the operator-configured OIDC sign-in methods (secrets already read). Each becomes one
  * better-auth generic OAuth entry; GitHub stays a built-in social provider.
@@ -238,6 +248,11 @@ export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcP
           ]),
     ],
     databaseHooks: {
+      // Provider tokens are secrets and nothing uses them after sign-in, so they never reach Postgres.
+      account: {
+        create: { before: async (a) => ({ data: withoutProviderTokens(a) }) },
+        update: { before: async (a) => ({ data: withoutProviderTokens(a) }) },
+      },
       user: {
         create: {
           before: async (u) => {
