@@ -37,10 +37,11 @@ are possible: decide what is still open and mark it "Agent call:".>
 Gate P2 yes:
 
 ```text
-The human approved a UI prototype for this spec. Boards: <one path per line>. Changes the human
-asked for while reviewing it, word for word: <changes, or "none">. Read the boards, edit the
-spec in place so it says what they show (screens, states, copy), and set the prototype line of
-"## UI and Storybook" to those boards. Keep the blocker. Reply in the same shape as before.
+The human approved the next stories for this spec. Folder: <folder>. Stories: <title#export, one per
+line>. Changes the human asked for while reviewing them, word for word: <changes, or "none">. Read
+the files in that folder, edit the spec in place so it says what they show (screens, states, copy),
+and set the next-stories line of "## UI and Storybook" to the folder and stories. Keep the blocker.
+Reply in the same shape as before.
 ```
 
 OPEN answers:
@@ -89,9 +90,13 @@ The spec was revised for the gaps you listed. Read <worktree>/<spec path> and
 ## Prototyper
 
 ```text
-The human reviewed the boards and wants these changes, word for word: <changes>. Change only
-what they name, rebuild the interactive prototype for them (step 6), and reply in the same
-shape as before.
+STEP: draw. The baseline is verified and committed. Edit only the next-stories folder, and reply
+in the same shape as before.
+```
+
+```text
+The human reviewed the next stories and wants these changes, word for word: <changes>. Change only
+what they name, verify again, and reply in the same shape as before.
 ```
 
 ## Planner

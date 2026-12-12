@@ -8,7 +8,7 @@
 
 ## Gate D: the plan
 
-Report the plan as a full link, its `rev`, `hash`, the `WAVE` and `LONGEST_CHAIN` lines, any `warning:` lines about shared class tokens (`@routeTree`, `@storybook-registry`, `@no-files`; the build packs these tasks into separate waves), the `Agent call:` lines and any `## Needs approval` items the human has not already answered (each its own ask first), then ask ([templates/asks.md › Gate asks](../templates/asks.md#gate-asks)).
+When the spec names a next-stories folder, check that Task 1 is "Promote next stories" and every UI task depends on it. Report the plan as a full link, its `rev`, `hash`, the `WAVE` and `LONGEST_CHAIN` lines, any `warning:` lines about shared class tokens (`@routeTree`, `@storybook-registry`, `@no-files`; the build packs these tasks into separate waves), the `Agent call:` lines and any `## Needs approval` items the human has not already answered (each its own ask first), then ask ([templates/asks.md › Gate asks](../templates/asks.md#gate-asks)).
 
 - **Changes:** resume the Planner, then steps 2 and 3 again. A change that alters the spec goes back to [phase 4](4-spec-approval.md) (and to phase 1 or gate AR when it reverses a confirmed design decision).
 - **Yes:** [phase 7](7-pr-and-report.md).

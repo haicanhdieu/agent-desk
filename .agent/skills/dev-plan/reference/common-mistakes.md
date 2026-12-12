@@ -14,8 +14,10 @@ Each line is a mistake, then what to do instead.
 - A spec section that differs from its area's confirmed design, or the Spec writer settling a gap between two areas: resume it once to match the area file; a gap goes under `OPEN` and you ask the human.
 - Skipping the coverage check, or filling a gap in the spec yourself: the Coverage checker runs on every written spec; each gap is asked, and the Spec writer revises on an add or change.
 - Going to gate A on `UI: yes` without asking gate P1: ask P1 first; stamp only after it (and P2, on a yes) is settled.
-- Drawing the prototype yourself, or registering it in `canvas.json`: the Prototyper draws it; the Storybook task registers the boards.
-- A UI spec with no Storybook-first blocker, or a UI task in the plan that does not depend on the Storybook task: the blocker is always in `## UI and Storybook`, and every UI implementation task lists the Storybook task under `**Depends on:**`.
+- Drawing the next stories yourself: the Prototyper draws them.
+- Copying, retyping or moving a file between the product and the next-stories folder with the model: `next-stories.mjs` does every copy and move.
+- Editing `apps/web/src` while planning, or showing a design before the baseline is verified and committed.
+- A UI spec with no Storybook-first blocker, or a UI task in the plan that does not depend on the promote (or Storybook) task: the blocker is always in `## UI and Storybook`, and every UI implementation task lists that task under `**Depends on:**`.
 - A business rule copied from what the code does today, or about a table, a queue or a workflow step: rules come from the requirement, answers and sibling sources, and state what the user does and sees.
 - A `BR-<n>` with no row in `## Testing`, or renumbered between rounds: every rule gets an e2e env or a reason; ids are stable.
 - The Test planner rewording or adding a rule: rules are approved at gate A; a rule change at gate C goes back to the Spec writer and gate A.

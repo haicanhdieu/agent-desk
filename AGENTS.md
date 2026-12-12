@@ -11,7 +11,7 @@ Agent Desk: a control plane that turns tickets into Claude Code runs, each in it
 - `packages/core`: domain logic, provider adapters, router, KubeGateway, SecretStore, redaction
 - `packages/db`: Drizzle schema, migrations, `withOrg` (RLS)
 
-`design/archived-prototype/` is the retired HTML prototype: **never** read, search, edit or cite it (a hook blocks Claude Code). The UI truth is Storybook (`apps/web/src/{ds,components,screens}`).
+`design/archived-prototype/` is the retired HTML prototype: **never** read, search, edit or cite it (a hook blocks Claude Code). The UI truth is Storybook (`apps/web/src/{ds,components,screens}`); planned UI is its next version in `apps/web/design/next-stories/<slug>/`, copied and promoted only by `next-stories.mjs` ([frontend.md](docs/conventions/frontend.md) §8).
 
 ## Commands
 

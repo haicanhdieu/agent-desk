@@ -2,7 +2,8 @@ import type { StorybookConfig } from '@storybook/react-vite';
 import { fileURLToPath } from 'node:url';
 
 const config: StorybookConfig = {
-  stories: ['../src/**/*.mdx', '../src/**/*.stories.tsx'],
+  // design/next-stories holds planned UI (dev-plan); its titles start with Next/.
+  stories: ['../src/**/*.mdx', '../src/**/*.stories.tsx', '../design/next-stories/**/*.stories.tsx'],
   addons: ['@storybook/addon-a11y', '@storybook/addon-docs'],
   framework: '@storybook/react-vite',
   // Serves public/mockServiceWorker.js for the MSW loader in preview.ts.

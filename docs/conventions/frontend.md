@@ -122,7 +122,16 @@ A Desk page fits the window: the top bar, page header, tab strip and action foot
 - **MUST** feed stories from `@/mocks` fixtures, never from live data.
 - Every story is rendered and axe-checked by `src/test/stories.smoke.test.tsx` on `pnpm test`; a story that throws or has an axe violation fails the build.
 
-## 8. Visual parity (legacy)
+## 8. Designing a change: next stories
+
+A UI change is designed as the next version of the real components, screens and stories, not as an HTML prototype. `dev-plan` draws it and `dev-build` promotes it.
+
+- **MUST** keep planned UI in `apps/web/design/next-stories/<slug>/`, never in `src/`. Why: the product must not change before the plan is built.
+- **MUST** copy and promote with `.agent/skills/dev-plan/scripts/next-stories.mjs`, never by hand. Why: it records every import and title rewrite, proves the copy matches the product, and merges instead of overwriting.
+- **MUST NOT** import from a next-stories folder in `src/`.
+- Only presentational code (`ds/`, `components/`, `screens/`, `mocks/`) can be drawn there. CI does not typecheck or test the folders; `next-stories.mjs verify` does.
+
+### Visual parity (legacy)
 
 `pnpm parity` screenshots screen stories next to the boards of the retired prototype; steps are in [storybook-and-parity.md](../runbooks/storybook-and-parity.md). The boards are frozen: they are not updated, and a later design change is expected to differ from them.
 

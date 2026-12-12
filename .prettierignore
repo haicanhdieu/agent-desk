@@ -8,6 +8,8 @@ storybook-static
 parity-out
 **/routeTree.gen.ts
 design/archived-prototype
+# Byte-exact copies of product files; dev-build formats them once promoted.
+apps/web/design/next-stories/*/
 **/drizzle/meta
 **/*.tsbuildinfo
 coverage
