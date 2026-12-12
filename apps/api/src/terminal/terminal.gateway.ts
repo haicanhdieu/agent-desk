@@ -26,6 +26,7 @@ import { DB } from '../db/db.module';
 import { KUBE_GATEWAY } from '../kube/kube-gateway.module';
 import { TEMPORAL_CLIENT } from '../temporal/temporal-client.module';
 import { TerminalLeases } from './terminal-leases';
+import { TerminalSlots } from './terminal-slots';
 import { isPersonTyping } from './typing';
 import { runTarget, setupTestTarget, terminalKey, type TerminalTarget } from './terminal-targets';
 
@@ -47,7 +48,10 @@ export const CLOSE = {
 
 /** Largest frame the browser may send (a keystroke burst or paste chunk); ws closes the socket with 1009 above it. */
 export const MAX_FRAME_BYTES = 64 * 1024;
-/** Terminals attached to one run at once, per api process. More are closed with 1013. */
+/**
+ * Terminals attached to one run at once, across every api process (the count is held in Postgres, `TerminalSlots`;
+ * this process also checks its own sockets first). More are closed with 1013.
+ */
 export const MAX_TERMINALS_PER_RUN = 4;
 /** A client that lets this much output pile up unsent is dropped (1013); it reattaches to the tmux session. */
 export const HIGH_WATER_BYTES = 4 * 1024 * 1024;
@@ -107,6 +111,8 @@ interface Conn {
   attachSignal?: Promise<boolean>;
   /** The workflow knows this id and is sent it with every lease signal until the socket closes. */
   leased: boolean;
+  /** The socket holds a row in `terminal_leases` (the shared cap). */
+  slotHeld: boolean;
 }
 
 const toBuffer = (data: RawData): Buffer =>
@@ -143,6 +149,14 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
   /** When personInput was last signalled, keyed by `terminalKey`; dropped when the key's last socket goes. */
   private readonly lastPersonInput = new Map<string, number>();
   private readonly leases: TerminalLeases;
+  private readonly slots: TerminalSlots;
+  /** How long a socket's slot counts without a heartbeat (test seam): a crashed process frees its slots after this. */
+  slotTtlMs = 90_000;
+  /** How often this process renews the slots of its open sockets (test seam; read when the timer starts). */
+  slotHeartbeatMs = 30_000;
+  /** Sockets of this process that hold a slot; the heartbeat renews them while any exist. */
+  private readonly slotted = new Set<Conn>();
+  private slotTimer?: NodeJS.Timeout;
 
   constructor(
     @Inject(HttpAdapterHost) private readonly host: HttpAdapterHost,
@@ -154,6 +168,7 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
   ) {
     this.leaseIntervalMs = config.TERMINAL_LEASE_INTERVAL_MS;
     this.leases = new TerminalLeases(() => this.leaseIntervalMs);
+    this.slots = new TerminalSlots(db);
   }
 
   openCount(): number {
@@ -187,6 +202,8 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
       }
     }
     this.leases.stop();
+    if (this.slotTimer) clearInterval(this.slotTimer);
+    this.slotTimer = undefined;
     if (this.detaching.size === 0) return;
     let timer: NodeJS.Timeout | undefined;
     const limit = new Promise<void>((resolve) => {
@@ -209,6 +226,7 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
       connId: randomUUID(),
       fellBack: false,
       leased: false,
+      slotHeld: false,
       attached: false,
       pending: [],
       pendingBytes: 0,
@@ -277,6 +295,17 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
     this.byRun.set(key, set);
     conn.registered = true;
 
+    // The cap is counted in Postgres so replicas share it; a store failure refuses the socket (fails closed).
+    const granted = await this.takeSlot(conn, key);
+    if (conn.closed) {
+      if (granted) this.releaseSlot(conn);
+      return;
+    }
+    if (!granted) {
+      this.shut(conn, CLOSE.tryAgainLater);
+      return;
+    }
+
     const pod = await this.kube.getRunPod(authz.jobName);
     if (conn.closed) return;
     if (!pod || pod.phase !== 'Running') {
@@ -308,6 +337,52 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
     const pending = conn.pending.splice(0);
     conn.pendingBytes = 0;
     for (const b of pending) this.onInput(conn, b);
+  }
+
+  private async takeSlot(conn: Conn, key: string): Promise<boolean> {
+    try {
+      const ok = await this.slots.acquire({
+        orgId: conn.orgId,
+        targetKey: key,
+        connId: conn.connId,
+        userId: conn.userId,
+        max: MAX_TERMINALS_PER_RUN,
+        ttlMs: this.slotTtlMs,
+      });
+      if (ok) {
+        conn.slotHeld = true;
+        this.slotted.add(conn);
+        this.slotTimer ??= setInterval(() => void this.renewSlots(), this.slotHeartbeatMs);
+      }
+      return ok;
+    } catch (err) {
+      this.log.error(`terminal slot check failed ${conn.target.kind}=${conn.runId}: ${errorName(err)}`);
+      return false;
+    }
+  }
+
+  /** Drops the socket's slot (the row is deleted; if that fails it still expires on its own). */
+  private releaseSlot(conn: Conn): void {
+    if (!conn.slotHeld) return;
+    conn.slotHeld = false;
+    this.slotted.delete(conn);
+    if (this.slotted.size === 0 && this.slotTimer) {
+      clearInterval(this.slotTimer);
+      this.slotTimer = undefined;
+    }
+    void this.slots.release(conn.orgId, conn.connId).catch((err: unknown) => {
+      this.log.warn(`terminal slot release failed ${conn.target.kind}=${conn.runId}: ${errorName(err)}`);
+    });
+  }
+
+  private async renewSlots(): Promise<void> {
+    const byOrg = new Map<string, string[]>();
+    for (const c of this.slotted) byOrg.set(c.orgId, [...(byOrg.get(c.orgId) ?? []), c.connId]);
+    for (const [orgId, ids] of byOrg) {
+      await this.slots.renew(orgId, ids, this.slotTtlMs).catch((err: unknown) => {
+        this.log.warn(`terminal slot renew failed org=${orgId}: ${errorName(err)}`);
+      });
+    }
   }
 
   /**
@@ -563,6 +638,7 @@ export class TerminalGateway implements OnApplicationBootstrap, OnModuleDestroy 
       // the session may already be gone
     }
     this.sendDetach(conn);
+    this.releaseSlot(conn);
     if (conn.leased) this.leases.untrack(terminalKey(conn.target, conn.runId), conn.connId);
     if (conn.registered) {
       const key = terminalKey(conn.target, conn.runId);

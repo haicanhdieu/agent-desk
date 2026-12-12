@@ -767,3 +767,21 @@ export const resourceAllocations = pgTable(
     orgPolicy(),
   ],
 );
+
+/**
+ * One row per open terminal socket, the count the per-run cap is checked against (shared by every api process). The
+ * row is deleted when the socket closes; `expires_at` is pushed forward by a heartbeat, so the row of a crashed api
+ * process stops counting once it passes. `target_key` is the gateway's `kind:id` key of the run or setup test.
+ */
+export const terminalLeases = pgTable(
+  'terminal_leases',
+  {
+    connId: uuid('conn_id').primaryKey(),
+    orgId: uuid('org_id').notNull(),
+    targetKey: text('target_key').notNull(),
+    userId: text('user_id').notNull(),
+    createdAt: ts('created_at').notNull().defaultNow(),
+    expiresAt: ts('expires_at').notNull(),
+  },
+  (t) => [index('terminal_leases_org_target_idx').on(t.orgId, t.targetKey), orgPolicy()],
+);
