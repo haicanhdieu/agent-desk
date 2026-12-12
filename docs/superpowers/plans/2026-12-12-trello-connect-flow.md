@@ -527,9 +527,9 @@ graph LR
 
 - Produces: a vitest test (no new dependency, plain file reads) that reads the non-test, non-story, non-mock source (`.tsx`, `.ts`, `.module.css`) of `components/{WebhookConfigDialog,ConnectDialog,DisconnectDialog,CopyValue}`, `features/connections/**` and `app/routes/o.$org.p.$project.desk.connections.tsx`, and fails on a case-insensitive word match of `trello`, `github`, `gitlab`, `jira`, `linear`, `slack`, `bitbucket`, comments included. It also tests the matcher itself (fails on a string with a provider name, passes on one without). Its scope is only those files, because sign-in, profile, `providerLogos`, icons and the SCM picker name providers today for logos and auth; widening it is a later change.
 
-- [ ] **Step 1:** Write the test and the matcher cases.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web test -- provider-agnostic`. Expected: PASS (Tasks 14 to 17 removed the names). If it fails, fix the named file's owner task output, never the name list.
-- [ ] **Step 3:** Commit `test(web): guard that connection and webhook UI names no provider`.
+- [x] **Step 1:** Write the test and the matcher cases.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web test -- provider-agnostic`. Expected: PASS (Tasks 14 to 17 removed the names). If it fails, fix the named file's owner task output, never the name list.
+- [x] **Step 3:** Commit `test(web): guard that connection and webhook UI names no provider`.
 
 ### Task 19: ADRs, conventions, runbooks, env example
 
