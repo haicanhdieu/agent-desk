@@ -10,13 +10,19 @@ const providerSetup = (id: string) => {
   return setup;
 };
 
-const configFor = (id: string): WebhookConfigurationDto => ({
-  url: `https://desk.example.test/webhooks/${id}/org-1/connection-1`,
-  ...providerSetup(id),
-  configured: false,
-  configuredAt: null,
-  lastEventAt: null,
-});
+const configFor = (id: string): WebhookConfigurationDto => {
+  // The provider's `managed` is its manifest text; the configuration's `managed` is the live state (see managedConfig).
+  const setup = providerSetup(id);
+  return {
+    url: `https://desk.example.test/webhooks/${id}/org-1/connection-1`,
+    values: setup.values,
+    steps: setup.steps,
+    usesSecret: setup.usesSecret,
+    configured: false,
+    configuredAt: null,
+    lastEventAt: null,
+  };
+};
 
 const NOW = new Date('2026-12-11T12:00:00.000Z');
 
@@ -87,3 +93,80 @@ export const Generated: Story = {
 };
 /** Trello signs deliveries itself: API steps with placeholders, no secret field, no Save. */
 export const Trello: Story = { args: { provider: 'Trello', config: configFor('trello') } };
+
+const BOARD = { path: 'board-1', name: 'Roadmap' };
+const OLD_BOARD = { path: 'board-0', name: 'Old roadmap' };
+
+const managedConfig = (
+  managed: Partial<NonNullable<WebhookConfigurationDto['managed']>> = {},
+  rest: Partial<WebhookConfigurationDto> = {},
+): WebhookConfigurationDto => ({
+  url: 'https://desk.example.test/webhooks/example-board/org-1/connection-1',
+  values: [],
+  steps: [],
+  usesSecret: false,
+  configured: false,
+  configuredAt: null,
+  lastEventAt: null,
+  managed: { board: BOARD, listensFor: 'card changes', webhooks: [], secretSet: true, ...managed },
+  ...rest,
+});
+
+const active = { id: 'wh-1', board: BOARD, current: true };
+const oldBoardRow = { id: 'wh-0', board: OLD_BOARD, current: false };
+
+const managedArgs = { provider: 'Example Board Provider', config: managedConfig() };
+
+/** Managed: the desk is reading which webhooks exist. */
+export const ManagedChecking: Story = { args: { ...managedArgs, config: undefined, loading: true } };
+/** Managed: the check failed; Retry is offered. */
+export const ManagedCheckFailed: Story = { args: { ...managedArgs, config: undefined, loadError: true } };
+/** Managed: no webhook yet for the board, so the dialog offers to create one. */
+export const ManagedNotCreated: Story = { args: managedArgs };
+/** Managed: the create call is in flight. */
+export const ManagedCreating: Story = { args: { ...managedArgs, creating: true } };
+/** Managed: the webhook for the project's board exists and events arrive. */
+export const ManagedActive: Story = {
+  args: {
+    ...managedArgs,
+    config: managedConfig({ webhooks: [active] }, { configured: true, lastEventAt: '2026-12-11T11:20:00.000Z' }),
+  },
+};
+/** Managed: the remove confirmation is showing (Task 14 opens it from Remove). */
+export const ManagedConfirmRemove: Story = {
+  args: { ...managedArgs, config: managedConfig({ webhooks: [active] }) },
+};
+/** Managed: the remove call is in flight. */
+export const ManagedRemoving: Story = {
+  args: { ...managedArgs, config: managedConfig({ webhooks: [active] }), removing: true },
+};
+/** Managed: the remove call failed. */
+export const ManagedRemoveFailed: Story = {
+  args: { ...managedArgs, config: managedConfig({ webhooks: [active] }), removeError: true },
+};
+/** Managed: the webhook was already gone at the provider when Remove was pressed. */
+export const ManagedAlreadyDeleted: Story = { args: { ...managedArgs, alreadyDeleted: true } };
+/** Managed: only a webhook for a board the project no longer uses. */
+export const ManagedOldBoardOnly: Story = {
+  args: { ...managedArgs, config: managedConfig({ webhooks: [oldBoardRow] }) },
+};
+/** Managed: the current board's webhook next to one for an old board. */
+export const ManagedOldBoardWithActive: Story = {
+  args: { ...managedArgs, config: managedConfig({ webhooks: [active, oldBoardRow] }) },
+};
+/** Managed: the project has no board chosen, so nothing can be created. */
+export const ManagedNoBoard: Story = { args: { ...managedArgs, config: managedConfig({ board: null }) } };
+/** Managed: create failed because the board is missing. */
+export const ManagedCreateFailedBoardMissing: Story = {
+  args: { ...managedArgs, createError: 'webhook_board_missing' },
+};
+/** Managed: create failed because the secret is missing. */
+export const ManagedCreateFailedSecretMissing: Story = {
+  args: { ...managedArgs, createError: 'webhook_secret_missing' },
+};
+/** Managed: create failed because the provider cannot reach the desk. */
+export const ManagedCreateFailedUnreachable: Story = { args: { ...managedArgs, createError: 'webhook_unreachable' } };
+/** Managed: create failed because the connection must be reconnected. */
+export const ManagedCreateFailedReauth: Story = { args: { ...managedArgs, createError: 'reauth' } };
+/** Managed: create failed with no named reason. */
+export const ManagedCreateFailedUnavailable: Story = { args: { ...managedArgs, createError: 'unavailable' } };

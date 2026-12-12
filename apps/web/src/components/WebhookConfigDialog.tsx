@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { WebhookConfigurationDto } from '@agentdesk/contracts';
+import type { ManagedWebhookReason, WebhookConfigurationDto } from '@agentdesk/contracts';
 import { Banner, Button, Dialog, Field, Icon, Skeleton, TextInput } from '@/ds';
 import { relativeTime } from '@/features/relativeTime';
 import { CopyStatus, CopyValue, useCopy } from './CopyValue';
@@ -49,6 +49,16 @@ export interface WebhookConfigDialogProps {
   onSave(secret: string): void;
   onClose(): void;
   onRetry(): void;
+  /** Managed webhook: creates it at the provider. Unused by the body until the managed body lands. */
+  onCreate?: () => void;
+  /** Managed webhook: removes the one with this id. */
+  onRemove?: (webhookId: string) => void;
+  creating?: boolean;
+  removing?: boolean;
+  createError?: ManagedWebhookReason | 'unavailable';
+  removeError?: boolean;
+  /** The webhook was already gone at the provider when it was removed. */
+  alreadyDeleted?: boolean;
   /** For the last event time; the screen passes its clock (stories and tests pass a fixed one). */
   now?: Date;
 }
@@ -159,7 +169,9 @@ function WebhookConfigBody({
             {t.loadError}
           </Banner>
         )}
-        {config !== undefined && (
+        {/* Placeholder until the managed body replaces it. */}
+        {config?.managed && <p className={styles.note}>Managed webhook: not implemented.</p>}
+        {config !== undefined && !config.managed && (
           <>
             <h3 className={styles.heading}>{t.putThese(provider)}</h3>
             <div className={styles.values}>

@@ -219,9 +219,9 @@ graph LR
 
 **Blocker from the spec ("Storybook first"):** Tasks 14, 17 and 18 do not start before this task is merged.
 
-- [ ] **Step 1:** Add managed stories fed from the generic "Example Board Provider" fixture: checking, check failed, not created, creating, active, confirm remove, removing, remove failed, already deleted, old-board row (alone and next to Active), no board, create failed (each reason). GitHub stories stay untouched.
-- [ ] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS (existing manual cases unchanged).
-- [ ] **Step 3:** Commit `docs(web): managed webhook dialog stories`.
+- [x] **Step 1:** Add managed stories fed from the generic "Example Board Provider" fixture: checking, check failed, not created, creating, active, confirm remove, removing, remove failed, already deleted, old-board row (alone and next to Active), no board, create failed (each reason). GitHub stories stay untouched.
+- [x] **Step 2:** Run `pnpm --filter @agentdesk/web typecheck && pnpm --filter @agentdesk/web test`. Expected: PASS (existing manual cases unchanged).
+- [x] **Step 3:** Commit `docs(web): managed webhook dialog stories`.
 
 ### Task 5: ConnectDialog, DisconnectDialog, Dialog and screen stories and props (Storybook first)
 
