@@ -611,6 +611,31 @@ describe('BR-46: the last owner', () => {
   });
 });
 
+describe('the self check on revoke', () => {
+  it('refuses a member revoking their own owner assignment while another owner remains, and keeps the row', async () => {
+    const f = await buildCast('as-self-owner');
+    await inviteAndLogin(t, f.orgId, 'as-self-owner-o2', 'owner', { type: 'org' });
+    const own = await assignmentId(f, f.ids.o, 'owner', null);
+    const res = await revoke(f.orgId, f.o, own);
+    expect(res.statusCode).toBe(403);
+    expect(await assignmentRows(f.orgId, own)).toBe(1);
+  });
+
+  it('refuses an org admin revoking their own assignment, and a project admin revoking their own', async () => {
+    const f = await buildCast('as-self-admin');
+    const d = await assignmentId(f, f.ids.d, 'admin', null);
+    expect((await revoke(f.orgId, f.d, d)).statusCode).toBe(403);
+    expect(await assignmentRows(f.orgId, d)).toBe(1);
+  });
+
+  it('still lets an owner revoke another owner when two remain', async () => {
+    const f = await buildCast('as-self-other');
+    await inviteAndLogin(t, f.orgId, 'as-self-other-o2', 'owner', { type: 'org' });
+    const second = await assignmentId(f, await userIdOf(t, 'as-self-other-o2'), 'owner', null);
+    expect((await revoke(f.orgId, f.o, second)).statusCode).toBe(204);
+  });
+});
+
 describe('BR-61: project admin revokes on their own project', () => {
   it('revokes the member role on P1 that the admin granted', async () => {
     const f = await buildCast('as-br61-revoke');
@@ -736,12 +761,16 @@ describe('N5: the revoke audit entry', () => {
 });
 
 describe('the service revoke with other actors', () => {
-  it('lets a platform admin remove the last owner and marks the audit entry as a platform action', async () => {
+  it('refuses a platform admin removing the last owner, and marks the audit entry of a permitted removal as a platform action', async () => {
     const f = await buildCast('as-platform-revoke');
     const service = t.app.get(AssignmentsService, { strict: false });
     const adminId = await userIdOf(t, 'admin');
     const actor = { kind: 'platform_admin' as const, userId: adminId };
     const id = await assignmentId(f, f.ids.o, 'owner', null);
+    await expect(service.revoke(actor, f.orgId, id)).rejects.toMatchObject({ status: 409 });
+    expect(await assignmentRows(f.orgId, id)).toBe(1);
+
+    await inviteAndLogin(t, f.orgId, 'as-platform-revoke-o2', 'owner', { type: 'org' });
     await service.revoke(actor, f.orgId, id);
     expect(await assignmentRows(f.orgId, id)).toBe(0);
     const audit = await asOrg(
@@ -833,7 +862,7 @@ describe('platform assignment routes', () => {
     expect(expectContract('platform.createAssignment', res)).toMatchObject({ role: { key: 'owner' } });
   });
 
-  it('BR-46: the platform admin removes the last owner assignment that the tenant route keeps', async () => {
+  it('BR-46: the platform admin is refused the last owner assignment like the tenant route, and may remove one of two', async () => {
     const f = await buildCast('as-pl-br46');
     const id = await ownerAssignmentId(f);
     const own = await t.app.inject({
@@ -842,6 +871,11 @@ describe('platform assignment routes', () => {
       headers: { cookie: f.o },
     });
     expect(own.statusCode).toBe(409);
+    const refused = await platformRemove(f.orgId, id);
+    expect(refused.statusCode).toBe(409);
+    expect(await assignmentRows(f.orgId, id)).toBe(1);
+
+    await inviteAndLogin(t, f.orgId, 'as-pl-br46-o2', 'owner', { type: 'org' });
     const res = await platformRemove(f.orgId, id);
     expect(res.statusCode).toBe(204);
     expectContract('platform.removeAssignment', res);
