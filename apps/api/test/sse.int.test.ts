@@ -637,7 +637,7 @@ describe('event streams by role and scope', () => {
     expect(inScope.status).toBe(200);
   });
 
-  it('BR-35: an open P1 stream keeps receiving after P1 is revoked, and a new connect is 404', async () => {
+  it('BR-35: an open P1 stream is closed on the next safety tick after P1 is revoked, and a new connect is 404', async () => {
     const handle = 'sse-revoked';
     const cookie = await inviteAndLogin(t, aliceOrg, handle, 'admin', { type: 'project', projectIds: [p1, p3] });
     const userId = await userIdOf(t, handle);
@@ -648,8 +648,9 @@ describe('event streams by role and scope', () => {
       expect(stream.status).toBe(200);
       await stream.waitFor((m) => ofType(m, 'status').length >= 1);
       await revoke(t, aliceOrg, assignmentP1.id);
-      await commit(aliceOrg, runId, 'idle');
-      await stream.waitFor((m) => ofType(m, 'status').some((x) => x.data.includes('"idle"')));
+      // run the safety tick's access recheck now instead of waiting SSE_SAFETY_TICK_MS
+      await t.app.get(SseService)['recheckAll']();
+      await Promise.race([stream.closed, sleep(10000).then(() => Promise.reject(new Error('stream stayed open')))]);
       // the user still holds P3, so the revoked project is not found on reconnect
       expect((await fetch(`${base}/api/runs/${runId}/events`, { headers: { cookie } })).status).toBe(404);
       expect((await fetch(`${base}/api/projects/${p1}/events`, { headers: { cookie } })).status).toBe(404);
