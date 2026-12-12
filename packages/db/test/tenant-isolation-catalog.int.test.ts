@@ -1,0 +1,64 @@
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { findTenantIsolationGaps } from './helpers/tenant-catalog';
+import { startPg, type TestPg } from './helpers/pg';
+
+let pgx: TestPg;
+let owner: pg.Pool;
+
+beforeAll(async () => {
+  pgx = await startPg();
+  owner = new pg.Pool({ connectionString: pgx.ownerUrl, max: 2 });
+});
+
+afterAll(async () => {
+  await owner?.end();
+  await pgx?.stop();
+});
+
+describe('tenant isolation catalog', () => {
+  it('every table with an org_id column has FORCE RLS and an org_isolation policy covering all commands', async () => {
+    expect(await findTenantIsolationGaps(owner)).toEqual([]);
+  });
+
+  it('reports a table with org_id and no RLS, RLS that is not forced, or no org_isolation policy', async () => {
+    await owner.query(`
+      create table gap_plain (org_id uuid not null);
+      create table gap_not_forced (org_id uuid not null);
+      alter table gap_not_forced enable row level security;
+      create policy org_isolation on gap_not_forced for all using (true);
+      create table gap_no_policy (org_id uuid not null);
+      alter table gap_no_policy enable row level security;
+      alter table gap_no_policy force row level security;
+      create table gap_select_only (org_id uuid not null);
+      alter table gap_select_only enable row level security;
+      alter table gap_select_only force row level security;
+      create policy org_isolation on gap_select_only for select using (true);
+      create table gap_ok (org_id uuid not null);
+      alter table gap_ok enable row level security;
+      alter table gap_ok force row level security;
+      create policy org_isolation on gap_ok for all using (true);
+      create table gap_no_org (id uuid);`);
+    try {
+      const gaps = await findTenantIsolationGaps(owner);
+      expect(gaps).toEqual([
+        { table: 'gap_no_policy', problem: 'no org_isolation policy for all commands' },
+        { table: 'gap_not_forced', problem: 'FORCE ROW LEVEL SECURITY is off' },
+        { table: 'gap_plain', problem: 'row level security is off' },
+        { table: 'gap_select_only', problem: 'no org_isolation policy for all commands' },
+      ]);
+    } finally {
+      await owner.query('drop table gap_plain, gap_not_forced, gap_no_policy, gap_select_only, gap_ok, gap_no_org');
+    }
+  });
+
+  it('only the better-auth tables keep an organization_id column (a new one needs an RLS decision)', async () => {
+    const r = await owner.query<{ table_name: string }>(
+      `select c.table_name from information_schema.columns c
+         join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+        where c.table_schema = 'public' and t.table_type = 'BASE TABLE' and c.column_name = 'organization_id'
+        order by 1`,
+    );
+    expect(r.rows.map((x) => x.table_name)).toEqual(['invitation', 'member']);
+  });
+});
