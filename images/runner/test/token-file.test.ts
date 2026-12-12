@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { chmod, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, chmod, constants, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runEntrypoint } from './harness.js';
 
@@ -13,6 +13,20 @@ interface Out {
   stdout: string;
   stderr: string;
   code: number;
+}
+
+// The shell and dirname live in /usr/bin on Linux and /bin on macOS: find them through PATH.
+async function toolOnPath(tool: string): Promise<string> {
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    const candidate = join(dir, tool);
+    try {
+      await access(candidate, constants.X_OK);
+      return await realpath(candidate);
+    } catch {
+      // not in this directory
+    }
+  }
+  throw new Error(`${tool} not found on PATH`);
 }
 
 function run(cmd: string, args: string[], env: Record<string, string>, stdin = ''): Promise<Out> {
@@ -188,7 +202,7 @@ describe('gh wrapper', () => {
     const toolDir = await mkdtemp(join(tmpdir(), 'no-gh-'));
     try {
       for (const tool of ['sh', 'dirname']) {
-        await symlink(await realpath(`/usr/bin/${tool}`), join(toolDir, tool));
+        await symlink(await toolOnPath(tool), join(toolDir, tool));
       }
       const r = await run('gh', ['--version'], { PATH: `${ghWrapperDir}:${toolDir}` });
       expect(r.code).toBe(127);

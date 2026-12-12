@@ -306,7 +306,8 @@ describe('entrypoint setup phase', () => {
       expect(r.stdout).toContain('agentdesk: session started');
       const create = tmuxCalls(r).find((c) => c.argv.includes('new-session'));
       expect(create?.argv.some((a) => a.includes('bash -l'))).toBe(true);
-      expect(create?.argv.some((a) => a.includes('claude'))).toBe(false);
+      // The session command is the last argument; the other arguments are paths, and the checkout path may contain "claude".
+      expect(create?.argv.at(-1)).not.toContain('claude');
       expect(create?.argv).toContain(repoOf(r));
       expect(create?.setupScript).toBeNull();
       expect(claudeCalls(r)).toEqual([]);
