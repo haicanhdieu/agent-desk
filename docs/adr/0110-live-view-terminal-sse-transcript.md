@@ -1,0 +1,67 @@
+# 0110. Live view: terminal, SSE and transcript
+
+- Status: Accepted
+- Last verified: 2026-12-12 against 94898edd
+- Replaces: ADR-0014, ADR-0015, ADR-0027 (old numbers, for search)
+
+## Scope
+
+How people watch and drive a run: the browser terminal relayed to the pod, the Server-Sent Events streams that push status and events, and the saved transcript. Run statuses and the line protocol are in [0108](0108-run-lifecycle.md); the pod and redaction in [0107](0107-run-sandbox-and-secrets.md); the guard order and `own` rules in [0104](0104-access-control-rbac.md); the per-request org check in [0103](0103-identity-sign-in-and-orgs.md).
+
+## Access
+
+All project level; `packages/contracts/src/route-access.ts`. Tenant data touched: the run row, `run_events`, `run_transcript_entries`, setup-test rows and the pod's tmux session.
+
+| Route                                                                                     | Permission                                                   |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `GET /api/runs/:runId/terminal`, `GET /api/setup-tests/:setupTestId/terminal` (WebSocket) | `terminal:attach` (`own`: the run owner or the test starter) |
+| `GET /api/runs/:runId/events`, `GET /api/projects/:projectId/events` (SSE)                | `run:read`                                                   |
+| `GET /api/setup-tests/:setupTestId/events` (SSE)                                          | `setup:read`                                                 |
+| `GET /api/runs/:runId/transcript`                                                         | `run:read`                                                   |
+
+## Decision
+
+### Terminal
+
+- The browser uses xterm.js with the fit and WebGL addons, loaded lazily on run detail, over a same-origin WebSocket. It never holds Kubernetes credentials. `apps/web/src/components/LiveTerminal.tsx`, `apps/web/src/features/runs/useTerminal.ts`
+- The socket is always upgraded first; refusals are close codes. The checks MUST run in this order, before any exec: an `Origin` other than `PUBLIC_ORIGIN` (4403); session (4401); the connect org must equal the session's active org (4412); no active org (4403); `checkTenantAccess` with the route's `routeAccess` entry, then the run lookup under `withOrg` (4403 for every refusal, never 404, so existence never leaks); session ending or run paused (4410); run not `running`, `idle` or `done` (4409); per-process cap reached (1013); pod not Running (4409). `apps/api/src/terminal/terminal.gateway.ts`, `apps/api/src/terminal/terminal-targets.ts`
+- The session is re-checked every 60 s (`TERMINAL_REAUTH_MS`) against the org pinned at connect; a refusal closes 4401 or 4403, and an outage never closes the socket. `apps/api/src/terminal/terminal.gateway.ts`
+- Each socket gets a server-made UUID. The api execs `agentdesk-attach <connId>` over `v5.channel.k8s.io` with a tty and relays bytes both ways; resize is the text frame `{"type":"resize","cols","rows"}`, written to channel 4. On close it execs `agentdesk-detach <connId>`. Exit 3 from attach closes 4410. `apps/api/src/terminal/terminal.gateway.ts`, `packages/core/src/kube/gateway.ts`, `packages/core/src/kube/real-gateway.ts`
+- Limits: ping every 30 s, 4 sockets per run per api process, 64 KiB per frame, 10 s to authorize, 4 KiB of input before authorization, and a 4 MiB unsent-output cap (1013). `apps/api/src/terminal/terminal.gateway.ts`
+- Signals to the run workflow: `terminalAttached` and `terminalDetached` with the connection id, `terminalLease` with all live ids every 120 s, and `personInput` at most once per 60 s per run per process, only for input that still has bytes after terminal replies and escape sequences are stripped. `apps/api/src/terminal/terminal.gateway.ts`, `apps/api/src/terminal/typing.ts`
+- Run controls (Finish, Stop, Resume, Cancel, Close session) MUST stay REST routes, never socket frames. Terminal bytes MUST NOT be logged. `apps/api/src/terminal/terminal.gateway.ts`
+- The browser never retries after 4403, 4409 or 4410; 4401 goes to sign-in; 4412 resyncs the org and reconnects. `apps/web/src/features/runs/useTerminal.ts`
+
+### Live updates
+
+- Two run streams: `GET /api/runs/:runId/events` (an `event: status` frame, then the `run_events` backlog and live `event: event` frames) and `GET /api/projects/:projectId/events` (`event: run` with `{ runId, number, status, seq }`). `apps/api/src/sse/sse.controller.ts`, `packages/contracts/src/schemas/events.ts`
+- Event frames carry `id` = the event's `seq`; status frames carry none. The `after` query parameter wins over `Last-Event-ID`. A comment heartbeat goes out every 15 s. `apps/api/src/sse/sse.controller.ts`, `apps/api/src/sse/sse.service.ts`, `packages/core/src/config.ts`
+- Writers MUST call `pg_notify('run_status', {orgId, runId, seq})` inside the transaction that changed the run; Postgres delivers it on commit. Today that is `setRunStatus`, `endSession` (session ending started) and `endKeptSession`. `packages/db/src/notify.ts`, `apps/worker/src/activities/run-status.activity.ts`
+- Each api replica holds one `LISTEN run_status` connection. The payload is only a hint: subscribers are keyed by (org, id) and re-read under `withOrg`, and nothing from the payload reaches a client. A 30 s tick (`SSE_SAFETY_TICK_MS`) and every reconnect resync all streams. `apps/api/src/sse/run-status-listener.ts`
+- Setup-test streams poll the database every 1 s instead. `apps/api/src/setup/setup-test-stream.ts`
+- The web uses native `EventSource` and patches TanStack Query caches. `apps/web/src/features/runs/useRunEvents.ts`
+
+### Transcript
+
+- The wire line is `agentdesk: transcript <base64 JSON>`, at most 12,000 base64 characters, and must pass `TranscriptWireEntry`: `id` `^[A-Za-z0-9._:-]{1,128}$`, optional `at`, `kind` `user|agent|tool|notice`, `text` at most 8,000 UTF-8 bytes, `tool` only for `kind: tool`, optional `truncated`. Anything else stays a plain line. `packages/contracts/src/schemas/transcript.ts`, `packages/core/src/kube/log-parser.ts`
+- One adapter per agent CLI, `images/runner/agents/<agent>/transcript.mjs` (claude, codex, opencode), reads the CLI's own session log and keeps its offsets on the run volume. Hooks call it, and the entrypoint flushes it after `session started` (5 s) and at session end (15 s). `images/runner/agents/claude/transcript.mjs`, `images/runner/agents/codex/transcript.mjs`, `images/runner/agents/opencode/transcript.mjs`, `images/runner/entrypoint.sh`
+- An adapter MUST skip what the person never saw (hidden reasoning, meta entries) and MUST NOT emit tool output; tool calls are summarised. `images/runner/agents/claude/transcript.mjs`
+- The worker redacts each entry with the run's secrets and inserts it under `withOrg` into `run_transcript_entries`, unique on `(run_id, source_id)` so a reconnect or resume never duplicates. At 20,000 entries per run one notice is stored and later entries are dropped. Entries never go to `run_events`, SSE or workflow history. `apps/worker/src/activities/transcript-store.ts`
+- The transcript is read-only plain text, paged by `before` and `limit` (1 to 500, default 200). The final tmux scrollback is still saved, redacted, next to it. `packages/contracts/src/schemas/transcript.ts`, `images/runner/entrypoint.sh`
+
+## Why
+
+The terminal shows the real CLI and tmux keeps the session across reconnects, while Kubernetes access stays in the control plane. NOTIFY fans out across api replicas with no broker, and re-reading under `withOrg` keeps it tenant-safe. Transcripts from the CLI's own log survive a hard pod kill and need no extra process. Rejected: polling for run status; a reader pod to show a stopped run's files; a tail process in the pod.
+
+## Consequences and known gaps
+
+- The setup-test terminal route still exists, though the test pod is deleted as soon as its result is stored.
+- One dedicated Postgres connection per api replica; notifications sent while it is down are covered only by the resync.
+- `text/event-stream` must not be buffered by any proxy in front of the api; this is not verified in the repo.
+- Entries written after the last hook and before a hard kill reach Postgres only on the next resume.
+- Transcript adapters depend on each CLI's undocumented session log format and a pinned CLI version.
+- Not in this repo and not verified: an ingress read timeout that keeps WebSockets open.
+
+## Related
+
+[0103](0103-identity-sign-in-and-orgs.md), [0104](0104-access-control-rbac.md), [0107](0107-run-sandbox-and-secrets.md), [0108](0108-run-lifecycle.md), [0113](0113-build-ci-and-deployment.md).

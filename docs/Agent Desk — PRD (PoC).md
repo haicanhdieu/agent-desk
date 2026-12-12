@@ -1,3 +1,5 @@
+> Historical PoC document. The current architecture is in [docs/adr/](adr/README.md).
+
 # Agent Desk — PRD (PoC)
 
 Nov 11, 2026 · @Minh Nguyen
@@ -24,7 +26,7 @@ The PoC proves one loop end to end: a GitHub issue goes from "written" to "merge
 
 **Non-goals (PoC)**
 
-- Other boards (Jira, Trello, local file board) and agents other than Claude Code, OpenAI Codex and OpenCode (for example Cursor and Gemini CLI, shown as "Coming soon"). The design leaves an adapter seam for both; the PoC implements GitHub, Claude Code, OpenAI Codex and OpenCode only (see [ADR 0041](adr/0041-multiple-agent-configurations-per-project.md)).
+- Other boards (Jira, Trello, local file board) and agents other than Claude Code, OpenAI Codex and OpenCode (for example Cursor and Gemini CLI, shown as "Coming soon"). The design leaves an adapter seam for both; the PoC implements GitHub, Claude Code, OpenAI Codex and OpenCode only (see [ADR 0111](adr/0111-agents-models-prompts-usage.md)).
 - MCP tool connections.
 - Multi-tenant SaaS concerns: billing, organizations, roles, quotas.
 - Natural-language onboarding and desk configuration.

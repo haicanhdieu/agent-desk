@@ -4,21 +4,21 @@ Agent Desk runs an AI agent with push access, driven by text that strangers can 
 
 **Applies to:** all code in `apps/*` and `packages/*`, the runner image and entrypoint, `deploy/` (chart, policies, targets), and anyone handling credentials or incidents.
 
-Threat model and controls: Architecture doc §7, backend spec §4.2, §7.5, §8, infra spec §6.5–6.7. Related: [architecture.md](architecture.md), [backend.md](backend.md), [database.md](database.md), [frontend.md](frontend.md), [testing.md](testing.md), [code-review-checklist.md](code-review-checklist.md).
+Threat model and controls: Architecture PoC doc §7 (historical), [ADR-0104](../adr/0104-access-control-rbac.md), [ADR-0106](../adr/0106-ticket-intake-and-triggers.md), [ADR-0107](../adr/0107-run-sandbox-and-secrets.md), [ADR-0110](../adr/0110-live-view-terminal-sse-transcript.md). Related: [architecture.md](architecture.md), [backend.md](backend.md), [database.md](database.md), [frontend.md](frontend.md), [testing.md](testing.md), [code-review-checklist.md](code-review-checklist.md).
 
 ## 1. Secrets handling
 
 Secrets in scope: agent credentials (Claude API key or OAuth token), workspace tokens (short-lived code-host tokens), the code-host App private key and client secret, webhook secrets, `BETTER_AUTH_SECRET`, database passwords, SOPS/age keys, tunnel credentials.
 
-- **MUST** store secret values only in Kubernetes Secrets (via `SecretStore`, or the infra Secret contract: `agentdesk-db`, `agentdesk-auth`, `agentdesk-github-app`). One accepted exception: the Codex and OpenCode CLIs keep their own login store under `$HOME` on the run volume (see section 4). _Why:_ Postgres is backed up, queried and shown in the UI; Secrets have RBAC and k3s encrypts them at rest (`--secrets-encryption`).
-- **MUST** reference a secret by name in Postgres (`agents.credential_secret_name`, `org-{orgId}-agent-{agentId}`) plus non-secret metadata (`credential_type`, `credential_updated_at`, `credential_set_by`). _Why:_ the row is useful without being dangerous.
+- **MUST** store secret values only in Kubernetes Secrets (written through `SecretStore`, or, for deployment config such as database passwords and `BETTER_AUTH_SECRET`, supplied to the api and worker as env from a Secret; code hosts' App keys are per connection, in the `SecretStore`). One accepted exception: the Codex and OpenCode CLIs keep their own login store under `$HOME` on the run volume (see section 4). _Why:_ Postgres is backed up, queried and shown in the UI; Secrets have RBAC and k3s encrypts them at rest (`--secrets-encryption`).
+- **MUST** reference a secret by name in Postgres (`agents.credential_secret_name`, `org-{orgId}-agent-{agentId}`) plus non-secret metadata (`credential_type`, `credential_updated_at`, `credential_set_by`). The worker derives the Secret name from the ids rather than reading the column. _Why:_ the row is useful without being dangerous.
 - **MUST NOT** put a secret value in: Postgres (any table, including `audit_log` and `run_events`), logs, Temporal workflow/activity inputs or results, SSE events, API responses, error messages or `problem+json` `detail`, ticket comments, Kubernetes labels/annotations, or a Job's literal `env`. _Why:_ each of those is readable by more people, or retained longer, than the secret should be.
-- **MUST** deliver run secrets to the pod only through the per-run Secret `run-{runId}`: the repo URL (`REPO_CLONE_URL`, no credential in it) and the agent credential as explicit `secretKeyRef` env vars, and the workspace token as a mounted file (key `workspace-token`), never as an env var. The runner's git credential helper answers only for https and the project's own code host (`AGENTDESK_GIT_HOST`). **MUST NOT** use `envFrom` for it. _Why:_ anyone with `get jobs` can read a Job's literal env, and a container's env cannot be rotated while the token must be ([ADR 0021](../adr/0021-run-time-limit-7-days-with-token-refresh.md)).
+- **MUST** deliver run secrets to the pod only through the per-run Secret `run-{runId}`: the repo URL (`REPO_CLONE_URL`, no credential in it) and the agent credential as explicit `secretKeyRef` env vars, and the workspace token as a mounted file (key `workspace-token`), never as an env var. The runner's git credential helper answers only for https and the project's own code host (`AGENTDESK_GIT_HOST`). **MUST NOT** use `envFrom` for it. _Why:_ anyone with `get jobs` can read a Job's literal env, and a container's env cannot be rotated while the token must be ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md)).
 - **MUST** treat a credential write as write-only: `PUT /api/agents/:id/credential` returns `{ updatedAt }` only, and no endpoint ever returns the value. The UI shows "set / not set" (FR-3).
-- **MUST** read an agent credential in the API only to list the agent's models or check its connection, and send it only to that agent's own address (its custom `https` address, or the provider default) through the guarded transport (`guardedGetJson`: https only, no localhost or blocked IP ranges, connect-time address check, no redirects, 5 s and 1 MB limits). Changing the address drops the saved credential, and the same save carries a new one. _Why:_ a stored address plus a stored credential is an SSRF and credential-forwarding path otherwise ([ADR 0026](../adr/0026-agent-adapters-for-models-and-endpoint.md)).
+- **MUST** read an agent credential in the API only to list the agent's models or check its connection, and send it only to that agent's own address (its custom `https` address, or the provider default) through the guarded transport (`guardedGetJson`: https only, no localhost or blocked IP ranges, connect-time address check, no redirects, 5 s and 1 MB limits). Changing the address drops the saved credential, and the same save carries a new one. _Why:_ a stored address plus a stored credential is an SSRF and credential-forwarding path otherwise ([ADR-0111](../adr/0111-agents-models-prompts-usage.md)).
 - **MUST** strip secret-bearing keys from audited bodies (`redactBody` drops `value`, `token`, `secret`, `password`) and add any new secret field name to that list.
 - **MUST** fetch secrets inside activities, not pass them through workflow history. _Why:_ Temporal persists inputs and results in its database and shows them in the UI.
-- **MUST NOT** commit real secrets. `.env` is gitignored; `.env.example` holds dev placeholders only; target secrets live in `deploy/targets/<t>/secrets.sops.yaml` encrypted per value.
+- **MUST NOT** commit real secrets. `.env` is gitignored; `.env.example` holds dev placeholders only; encrypted per-target secret files are planned, not built ([ADR 0113](../adr/0113-build-ci-and-deployment.md)).
 
 ```ts
 // Good: pass the name, resolve inside the activity
@@ -37,7 +37,7 @@ throw new Error(`clone failed for run ${runId}`);
 ## 2. Redaction of run output
 
 - **MUST** pass every stored or forwarded run text (pod log lines, final scrollback, `failure_reason`, finish-comment tail) through `redact(text, secrets)` from `packages/core/src/redact.ts`, with the run's workspace token and agent credential in `secrets`. _Why:_ the agent can print anything, including its own env.
-- `redact` also masks known patterns (`x-access-token:…@`, `ghs_…`, `sk-ant-…`). **MUST** add a pattern when a new provider or credential format is introduced (in that provider's adapter, exported to `redact`).
+- `redact` also masks known patterns (`x-access-token:…@`, `ghs_…`, `sk-ant-…`). **MUST** add a pattern when a new provider or credential format is introduced (in that provider's plugin manifest, `secretShapes`, which feeds `redact`).
 - **MUST** redact before the write, not on read. _Why:_ stored plaintext survives later bug fixes.
 - **MUST** configure the logger (pino) with `redact` paths for `authorization`, `cookie`, `set-cookie`, the webhook signature header and any body field named like a secret.
 - Redaction is a backstop, not a control. Known gap (Architecture §7): the agent process can read the agent credential (an env var, or the Codex and OpenCode login store on the run volume), so a successful injection can exfiltrate it. Mitigation now: a dedicated low-limit key per project. Planned fix: an egress proxy that injects the credential outside the container.
@@ -45,12 +45,12 @@ throw new Error(`clone failed for run ${runId}`);
 
 ## 3. Webhook verification
 
-Route: `POST /webhooks/:provider`. Verification lives in the provider plugin's `webhook.verify` and `webhook.parse`.
+Route: `POST /webhooks/:provider/:orgId/:connectionId` (the deployment-wide `POST /webhooks/:provider` verifies with no secret, so only the `fake` plugin passes it). Verification lives in the provider plugin's `webhook.verify` and `webhook.parse`.
 
 - **MUST** verify the signature over the **raw request body bytes** (Fastify content parser with `parseAs: 'buffer'`, scoped to the route). _Why:_ re-serialized JSON does not match the signed bytes.
 - **MUST** compare with a constant-time function, after checking lengths. _Why:_ `===` leaks the match length through timing.
-- **MUST** verify before any side effect: no `inbound_events` row, no project lookup, no log of the body. Bad signature → 401 and nothing written (backend spec §6.6).
-- **MUST** dedupe on `(org_id, provider, delivery_id)` (per org, [ADR-0039](../adr/0039-per-org-connections-and-webhook-fan-out.md)) and on `(project_id, trigger_comment_id)`. _Why:_ signatures do not prevent replay; dedupe does.
+- **MUST** verify before any side effect: no `inbound_events` row, no project lookup, no log of the body. Bad signature → 401 and nothing written.
+- **MUST** dedupe on `(org_id, provider, delivery_id)` (per org, [ADR-0106](../adr/0106-ticket-intake-and-triggers.md)) and on `(project_id, trigger_comment_id)`. _Why:_ signatures do not prevent replay; dedupe does.
 - **MUST** fail closed when the webhook secret is not configured for that provider/connection (reject, do not skip verification).
 - **MUST** register the `fake` provider (and its `x-fake-signature` with `FAKE_WEBHOOK_SECRET=dev`) only when `NODE_ENV !== 'production'`; config validation rejects a fake plugin in `PROVIDER_PLUGINS` in production.
 
@@ -71,9 +71,9 @@ These hold for every run pod on every target. The worker builds the Job (`buildR
 
 - **MUST** set `automountServiceAccountToken: false`. _Why:_ the agent executes untrusted repo code; a token would be cluster access.
 - **MUST** keep the run pod unable to reach the Kubernetes API and cluster-internal addresses: `agentdesk-runs` NetworkPolicy denies all ingress and allows egress only to DNS and `0.0.0.0/0` except `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`. _Why:_ blocks Postgres, Temporal, the LAN, airi on the Mac mini, and cloud metadata.
-- **MUST** mint every workspace token scoped to the project's single repo, with the minimum permissions, expiring in ≤ 1 hour, and replace it in the running pod before it expires (the worker's refresh loop, every 45 minutes). `timeout_seconds` is at most 604800 (7 days), so a run holds a sequence of ≤ 1 h tokens, never a longer one. _This supersedes the earlier "keep `timeout_seconds` ≤ 3300" rule ([ADR 0021](../adr/0021-run-time-limit-7-days-with-token-refresh.md))._
+- **MUST** mint every workspace token scoped to the project's single repo, with the minimum permissions, expiring in ≤ 1 hour, and replace it in the running pod before it expires (the worker's refresh loop, at 75% of the token's remaining life). `timeout_seconds` is at most 604800 (7 days), so a run holds a sequence of ≤ 1 h tokens, never a longer one. _This supersedes the earlier "keep `timeout_seconds` ≤ 3300" rule ([ADR-0107](../adr/0107-run-sandbox-and-secrets.md))._
 - **MUST** put nothing else in the pod: no App private key, no webhook secret, no database or Temporal access, no other project's credential.
-- **MUST** run as non-root (uid 10001) under `restricted` Pod Security, no privilege escalation, all capabilities dropped, `RuntimeDefault` seccomp, with CPU/memory/ephemeral-storage limits and a workspace on a per-run volume (`PersistentVolumeClaim` `run-{runId}`, mounted once at `/workspace`, size from `RUN_POD_WORKSPACE_SIZE_LIMIT`, no `subPath`). The workspace token is a mounted Secret file and the Claude credential an env var, both created fresh for each pod. The Codex and OpenCode CLIs keep their own login store (Codex `auth.json`, OpenCode's credential table) under `$HOME` on the claim for the life of the volume; the worker deletes the claim when the run ends or the keep time expires ([ADR 0022](../adr/0022-pause-and-resume-runs-on-a-per-run-volume.md)). This is an accepted exposure, the same known gap as [ADR 0012](../adr/0012-credentials-in-kubernetes-secrets.md). Setup-test pods keep an `emptyDir` with a size limit.
+- **MUST** run as non-root (uid 10001) under `restricted` Pod Security, no privilege escalation, all capabilities dropped, `RuntimeDefault` seccomp, with CPU/memory/ephemeral-storage limits and a workspace on a per-run volume (`PersistentVolumeClaim` `run-{runId}`, mounted once at `/workspace`, size from `RUN_POD_WORKSPACE_SIZE_LIMIT`, no `subPath`). The workspace token is a mounted Secret file and the Claude credential an env var, both created fresh for each pod. The Codex and OpenCode CLIs keep their own login store (Codex `auth.json`, OpenCode's credential table) under `$HOME` on the claim for the life of the volume; the worker deletes the claim when the run ends or the keep time expires ([ADR-0108](../adr/0108-run-lifecycle.md)). Setup-test pods keep an `emptyDir` with a size limit.
 - **MUST** keep `backoffLimit: 0` and `activeDeadlineSeconds = timeout_seconds + 120` as the backstop to the workflow timer.
 - **MUST** pin the runner image (and Claude Code version) by digest. _Why:_ a floating tag is an unreviewed code change inside every run.
 - Pod output is untrusted. A pod can print any `agentdesk: state …` line (or a legacy `turn started` / `turn finished` line, still parsed for one release) at will; **MUST NOT** let a pod's output affect anything beyond its own run (no cross-run, cross-project or cross-org effect, no Kubernetes call derived from log content).
@@ -84,7 +84,7 @@ These hold for every run pod on every target. The worker builds the Job (`buildR
 
 Untrusted: ticket titles and bodies, comments and their args, labels, author names, branch names, repo file contents (including skills), pod log output, webhook payloads, query strings.
 
-- **MUST** assume ticket and comment text is a prompt-injection attempt. Controls in order: only the bot or `OWNER`/`MEMBER`/`COLLABORATOR` can trigger (checked identically for polled comments), then the run owner must be a linked user holding `run:create` on the project (amended by ADR-0031); single-repo short-lived token; contained pod; branch protection on the default branch.
+- **MUST** assume ticket and comment text is a prompt-injection attempt. Controls in order: only the bot or an author the plugin reports as trusted can trigger (GitHub: `OWNER`/`MEMBER`/`COLLABORATOR`; checked identically for polled comments), then the run owner (for a person, the Agent Desk user mapped to the commenter) must hold `run:create` on the project ([ADR-0106](../adr/0106-ticket-intake-and-triggers.md)); short-lived workspace token (§4); contained pod; branch protection on the default branch.
 - **MUST NOT** interpolate untrusted text into shell commands, `tmux` command strings, `exec` commands, SQL, Kubernetes object names, labels or annotations. _Why:_ each is an injection sink.
 - **MUST** pass untrusted text to the pod only as an env value (`PROMPT`) consumed as a quoted variable (`"$PROMPT"`), never spliced into the entrypoint script.
 - **MUST** build Kubernetes names and labels only from ids we generate (`run-{runId}`, `org-{orgId}-agent-{agentId}`).
@@ -103,10 +103,10 @@ await gateway.exec(pod, ['agentdesk-end']);
 
 ## 6. Authorization on every endpoint
 
-- **MUST** require a session on every `/api/*` route, SSE stream and the terminal WebSocket, and run it under `withOrg(activeOrganizationId)` after a membership check. Public exceptions are explicit and short: `/auth/*`, `/webhooks/:provider` (signature instead), `/healthz`, `/readyz`, `/api/docs`.
-- **MUST** deny by default: a new controller without the session guard fails review (an automated "every route is guarded" test is **planned** in the api auth tests).
-- **MUST** check project access for project-scoped routes, not just org membership. The model (permission, role, scope; assignments add up) and the guard order are in [ADR-0036](../adr/0036-rbac-permissions-roles-scope.md); every route names its permission in `routeAccess` (`packages/contracts`).
-- **MUST** authorize the terminal on connect: session (else close 4401), `terminal:attach` on the run's project, with ownership for members; a missing permission or an out-of-scope project is 4403 (amended by ADR-0031), run `running` or `idle` (else 4409). _Why:_ `pods/exec` is shell-equivalent.
+- **MUST** require a session on every `/api/*` route, SSE stream and the terminal WebSocket. Tenant routes run under `withOrg(activeOrganizationId)` after a membership check; the `user` and `platform` route kinds have no org check ([ADR-0104](../adr/0104-access-control-rbac.md)). Public exceptions are explicit and short: `/auth/*`, `GET /api/auth-methods`, `/webhooks/:provider/:orgId/:connectionId` and `/webhooks/:provider` (signature instead; their `HEAD` probes read nothing), `/healthz`, `/readyz`, `/api/docs`, and the dev-only `/dev/oidc/*` (404 unless `AUTH_DEV_LOGIN` is on outside production).
+- **MUST** deny by default: an `/api` route with no `routeAccess` entry is refused, and a new controller without the session guard fails review. `apps/api/test/authz.int.test.ts` checks that every `/api` route has an entry.
+- **MUST** check project access for project-scoped routes, not just org membership. The model (permission, role, scope; assignments add up) and the guard order are in [ADR-0104](../adr/0104-access-control-rbac.md); every route names its permission in `routeAccess` (`packages/contracts`).
+- **MUST** authorize the terminal on connect: session (else close 4401), `terminal:attach` on the run's project, with ownership for members; a missing permission or an out-of-scope project is 4403 ([ADR-0104](../adr/0104-access-control-rbac.md)), session not ending and run not paused (else 4410), run `running`, `idle` or `done` (else 4409). The other close codes and the check order are in [ADR-0110](../adr/0110-live-view-terminal-sse-transcript.md). _Why:_ `pods/exec` is shell-equivalent.
 - **MUST** check the `Origin` header on the terminal WebSocket upgrade and SSE against `PUBLIC_ORIGIN`. _Why:_ browsers send cookies on cross-site WebSocket upgrades (cross-site WebSocket hijacking).
 - **MUST NOT** give Kubernetes credentials, exec URLs or pod names to the browser; the api relays.
 - **MUST** use `SameSite` + `HttpOnly` + `Secure` (outside localhost) session cookies via better-auth; keep the SPA same-origin with `/api` so no CORS is configured.
@@ -117,7 +117,7 @@ await gateway.exec(pod, ['agentdesk-end']);
 
 | Control                                                                    | Status                                                            |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| `pnpm-lock.yaml` committed; installs with `--frozen-lockfile` in CI        | lockfile exists; CI **(planned)** (`ci.yml`, infra spec §7.1)     |
+| `pnpm-lock.yaml` committed; installs with `--frozen-lockfile` in CI        | lockfile exists; CI **(planned)** (`ci.yml`)                      |
 | pnpm 10 does not run dependency install scripts unless allowed             | default; adding a package to `onlyBuiltDependencies` needs review |
 | Dependency vulnerability scan (`pnpm audit` or Dependabot/Renovate alerts) | **(planned)**                                                     |
 | Secret scanning (gitleaks in CI and pre-commit; GitHub push protection)    | **(planned)**                                                     |
@@ -155,7 +155,7 @@ If a secret leaks, a run goes rogue or tenant data is exposed, follow [docs/runb
 - [ ] Webhook: raw body, constant-time compare, verify before any write, fail closed, dedupe
 - [ ] Run pod: no SA token, egress except-list intact, single-repo ≤1h token refreshed before expiry, timeout ≤604800, non-root restricted, image by digest
 - [ ] Untrusted text never in shell/exec/tmux/SQL/k8s names; exec uses constant argv; names validated as SlugName
-- [ ] Every route/SSE/WS authenticated + org + project check; terminal close codes 4401/4403/4409; Origin checked
+- [ ] Every route/SSE/WS authenticated + org + project check; terminal close codes 4401/4403/4409/4410/4412; Origin checked
 - [ ] Dev-only surfaces disabled in production
 - [ ] Touches an item in §8 → security reviewer requested
 ```

@@ -1,0 +1,75 @@
+# 0105. Provider plugins and connections
+
+- Status: Accepted
+- Last verified: 2026-12-12 against 94898edd
+- Replaces: ADR-0005 (adapter seams), ADR-0039 (connections part), ADR-0045, ADR-0047 (connections side), ADR-0051, ADR-0052, ADR-0054 (credentials)
+
+## Scope
+
+How a provider (GitHub, GitLab, Jira, Trello, the fake) is built as a plugin, how a project connects to it, where its credentials live, and how a provider user maps to an Agent Desk user. Webhook routes, trigger modes and who may start a run are in [0106](0106-ticket-intake-and-triggers.md). Sign-in methods are in [0103](0103-identity-sign-in-and-orgs.md). Permission rules are in [0104](0104-access-control-rbac.md). The general naming and layering rules are in [0100](0100-system-architecture-and-layering.md).
+
+## Decision
+
+**Plugin parts and boundaries**
+
+- Each provider is its own workspace package `plugins/<provider>` (`@agentdesk/plugin-<provider>`). It MUST import only `@agentdesk/plugin-sdk`, `zod` and Node built-ins, never `contracts`, `core`, `db` or an app. Lint and a script enforce this. `eslint.config.mjs`, `scripts/check-plugin-boundaries.ts`
+- Plugins run in the api and worker processes. GitLab running `git` as a child process in the api is an existing exception, not a pattern to copy. `plugins/gitlab/src/git.ts`
+- A provider runtime has these parts: `connect` (required), `webhook`, `webhookAdmin`, `board`, `code` and `directory`. The manifest `offers` says which of `code`, `board` and `directory` it serves. `packages/plugin-sdk/src/plugins.ts`, `packages/plugin-sdk/src/manifest.ts`
+- A plugin receives only `PluginDeps` (`config`, `fetch`, `now`, `publicOrigin`, `log`) and one `ConnectionContext` per call (connection id, external id, config, credential). It never sees the database, the SecretStore or another connection. `packages/core/src/providers/registry.ts`, `packages/core/src/providers/host.ts`
+- Every SDK input and output MUST be plain data described by Zod (no `Buffer`, class or function). Webhook bodies cross as strings. `packages/plugin-sdk/src/values.ts`
+- A plugin MUST throw only `PluginError`. Its message is always the code (`reauth`, `unavailable`, `rate_limited`, `not_found`, `conflict`, `bad_signature`), never provider text. `packages/plugin-sdk/src/errors.ts`
+- `packages/core/src/providers/builtin.ts` is the only place that imports plugin packages. Apps do not, except the api dev module, which uses `@agentdesk/plugin-fake` and `@agentdesk/plugin-fake/dev`. `packages/core/src/providers/builtin.ts`, `apps/api/src/dev/fake.controller.ts`
+- Each manifest's `secretShapes` feed run-output redaction. `packages/core/src/providers/registry.ts`
+- Generic code MUST hold no provider names. Provider texts, links, setup fields and webhook steps are manifest data that the web renders as-is. `packages/plugin-sdk/src/manifest.ts`
+
+**Registry and versioning**
+
+- `PROVIDER_PLUGINS` lists capability plugin ids (`<provider>-code`, `<provider>-board`). An unknown id stops boot. A provider whose plugins are all disabled is left out. `packages/core/src/providers/registry.ts`
+- `CONTRACT_VERSION` is semver, currently 2.3.0. The registry leaves out, with a warning log, a plugin whose manifest major differs. Within a major, changes MUST be additive only (new optional methods or fields). Removing, renaming or making something required is a major bump. Each manifest declares the `contractVersion` it was built for. `packages/plugin-sdk/src/version.ts`
+- Deprecated `registerWebhook` and `registerWebhookTarget` stay in the type so older plugins still load. The host never calls them. `packages/plugin-sdk/src/plugins.ts`
+- Each plugin MUST run the SDK test kit against recorded fixtures (the fake runs it against its own local store). An SDK change MUST update the test kit and the fake plugin. `packages/plugin-sdk/src/testkit`, `plugins/fake/test/contract.test.ts`
+
+**Connections and ownership**
+
+- A connection belongs to one project in one org (`connections.owner_project_id`). It is unique on (org, owner project, provider, external id). A project sees and uses only the connections it owns. The same provider account in another project is a separate connection. `packages/db/src/schema/app.ts`, `packages/db/migrations/0065_connection_owner_project.sql`
+- `connection:create`, `connection:read` and `connection-user-mapping:{read,create,delete}` are project-level permissions. Every connection route lives under `/api/projects/:projectId/...` and has a `routeAccess` entry. `packages/contracts/src/access.ts`, `packages/contracts/src/route-access.ts`
+- The redirect install callback `GET /api/connections/:provider/callback` has user scope in the guard. The service itself re-checks membership, suspension and project-level `connection:create` against the org and project in the signed state. `apps/api/src/access/route-entry.ts`, `apps/api/src/connections/connections.service.ts`
+- GitHub Apps are per project. The project admin enters the App id, slug and `.pem` key as plugin-declared setup fields. There are no deployment GitHub App keys. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` serve sign-in only. `plugins/github/src/manifest.ts`, `plugins/github/src/config.ts`
+- Setup values typed before a redirect are kept only in the SecretStore as `org-{orgId}-connect-setup-{projectId}-{provider}`, and are deleted on completion. `packages/core/src/providers/credential.ts`
+- A reconnect keeps the row and is checked against the connection's existing account. A plugin with setup fields MUST return an account name that is unique at the provider. `apps/api/src/connections/connections.service.ts`
+- If a side of the project uses the connection, disconnect is refused while any run of the project is in progress. Otherwise it clears those sides, removes managed webhooks (best effort), deletes the row and deletes both Secrets. `apps/api/src/connections/connections.service.ts`
+
+**Credentials**
+
+- A connection's credential MUST live only in the SecretStore as `org-{orgId}-connection-{id}`, and its webhook secret as `org-{orgId}-connection-{id}-webhook`. A plugin never sees the webhook secret through `ConnectionContext`. `packages/core/src/providers/credential.ts`
+- Trello holds its own API key, token and secret per connection. There are no deployment Trello variables. `completeConnect` returns the secret as `webhookSecret`. `plugins/trello/src/config.ts`, `plugins/trello/src/connect.ts`
+- OAuth refresh runs in the host, one at a time per connection, under `pg_advisory_xact_lock(hashtext('connection-refresh:' || id))`. It refreshes within 60 s of expiry. `packages/core/src/providers/host.ts`
+- A `reauth` from any plugin call, or from a refresh, sets the connection `status` to `revoked`. The API shows that as health `needs_reconnect`. `packages/core/src/providers/host.ts`, `packages/core/src/providers/to-dto.ts`
+
+**Provider users**
+
+- A project admin maps a provider user id on one connection to an org member (`provider_user_mappings`). The provider user id is the identity, and the login is only a label. Mapping rows are never updated. Removing a member deletes their mappings. `apps/api/src/user-mappings/user-mappings.service.ts`, `apps/api/src/members/members.service.ts`
+- The `directory` part (`listUsers`, `lookupUser`) feeds the mapping page. A mapping lookup is always filtered by connection id. `packages/core/src/access/provider-user-mapping.ts`
+- There is no account linking. The linked-accounts routes and table are gone (migration 0064).
+- The commit author follows the run owner only. It is the owner's oldest mapping on the run's code connection (through the plugin's `commitIdentity`), else the owner's Agent Desk name and email, else the bot. The trigger comment's author never decides it. `packages/core/src/run-author.ts`, `packages/core/src/access/provider-user-mapping.ts`
+
+## Why
+
+Separate packages with a plain-data SDK keep core, db, contracts and the apps free of provider names, and leave room to run a plugin out of process later. Per-project connections and Apps let each team bring its own provider identity. A mapping made by an admin is a narrower trust root than OAuth links that people make themselves.
+
+- Rejected: provider code in `core/src/adapters` (couples core to each provider).
+- Rejected: deployment-wide GitHub App or Trello keys (every project shares one identity).
+- Rejected: people linking their own provider accounts (needs an OAuth app per provider; a login an attacker can try to claim).
+
+## Consequences and known gaps
+
+- Migration `0067_connection_owner_not_null.sql` is not yet in the drizzle journal, so `owner_project_id` is still nullable. A BEFORE INSERT trigger blocks new rows without an owner. Webhooks for a connection with no owner are ignored. Because Postgres treats NULLs as distinct, the unique key does not dedupe rows with a null owner.
+- The manifest field `returnsInFragment` and the web page `/provider-return/:kind/:provider` still exist. The API routes they post to (`POST /api/connections/:provider/callback`, `/api/me/linked-accounts/...`) do not, and no built-in plugin sets the field. The landing flow is dead code. `apps/web/src/app/routes/provider-return.$kind.$provider.tsx`
+- The owner's Agent Desk email appears in commits when the owner has no mapping on the code connection.
+- Built-in manifests declare different minor versions (GitHub 2.1.0, GitLab, Jira and the fake 2.0.0, Trello 2.3.0). All are major 2, so all load.
+- Sensitive paths: plugin, connection, credential and webhook code get `review:sensitive` and a high-effort security review.
+
+## Related
+
+- [0100](0100-system-architecture-and-layering.md), [0103](0103-identity-sign-in-and-orgs.md), [0104](0104-access-control-rbac.md), [0106](0106-ticket-intake-and-triggers.md), [0107](0107-run-sandbox-and-secrets.md), [0112](0112-skills-store-and-writes.md)
+- Issues #399, #400, #440, #458, #469

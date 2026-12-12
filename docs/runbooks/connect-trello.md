@@ -4,7 +4,7 @@ Set up Trello as a **board** for an Agent Desk that people reach over the intern
 
 ## No deployment key
 
-There is no server setting for Trello. The operator sets nothing: each project admin connects Trello with their own **API key**, **API token** and **API secret** in the Connect dialog, and those values are stored per connection in the SecretStore ([ADR-0054](../adr/0054-managed-provider-webhooks.md)). The old `TRELLO_API_KEY` and `TRELLO_API_SECRET` settings no longer exist.
+There is no server setting for Trello. The operator sets nothing: each project admin connects Trello with their own **API key**, **API token** and **API secret** in the Connect dialog, and those values are stored per connection in the SecretStore ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). The old `TRELLO_API_KEY` and `TRELLO_API_SECRET` settings no longer exist.
 
 | What a person wants to do            | Needs                                                                                                                                                        |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -29,7 +29,7 @@ Source tags: **[code]** means the app code (paths in Sources). **[docs]** means 
 
 - A Trello account that can create a Power-Up in a Trello Workspace. [docs: managing apps] says the first visit to the admin page asks you to accept the "Joint Development Agreement".
 - The public address of Agent Desk, with `https` and **no trailing slash**. Example: `https://agent-desk-qa.myairi.app`.
-- An Agent Desk org where you may connect tools (the permission `connection:create`, [code: `apps/web/src/app/routes/o.$org.settings.connections.tsx:43`]).
+- An Agent Desk project where you may connect tools (the permission `connection:create`, [code: `apps/web/src/app/routes/o.$org.p.$project.desk.connections.tsx:72`]).
 - The name of the **operator**, the person who sets server settings. You give them the values in section 4.
 - A second Trello account for testing (section 3).
 - The server must be reachable from the internet if you want webhooks. Trello sends a `HEAD` request to the callback URL first and does not create the webhook unless it gets `200` [docs: webhooks]. Without that, Agent Desk uses Polling (slower, still works).
@@ -79,8 +79,8 @@ Do this in Trello, with its normal board menus (the developer docs do not cover 
 2. **Board.** Create a board called `Agent Desk test`. Agent Desk lists only **open** boards of the connected account (`filter: open`) [code: `plugins/trello/src/board.ts:44-46`], so do not archive it.
 3. **Lists.** Create two lists, for example `To do` and `Done`. Agent Desk does not read lists. It reads **comments on cards** only [code: `webhook.ts:62`, `board.ts:56-59`], so lists are only for your own order.
 4. **Card.** Add one card, for example `Try Agent Desk`. Note its short number. Agent Desk refers to a card by this number (`idShort`) [code: `board.ts:86`].
-5. **Test user.** Use a second Trello account and add it to the board as a member. This is the person who comments. Agent Desk treats every Trello commenter as trusted, but a run only starts for a commenter an admin has **mapped** to an Agent Desk user (section 6.3) and whose Agent Desk role holds `run:create` on the project. The roles **Owner**, **Admin** and **Member** hold it; **Viewer** does not [code: `packages/db/migrations/0026_seed_role_templates.sql:36,69,87`; `packages/core/src/access/run-owner.ts:141`; spec BR-15, `...multi-provider-projects-design.md:54`]. Make the test user an Agent Desk Member or higher.
-6. **Agent Desk side.** Have an org Owner or Admin ready (only those roles hold `connection:create`, `0026_seed_role_templates.sql:20,53`), and a rule called `code-review` as in [local-dev.md](local-dev.md) section 4.
+5. **Test user.** Use a second Trello account and add it to the board as a member. This is the person who comments. Agent Desk treats every Trello commenter as trusted, but a run only starts for a commenter an admin has **mapped** to an Agent Desk user (section 6.3) and whose Agent Desk role holds `run:create` on the project. The roles **Owner**, **Admin** and **Member** hold it; **Viewer** does not [code: `packages/db/migrations/0026_seed_role_templates.sql:36,69,87`; `packages/core/src/access/run-owner.ts:141`]. Make the test user an Agent Desk Member or higher.
+6. **Agent Desk side.** Have an Owner or Admin ready (only those roles hold `connection:create`, `0026_seed_role_templates.sql:20,53`; it is a project permission, so an Admin of just this project is enough), and a rule called `code-review` as in [local-dev.md](local-dev.md) section 4.
 
 You should see: a board with two lists, one card, and two members.
 
@@ -100,14 +100,14 @@ Enter these yourself in the Connect dialog (section 6.1). Never paste them into 
 2. Check `PUBLIC_ORIGIN` equals `https://<your-agent-desk-host>` with no trailing slash. The callback URL and the signed text are built from it by joining strings.
 3. Restart the api and the worker.
 
-You should see: **Trello** under **Available tools** on the Connections screen (section 6).
+You should see: **Trello** under **Available plugins** on a project's **Connections** page (section 6).
 
 ## 6. Verify
 
 ### 6.1 Connect
 
 1. Sign in to Agent Desk as a project admin and open the project's **Connections**.
-2. Under **Available tools**, find the **Trello** card and click **Connect**.
+2. Under **Available plugins**, find the **Trello** card and click **Connect**.
 3. The dialog shows the allowed origin and three fields, each saying where to find it: **API key**, **API token** and **API secret** (masked). Fill them in with the values from section 4, and click **Connect**. Connecting creates no webhook.
 4. If Trello refuses, nothing is saved and the dialog names the refused value (the API key, or the API token when the key alone is accepted). When it cannot tell, it says "key or token".
 
@@ -119,7 +119,7 @@ If not: see section 7.
 
 ### 6.2 Create the webhook
 
-Agent Desk creates and removes the board's webhook for you ([ADR-0054](../adr/0054-managed-provider-webhooks.md)).
+Agent Desk creates and removes the board's webhook for you ([ADR-0106](../adr/0106-ticket-intake-and-triggers.md)).
 
 1. Pick the board for the project first. The dialog needs a board.
 2. Open the `...` menu of the Trello connection and choose **Configure webhook** (needs `connection:create`).
@@ -132,7 +132,7 @@ Quick end-to-end check: comment on the test card and see how fast the run appear
 
 ### 6.3 Map the test user
 
-1. Sign in to Agent Desk as an org admin and open **Settings > Connections**.
+1. Sign in to Agent Desk as a project admin and open the project's **Connections** page.
 2. In the menu of the Trello connection choose **Provider users** (needs `connection-user-mapping:read`).
 3. Select **Add mapping**, choose the Trello member (the list shows members of the boards the token reaches; or **Enter a login or id**), choose the Agent Desk user, and select **Save**.
 
@@ -154,7 +154,7 @@ If not: section 7.
 
 | Symptom                                               | Cause                                                                                                                                                                                             | Fix                                                                                            |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| No **Trello** card under Available tools              | `trello-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted                                                                                                                         | Operator fixes it (section 5)                                                                  |
+| No **Trello** card under Available plugins            | `trello-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted                                                                                                                         | Operator fixes it (section 5)                                                                  |
 | Connect says the API key or the API token was refused | Trello refused that value                                                                                                                                                                         | Re-copy the named value; a token equal to the secret is refused as the token                   |
 | Status **Needs reconnect**                            | Trello answered 401 or 403 (token revoked or wrong), or the connection has no key of its own                                                                                                      | Click **Reconnect** and enter all three values again                                           |
 | Comments only arrive after a delay                    | No webhook for that board: the board side is on Polling, the webhook was not created (6.2), or Trello could not reach the callback (it needs a `200` answer to `HEAD`) [docs: webhooks]           | Create the webhook as in 6.2 and check the callback URL is reachable                           |
@@ -175,8 +175,8 @@ Official docs (fetched 2026-12-07):
 - Rate limits: <https://developer.atlassian.com/cloud/trello/guides/rest-api/rate-limits/> ("rate limits")
 - Power-Up admin portal: <https://developer.atlassian.com/cloud/trello/guides/power-ups/managing-apps/> ("managing apps")
 
-Code and specs in this repo:
+Code and decisions in this repo:
 
 - `plugins/trello/src/`: manifest (connect fields and texts), `connect.ts` (refused value), `webhook.ts` (signature, list, create, remove).
 - `packages/core/src/config.ts`: `PUBLIC_ORIGIN`, `PROVIDER_PLUGINS`.
-- [ADR-0054](../adr/0054-managed-provider-webhooks.md), `docs/superpowers/specs/2026-12-12-trello-connect-flow-design.md`.
+- [ADR-0105](../adr/0105-provider-plugins-and-connections.md) (credentials), [ADR-0106](../adr/0106-ticket-intake-and-triggers.md) (webhooks).

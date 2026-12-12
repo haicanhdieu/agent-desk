@@ -52,7 +52,7 @@ PRs say `Closes #<n>` for each issue they deliver, so merging closes it. Use `Re
 1. Add a type label: `bug` or `enhancement`.
 2. Check it is buildable:
    - **Bug:** what you did, what you expected, what happened (error text, screenshot, run id). One sentence each is enough.
-   - **Feature:** a task list the agent can follow without guessing: `- [ ]` steps or numbered steps that name the behavior and where it goes, plus how to tell it is done. Or a link to a plan in `docs/superpowers/plans/` that is on `main`. A new screen, flow or module also needs a spec ([git-workflow.md §4](../conventions/git-workflow.md#4-when-a-spec-plan-or-adr-is-required)).
+   - **Feature:** a task list the agent can follow without guessing: `- [ ]` steps or numbered steps that name the behavior and where it goes, plus how to tell it is done. Or a link to a plan that is on `main`. A new screen, flow or module also needs a spec ([git-workflow.md §4](../conventions/git-workflow.md#4-when-a-spec-plan-or-adr-is-required)).
 3. Move it:
 
    ```sh

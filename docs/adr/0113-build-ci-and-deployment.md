@@ -1,0 +1,78 @@
+# 0113. Build, CI and deployment
+
+- Status: Accepted
+- Last verified: 2026-12-12 against 94898edd
+- Replaces: ADR-0016, ADR-0017, ADR-0018 (old numbers, for search)
+
+## Scope
+
+Container images, the runtime contract, configuration, CI and the coverage gate, and the local cluster. The run pod and its hardening are in [0107](0107-run-sandbox-and-secrets.md); capacity in [0109](0109-capacity-and-admission.md). This repo holds no deployment manifests. No route or permission is defined here.
+
+## Decision
+
+### Images
+
+- There are four images: `api`, `worker`, `web`, `runner`. They are built for `linux/arm64` only, smoke-tested in CI and not pushed anywhere. `.github/workflows/ci.yml`, `scripts/smoke-app-images.sh`
+- `api`, `worker` and `web` base images MUST be pinned by digest. `scripts/app-images.test.ts`
+- The runner's agent CLIs and `gh` MUST be pinned to exact versions. `images/runner/Dockerfile`
+- `api` and `worker` run TypeScript source through `tsx`; there is no build output. `apps/api/Dockerfile`, `apps/worker/Dockerfile`
+- `web` is a Vite build served by unprivileged nginx on 8080, with SPA fallback and no API proxy. `apps/web/Dockerfile`, `apps/web/nginx.conf`
+
+### Runtime contract
+
+- Every image MUST run as uid 10001. `scripts/smoke-app-images.sh`
+- `api`, `worker` and `web` MUST work with a read-only root file system and a writable `/tmp`. `scripts/smoke-app-images.sh`
+- The API listens on 3000. `/healthz` MUST NOT need a database; `/readyz` checks Postgres and Temporal. `apps/api/src/health/health.controller.ts`
+- Database bootstrap and migration run from the `api` image with `node --import tsx src/migrate.ts`, given the admin URL and three role passwords. It is safe to repeat. `apps/api/src/migrate.ts`
+
+### Config
+
+- Platform wiring MUST come from environment variables, parsed by `ConfigSchema` and the plugins' config schemas. An invalid value stops boot and values are not echoed. `packages/core/src/config.ts`
+- With `NODE_ENV=production` the config MUST refuse: dev login, fake plugins, the fake price source, `KUBE_MODE=fake`, and an unset `RUN_VOLUME_STORAGE_CLASS`. `packages/core/src/config.ts`
+- An `http` OIDC issuer is refused unless dev login is on. `packages/core/src/config.ts`
+- A deployment MUST set `NODE_ENV=production`. `packages/core/src/config.ts`
+
+### CI
+
+- `gate / ci-passed` aggregates every job and is meant to be the only required check. Branch protection is set on the hosting platform, not in this repo. `.github/workflows/ci.yml`
+- A Markdown-only PR skips the code gates; format still runs. Anything unrecognised, an empty diff, or a push to `main` runs everything. `scripts/ci-changes.ts`
+- Integration shard counts come from `.github/ci-shards.json`; worker unit shards are listed in the workflow. A new package with tests MUST be added to the unit matrix. `scripts/ci-matrix.ts`, `.github/workflows/ci.yml`
+
+### Coverage gate
+
+- CI merges unit and integration coverage per package and fails under the package floors. `coverage-thresholds.json`, `scripts/coverage-merge.ts`
+- A package MUST NOT drop more than 0.5 points below the base branch's baseline, and baseline values only go up. `scripts/coverage-ratchet.ts`, `coverage-baseline.json`
+- Changed lines on a PR MUST be at least 80 percent covered. `.github/workflows/ci.yml`, `scripts/patch-coverage.ts`
+- Sensitive groups (auth, webhooks, secrets and tokens, terminal, tenancy, run sandbox) have their own floors; a glob that matches nothing fails. `coverage-thresholds.json`, `scripts/coverage-check.ts`
+- An added coverage ignore comment, a wider exclude or narrower include, or a lowered threshold fails unless the PR body has a `## Coverage exceptions` section. It does not excuse a lowered baseline. `scripts/coverage-guard.ts`, `scripts/coverage-ratchet.ts`
+- e2e and visual parity are not measured, and `images/runner` is not gated. `scripts/coverage-check.ts`
+
+### Local cluster
+
+- `KUBE_MODE` defaults to `fake`, so the local stack needs no cluster. `packages/core/src/config.ts`
+- Real runs locally use one `rancher/k3s` container on rootful Podman with namespaces `agentdesk-runs` and `agentdesk`, the runner image imported by hand, and `KUBE_MODE=kubeconfig`. `docs/runbooks/connect-github-app-local.md`
+
+## Planned, not built
+
+None of the following exists in this repo. Do not design against it as if it did.
+
+- A QA host: a separate capped k3s container on a shared Mac mini, exposed through its own tunnel.
+- One Helm chart with a values file per target, delivered by Flux from OCI release bundles, with images pushed to a registry and promotion by tag.
+- A portable split between platform and app: Gateway API routing (`/api`, `/auth`, `/webhooks` to the API, `/` to web), Secrets with fixed names supplied per target, and AWS and Azure targets.
+- A conftest portability and hardening gate (rules P1 to P5) run against each target's render.
+
+## Why
+
+CI proves each image builds and starts the way it is meant to run. Env-only wiring keeps targets different in data, not code. The floors, ratchet and patch rule stop coverage sliding, and sensitive paths are held higher because a regression there is a security bug.
+
+## Consequences and known gaps
+
+- No amd64 images and no release artifact exist.
+- Deployment, routing and host setup are provided by the platform, not by this repo.
+- `web` and the API must be put on one origin by something outside this repo.
+- Plugin packages have no baseline entry, so the ratchet does not apply to them.
+- The gate runs the PR's own copy of the workflow and scripts; edits to them need human review.
+
+## Related
+
+[0100](0100-system-architecture-and-layering.md), [0101](0101-web-app.md), [0102](0102-tenancy-and-data-access.md), [0107](0107-run-sandbox-and-secrets.md), [0109](0109-capacity-and-admission.md). Issue #29.

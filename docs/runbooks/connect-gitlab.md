@@ -1,6 +1,6 @@
 # Connect GitLab to a deployed Agent Desk
 
-Set up GitLab so people can connect repositories and boards (issues) from GitLab and start runs from GitLab comments, in a deployed Agent Desk. GitLab is connected with a pasted access token. There is no OAuth application and no `GITLAB_CLIENT_*` setting ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)).
+Set up GitLab so people can connect repositories and boards (issues) from GitLab and start runs from GitLab comments, in a deployed Agent Desk. GitLab is connected with a pasted access token. There is no OAuth application and no `GITLAB_CLIENT_*` setting ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)).
 
 **Applies to:** a deployed Agent Desk reachable on a public `https://` address. Write that address as `https://<your-agent-desk-host>`. For a laptop and the fake provider, see [local-dev.md](local-dev.md) instead.
 
@@ -43,7 +43,7 @@ Comments, branches and merge requests are made with the pasted token, so GitLab 
 
 You need an Agent Desk account that may create connections (`connection:create`).
 
-1. Open `https://<your-agent-desk-host>/o/<your-org-slug>/settings/connections`. Find the **GitLab** card and select **Connect**.
+1. Open a project's **Connections** page (`https://<your-agent-desk-host>/o/<your-org-slug>/p/<project-id>/desk/connections`). Under **Available plugins**, find the **GitLab** card and select **Connect**.
 2. Choose **Use a project or group access token**, select **Continue**, paste the token in **Access token**, and select **Connect**.
 
 What you should see: a **Connected GitLab.** banner, and a connection named after your GitLab username (a personal token) or the group (a project or group token).
@@ -54,7 +54,7 @@ What you should see: a **Connected GitLab.** banner, and a connection named afte
 
 A comment starts a run only when its author is mapped to an Agent Desk user.
 
-1. On the Connections page, open the menu of the GitLab connection and choose **Provider users**. You need `connection-user-mapping:read`; adding and removing needs `:create` and `:delete`.
+1. On the project's **Connections** page, open the menu of the GitLab connection and choose **Provider users**. You need `connection-user-mapping:read`; adding and removing needs `:create` and `:delete`.
 2. Select **Add mapping**, choose the GitLab user (search the list, or **Enter a login or id**), choose the Agent Desk user, and select **Save**.
 3. Bots, project access token users and deleted accounts cannot be mapped.
 
@@ -65,7 +65,7 @@ A comment starts a run only when its author is mapped to an Agent Desk user.
 
 ## Webhooks and polling
 
-- **You create the webhook by hand.** Agent Desk creates and checks no hook at GitLab ([ADR-0053](../adr/0053-manual-webhook-configuration.md)). On **Connections**, open the `...` menu of the GitLab connection, choose **Configure webhook** (needs `connection:create`), and copy the values into GitLab, in the project's **Settings** > **Webhooks**.
+- **You create the webhook by hand.** Agent Desk creates and checks no hook at GitLab ([ADR-0106](../adr/0106-ticket-intake-and-triggers.md)). On **Connections**, open the `...` menu of the GitLab connection, choose **Configure webhook** (needs `connection:create`), and copy the values into GitLab, in the project's **Settings** > **Webhooks**.
 - **The URL** is the **Webhook URL** the dialog shows: `https://<your-agent-desk-host>/webhooks/gitlab/<org id>/<connection id>`.
 - **The secret** is typed or generated in the dialog (16 to 256 characters), saved, and pasted into GitLab as the **Secret token**, which GitLab returns in the `X-Gitlab-Token` header. GitLab's docs say "The `X-Gitlab-Token` HTTP header is still sent if a secret token is configured" ([Webhooks](https://docs.gitlab.com/user/project/integrations/webhooks/)). Agent Desk compares it in constant time. Saving a new secret replaces the old one: update GitLab too. A request with no or a wrong token gets 401.
 - **Ready:** the connection counts as webhook-ready once the dialog is saved. Until then **Webhook** is disabled on the Repository and Board sections (hover the (i) for the steps) and **Polling** is available.

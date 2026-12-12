@@ -1,0 +1,83 @@
+# 0103. Identity, sign-in and orgs
+
+- Status: Accepted
+- Last verified: 2026-12-12 against 94898edd
+- Replaces: ADR-0008, ADR-0035, ADR-0037 (platform admins), ADR-0038 (suspended orgs), ADR-0047 (sign-in side), ADR-0031 (sign-up and invitations), ADR-0051 (sign-in side), ADR-0006 (orgs)
+
+## Scope
+
+Who a person is and which org a request acts on: better-auth, the sign-in methods, the sign-up gate and invitations, the active org and the per-request org check, platform admins, suspended orgs, and the owner rules. Permissions, roles and the guard order are in [0104](0104-access-control-rbac.md). Tables and RLS are in [0102](0102-tenancy-and-data-access.md). Provider connections and provider-user mapping are in [0105](0105-provider-plugins-and-connections.md).
+
+## Decision
+
+### better-auth at `/auth`
+
+- better-auth runs inside `apps/api` at `/auth`, with first-party session cookies on the app's origin and every generated id a uuid. `apps/api/src/auth/auth.ts`
+- `/auth` is deny by default: only the paths in `ALLOWED_AUTH_PATHS` reach better-auth (`/get-session`, `/sign-in/social`, `/callback/*`, `/sign-out`, `/organization/list`, `/organization/set-active`, `/ok`, `/error`, `/link-social`, `/unlink-account`, `/list-accounts`). The path is lowercased, slashes collapsed, dot segments resolved and the trailing slash removed before the check; anything else is 404. A new better-auth route MUST stay unreachable until it is listed. `apps/api/src/auth/allowed-paths.ts`, `apps/api/src/auth/auth.controller.ts`
+- `DISABLED_PATHS` also turns off email sign-in and sign-up and every organization write route of the plugin (create, update, delete, invite, accept, reject, leave, member changes). `apps/api/src/auth/auth.ts`
+- Dev login (`GET /auth/dev-login`) is its own controller, answers 404 unless `AUTH_DEV_LOGIN` is on and `NODE_ENV` is not production, and calls `auth.api` directly. Production config refuses `AUTH_DEV_LOGIN`. `apps/api/src/auth/dev-login.controller.ts`, `packages/core/src/config.ts`
+
+### Sign-in methods
+
+- Sign-in is GitHub (better-auth social provider, offered only when `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set) plus operator OIDC providers from `AUTH_OIDC_PROVIDERS`. `apps/api/src/auth/auth.ts`
+- Each OIDC entry is `{ id, name, issuer, clientId, clientSecretName }`. The issuer MUST be https (http only with dev login on), the id is a slug and never `github`. The client secret is read by name from the SecretStore (key `value`) once at boot, never stored in Postgres; a provider whose secret is missing is not offered. Each becomes one generic OAuth entry with discovery and PKCE. `packages/core/src/config.ts`, `apps/api/src/auth/identity-provider-source.ts`
+- An OIDC profile is refused when the email is not verified (`OIDC_EMAIL_NOT_VERIFIED`), missing (`OIDC_EMAIL_MISSING`), or already owned by a user who never signed in with that provider account (`EMAIL_ALREADY_USED`), except for that same user's explicit link. The refusal redirects to the error page with `?error=<code>`. `apps/api/src/auth/identity-provider-source.ts`
+- Account linking is explicit only: `accountLinking: { enabled: true, disableImplicitLinking: true }`. Sign-in never attaches a method to an existing user by email match; the Profile links one with `/link-social`. `apps/api/src/auth/auth.ts`
+- `GET /api/auth-methods` is public and returns `{ github, oidc: [{ id, name }] }`, never a secret. `apps/api/src/auth/auth-methods.controller.ts`
+
+### Sign-up and invitations
+
+- Sign-up is invitation only. A user row is created only for a verified email that has a pending, unexpired invitation or a `platform_admins` entry; anything else, including a failed lookup, is refused with `NO_INVITATION_CODE` and no row. `apps/api/src/auth/auth.ts`
+- Signing in never joins an org. The invitee accepts or declines explicitly (`/api/me/invitations/...`), and only an invitation addressed to their verified email is found. Accepting creates the `member` row and the role assignments in one `withOrg` transaction. `apps/api/src/invitations/my-invitations.service.ts`, `apps/api/src/auth/accept-invitations.ts`
+- An invitation expires 2 days (`INVITATION_EXPIRY_SECONDS` = 172800) after it is created or resent. A resend revives a pending or expired one; `accepted`, `declined` and `revoked` are final. `packages/contracts/src/schemas/access.ts`, `apps/api/src/invitations/invitations.service.ts`
+
+### Orgs and the active org
+
+- There are no self-service or personal orgs: `allowUserToCreateOrganization` is false and `/organization/create` is disabled. Only the platform route `createOrg` creates an org, in one transaction with the built-in roles copied from the templates and both audit rows. A new org has no members; its first owner joins through an invitation. `apps/api/src/orgs/orgs.service.ts`, `packages/core/src/access/copy-role-templates.ts`
+- The org id is a uuid and is the better-auth organization id. Name and slug change through `org:update` (or the platform route); a taken slug is 409 on the unique index. `apps/api/src/orgs/orgs.service.ts`
+- A new session starts in the user's oldest membership, or in no org (a platform admin with no org, a user not yet granted). `apps/api/src/auth/auth.ts`
+- A `before` hook on `/organization/set-active` refuses a non-member before better-auth runs, so a refused switch leaves the session's active org as it was. `apps/api/src/auth/auth.ts`
+
+### The per-request org check
+
+- The web names the org it shows on every request: header `x-org-id`, or query param `orgId` for SSE and terminal URLs. The header wins. `packages/contracts/src/org-context.ts`, `apps/api/src/common/org-mismatch.ts`
+- A named org that is not the session's active org, or any named org when there is none, is 409 with problem type `org-mismatch`, before membership, lookup or body validation, and with no side effect. No header means the session org. The `user` and `platform` route kinds ignore it. `apps/api/src/auth/session.guard.ts`
+- The terminal closes 4412 on a mismatch at connect. Its org is fixed at connect, and the timed reauth checks session, membership and `terminal:attach` in that org, never the session's current one. `apps/api/src/terminal/terminal.gateway.ts`
+
+### Platform admins
+
+- A platform admin is a user whose verified session email equals a row of `platform_admins` (unique lowercase email). It is checked on every request, so deleting the row revokes the next call. `apps/api/src/access/platform-admin.ts`
+- Grants and revokes go through platform routes and write `platform_audit_log`. A revoke is 409 when no working admin (an entry whose email belongs to a verified user) other than the target would remain. `apps/api/src/platform-admins/platform-admins.service.ts`
+- The first admin is seeded by hand with one SQL insert from the runbook, which is also the recovery path. The local stack seeds `admin@dev.local` only when `AUTH_DEV_LOGIN` is on and the database host is loopback. `docs/runbooks/platform-setup.md`, `apps/api/src/seed-dev-admin.ts`
+- Being a platform admin grants nothing on tenant routes. A platform admin who is not a member of an org never opens that org's pages; they act through `/api/platform/*`. `apps/api/src/access/check-access.ts`, `apps/api/test/authz.int.test.ts`
+
+### Suspended orgs
+
+- `organization.status` is `active` or `suspended`, with `suspended_at`. Only the platform routes `suspendOrg` and `reactivateOrg` change it; better-auth exposes `status` read-only and never `suspended_at`. The reason is kept only in the platform audit payload. `apps/api/src/orgs/orgs.service.ts`, `apps/api/src/auth/auth.ts`
+- A suspended org is refused at four places: the tenant guard (a member of any role gets 403 `org-suspended`, "This organization is suspended."; a non-member gets the plain 403 and never learns the status), the install callback service, intake (a verified delivery is recorded `ignored_org_suspended`), and the first start of a run (non-retryable `OrgSuspended`). `apps/api/src/access/check-access.ts`, `apps/api/src/connections/connections.service.ts`, `packages/core/src/intake/process-ticket-event.ts`, `apps/worker/src/activities/run.activities.impl.ts`
+- Still allowed in a suspended org: platform routes, `user` routes (own invitations, `GET /api/me/platform`), and the better-auth session, org list and set-active routes, so a member can switch away and an invitee can accept. `apps/api/src/auth/session.guard.ts`
+
+### Owner rules
+
+- A member who demotes or removes the org's last org-scope `owner` gets 409 "The organization needs at least one owner". Owner rows are locked in id order first, so two concurrent changes cannot both pass. `apps/api/src/members/owner-lock.ts`, `apps/api/src/members/members.service.ts`, `apps/api/src/assignments/assignments.service.ts`
+- `members.updateRole`, `members.remove` and `projectMembers.remove` answer 403 for the caller's own user id. `apps/api/src/members/members.service.ts`, `apps/api/src/assignments/project-members.service.ts`
+
+## Why
+
+- better-auth in process means nothing extra to deploy, and its organization plugin gives the session's active org. Its own org and invitation routes are disabled because they would bypass the RBAC of [0104](0104-access-control-rbac.md).
+- An allow-list means a better-auth upgrade cannot quietly expose a new route.
+- The org header check stops a second tab's org switch from redirecting the first tab's writes.
+- Platform admins live in a table so the role changes without a restart and every change is audited.
+- Rejected: an env list of platform admin emails; changing the session org from the request; putting the org in every API path.
+
+## Consequences and known gaps
+
+- `apps/api/src/auth/slug.ts` and `apps/api/src/auth/unique-slug.ts` are dead code from the removed personal orgs. Only their own tests import them.
+- An invitee can accept an invitation into a suspended org.
+- A deploy with no `platform_admins` row has no platform admin until the operator runs the seed.
+- `org:delete` is a permission with no route: orgs cannot be deleted.
+
+## Related
+
+- [0102](0102-tenancy-and-data-access.md), [0104](0104-access-control-rbac.md), [0105](0105-provider-plugins-and-connections.md), [0106](0106-ticket-intake-and-triggers.md), [0110](0110-live-view-terminal-sse-transcript.md)
+- Issues #192 (platform dashboard, suspension), #215 (platform admins), #400 (OIDC sign-in), #440 (provider-user mapping)

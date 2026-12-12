@@ -6,18 +6,18 @@ The goal is that every request and every run is tenant-scoped, idempotent, trace
 **Applies to:** `apps/api`, `apps/worker`, and the server-side parts of `packages/core` (adapters, router, intake, KubeGateway, SecretStore).
 Siblings: [architecture.md](architecture.md) · [typescript.md](typescript.md) · [database.md](database.md) · [security.md](security.md) · [testing.md](testing.md) · [frontend.md](frontend.md) · [code-review-checklist.md](code-review-checklist.md)
 
-Source of truth: `docs/superpowers/specs/2026-11-12-control-plane-design.md` (the spec) and `docs/superpowers/plans/2026-11-12-backend-local.md` (the plan). When this doc and the spec disagree, the spec wins and this doc gets fixed.
+Source of truth: the topic ADRs ([ADR-0100](../adr/0100-system-architecture-and-layering.md), [ADR-0104](../adr/0104-access-control-rbac.md), [ADR-0106](../adr/0106-ticket-intake-and-triggers.md), [ADR-0108](../adr/0108-run-lifecycle.md)). When this doc and an ADR disagree, the ADR wins and this doc gets fixed.
 
 ## 1. Where code goes
 
-| Concern                                               | Lives in                                 | Notes                                                         |
-| ----------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------- |
-| HTTP, auth guards, SSE, terminal WS                   | `apps/api`                               | Stateless; scales horizontally                                |
-| Durable work: runs, gate, polling, sweep, reconcile   | `apps/worker`                            | Temporal workflows + activities in a Nest application context |
-| Pure logic: command parser, router, prompt, redaction | `packages/core`                          | No Nest, no I/O in the router                                 |
-| Provider specifics                                    | `packages/core/src/adapters/<provider>/` | The only place `github` code may live                         |
-| Tables, `withOrg`, migrations                         | `packages/db`                            | See [database.md](database.md)                                |
-| Request/response schemas, enums, route table          | `packages/contracts`                     | Shared with `apps/web`                                        |
+| Concern                                               | Lives in              | Notes                                                         |
+| ----------------------------------------------------- | --------------------- | ------------------------------------------------------------- |
+| HTTP, auth guards, SSE, terminal WS                   | `apps/api`            | Stateless; scales horizontally                                |
+| Durable work: runs, gate, polling, sweep, reconcile   | `apps/worker`         | Temporal workflows + activities in a Nest application context |
+| Pure logic: command parser, router, prompt, redaction | `packages/core`       | No Nest, no I/O in the router                                 |
+| Provider specifics                                    | `plugins/<provider>/` | The only place provider code may live                         |
+| Tables, `withOrg`, migrations                         | `packages/db`         | See [database.md](database.md)                                |
+| Request/response schemas, enums, route table          | `packages/contracts`  | Shared with `apps/web`                                        |
 
 - **MUST** put logic shared by api and worker (e.g. `processTicketEvent`, `startRunWorkflow`) in `packages/core`, not in one app imported by the other. _Why: apps are deployables, not libraries._
 - **MUST NOT** call a provider SDK (`@octokit/*`) or `@kubernetes/client-node` outside its adapter/gateway. _Why: seams keep the `fake` provider and `KUBE_MODE=fake` working._
@@ -37,24 +37,22 @@ apps/api/src/rules/
 - **MUST** keep controllers thin: bind the route from `routes.*`, read `OrgContext`, call one service method, return its result. No Drizzle, no adapter calls. _Why: one place for rules, testable without HTTP._
 - **MUST** open the transaction in the service via `OrgDb.run(tx => …)`; repositories take `tx: Tx` as a parameter and never open their own. _Why: the caller decides the transaction boundary (see [database.md](database.md) §Transactions)._
 - **MUST** reach providers through the plugin host (`PLUGIN_HOST`: `host.bind(...)` for one connection's code or board part), keyed by the connection's `provider` column. _Why: provider-agnostic._
-- **MUST** inject non-class providers by token (`@Inject(DB)`, `@Inject(TEMPORAL_CLIENT)`). _Why: explicit, and survives builds without decorator metadata._
+- **MUST** name the token of every injected provider with `@Inject(...)`, class providers included (`@Inject(DB)`, `@Inject(TEMPORAL_CLIENT)`). _Why: `tsx` emits no decorator metadata._
 - **MUST NOT** use request-scoped providers except `OrgContext`. _Why: request scope bubbles up the DI tree and costs an instantiation per request._
 - Shared modules: `DbModule`, `TemporalClientModule`, `KubeGatewayModule`, `PluginHostModule`, `SecretStoreModule`, `ConfigModule`. Add a new shared module only for a new external dependency.
 
 ## 3. DTOs from contracts
 
-- **MUST** derive every DTO from `@agentdesk/contracts` with `nestjs-zod` (`createZodDto(CreateRuleRequest)`). **MUST NOT** hand-write class-validator DTOs. _Why: one schema → validation, OpenAPI at `/api/docs`, and the web client._
-- **MUST** match the method and path of `routes.<group>.<name>` exactly and name the route key in a comment; a test that walks `flattenRoutes(routes)` against the Fastify route list keeps them from drifting (planned).
+- **MUST** validate params, query and body with `ZodPipe` over the route's schema from `@agentdesk/contracts`. **MUST NOT** hand-write class-validator DTOs. _Why: one schema drives validation and the web client._
+- **MUST** take the path from `routePath(routes.<group>.<name>)` and match its method; `apps/api/test/authz.int.test.ts` checks that every `/api` route has a `routeAccess` entry.
 - **MUST** map DB rows to DTOs in one `toXDto(row)` function per resource and make the response pass its schema in tests (`expectContract(routeKey, res)`). _Why: snake_case rows and internal columns (e.g. `credential_secret_name`, `workflow_id`) never leak._
-- Contract changes during parallel work are **additive only** (new optional fields, new schemas, new routes), per the plan's execution model.
+- Contract changes during parallel work are **additive only** (new optional fields, new schemas, new routes), while parallel branches are open.
 
 ```ts
 // good
-export class CreateRuleDto extends createZodDto(CreateRuleRequest) {}
-
-@Post('projects/:projectId/rules') // routes.rules.create
-create(@Param() p: ProjectParamsDto, @Body() body: CreateRuleDto): Promise<RuleDto> {
-  return this.rules.create(p.projectId, body);
+@Post(routePath(routes.rules.create))
+create(@Body(new ZodPipe(CreateRuleRequest)) body: CreateRuleRequest): Promise<RuleDto> {
+  return this.rules.create(body);
 }
 ```
 
@@ -62,19 +60,21 @@ create(@Param() p: ProjectParamsDto, @Body() body: CreateRuleDto): Promise<RuleD
 
 All errors are RFC 9457 `application/problem+json` matching `ProblemSchema` (`type, title, status, detail?, instance?, requestId?, errors?`). One global `ProblemFilter` produces them.
 
-| Cause                                                                                                                         | Status | Notes                                                                               |
-| ----------------------------------------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------- |
-| Zod validation failure                                                                                                        | 400    | `errors[]` of `{ pointer, detail }`, JSON Pointer into the body (`/timeoutSeconds`) |
-| No session                                                                                                                    | 401    | Also bad webhook signature (no row written)                                         |
-| Lacks the permission for this action (problem detail "Not allowed for your role here", plus `requestId`; amended by ADR-0031) | 403    |                                                                                     |
-| Not found **or in another org**                                                                                               | 404    | RLS makes other orgs' rows invisible; never 403 for them                            |
-| Project out of the caller's scope (assignment does not cover it)                                                              | 404    | Same as missing; never reveal that it exists                                        |
-| State conflict: duplicate command, stale skill `sha`, finish when not `idle`, cancel when final                               | 409    | Pointer when a field is at fault                                                    |
-| Semantically invalid reference (unknown `skillName`)                                                                          | 422    | Pointer to the field                                                                |
-| Signal accepted (cancel, finish), webhook created a run                                                                       | 202    |                                                                                     |
-| Empty success (DELETE)                                                                                                        | 204    | Contract `response: z.null()`                                                       |
-| Dependency down (`/readyz`)                                                                                                   | 503    |                                                                                     |
-| Unhandled                                                                                                                     | 500    | Generic `title`; details only in logs                                               |
+| Cause                                                                                                              | Status | Notes                                                                               |
+| ------------------------------------------------------------------------------------------------------------------ | ------ | ----------------------------------------------------------------------------------- |
+| Zod validation failure                                                                                             | 400    | `errors[]` of `{ pointer, detail }`, JSON Pointer into the body (`/timeoutSeconds`) |
+| No session                                                                                                         | 401    | Also bad webhook signature (no row written)                                         |
+| Lacks the permission for this action (problem detail "Not allowed for your role here", plus `requestId`; ADR-0104) | 403    |                                                                                     |
+| Request names an org other than the session's active org (`org-mismatch`)                                          | 409    | Decided before membership and lookups                                               |
+| No active org, not a member, or the org is suspended (`org-suspended`)                                             | 403    |                                                                                     |
+| Not found **or in another org**                                                                                    | 404    | RLS makes other orgs' rows invisible; never 403 for them                            |
+| Project out of the caller's scope (assignment does not cover it)                                                   | 404    | Same as missing; never reveal that it exists                                        |
+| State conflict: duplicate command, stale skill `sha`, finish when not `idle`, cancel when final                    | 409    | Pointer when a field is at fault                                                    |
+| Semantically invalid reference (unknown `skillName`)                                                               | 422    | Pointer to the field                                                                |
+| Signal accepted (cancel, finish), webhook created a run                                                            | 202    |                                                                                     |
+| Empty success (DELETE)                                                                                             | 204    | Contract `response: z.null()`                                                       |
+| Dependency down (`/readyz`)                                                                                        | 503    |                                                                                     |
+| Unhandled                                                                                                          | 500    | Generic `title`; details only in logs                                               |
 
 - **MUST** throw typed domain errors (see [typescript.md](typescript.md) §7) from services; the filter maps them. **MUST NOT** throw Nest `HttpException` from services. _Why: services are reused by the worker and tests._
 - **MUST** include `requestId` in every problem body and an `x-request-id` header on every response (echo the incoming one if present).
@@ -84,15 +84,15 @@ All errors are RFC 9457 `application/problem+json` matching `ProblemSchema` (`ty
 
 Every entry point may be delivered twice. Design for it.
 
-- **Webhooks:** insert `inbound_events` first; unique `(org_id, provider, delivery_id)` violation → that org's event is a duplicate and stops; an event that matches several orgs' projects is handled once per project, each in its own `withOrg` ([ADR-0039](../adr/0039-per-org-connections-and-webhook-fan-out.md)). Run insert relies on unique `(project_id, trigger_comment_id)`; violation → no-op (`duplicate_comment`). Webhook and poll share `processTicketEvent`, so the same comment from either path yields one run.
-- **Workflow start:** workflow id is deterministic (`run-{runId}`, `gate-{projectId}`); `WorkflowExecutionAlreadyStartedError` is success. A Temporal failure is logged and swallowed: the run stays `queued` with null `workflow_id` and the `outbox-sweep` Schedule starts it.
+- **Webhooks:** insert `inbound_events` first; unique `(org_id, provider, delivery_id)` violation → that org's event is a duplicate and stops; an event that matches several orgs' projects is handled once per project, each in its own `withOrg` ([ADR-0106](../adr/0106-ticket-intake-and-triggers.md)). Run insert relies on unique `(project_id, trigger_comment_id)`; violation → no-op (`duplicate_comment`). Webhook and poll share `processTicketEvent`, so the same comment from either path yields one run.
+- **Workflow start:** workflow id is deterministic (`run-{runId}`, `resource-gate`); `WorkflowExecutionAlreadyStartedError` is success. A Temporal failure is logged and swallowed: the run stays `queued` with null `workflow_id` and the `outbox-sweep` Schedule starts it.
 - **Activities MUST be idempotent**: Temporal retries them. Create-if-absent for Kubernetes (`run-{runId}` Job/Secret; 409/404 → success), `runs.outbox` keys for comments (`start`, `finish`) checked and set in the same transaction as the post is recorded, `run_events` keyed by `(run_id, seq)`.
 - **MUST NOT** perform a side effect (comment, Job, Secret) without a stable key that a retry can detect. _Why: duplicate bot comments are the most visible bug we can ship._
 - **SHOULD** make state-changing HTTP calls naturally idempotent (PUT for agent and credential; cancel on an already-cancelling run → 202).
 
 ## 6. Worker and Temporal conventions
 
-- Task queue `agentdesk`. Ids: workflows `run-{runId}`, `gate-{projectId}`; schedules `poll-{projectId}`, `outbox-sweep`, `reconcile-daily`. **MUST NOT** invent new id formats without updating the spec.
+- Task queue `agentdesk`. Ids: workflows `run-{runId}`, `resource-gate` (`gate-{projectId}` exists only for old histories); schedules `poll-{projectId}`, `outbox-sweep`, `reconcile-daily`, `price-sync`. **MUST NOT** invent new id formats without updating [ADR-0108](../adr/0108-run-lifecycle.md).
 - **Workflows MUST be deterministic**: no I/O, no `Date`/`Math.random`/Node timers, no imports from `@agentdesk/db` or adapters. Use `sleep`, `condition`, `workflowInfo`, signals and queries only. _Why: replay after a crash must reproduce the same commands._
 - **MUST** run a replay test (`Worker.runReplayHistory`) for every workflow change; use `patched()` for changes to a workflow that may have open executions. _Why: nondeterminism errors only appear on running workflows._
 - Workflow inputs **MUST** be a single object carrying `orgId` (`{ orgId, runId }`); activities call `withOrg(orgId)`. _Why: tenancy follows the work into the worker._
@@ -100,13 +100,13 @@ Every entry point may be delivered twice. Design for it.
 - Default activity retry: exponential, initial 1 s, max 1 min, 5 attempts. Long-running activities (`followPodLogs`) **MUST** heartbeat (10 s, timeout 60 s) and resume from heartbeat details.
 - Non-retryable failures **MUST** use `ApplicationFailure.nonRetryable(msg, Type)` with a stable `Type` (`PodPendingTimeout`).
 - Cleanup (`ensureJobGone`, final `setRunStatus`, finish comment, `releaseSlot`) **MUST** run in a non-cancellable scope.
-- **MUST** write run status only through the `setRunStatus` activity (see [database.md](database.md) §Run state).
-- Signal names live in `apps/worker/src/workflows/signals.ts` and are the only definitions the api imports.
-- Long-lived workflows (`ProjectGateWorkflow`) **MUST** `continueAsNew` before history grows unbounded (1000 events).
+- **MUST** write run status only through `setRunStatus` / `setRunStatusTx` (see [database.md](database.md) §Run state).
+- Signal, update and query names live in `packages/core/src/temporal-names.ts`, shared by api and worker.
+- Long-lived workflows (`ResourceGateWorkflow`) **MUST** `continueAsNew` before history grows unbounded (1000 handled signals).
 
 ## 7. Background loops
 
-- **MUST NOT** write `setInterval` loops or hand-rolled `SKIP LOCKED` queues for durable work; use a Temporal Schedule or workflow timer. _Why: the spec chose Temporal so restarts, back-off and multi-replica are solved once._ (The Architecture PoC doc's queue table is superseded.)
+- **MUST NOT** write `setInterval` loops or hand-rolled `SKIP LOCKED` queues for durable work; use a Temporal Schedule or workflow timer. _Why: Temporal solves restarts, back-off and multi-replica once ([ADR-0108](../adr/0108-run-lifecycle.md))._ (The Architecture PoC doc's queue table is superseded.)
 - In-process loops are allowed only for per-connection liveness: SSE heartbeat (15 s), WS ping (30 s), the single `LISTEN run_status` client per api replica. They **MUST** stop on close/abort and on app shutdown (`enableShutdownHooks`).
 - Polling back-off and pause state live in `poll_cursors`, not in memory.
 
@@ -145,14 +145,14 @@ logger.info({ runId, exitCode: code, failureReason }, 'run finished');
 ## 11. API shape rules
 
 - JSON is camelCase; timestamps are ISO 8601 with offset; ids are UUID strings. Run URLs in the web app use per-project `number`.
-- List endpoints for data lists **MUST** take `page` (integer ≥ 1, default 1, max 2147483647) and `pageSize` (integer 1–100, default 20) through `PageQuery`, and return `pageOf(Item)`: `{ items, page, pageSize, total }`. A page past the end is 200 with `items: []` and the real `total`. _Why: numbered pages and jump to page need a total (ADR 0028)._
+- List endpoints for data lists **MUST** take `page` (integer ≥ 1, default 1, max 2147483647) and `pageSize` (integer 1–100, default 20) through `PageQuery`, and return `pageOf(Item)`: `{ items, page, pageSize, total }`. A page past the end is 200 with `items: []` and the real `total`. _Why: numbered pages and jump to page need a total ([ADR-0100](../adr/0100-system-architecture-and-layering.md))._
 - SSE: `id:` is `seq`, honour `Last-Event-ID`, heartbeat every 15 s, re-read rows under `withOrg` on each notification and never trust the NOTIFY payload.
 - Mutating `/api/*` calls are audited by `AuditInterceptor`; bodies pass through `redactBody` first.
 - Dev-only routes (`/dev/*`, `/auth/dev-login`) are registered only when `NODE_ENV !== 'production'`.
 
 ## 12. API naming
 
-Follows [RESTful API resource naming](https://restfulapi.net/resource-naming/). Paths live in `routes.*` in `packages/contracts`; name them there first. Examples use the real shape (`/api` prefix, org from the session, so no org id in the path).
+Follows [RESTful API resource naming](https://restfulapi.net/resource-naming/). Paths live in `routes.*` in `packages/contracts`; name them there first. Examples use the real shape (`/api` prefix; the org comes from the session, so project and run paths carry no org id).
 
 **Resources and verbs**
 
@@ -179,7 +179,7 @@ Follows [RESTful API resource naming](https://restfulapi.net/resource-naming/). 
 
 - **MUST** use `/` only for hierarchy (parent then child): `/projects/:projectId/runs/:runId`. A child path means "this child belongs to that parent". Do not nest unrelated things.
 - **SHOULD** keep nesting to two levels of ids (`/projects/:projectId/runs/:runId/events`). Deeper than that: promote the child to a top-level collection with a filter.
-- **MUST** scope a child by its parent in the path when the parent is part of its identity (project data carries `:projectId`, see [security.md](security.md) and the access rules in `AGENTS.md`). The tenant (org) **MUST NOT** appear in the path or body; it comes from the session.
+- **MUST** scope a child by its parent in the path when the parent is part of its identity (project data carries `:projectId`, see [security.md](security.md) and the access rules in `AGENTS.md`). The tenant (org) **MUST NOT** appear in the body; it comes from the session. It **MUST NOT** appear in a path either, except the existing families: org-admin routes `/api/orgs/:orgId/...` (the guard answers 404 unless it is the session's active org), `/api/platform/orgs/:orgId/...` and the signed webhook route.
 
 **Spelling**
 
@@ -219,13 +219,13 @@ GET    /runs.json?id=123
 ## Checklist
 
 - [ ] Controller is thin; service owns the transaction; no Drizzle or SDK calls in controllers.
-- [ ] DTOs come from `@agentdesk/contracts` via `nestjs-zod`; responses map through `toXDto` and pass `expectContract`.
+- [ ] Input is validated with `ZodPipe` over the `@agentdesk/contracts` schema; responses map through `toXDto` and pass `expectContract`.
 - [ ] Errors are typed domain errors mapped to problem+json with the status table above; other-org → 404.
 - [ ] Every new entry point or activity is idempotent with a stable key; duplicates are tested.
 - [ ] Workflow code is deterministic, has a replay test, and carries `orgId` in its input.
-- [ ] Run status changes only via `setRunStatus`.
+- [ ] Run status changes only via `setRunStatus` / `setRunStatusTx`.
 - [ ] No `process.env` outside `ConfigSchema`; new vars added to `.env.example`.
 - [ ] Logs are structured, carry `requestId`/`orgId`/`runId`, and contain no secrets.
 - [ ] No `setInterval` for durable work; in-process loops stop on abort.
-- [ ] No provider names outside `adapters/<provider>/`.
+- [ ] No provider names outside `plugins/<provider>/`.
 - [ ] New paths follow §12: plural nouns, lowercase-hyphen, no verbs, no trailing slash, filters in the query.

@@ -2,7 +2,7 @@
 
 Use this to stand up a new Agent Desk platform (api, worker, web) on Postgres, Temporal and Kubernetes, and to make the first person a platform admin. For a local stack, use [local-dev.md](local-dev.md) instead; it does steps 3 to 5 for you (see "Local stack" below).
 
-Platform admins live in the `platform_admins` table ([ADR-0037](../adr/0037-platform-admins-in-database.md)). Nobody is a platform admin until step 5 has run, and every `/api/platform/*` route answers 403 until then.
+Platform admins live in the `platform_admins` table ([ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)). Nobody is a platform admin until step 5 has run, and every `/api/platform/*` route answers 403 until then.
 
 ## 1. Prerequisites
 
@@ -31,12 +31,12 @@ Rules the config enforces when `NODE_ENV=production`:
 
 - `AUTH_DEV_LOGIN` must not be `true`, `PROVIDER_PLUGINS` must not name a fake plugin, and `KUBE_MODE` must not be `fake`.
 - `RUN_VOLUME_STORAGE_CLASS` must name a storage class with `reclaimPolicy: Delete`.
-- GitHub App credentials are no longer deployment config: `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY` and `GITHUB_WEBHOOK_SECRET` are removed, and each project connects its own GitHub App on its Connections page (App ID, slug, `.pem` key, and optionally client id, client secret and webhook secret; [ADR-0052](../adr/0052-project-scoped-connections.md)). Delete the four keys from your environment. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` stay, for "Sign in with GitHub" only, and are all set or both empty.
+- GitHub App credentials are no longer deployment config: `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY` and `GITHUB_WEBHOOK_SECRET` are removed, and each project connects its own GitHub App on its Connections page (App ID, slug, `.pem` key, and optionally client id, client secret and webhook secret; [ADR-0105](../adr/0105-provider-plugins-and-connections.md)). Delete the four keys from your environment. `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` stay, for "Sign in with GitHub" only, and are all set or both empty.
 - Upgrading: old provider webhooks registered by the shared App must be deleted by hand at GitHub. Comments on a webhook side between the upgrade and re-registration are missed. Connections that used the shared App need Reconnect with the project's own App. Rollback is forward-only: restore from backup.
 
 ### OIDC sign-in (optional)
 
-To let people sign in with your identity provider (Okta, Keycloak, Entra), set `AUTH_OIDC_PROVIDERS` to a JSON array of `{ id, name, issuer, clientId, clientSecretName }` ([ADR-0047](../adr/0047-sign-in-separate-from-linked-accounts-and-connections.md)):
+To let people sign in with your identity provider (Okta, Keycloak, Entra), set `AUTH_OIDC_PROVIDERS` to a JSON array of `{ id, name, issuer, clientId, clientSecretName }` ([ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)):
 
 1. At the identity provider, create an OIDC client and register the redirect URI `<PUBLIC_ORIGIN>/auth/callback/<id>` (`<id>` is the `id` you chose; it cannot be `github`). The issuer must be `https`.
 2. Create the client secret in the secret store under the name you put in `clientSecretName`, with the secret text in the key `value`. A provider whose secret is missing is not offered on the sign-in page. Never put the secret in `AUTH_OIDC_PROVIDERS`.
@@ -45,13 +45,13 @@ To let people sign in with your identity provider (Okta, Keycloak, Entra), set `
 
 ### Jira and Trello (optional)
 
-Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `PROVIDER_PLUGINS` and restart the api and worker ([ADR-0045](../adr/0045-provider-plugin-sdk-and-independent-plugin-packages.md)).
+Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `PROVIDER_PLUGINS` and restart the api and worker ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)).
 
 **Jira.** Connect with the pasted token way (site URL, email, API token). It needs no deployment config, and there is no Atlassian OAuth app or `JIRA_CLIENT_*` setting. The token's account needs "Browse users and groups" for the provider-users list. Connecting also tries to register a `comment_created` webhook. That needs Jira admin permission on the site; if it is refused the api logs it and the project keeps polling.
 
 **Trello.**
 
-1. There is no deployment setting for Trello. Each connection holds its own API key, API token and API secret, entered by a project admin in the Connect dialog ([connect-trello.md](connect-trello.md), [ADR-0054](../adr/0054-managed-provider-webhooks.md)).
+1. There is no deployment setting for Trello. Each connection holds its own API key, API token and API secret, entered by a project admin in the Connect dialog ([connect-trello.md](connect-trello.md), [ADR-0105](../adr/0105-provider-plugins-and-connections.md)).
 2. Connecting creates no webhook. A project admin creates and removes the board's webhook from **Configure webhook**; deliveries are signed with that connection's own secret.
 3. Trello calls the callback with `HEAD` before it accepts a webhook, so the callback `<PUBLIC_ORIGIN>/webhooks/trello/<org>/<connection>` must be reachable from the internet.
 
@@ -59,7 +59,7 @@ Both are boards only (no code host). Add `jira-board` and/or `trello-board` to `
 
 ### Map provider users (after a connection exists)
 
-A comment starts a run only when its author is mapped to an Agent Desk user. After connecting GitHub, GitLab, Jira or Trello, an org admin opens Settings > Connections, chooses **Provider users** in the connection's menu, and adds a mapping for each person (provider user, then Agent Desk org member). No OAuth application or per-person linking is needed ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)). The env vars `GITLAB_CLIENT_ID/SECRET` and `JIRA_CLIENT_ID/SECRET` no longer exist. `TRELLO_API_KEY` and `TRELLO_API_SECRET` no longer exist either: each Trello connection holds its own ([ADR 0054](../adr/0054-managed-provider-webhooks.md)).
+A comment starts a run only when its author is mapped to an Agent Desk user. After connecting GitHub, GitLab, Jira or Trello, a project admin opens the project's **Connections** page, chooses **Provider users** in the connection's menu, and adds a mapping for each person (provider user, then Agent Desk org member). No OAuth application or per-person linking is needed ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). The env vars `GITLAB_CLIENT_ID/SECRET` and `JIRA_CLIENT_ID/SECRET` no longer exist. `TRELLO_API_KEY` and `TRELLO_API_SECRET` no longer exist either: each Trello connection holds its own ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)).
 
 ## 3. Create the database roles and migrate
 
@@ -113,7 +113,7 @@ A platform admin suspends or reactivates an organization from its page under `/p
 
 ## Upgrade
 
-Deploys from before ADR-0037 listed admins in `PLATFORM_ADMIN_EMAILS`. That variable is no longer read: a leftover value is ignored, grants nothing and logs no warning, and nobody is a platform admin after the upgrade. Run step 5 for each former admin before or right after you deploy. Their accounts and org access are untouched.
+Deploys from before platform admins moved to the database ([ADR-0103](../adr/0103-identity-sign-in-and-orgs.md)) listed admins in `PLATFORM_ADMIN_EMAILS`. That variable is no longer read: a leftover value is ignored, grants nothing and logs no warning, and nobody is a platform admin after the upgrade. Run step 5 for each former admin before or right after you deploy. Their accounts and org access are untouched.
 
 ## Recovery
 

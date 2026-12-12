@@ -1,0 +1,64 @@
+# 0109. Capacity and admission
+
+- Status: Accepted
+- Last verified: 2026-12-12 against 94898edd
+- Replaces: ADR-0043, ADR-0044 (admission side), ADR-0016 (concurrency part) (old numbers, for search)
+
+## Scope
+
+How many runs may hold a pod at once: the platform pool, org and project CPU and RAM limits, the singleton resource gate, reservations and wait reasons. The `platform_org_allocations` table and its grants are in [0102](0102-tenancy-and-data-access.md); the pod spec in [0107](0107-run-sandbox-and-secrets.md); when a run asks for and releases a slot in [0108](0108-run-lifecycle.md); the permission model in [0104](0104-access-control-rbac.md).
+
+## Access
+
+`packages/contracts/src/route-access.ts`. Tenant data touched: `platform_org_allocations` (no RLS, read per org by the session org), `resource_allocations` (RLS by `org_id`, one row per project and dimension), `projects.runner_*`, `runs.reserved_*`.
+
+| Route                                                | Permission                            | Level    |
+| ---------------------------------------------------- | ------------------------------------- | -------- |
+| Platform pool and org allocations, read and save     | `platform-resource:read`, `:update`   | platform |
+| Org resources and project allocations, read and save | `resource-allocation:read`, `:update` | org      |
+| Project resources (read)                             | `project:update`                      | project  |
+| Project runner size (part of the project update)     | `project:update`                      | project  |
+
+## Decision
+
+### Limits
+
+- Capacity is two dimensions, CPU millicores and memory MiB, limited at three levels: the platform pool, each org, each project. Every org and project limit has a `guaranteed` and a `maximum`. `packages/contracts/src/schemas/resources.ts`
+- The pool comes only from env `RESOURCE_POOL_CPU_MILLICORES` and `RESOURCE_POOL_MEMORY_MIB`. If either is unset the pool is unset and no new or person-resumed run starts. Nothing compares the pool with the real cluster size. `packages/core/src/config.ts`
+- Platform admins set each org's limits in one bulk save; org owners and admins set each project's limits. A missing org row reads as 0/0. A project with no row has guarantee 0 and inherits the org's maximum. `apps/api/src/resources/platform-resources.service.ts`, `apps/api/src/resources/org-resources.service.ts`, `apps/worker/src/workflows/resource-gate-algo.ts`
+- A save is validated against its parent and refused as a whole on any error: `stale_version`, `maximum_below_guaranteed`, `over_parent_maximum`, `over_parent_guarantee` (sum of guarantees), `not_reducing` (already over budget and raising a guarantee), `pool_unset` (a guarantee with no pool), `runner_over_maximum`. `packages/core/src/resources/validation.ts`
+- A save signals `setAllocation` to the gate, carrying a version (the rows' newest `updated_at`, epoch ms). A failed signal is not an error: the next request's seed heals it. `apps/api/src/resources/gate-allocation.client.ts`
+
+### Reservation
+
+- A run reserves the project's runner size, or the `RUN_POD_CPU_LIMIT` / `RUN_POD_MEMORY_LIMIT` defaults when the project has none. The pod's CPU and memory limits MUST equal this reservation; requests are the env requests capped at it. One function serves both, `runPodReservation`. `packages/core/src/kube/job-spec.ts`, `packages/core/src/resources/reservation.ts`
+- `setRunStatus` writes `runs.reserved_cpu_millicores` and `reserved_memory_mib` with a holding status (`starting`, `running`, `idle`, `done`) and clears them at `paused` and every final status. Nothing else writes them. `apps/worker/src/activities/run-status.activity.ts`
+
+### The gate
+
+- One singleton `ResourceGateWorkflow` (id `resource-gate`) admits every run, so siblings and parents are seen atomically. Its state is ids and numbers only: a queue, leases and the limits it was told. It continues as new after 1000 handled signals or when Temporal suggests it. `apps/worker/src/workflows/resource-gate.workflow.ts`
+- The workflow MUST NOT read tenant rows. Limits reach it in the `requestSlot` seed and in `setAllocation`; a seed fills a gap or replaces older limits, and an older `setAllocation` is dropped. `apps/worker/src/workflows/resource-gate.workflow.ts`, `apps/worker/src/workflows/resource-gate-algo.ts`
+- Signals `requestSlot`, `releaseSlot`, `setAllocation` and `restoreLeases` only change state; the main loop admits. A grant signals `granted` to `run-{runId}`; a grant that cannot be delivered drops the lease. The read-only query `gateTotals` gives the reserved totals to the api. `apps/worker/src/workflows/resource-gate.workflow.ts`, `apps/api/src/resources/gate-totals.client.ts`
+- Order: runs inside their project's and org's guarantee first, then oldest first. Unused capacity can be borrowed, but a borrowing grant waits while another tenant has a run queued inside its guarantee. A run that does not fit never blocks a later one that does. The gate never preempts: a lowered limit affects only future admissions. `apps/worker/src/workflows/resource-gate-algo.ts`
+- Verdicts for a `new` or person `resume` request: wait `pool_unset`, `no_allocation_org`, `no_allocation_project`, or the largest full level (`platform_full`, `org_full`, `project_full`); fail at once `run_exceeds_allocation` when the run is larger than any maximum; else grant. A queued run's wait reason is updated when it changes. `apps/worker/src/workflows/resource-gate-algo.ts`, `apps/worker/src/workflows/run.workflow.ts`
+- An automatic crash `restart` and a `reopen` of a kept succeeded session hold a lease that counts against later admissions. `apps/worker/src/workflows/resource-gate-algo.ts`, `apps/worker/src/workflows/run.workflow.ts`
+- While runs wait on an unset pool the gate re-reads the pool every 30 s. `apps/worker/src/workflows/resource-gate.workflow.ts`
+- A gate that starts fresh (not continued as new) first runs `restoreGateState`: it reads, one org at a time under `withOrg`, the runs in a holding status with a full reservation and their org and project limits, then signals `setAllocation` and one `restoreLeases`. It admits nothing until that activity succeeds; it retries without a cap. A restored lease for a run that queued after the reset is granted. `apps/worker/src/activities/gate-restore.activity.ts`, `apps/worker/src/workflows/resource-gate.workflow.ts`
+- Runs that started before the `resource-gate` patch keep asking their old `gate-{projectId}` and carry no reservation. `apps/worker/src/workflows/run.workflow.ts`
+
+## Why
+
+CPU and RAM are what the cluster runs out of, and a per-project run count let admins start more pods than fit. Admission across three levels must be atomic, which one serialized gate gives without locks. Rejected: per-project gates plus separate org and platform gates (deadlock or double counting); a `SECURITY DEFINER` function for the cross-org sum (a costlier security path).
+
+## Consequences and known gaps
+
+- If the gate cannot be reached, `requestSlot` gives up after 5 attempts and the run fails; a resume attempt is given up and the run stays parked.
+- The singleton serializes every admission, a throughput hotspot at larger scale.
+- Runs that were only queued when a gate was reset or terminated are not restored, and nothing in the code makes their workflow ask again; such a run waits until it is cancelled.
+- The daily reconcile releases gate leases whose run workflow is closed, so a lease leaked by a terminated run holds capacity for up to a day.
+- `projects.max_concurrent_runs` stays as a column read only for pre-patch runs.
+- `platform_org_allocations` sits outside RLS; every org-side read MUST filter by the session org.
+
+## Related
+
+[0102](0102-tenancy-and-data-access.md), [0104](0104-access-control-rbac.md), [0107](0107-run-sandbox-and-secrets.md), [0108](0108-run-lifecycle.md), [0113](0113-build-ci-and-deployment.md). Issues #367, #374.

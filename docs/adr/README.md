@@ -1,143 +1,103 @@
 # Architecture Decision Records
 
-An Architecture Decision Record (ADR) is a short, dated note that captures one
-significant decision about Agent Desk: the context that forced it, what was
-chosen, what was set aside and why, and what follows from it. ADRs are the
-durable "why" behind the specs in `docs/superpowers/specs/` and the PoC docs in
-`docs/`. Specs describe the system; ADRs explain the choices that shaped it.
-
-## When an ADR is required
-
-Write an ADR when a change:
-
-- picks or replaces a framework, library, datastore, queue, protocol or hosting
-  platform that more than one module depends on;
-- sets a cross-cutting rule that code must follow (naming, tenancy, secret
-  handling, security boundaries, the shape of a seam or contract);
-- changes how runs are isolated, triggered, observed or delivered;
-- would be expensive to reverse (data model, URL scheme, packaging, deployment);
-- reverses or narrows an earlier ADR.
-
-Not needed for: local refactors, bug fixes, UI copy, a dependency bump within
-the same major, or choices fully contained in one module.
-
-## Naming and process
-
-- File name: `NNNN-kebab-title.md`, a four-digit, zero-padded, never reused
-  number, followed by a short kebab-case title (for example
-  `0010-one-kubernetes-job-per-run.md`).
-- Copy [`0000-template.md`](0000-template.md), fill it in, add a row to the
-  index below, and land it in the same PR as the change it governs.
-- An accepted ADR is not rewritten. To change a decision, write a new ADR and
-  set the old one's status to `Superseded by NNNN`.
-
-## Statuses
-
-| Status             | Meaning                                   |
-| ------------------ | ----------------------------------------- |
-| Proposed           | Under discussion; not yet binding         |
-| Accepted           | Binding; code and specs follow it         |
-| Superseded by NNNN | Replaced by a later ADR, which is linked  |
-| Deprecated         | No longer applies and nothing replaced it |
-
-## Template
-
-```markdown
-# NNNN. Title
-
-- Status: Proposed | Accepted | Superseded by NNNN | Deprecated
-- Date: YYYY-MM-DD
-- Source: spec, plan or doc (section)
-
-## Context
-
-Forces, constraints, roadmap pressure. Facts, not the answer.
-
-## Decision
-
-The choice and the concrete rules that follow from it.
-
-## Alternatives considered
-
-| Alternative | Why rejected                                        |
-| ----------- | --------------------------------------------------- |
-| ...         | ... (from the source; say so if none were recorded) |
-
-## Consequences
-
-### Positive
-
-- ...
-
-### Negative
-
-- ...
-
-## Links
-
-- Source docs and related ADRs
-```
+ADRs are the long-term record of Agent Desk's architecture, one file per topic. Each states the decisions **as the code implements them now**, so that new work matches. Read the ADRs for an area before you design or build in it. The code is the source of truth: where an ADR and the code disagree, say so to a human.
 
 ## Index
 
-| #                                                                      | Title                                                                                                | Status                              | Date       |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------- | ---------- |
-| [0001](0001-pnpm-turborepo-monorepo.md)                                | pnpm workspaces and Turborepo monorepo                                                               | Accepted                            | 2026-11-12 |
-| [0002](0002-nestjs-on-fastify-backend.md)                              | NestJS on Fastify for the control plane                                                              | Accepted                            | 2026-11-12 |
-| [0003](0003-vite-spa-tanstack-router.md)                               | Vite SPA with TanStack Router and org-scoped URLs                                                    | Accepted                            | 2026-11-12 |
-| [0004](0004-contracts-first-zod-schemas.md)                            | Contracts-first shared Zod schemas                                                                   | Accepted                            | 2026-11-12 |
-| [0005](0005-provider-agnostic-naming-adapter-seams.md)                 | Provider-agnostic naming with adapter seams                                                          | Accepted                            | 2026-11-12 |
-| [0006](0006-tenant-ready-schema-with-rls.md)                           | Tenant-ready schema: `org_id` everywhere and Postgres RLS                                            | Accepted                            | 2026-11-12 |
-| [0007](0007-drizzle-for-data-access.md)                                | Drizzle for data access and migrations                                                               | Accepted                            | 2026-11-12 |
-| [0008](0008-better-auth-in-process.md)                                 | better-auth in process for authentication                                                            | Accepted                            | 2026-11-12 |
-| [0009](0009-temporal-for-durable-work.md)                              | Temporal for the run lifecycle and background work                                                   | Accepted, partly superseded by 0043 | 2026-11-12 |
-| [0010](0010-one-kubernetes-job-per-run.md)                             | One Kubernetes Job per run as the sandbox                                                            | Accepted                            | 2026-11-11 |
-| [0011](0011-interactive-claude-code-in-tmux.md)                        | Claude Code interactive in tmux with bypass permissions                                              | Accepted                            | 2026-11-11 |
-| [0012](0012-credentials-in-kubernetes-secrets.md)                      | Agent credentials in Kubernetes Secrets, never in Postgres                                           | Accepted                            | 2026-11-11 |
-| [0013](0013-webhook-and-polling-intake.md)                             | Webhook and polling intake feeding one router                                                        | Accepted                            | 2026-11-11 |
-| [0014](0014-terminal-over-websocket-exec-relay.md)                     | Terminal: xterm.js over a WebSocket relayed to `pods/exec`                                           | Accepted                            | 2026-11-11 |
-| [0015](0015-live-updates-over-sse.md)                                  | Live run updates over SSE fed by Postgres NOTIFY                                                     | Accepted                            | 2026-11-12 |
-| [0016](0016-qa-on-separate-k3s-in-shared-podman.md)                    | QA on a separate k3s container in the Mac mini's shared Podman machine                               | Accepted                            | 2026-11-12 |
-| [0017](0017-helm-chart-delivered-by-flux.md)                           | One Helm chart delivered by Flux from OCI release bundles                                            | Accepted                            | 2026-11-12 |
-| [0018](0018-portable-app-layer-target-contracts.md)                    | Portable app layer: targets supply capabilities behind fixed names                                   | Accepted                            | 2026-11-12 |
-| [0019](0019-repo-setup-and-approved-store-plugins.md)                  | Repo setup script and plugins from approved stores only                                              | Accepted                            | 2026-11-13 |
-| [0020](0020-agent-status-protocol.md)                                  | Agent-neutral status protocol with per-agent adapters and declared outcomes                          | Proposed                            | 2026-11-14 |
-| [0021](0021-run-time-limit-7-days-with-token-refresh.md)               | Run time limit up to 7 days, with the workspace token refreshed in the pod                           | Proposed                            | 2026-11-15 |
-| [0022](0022-pause-and-resume-runs-on-a-per-run-volume.md)              | Pause idle runs and resume them on a per-run volume                                                  | Accepted, partly superseded by 0043 | 2026-11-15 |
-| [0023](0023-runner-entrypoint-owns-the-end-of-a-run-pod.md)            | The runner entrypoint owns the end of a run pod                                                      | Accepted                            | 2026-11-16 |
-| [0024](0024-transient-cluster-errors-never-end-a-run.md)               | Transient cluster errors never end a run                                                             | Accepted                            | 2026-11-17 |
-| [0025](0025-setup-test-pod-deleted-when-the-result-is-recorded.md)     | A setup test's pod is deleted as soon as its result is recorded                                      | Accepted                            | 2026-11-18 |
-| [0026](0026-agent-adapters-for-models-and-endpoint.md)                 | Agent adapters own the model list, the model and the API address                                     | Accepted                            | 2026-11-19 |
-| [0027](0027-agent-neutral-transcript-protocol.md)                      | Agent-neutral transcript protocol with per-agent adapters                                            | Accepted                            | 2026-11-19 |
-| [0028](0028-offset-pagination-for-data-lists.md)                       | Data lists use offset pages with a total                                                             | Proposed                            | 2026-11-19 |
-| [0029](0029-unexpected-pod-ends-resume-automatically.md)               | Unexpected pod ends resume automatically, up to a per-agent limit                                    | Accepted                            | 2026-11-20 |
-| [0030](0030-finish-after-reopen-keeps-the-session.md)                  | Finish after Re-open keeps the session until its original deadline                                   | Accepted                            | 2026-11-20 |
-| [0031](0031-scoped-rbac-roles-assignments.md)                          | Scoped RBAC with roles, assignments and invitation-only sign-up                                      | Accepted                            | 2026-11-21 |
-| [0032](0032-reopened-session-keeps-the-result.md)                      | A reopened session keeps the run's result                                                            | Accepted                            | 2026-11-21 |
-| [0033](0033-live-pr-state-through-the-board-adapter.md)                | Live PR state through the board adapter                                                              | Accepted                            | 2026-11-21 |
-| [0034](0034-bot-trigger-owner-from-linked-issue.md)                    | A bot trigger on a PR takes its owner from the PR's linked issue                                     | Proposed                            | 2026-11-21 |
-| [0035](0035-per-request-org-check-and-auth-allow-list.md)              | Per-request org check and the /auth allow-list                                                       | Accepted                            | 2026-11-21 |
-| [0036](0036-rbac-permissions-roles-scope.md)                           | RBAC has three dimensions: permissions, roles and scope                                              | Accepted                            | 2026-11-22 |
-| [0037](0037-platform-admins-in-database.md)                            | Platform admins are stored in the database and seeded by hand                                        | Accepted                            | 2026-11-22 |
-| [0038](0038-suspended-orgs-refused-at-guard-intake-and-first-start.md) | Suspended orgs are refused at the tenant guard, the intake and the first start of a run              | Accepted                            | 2026-11-23 |
-| [0038](0038-project-env-vars-and-secrets.md)                           | Project environment variables and secrets are injected into workspace pods                           | Accepted                            | 2026-11-23 |
-| [0039](0039-per-org-connections-and-webhook-fan-out.md)                | Per-org connection ownership and webhook fan-out to every matching project                           | Accepted                            | 2026-11-24 |
-| [0040](0040-usage-wire-line-price-source-and-price-snapshots.md)       | Agent-neutral usage wire line, a pluggable price-source adapter and a price snapshot per usage entry | Accepted                            | 2026-11-24 |
-| [0041](0041-multiple-agent-configurations-per-project.md)              | A project holds several named agent configurations, one default                                      | Accepted                            | 2026-11-25 |
-| [0042](0042-answer-agent-question-from-the-ticket.md)                  | Answer an agent's question from the ticket with a reserved `/reply` comment                          | Accepted                            | 2026-11-30 |
-| [0043](0043-hierarchical-resource-gate.md)                             | One platform-wide gate admits runs against hierarchical CPU and RAM limits                           | Accepted                            | 2026-12-01 |
-| [0044](0044-platform-org-allocations-table.md)                         | Org allocations live in a platform table without `org_id`                                            | Accepted                            | 2026-12-01 |
-| [0045](0045-provider-plugin-sdk-and-independent-plugin-packages.md)    | Provider plugin SDK and independent plugin packages, with the Jira and Trello paper review           | Accepted                            | 2026-12-04 |
-| [0046](0046-runner-tools-installed-at-pod-start.md)                    | Runner tools installed at pod start                                                                  | Accepted                            | 2026-12-04 |
-| [0047](0047-sign-in-separate-from-linked-accounts-and-connections.md)  | Sign-in is separate from linked accounts and connections                                             | Accepted                            | 2026-12-05 |
-| [0048](0048-platform-prompt-templates-outside-rls.md)                  | Platform prompt templates live in a table without `org_id`, snapshotted per run at intake            | Accepted                            | 2026-12-05 |
-| [0049](0049-shared-skill-store-and-agent-symlinks.md)                  | Skills are stored once in `.agent/skills`; each agent's folder holds a symlink to it                 | Accepted                            | 2026-12-07 |
-| [0050](0050-trigger-mode-per-side-and-on-demand-webhooks.md)           | Trigger mode per side, exclusive, Polling by default; webhooks registered on demand per target       | Accepted                            | 2026-12-08 |
-| [0051](0051-provider-user-mapping-replaces-account-linking.md)         | Provider-user mapping replaces account linking                                                       | Accepted                            | 2026-12-08 |
-| [0052](0052-project-scoped-connections.md)                             | Project-scoped connections and per-project GitHub Apps                                               | Accepted                            | 2026-12-09 |
-| [0053](0053-manual-webhook-configuration.md)                           | Manual webhook configuration; "ready" means configured                                               | Accepted                            | 2026-12-11 |
-| [0054](0054-managed-provider-webhooks.md)                              | Managed provider webhooks and per-connection Trello credentials                                      | Accepted                            | 2026-12-12 |
+| ADR                                               | Topic                                    | Covers                                                                      |
+| ------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------- |
+| [0100](0100-system-architecture-and-layering.md)  | System architecture and layering         | Packages, dependency direction, runtime, contracts, naming, list paging     |
+| [0101](0101-web-app.md)                           | Web app                                  | Routing, shell, API access, rendering untrusted text                        |
+| [0102](0102-tenancy-and-data-access.md)           | Tenancy and data access                  | Orgs in the database, RLS, `withOrg`, definer functions, migrations         |
+| [0103](0103-identity-sign-in-and-orgs.md)         | Identity, sign-in and organizations      | Sign-in, sessions, org membership, invitations, platform admins, suspension |
+| [0104](0104-access-control-rbac.md)               | Access control (RBAC)                    | Permissions, roles, scopes, guard order, route access, audit                |
+| [0105](0105-provider-plugins-and-connections.md)  | Provider plugins and connections         | Plugin SDK, connections, credentials, provider users                        |
+| [0106](0106-ticket-intake-and-triggers.md)        | Ticket intake and triggers               | Webhooks, polling, who may start a run, replies, PR state                   |
+| [0107](0107-run-sandbox-and-secrets.md)           | Run sandbox and secrets                  | Kubernetes Job, volumes, secrets, tokens, the runner                        |
+| [0108](0108-run-lifecycle.md)                     | Run lifecycle                            | Temporal workflows, statuses, park, resume, finish                          |
+| [0109](0109-capacity-and-admission.md)            | Capacity and admission                   | Resource pool, org and project limits, queueing                             |
+| [0110](0110-live-view-terminal-sse-transcript.md) | Live view: terminal, updates, transcript | WebSocket terminal, server-sent events, transcript lines                    |
+| [0111](0111-agents-models-prompts-usage.md)       | Agents, models, prompts and usage        | Agent kinds and configs, rules, prompt templates, cost                      |
+| [0112](0112-skills-store-and-writes.md)           | Skills store and writes                  | Where skills live and how they are written to the repo                      |
+| [0113](0113-build-ci-and-deployment.md)           | Build, CI and deployment                 | Images, CI gates, coverage, platform settings, planned infrastructure       |
 
-The specs these ADRs come from were marked "draft for review" when written; the
-ADRs are recorded as Accepted because implementation has started on them (the
-workspace and contracts commits on `main`).
+## When to write or change an ADR
+
+Change an ADR when your change alters what it states, in the same PR. Add a new file only for a topic no ADR covers. A topic needs one when a choice:
+
+- picks or replaces a framework, library, datastore, queue, protocol or hosting platform that more than one module depends on;
+- sets a cross-cutting rule that code must follow (naming, tenancy, secrets, security boundaries, the shape of a contract);
+- changes how runs are isolated, triggered, observed or delivered;
+- would be expensive to reverse (data model, URL scheme, packaging, deployment).
+
+Not needed for local refactors, bug fixes, UI copy or choices contained in one module.
+
+## Rules
+
+- **Rewrite in place.** Replace the old rule with the new one. No amendment logs and no superseding files; git keeps the history.
+- **Verify against the code** on your branch and update `Last verified`.
+- **No short-term documents.** Never link or cite specs or plans. Cite code paths, other ADRs, issues and PRs.
+- **Numbers are never reused.** Copy [`0000-template.md`](0000-template.md), name the file `NNNN-kebab-title.md` with the next free number, and add it to the index.
+- **Status** is `Accepted` or `Deprecated` (no longer applies and nothing replaced it).
+
+## Old numbers
+
+The first ADRs (0001–0054) were merged into the topics above. Applied migrations and older issues still cite those numbers.
+
+| Old                   | Was about                           | Now in                                                                                                                  |
+| --------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 0001                  | pnpm + Turborepo                    | [0100](0100-system-architecture-and-layering.md)                                                                        |
+| 0002                  | NestJS on Fastify                   | [0100](0100-system-architecture-and-layering.md)                                                                        |
+| 0003                  | Vite SPA, org URLs                  | [0101](0101-web-app.md)                                                                                                 |
+| 0004                  | Contracts-first Zod                 | [0100](0100-system-architecture-and-layering.md)                                                                        |
+| 0005                  | Provider-agnostic naming            | [0100](0100-system-architecture-and-layering.md); [0105](0105-provider-plugins-and-connections.md)                      |
+| 0006                  | org_id + RLS                        | [0102](0102-tenancy-and-data-access.md); [0103](0103-identity-sign-in-and-orgs.md)                                      |
+| 0007                  | Drizzle                             | [0102](0102-tenancy-and-data-access.md)                                                                                 |
+| 0008                  | better-auth                         | [0103](0103-identity-sign-in-and-orgs.md)                                                                               |
+| 0009                  | Temporal                            | [0108](0108-run-lifecycle.md)                                                                                           |
+| 0010                  | Job per run                         | [0107](0107-run-sandbox-and-secrets.md)                                                                                 |
+| 0011                  | Claude in tmux                      | [0107](0107-run-sandbox-and-secrets.md)                                                                                 |
+| 0012                  | Credentials in Secrets              | [0107](0107-run-sandbox-and-secrets.md)                                                                                 |
+| 0013                  | Webhook + polling intake            | [0106](0106-ticket-intake-and-triggers.md)                                                                              |
+| 0014                  | Terminal relay                      | [0110](0110-live-view-terminal-sse-transcript.md)                                                                       |
+| 0015                  | SSE + NOTIFY                        | [0110](0110-live-view-terminal-sse-transcript.md)                                                                       |
+| 0016                  | QA k3s on Mac mini                  | [0113](0113-build-ci-and-deployment.md); [0109](0109-capacity-and-admission.md)                                         |
+| 0017                  | Helm + Flux                         | [0113](0113-build-ci-and-deployment.md)                                                                                 |
+| 0018                  | Portable app layer                  | [0113](0113-build-ci-and-deployment.md)                                                                                 |
+| 0019                  | Setup script + approved plugins     | [0107](0107-run-sandbox-and-secrets.md)                                                                                 |
+| 0020                  | Status protocol                     | [0108](0108-run-lifecycle.md)                                                                                           |
+| 0021                  | 7-day limit, token refresh          | [0108](0108-run-lifecycle.md); [0107](0107-run-sandbox-and-secrets.md)                                                  |
+| 0022                  | Pause/resume, per-run volume        | [0108](0108-run-lifecycle.md); [0107](0107-run-sandbox-and-secrets.md)                                                  |
+| 0023                  | Entrypoint owns pod end             | [0108](0108-run-lifecycle.md)                                                                                           |
+| 0024                  | Transient errors                    | [0108](0108-run-lifecycle.md)                                                                                           |
+| 0025                  | Setup-test pod deleted              | [0108](0108-run-lifecycle.md)                                                                                           |
+| 0026                  | Agent adapters                      | [0111](0111-agents-models-prompts-usage.md)                                                                             |
+| 0027                  | Transcript protocol                 | [0110](0110-live-view-terminal-sse-transcript.md)                                                                       |
+| 0028                  | Offset pagination                   | [0100](0100-system-architecture-and-layering.md); [0101](0101-web-app.md)                                               |
+| 0029                  | Auto-resume                         | [0108](0108-run-lifecycle.md)                                                                                           |
+| 0030                  | Finish after reopen (pre-0032 runs) | [0108](0108-run-lifecycle.md)                                                                                           |
+| 0031                  | Scoped RBAC, invite-only            | [0104](0104-access-control-rbac.md); [0103](0103-identity-sign-in-and-orgs.md)                                          |
+| 0032                  | Reopen keeps result                 | [0108](0108-run-lifecycle.md)                                                                                           |
+| 0033                  | Live PR state                       | [0106](0106-ticket-intake-and-triggers.md)                                                                              |
+| 0034                  | Bot trigger owner                   | [0106](0106-ticket-intake-and-triggers.md)                                                                              |
+| 0035                  | Per-request org check               | [0103](0103-identity-sign-in-and-orgs.md)                                                                               |
+| 0036                  | RBAC model                          | [0104](0104-access-control-rbac.md) (whole)                                                                             |
+| 0037                  | Platform admins                     | [0103](0103-identity-sign-in-and-orgs.md); [0102](0102-tenancy-and-data-access.md); [0104](0104-access-control-rbac.md) |
+| 0038 (suspended orgs) | Suspended orgs                      | [0103](0103-identity-sign-in-and-orgs.md)                                                                               |
+| 0038 (env vars)       | Project env vars and secrets        | [0107](0107-run-sandbox-and-secrets.md)                                                                                 |
+| 0039                  | Per-org connections, fan-out        | [0106](0106-ticket-intake-and-triggers.md); [0105](0105-provider-plugins-and-connections.md)                            |
+| 0040                  | Usage, prices                       | [0111](0111-agents-models-prompts-usage.md); [0102](0102-tenancy-and-data-access.md)                                    |
+| 0041                  | Several agent configs               | [0111](0111-agents-models-prompts-usage.md)                                                                             |
+| 0042                  | `/reply`                            | [0106](0106-ticket-intake-and-triggers.md)                                                                              |
+| 0043                  | Resource gate                       | [0109](0109-capacity-and-admission.md) (whole)                                                                          |
+| 0044                  | Org allocations table               | [0102](0102-tenancy-and-data-access.md); [0109](0109-capacity-and-admission.md)                                         |
+| 0045                  | Plugin SDK                          | [0105](0105-provider-plugins-and-connections.md); [0100](0100-system-architecture-and-layering.md)                      |
+| 0046                  | Runner tools at pod start           | [0107](0107-run-sandbox-and-secrets.md)                                                                                 |
+| 0047                  | Sign-in vs connections              | [0103](0103-identity-sign-in-and-orgs.md); [0105](0105-provider-plugins-and-connections.md)                             |
+| 0048                  | Platform prompt templates           | [0111](0111-agents-models-prompts-usage.md); [0102](0102-tenancy-and-data-access.md)                                    |
+| 0049                  | Skill store + symlinks              | [0112](0112-skills-store-and-writes.md)                                                                                 |
+| 0050                  | Trigger mode per side               | [0106](0106-ticket-intake-and-triggers.md)                                                                              |
+| 0051                  | Provider-user mapping               | [0105](0105-provider-plugins-and-connections.md); [0103](0103-identity-sign-in-and-orgs.md)                             |
+| 0052                  | Project-scoped connections          | [0105](0105-provider-plugins-and-connections.md)                                                                        |
+| 0053                  | Manual webhook config               | [0106](0106-ticket-intake-and-triggers.md)                                                                              |
+| 0054                  | Managed webhooks, Trello creds      | [0106](0106-ticket-intake-and-triggers.md); [0105](0105-provider-plugins-and-connections.md); [0101](0101-web-app.md)   |

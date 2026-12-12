@@ -1,39 +1,25 @@
-# NNNN. Title in the imperative or as the chosen option
+# NNNN. Topic name
 
-- Status: Proposed | Accepted | Superseded by [NNNN](NNNN-kebab-title.md) | Deprecated
-- Date: YYYY-MM-DD
-- Source: the spec, plan or doc where the decision was made (with section)
+- Status: Accepted
+- Last verified: YYYY-MM-DD against <short commit sha>
+- Replaces: none
 
-## Context
+## Scope
 
-What forces are at play: the problem, the constraints, the roadmap pressure.
-State facts, not the answer.
+What this ADR covers and what it does not, with links to sibling ADRs.
 
 ## Decision
 
-The choice, in one or two sentences, then the specifics that make it concrete
-(names, boundaries, rules that code must follow).
+The current rules, one bullet each, with MUST / MUST NOT where code has to follow them. Each bullet ends with its code anchor as a repo path, without line numbers.
 
-## Alternatives considered
+## Why
 
-| Alternative | Why rejected                          |
-| ----------- | ------------------------------------- |
-| Option A    | Reason, as recorded in the source doc |
-| Option B    | Reason                                |
+Short rationale. A rejected alternative gets one line, only while it still guides new work.
 
-If the source gives no alternatives, say so explicitly rather than inventing them.
+## Consequences and known gaps
 
-## Consequences
+Accepted risks, limits and places where the code falls short today.
 
-### Positive
+## Related
 
-- What becomes easier or safer.
-
-### Negative
-
-- What becomes harder, what it costs, what risk is accepted.
-
-## Links
-
-- [Source doc](../path/to/source.md) §N
-- Related ADRs: [NNNN](NNNN-kebab-title.md)
+Other ADRs, issues and PRs. Never specs or plans.

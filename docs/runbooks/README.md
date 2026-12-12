@@ -32,7 +32,7 @@ A runbook says **how to do one task**. Write it as numbered steps with commands 
 | `agentdesk-capacity.md` _(planned)_          | Measure memory peaks during real runs; tune limits                                                 |
 | `agentdesk-teardown.md` _(planned)_          | Remove the QA install without touching neighbouring workloads                                      |
 
-The planned ops runbooks are defined in §9.1 of the [infra spec](../superpowers/specs/2026-11-12-infra-design.md).
+The planned ops runbooks are not written yet. Planned deployment is described in [ADR-0113](../adr/0113-build-ci-and-deployment.md).
 
 ## Quick reference
 

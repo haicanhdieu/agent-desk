@@ -1,0 +1,83 @@
+# 0107. Run sandbox and secrets
+
+- Status: Accepted
+- Last verified: 2026-12-12 against 94898edd
+- Replaces: ADR-0010, ADR-0011, ADR-0012, ADR-0019, ADR-0021 (token part), ADR-0022 (volume part), ADR-0038 (project env vars and secrets), ADR-0046 (old numbers, for search)
+
+## Scope
+
+What a run pod is, what it holds and how credentials reach it: the Job and its hardening, the per-run volume, the Secrets, the workspace token, the runner image and its start phases, and redaction. When a pod is started, parked, resumed or ended is in [0108](0108-run-lifecycle.md); admission and pod size in [0109](0109-capacity-and-admission.md); the terminal and transcript in [0110](0110-live-view-terminal-sse-transcript.md); agent kinds, models and prompts in [0111](0111-agents-models-prompts-usage.md); deployment wiring in [0113](0113-build-ci-and-deployment.md).
+
+## Access
+
+All project level; `packages/contracts/src/route-access.ts`. Tenant data touched: the project's env rows, its setup script, its agents and their credential Secrets.
+
+| Route                                             | Permission                   |
+| ------------------------------------------------- | ---------------------------- |
+| Agent credential write                            | `secret:update`              |
+| Project env list; plain vars create, edit, remove | `setup:read`; `setup:update` |
+| Project secrets create, edit, remove              | `secret:update`              |
+| Setup script read; write                          | `setup:read`; `setup:update` |
+| Start or end a setup test                         | `setup:test`                 |
+
+## Decision
+
+### Job and pod
+
+- Every pod start is one Kubernetes Job `run-{runId}` (one pod, container `agent`) in `RUNS_NAMESPACE` (default `agentdesk-runs`), labelled `agentdesk/run-id`, `agentdesk/project-id` and `agentdesk/org-id`. A resume makes a new Job of the same name. `packages/core/src/kube/job-spec.ts`, `packages/core/src/kube/gateway.ts`
+- All sandbox Jobs (runs and setup tests) MUST be built by the one `podJob` function, so their pod shape cannot drift. `packages/core/src/kube/job-spec.ts`
+- Pod hardening: uid, gid and fsGroup 10001, `runAsNonRoot`, `RuntimeDefault` seccomp, all capabilities dropped, no privilege escalation, `automountServiceAccountToken: false`, `enableServiceLinks: false`, `restartPolicy: Never`. `packages/core/src/kube/job-spec.ts`
+- `backoffLimit: 0`; `activeDeadlineSeconds` is the pod's time allowance + 120 s (a backstop to the workflow's timer); `ttlSecondsAfterFinished: 3600`. `packages/core/src/kube/job-spec.ts`
+- Untrusted text (the prompt, setup script, refs, project values, model) MUST reach the pod only as env `value:` fields, never in a command line. Every `$` in a plain value is doubled so the kubelet does not expand `$(NAME)`. `packages/core/src/kube/job-spec.ts`
+- Optional node selector, tolerations and runtime class come from `RUN_POD_*` config. `packages/core/src/config.ts`
+
+### Volume
+
+- A run's workspace and agent home live on a per-run PVC `run-{runId}` (ReadWriteOnce, size `RUN_POD_WORKSPACE_SIZE_LIMIT`, default 4Gi), mounted at `/workspace` (repo in `/workspace/repo`, `HOME=/workspace/home`). It outlives each pod so a parked run can resume. `apps/worker/src/activities/run.activities.impl.ts`, `packages/core/src/kube/job-spec.ts`
+- The claim uses `RUN_VOLUME_STORAGE_CLASS`. Production config refuses to start without it, since the cluster default can retain deleted data; dev falls back to the default class. `packages/core/src/config.ts`
+- Setup-test pods use an `emptyDir` workspace with the same size limit. A small in-memory `emptyDir` at `/run/agentdesk` holds the runner's stop, exit and attach files. `packages/core/src/kube/job-spec.ts`
+
+### Secrets
+
+- The agent credential is stored through the `SecretStore` as `org-{orgId}-agent-{agentId}`; each project secret entry as `org-{orgId}-env-{entryId}`. Both live in `APP_NAMESPACE`. Postgres MUST hold only names and metadata (`agents.credential_secret_name`, type, updated-at; env rows with kind and name), never a value. The worker derives the Secret names from ids rather than reading the column. `packages/core/src/secrets/secret-store.ts`, `packages/db/src/schema/app.ts`
+- Deleting a project, agent or env entry deletes its Secret(s) through the `SecretStore` (after the database delete; a failure is only logged). `apps/api/src/projects/projects.service.ts`, `apps/api/src/agents/agents.service.ts`, `apps/api/src/setup/project-env.service.ts`
+- Per pod the worker writes a Secret `run-{runId}` (setup tests: `setup-test-{id}`) in the run namespace holding `REPO_CLONE_URL` (no credential in it), `workspace-token`, the credential keys and the project secret values. `apps/worker/src/activities/run.activities.impl.ts`
+- The Job MUST NOT use `envFrom`. The repo URL, credential keys and project secrets become env only through `secretKeyRef`; the workspace token is mounted as a file (mode 0440, group-readable) and is never an env var. `packages/core/src/kube/job-spec.ts`
+- Project env rows are authoritative and are read at each pod creation, so a save reaches only pods created after it. Plain values go into the Job env in clear; secret values go into the Secret. `apps/worker/src/activities/project-env.ts`
+- A project env name that clashes with a platform name, a reserved name or another entry fails the run non-retryably, naming the variable only. `packages/contracts/src/schemas/env.ts`, `packages/core/src/kube/job-spec.ts`
+- Secret values, tokens and the setup script MUST NOT enter workflow history, logs, events, errors, the `audit_log`, ticket comments or API responses; they stay inside the activity that reads them. `apps/worker/src/activities/run.activities.impl.ts`
+
+### Workspace token
+
+- The workspace token is minted inside the activity by the code plugin and written only to the Secret. The run workflow refreshes it with `replaceSecretData` at 75% of its remaining life (at least 60 s; 2700 s when the plugin gives no expiry). A failed refresh retries every 60 s, then every 300 s, and never ends the run. `apps/worker/src/workflows/token-refresh.ts`, `apps/worker/src/workflows/run.workflow.ts`
+- In the pod, a git credential helper (answering only for `AGENTDESK_GIT_HOST`) and the `gh` and `agentdesk-tool` wrappers read the token file on every call, so a rotated token is used at once. Setup-test tokens are not refreshed. `images/runner/git-credential-agentdesk`, `images/runner/bin/gh`, `images/runner/bin/agentdesk-tool`
+
+### Runner
+
+- The entrypoint starts the agent CLI in a detached tmux session `agent` through `agentdesk-session`. Claude runs with `--permission-mode bypassPermissions` and Codex with `--dangerously-bypass-approvals-and-sandbox`, because the pod is the sandbox. Network and Pod Security controls for the run namespace are provided by the platform, not by this repo. `images/runner/entrypoint.sh`, `images/runner/agents/claude/commands.sh`, `images/runner/agents/codex/commands.sh`
+- Status hooks are installed as managed settings (`/etc/claude-code`, `/etc/codex`, an OpenCode plugin), so repo config cannot disable them. `images/runner/Dockerfile`, `images/runner/agents/claude/managed-settings.json`, `images/runner/agents/codex/managed-config.toml`, `images/runner/agents/opencode/prepare.sh`
+- The entrypoint owns the pod's end: `agentdesk-end` only creates a stop file, and the entrypoint saves the scrollback, kills tmux and prints one end line. `images/runner/bin/agentdesk-end`, `images/runner/entrypoint.sh`
+- Fresh start phases, in order: clone and checkout, approved-store plugins, runner tools, setup script, then the agent. A resume skips all of them and needs a saved session on the volume (exit 79 otherwise). `images/runner/entrypoint.sh`
+- Plugins install only from stores named in `RUN_PLUGIN_MARKETPLACES`, from the configured source, never a repo-supplied one. `select-plugins.mjs` parses the repo settings as JSON with strict slugs; values reach `claude` as argv under `timeout 120`; a failure only warns. `images/runner/select-plugins.mjs`, `images/runner/entrypoint.sh`
+- Runner tools come only from the code connection's plugin, re-validated in `buildRunJob` (name, version, https URL, sha256, `tokenEnv`) and passed as `AGENTDESK_RUNNER_TOOLS`. Any install failure prints `agentdesk: tool <name> failed` and exits 86. Setup tests get no tools. `packages/core/src/kube/job-spec.ts`, `images/runner/install-tools.mjs`
+- The setup script is written to a file and run as `bash <file>` under the operator setting `RUN_SETUP_TIMEOUT_SECONDS` (max 3300, default 600; passed to the pod as `SETUP_TIMEOUT_SECONDS`), with its process group killed afterwards; output is prefixed `setup| `. A failure exits 78 in a run. `images/runner/entrypoint.sh`, `packages/core/src/config.ts`
+
+### Redaction
+
+- Stored run output, notes, transcripts, the final prompt, comments and errors are redacted with: every value in the run Secret (except the credential version marker), the agent credential (and the values inside a pasted JSON credential), built-in token patterns, PEM private keys and the token shapes plugins declare. Values shorter than 6 characters are not used, so shorter project secrets are refused. `packages/core/src/redact.ts`, `apps/worker/src/activities/run.activities.impl.ts`
+- During a run the list is re-read every 30 s; first-read values plus the 8 most recent new ones are kept. `apps/worker/src/activities/follow-core.ts`
+
+## Why
+
+A fresh pod per start bounds time, memory and disk, and cancel is a Job delete. The volume keeps the session across pods. Keeping secrets in Kubernetes Secrets means a database dump or an RLS bug cannot leak them. A token refreshed in place lets a run of up to 7 days outlive a provider's token lifetime. Rejected: one long-lived token (providers cap it at one hour); chaining pods (loses the session).
+
+## Consequences and known gaps
+
+- Plain project values are stored and shown in clear and are not redacted.
+- The built-in redaction patterns name GitHub token prefixes in core, outside a plugin.
+- Plugin installs, tool downloads and clones need egress to GitHub and artifact hosts.
+- OpenCode's own approvals are not switched off; a permission prompt is reported as `needs_input approval`.
+
+## Related
+
+[0108](0108-run-lifecycle.md), [0109](0109-capacity-and-admission.md), [0110](0110-live-view-terminal-sse-transcript.md), [0111](0111-agents-models-prompts-usage.md), [0113](0113-build-ci-and-deployment.md). Issues #34, #176, #399.

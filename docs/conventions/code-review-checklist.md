@@ -12,7 +12,7 @@ What a reviewer checks on every PR, how to label review comments, and how author
 
 ## Correctness
 
-- [ ] **Does what the spec says:** behavior matches the linked spec or issue, including the failure cases it lists.
+- [ ] **Does what was asked:** behavior matches the linked issue and the topic ADR, including the failure cases it lists.
 - [ ] **Edge cases:** empty, null, duplicate, very large, concurrent, and out-of-order inputs are handled.
 - [ ] **Errors:** failures are handled or propagated with context, never swallowed; no empty `catch`.
 - [ ] **Idempotency:** webhook, poll, workflow activity, and outbox code is safe to run twice (dedupe keys, unique constraints, `outbox` records).
@@ -92,8 +92,8 @@ What a reviewer checks on every PR, how to label review comments, and how author
 ## Naming
 
 - [ ] **Provider-agnostic:** no `github_*` or other provider names in tables, columns, routes, contracts, modules, or UI concepts; use generic terms (`connections`, `repo_path`, `ticket_ref`, `inbound_events`).
-- [ ] **Web names no provider:** no provider name, flow or wording in `apps/web`; provider texts come from manifest data and the web branches on data, never on a provider id ([ADR-0054](../adr/0054-managed-provider-webhooks.md)).
-- [ ] **Adapters hold the specifics:** provider details (HMAC header names, installation tokens, PR refs, ETag polling) live only in that provider's `BoardAdapter` or `CodeHostAdapter`.
+- [ ] **Web names no provider:** no provider name, flow or wording in `apps/web`; provider texts come from manifest data and the web branches on data, never on a provider id ([ADR-0101](../adr/0101-web-app.md)).
+- [ ] **Adapters hold the specifics:** provider details (HMAC header names, installation tokens, PR refs, ETag polling) live only in that provider's plugin (`plugins/<provider>/`, behind `BoardPart`, `CodePart` and the other SDK parts).
 - [ ] **Domain vocabulary:** names match the specs (run, rule, skill, agent, project, connection, ticket); no new synonyms.
 - [ ] **Clear names:** units in names, booleans read as predicates, no abbreviations a newcomer must guess. See [typescript.md](typescript.md).
 
@@ -110,7 +110,7 @@ What a reviewer checks on every PR, how to label review comments, and how author
 ## Docs/ADR
 
 - [ ] **Spec current:** the linked spec or plan matches what was built; deviations are amended in the same PR.
-- [ ] **ADR when required:** costly-to-reverse decisions have an ADR in `docs/adr/` (see [git-workflow.md](git-workflow.md) section 4).
+- [ ] **ADR when required:** a costly-to-reverse decision updates its topic ADR in `docs/adr/` in place (see [git-workflow.md](git-workflow.md) section 4).
 - [ ] **Runbooks:** new env vars, commands, or operational steps are documented; `.env.example` updated.
 - [ ] **Comments explain why:** comments state reasons and constraints, not what the code already says; no stale TODOs without an issue.
 

@@ -94,7 +94,7 @@ Added after the pass above, so `parity.mjs` then found 26 boards (30 with worksp
 
 ## Workspace setup and plugins (prototype states, now in Storybook)
 
-Spec: `docs/superpowers/specs/2026-11-13-workspace-setup-and-plugins-design.md`. Four new boards, so `parity.mjs` finds 30.
+Decisions: [ADR-0107](../docs/adr/0107-run-sandbox-and-secrets.md). Four new boards, so `parity.mjs` finds 30.
 Not yet run through `parity.mjs`; side by side in a browser only.
 
 - DeskSetup (1440x900): Desk tab "Workspace setup" (nav item between Routing rules and Agent & settings, also added to the
@@ -112,7 +112,7 @@ Not yet run through `parity.mjs`; side by side in a browser only.
 
 ## Rule custom prompt (prototype states, now in Storybook)
 
-Spec: `docs/superpowers/specs/2026-11-13-rule-custom-prompt-design.md`. Four new boards, so `parity.mjs` finds 34
+Decisions: [ADR-0111](../docs/adr/0111-agents-models-prompts-usage.md). Four new boards, so `parity.mjs` finds 34
 (the script now also maps SetupWorkspace, RunSetupFailed, DeskSetup and DeskSetupTest, which it was missing).
 Copy must match exactly.
 
@@ -148,7 +148,7 @@ Copy must match exactly.
 
 ## Org onboarding: Projects and sign-in boards
 
-Spec: `docs/superpowers/specs/2026-11-21-org-onboarding-design.md` (UI and Storybook). Twelve boards added, so `parity.mjs`
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Twelve boards added, so `parity.mjs`
 finds 91: ProjectsChecklist, ProjectsChecklistDone, ProjectsChecklistError, ProjectsChecklistLoading, ProjectsEmptyChecklist,
 ProjectsEmptyNoCreate, ProjectsMember, ProjectsNoAccess, ProjectsOrgSwitchAdmin, ProjectsOrgSwitchOpen, ProjectsSwitching,
 SignInNoInvitation.
@@ -166,7 +166,7 @@ SignInNoInvitation.
 
 ## Org onboarding: welcome page boards
 
-Spec: `docs/superpowers/specs/2026-11-21-org-onboarding-design.md` (UI and Storybook). Six boards added, so `parity.mjs`
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Six boards added, so `parity.mjs`
 finds 97: MyInvitations, MyInvitationsAccepting, MyInvitationsEmpty, MyInvitationsEmptyPlatformAdmin, MyInvitationsError,
 MyInvitationsLoading.
 
@@ -178,7 +178,7 @@ MyInvitationsLoading.
 
 ## Org onboarding: invitation link page boards
 
-Spec: `docs/superpowers/specs/2026-11-21-org-onboarding-design.md` (UI and Storybook). Twelve boards added, so `parity.mjs`
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Twelve boards added, so `parity.mjs`
 finds 109: InvitationAccept, InvitationAcceptAccepted, InvitationAcceptAccepting, InvitationAcceptDeclineConfirm,
 InvitationAcceptDeclined, InvitationAcceptDeclining, InvitationAcceptError, InvitationAcceptExpired,
 InvitationAcceptExpiredInviterDeleted, InvitationAcceptLoading, InvitationAcceptNotAvailable, InvitationAcceptRevoked.
@@ -193,7 +193,7 @@ InvitationAcceptExpiredInviterDeleted, InvitationAcceptLoading, InvitationAccept
 
 ## Org onboarding: org Invitations page list boards
 
-Spec: `docs/superpowers/specs/2026-11-21-org-onboarding-design.md` (UI and Storybook). Twelve boards added, so `parity.mjs`
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Twelve boards added, so `parity.mjs`
 finds 121: OrgInvitations, OrgInvitationsAll, OrgInvitationsEmpty, OrgInvitationsEmptyAll, OrgInvitationsEmptyFiltered,
 OrgInvitationsError, OrgInvitationsFiltered, OrgInvitationsForbidden, OrgInvitationsLoading, OrgInvitationsPaged,
 OrgInvitationsRowMenu, OrgInvitationsRowMenuExpired.
@@ -207,7 +207,7 @@ OrgInvitationsRowMenu, OrgInvitationsRowMenuExpired.
 
 ## Org onboarding: org Invitations page action boards
 
-Spec: `docs/superpowers/specs/2026-11-21-org-onboarding-design.md` (UI and Storybook). Fifteen boards added, so `parity.mjs`
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Fifteen boards added, so `parity.mjs`
 finds 136: OrgInvitationsCopyFailed, OrgInvitationsCreated, OrgInvitationsInvite, OrgInvitationsInviteFieldError,
 OrgInvitationsInviteFormError, OrgInvitationsInviteProjectAdmin, OrgInvitationsInviteProjects, OrgInvitationsInviteSaving,
 OrgInvitationsInviteTabSwitched, OrgInvitationsLinkCopied, OrgInvitationsRenewed, OrgInvitationsResendConflict,
@@ -222,7 +222,7 @@ OrgInvitationsResending, OrgInvitationsRevokeConfirm, OrgInvitationsRevoked.
 
 ## Org onboarding: create-org form boards
 
-Spec: `docs/superpowers/specs/2026-11-21-org-onboarding-design.md` (UI and Storybook). Eleven boards added, so `parity.mjs`
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Eleven boards added, so `parity.mjs`
 finds 147: CreateOrg, CreateOrgCreated, CreateOrgError, CreateOrgFieldErrors, CreateOrgForbidden, CreateOrgInvitationFailed,
 CreateOrgRetrying, CreateOrgSaving, CreateOrgSlugAuto, CreateOrgSlugEdited, CreateOrgSlugTaken.
 
@@ -235,7 +235,7 @@ CreateOrgRetrying, CreateOrgSaving, CreateOrgSlugAuto, CreateOrgSlugEdited, Crea
 
 ## Org tenant admin: Projects and setup under the app bar
 
-Spec: `docs/superpowers/specs/2026-11-22-org-tenant-admin-design.md` (UI and Storybook, navigation Option A). Two boards
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook, navigation Option A). Two boards
 added, so `parity.mjs` finds 149: ProjectsChecklistDoneSettings, ProjectsEmptyChecklistSettings.
 
 - Projects, ProjectsEmpty, Setup1, Setup1Polling, Setup1PollingOk, Setup2, SetupWorkspace, Setup3, Setup4, SetupReady,
@@ -249,7 +249,7 @@ added, so `parity.mjs` finds 149: ProjectsChecklistDoneSettings, ProjectsEmptyCh
 
 ## Org tenant admin: Invitations inside the settings layout
 
-Spec: `docs/superpowers/specs/2026-11-22-org-tenant-admin-design.md` (UI and Storybook, Invitations). Two boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook, Invitations). Two boards added, so
 `parity.mjs` finds 151: OrgInvitationsSettings, OrgInvitationsSettingsProjectAdmin. Their boards already draw the Option A bar
 and the side menu (owner: all four tabs; project admin: Invitations only), so they have no header drift.
 
@@ -269,7 +269,7 @@ and the side menu (owner: all four tabs; project admin: Invitations only), so th
 
 ## Org tenant admin: Members list boards
 
-Spec: `docs/superpowers/specs/2026-11-22-org-tenant-admin-design.md` (UI and Storybook, Members). Ten boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook, Members). Ten boards added, so
 `parity.mjs` finds 161: OrgMembers, OrgMembersAdmin, OrgMembersPaged, OrgMembersEmpty, OrgMembersLoading, OrgMembersError,
 OrgMembersForbidden, OrgMembersRowMenu, OrgMembersRowMenuSelf, OrgMembersBusy (`Screens/OrgSettings`). Their boards already draw
 the Option A bar and the side menu, so they have no header drift (Forbidden has no side menu and no Settings tab, as the board).
@@ -284,7 +284,7 @@ the Option A bar and the side menu, so they have no header drift (Forbidden has 
 
 ## Org tenant admin: Runs, run detail, needs-you and Desk under the app bar
 
-Spec: `docs/superpowers/specs/2026-11-22-org-tenant-admin-design.md` (UI and Storybook). No board added (`parity.mjs` still
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). No board added (`parity.mjs` still
 finds the same boards as before). Every story of Runs, RunsProblems, run detail and Desk now draws the new bar, so the header differs from
 the boards on purpose: project level (Runs, RunsProblems, Desk) shows the org crumb and menu, the project crumb, the Runs tab
 with the needs-you count, the Desk tab and the account menu; run detail shows org / project / Runs / Run N with no bell;
@@ -299,7 +299,7 @@ NeedsYou shows the org bar (Projects and Settings tabs, none current). The conte
 
 ## Org tenant admin: Members change role and remove boards
 
-Spec: `docs/superpowers/specs/2026-11-22-org-tenant-admin-design.md` (UI and Storybook, Members). Thirteen boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook, Members). Thirteen boards added, so
 `parity.mjs` finds 174: OrgMembersChangeRole, OrgMembersChangeRoleAdmin, OrgMembersMakeOwner, OrgMembersStepDown,
 OrgMembersChangeRoleSaving, OrgMembersChangeRoleError, OrgMembersLastOwner, OrgMembersRoleChanged, OrgMembersGone,
 OrgMembersRemoveConfirm, OrgMembersRemoving, OrgMembersRemoved, OrgMembersRemoveLastOwner (`Screens/OrgSettings`).
@@ -313,7 +313,7 @@ OrgMembersRemoveConfirm, OrgMembersRemoving, OrgMembersRemoved, OrgMembersRemove
 
 ## Org tenant admin: General boards
 
-Spec: `docs/superpowers/specs/2026-11-22-org-tenant-admin-design.md` (UI and Storybook, General). Nine boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook, General). Nine boards added, so
 `parity.mjs` finds 183: OrgGeneral, OrgGeneralSaving, OrgGeneralSaved, OrgGeneralFieldErrors, OrgGeneralNameTooLong,
 OrgGeneralSlugTaken, OrgGeneralSlugConfirm, OrgGeneralFormError, OrgGeneralForbidden (`Screens/OrgSettings`). The boards were
 missing from `canvas.json`; their entries (and order) are added after the Members boards.
@@ -328,7 +328,7 @@ missing from `canvas.json`; their entries (and order) are added after the Member
 
 ## Org tenant admin: Audit log boards
 
-Spec: `docs/superpowers/specs/2026-11-22-org-tenant-admin-design.md` (UI and Storybook, Audit). Six boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook, Audit). Six boards added, so
 `parity.mjs` finds 189: OrgAudit, OrgAuditPaged, OrgAuditEmpty, OrgAuditLoading, OrgAuditError, OrgAuditForbidden
 (`Screens/OrgSettings`). The boards were missing from `canvas.json`; their entries (and order) are added after the General boards.
 
@@ -342,7 +342,7 @@ Spec: `docs/superpowers/specs/2026-11-22-org-tenant-admin-design.md` (UI and Sto
 
 ## Platform admin: Platform admins boards
 
-Spec: `docs/superpowers/specs/2026-11-23-platform-admin-dashboard-design.md` (UI and Storybook). Sixteen boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Sixteen boards added, so
 `parity.mjs` finds 205: PlatformAdmins, PlatformAdminsLoading, PlatformAdminsEmpty, PlatformAdminsError, PlatformAdminsForbidden,
 PlatformAdminsPaged, PlatformAdminsAdd, PlatformAdminsAddError, PlatformAdminsAddFieldErrors, PlatformAdminsAddSaving,
 PlatformAdminsRevokeConfirm, PlatformAdminsRevokeSelf, PlatformAdminsRevoking, PlatformAdminsLastAdmin (`Screens/Platform`),
@@ -362,7 +362,7 @@ were missing from `canvas.json`; their entries (and order) are added after the A
 
 ## Platform admin: Organizations directory boards
 
-Spec: `docs/superpowers/specs/2026-11-23-platform-admin-dashboard-design.md` (UI and Storybook). Six boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Six boards added, so
 `parity.mjs` finds 211: PlatformOrgs, PlatformOrgsLoading, PlatformOrgsEmpty, PlatformOrgsEmptyFiltered, PlatformOrgsError and
 PlatformOrgsPaged (`Screens/Platform`). The boards were missing from `canvas.json`; their entries (and order) are added after
 the Platform admins boards.
@@ -380,7 +380,7 @@ the Platform admins boards.
 
 ## Platform admin: org detail Overview, suspend and reactivate boards
 
-Spec: `docs/superpowers/specs/2026-11-23-platform-admin-dashboard-design.md` (UI and Storybook). Ten boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Ten boards added, so
 `parity.mjs` finds 221: PlatformOrgOverview, PlatformOrgOverviewLoading, PlatformOrgOverviewError, PlatformOrgOverviewNotFound,
 PlatformOrgOverviewSuspended, PlatformOrgOverviewSuspendDialog, PlatformOrgOverviewSuspendError, PlatformOrgOverviewSuspendFormError,
 PlatformOrgOverviewSuspendSaving and PlatformOrgOverviewReactivateDialog (`Screens/Platform`). The boards were missing from
@@ -399,7 +399,7 @@ PlatformOrgOverviewSuspendSaving and PlatformOrgOverviewReactivateDialog (`Scree
 
 ## Platform admin: suspended organization boards
 
-Spec: `docs/superpowers/specs/2026-11-23-platform-admin-dashboard-design.md` (UI and Storybook). Four boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Four boards added, so
 `parity.mjs` finds 225: OrgSuspended, OrgSuspendedSwitcher, OrgSuspendedPlatformAdmin (`Screens/Entry`) and
 OrgAuditPlatformSuspend (`Screens/OrgSettings`). The boards were missing from `canvas.json`; their entries are added after the
 Org detail boards.
@@ -416,7 +416,7 @@ Org detail boards.
 
 ## Platform admin: Edit organization boards
 
-Spec: `docs/superpowers/specs/2026-11-23-platform-admin-dashboard-design.md` (UI and Storybook). Seven boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Seven boards added, so
 `coverage.test.ts` counts 269 (the plan's 225 to 232 counted from a stale base of 189; the repo had 262 before this task):
 PlatformOrgEdit, PlatformOrgEditFieldErrors, PlatformOrgEditSlugTaken, PlatformOrgEditSaving, PlatformOrgEditSlugConfirm and
 PlatformOrgEditError (`Screens/Platform`), and OrgAuditPlatformEdit (`Screens/OrgSettings`). The boards were missing from
@@ -453,7 +453,7 @@ PlatformOrgEditError (`Screens/Platform`), and OrgAuditPlatformEdit (`Screens/Or
 
 ## Platform admin: Audit log boards
 
-Spec: `docs/superpowers/specs/2026-11-23-platform-admin-dashboard-design.md` (UI and Storybook). Eight boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Eight boards added, so
 `coverage.test.ts` counts 277 (the plan's 232 to 240 counted from a stale base; the repo had 269 before this task):
 PlatformAudit, PlatformAuditLoading, PlatformAuditEmpty, PlatformAuditEmptyFiltered, PlatformAuditError, PlatformAuditPaged,
 PlatformAuditOrgChip and PlatformAuditOrgChipUnknown (`Screens/Platform`). The boards were missing from `canvas.json`; the
@@ -485,7 +485,7 @@ story `AuditRow/WithNote`.
 
 ## Platform admin: org Projects and Members boards
 
-Spec: `docs/superpowers/specs/2026-11-23-platform-admin-dashboard-design.md` (UI and Storybook). Fourteen boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Fourteen boards added, so
 `coverage.test.ts` counts 291 (277 before this task): PlatformOrgProjects, …Loading, …Empty, …Error, …Paged and PlatformOrgMembers,
 …Loading, …Empty, …Error, …Paged, …RowMenu, …AddAssignment, …RemoveConfirm, …Removing (`Screens/Platform`). The boards were missing
 from `canvas.json`; the entries are added after PlatformAuditOrgChipUnknown (the titles come from `interactive/data/boards.js`).
@@ -502,7 +502,7 @@ from `canvas.json`; the entries are added after PlatformAuditOrgChipUnknown (the
 
 ## Platform admin: org Invitations boards
 
-Spec: `docs/superpowers/specs/2026-11-23-platform-admin-dashboard-design.md` (UI and Storybook). Eight boards added, so
+Decisions: [ADR-0103](../docs/adr/0103-identity-sign-in-and-orgs.md) (UI and Storybook). Eight boards added, so
 `coverage.test.ts` counts 299 (291 before this task): PlatformOrgInvitations, …Loading, …Empty, …Error, …Paged, …Invite, …Resending,
 …CopyFailed (`Screens/Platform`). The boards were missing from `canvas.json`; the entries are added after PlatformOrgMembersRemoving
 (the titles come from `interactive/data/boards.js`).
@@ -520,7 +520,7 @@ Spec: `docs/superpowers/specs/2026-11-23-platform-admin-dashboard-design.md` (UI
 
 ## Project admin space: Desk side menu and DeskAgentProjectAdmin
 
-Spec: `docs/superpowers/specs/2026-11-23-rbac-project-admin-space-design.md` (UI and Storybook). One board added, so
+Decisions: [ADR-0104](../docs/adr/0104-access-control-rbac.md) (UI and Storybook). One board added, so
 `parity.mjs` finds 190: DeskAgentProjectAdmin (`Screens/Desk`), Lee Park as signed-in project admin, no Danger zone.
 
 - Redrawn side menus: the shared `deskFrame` story frame now passes the Members and Audit log links, so every Desk story
@@ -533,7 +533,7 @@ Spec: `docs/superpowers/specs/2026-11-23-rbac-project-admin-space-design.md` (UI
 
 ## Project admin space: project and org Audit log boards
 
-Spec: `docs/superpowers/specs/2026-11-23-rbac-project-admin-space-design.md` (UI and Storybook, Audit log). Nine boards added,
+Decisions: [ADR-0104](../docs/adr/0104-access-control-rbac.md) (UI and Storybook, Audit log). Nine boards added,
 so `parity.mjs` finds 199: DeskAudit, DeskAuditLoading, DeskAuditEmpty, DeskAuditError, DeskAuditPaged,
 DeskAuditInvitationNoEmail, DeskAuditInvitationExpired (`Screens/Desk`), OrgAuditInvitationProjects and
 OrgAuditInvitationNoEmail (`Screens/OrgSettings`). Their `canvas.json` entries sit after DeskAgentProjectAdmin and OrgAuditForbidden.
@@ -652,7 +652,7 @@ item reads "Change access".
 
 ## Sidebar navigation shell: member with no invitations (BR-57)
 
-Spec: `docs/superpowers/specs/2026-11-25-sidebar-navigation-shell-design.md` (BR-57). The member variant of the empty welcome
+Decisions: [ADR-0101](../docs/adr/0101-web-app.md) (BR-57). The member variant of the empty welcome
 page is the story MyInvitationsEmptyMemberText (`Screens/Invitations`), a state of the MyInvitationsEmpty board: the h1
 "No pending invitations" and "No invitations for <email>.", in the same frame, with no Sign out or Create organization.
 
