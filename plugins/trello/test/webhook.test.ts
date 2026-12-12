@@ -55,7 +55,7 @@ interface Hook {
 }
 
 /** A tiny stateful Trello: webhooks live in memory, every call is recorded. */
-function adminOf(opts: { postStatus?: number; listStatus?: number; deleteStatus?: number } = {}): {
+function adminOf(opts: { postStatus?: number; listStatus?: number; deleteStatus?: number; racedHook?: boolean } = {}): {
   admin: WebhookAdminPart;
   calls: Call[];
   hooks: Hook[];
@@ -72,8 +72,11 @@ function adminOf(opts: { postStatus?: number; listStatus?: number; deleteStatus?
       return Promise.resolve(json(opts.listStatus ?? 200, opts.listStatus ? {} : hooks));
     }
     if (method === 'POST' && url.endsWith('/webhooks')) {
-      if (opts.postStatus) return Promise.resolve(json(opts.postStatus, 'invalid URL'));
       const b = body as { callbackURL: string; idModel: string };
+      // A concurrent create won the race: its hook exists by the time this POST is refused.
+      if (opts.racedHook)
+        hooks.push({ id: '6021c0ffee0123456789a999', callbackURL: b.callbackURL, idModel: b.idModel });
+      if (opts.postStatus) return Promise.resolve(json(opts.postStatus, 'invalid URL'));
       const hook: Hook = { id: `6021c0ffee0123456789a${String(hooks.length + 100)}`, ...b };
       hooks.push(hook);
       return Promise.resolve(json(200, { ...createdFixture, ...hook }));
@@ -182,6 +185,14 @@ describe('webhookAdmin.create', () => {
       code: 'conflict',
       reason: 'webhook_unreachable',
     });
+  });
+
+  it('a 400 caused by a concurrent create reuses the hook that won', async () => {
+    const { admin, hooks } = adminOf({ postStatus: 400, racedHook: true });
+    await expect(admin.create(ctx, { url: CALLBACK, path: BOARD })).resolves.toEqual({
+      id: '6021c0ffee0123456789a999',
+    });
+    expect(hooks).toHaveLength(1);
   });
 
   it('surfaces a rate limit as the existing rate-limited reason', async () => {

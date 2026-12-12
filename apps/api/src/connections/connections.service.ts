@@ -637,7 +637,14 @@ export class ConnectionsService {
     // still stored, outside the transaction: a slow provider must not hold the project row lock or a pooled
     // connection. Best effort, so a provider that fails never keeps the person from disconnecting.
     if (this.host.isManagedWebhook(row.provider)) {
-      const credential = (await this.secrets.get(connectionSecretName(orgId, connectionId))) ?? {};
+      // A failed secret read is an empty credential (as in removeAll): the sides are already cleared, so a throw here
+      // would skip the schedule update and a retry would not repeat it.
+      let credential: Record<string, string> = {};
+      try {
+        credential = (await this.secrets.get(connectionSecretName(orgId, connectionId))) ?? {};
+      } catch (e) {
+        this.logger.warn(`connection secret read failed orgId=${orgId} connectionId=${connectionId} code=${codeOf(e)}`);
+      }
       await this.managed.removeAll(orgId, connectionId, credential);
     }
     try {
@@ -697,8 +704,10 @@ export class ConnectionsService {
 
   /**
    * Saves a completed connect: the row (created, refreshed, or kept and re-activated on a reconnect), its credential
-   * in the SecretStore, and polling sides that were paused for a revoked token. A connect creates no webhook secret and
-   * calls no provider about hooks (ADR-0053): the person configures the webhook by hand, and a reconnect keeps that.
+   * in the SecretStore, and polling sides that were paused for a revoked token. A connect creates no webhook and no
+   * webhook secret of its own (ADR-0053): the person configures one later, by hand or, for a managed provider (ADR-0054),
+   * with Configure webhook. A reconnect keeps that configuration, except that a managed provider's webhooks made with an
+   * old credential are removed first (below).
    */
   private async save(i: {
     orgId: string;
@@ -783,7 +792,6 @@ export class ConnectionsService {
   }
 
   /** Marks the webhook configured on the first save; later saves keep the first time. */
-
   private async markWebhookConfigured(orgId: string, projectId: string, connectionId: string): Promise<void> {
     // The first save keeps its time: saving again (the same or a new secret) changes nothing here.
     await withOrg(this.db, orgId, (tx) =>

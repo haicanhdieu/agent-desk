@@ -1053,6 +1053,25 @@ describe('managed webhooks on connect, disconnect and reconnect', () => {
       }
     });
 
+    it('still disconnects, and re-syncs the schedules, when the secret read throws', async () => {
+      const c = await buildCast('cn-mw-disc-secret');
+      const m = await managed(c);
+      await withHook(c, m);
+      const name = connectionSecretName(c.orgId, m.id);
+      const realGet = t.secrets.get.bind(t.secrets);
+      const get = vi.spyOn(t.secrets, 'get').mockImplementation((n: string) => {
+        if (n === name) return Promise.reject(new Error('kubernetes api unavailable'));
+        return realGet(n);
+      });
+      try {
+        expect((await api('DELETE', `${base(c.p1)}/connections/${m.id}`, c.owner)).statusCode).toBe(204);
+      } finally {
+        get.mockRestore();
+      }
+      expect(await listOf(c.owner, c.p1)).toEqual([]);
+      expect(await modeOf(c)).toBe('polling');
+    });
+
     it('removes nothing when a run in progress refuses it', async () => {
       const c = await buildCast('cn-mw-disc-run');
       const m = await managed(c);

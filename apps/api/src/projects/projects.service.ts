@@ -901,6 +901,7 @@ export class ProjectsService {
     return true;
   }
 
+  /** A provider call whose plugin is gone answers 409; every other failure is the host's own mapped error. */
   async update(org: OrgContext, projectId: string, body: UpdateProjectRequest): Promise<ProjectDto> {
     // The sides the body names are checked first, outside any transaction (provider calls): access, ownership, capability.
     const targets: SideTargets =

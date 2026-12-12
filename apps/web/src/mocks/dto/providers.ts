@@ -119,6 +119,11 @@ const jira: ProviderDto = {
   docsUrl: null,
 };
 
+/**
+ * Trello as the unmanaged flow (a key, a token, and a webhook the person creates by hand). The real manifest is managed
+ * (key, secret, token; the desk creates the webhook): that one is `trelloManaged` below, which the managed-webhook
+ * scenarios use. This one stays so the manual flow keeps a fixture.
+ */
 const trello: ProviderDto = {
   id: 'trello',
   displayName: 'Trello',

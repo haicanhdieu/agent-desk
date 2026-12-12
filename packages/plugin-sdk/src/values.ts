@@ -44,7 +44,7 @@ export const CompletedConnectionSchema = z.object({
   credential: CredentialSchema,
   actingAs: z.object({ login: z.string() }).nullable(),
   manageUrl: z.string().nullable(),
-  webhookSecret: z.string().min(1).optional(),
+  webhookSecret: z.string().min(16).optional(),
   displayValues: z.array(z.object({ label: z.string().min(1).max(40), value: z.string().max(200) })).optional(),
 });
 export type CompletedConnection = z.infer<typeof CompletedConnectionSchema>;
