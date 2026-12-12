@@ -264,9 +264,11 @@ export function webhookReadyOf(connectionId: string | null): { ready: boolean; r
 /** The provider's webhook values for a connection, as its plugin declares them (the URL is the mock's own). */
 function webhookSetupOf(row: ConnectionRow): WebhookConfigurationDto {
   const setup = providerOf(row.provider)?.webhookSetup ?? null;
+  const url = `https://agentdesk.example.test/webhooks/${row.provider}/${row.orgId}/${row.id}`;
   return {
-    url: `https://agentdesk.example.test/webhooks/${row.provider}/${row.orgId}/${row.id}`,
-    values: setup?.values ?? [],
+    url,
+    // As the API: the Webhook URL is the first of `values`, then the plugin's own values.
+    values: [{ label: 'Webhook URL', value: url }, ...(setup?.values ?? [])],
     steps: setup?.steps ?? [],
     usesSecret: setup?.usesSecret ?? true,
     configured: row.webhook.configured,
