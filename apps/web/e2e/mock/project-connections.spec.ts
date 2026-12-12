@@ -1048,32 +1048,22 @@ test.describe('BR-5: an empty or short secret', () => {
 });
 
 test.describe('BR-19: Trello shows the API steps', () => {
-  const trello = providerFixtures.find((p) => p.id === 'trello');
-
-  test('BR-19: the dialog lists the steps with placeholders for the key and token, and has no secret field, and Save works', async ({
+  test('BR-19: the Trello dialog shows the managed body with no API steps and no secret field, and Create webhook works', async ({
     page,
   }) => {
-    const setup = trello?.webhookSetup;
-    if (!setup) throw new Error('the mock Trello plugin has no webhook setup');
-    // The Trello connection is in the mock store, so the Save PUT is answered as configured.
-    await setProjectConnectionsScenario(page, 'webhook-trello');
-    const saves = countSaves(page);
+    // The API steps are removed (spec Trello copy): Agent Desk creates the webhook itself.
+    await setProjectConnectionsScenario(page, 'managed-board');
+    await useManagedWebhook(page, {});
     await openConnections(page);
     const dialog = await openWebhookDialog(page, rowOf(page, 'Trello'), 'Trello');
 
-    for (const step of setup.steps) await expect(dialog.getByText(step, { exact: true })).toBeVisible();
-    // The key and the token are placeholders only: the dialog never asks for or shows real ones.
-    await expect(dialog.getByText(/key=<your key>/)).toBeVisible();
-    await expect(dialog.getByText(/tokens\/<your token>\/webhooks/)).toBeVisible();
-    await expect(
-      dialog.getByText('Replace <your key> and <your token> with your own; never paste them into Agent Desk.'),
-    ).toBeVisible();
+    await expect(dialog.getByText('Not created', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/key=<your key>/)).toHaveCount(0);
+    await expect(dialog.getByText(/tokens\/<your token>\/webhooks/)).toHaveCount(0);
+    await expect(dialog.getByText(/Replace <your key> and <your token>/)).toHaveCount(0);
     await expect(dialog.getByRole('textbox')).toHaveCount(0);
     await expect(dialog.getByLabel('Webhook secret')).toHaveCount(0);
-    // Without a secret the dialog still offers Save: it marks the webhook configured (a Trello connection can become ready).
-    await expect(dialog.getByRole('button', { name: 'Close' })).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(dialog).toHaveCount(0);
-    expect(saves.count()).toBe(1);
+    await dialog.getByRole('button', { name: 'Create webhook' }).click();
+    await expect(dialog.getByText('Active on Trello', { exact: true })).toBeVisible();
   });
 });

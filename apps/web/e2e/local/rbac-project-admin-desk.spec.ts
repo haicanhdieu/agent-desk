@@ -5,6 +5,7 @@ import { ConnectionDto, ProjectDto } from '@agentdesk/contracts';
 import {
   API,
   FAKE_BOARD_SITE,
+  configureFakeWebhook,
   createBareProject,
   createProjectWith,
   deleteFakeManagedHook,
@@ -185,7 +186,7 @@ test('TC-22.3 A changes the Workspace setup of P1, saves it, and the change show
 test('TC-22.4 A changes the trigger mode of P1 to Polling, and Polling shows after a reload', async () => {
   const { a, o, p1, slug } = cast;
   const mode = (): ReturnType<Page['getByRole']> =>
-    a.page.getByRole('radiogroup', { name: 'Trigger mode' }).getByRole('radio', { name: 'Polling' });
+    a.page.getByRole('radiogroup', { name: 'Board trigger mode', exact: true }).getByRole('radio', { name: 'Polling' });
   try {
     await openAgent(a.page, slug, p1, 'github');
     await expect(mode()).toHaveAttribute('aria-checked', 'false');
@@ -270,7 +271,7 @@ async function hookPaths(who: Actor, externalId: string): Promise<string[]> {
  * A project on Polling in the cast's org, made by the owner on a connection of its own (a random fake account), so the
  * hooks the fake provider holds for it are this project's alone.
  */
-async function pollingProject(c: Cast): Promise<{ id: string; externalId: string }> {
+async function pollingProject(c: Cast): Promise<{ id: string; connectionId: string; externalId: string }> {
   // A pasted-token connection delivers webhooks per target (it registers a hook on the provider); an app install
   // delivers at app level and registers none. Its external id is made from the token, so the hooks are this project's alone.
   const token = `fake-secret-${randomBytes(6).toString('hex')}`;
@@ -288,7 +289,11 @@ async function pollingProject(c: Cast): Promise<{ id: string; externalId: string
     repository: { connection: code, path: REPO_NEW },
     board: { connection: code, path: REPO_NEW },
   });
-  return { id: projectId, externalId: `fake-token-${createHash('sha1').update(token).digest('hex').slice(0, 8)}` };
+  return {
+    id: projectId,
+    connectionId: code.id,
+    externalId: `fake-token-${createHash('sha1').update(token).digest('hex').slice(0, 8)}`,
+  };
 }
 
 async function expectUntouched(c: Cast, p: { id: string; externalId: string }): Promise<void> {
@@ -374,15 +379,14 @@ test('TC-14.2 a user of another org sends the same PATCH with the id of a projec
 test('TC-14.3 the same admin of P1 sends PATCH triggerMode webhook for their own project and gets 200 with its hook only', async () => {
   const own = await pollingProject(cast);
   await grant(cast.pa, cast.orgId, cast.a.userId, 'admin', { type: 'project', projectId: own.id });
+  // Webhook is accepted only on a connection whose webhook is configured (BR-11, ADR-0053).
+  await configureFakeWebhook(cast.o.api, own.id, { id: own.connectionId });
 
   const res = await cast.a.api.patch(`/api/projects/${own.id}`, { data: WEBHOOK });
   expect(res.status(), await res.text()).toBe(200);
 
-  // The hook is added for this project's repository only (its own connection holds no other path).
-  await expect
-    .poll(() => hookPaths(cast.o, own.externalId), {
-      message: 'the hook of the changed project appears',
-      timeout: 30_000,
-    })
-    .toEqual([REPO_NEW]);
+  // The change is this project's own and no hook is created for it or for any other path (ADR-0053: a Webhook save
+  // calls no provider; the hook is made with Configure webhook).
+  expect(ProjectDto.parse(await res.json()).triggerMode).toBe('webhook');
+  expect(await hookPaths(cast.o, own.externalId), 'a Webhook save creates no hook').toEqual([]);
 });
