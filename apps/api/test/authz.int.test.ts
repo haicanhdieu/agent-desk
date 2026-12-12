@@ -769,7 +769,7 @@ type HttpKey = Exclude<RouteKey, TerminalKey>;
 const TERMINAL_ROWS: TerminalKey[] = ['runs.terminal', 'setupTests.terminal'];
 
 /**
- * What each caller must get from a route, written from the spec's route table (never read back from `routeAccess`).
+ * What each caller must get from a route, written from a route table of its own (never read back from `routeAccess`).
  * `none` is a member of the org with no assignment, `viewer` an org-wide viewer, `pa` a platform admin with no
  * membership anywhere. `'stream'` is a Server-Sent-Events route the viewer may open: it answers 200 and stays open.
  */

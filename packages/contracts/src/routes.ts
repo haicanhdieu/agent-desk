@@ -170,7 +170,7 @@ export const routes = {
   providers: {
     list: { method: 'GET', path: '/api/providers', response: z.array(ProviderDto) },
   },
-  /** A project's own connections; every route is guarded at project level (ADR-0036, amended by ADR-0052). */
+  /** A project's own connections; every route is guarded at project level (ADR-0104, ADR-0105). */
   projectConnections: {
     list: {
       method: 'GET',

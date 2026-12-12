@@ -1,4 +1,4 @@
-// Installs the CLI tools the connection plugins declare (ADR 0046). Fresh start only, before the agent runs.
+// Installs the CLI tools the connection plugins declare (ADR 0107). Fresh start only, before the agent runs.
 // Input: AGENTDESK_RUNNER_TOOLS, JSON [{name, version, tokenEnv, artifacts: [{arch, url, sha256}]}], validated again
 // here (the control plane already did). For each tool: pick the artifact for `uname -m`, download it to a temp file,
 // check its sha256, extract the binary named <name> into $HOME/.agentdesk/tools/<name>/, record the token variable

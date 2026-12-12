@@ -1,0 +1,95 @@
+# 0106. Ticket intake and triggers
+
+- Status: Accepted
+- Last verified: 2026-12-12 against 94898edd
+- Replaces: ADR-0013, ADR-0033, ADR-0034, ADR-0039, ADR-0042, ADR-0050, ADR-0053, ADR-0054 (webhook side)
+
+## Scope
+
+How a ticket or change-request comment becomes a run, or an answer to a waiting run. Covers webhook and polling intake, dedupe, trigger modes, webhook setup, who may trigger, `/reply`, what a run freezes at intake, and live PR state. Plugin parts, connections and provider-user mappings are in [0105](0105-provider-plugins-and-connections.md). The run after it is queued is in [0108](0108-run-lifecycle.md).
+
+## Decision
+
+**Intake**
+
+- Webhook and polling MUST feed the one `processTicketEvent`, so routing, authorization, guards and dedupe do not depend on the channel. `packages/core/src/intake/process-ticket-event.ts`
+- The real webhook route is `POST /webhooks/:provider/:orgId/:connectionId`. It is public, with no session. `apps/api/src/intake/webhooks.controller.ts`
+  - Before the signature check, it reads only the SecretStore (webhook secret and credential), never Postgres. A plugin then compares in constant time.
+  - A missing secret or a bad signature answers 401. A plugin that declares `usesSecret: false` is instead given a null secret when none is stored.
+  - After verifying, it loads the connection. An unknown connection or a provider mismatch answers 404. The event's `externalId` MUST equal the connection's (otherwise 401).
+  - The event is routed only to the connection's owner project in that org.
+- `POST /webhooks/:provider` (the deployment-wide route) is legacy and for development only. It verifies with a null secret, which only the fake plugin accepts (with `FAKE_WEBHOOK_SECRET`). New plugins MUST reject a null secret; real deliveries use only the per-connection route. `plugins/fake/src/webhook.ts`
+- `HEAD` on both routes answers 200 for any installed provider with a webhook part, and reads nothing. Trello probes the callback this way. `apps/api/src/intake/webhooks.controller.ts`
+- `resolve_project(provider, external_id, path, side)` is a `SECURITY DEFINER` function. It returns only projects whose connection on that side is owned by the project. `packages/db/migrations/0066_resolve_project_owner_guard.sql`
+- Board-to-code fallback: a board-side event with `ticketKind: 'pr'` that matches no project is retried on the code side. This happens because GitHub reports PR comments on the board side. `packages/core/src/intake/process-ticket-event.ts`
+- Each matched project is handled in its own `withOrg` transaction. A failure in one does not stop the others. The first error is rethrown afterwards, so the sender retries. The reply is the first `run_created` (202), else the first project's outcome. A suspended org answers `ignored`. `packages/core/src/intake/process-ticket-event.ts`, `apps/api/src/intake/webhooks.controller.ts`
+- Before a project can take an event, it needs a code connection, and a board event needs a board. Next, if either connection of the side needs a reconnect or has lost its plugin, the event is `ignored_connection`. In a mixed project, an issue from the code host is `ignored_target`. `packages/core/src/intake/process-ticket-event.ts`
+- Before the routing transaction, the ticket is prefetched with a 5 s timeout, but only for an event that looks runnable. A human trigger resolves its owner first, so an untrusted commenter never makes the desk call the provider. `packages/core/src/intake/process-ticket-event.ts`
+
+**Dedupe**
+
+- `inbound_events` is unique on (org, provider, delivery id, project). For deliveries with no org, a partial unique key on (provider, delivery id) applies. `packages/db/src/schema/app.ts`
+- `runs` is unique on (project, trigger_comment_id), so a comment seen by both channels starts at most one run. `packages/db/src/schema/app.ts`
+- A per-comment advisory lock (`projectId:commentId`) serialises deliveries of the same comment. `packages/core/src/intake/process-ticket-event.ts`
+- A queued run that has no workflow is started by the outbox sweep after 30 s. `packages/core/src/intake/sweep.ts`
+
+**Trigger mode**
+
+- Each side (board, code) has its own mode, `webhook` or `polling`, and its own interval (300, 600, 900 or 1800 s). The modes are exclusive. A webhook delivery to a Polling side is recorded as `ignored_side_polling`. `packages/contracts/src/enums.ts`, `packages/core/src/intake/process-ticket-event.ts`
+- Defaults: both sides start Polling. Create uses 600 s for both sides. Clearing the board resets it to Polling at 300 s, and clearing the code side resets it to Polling at 600 s. `apps/api/src/projects/projects.service.ts`
+- When one connection serves both sides, both sides MUST have the same mode and interval (400 otherwise). A DB check enforces the equal mode. Such a project is polled once, as the board. `apps/api/src/projects/projects.service.ts`, `packages/db/src/schema/app.ts`
+- Polling is one Temporal Schedule per project, `poll-{projectId}`. It runs at the smallest polling interval with overlap `SKIP`, and polls only the sides that are due. `apps/api/src/projects/project-schedules.ts`
+- A poll uses the stored `since`/ETag cursor. A rate limit pauses until the reset time, a revoked token pauses the side with a visible reason, and other errors back off. A board paused for a revoked token does not stop the code side. `apps/worker/src/activities/poll.activity.ts`
+
+**Webhook readiness**
+
+- A connection is webhook-ready when the plugin takes webhooks, declares `webhookSetup`, and passes `deploymentReady`, and `connections.webhook_configured_at` is set. `packages/core/src/providers/trigger-modes.ts`
+- Switching a side to Webhook on a connection that is not ready answers 400 `webhook_not_configured`. Leaving Webhook is always allowed. Intake never reads the ready flag. `apps/api/src/projects/projects.service.ts`
+- Manual setup is for every provider without `webhookSetup.managed` (GitHub, GitLab, Jira, the fake code provider). `GET`/`PUT .../connections/:connectionId/webhook-configuration` (project `connection:create`) shows the URL and values and stores the secret, and the reply never includes the secret. Saving Webhook makes no provider call. `apps/api/src/connections/connections.service.ts`
+- Managed setup is only for providers with `webhookSetup.managed` (Trello, the fake board). Agent Desk creates and removes the hook through `webhookAdmin` with `POST /api/projects/:projectId/webhooks` and `DELETE .../webhooks/:webhookId` (project `connection:create`). `PUT webhook-configuration` answers 409 for these providers. Removing the hook, changing the board or changing the key or token sets the board to Polling. Connecting creates no webhook, and creating a webhook never switches the mode. A reconnect with a new key or token removes the old webhooks first. `apps/api/src/connections/connections.service.ts`, `apps/api/src/connections/managed-webhooks.service.ts`, `apps/api/src/connections/connections.controller.ts`
+
+**Who may trigger**
+
+- The router order is: parse the command, then check the author, then resolve the owner, then match the rule, then guards (labels, max runs, active run). `packages/core/src/router/route-event.ts`
+- An author passes if it is the desk's bot (matched by login against `BOT_NAME`) or if `authorTrusted` is true. GitHub trusts an `author_association` of `OWNER`, `MEMBER` or `COLLABORATOR`. GitLab checks for the Developer role. Jira and Trello trust every commenter. A new plugin MUST report a unique, unchangeable author login for bot matching. `packages/core/src/router/route-event.ts`, `plugins/github/src/webhook.ts`
+- For a human, the owner is the provider-user mapping of (the side's connection, `authorId`). If there is no `authorId` or no mapping, the outcome is `ignored_owner_unlinked`. `packages/core/src/access/run-owner.ts`
+- For a bot comment, the owner comes from the origin run, found in this order. `packages/core/src/access/run-owner.ts`
+  1. The latest-started, owned issue run on the PR's linked issues (finished or not).
+  2. Else the single run on the ticket that was live when the comment was made.
+  3. Else the single run in the project that was live when the comment was made.
+  4. If none of these gives one origin, the outcome is `ignored_owner_unlinked`, and one fixed-text notice is posted on the ticket.
+- The owner MUST hold `run:create` on the project, otherwise the outcome is `ignored_owner_not_permitted`. Every failure is an ignored outcome (fail closed). `packages/core/src/access/run-owner.ts`
+
+**Reply**
+
+- `reply` is a reserved rule command. A comment whose first line starts with `/reply` is routed before rules. `packages/contracts/src/schemas/rules.ts`, `packages/core/src/router/parse-reply.ts`
+- The reply order is: not the bot, not empty, trusted author, mapped user, then exactly one waiting run on this project, ticket and side. Waiting means idle, or paused with an unexpired session, with the question started before the comment. Last, `run:update` (`own`/`any`) against the run owner. `packages/core/src/intake/route-reply.ts`
+- After commit, intake sends the Temporal update `replyRun` with update id `reply-<commentId>`. The reply text is never stored in Postgres. `packages/core/src/intake/deliver-reply.ts`
+
+**Frozen at intake**
+
+- The run row freezes these values: agent and agent name, model, effort, rule, command, skill, rule prompt, platform prompt template, ticket title, URL, labels and kind, PR linked issue refs (normalised, at most 10), checkout ref, args, owner and origin run. `packages/core/src/intake/process-ticket-event.ts`
+
+**PR state**
+
+- `GET /api/projects/:projectId/tickets/pr-states` (`run:read`) reads states live through the project's **code** plugin's `changeRequestStates`. It is never stored. `apps/api/src/tickets/tickets.service.ts`
+- Only refs this project knows from runs or ignored events are looked up. The cache is per project and ref, keeps entries 60 s, holds at most 10,000 entries, and has a 5 s timeout. A failure leaves refs out and is not cached. `apps/api/src/tickets/pr-state-cache.ts`
+- The run list groups PRs under a lead issue, which is the first issue (natural order) with runs among a PR's newest links. `apps/api/src/runs/linked-tickets.ts`
+
+## Why
+
+One pipeline for both channels keeps behaviour the same whether a deployment has a public URL or not. Exclusive per-side modes make it plain which path starts runs. Per-connection routes and secrets let a delivery prove one connection, so a real delivery does not fan out across tenants.
+
+- Rejected: Webhook projects also polling as a safety net (not needed; dedupe would allow it later).
+- Rejected: storing PR state (it goes stale without events).
+
+## Consequences and known gaps
+
+- A Stop or Finish accepted at the same moment as a reply wins. The reply is dropped, though intake has already recorded `reply_delivered`.
+- Leftovers: the `webhook_targets` table and `connections.webhook_reason` are unused. `WebhookCheckWorkflow` is still registered for replay, and its activities do nothing. Hooks made by older code stay at the provider. Deleting a project leaves its managed webhook at Trello. `apps/worker/src/workflows/webhook-check.workflow.ts`, `apps/worker/src/activities/webhook-check.activity.ts`
+- A webhook-ready flag was backfilled for older connections (migration 0069). A connection that predates it and never got a delivery shows not ready until someone saves the dialog.
+
+## Related
+
+- [0102](0102-tenancy-and-data-access.md), [0104](0104-access-control-rbac.md), [0105](0105-provider-plugins-and-connections.md), [0107](0107-run-sandbox-and-secrets.md), [0108](0108-run-lifecycle.md), [0110](0110-live-view-terminal-sse-transcript.md)
+- Issues #202, #242, #278, #434, #465, #469; PRs #209, #210

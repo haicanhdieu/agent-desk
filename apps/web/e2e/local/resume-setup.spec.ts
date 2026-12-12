@@ -11,7 +11,7 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for "Resume setup" on the Projects list (spec 2026-11-25-sidebar-navigation-shell-design.md, BR-77
+ * Local end-to-end for "Resume setup" on the Projects list (ADR-0101, BR-77
  * and BR-78: TC-78.3, TC-77.1, TC-77.3, TC-78.1). Every case signs in as a new owner of its own e2e-<rand> org and
  * creates its own project, so the cases leave nothing shared behind. The project is left on the workspace step: its
  * agent step is saved (a Codex agent with a credential, made through the agent helpers) and the rest is not.

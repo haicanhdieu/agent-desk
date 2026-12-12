@@ -12,7 +12,7 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the platform Organizations directory (spec "E2E requirements": TC-18.2, TC-19.2, TC-20.6,
+ * Local end-to-end for the platform Organizations directory (ADR-0103: TC-18.2, TC-19.2, TC-20.6,
  * TC-21.2). "admin" is `admin@dev.local`, seeded by the local stack start, and is never changed. Every case makes
  * fresh `e2e-<rand>` orgs (orgs cannot be deleted) and finds its rows by searching the fresh slug, never by position
  * or by a global count.

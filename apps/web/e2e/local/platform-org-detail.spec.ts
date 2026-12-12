@@ -14,8 +14,8 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the platform org detail tabs (spec 2026-11-23-platform-admin-dashboard-design.md "E2E
- * requirements": TC-24.3, TC-25.2, TC-27.4, TC-28.3, TC-30.4). Every case makes a fresh `e2e-<rand>` org (orgs cannot be
+ * Local end-to-end for the platform org detail tabs (ADR-0103:
+ * TC-24.3, TC-25.2, TC-27.4, TC-28.3, TC-30.4). Every case makes a fresh `e2e-<rand>` org (orgs cannot be
  * deleted) and fresh users; assignments a case adds are removed and invitations it leaves pending are revoked in
  * `afterEach`, errors swallowed. TC-27.4 goes through the real API and guard: the member's own session is the proof.
  */

@@ -5,7 +5,7 @@ import { REPO_P1, buildCast, disposeCast, watchTerminal, type Actor, type Cast }
 import { freshOrgMember, projectMembersApi } from './project-admin';
 
 /*
- * Local end-to-end for changing and removing project roles (spec "E2E requirements": BR-8, BR-9, BR-10, BR-14, BR-25).
+ * Local end-to-end for changing and removing project roles (ADR-0104: BR-8, BR-9, BR-10, BR-14, BR-25).
  * A is the admin of P1 only, B the member of P1 and P2, C the member of P1, O the owner, V the org viewer, RC is C's
  * run on P1 (`buildCast`); every case runs in a fresh org. The extra person of a case (F) is built inside the case as
  * a member of P2 only, in its own browser context (`freshOrgMember`), and closed in a `finally`. In the cast a dev-login

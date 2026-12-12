@@ -330,7 +330,7 @@ describe('POST /webhooks/:provider', () => {
     const connB = await installFake(t, aliceB);
     const projectB = await sidedProject(aliceB, connB);
     await mapAuthor(aliceB, projectB.projectId, connB, 'alice', await userIdOf(t, 'alice'));
-    // Org B links the same installation and the same repo as org A (ADR-0039).
+    // Org B links the same installation and the same repo as org A (ADR-0106).
     await admin.query('update connections set external_id = $1 where id = $2', [externalId, connB]);
     await admin.query('update projects set repo_path = $1, board_path = $1 where id = $2', [
       repoPath,
@@ -1064,7 +1064,7 @@ describe('run owner by webhook', () => {
   beforeAll(async () => {
     const org = await createOrg(t, 'Owners', 'owners');
     const o = await inviteAndLogin(t, org.id, 'own-o', 'owner', { type: 'org' });
-    // Each project owns its connection (ADR-0052).
+    // Each project owns its connection (ADR-0105).
     const connection = await installFake(t, o);
     const connection2 = await installFake(t, o);
     const p1 = await projectWithRules(o, connection);

@@ -3,7 +3,7 @@ import { INVITATIONS_MOCK_NOW } from '../../src/mocks/dto/invitations';
 import { seedOnboarding, startSignedOut } from './mock';
 
 /*
- * Sign-in message, welcome page and invitee states (spec 2026-11-21-org-onboarding-design.md "E2E requirements":
+ * Sign-in message, welcome page and invitee states (ADR-0103:
  * TC-1.3 to TC-1.5, TC-4.1 to TC-4.3, TC-25.3, TC-25.4, TC-26.4, TC-26.5, TC-37.1, TC-37.2, TC-46.2, TC-52.3, TC-52.5).
  * Each test seeds the case's mock scenario and pins the clock (CLOCK, an hour before INVITATIONS_MOCK_NOW) before its first goto, so the
  * pending invitations (expiring 23 Nov 2026, 14:05) are still pending and the dates are the same on every machine.

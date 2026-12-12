@@ -75,7 +75,7 @@ export function waitReasonOf(raw: string | null): WaitReason | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** Why Cancel, Stop and Finish are refused while a succeeded run's session is reopened (its result is fixed, ADR 0032). */
+/** Why Cancel, Stop and Finish are refused while a succeeded run's session is reopened (its result is fixed, ADR 0108). */
 const REOPENED_ONLY_CLOSE = 'This session is reopened; the run has already succeeded. Close the session instead';
 
 type RunRow = typeof runs.$inferSelect;
@@ -626,7 +626,7 @@ export class RunsService {
 
   /**
    * Close session ends a reopened session: the workflow ends the pod and the run returns to succeeded with its disk kept
-   * for a fresh keep time (ADR 0032). It is the same workflow update as Finish; the run row says which one applies, so
+   * for a fresh keep time (ADR 0108). It is the same workflow update as Finish; the run row says which one applies, so
    * only a reopened run can be closed and a reopened run cannot be finished.
    */
   async closeSession(org: OrgContext, runId: string): Promise<void> {

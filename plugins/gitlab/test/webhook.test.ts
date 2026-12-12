@@ -173,7 +173,7 @@ describe('parseWebhook', () => {
   });
 });
 
-describe('parseWebhook with a connection and its credential (ADR 0045 G1)', () => {
+describe('parseWebhook with a connection and its credential (ADR 0105)', () => {
   const rawBody = raw('note.issue.json');
 
   it('takes externalId from the connection when one is given', async () => {
@@ -275,7 +275,7 @@ describe('parseWebhook with a connection and its credential (ADR 0045 G1)', () =
   });
 });
 
-describe('verifyWebhook with a callback URL and credential (ADR 0045 G1)', () => {
+describe('verifyWebhook with a callback URL and credential (ADR 0105)', () => {
   it('still checks the token, and makes no request, when the new inputs are given', async () => {
     const { fetch: f, sent } = membersFetch(membersReply);
     const part = webhookPart(f);

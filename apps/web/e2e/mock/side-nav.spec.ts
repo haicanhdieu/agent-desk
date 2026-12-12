@@ -78,7 +78,7 @@ test('TC-44.4: a polling-mode project shows "Check now" but no "Send test ping" 
 });
 
 /*
- * Platform pages on the shell (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements": TC-5.1, TC-5.2,
+ * Platform pages on the shell (ADR-0101: TC-5.1, TC-5.2,
  * TC-31.1, TC-31.2, TC-32.1, TC-32.2, TC-33.1 to TC-33.3, TC-34.1, TC-34.2, TC-35.1 to TC-35.3). The local halves are
  * in e2e/local.
  */
@@ -330,7 +330,7 @@ test.describe('BR-35: the platform org menu while the org read loads, fails or f
 });
 
 /*
- * Organization pages on the shell (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements": TC-17.1,
+ * Organization pages on the shell (ADR-0101: TC-17.1,
  * TC-17.2, TC-18.1, TC-18.2, TC-19.1, TC-20.1, TC-20.2, TC-21.1 to TC-21.5). The local halves are in e2e/local.
  * A second `seed*` call before a `goto` replaces the first scenario: the init scripts run in order and the last wins.
  */
@@ -495,7 +495,7 @@ test.describe('BR-21: /o/<org>/settings redirect order', () => {
 });
 
 /*
- * Runs and project configuration pages on the shell (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements":
+ * Runs and project configuration pages on the shell (ADR-0101:
  * TC-4.x, TC-6.4, TC-7.5, TC-7.6, TC-8.6, TC-9.x, TC-10.5, TC-22.x to TC-27.x, TC-44.3). TC-44.2 and TC-44.4 are
  * above, TC-27.1 is in external-links.spec.ts. The local halves, TC-25.3 and the run page step of TC-24.1 are in other
  * tasks. A second `seed*` call before a `goto` replaces the first scenario.
@@ -1598,9 +1598,9 @@ test.describe('The project switcher', () => {
 });
 
 /*
- * The run page on the shell (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements": TC-7.3, TC-23.2,
+ * The run page on the shell (ADR-0101: TC-7.3, TC-23.2,
  * TC-38.x to TC-42.x, TC-44.1, TC-52.1, the run page step of TC-24.1 and Review Focus 5). The local halves are in
- * e2e/local (Task 44). TC-41.4 follows the connection links on the Runs page, where the project's connection problem
+ * e2e/local. TC-41.4 follows the connection links on the Runs page, where the project's connection problem
  * is shown, as MA TC-60.1 and TC-60.2 do.
  */
 const runUrl = (n: number, project = P1) => `/o/${ORG}/p/${project}/runs/${n}`;
@@ -1722,7 +1722,7 @@ test.describe('BR-39: collapse and expand', () => {
     await roundTrip(page, orgPageMenu);
   });
 
-  test('TC-39.3: on a project Desk page the menu goes to the strip and back (the /invitations half waits for Task 24)', async ({
+  test('TC-39.3: on a project Desk page the menu goes to the strip and back (the /invitations half is not covered here)', async ({
     page,
   }) => {
     await page.goto(deskUrl('rules'));
@@ -1735,7 +1735,7 @@ test.describe('BR-39: collapse and expand', () => {
 
   // The mock terminal socket is not observable from the page, so the e2e proves "no reconnect" by the same terminal
   // element, its output and a steady Live label; the connection count (one FakeWebSocket) is proved at the lowest layer,
-  // detail.route.test.tsx "BR-39", and in the local half (Task 44).
+  // detail.route.test.tsx "BR-39", and in the local half.
   test('TC-39.4: on a live run, expanding then collapsing keeps the terminal and its output and shows no reconnect (the socket count: detail.route.test.tsx)', async ({
     page,
   }) => {
@@ -2041,7 +2041,7 @@ test('Review Focus 5: the Cancel run confirm survives a resize across 1024, Keep
 });
 
 /*
- * One chrome and one header on every page (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements": TC-1.1,
+ * One chrome and one header on every page (ADR-0101: TC-1.1,
  * TC-1.2, TC-2.1, TC-2.2, TC-3.1, TC-3.2, TC-6.1 to TC-6.3, TC-7.1, TC-7.2, TC-8.1 to TC-8.4, TC-10.1 to TC-10.4,
  * TC-14.1, TC-14.2, TC-43.1, TC-43.2). TC-6.4, TC-7.5, TC-7.6, TC-8.6 and TC-10.5 are above. The signed-in user is an
  * org owner who is also a platform admin (`platformAdminMemberOrg`), unless a case says otherwise.

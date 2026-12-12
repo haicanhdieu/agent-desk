@@ -64,7 +64,7 @@ export interface ReconcileResult {
 const CREATING = new Set(['queued', 'starting']);
 
 /**
- * Spec §6.5, daily.
+ * Runs daily.
  * (1) Deletes run Jobs (and their Secrets) whose run is final or missing, or whose workflow is closed.
  * (2) Deletes run Secrets whose run is final or missing or whose workflow is closed, and Secrets whose Job is gone
  *     while the run is past `starting` (a leaked token), even when no Job exists.

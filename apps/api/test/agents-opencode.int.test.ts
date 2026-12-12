@@ -172,7 +172,7 @@ describe('opencode credentials file (BR-14, BR-15, BR-68)', () => {
   });
 });
 
-describe('opencode own endpoint and key (BR-14, ADR 0026)', () => {
+describe('opencode own endpoint and key (BR-14, ADR 0111)', () => {
   it('stores the key in the Secret and the address in base_url, and GET shows the address and never the key', async () => {
     const a = await newOpencode();
     expect((await putCred(a.id, { type: 'api_key', value: KEY, baseUrl: ENDPOINT })).statusCode).toBe(200);

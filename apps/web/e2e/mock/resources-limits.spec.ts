@@ -15,8 +15,8 @@ import {
 } from './mock';
 
 /*
- * The project Limits tab and the new-project Agent step (spec 2026-12-01-hierarchical-resource-allocation-design.md
- * "E2E requirements": TC-3.1, TC-4.2, TC-5.1, TC-5.2, TC-8.1 to TC-8.4, TC-9.1 to TC-9.5, TC-27.1, TC-27.3).
+ * The project Limits tab and the new-project Agent step (ADR-0109:
+ * TC-3.1, TC-4.2, TC-5.1, TC-5.2, TC-8.1 to TC-8.4, TC-9.1 to TC-9.5, TC-27.1, TC-27.3).
  *
  * The mock project (invoicer-api, "P1" of the cases) has a runner size of 4 CPU and 16 GB, and its Maximum is 8 CPU and
  * 32 GB (src/mocks/dto/resources.ts). A case that states another Maximum (4 CPU and 8 GB) serves it with `answerJson`;

@@ -5,7 +5,7 @@ import { notFound } from '@tanstack/react-router';
 import { canInvite, orgAccessQuery, toAccess } from './queries';
 
 // Route and screen guards over the session's grants. They only decide what the UI shows: the API is the authority
-// (ADR-0036). Every guard fails closed: grants that are loading, missing or failed to load mean "not allowed".
+// (ADR-0104). Every guard fails closed: grants that are loading, missing or failed to load mean "not allowed".
 
 const forbidden = (): ApiError =>
   new ApiError({ status: 403, type: 'forbidden', title: 'Forbidden', detail: 'Not allowed for your role here' });
@@ -34,7 +34,7 @@ export async function requirePermission(
 }
 
 /**
- * For a project page's `beforeLoad`, in the ADR-0036 guard order: a permission the caller holds nowhere in the org is
+ * For a project page's `beforeLoad`, in the ADR-0104 guard order: a permission the caller holds nowhere in the org is
  * Forbidden (before the project is looked at); a project the caller's grants do not reach is not found (BR-3: nothing
  * of it shows); a reachable project without the permission is Forbidden.
  */

@@ -12,7 +12,7 @@ import { isFinal } from './map';
 import { clearPendingAction } from './pending';
 import { runStatsKey, runsKey, runsQueries, type RunCore, type RunList } from './queries';
 
-// Applying realtime messages (spec §5.1, §5.2) to the Query cache. Both streams patch through `applyRunStatus`, which
+// Applying realtime messages to the Query cache. Both streams patch through `applyRunStatus`, which
 // is idempotent: the run stream and the project stream deliver the same status change, and the second one finds the
 // cache already patched (so project counts move once).
 
@@ -54,7 +54,7 @@ function patched<T extends RunCore>(run: T, e: StatusChange): T {
     startedAt: run.startedAt ?? (status === 'queued' ? null : at),
     // The run stream carries the agent's state; the project stream does not, so those leave it as cached.
     ...('waitingOn' in e && { waitingOn: e.waitingOn, agentNote: e.agentNote }),
-    // Likewise the kept session (ADR 0022): set when the run parks, cleared when it resumes.
+    // Likewise the kept session (ADR 0108): set when the run parks, cleared when it resumes.
     ...('pausedAt' in e && { pausedAt: e.pausedAt, sessionExpiresAt: e.sessionExpiresAt }),
     // While the idle timer ends the live session, and why a run parked; the project stream does not carry them.
     ...('sessionEndingAt' in e && {
@@ -137,7 +137,7 @@ function mayChangeMembership(
 
 /**
  * A change out of a final status is stale, except a resume: a succeeded run with a kept session goes back to
- * `queued` (ADR 0022). Its seq is newer than the one that ended it, so the seq check above still drops the lagging
+ * `queued` (ADR 0108). Its seq is newer than the one that ended it, so the seq check above still drops the lagging
  * copy of the end.
  */
 const leavesFinal = (from: RunStatus, to: RunStatus): boolean =>

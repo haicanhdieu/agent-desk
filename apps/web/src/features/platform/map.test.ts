@@ -223,7 +223,7 @@ describe('PLATFORM_AUDIT_ACTION_LABELS', () => {
 });
 
 describe('toPlatformAuditRow', () => {
-  it('BR-45: writes the spec sentence for each action', () => {
+  it('BR-45: writes the fixed sentence for each action', () => {
     const t = (action: PlatformAuditEntryDto['action'], over: Partial<PlatformAuditEntryDto>) =>
       text(audit({ action, ...over }));
     expect(t('org.created', {})).toBe('Dev Admin created Acme');

@@ -6,12 +6,12 @@ Prepare a test Jira site and connect it to a deployed Agent Desk with an Atlassi
 
 Jira is a **board only**: it has no code host, and a project can pair a Jira board with a repo from another provider. Jira is not a way to sign in to Agent Desk.
 
-There is no Atlassian OAuth app and no `JIRA_CLIENT_ID` or `JIRA_CLIENT_SECRET` setting ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)). The token way needs no deployment setting. To start a run from a Jira comment, an admin maps the commenter's Atlassian account to an Agent Desk user (see "Map provider users").
+There is no Atlassian OAuth app and no `JIRA_CLIENT_ID` or `JIRA_CLIENT_SECRET` setting ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). The token way needs no deployment setting. To start a run from a Jira comment, an admin maps the commenter's Atlassian account to an Agent Desk user (see "Map provider users").
 
 ## 1. What you need first
 
 1. An Atlassian account. Choose **Get it free** on https://www.atlassian.com/software/jira/pricing if you have none.
-2. An Agent Desk org admin account, to connect Jira.
+2. An Agent Desk project admin account, to connect Jira.
 3. The operator has added `jira-board` to `PROVIDER_PLUGINS` (for example `github-code,github-board,jira-board`) and restarted the api and worker.
 
 ## 3. Prepare test data
@@ -27,9 +27,9 @@ Do this on a throwaway site, not a real company site. Agent Desk will post comme
 
 ### Connect and check
 
-1. Sign in as an org admin. Open **Settings**, **Connections**: `https://<your-agent-desk-host>/o/<org-slug>/settings/connections`. [code: `connections.service.ts:297`]
+1. Sign in as a project admin. Open the project, then **Connections**: `https://<your-agent-desk-host>/o/<org-slug>/p/<project-id>/desk/connections`. [code: `connections.service.ts:503`]
 
-   You should see: under **Available tools** a card named **Jira** with **Connect**. [code: `apps/web/src/screens/OrgConnections.tsx:146`]
+   You should see: under **Available plugins** a card named **Jira** with **Connect**. [code: `apps/web/src/screens/ProjectConnections.tsx`]
 
    If not: `jira-board` is not in `PROVIDER_PLUGINS`, or the api was not restarted.
 
@@ -39,21 +39,21 @@ Do this on a throwaway site, not a real company site. Agent Desk will post comme
 
    If you see "Could not connect to Jira": check the site address (Atlassian Cloud only, no path), the email and the token. [code: `connect.ts:47-53`; `ConnectDialog.tsx:122`]
 
-3. Create a project in Agent Desk and pick this connection as its **board**. You should see the Jira projects of the test site, with open ticket counts. [code: `board.ts:53-91`]
+3. Pick this connection as the project's **board**. You should see the Jira projects of the test site, with open ticket counts. [code: `board.ts:53-91`]
 4. Set the project's trigger to **Polling**. Post a comment on `QA-1`. The comment is read on the next poll. [code: `board.ts:93-146`; `apps/web/src/screens/Setup1.tsx:89`] Until the commenter is mapped (next section) the comment is recorded and ignored; no run starts.
 
 ### Map provider users
 
 A comment starts a run only when its author is mapped to an Agent Desk user.
 
-1. In **Settings**, **Connections**, open the menu of the Jira connection and choose **Provider users** (needs `connection-user-mapping:read`).
+1. On the project's **Connections** page, open the menu of the Jira connection and choose **Provider users** (needs `connection-user-mapping:read`).
 2. Select **Add mapping**, choose the Atlassian user (search the list, or **Enter a login or id**), choose the Agent Desk user, and select **Save**. Listing users needs "Browse users and groups" on the token's account; without it, enter the account id by hand. Bots and app accounts cannot be mapped.
 3. Make sure that Agent Desk user may create runs on the project (role with `run:create`).
 4. Post a command comment on `QA-1` as that Atlassian account. After the next poll a run starts for the ticket. A comment from an unmapped account starts nothing (`ignored_owner_unlinked`).
 
 ### Webhook (optional)
 
-Agent Desk creates no webhook in Jira ([ADR-0053](../adr/0053-manual-webhook-configuration.md)). To get comments at once instead of by polling:
+Agent Desk creates no webhook in Jira ([ADR-0106](../adr/0106-ticket-intake-and-triggers.md)). To get comments at once instead of by polling:
 
 1. Open the `...` menu of the Jira connection and choose **Configure webhook** (needs `connection:create`).
 2. Copy the **Webhook URL** and the events shown into a webhook in Jira's settings (admin right needed), and use the same secret there (type 16 or more characters, or **Generate** then **Copy**). Select **Save**.

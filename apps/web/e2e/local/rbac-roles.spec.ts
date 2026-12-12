@@ -30,7 +30,7 @@ import {
 } from './rbac-cast';
 
 /*
- * Local end-to-end for RBAC foundation, the cast's owner, org admin and viewer (spec "E2E requirements": BR-1 to BR-5).
+ * Local end-to-end for RBAC foundation, the cast's owner, org admin and viewer (ADR-0104: BR-1 to BR-5).
  * Every case runs in a fresh org (`buildCast`), so a case that changes things leaves the next one alone.
  */
 

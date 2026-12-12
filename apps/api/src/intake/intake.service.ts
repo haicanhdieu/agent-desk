@@ -46,7 +46,7 @@ export class IntakeService {
 
   /**
    * `onlyOrgId` limits the match to one org's projects (the per-connection webhook route); `onlyProjectId` narrows it to
-   * the one project that owns the verifying connection (ADR-0052).
+   * the one project that owns the verifying connection (ADR-0105).
    */
   process(
     event: IntakeTicketEvent,

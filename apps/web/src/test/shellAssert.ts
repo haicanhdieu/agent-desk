@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import { expect } from 'vitest';
 
 /**
- * The shell-owned contract of a screen (plan "Pattern for screen tasks"): rendered in a shell frame it adds no second
+ * The shell-owned contract of a screen: rendered in a shell frame it adds no second
  * banner or navigation, has one `main`, and has the expected h1 (or none when `h1` is null).
  */
 export function expectShellOwnedPage(

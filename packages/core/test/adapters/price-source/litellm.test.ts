@@ -45,7 +45,7 @@ describe('perTokenToPerMTokUsd', () => {
 });
 
 describe('litellm price source', () => {
-  it('has the litellm kind and the spec default url', () => {
+  it('has the litellm kind and the default url', () => {
     expect(createLitellmPriceSource({}).kind).toBe('litellm');
     expect(LITELLM_DEFAULT_URL).toBe(
       'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json',

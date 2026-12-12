@@ -3,7 +3,7 @@ import { ids } from '../../src/mocks/dto/ids';
 import { INVOICER_API, ORG, options, seedAgents, seedProjectSpace } from './mock';
 
 /*
- * The rule form's Effort field (spec 2026-11-29-rule-effort-design.md): the levels of the chosen agent kind after
+ * The rule form's Effort field (ADR-0111): the levels of the chosen agent kind after
  * Default, disabled with a note for an agent kind with no effort setting, kept across edit and reopen, and a role without
  * rule:update cannot change a rule's effort. `perAgentModels` seeds the invoicer-api agents ("Claude - Personal" is the
  * project default, "OpenCode - No sign-in" has no effort setting). The mock store lives in the page, so a test never

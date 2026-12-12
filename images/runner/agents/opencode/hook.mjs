@@ -1,5 +1,5 @@
 // OpenCode status plugin: maps the CLI's event stream to `agentdesk: state ...` protocol lines
-// (docs/adr/0020, docs/superpowers/specs/2026-11-14-agent-run-status-design.md section 6.2). prepare.sh copies this file to
+// (docs/adr/0108-run-lifecycle.md). prepare.sh copies this file to
 // $XDG_CONFIG_HOME/opencode/plugins/agentdesk-status.js, where OpenCode auto-loads it (spike.json, status): a default
 // export { id, setup(ctx) }, with ctx.event.subscribe() returning an async iterable of { type, data } events.
 // Mapping: execution.started -> working; permission.asked -> needs_input approval; permission.replied -> working;

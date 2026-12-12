@@ -23,7 +23,7 @@ export const Route = createFileRoute('/o/$org/p/$project')({
 
 function ProjectLayout() {
   const { org, project } = Route.useParams();
-  // Run status changes in the project, for every project page (spec §5.2).
+  // Run status changes in the project, for every project page.
   useProjectEvents(org, project);
   // Watches the project read for the whole layout: when it stops being readable (403, 404) the query's `throwOnError`
   // sends the answer to the route's boundary, so a project that was open from the cache is not left on screen.

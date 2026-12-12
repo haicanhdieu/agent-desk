@@ -14,7 +14,7 @@ import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type C
 import { auditUrl, projectAuditApi, projectMembersApi } from './project-admin';
 
 /*
- * Local end-to-end for P1's Audit log entries (spec "E2E requirements": BR-16, BR-17, BR-18, BR-19, BR-25). A is the
+ * Local end-to-end for P1's Audit log entries (ADR-0104: BR-16, BR-17, BR-18, BR-19, BR-25). A is the
  * admin of P1 only, B the member of P1 and P2, C the member of P1, D the org admin, O the owner; RB is B's run on P1
  * (`buildCast`). Every case runs in a fresh org. The changes of a case are made over the API as the person the case
  * names (their own browser context's cookie, through the real guard); what the case reads is the Audit log page in the

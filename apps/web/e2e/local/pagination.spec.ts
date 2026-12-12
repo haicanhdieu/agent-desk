@@ -18,13 +18,13 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the paged lists against the real stack (spec docs/superpowers/specs/2026-11-19-shared-pagination-design.md,
- * "E2E requirements": BR-20, 24, 34, 36, 37 and 38). The stack runs with KUBE_MODE=fake and the fake provider. Every test
+ * Local end-to-end for the paged lists against the real stack (ADR-0100:
+ * BR-20, 24, 34, 36, 37 and 38). The stack runs with KUBE_MODE=fake and the fake provider. Every test
  * signs in as a new dev-login user and creates its own project, so the tests do not depend on each other. The projects
  * keep one run slot (the project's maximum is one run's size), so the first run starts and every later one stays queued.
  *
  * TC-20.3, TC-37.1 and TC-37.3 (more than 20 projects in a local org) are proven in apps/api/test/projects.int.test.ts:
- * the fake provider exposes one repo, and a connection holds one project per repo (plan Task 14, Agent calls).
+ * the fake provider exposes one repo, and a connection holds one project per repo.
  *
  * The fake board (dev/demo) is shared by every org on the machine. Skills live in that one repo, so the skills tests use
  * a random name prefix and assert their relative order and that each name appears exactly once, not an exact total.

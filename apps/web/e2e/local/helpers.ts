@@ -552,7 +552,7 @@ async function newOwner(page: Page): Promise<string> {
   const pa = await asPlatformAdmin();
   try {
     const org = await createOrg(pa, `E2E ${handle}`, handle);
-    // A new org has no allocation (0/0), so its runs would wait at the resource gate (local-dev.md section 10, ADR-0043).
+    // A new org has no allocation (0/0), so its runs would wait at the resource gate (local-dev.md section 10, ADR-0109).
     await seedOrgLimits(pa, org.id, AMPLE_LIMITS);
     await inviteAndSignIn(page, pa, org.id, handle, 'owner', { type: 'org' });
   } finally {
@@ -639,7 +639,7 @@ export async function swapPlaceholder(
 /**
  * Presses Continue on the wizard's agent step. The step saves the credential and tests it: a rejected or unreachable
  * test (a made-up token, or no network in the pod) keeps the step with a banner and a second button, which moves on
- * (spec BR-53); any other answer moves on at once. Ends on the workspace step.
+ * (BR-53); any other answer moves on at once. Ends on the workspace step.
  */
 export async function continueAgentStep(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -874,7 +874,7 @@ let shared: { handle: string; projectId: string } | undefined;
 export async function projectFor(page: Page): Promise<{ handle: string; projectId: string }> {
   if (shared === undefined) {
     const created = await signInAndCreateProject(page);
-    // A new org has no allocation (0/0), so its runs wait at the resource gate (local-dev.md section 10, ADR-0043).
+    // A new org has no allocation (0/0), so its runs wait at the resource gate (local-dev.md section 10, ADR-0109).
     const pa = await asPlatformAdmin();
     try {
       await seedOrgLimits(pa, await platformOrgIdBySlug(pa, created.handle), AMPLE_LIMITS);

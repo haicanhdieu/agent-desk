@@ -193,7 +193,7 @@ export function createAuth(config: Config, db: Db, oidcProviders: readonly OidcP
     socialProviders: github,
     user: { additionalFields: { handle: { type: 'string', required: false, input: false } } },
     // Linking is on so the Profile's explicit `linkSocial` calls (GitHub and OIDC alike) work, but sign-in never attaches a
-    // new method to an existing person by email (ADR 0047): implicit linking stays off.
+    // new method to an existing person by email (ADR 0103): implicit linking stays off.
     account: { accountLinking: { enabled: true, disableImplicitLinking: true } },
     plugins: [
       orgPlugin,

@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, USAGE_RUNS, seedProjectSpace } from './mock';
 
 /*
- * Price dates, recorded costs and the viewer's view of run usage (spec docs/superpowers/specs/2026-11-24-run-token-usage-cost-design.md,
- * "E2E requirements": TC-10.1, TC-18.1, TC-19.1, TC-20.1 to TC-20.7). The runs are the usage fixtures seeded into the
+ * Price dates, recorded costs and the viewer's view of run usage (ADR-0111:
+ * TC-10.1, TC-18.1, TC-19.1, TC-20.1 to TC-20.7). The runs are the usage fixtures seeded into the
  * browser mock (src/mocks/dto/usageRuns.ts). The browser time zone is fixed, so a price instant falls on the same
  * local day for every machine.
  */

@@ -16,7 +16,7 @@ import {
   type RouteKey,
 } from './index';
 
-// One written matrix (issue 216, docs/superpowers/specs/2026-11-22-desk-access-matrix.md): what each built-in role
+// One written matrix (issue 216, ADR-0104): what each built-in role
 // gets from every route at org scope. `any` is allowed, `own` is allowed on the caller's own runs only, `no` is 403.
 // The role contents below are pinned to the seeded templates by packages/core/test/access/role-templates.int.test.ts,
 // so a seed change, a route permission change or a matrix change that widens access fails one of the two tests.

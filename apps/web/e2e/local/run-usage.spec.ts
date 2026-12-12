@@ -15,8 +15,8 @@ import {
 } from './rbac-cast';
 
 /*
- * Run usage and cost through the real pipeline: fake pod -> runner usage lines -> worker -> Postgres -> API -> UI (spec
- * docs/superpowers/specs/2026-11-24-run-token-usage-cost-design.md, "E2E requirements": TC-7.1, TC-7.2, TC-8.1 to
+ * Run usage and cost through the real pipeline: fake pod -> runner usage lines -> worker -> Postgres -> API -> UI (ADR-0111:
+ * TC-7.1, TC-7.2, TC-8.1 to
  * TC-8.3, TC-9.1 to TC-9.3, TC-10.2 to TC-10.5, TC-13.1, TC-13.2). Needs the stack with MODEL_PRICES_SOURCE=fake (the
  * `.env.example` default). A run started with the fake pod flag `--fake-usage` records 3050 tokens in its first turn
  * (fake-model-a 2500, fake-model-b 550); every later turn adds 240. A fresh org and project per case; runs are

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { answerRequest, INVOICER_API, ORG, seedAgents } from './mock';
 
 /*
- * Deleting an agent from the Agents tab (spec 2026-11-24-multi-agent-configs-design.md, BR-27 to BR-30, BR-66). The
+ * Deleting an agent from the Agents tab (ADR-0111, BR-27 to BR-30, BR-66). The
  * refusals are the API's own sentences; the dialog shows every 409 with only "Close". `deleteBlocked` seeds the seven
  * fixture agents: "Claude - Work" is named by one rule (command "/fix"), "Codex" has a paused run (number 900), "Claude -
  * Personal" is the default.

@@ -22,7 +22,7 @@ import { DEFAULT_PROVIDER_NAME } from '@/mocks/connection';
 export interface RunTerminalAreaProps {
   data: RunDetailData;
   lines?: TermLine[];
-  /** Replaces the static terminal (the live terminal, Task 14). */
+  /** Replaces the static terminal (the live terminal). */
   terminal?: ReactNode;
   /** A cancel, finish or resume is in flight: Finish, Resume and Reopen session wait. */
   busy?: boolean;
@@ -72,7 +72,7 @@ function ActionLabel({ label }: { label: string }) {
   );
 }
 
-/** The ticket reply command (ADR 0042): a comment starting `/reply ` on the issue or pull request answers the agent. */
+/** The ticket reply command (ADR 0106): a comment starting `/reply ` on the issue or pull request answers the agent. */
 const REPLY_ON_TICKET = 'Or comment /reply <your answer> on the issue or pull request.';
 const REPLY_ON_TICKET_RESUMES =
   'Or comment /reply <your answer> on the issue or pull request: that also resumes the run.';

@@ -2,7 +2,7 @@ import type { EnvEntryDto, PluginsDto, SetupScriptDto } from '@agentdesk/contrac
 import { setupScript } from '../setup';
 import { ids } from './ids';
 
-// Workspace setup (spec §5.5): the project's saved script history (oldest first) and the plugins the runner would
+// Workspace setup: the project's saved script history (oldest first) and the plugins the runner would
 // install from its repo settings. A project without an entry has no script and no plugins.
 
 /** invoicer-api has one saved version; every other project starts without a script (the empty state). */

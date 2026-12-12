@@ -20,7 +20,7 @@ import {
   type RoleKey,
 } from './helpers';
 
-// The RBAC cast shared by the rbac-*.spec.ts local specs (spec "E2E requirements", Cast): a fresh org with an owner, two
+// The RBAC cast shared by the rbac-*.spec.ts local specs (ADR-0104, Cast): a fresh org with an owner, two
 // projects, five more people and three active runs, all built over the API, the platform routes and the fake board.
 
 export const REPO_P1 = 'dev/demo';
@@ -266,7 +266,7 @@ async function startRun(
 }
 
 /**
- * The spec's Cast in a fresh org: PA creates it, O is invited owner; P1 (dev/demo) and P2 (dev/demo-2) set up over the
+ * The Cast in a fresh org: PA creates it, O is invited owner; P1 (dev/demo) and P2 (dev/demo-2) set up over the
  * API with a credential and the prompt rule /rbac-run and ample org and project limits; A admin P1, B member P1+P2, C member P1,
  * V viewer org, D admin org, all invited and signed in; RB, RC (P1) and RP2 (P2) started by B's, C's and O's trigger
  * comments and awaited active with waitForStatus.

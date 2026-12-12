@@ -3,7 +3,7 @@
 What to test at each layer of Agent Desk, where tests live, and how to keep them fast, deterministic and offline.
 Tests are the contract between the parallel backend and frontend streams and the safety net for tenant isolation, so they are written first.
 
-**Applies to:** every package: `apps/api`, `apps/worker`, `apps/web`, `packages/contracts`, `packages/core`, `packages/db`. Source of truth: §9 of `docs/superpowers/specs/2026-11-12-control-plane-design.md`, §7 of `docs/superpowers/specs/2026-11-12-frontend-design.md`, and both localhost plans.
+**Applies to:** every package: `apps/api`, `apps/worker`, `apps/web`, `packages/contracts`, `packages/core`, `packages/db`. Source of truth: this doc; the coverage gate is decided in [ADR-0113](../adr/0113-build-ci-and-deployment.md).
 Related: [architecture.md](architecture.md), [backend.md](backend.md), [database.md](database.md), [frontend.md](frontend.md), [security.md](security.md), [typescript.md](typescript.md), [git-workflow.md](git-workflow.md), [code-review-checklist.md](code-review-checklist.md).
 
 > Status: Vitest runs in every package; Testcontainers and `@temporalio/testing` are in use, MSW and Playwright e2e (mock and local) run too; every implementation must add and run its own e2e (§1). The `ci` workflow (`.github/workflows/ci.yml`) runs format, lint, typecheck, unit and sharded integration tests plus a coverage gate on every PR; see §9 and §10.
@@ -146,7 +146,7 @@ Commands for every level (unit, one file, watch, mocked e2e, full local e2e) are
 
 ## 10. Coverage gate
 
-CI measures line and branch coverage (vitest v8) from unit and integration tests together, and fails on a package floor, a drop against the baseline, low coverage on changed lines, or a sensitive-path floor. Design and rationale: [2026-11-14-coverage-gate-design.md](../superpowers/specs/2026-11-14-coverage-gate-design.md). Local commands and reading the CI summary: [tests-and-e2e.md](../runbooks/tests-and-e2e.md) §7.
+CI measures line and branch coverage (vitest v8) from unit and integration tests together, and fails on a package floor, a drop against the baseline, low coverage on changed lines, or a sensitive-path floor. Design and rationale: [ADR-0113](../adr/0113-build-ci-and-deployment.md). Local commands and reading the CI summary: [tests-and-e2e.md](../runbooks/tests-and-e2e.md) §7.
 
 - **MUST NOT** lower `coverage-thresholds.json` or `coverage-baseline.json`, add a `v8`/`c8`/`istanbul ignore` comment, or widen a coverage `exclude` (or narrow an `include`) to get the gate green. Why: each hides the problem instead of testing it.
 - **MUST** start a bug fix with a failing test (§6) even when coverage is already above the floor. Why: coverage is a floor, not proof that a behaviour is pinned.

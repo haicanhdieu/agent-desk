@@ -3,7 +3,7 @@ import { INVOICER_API, ORG, answerJson, answerRequest, seedShell } from './mock'
 
 /*
  * The Provider users page of a connection of the project (BR-1, BR-2, BR-3, BR-5, BR-6, BR-8, BR-31, BR-32 of the
- * provider user mapping spec, and BR-26 of the project connections spec), mocked. It opens from the connection on the
+ * provider user mapping, and project connections BR-26), mocked. It opens from the connection on the
  * project's Connections page, and a mapping applies to that connection only. Fixtures (src/mocks/dto/userMappings.ts,
  * connections.ts, access.ts): the GitHub connection of harbor-labs has four mappings (@kim-hale, @jordan-wu, @mira-chen,
  * @lee-park-dev); the GitHub connection of kim-hale has none. Both are shared by the projects of the org in the mock.

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { answerRequest, INVOICER_API, ORG, currentProjectItem, seedAgents } from './mock';
 
 /*
- * The Agents tab (spec 2026-11-24-multi-agent-configs-design.md, BR-1 to BR-3, BR-23, BR-25, BR-62). The mock store
+ * The Agents tab (ADR-0111, BR-1 to BR-3, BR-23, BR-25, BR-62). The mock store
  * reseeds on every page load. `perAgentModels` is the scenario that seeds the seven fixture agents (Claude - Personal
  * is the default); its model answers are not used here.
  */

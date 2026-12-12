@@ -146,11 +146,11 @@ export type RunActivityConfig = Pick<
 >;
 
 export interface RunActivityTiming {
-  /** Pod Pending limit (spec: 2 min). */
+  /** Pod Pending limit (2 min). */
   pendingLimitMs?: number;
   /** Poll interval while waiting for the pod / its exit code. */
   pollMs?: number;
-  /** followPodLogs heartbeat interval (spec: 10 s). */
+  /** followPodLogs heartbeat interval (10 s). */
   heartbeatMs?: number;
   /** How long the cluster may stay unreachable before the follower gives up (default: `RUN_RECONNECT_WINDOW_SECONDS`). */
   reconnectWindowMs?: number;
@@ -835,7 +835,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
         if (Object.hasOwn(secretData, key)) throw new ProjectEnvClashError(key);
       }
       // The repo URL carries no credential. The token is its own key, mounted as a file so a refresh reaches the
-      // running pod (ADR 0021); only the repo URL and the agent credential become env vars.
+      // running pod (ADR 0107); only the repo URL and the agent credential become env vars.
       await kube.ensureSecret(name, { ...projectEnv.secrets, ...secretData }, runLabels(ctx));
       // A Secret left by a failed attempt keeps its old keys (create is a no-op on 409): add only the project secret
       // keys it lacks, so every secretKeyRef of the Job below finds its key. An existing value is never overwritten (a
@@ -1208,7 +1208,7 @@ export function createRunActivities(deps: RunActivityDeps): RunActivityImpls {
   }
 
   /**
-   * The agent reported pushed branches (ADR 0020): the first one the code plugin knows a change request for fills
+   * The agent reported pushed branches (ADR 0108): the first one the code plugin knows a change request for fills
    * `change_request_url` and `change_request_ref` (the provider's own ref string), once. The checkout ref is skipped (the branch the run started from is not its own work), and
    * so is everything once a URL is stored. A plugin answer that is not an https URL is ignored, and a failed lookup
    * only loses the link (the run goes on), so nothing about it reaches the log but a fixed line.

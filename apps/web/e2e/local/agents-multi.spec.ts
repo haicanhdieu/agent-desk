@@ -41,8 +41,8 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the agent configuration data and permissions of Agent & settings (spec
- * 2026-11-24-multi-agent-configs-design.md, BR-2, 6, 7, 12, 13, 15, 17, 22, 23, 27 to 30, 33, 50, 51, 66). Every test
+ * Local end-to-end for the agent configuration data and permissions of Agent & settings (ADR-0111,
+ * BR-2, 6, 7, 12, 13, 15, 17, 22, 23, 27 to 30, 33, 50, 51, 66). Every test
  * signs in as a new owner of its own e2e-<rand> org and creates its own project and agents (names carry a random
  * suffix). The offline stack cannot make a connection test come out "Ready", so the cases that need a tested agent
  * assert the status word of the test's own API answer. A token or credentials file typed here is never printed.
@@ -56,7 +56,7 @@ test.beforeAll(async ({ request }) => {
 });
 
 const rand = () => randomBytes(3).toString('hex');
-/** The status word a row shows for a test answer (spec BR-20). */
+/** The status word a row shows for a test answer (BR-20). */
 const WORD: Record<AgentTestStatus, string> = {
   ok: 'Ready',
   rejected: 'Credential rejected',

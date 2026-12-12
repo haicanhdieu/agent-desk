@@ -4,7 +4,7 @@ import { API, allPlatformAdmins, freshUser, grantPlatformAdmin, revokePlatformAd
 import { buildCast, disposeCast, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for the platform admin role kept in the database, BR-15 (spec "E2E requirements": TC-15.1 to
+ * Local end-to-end for the platform admin role kept in the database, BR-15 (ADR-0103: TC-15.1 to
  * TC-15.11): everyone who is not a platform admin is refused on the list, grant and revoke routes with 403 before any
  * lookup. "admin" is `admin@dev.local` (the cast's `pa`). One cast serves every case (built in `beforeAll`, disposed in
  * `afterAll`): the cases only read or are refused. E is a real entry (a fresh user granted in `beforeAll`, revoked in
@@ -123,7 +123,7 @@ test('TC-15.11: the platform admin gets no tenant data of an org it is not in', 
   const path = `/api/orgs/${cast.orgId}/members`;
   const secrets = [cast.slug, cast.o.handle, cast.d.handle, cast.a.handle, cast.b.handle, cast.v.handle];
   // Without an org header the guard answers 403 or 404; with `x-org-id` naming X the existing org-mismatch check
-  // (ADR-0035) answers exactly 409. Neither answer carries data of org X.
+  // (ADR-0103) answers exactly 409. Neither answer carries data of org X.
   const cases: { headers: Record<string, string>; status: number[]; type?: string }[] = [
     { headers: {}, status: [403, 404] },
     { headers: { 'x-org-id': cast.orgId }, status: [409], type: 'org-mismatch' },

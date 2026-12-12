@@ -35,7 +35,7 @@ import { useVisualViewportHeight } from '@/features/runs/useVisualViewportHeight
 import { TERMINAL_UNUSED_CLOSE_MS } from '@/features/runs/unusedWatch';
 import { RunDetail } from '@/screens';
 
-// xterm downloads only when a run detail shows a terminal (spec §5.3).
+// xterm downloads only when a run detail shows a terminal.
 const LiveTerminal = lazy(() => import('@/components/LiveTerminal'));
 
 const GAVE_UP_BODY = 'The agent keeps working; tmux holds the session. Reconnect to attach to the terminal again.';
@@ -90,7 +90,7 @@ function RunDetailRoute() {
     projectId,
     prRefsOf([dto.ticket, ...linkedTickets].map((t) => ({ kind: t.kind, number: numberOfRef(t.ref) }))),
   );
-  // Live status and log while the run is not final (spec §5.1).
+  // Live status and log while the run is not final.
   const stream = useRunEvents(org, projectId, number, dto.id, !final);
   // Turned final while open: the run and its log (the final scrollback) reload.
   useFinalLogReload(org, projectId, number, final);

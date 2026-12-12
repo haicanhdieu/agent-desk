@@ -20,7 +20,7 @@ function catchUp(qc: QueryClient, org: string, projectId: string) {
 }
 
 /**
- * The project's run status stream (spec §5.2), mounted by the `$project` layout. Each `run` message patches the
+ * The project's run status stream, mounted by the `$project` layout. Each `run` message patches the
  * run's rows in the cached runs lists and the project counts (applyRunStatus); a run detail that is cached but has no
  * event stream of its own is refetched (with its log).
  *

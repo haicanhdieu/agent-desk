@@ -132,7 +132,7 @@ export const ManagedActive: Story = {
     config: managedConfig({ webhooks: [active] }, { configured: true, lastEventAt: '2026-12-11T11:20:00.000Z' }),
   },
 };
-/** Managed: the remove confirmation is showing (Task 14 opens it from Remove). */
+/** Managed: the remove confirmation is showing (Remove opens it). */
 export const ManagedConfirmRemove: Story = {
   args: { ...managedArgs, config: managedConfig({ webhooks: [active] }) },
 };

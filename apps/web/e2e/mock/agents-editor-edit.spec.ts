@@ -13,7 +13,7 @@ import {
 } from './mock';
 
 /*
- * The Edit agent pane and the row actions around it (spec 2026-11-24-multi-agent-configs-design.md, BR-10 to BR-12,
+ * The Edit agent pane and the row actions around it (ADR-0111, BR-10 to BR-12,
  * BR-14 to BR-22, BR-24, BR-68). `perAgentModels` seeds the seven fixture agents of invoicer-api ("Claude - Personal" is
  * the default and, with "Codex", has its own live model list); the other scenarios seed the same agents and bend the
  * connection test or a model list. The mock store reseeds on every page load, so a test opens the page once and walks

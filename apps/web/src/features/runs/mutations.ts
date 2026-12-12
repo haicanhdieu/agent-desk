@@ -4,8 +4,8 @@ import { projectsQueries } from '../projects/queries';
 import { clearPendingAction, hasPendingAction, RUN_ACTION_NOTE, setPendingAction, type RunAction } from './pending';
 import { runStatsKey, runsKey, runsQueries, type RunCore, type RunList } from './queries';
 
-// Cancel and finish (spec §4.3): a status note on the run wherever it is cached, from the click until the run is
-// final. The final status comes from the run event stream (Task 13) or a refetch; the note survives refetches of the
+// Cancel and finish: a status note on the run wherever it is cached, from the click until the run is
+// final. The final status comes from the run event stream or a refetch; the note survives refetches of the
 // still-active run (pending.ts). On error only that run's note is removed and the caller toasts.
 
 export const CANCELLING = RUN_ACTION_NOTE.cancel;
@@ -52,7 +52,7 @@ function useRunAction(action: RunAction, org: string, projectId: string, onError
       onError?.(e);
     },
     onSettled: async (_res, _e, run) => {
-      // Until the event stream patches the run (Task 13), refetch it, its log, the lists and the project counts.
+      // Until the event stream patches the run, refetch it, its log, the lists and the project counts.
       // A run that is still active comes back with the note (the queryFns re-apply it).
       await Promise.all([
         qc.invalidateQueries({ queryKey: runsQueries.detail(org, projectId, run.number).queryKey }),
@@ -79,7 +79,7 @@ export const useFinishRun = (org: string, projectId: string, { onError }: { onEr
   useRunAction('finish', org, projectId, onError);
 
 /**
- * Resume a paused run, or re-open a succeeded run whose session is kept (ADR 0022). The API answers 204 once the
+ * Resume a paused run, or re-open a succeeded run whose session is kept (ADR 0108). The API answers 204 once the
  * resume is accepted; the run is then queued again (the event stream or the refetch below shows it). `isPending`
  * holds until the run and the lists are refetched, so the buttons stay disabled until the page shows the new status.
  * A 409 (not resumable, already being resumed, no credential) goes to `onError` with the server's message.
@@ -101,7 +101,7 @@ export function useResumeRun(org: string, projectId: string, { onError }: { onEr
 }
 
 /**
- * Close a reopened session: the run returns to succeeded with its disk kept for a fresh keep time (ADR 0032). The API
+ * Close a reopened session: the run returns to succeeded with its disk kept for a fresh keep time (ADR 0108). The API
  * answers once the close is accepted; the run then shows "Session ending…" and the park arrives on the run stream.
  * `isPending` holds until the run, the lists and the project counts are refetched. A 409 goes to `onError`.
  */

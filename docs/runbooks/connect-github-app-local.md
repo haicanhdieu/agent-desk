@@ -23,7 +23,7 @@ Then generate a **private key** (`.pem`). A client secret is optional.
 
 ## 2. Connect it to a project
 
-There is no `.env` step: the four deployment keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`) are gone, and each project connects its own App ([ADR-0052](../adr/0052-project-scoped-connections.md)). Keep `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env` only if you want "Sign in with GitHub".
+There is no `.env` step: the four deployment keys (`GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`) are gone, and each project connects its own App ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). Keep `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env` only if you want "Sign in with GitHub".
 
 1. Open the project, then **Connections**, and choose GitHub.
 2. Enter the **App ID**, the **App slug** and the `.pem` private key file. The client id and client secret are optional. There is no webhook field: the webhook is set up afterwards with **Configure webhook**, and only if GitHub can reach Agent Desk.
@@ -85,7 +85,7 @@ Uninstall the App from the test repo when you're done. If the private key or a s
 
 ### Webhook (optional, deployed Agent Desk only)
 
-A new GitHub connection starts with the webhook **not ready**, and Agent Desk never creates a webhook at GitHub ([ADR-0053](../adr/0053-manual-webhook-configuration.md)). On a laptop keep **Polling**. On a deployment GitHub can reach:
+A new GitHub connection starts with the webhook **not ready**, and Agent Desk never creates a webhook at GitHub ([ADR-0106](../adr/0106-ticket-intake-and-triggers.md)). On a laptop keep **Polling**. On a deployment GitHub can reach:
 
 1. On **Connections**, open the `...` menu of the GitHub connection and choose **Configure webhook** (needs `connection:create`).
 2. Copy the **Webhook URL**, the **Content type** (`application/json`: GitHub defaults to form encoding, which Agent Desk drops without an error) and the events shown into the App's webhook settings at GitHub, and set the same secret there (type one of at least 16 characters, or select **Generate**, then **Copy**). Select **Save**.

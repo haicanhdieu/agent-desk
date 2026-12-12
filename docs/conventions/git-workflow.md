@@ -6,19 +6,19 @@ How changes move from a branch to `main`: branch names, commits, PR size, requir
 
 ## 1. Branches
 
-- `main` is always releasable. A green commit on `main` deploys to QA with no manual step (infra spec §7), so never push directly to it.
+- `main` is always releasable. Never push directly to it. Automatic deployment is planned, not built ([ADR-0113](../adr/0113-build-ci-and-deployment.md)).
 - Branch off the latest `main`. Name branches `<type>/<short-kebab-topic>`, using the commit types below:
 
-| Prefix      | Use for                               | Example                   |
-| ----------- | ------------------------------------- | ------------------------- |
-| `feat/`     | New behavior                          | `feat/polling-intake`     |
-| `fix/`      | Bug fix                               | `fix/terminal-resize`     |
-| `refactor/` | No behavior change                    | `refactor/withorg-helper` |
-| `chore/`    | Tooling, deps, workspace              | `chore/turbo-cache`       |
-| `docs/`     | Docs only                             | `docs/adr-temporal`       |
-| `spec/`     | A spec or plan in `docs/superpowers/` | `spec/control-plane`      |
-| `test/`     | Tests only                            | `test/rls-leak`           |
-| `ci/`       | `.github/workflows`, gates            | `ci/conftest-rules`       |
+| Prefix      | Use for                    | Example                   |
+| ----------- | -------------------------- | ------------------------- |
+| `feat/`     | New behavior               | `feat/polling-intake`     |
+| `fix/`      | Bug fix                    | `fix/terminal-resize`     |
+| `refactor/` | No behavior change         | `refactor/withorg-helper` |
+| `chore/`    | Tooling, deps, workspace   | `chore/turbo-cache`       |
+| `docs/`     | Docs only                  | `docs/adr-temporal`       |
+| `spec/`     | A spec or plan             | `spec/control-plane`      |
+| `test/`     | Tests only                 | `test/rls-leak`           |
+| `ci/`       | `.github/workflows`, gates | `ci/conftest-rules`       |
 
 - Keep branches short-lived (days, not weeks). Rebase on `main` often.
 - AI agents working in parallel use one branch (and one git worktree) per task. Never share a branch between two agents.
@@ -67,13 +67,13 @@ Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): 
 
 ## 4. When a spec, plan, or ADR is required
 
-| Change                                                                                                                 | Required before code                                                              |
-| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| New feature or flow, new module, new screen                                                                            | Spec in `docs/superpowers/specs/YYYY-MM-DD-<topic>.md`                            |
-| Multi-step implementation (more than one PR, or delegated to agents)                                                   | Plan in `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`, linked to its spec        |
-| Choice that is costly to reverse: framework, datastore, protocol, tenancy model, auth, provider seam, deployment model | ADR in `docs/adr/NNNN-<title>.md` (context, decision, alternatives, consequences) |
-| Change that contradicts an existing spec, plan or ADR                                                                  | Amend that doc (or supersede the ADR) in the same PR or an earlier one            |
-| Bug fix, refactor, test, dependency bump, copy change                                                                  | None; explain in the PR                                                           |
+| Change                                                                                                                 | Required before code                                                                                       |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| New feature or flow, new module, new screen                                                                            | Spec                                                                                                       |
+| Multi-step implementation (more than one PR, or delegated to agents)                                                   | Plan, linked to its spec                                                                                   |
+| Choice that is costly to reverse: framework, datastore, protocol, tenancy model, auth, provider seam, deployment model | Update the topic ADR in place ([`docs/adr/`](../adr/README.md)); a new file only for a topic no ADR covers |
+| Change that contradicts an existing spec, plan or ADR                                                                  | Amend that doc in the same PR or an earlier one. An ADR is updated in place (no superseding)               |
+| Bug fix, refactor, test, dependency bump, copy change                                                                  | None; explain in the PR                                                                                    |
 
 Link the doc from the PR. Reviewers block a PR whose behavior isn't described in a spec when one is required.
 
@@ -106,9 +106,9 @@ Link the doc from the PR. Reviewers block a PR whose behavior isn't described in
 
 **Docs-only changes.** When every changed file is Markdown (and not under `.github/`, except the PR template), the `changes` job reports `code=false`. Lint, typecheck, unit, integration and coverage are then skipped; `format` still runs. `gate / ci-passed` accepts `skipped` only in that case, so a skipped code gate on a code change still fails. Anything else (any non-Markdown file, a push to `main`, an empty diff) runs every job. Don't add `paths-ignore` to the workflow trigger: a workflow that does not start never reports the required check, and the PR hangs.
 
-Jobs run in parallel, each capped at 20 minutes. Set `gate / ci-passed` as the only required status check in branch protection, so changing a shard count never renames a required check.
+Jobs run in parallel, each with its own `timeout-minutes` cap in `ci.yml`. Set `gate / ci-passed` as the only required status check in branch protection, so changing a shard count never renames a required check.
 
-E2E (`e2e.yml`) runs against a local k3s cluster. See [testing.md](testing.md). A gate that is flaky is a bug: fix or quarantine it in a tracked PR, never retry until green and merge.
+CI does not run e2e (there is no e2e workflow); run it locally, see [testing.md](testing.md). A gate that is flaky is a bug: fix or quarantine it in a tracked PR, never retry until green and merge.
 
 **Pre-commit hooks (planned).** Not set up yet. Planned: a fast hook (lint-staged) that runs `prettier --write` and lint on staged files, a secret scanner (for example gitleaks), and a `commit-msg` check for the Conventional Commits format. Until then, `devbox run fix` (§7 rule 1) is the manual equivalent for changed files, and is required before every commit. `pnpm format:check` fails on `main` until the one-time `pnpm format` commit planned after `feat/backend` and `feat/frontend` merge; see [typescript.md](typescript.md).
 
@@ -123,7 +123,7 @@ Agents follow every rule above, plus these. Humans reviewing agent PRs check the
 5. **Never edit an applied migration.** Migrations in `packages/db` that are on `main` are immutable. Add a new migration instead. See [database.md](database.md).
 6. **Don't weaken guards to make things pass.** Don't skip or delete failing tests, add `@ts-ignore`/`any` to silence errors, disable lint rules, loosen RLS policies, or bypass `withOrg`. If a check is wrong, say so in the PR.
 7. **Don't change your own rules.** Agents don't edit `.claude/settings.json`, `CLAUDE.md`, CI workflows, branch protection, CODEOWNERS, or the coverage files (`coverage-thresholds.json`, `coverage-baseline.json`, `scripts/coverage-*.ts`, vitest/vite configs) unless that is the task, and such a PR always needs a human reviewer.
-8. **Record judgment calls.** When a plan leaves a choice open, decide, then list the ruling and its cost-if-wrong in the PR (as in `docs/superpowers/plans/2026-11-11-decisions.md`).
+8. **Record judgment calls.** When a plan leaves a choice open, decide, then list the ruling and its cost-if-wrong in the PR.
 9. **Agents merge only through `dev-review`.** It requests a code review covering requirements, quality, architecture, performance and security, has the issues fixed (at most two fix passes), gets CI green, then merges only if the last review allows it (§5); otherwise a human reviews. No other agent approves or merges. Exception: a PR covered by rule 7 waits for a human approval.
 
 ### Sensitive paths
@@ -134,7 +134,7 @@ A PR touching any of these gets the `review:sensitive` label and a security revi
 | ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | Run sandbox: Job spec, per-run Secret, securityContext, entrypoint, permission mode      | `KubeGateway` in `apps/api` and `apps/worker`, `images/runner/`, `deploy/chart` run templates |
 | NetworkPolicy, RBAC, service accounts                                                    | `deploy/chart`, `deploy/platform`                                                             |
-| Webhook intake: signature check, dedupe, author authorization                            | `IntakeModule` in `apps/api`, code-host adapters in `packages/core`                           |
+| Webhook intake: signature check, dedupe, author authorization                            | `IntakeModule` in `apps/api`, `packages/core`, `plugins/<provider>`                           |
 | Secrets and tokens: `SecretStore`, workspace token minting, log and scrollback redaction | `apps/api`, `apps/worker`, `packages/core`                                                    |
 | Auth and sessions: better-auth config, org guard, membership checks                      | `AuthModule` in `apps/api`                                                                    |
 | Terminal attach: `pods/exec` relay and its owner check                                   | `TerminalModule` in `apps/api`                                                                |

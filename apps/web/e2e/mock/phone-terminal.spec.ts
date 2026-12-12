@@ -14,7 +14,7 @@ import {
 } from './mock';
 
 /*
- * The phone run terminal (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements": BR-60, BR-66, BR-67,
+ * The phone run terminal (ADR-0101: BR-60, BR-66, BR-67,
  * BR-69; TC-60.1 to TC-60.3, TC-66.1 to TC-66.3, TC-67.1, TC-69.1 to TC-69.6). 390 wide with touch.
  *
  * Not provable here, and where it is proved instead:

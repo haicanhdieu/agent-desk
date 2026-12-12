@@ -7,7 +7,7 @@ import { REPO_NEW, REPO_P1, REPO_P2, createFakeProject } from './rbac-cast';
 import { Scope, withScope as withSharedScope, type Org } from './onboarding-scope';
 
 /*
- * Local end-to-end for the inviter's side (spec "E2E requirements": BR-27, BR-18, BR-30, BR-31, BR-32, BR-47): the
+ * Local end-to-end for the inviter's side (ADR-0103: BR-27, BR-18, BR-30, BR-31, BR-32, BR-47): the
  * invite dialog, Resend, Copy link, Revoke, the status filter and the project admin's narrowed list. A dev-login handle
  * `h` signs in as the verified email `h@dev.local`, which is the address an invitation names.
  *

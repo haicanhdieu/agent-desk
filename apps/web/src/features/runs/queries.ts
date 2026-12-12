@@ -46,7 +46,7 @@ export const runsKey = (org: string, projectId: string) => [...projectKey(org, p
 /** Prefix of every cached `runs.stats` query (one per `since`). */
 export const runStatsKey = (org: string, projectId: string) => [...runsKey(org, projectId), 'stats'] as const;
 
-// Keys per spec §4.2. Runs queries refetch on window focus (as do the connection queries and, for its counts,
+// Runs queries refetch on window focus (as do the connection queries and, for its counts,
 // `projectsQueries.detail`).
 export const runsQueries = {
   /**

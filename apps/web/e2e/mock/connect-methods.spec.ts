@@ -4,7 +4,7 @@ import { INVOICER_API, ORG, seedLists, setLegacyReconnect, setProjectConnections
 
 /*
  * BR-28 (mocked), on the project's Connections page: the connect form of every provider offers only token-based
- * methods, and GitHub also the App install. The spec does not name the labels per provider (open question Q3), so it
+ * methods, and GitHub also the App install. The labels per provider are not fixed, so it
  * asserts the dialog title, that a token method is offered, and that no provider OAuth button appears. Mock catalog:
  * GitHub offers its own App (App ID, slug, key) and a personal access token; GitLab, Jira and Trello a form with a
  * secret field.
@@ -140,8 +140,8 @@ test('a legacy GitHub connection (no saved method) is reconnected in place: the 
 });
 
 /*
- * BR-5 (trello-connect-flow): an empty key, secret or token is a field error and nothing is saved. The spec states no
- * text for the error (open question Q1), so the cases assert an error on the named field and that nothing is sent.
+ * BR-5 (ADR-0105): an empty key, secret or token is a field error and nothing is saved. There is no fixed
+ * text for the error, so the cases assert an error on the named field and that nothing is sent.
  * The provider is the Trello-like fixture of the managed-webhook mock catalog (src/mocks/dto/providers.ts).
  */
 async function withManagedProviders(page: Page): Promise<void> {

@@ -5,8 +5,7 @@ import { INVOICER_API, ORG, seedProjectSpace } from './mock';
 
 /*
  * Project admin space: the project Settings → Audit log page (access, entries, states, invitation entries per viewer).
- * Cases come from the spec docs/superpowers/specs/2026-11-23-rbac-project-admin-space-design.md (E2E requirements,
- * BR-2, BR-16, BR-19, BR-20, BR-27).
+ * Cases come from ADR-0104 (BR-2, BR-16, BR-19, BR-20, BR-27).
  *
  * Every test seeds its role and scenario before the first goto and fixes the clock at AUDIT_MOCK_NOW. P is
  * invoicer-api. The default audit of P comes from src/mocks/dto/audit.ts (projectAuditFixtures); a project admin of P
@@ -221,7 +220,7 @@ test.describe('BR-27: invitation entries per viewer', () => {
     }
   });
 
-  test('TC-27.3: resent, revoked, accepted and declined invitations listing P read with the spec sentences', async ({
+  test('TC-27.3: resent, revoked, accepted and declined invitations listing P read with their fixed sentences', async ({
     page,
   }) => {
     await open(page, 'projectAdmin');

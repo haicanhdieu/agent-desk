@@ -49,7 +49,7 @@ export interface ProviderTicketRefProps extends TicketRefBaseProps {
   provider: TicketRefProviderInfo;
 }
 
-/** The pre-provider shape, kept until Task 29 moves the other callers onto `refText`. */
+/** The pre-provider shape, kept until the other callers move onto `refText`. */
 export interface LegacyTicketRefProps extends TicketRefBaseProps {
   number: number;
   short?: boolean;

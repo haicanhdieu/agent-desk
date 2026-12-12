@@ -5,7 +5,7 @@ import { AccessDto, SignInMethodsDto } from '@agentdesk/contracts';
 import { API, asPlatformAdmin, createOrg, inviteAndSignIn, inviteViaApi, ok } from './helpers';
 
 /*
- * Local end-to-end for signing in through an OIDC identity provider (spec "E2E requirements": BR-25, BR-26, BR-39,
+ * Local end-to-end for signing in through an OIDC identity provider (ADR-0103: BR-25, BR-26, BR-39,
  * BR-40). The stack configures the built-in fake issuer as the operator's provider, "Dev SSO" (the commented
  * AUTH_OIDC_PROVIDERS line of .env.example). Its page asks for an email and has an "Email not verified" box that makes
  * the id token carry email_verified=false. BR-40's zero and several providers are in the mock spec.

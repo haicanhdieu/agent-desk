@@ -144,7 +144,7 @@ describe('codex hook: recorded spike events map to the Claude hook statuses', ()
   });
 });
 
-describe('codex hook pushed branches (ADR-0020 amendment)', () => {
+describe('codex hook pushed branches (ADR-0108)', () => {
   const declareWith = async (pushedBranches: unknown) => {
     await mkdir(stateDir, { recursive: true });
     await writeFile(

@@ -293,7 +293,7 @@ function isDue(cursor: PollCursorRow, intervalSeconds: number, now: Date): boole
 const isPause = (outcome: PollOutcome) => typeof outcome === 'object' && 'pause' in outcome;
 
 /**
- * One poll tick (spec 6.4). A project that is gone or has no side in Polling mode is a no-op that deletes its own
+ * One poll tick (ADR-0106). A project that is gone or has no side in Polling mode is a no-op that deletes its own
  * orphaned Schedule. A side is polled only when its mode is Polling and its own interval has passed; a tick before
  * `next_poll_at` skips it. The cursor is persisted only after every event was processed (dedupe makes a re-delivery
  * harmless), so a failed tick re-reads the same comments next time.

@@ -15,7 +15,7 @@ export interface UsageWire {
 /** Fixed rates, USD per million tokens, used to compare agents at equal rates. */
 const RATES = { input: 3, cacheRead: 0.3, cacheWrite: 3.75, cacheWriteLong: 6, output: 15 };
 
-/** The core cost formula (docs spec "Cost"), inlined: reasoning tokens are inside output and never priced. */
+/** The core cost formula (ADR-0111), inlined: reasoning tokens are inside output and never priced. */
 export const usageCost = (u: UsageWire): number =>
   (u.inputTokens * RATES.input +
     u.cacheReadTokens * RATES.cacheRead +

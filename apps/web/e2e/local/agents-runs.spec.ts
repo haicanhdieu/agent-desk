@@ -34,8 +34,8 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the runs of a project with several agent configurations (spec
- * 2026-11-24-multi-agent-configs-design.md, BR-7, 26, 31, 34 to 41, 45, 52, 54, 68). Every test signs in as a new owner
+ * Local end-to-end for the runs of a project with several agent configurations (ADR-0111,
+ * BR-7, 26, 31, 34 to 41, 45, 52, 54, 68). Every test signs in as a new owner
  * of its own e2e-<rand> org and creates its own project and agents. The pod's first log line is read from the fake
  * pod's log file (`agentdesk: agent <kind> model <m> effort default endpoint <origin>`, BR-52). The offline stack cannot make a
  * connection test come out "Ready", so no case needs it. Cases that need paused runs run only on a stack started

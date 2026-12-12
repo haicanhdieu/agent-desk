@@ -18,8 +18,8 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the project environment reaching runs (spec
- * docs/superpowers/specs/2026-11-23-workspace-env-secrets-design.md, "E2E requirements": BR-10 local, BR-18, BR-19,
+ * Local end-to-end for the project environment reaching runs (ADR-0107:
+ * BR-10 local, BR-18, BR-19,
  * BR-20 local and BR-21), real API, worker and the fake pod. The fake pod logs `agentdesk: env <NAME> <first 12 hex of
  * sha256(value)>` for every `E2E_*` env and prints a raw value only when the prompt has `--fake-echo-env=<NAME>`.
  * Every test signs in as a new owner and starts its own project; names carry a random suffix.

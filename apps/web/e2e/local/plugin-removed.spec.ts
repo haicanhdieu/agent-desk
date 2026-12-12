@@ -28,7 +28,7 @@ import {
 
 /*
  * Local end-to-end for a provider whose plugin is removed from the deployment (BR-6: TC-6.1, TC-6.2, TC-6.3). Cases are in
- * the spec's `## E2E requirements`. The installed plugins come from the stack's environment (`PROVIDER_PLUGINS`), so the
+ * ADR-0105. The installed plugins come from the stack's environment (`PROVIDER_PLUGINS`), so the
  * state needs three phases, like resources-over-allocated.spec.ts:
  *   phase 1, a stack with `fake-board` installed: an org with a `fake-board` project, one finished run and one ticket;
  *     a state file records them

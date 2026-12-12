@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { IDLE_RUN, INVOICER_API, ORG, STOPPED_RUN } from './mock';
 
 /*
- * Arrow, Home and End keys on the run terminal view tabs (spec 2026-11-25-sidebar-navigation-shell-design.md, BR-81).
+ * Arrow, Home and End keys on the run terminal view tabs (ADR-0101, BR-81).
  * The app shows one usable tab per view, so e2e can only prove the one-tab clause; moving between tabs is proved by
  * src/components/TerminalBar.test.tsx.
  */

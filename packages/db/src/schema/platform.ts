@@ -16,7 +16,7 @@ import {
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
 /**
- * Platform admins (ADR-0037). Documented exception to "every table has org_id": platform data, no org, no RLS.
+ * Platform admins (ADR-0102). Documented exception to "every table has org_id": platform data, no org, no RLS.
  * Reached only through `scope: 'platform'` routes, `/me/access` and the sign-up gate. The app role may
  * SELECT, INSERT and DELETE; rows are granted or removed, never edited.
  */
@@ -34,7 +34,7 @@ export const platformAdmins = pgTable(
   ],
 );
 
-/** Append-only platform audit trail (ADR-0037): no org_id, no RLS; the app role may SELECT and INSERT only. */
+/** Append-only platform audit trail (ADR-0102): no org_id, no RLS; the app role may SELECT and INSERT only. */
 export const platformAuditLog = pgTable(
   'platform_audit_log',
   {
@@ -55,7 +55,7 @@ export const platformAuditLog = pgTable(
 );
 
 /**
- * Per-org guaranteed and maximum resource limits, one row per org and dimension (ADR-0044). Documented exception to
+ * Per-org guaranteed and maximum resource limits, one row per org and dimension (ADR-0102). Documented exception to
  * "every table has org_id": platform data, no `org_id`, no RLS, because a platform admin saves every org's limits in
  * one transaction that sums all guarantees. The app role may SELECT, INSERT and UPDATE; org code reads its own row only
  * by filtering on the session org id. A missing row is read as 0/0.

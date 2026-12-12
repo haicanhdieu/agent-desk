@@ -14,7 +14,7 @@ import { problemResponse, routeDef } from './http';
 // The onboarding mock scenarios: one module for the route tests and the mocked e2e specs. A spec picks a scenario
 // through sessionStorage (`ONBOARDING_SCENARIO_KEY`, written by e2e/mock/mock.ts `seedOnboarding`); browser.ts reads it
 // once when the worker starts. Each scenario resets the store, then seeds it so the given of its e2e cases holds
-// (docs/superpowers/specs/2026-11-21-org-onboarding-design.md, E2E requirements).
+// (ADR-0103).
 
 export const ONBOARDING_SCENARIOS = [
   'noOrgInvited',

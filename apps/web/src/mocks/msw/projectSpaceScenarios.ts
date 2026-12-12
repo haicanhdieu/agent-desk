@@ -17,8 +17,8 @@ import { freshProjectSpace, freshTenantAdmin, type MockDb, type MockMembership, 
 import { Problem, conflict, notFound } from './http';
 import { signedInAs } from './tenantAdminScenarios';
 
-// The project-space mock scenarios and the store rules behind the project Members and Audit log routes (spec "Fakes and
-// fixtures"). A spec picks a role and a scenario through sessionStorage (`PROJECT_SPACE_KEY`, written by
+// The project-space mock scenarios and the store rules behind the project Members and Audit log routes.
+// A spec picks a role and a scenario through sessionStorage (`PROJECT_SPACE_KEY`, written by
 // e2e/mock/mock.ts `seedProjectSpace`); browser.ts reads it once when the worker starts. The permission guard has
 // already run (handlers.ts, 403 before any lookup); the rules here follow it: the project exists (404), the caller's
 // seat reaches it (404), then the store rules (422, 409, 404, 403 for yourself).

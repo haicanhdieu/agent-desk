@@ -44,7 +44,7 @@ import { connectionCopy } from '@/mocks/connection';
 import type { AgentKindView } from '@/mocks/types';
 import { Setup1, Setup2, Setup3, Setup4, SetupReady, type Setup2Draft } from '@/screens';
 
-// Setup (spec §4.5): one route per step, each saving on Continue. Which step shows comes only from the server's
+// Setup: one route per step, each saving on Continue. Which step shows comes only from the server's
 // `project.setupStep` (via `?project=`): asking for a later step than the project has reached redirects there.
 
 export const Route = createFileRoute('/o/$org/projects/new/$step')({

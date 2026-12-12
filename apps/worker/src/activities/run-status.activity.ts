@@ -43,7 +43,7 @@ export interface SetRunStatusInput {
   /** Allow leaving `succeeded` when the row has session_expires_at in the future at `at` (re-open). */
   reopen?: boolean;
   /**
-   * `true` with `reopen`: the reopen sets `reopened_at` (the run stays a succeeded run with its session open, ADR 0032).
+   * `true` with `reopen`: the reopen sets `reopened_at` (the run stays a succeeded run with its session open, ADR 0108).
    * `false`: clears it (the run was saved again). Absent leaves it alone.
    */
   reopened?: boolean;

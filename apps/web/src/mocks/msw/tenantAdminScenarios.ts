@@ -13,8 +13,8 @@ import { NO_ROLE, freshTenantAdmin, type MockDb, type MockState } from './db';
 import { MAX_RETRIES } from '../../app/queryClient';
 import { Problem, conflict, notFound } from './http';
 
-// The tenant-admin mock scenarios and the store rules behind the members, org and audit routes (spec "Fakes and
-// fixtures"). A spec picks a scenario through sessionStorage (`TENANT_ADMIN_SCENARIO_KEY`, written by e2e/mock/mock.ts
+// The tenant-admin mock scenarios and the store rules behind the members, org and audit routes.
+// A spec picks a scenario through sessionStorage (`TENANT_ADMIN_SCENARIO_KEY`, written by e2e/mock/mock.ts
 // `seedTenantAdmin`); browser.ts reads it once when the worker starts. Each scenario resets the store, then seeds it.
 // The rules mirror the API: the permission guard has already run (handlers.ts), then the org is the active one (404),
 // the member is in it (404), then who may touch owners (403) and the last-owner rule (409).

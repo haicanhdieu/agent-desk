@@ -25,7 +25,7 @@ import { REPO_P1, createFakeProject } from './rbac-cast';
 import { withScope } from './onboarding-scope';
 
 /*
- * Local end-to-end for the wizard's Agent step on the real stack (spec 2026-11-24-multi-agent-configs-design.md, BR-50
+ * Local end-to-end for the wizard's Agent step on the real stack (ADR-0111, BR-50
  * swap part, BR-53, BR-63, BR-64, BR-65). Every case signs in as a new owner of its own e2e-<rand> org and creates its own
  * project, so the cases leave nothing shared behind. The stack runs with AGENT_MODELS_SOURCE=builtin. The offline stack
  * cannot make a credential test come out "Ready", so the step ends through "Continue anyway" when the test is rejected or

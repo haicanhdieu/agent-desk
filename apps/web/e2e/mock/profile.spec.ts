@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { IDLE_RUN, INVOICER_API, ORG } from './mock';
 
 /*
- * The Profile page on the mocked API (spec "E2E requirements": BR-23). Profile lists sign-in methods only; account
+ * The Profile page on the mocked API (ADR-0103: BR-23). Profile lists sign-in methods only; account
  * linking is gone, and no project page asks the person to link an account. The mock's signed-in member has no provider
  * account mapped.
  */

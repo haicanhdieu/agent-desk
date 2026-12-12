@@ -15,7 +15,7 @@ export const agentsKey = (org: string, projectId: string) => [...deskKey(org, pr
 /** Prefix of every cached page of the rules list, the whole-set read included (invalidate with it). */
 export const rulesKey = (org: string, projectId: string) => [...deskKey(org, projectId), 'rules'] as const;
 
-// Desk reads (spec §4.2). The setup flow reads agent, skills and rules through these too, so both share the cache.
+// Desk reads. The setup flow reads agent, skills and rules through these too, so both share the cache.
 export const deskQueries = {
   skills: (org: string, projectId: string, q: PageQuery) =>
     queryOptions({

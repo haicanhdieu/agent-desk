@@ -96,7 +96,7 @@ export function readySidesOf(
           : 'not checked yet (polling)';
     return { trigger: { label: trigger, value }, heard: { label, text } };
   });
-  // The board's row and part come first on the line, as the spec words it ("Board: ... Repository: ...").
+  // The board's row and part come first on the line, worded ("Board: ... Repository: ...").
   const [repository, board] = parts;
   if (!repository || !board) return null;
   return {

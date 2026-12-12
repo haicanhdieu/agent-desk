@@ -4,7 +4,7 @@ import { ORG, seedTenantAdmin } from './mock';
 
 /*
  * The org Members page: paging, role cards per caller, last owner, row menus, stale rows, and the loading and error
- * states (spec 2026-11-22-org-tenant-admin-design.md "E2E requirements": TC-1.4, TC-4.1 to TC-4.3, TC-5.1, TC-5.2,
+ * states (ADR-0103: TC-1.4, TC-4.1 to TC-4.3, TC-5.1, TC-5.2,
  * TC-8.1 to TC-8.3, TC-9.1 to TC-9.3, TC-24.1, TC-24.2).
  *
  * Every test seeds the case's mock scenario (mock.ts `seedTenantAdmin`) before its first goto. The roster comes from

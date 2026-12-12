@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { API, commentOnNewTicket, projectFor, runHeader, runOf, waitForStatus } from './helpers';
 
 /*
- * Reopen, Close session, Reopen again on the real localhost stack (the fake pod). Spec: ADR 0032, issue #203. A run the
+ * Reopen, Close session, Reopen again on the real localhost stack (the fake pod). See ADR 0108, issue #203. A run the
  * agent declared done is Finished (the disk is kept), reopened, closed and reopened again; while the session is open
  * its result is fixed: Cancel, Stop and Finish are refused and no action turns the run into anything but Succeeded.
  */

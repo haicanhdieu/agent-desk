@@ -4,8 +4,8 @@ import { API, FAKE_STATE_DIR, podInput, runOf, waitForStatus, runHeader } from '
 import { buildCast, disposeCast, type Actor, type Cast } from './rbac-cast';
 
 /*
- * The phone run terminal on the real localhost stack and the fake pod (spec 2026-11-25-sidebar-navigation-shell-design.md
- * "E2E requirements": BR-60, BR-67, BR-69; TC-60.1, TC-60.2, TC-67.2, TC-67.3, TC-67.4, TC-69.1, TC-69.2). The cast's
+ * The phone run terminal on the real localhost stack and the fake pod (ADR-0101:
+ * BR-60, BR-67, BR-69; TC-60.1, TC-60.2, TC-67.2, TC-67.3, TC-67.4, TC-69.1, TC-69.2). The cast's
  * B is a member who owns RB (P1) and has no ownership of RC; V is the org viewer. Every case runs in a fresh org
  * (`buildCast`), at 390 wide. What the run's terminal receives is read from the fake pod's `input` file
  * (`<FAKE_STATE_DIR>/kube/run-<id>/input`, written by `attachSession` in packages/core/src/kube/fake-gateway.ts).

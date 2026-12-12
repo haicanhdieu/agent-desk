@@ -635,7 +635,7 @@ describe('desk agent route: Delete project gate (BR-21)', () => {
   });
 });
 
-// The Agents tab: add, edit, test, set default and delete (spec 2026-11-24 multi-agent configs, BR-6 to BR-30, BR-66).
+// The Agents tab: add, edit, test, set default and delete (ADR-0111, BR-6 to BR-30, BR-66).
 describe('desk agent route: agents', () => {
   const secret = 'sk-ant-oat01-replace-me-0123456789';
   const agentNamed = (name: string) => {

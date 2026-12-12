@@ -3,10 +3,10 @@
 How we build `apps/web`: a Vite SPA on TanStack Router + TanStack Query, rendering a design system first built pixel for pixel from an HTML prototype that is now retired (`design/archived-prototype/`, never read it). Storybook is the source of truth for the UI.
 These rules keep presentational code renderable in Storybook, keep data typed end to end by `@agentdesk/contracts`, and keep the UI accessible.
 
-**Applies to:** `apps/web/**`, `packages/contracts/src/client/**`. Source of truth: `docs/superpowers/specs/2026-11-12-frontend-design.md`, `docs/superpowers/plans/2026-11-12-frontend-local.md`, `design/parity-notes.md`.
+**Applies to:** `apps/web/**`, `packages/contracts/src/client/**`. Source of truth: [ADR-0101](../adr/0101-web-app.md), Storybook and `design/parity-notes.md`.
 Related: [architecture.md](architecture.md), [typescript.md](typescript.md), [testing.md](testing.md), [security.md](security.md), [backend.md](backend.md), [code-review-checklist.md](code-review-checklist.md).
 
-> Status: `ds/`, `components/`, `screens/`, `mocks/`, Storybook and Vitest exist today. `app/`, `features/`, TanStack Router/Query/Form, Zod in web, MSW, React 19 and the contracts `api` client are being added by the frontend plan. Rules about them apply from the first commit that adds them; tooling that would enforce them is marked (planned).
+> Status: all the layers below exist today. Tooling that would enforce a rule and does not exist yet is marked (planned).
 
 ## 1. Layers and folders
 
@@ -21,11 +21,11 @@ apps/web/src
   test/        setup.ts, cross-cutting tests, renderRoute, fakes
 ```
 
-- **MUST NOT** import the router, TanStack Query/Form, or `@agentdesk/contracts` from `ds/`, `components/` or `screens/`. Why: they must render in Storybook from fixtures alone. Enforced by an ESLint `no-restricted-imports` boundary rule (planned); today by review.
+- **MUST NOT** import the router or TanStack Query/Form, or call the API client, from `ds/`, `components/` or `screens/`; types, constants and schemas from `@agentdesk/contracts` are allowed. Why: they must render in Storybook from fixtures alone. Enforced by an ESLint `no-restricted-imports` boundary rule (planned); today by review.
 - **MUST** make the route component the only container: it reads data via `features/*`, maps it, and renders exactly one screen with props and callbacks. Why: one place per page owns data; screens stay dumb.
 - **MUST NOT** render markup from `features/*` beyond what a hook needs. Why: features are data, not UI.
 - **MUST** import across folders through the barrel and `@/` alias (`@/ds`, `@/components`, `@/mocks`); add every new export to that folder's `index.ts`. Why: stable public surface per layer.
-- Screens import only from `@/ds`, `@/components`, `@/mocks`.
+- Screens import UI only from `@/ds`, `@/components` and `@/mocks`; besides those they may use `@agentdesk/contracts` (as above) and pure helpers from `features/`.
 
 ```tsx
 // Bad: screens/Runs.tsx
@@ -43,7 +43,7 @@ return <Runs groups={runs.data} onFilter={setFilter} />;
 - **MUST** declare search params with a Zod `validateSearch` schema that falls back to defaults on bad input (`?filter=bogus` → `all`). Why: URLs are user input.
 - **MUST** accept only relative paths for `redirect` search params. Why: open-redirect prevention (see [security.md](security.md)).
 - **MUST** navigate via the `LinkProvider` link (`RouterLink` from `createLink`) inside screens; use plain `<a>` only for external links (GitHub). Why: client-side nav and intent preload without screens importing the router.
-- **MUST NOT** write a provider name, flow or wording in web code; show what the plugin manifest data (`ProviderDto`, `WebhookConfigurationDto`) carries and branch on that data, never on a provider id. Why: [ADR-0054](../adr/0054-managed-provider-webhooks.md); a guard test fails on a provider name.
+- **MUST NOT** write a provider name, flow or wording in web code; show what the plugin manifest data (`ProviderDto`, `WebhookConfigurationDto`) carries and branch on that data, never on a provider id. Why: [ADR-0101](../adr/0101-web-app.md); a guard test fails on a provider name.
 - **SHOULD** use `beforeLoad` for guards (session, org membership) and `loader` with `queryClient.ensureQueryData` for data.
 
 ## 3. Data fetching
@@ -55,7 +55,7 @@ return <Runs groups={runs.data} onFilter={setFilter} />;
 - **MUST** pass `now: Date` into mappers and render relative times through the shared `useNow()` (30 s tick). Why: cached data doesn't go stale visually; tests stay deterministic.
 - **MUST** use the global Query defaults (staleTime 30 s, retry twice only for status 0 / 5xx, refetch on focus only for runs + connection); override per query only with a comment saying why.
 - **MUST** patch the cache from SSE with `setQueryData` / `setQueriesData`, deduping by `seq`. **MUST NOT** refetch on every event. Why: realtime without request storms.
-- Mutations: optimistic only where the spec says (rule toggle, cancel/finish note) with rollback + error toast; everything else invalidates affected keys on success.
+- Mutations: optimistic only for the rule toggle and the cancel/finish note, with rollback + error toast; everything else invalidates affected keys on success.
 - A data list **MUST** render the shared `Pagination` component under the list, keep its page in the URL as `?page=N` (page 1 leaves it out), and take its page size from the shared browser preference `usePageSize()` (`agentdesk.pageSize`; 20, 50 or 100).
 - **MUST NOT** cache secrets: credential replace is write-only, its response is not stored, it only invalidates `desk.agent`. Why: FR-3, see [security.md](security.md).
 
@@ -76,7 +76,7 @@ export const runsQueries = {
 ## 4. State management
 
 - **MUST** keep state in, in order of preference: the URL (typed search params), the Query cache (server state), local component state. Why: no global store is needed; refresh and deep links just work.
-- **MUST NOT** add Zustand/Redux/Jotai or a React context for server data without a written concrete need in the PR. Why: decided in the frontend spec (Client-only state: none).
+- **MUST NOT** add Zustand/Redux/Jotai or a React context for server data without a written concrete need in the PR. Why: the app has no client-only state.
 - **MUST NOT** persist wizard or form progress in memory or storage; the setup flow resumes from server state (`project.setupStep`). Why: one source of truth.
 - **SHOULD** keep `useState` local to the component that owns it; lift only to the nearest common parent.
 

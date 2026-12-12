@@ -1,7 +1,7 @@
 // Fake run pod for KUBE_MODE=fake (spawned detached by FakeKubeGateway.ensureJob with the Job's env).
 //
 // State dir (argv[2]): log (stdout lines), pane (the tmux screen), input (keystrokes), stop and kill (markers), exit (exit code),
-// started (marker: the container runs). Protocol, mirroring the real runner (spec §8):
+// started (marker: the container runs). Protocol, mirroring the real runner:
 //   - log `agentdesk: git identity <RUN_AUTHOR_NAME> <RUN_AUTHOR_EMAIL>` when the Job carries both (the real entrypoint
 //     logs the identity it gives git, on a resume too; the fake pod runs no git, so this line is how a test sees the
 //     trigger person reach the pod), then `agentdesk: checkout <sha>`, `plugins begin`, `plugins end`, the setup markers (`setup skipped (no script)`, or

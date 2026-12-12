@@ -94,7 +94,7 @@ async function seed(
     role?: 'member' | 'viewer' | 'none';
     /** Extra provider user ids that also link to the commenter (account ids). */
     extraAccountIds?: string[];
-    /** A new org that links the same installation and repo as `like`, with the same commenter (ADR-0039). */
+    /** A new org that links the same installation and repo as `like`, with the same commenter (ADR-0106). */
     like?: Seed;
     /** Status of the board connection row (`revoked` reads as needs_reconnect). */
     connectionStatus?: string;
@@ -633,7 +633,7 @@ describe('processTicketEvent: agent resolution (BR-26, BR-34, BR-36, BR-37, BR-4
   });
 });
 
-describe('processTicketEvent: one installation linked by several orgs (ADR-0039)', () => {
+describe('processTicketEvent: one installation linked by several orgs (ADR-0106)', () => {
   it('one delivery starts a run in every org that has a project for the repo, each in its own org', async () => {
     const a = await seed();
     const b = await seed({ like: a });

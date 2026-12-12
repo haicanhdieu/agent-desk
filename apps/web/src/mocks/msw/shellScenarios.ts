@@ -6,7 +6,7 @@ import { defaultTriggerState, mockDb, type InvitationRow, type MockState } from 
 import { resetWebhookMock, webhookMock } from './connections';
 import { applyOnboardingScenario } from './onboardingScenarios';
 
-// The mock scenarios of the side-menu shell (spec "E2E requirements"). A spec picks one through sessionStorage
+// The mock scenarios of the side-menu shell (ADR-0101). A spec picks one through sessionStorage
 // (`SHELL_KEY`, written by e2e/mock/mock.ts `seedShell`); browser.ts reads it once when the worker starts. Each scenario
 // resets the store, then seeds it: it starts from an onboarding scenario that already gives the people and orgs.
 

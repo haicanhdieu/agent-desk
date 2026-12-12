@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, OTHER_PROJECT, answerJson, answerRequest, seedLists } from './mock';
 
 /*
- * The managed webhook flow of the Connections page, mocked (spec "2026-12-12-trello-connect-flow-design", ## E2E
- * requirements). The mock catalog adds the managed Trello provider when a scenario is stored under
+ * The managed webhook flow of the Connections page, mocked (ADR-0106).
+ * The mock catalog adds the managed Trello provider when a scenario is stored under
  * `agentdesk.mock.managedWebhook` (status, create, remove and connect answers, see src/mocks/msw/connections.ts); the
  * project scenario `managed-board` puts a Working managed connection on the board "Roadmap". A page load starts the
  * scenario again, so a case that follows a change on another page goes there through the side menu.

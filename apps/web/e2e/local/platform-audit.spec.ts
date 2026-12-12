@@ -17,7 +17,7 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the platform audit log (spec 2026-11-23-platform-admin-dashboard-design.md "E2E requirements":
+ * Local end-to-end for the platform audit log (ADR-0103:
  * TC-44.1, TC-44.2, TC-45.5, TC-50.4, TC-60.1, TC-60.2; plus BR-45, the role in the gave, removed and invited
  * sentences, which is not a spec case). Every case makes fresh `e2e-<rand>` orgs (orgs cannot be
  * deleted) and asserts its entries through `/platform/audit?org=<fresh id>`, never by position in the global list

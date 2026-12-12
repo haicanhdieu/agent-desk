@@ -55,7 +55,7 @@ With `AUTH_DEV_LOGIN=true` (the default in `.env.example`):
 
 1. Open `http://localhost:5173/auth/dev-login?handle=admin&redirect=/` (the web app proxies `/api` and `/auth` to the API; on `:3000` the redirect to `/` would 404 because the API has no root route). Dev login signs in only a handle whose `<handle>@dev.local` address has a `platform_admins` entry or a pending invitation. The local stack seeds `admin@dev.local` itself on every start when dev login is on (hence `handle=admin` here; how the seed works: [platform-setup.md](platform-setup.md) step 5); any other handle is redirected to `/sign-in?error=no_invitation` and no user is created. As `admin`, create an org and invite your handle through `POST /api/platform/orgs` and the platform invitation routes, then sign in as that handle (the examples below use `me`). It exists only when `NODE_ENV` is not `production`.
 2. In the setup flow, choose the **fake** connection and the repo `dev/demo`. Add any string as the agent credential, add the `code-review` skill, and create a rule `code-review`.
-3. Map the commenter. A comment starts a run only when its author is mapped to an Agent Desk user: open Settings > Connections, choose **Provider users** in the fake connection's menu, and add a mapping from the fake provider user `e2e-1` (id `fake-user-1`, the user the curl below comments as) to yourself ([ADR 0051](../adr/0051-provider-user-mapping-replaces-account-linking.md)). An unmapped comment is ignored as `ignored_owner_unlinked`.
+3. Map the commenter. A comment starts a run only when its author is mapped to an Agent Desk user: open the project's **Connections** page, choose **Provider users** in the fake connection's menu, and add a mapping from the fake provider user `e2e-1` (id `fake-user-1`, the user the curl below comments as) to yourself ([ADR-0105](../adr/0105-provider-plugins-and-connections.md)). An unmapped comment is ignored as `ignored_owner_unlinked`.
 4. Post a comment as if it came from the provider:
 
 ```sh
@@ -101,7 +101,7 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` (for example `http://localhost:4318`) and the 
 
 ## 10. Resource limits rollout
 
-No run starts until capacity is set ([ADR-0043](../adr/0043-hierarchical-resource-gate.md)). In order:
+No run starts until capacity is set ([ADR-0109](../adr/0109-capacity-and-admission.md)). In order:
 
 1. Set both pool env keys, `RESOURCE_POOL_CPU_MILLICORES` and `RESOURCE_POOL_MEMORY_MIB` (`.env.example` and the local and e2e stacks set them). If either is unset the pool is 0 and every run waits with `pool_unset`. These numbers are the source of truth: nothing compares them with the real node size, so set them to what the node holds.
 2. Run the migrations (`pnpm db:migrate`) before the new api and worker start. Every existing org starts at 0 and 0.
@@ -123,4 +123,4 @@ Runs that started before the deploy keep the old per-project gate and may oversh
 | Leftover fake pods after a crash                            | `pnpm stop` kills them (`pkill -f 'kube/fake-pod\.mjs'`)                                                                                                                                                               |
 | `docker: unknown command: compose`                          | No Compose plugin: use `COMPOSE="podman compose" pnpm dev`                                                                                                                                                             |
 
-Known limits: terminal sessions and throttles are per api process (4 terminals per run), and there are no Dockerfiles, Helm chart or cluster e2e yet.
+Known limits: terminal sessions and throttles are per api process (4 terminals per run), and there is no Helm chart or cluster e2e yet.

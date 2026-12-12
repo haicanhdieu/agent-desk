@@ -48,7 +48,7 @@ export function createSessionActivities(deps: SessionActivityDeps): SessionActiv
       podExitCode?: number;
       /** An earlier session deadline to keep, never extended: when it is not after `at`, nothing is kept. */
       keepUntil?: string;
-      /** The park closes a reopened session (ADR 0032): the run stays succeeded, the flag is cleared, the event says how. */
+      /** The park closes a reopened session (ADR 0108): the run stays succeeded, the flag is cleared, the event says how. */
       closed?: SessionClosedHow;
     },
   ): Promise<ParkResult> {

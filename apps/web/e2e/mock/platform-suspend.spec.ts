@@ -3,7 +3,7 @@ import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
 import { INVOICER_API, ORG, SESSION_MOCK_NOW, chooseAction, seedPlatform, seedShell } from './mock';
 
 /*
- * Suspend, reactivate and the suspended org page (spec 2026-11-23-platform-admin-dashboard-design.md "E2E requirements":
+ * Suspend, reactivate and the suspended org page (ADR-0103:
  * TC-4.11, TC-32.1, TC-33.1 to TC-33.5, TC-34.1, TC-37.1 to TC-37.3, TC-48.1, TC-49.1, TC-51.1).
  *
  * Every test seeds the case's platform scenario (mock.ts `seedPlatform`) before its first goto, with a clock fixed at
@@ -161,7 +161,7 @@ test.describe('BR-33: the reason of a status change', () => {
     await reasonOf(d).fill('a'.repeat(501));
     await d.getByRole('button', { name: 'Suspend', exact: true }).click();
 
-    // The spec leaves the wording open (Q2): the error is at the field, named by its description.
+    // The wording is open: the error is at the field, named by its description.
     await expect(reasonOf(d)).toHaveAttribute('aria-invalid', 'true');
     await expect(reasonOf(d)).toHaveAccessibleDescription(/\S/);
     await expect(d).toBeVisible();

@@ -4,8 +4,8 @@ import { AMPLE_LIMITS, API, bareAdmin, deskAgentUrl, ok } from './helpers';
 import { buildCast, disposeCast, disposeSecondOrg, secondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for who can read and write resource allocations (spec 2026-12-01-hierarchical-resource-allocation-design.md
- * "E2E requirements": TC-1.3, TC-4.3 to TC-4.5, TC-5.4, TC-5.5, TC-19.1 to TC-19.3, TC-29.5, TC-30.5).
+ * Local end-to-end for who can read and write resource allocations (ADR-0109:
+ * TC-1.3, TC-4.3 to TC-4.5, TC-5.4, TC-5.5, TC-19.1 to TC-19.3, TC-29.5, TC-30.5).
  *
  * One cast (`buildCast`: org A with an owner, an org admin, a project admin of P1, two members, a viewer, two projects)
  * and a second org (org B, with its owner and project PB) serve every case. No case here changes a limit that another

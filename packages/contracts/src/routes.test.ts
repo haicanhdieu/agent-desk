@@ -31,7 +31,7 @@ describe('resource allocation routes', () => {
     'resources.projectResources': ['GET', '/api/projects/:projectId/resources'],
   } as const;
 
-  it('exposes the seven routes with the spec methods and paths', () => {
+  it('exposes the seven routes with their methods and paths', () => {
     for (const [key, [method, path]] of Object.entries(want)) {
       expect([flat[key]?.method, flat[key]?.path], key).toEqual([method, path]);
     }
@@ -189,7 +189,7 @@ describe('project env contract', () => {
     expect(ENV_MAX_TOTAL_BYTES).toBe(262144);
   });
 
-  it('registers the seven projectEnv routes with the spec methods and paths', () => {
+  it('registers the seven projectEnv routes with their methods and paths', () => {
     const e = routes.projectEnv;
     expect(e.list).toMatchObject({ method: 'GET', path: '/api/projects/:projectId/env' });
     expect(e.createVar).toMatchObject({ method: 'POST', path: '/api/projects/:projectId/env-vars' });
@@ -209,7 +209,7 @@ describe('project env contract', () => {
 });
 
 describe('project connection routes', () => {
-  it('registers the eleven routes with the spec methods and paths', () => {
+  it('registers the eleven routes with their methods and paths', () => {
     const c = routes.projectConnections;
     const base = '/api/projects/:projectId';
     expect(c.list).toMatchObject({ method: 'GET', path: `${base}/connections` });

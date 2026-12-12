@@ -32,7 +32,7 @@ beforeEach(() => {
   withOrg.mockReset();
 });
 
-describe('a reopened session of a succeeded run (ADR 0032)', () => {
+describe('a reopened session of a succeeded run (ADR 0108)', () => {
   it.each(['cancel', 'stop', 'finish'] as const)('%s is refused with a pointer to Close session', async (action) => {
     withOrg.mockResolvedValue(row({ reopenedAt: REOPENED }));
     await expect(service[action](org, 'run1')).rejects.toThrow(/Close the session instead/);

@@ -25,7 +25,7 @@ import { resourcesKeys } from '../resources/queries';
 import { fieldErrorsFromProblem, GENERIC_FORM_ERROR } from './problem';
 import { agentsKey, deskQueries, rulesKey } from './queries';
 
-// Desk, Agent & settings (spec §4.3): limits and the credential. Trigger mode and delete are in mutations.ts.
+// Desk, Agent & settings: limits and the credential. Trigger mode and delete are in mutations.ts.
 
 /** The Agent & settings screen's view of the agent and project. Pass `useNow()`. */
 export function toAgentSettings(agent: AgentDto, project: ProjectDto, now: Date): AgentSettings {
@@ -561,7 +561,7 @@ const CREDENTIAL_POINTERS: Record<string, string> = {
 /**
  * Replaces the agent's credential, with the API address when it changed (`baseUrl` absent keeps it, a string sets it,
  * null clears it). Not a Query mutation on purpose: mutation variables live in the mutation cache, and the token
- * must not be kept anywhere after the request (spec §4.3: write-only, never cached). Resolves `true` when saved.
+ * must not be kept anywhere after the request (write-only, never cached). Resolves `true` when saved.
  * After any attempt, success or failure, the agent and its model list are refetched: a failed write after an
  * address change leaves the new address with no credential (BR-16), and the screen must show that. The model list
  * key is not under the project prefix, so it is invalidated explicitly.

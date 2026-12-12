@@ -12,8 +12,8 @@ import type { TokenRefreshPlan } from '../workflows/token-refresh';
 import type { SetRunStatusInput, SetRunStatusResult } from './run-status.activity';
 
 /**
- * Activity interface for `RunWorkflow` (spec §6.2). Type-only: workflow code imports it with `import type`, so nothing
- * here may need a runtime import. Implementations live in `run.activities.impl.ts` (Task 14) except `requestSlot`
+ * Activity interface for `RunWorkflow`. Type-only: workflow code imports it with `import type`, so nothing
+ * here may need a runtime import. Implementations live in `run.activities.impl.ts` except `requestSlot`
  * (`slot.activity.ts`).
  *
  * Everything that crosses this boundary is stored in Temporal history, so no argument or result may carry a credential
@@ -30,7 +30,7 @@ export interface RunContext {
   agentId: string | null;
   /** Current `runs.status`; a final status makes the workflow return without doing anything. */
   status: RunStatus;
-  /** Hard timer, seconds (60 to 604800; the workspace token is refreshed while the run lasts, ADR 0021). */
+  /** Hard timer, seconds (60 to 604800; the workspace token is refreshed while the run lasts, ADR 0107). */
   timeoutSeconds: number;
   /** The project's `max_concurrent_runs`. Only the pre-patch `gate-{projectId}` path (replay) still reads it. */
   maxConcurrentRuns: number;
@@ -167,7 +167,7 @@ export interface RunActivities {
    * run is queued; a result recorded before it reported that is `undefined`.
    */
   requestSlot(input: RequestSlotInput | ProjectSlotInput): Promise<RequestSlotResult | undefined>;
-  /** The only writer of `runs.status` (Task 12). */
+  /** The only writer of `runs.status`. */
   setRunStatus(input: SetRunStatusInput): Promise<SetRunStatusResult>;
   /**
    * Mints the workspace token (the code part's mintWorkspaceToken) and creates Secret and Job `run-{runId}` with it;
@@ -179,7 +179,7 @@ export interface RunActivities {
   ): Promise<TokenRefreshPlan | undefined>;
   /**
    * Mints a new workspace token and writes it into the existing run Secret; the pod reads it from a mounted file, so
-   * the pod keeps running (ADR 0021). A finished run is a no-op; a missing Secret fails non-retryably. The token never
+   * the pod keeps running (ADR 0107). A finished run is a no-op; a missing Secret fails non-retryably. The token never
    * leaves the activity.
    */
   refreshWorkspaceToken(ctx: RunContext): Promise<TokenRefreshPlan | undefined>;
@@ -243,7 +243,7 @@ export interface RunActivities {
     ctx: RunContext,
     input: { kind: ParkKind; sessionExpiresAt: string; reason: string; at: string },
   ): Promise<void>;
-  /** Appends one `lifecycle` event: `auto_resume` or `auto_resume_gave_up` (fixed text, §3). */
+  /** Appends one `lifecycle` event: `auto_resume` or `auto_resume_gave_up` (fixed text). */
   recordAutoResume(ctx: RunContext, input: RecordAutoResumeInput): Promise<void>;
   /** Appends one `lifecycle` event `ticket_reply` ("Answered from the ticket by @login"); never the reply text. */
   recordTicketReply(ctx: RunContext, input: { login: string; at: string }): Promise<void>;

@@ -31,8 +31,8 @@ import {
 import { createFakeProject } from './rbac-cast';
 
 /*
- * Local end-to-end for a platform whose total is not set (spec 2026-12-01-hierarchical-resource-allocation-design.md
- * "E2E requirements": TC-26.3, TC-28.2, TC-28.3).
+ * Local end-to-end for a platform whose total is not set (ADR-0109:
+ * TC-26.3, TC-28.2, TC-28.3).
  *
  * The total comes from the stack's environment (RESOURCE_POOL_CPU_MILLICORES and RESOURCE_POOL_MEMORY_MIB). Config reads a
  * blank value as unset, so the unset stack is the normal one started with both keys blank, without editing .env:

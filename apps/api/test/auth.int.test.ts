@@ -692,7 +692,7 @@ describe('platform admin sign-up (BR-25)', () => {
   });
 });
 
-describe('OIDC sign-in (ADR 0047)', () => {
+describe('OIDC sign-in (ADR 0103)', () => {
   const issuer = 'https://idp.example.test';
   const provider = { id: 'okta', name: 'Okta', issuer, clientId: 'okta-client', clientSecret: 'okta-secret' };
 

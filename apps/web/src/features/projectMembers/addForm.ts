@@ -42,7 +42,7 @@ export function validateAdd(value: { userId: string; roleId: string }): AddError
   return errors;
 }
 
-/** Spreads a failed add: 409 and 422 get the spec's copy; anything else is a banner with its request id. */
+/** Spreads a failed add: 409 and 422 get their fixed copy; anything else is a banner with its request id. */
 export function addProblem(e: unknown): AddProblem {
   // The org was switched in another tab (also a 409): not a role conflict.
   if (isOrgMismatch(e)) return { fields: {}, form: { title: ORG_SWITCHED_MESSAGE } };

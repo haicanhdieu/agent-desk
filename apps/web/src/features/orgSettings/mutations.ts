@@ -6,9 +6,9 @@ import { orgsQuery } from '../auth/session';
 
 /**
  * Updates the org (name and/or slug). The tenant is the route's `orgId` (from the session's org list), never the body.
- * On success the org list holds the saved row at once (so the new slug resolves), and is refetched (ADR-0015).
+ * On success the org list holds the saved row at once (so the new slug resolves), and is refetched (ADR-0110).
  *
- * `_org` (the slug in the URL) is part of the planned signature (Task 29) but intentionally unused: the request is
+ * `_org` (the slug in the URL) is part of the planned signature but intentionally unused: the request is
  * addressed by `orgId` alone, and the cache is keyed by org id, not by slug.
  */
 export function useUpdateOrg(_org: string, orgId: string): UseMutationResult<OrgDto, ApiError, UpdateOrgRequest> {

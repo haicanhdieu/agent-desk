@@ -15,7 +15,7 @@ const base = {
 };
 
 describe('ProviderDto', () => {
-  it('parses the six spec providers', () => {
+  it('parses the six providers', () => {
     const six = [
       {
         ...base,

@@ -48,7 +48,7 @@ function codeOf(e: unknown): string {
 }
 
 /**
- * Creates, lists and removes the webhooks of a provider whose webhook the desk manages (ADR-0054). The provider is the
+ * Creates, lists and removes the webhooks of a provider whose webhook the desk manages (ADR-0106). The provider is the
  * source of truth: a read asks it live and corrects the `webhook_configured_at` flag both ways, and never touches the
  * board's mode (intake never reads the flag). Provider failures change nothing here.
  */

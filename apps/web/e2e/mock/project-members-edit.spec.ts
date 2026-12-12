@@ -3,7 +3,7 @@ import { INVOICER_API, ORG, seedProjectSpace } from './mock';
 
 /*
  * Project admin space: Invite people, Change role and Remove on the project Settings → Members page. Cases come from
- * the spec docs/superpowers/specs/2026-11-23-rbac-project-admin-space-design.md (E2E requirements, BR-6, BR-12, BR-13).
+ * ADR-0104 (BR-6, BR-12, BR-13).
  *
  * Every test seeds its role and scenario before the first goto (the mock store reseeds on each page load). The org is
  * Alice; P is invoicer-api. P's people are Lee Park (Admin), Cleo Martin (Member), Dana Wu (Viewer) and others.

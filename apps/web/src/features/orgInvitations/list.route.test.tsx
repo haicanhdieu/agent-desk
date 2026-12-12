@@ -406,7 +406,7 @@ describe('org invitations page: revoke (BR-19, BR-32)', () => {
     await menu(user, 'p@x.dev', 'Revoke');
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Revoke' }));
-    // The spec asks only for "an error Toast" (Q5); its text is the API's problem title.
+    // Only "an error Toast" is required; its text is the API's problem title.
     expect(await screen.findByRole('alert')).toHaveTextContent('Invitation is not pending');
     expect(screen.queryByText('Invitation revoked')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

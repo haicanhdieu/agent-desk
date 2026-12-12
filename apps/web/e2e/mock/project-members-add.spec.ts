@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, seedProjectSpace } from './mock';
 
 /*
- * Project admin space: the Add member dialog and its Person picker. Cases come from the spec
- * docs/superpowers/specs/2026-11-23-rbac-project-admin-space-design.md (E2E requirements, BR-6, BR-7, BR-12).
+ * Project admin space: the Add member dialog and its Person picker. Cases come from ADR-0104
+ * (BR-6, BR-7, BR-12).
  *
  * Every test seeds its role and scenario before the first goto (the mock store reseeds on each page load). The org is
  * Alice; P is invoicer-api. Without a scenario the picker offers 8 eligible people (Person 04 is the first with a

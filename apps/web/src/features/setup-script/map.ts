@@ -326,7 +326,7 @@ function testView(test: SetupTestDto, parsed: Parsed[], script: SetupScriptDto |
 }
 
 /**
- * The Desk Setup screen's data (spec §5.5). `latest` is the project's newest setup test and `events` its log (from
+ * The Desk Setup screen's data. `latest` is the project's newest setup test and `events` its log (from
  * the stream); an open test (not ended) is the test workspace, a finished one also gives the last-test banner.
  * `showEnded` opens an ended test as a read-only log. Times are local; `now` is `useNow()`.
  */
@@ -387,7 +387,7 @@ export function toSetupStepTest(view: Pick<SetupViewProps, 'test' | 'lastTest'>)
   };
 }
 
-/** A setup warning (spec §5.5, "warn, don't block"): what to tell the person, never a reason to stop them. */
+/** A setup warning: what to tell the person, never a reason to stop them. */
 export interface SetupWarning {
   kind: 'failed' | 'changed' | 'untested';
   title: string;
@@ -444,7 +444,7 @@ function setAgo(iso: string, now: Date): string {
 }
 
 /**
- * The Environment tab's rows (spec: Data on screen). A plain row carries its value (empty stays ''); a secret row
+ * The Environment tab's rows. A plain row carries its value (empty stays ''); a secret row
  * carries only who set it and when, and its `value` is never read, whatever the DTO holds.
  */
 export function toEnvRows(entries: EnvEntryDto[], now: Date): EnvEntryRow[] {

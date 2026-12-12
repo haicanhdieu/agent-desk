@@ -6,7 +6,7 @@ import { REPO_P1, buildCast, disposeCast, mapActor, providerUserOf, type Actor, 
 import { freshOrgMember, membersUrl, projectMembersApi } from './project-admin';
 
 /*
- * Local end-to-end for the project admin's Members page (spec "E2E requirements": BR-4 (people with a project role and inherited org-wide ones), BR-5, BR-7, BR-13). A is the
+ * Local end-to-end for the project admin's Members page (ADR-0104: BR-4 (people with a project role and inherited org-wide ones), BR-5, BR-7, BR-13). A is the
  * admin of P1 only, B and C are members of P1, O the owner, V the org viewer, D the org admin (`buildCast`); every case
  * runs in a fresh org. The people a case adds to P1 (D, E) are built inside the case as members of P2 only, each in its
  * own browser context (`freshOrgMember`), and closed in a `finally`. In the cast a dev-login person's name is their

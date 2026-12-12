@@ -5,7 +5,7 @@ import { API, createAgent, newTokenValue, ok } from './helpers';
 import { buildCast, disposeCast, secondOrg, disposeSecondOrg, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for who may see and change agents (spec "E2E requirements": BR-42, BR-46, BR-47). Every case runs
+ * Local end-to-end for who may see and change agents (ADR-0104: BR-42, BR-46, BR-47). Every case runs
  * in a fresh org (`buildCast`): O owner, D org admin, A admin of P1 only, C member of P1, V org viewer. Each denial is
  * proved at the API route with the person's own session, then the owner reads the agents back to see nothing changed.
  */

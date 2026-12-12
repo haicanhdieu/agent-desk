@@ -29,7 +29,7 @@ import { TerminalLeases } from './terminal-leases';
 import { isPersonTyping } from './typing';
 import { runTarget, setupTestTarget, terminalKey, type TerminalTarget } from './terminal-targets';
 
-/** Close codes (spec 7.5); the browser treats 4403, 4409 and 4410 as terminal, 4401 as "sign in". */
+/** Close codes (ADR-0110); the browser treats 4403, 4409 and 4410 as terminal, 4401 as "sign in". */
 export const CLOSE = {
   normal: 1000,
   goingAway: 1001,
@@ -119,7 +119,7 @@ const toBuffer = (data: RawData): Buffer =>
  *  - `Origin`, when present, must equal PUBLIC_ORIGIN (cross-site WebSocket hijacking: the cookie rides along on a
  *    cross-site upgrade). A missing Origin is allowed: only non-browser clients omit it, and they still need a session.
  *  - session (better-auth cookie) -> 4401; then `terminal:attach` on the target's project from the caller's role
- *    assignments (ownership for a member's `own` grant) -> 4403 (ADR-0031, amending ADR-0014);
+ *    assignments (ownership for a member's `own` grant) -> 4403 (ADR-0104, ADR-0110);
  *  - a run that is missing, out of scope or in another org is 4403 too (4404 would leak existence);
  *  - run whose session is ending or that is paused -> 4410 (the browser shows "Pausing" or "Paused", no retry);
  *  - run not running/idle, or its pod not Running -> 4409.

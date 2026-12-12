@@ -4,7 +4,7 @@ import { API, acceptViaApi, inviteAndSignIn, inviteViaApi, signInAs } from './he
 import { withScope, type Scope } from './onboarding-scope';
 
 /*
- * Local end-to-end for the platform admin creating an org and its first owner joining (spec "E2E requirements": BR-34,
+ * Local end-to-end for the platform admin creating an org and its first owner joining (ADR-0103: BR-34,
  * BR-35, BR-38, BR-40). A dev-login handle `h` signs in as the verified email `h@dev.local`, which is the address an
  * invitation names.
  *

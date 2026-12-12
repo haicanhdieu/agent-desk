@@ -53,7 +53,7 @@ devbox run db-reset   # wipe local Postgres, Temporal and fake-provider state
 ### Run a ticket locally with the fake provider
 
 1. In the setup flow, choose the **fake** connection and the repo `dev/demo`. Add any string as the agent credential, add the `code-review` skill, and create a rule `code-review`.
-2. Map the commenter: a comment starts a run only when its author is mapped to an Agent Desk user. Open Settings > Connections, choose **Provider users** in the fake connection's menu, and map the fake user `e2e-1` to yourself ([ADR 0051](docs/adr/0051-provider-user-mapping-replaces-account-linking.md)).
+2. Map the commenter: a comment starts a run only when its author is mapped to an Agent Desk user. Open the project's **Connections** page, choose **Provider users** in the fake connection's menu, and map the fake user `e2e-1` to yourself ([ADR-0105](docs/adr/0105-provider-plugins-and-connections.md)).
 3. Create a ticket and post a comment as if it came from the provider:
 
 ```bash

@@ -22,13 +22,12 @@ const commentOn = (page: Page, projectId: string, ticketNumber: number, body: st
   commentOnAs(page, projectId, ticketNumber, body, handles.get(page));
 
 /*
- * Local end-to-end for issue and PR runs grouped together on the Runs page against the real stack (spec
- * docs/superpowers/specs/2026-11-21-group-issue-pr-runs-design.md, "E2E requirements": BR-1, 2, 3, 9, 12, 13, 14, 16 and
+ * Local end-to-end for issue and PR runs grouped together on the Runs page against the real stack (ADR-0106:
+ * BR-1, 2, 3, 9, 12, 13, 14, 16 and
  * 20). The stack runs with KUBE_MODE=fake and the fake provider. Every test signs in as a new dev-login user, creates its
  * own project and uses random ticket numbers on the shared fake board, and asserts only inside its project.
  *
- * BR-10 and BR-15 are "Not e2e": the GitHub adapter test (plan Task 4) and the intake int tests (plan Task 6) prove them,
- * as the spec's `## Testing` says.
+ * BR-10 and BR-15 are "Not e2e": the GitHub adapter test and the intake int tests prove them.
  *
  * Issues are commented with /code-build and PRs with /code-review. A second run of one skill on a ticket is refused
  * while one is active, so a test cancels that ticket's previous run before it comments on the ticket again (the

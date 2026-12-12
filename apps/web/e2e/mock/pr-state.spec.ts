@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { PrState } from '../../src/ds/tokens';
 import { INVOICER_API, ORG, runHeader, seedLists, setPrStates } from './mock';
 
-// Live PR state colours on Run detail (spec show-pr-status-colors). Covers BR-3 (each state's colour), BR-4 (draft gray,
+// Live PR state colours on Run detail (ADR-0106). Covers BR-3 (each state's colour), BR-4 (draft gray,
 // closed red), BR-5 (issue icons unchanged, no request for an issue), BR-6 (colour fills in without a reload), BR-7
 // (error and pending stay neutral, no banner or toast) and BR-9 and BR-15 (every Run detail surface, the collapsed rail).
 // Not provable by e2e: the 60 s cache and the GitHub mapping (API integration tests), and the mock's fixed states.
@@ -98,7 +98,7 @@ for (const scenario of ['error', 'pending'] as const) {
   });
 }
 
-// Runs page (Task 7): list rows and PR-led headers, the Needs-you banner and the Ignored view.
+// Runs page: list rows and PR-led headers, the Needs-you banner and the Ignored view.
 const runsUrl = (query = '') => `/o/${ORG}/p/${INVOICER_API}/runs${query}`;
 const runRow = (page: Page, n: number): Locator =>
   page.getByRole('row').filter({ has: page.getByRole('link', { name: `Run ${n}`, exact: true }) });

@@ -4,7 +4,7 @@ import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
 import { SESSION_MOCK_NOW, chooseAction, seedLists, seedPlatform } from './mock';
 
 /*
- * The platform Audit log (spec 2026-11-23-platform-admin-dashboard-design.md "E2E requirements": TC-4.7 to TC-4.9,
+ * The platform Audit log (ADR-0103: TC-4.7 to TC-4.9,
  * TC-45.1 to TC-45.4, TC-50.1 to TC-50.3).
  *
  * Every test seeds the case's platform scenario (mock.ts `seedPlatform`) before its first goto, with a clock fixed at

@@ -473,7 +473,7 @@ describe('the service with a platform admin actor', () => {
   });
 });
 
-// ---- revoke, own access and the roles list (Task 19) ----
+// ---- revoke, own access and the roles list ----
 
 function revoke(orgId: string, cookie: string, assignmentId: string) {
   return t.app.inject({
@@ -848,7 +848,7 @@ describe('platform assignment routes', () => {
     expect(await assignmentRows(f.orgId, id)).toBe(0);
   });
 
-  it('BR-37: answers the Task 18 pointers, 404 for an unknown org and for another org assignment', async () => {
+  it('BR-37: answers the pointers, 404 for an unknown org and for another org assignment', async () => {
     const f = await buildCast('as-pl-br37');
     const other = await buildCast('as-pl-br37-other');
     const org = { type: 'org' };

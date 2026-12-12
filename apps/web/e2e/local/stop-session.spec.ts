@@ -14,12 +14,12 @@ import {
 } from './helpers';
 
 /*
- * Stop session lifecycle on the real localhost stack (the fake pod). Cases: spec 2026-11-19 "E2E requirements", BR-6 to
+ * Stop session lifecycle on the real localhost stack (the fake pod). Cases: ADR-0108, BR-6 to
  * BR-13, BR-15, BR-16, BR-21 to BR-24 and BR-27. Each test is named by its TC id.
  *
  * BR-14 (TC-14.1 to TC-14.3, a run started before Stop session was available) is not written: the local stack cannot
  * start a run on the workflow code from before the `stop-session` patch. The lowest layer that proves it is the worker's
- * in-process workflow test (`runtime.unpatched.add('stop-session')`, plan Task 2 Part A).
+ * in-process workflow test (`runtime.unpatched.add('stop-session')`).
  *
  * The idle-timer and ending-deadline cases only run on a stack with short timers (see the describe blocks below and
  * docs/runbooks/tests-and-e2e.md §4).

@@ -3,7 +3,7 @@ import type { OnboardingScenario } from '../../src/mocks/msw/onboardingScenarios
 import { seedOnboarding } from './mock';
 
 /*
- * The create-org form (spec 2026-11-21-org-onboarding-design.md "E2E requirements": TC-36.1 to TC-36.10, TC-37.3,
+ * The create-org form (ADR-0103: TC-36.1 to TC-36.10, TC-37.3,
  * TC-39.1, TC-39.2, TC-46.3).
  *
  * Every test seeds the case's mock scenario before its first goto and stays in the app after it (the mock store
@@ -159,7 +159,7 @@ test.describe('BR-36: create-org field validation', () => {
     const log = await openForm(page);
     await fillForm(page, { name: 'n'.repeat(101), slug: VALID.slug, email: VALID.email });
     await createButton(page).click();
-    // The spec gives no wording for this error (Q1): it asserts the error is on the Name field.
+    // No wording is fixed for this error: it asserts the error is on the Name field.
     await expectOnlyInvalid(page, nameInput(page));
     await expectNothingCreated(page, log);
   });
@@ -231,7 +231,7 @@ test.describe('BR-36: create-org field validation', () => {
     const log = await openForm(page);
     await fillForm(page, { name: VALID.name, slug: VALID.slug, email: emailOfLength(255) });
     await createButton(page).click();
-    // The spec gives no wording for this error (Q1): it asserts the error is on the email field.
+    // No wording is fixed for this error: it asserts the error is on the email field.
     await expectOnlyInvalid(page, emailInput(page));
     await expectNothingCreated(page, log);
   });

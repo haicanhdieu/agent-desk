@@ -497,7 +497,7 @@ export function boardSetupOverrides(name: BoardSetupScenario): RequestHandler[] 
 
 // A project's own connections (`/api/projects/:projectId/connections*`) and its sides (`PATCH repository` and `board`).
 // A connection made through these routes belongs to its project alone; the older org seeds are visible to every
-// project of the org, so the existing fixtures keep working until Task 23 retires the org routes.
+// project of the org, so the existing fixtures keep working until the org routes are retired.
 
 /** The five statuses of a run that is still going: a change that would touch it is refused with a 409. */
 const IN_PROGRESS = new Set(['queued', 'starting', 'running', 'idle', 'paused']);
@@ -764,7 +764,7 @@ export function removeProjectConnection(orgId: string, project: ProjectRow, conn
   return null;
 }
 
-/** The shapes the project's Connections page and its Repository and board sections draw (spec "Fakes and fixtures"). */
+/** The shapes the project's Connections page and its Repository and board sections draw. */
 export type ProjectConnectionsScenario =
   | 'no-plugin'
   | 'plugin-without-repositories'

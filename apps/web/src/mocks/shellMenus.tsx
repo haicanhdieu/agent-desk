@@ -33,7 +33,7 @@ const allSettings: (keyof typeof settingsItems)[] = ['members', 'invitations', '
 /**
  * The "Organization menu" model per viewer, as the org screens' stories feed it to the shell. A member has Projects
  * only; a project admin also has Invitations; an owner has the whole Settings group; a platform admin adds the last
- * "Manage in Platform" link. `loading` and `error` keep the always-shown Projects item (the spec's partial menu).
+ * "Manage in Platform" link. `loading` and `error` keep the always-shown Projects item (a partial menu).
  */
 export const orgMenuFixtures: Record<
   'owner' | 'member' | 'projectAdmin' | 'platformAdmin' | 'loading' | 'error',

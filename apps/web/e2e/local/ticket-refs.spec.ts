@@ -25,7 +25,7 @@ import {
 import { REPO_P1 } from './rbac-cast';
 
 /*
- * Local end-to-end for ids as the provider gives them (spec "E2E requirements": BR-42). A run of a project whose board
+ * Local end-to-end for ids as the provider gives them (ADR-0105: BR-42). A run of a project whose board
  * is `fake-board` shows its ticket as `FB-<n>` and its change request as `#<n>`, each with an "Open in {Provider}"
  * action. The ticket comes from a trigger comment by a member whose `fake-board` account is linked through the Profile
  * flow. The local fake pod opens no change request (packages/core/src/kube/fake-pod.mjs), so TC-42.2's Given ("a run

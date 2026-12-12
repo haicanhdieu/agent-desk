@@ -10,7 +10,7 @@ import {
 const oom = { kind: 'killed', exitCode: 137, podReason: 'OOMKilled' } as const;
 
 describe('resumeBracket', () => {
-  it('follows the spec table', () => {
+  it('follows the reason table', () => {
     expect(resumeBracket(oom, '3Gi')).toBe('OOMKilled, exit 137, limit 3Gi');
     expect(resumeBracket({ kind: 'killed', exitCode: 1, podReason: 'Error' }, '3Gi')).toBe('Error, exit 1');
     expect(resumeBracket({ kind: 'killed', exitCode: 1 }, '3Gi')).toBe('exit 1');

@@ -35,8 +35,8 @@ import { createFakeProject } from './rbac-cast';
 exclusivePlatform();
 
 /*
- * Local end-to-end for a platform total that is below the org guarantees (spec
- * 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements": TC-25.4).
+ * Local end-to-end for a platform total that is below the org guarantees (ADR-0109:
+ * TC-25.4).
  *
  * The total comes from the stack's environment, and orgs hold guarantees in the database, so the state needs two phases
  * like TC-28.4 of resources-compat.spec.ts:

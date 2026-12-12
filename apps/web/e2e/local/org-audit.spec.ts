@@ -15,8 +15,8 @@ import { REPO_P1, REPO_P2, disposeSecondOrg, createFakeProject, roleIdsOf, secon
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
- * Local end-to-end for the org Audit log and cross-org isolation (spec 2026-11-22-org-tenant-admin-design.md "E2E
- * requirements": TC-20.1, TC-20.2, TC-21.1 to TC-21.5, TC-22.1, TC-22.2, TC-23.1 to TC-23.6, TC-25.1 to TC-25.4; and 2026-11-23-rbac-project-admin-space-design.md: TC-27.12).
+ * Local end-to-end for the org Audit log and cross-org isolation (ADR-0103:
+ * TC-20.1, TC-20.2, TC-21.1 to TC-21.5, TC-22.1, TC-22.2, TC-23.1 to TC-23.6, TC-25.1 to TC-25.4; and ADR-0104: TC-27.12).
  *
  * Every test builds its own org with random `e2e-<rand>` handles and only the people it needs, one browser context per
  * person, and closes every context it opened. The Givens use the API; the Steps go through the UI, except that the
@@ -502,7 +502,7 @@ test('TC-23.5: a pending invitation is declined; O\'s Audit log reads "<invitee>
   });
 });
 
-test('TC-23.6: after the acceptance the Audit log shows the role granted through it (spec Q3: "accepted an invitation as Member")', async ({
+test('TC-23.6: after the acceptance the Audit log shows the role granted through it ("accepted an invitation as Member")', async ({
   browser,
 }) => {
   await withWorld(browser, async (w) => {

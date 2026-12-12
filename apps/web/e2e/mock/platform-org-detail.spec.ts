@@ -4,7 +4,7 @@ import type { PlatformScenario } from '../../src/mocks/msw/platformScenarios';
 import { SESSION_MOCK_NOW, seedLists, seedPlatform } from './mock';
 
 /*
- * The org detail tabs of the platform area (spec 2026-11-23-platform-admin-dashboard-design.md "E2E requirements":
+ * The org detail tabs of the platform area (ADR-0103:
  * TC-4.10, TC-24.1, TC-24.2, TC-25.1, TC-25.3, TC-26.1, TC-27.1 to TC-27.3, TC-28.1, TC-28.2, TC-29.1, TC-29.2,
  * TC-30.1 to TC-30.3, TC-31.1 to TC-31.4).
  *
@@ -465,7 +465,7 @@ test.describe('BR-31: invitation email validation', () => {
 
   const submit = (page: Page) => dialog(page).getByRole('button', { name: 'Create invitation' }).click();
 
-  /** An error shows at Email (Q1: the spec gives no wording) and nothing was created. */
+  /** An error shows at Email (no wording is fixed) and nothing was created. */
   async function expectErrorAtEmailAndNothingCreated(page: Page, email: string): Promise<void> {
     await expect(emailInput(page)).toHaveAttribute('aria-invalid', 'true');
     await expect(emailInput(page)).toHaveAccessibleDescription(/\S/);

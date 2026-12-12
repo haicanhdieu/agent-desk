@@ -14,7 +14,7 @@ function fieldOf(pointer: string, map: Record<string, string>): string | undefin
 }
 
 /**
- * Spreads a problem+json error over a form (spec §4.3, §6): each `errors[]` JSON Pointer that `map` knows becomes that
+ * Spreads a problem+json error over a form: each `errors[]` JSON Pointer that `map` knows becomes that
  * field's message (the first one wins). Unmapped pointers, an ApiError without field errors, and anything that is
  * not an ApiError become the form-level message.
  */

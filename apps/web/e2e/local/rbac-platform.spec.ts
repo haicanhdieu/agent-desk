@@ -16,8 +16,8 @@ import { API, acceptViaApi, asPlatformAdmin, bareAdmin, createOrg, ok } from './
 import { REPO_P1, REPO_P2, buildCast, disposeCast, createFakeProject, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for RBAC foundation, the platform admin (spec "E2E requirements": BR-38, BR-40, BR-69, BR-70). PA is
- * the seeded platform admin (`admin@dev.local`); the cast is the spec's: O owner, D admin on the org, A admin on P1,
+ * Local end-to-end for RBAC foundation, the platform admin (ADR-0104: BR-38, BR-40, BR-69, BR-70). PA is
+ * the seeded platform admin (`admin@dev.local`); the cast is: O owner, D admin on the org, A admin on P1,
  * B member on P1 and P2, C member on P1, V viewer on the org; P1 and P2 are its projects.
  *
  * Every case that uses the cast only reads, or is refused, so one cast serves the BR-38, BR-40 and BR-70 cases of a
@@ -130,7 +130,7 @@ function castLeaks(c: Cast): string[] {
   ];
 }
 
-/** A refusal (403 or 404, Q7 of the spec) that carries no data: no items, and none of the cast's ids, names, handles or emails. */
+/** A refusal (403 or 404) that carries no data: no items, and none of the cast's ids, names, handles or emails. */
 async function expectRefusedNoData(res: APIResponse, what: string): Promise<void> {
   const text = await res.text();
   expect([403, 404], `${what}: ${res.status()} ${text}`).toContain(res.status());
@@ -235,7 +235,7 @@ test.describe('platform admin and the cast', () => {
 
       const rawEntry = raw.find((o) => o['id'] === orgId);
       expect(keysOf(rawEntry ?? {}), 'exact keys of an org entry').toEqual(
-        // The platform admin dashboard spec (2026-11-23) added these keys to the list row; none names a project or run.
+        // The platform admin dashboard added these keys to the list row; none names a project or run.
         [
           'createdAt',
           'id',

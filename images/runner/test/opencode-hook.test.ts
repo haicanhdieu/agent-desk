@@ -418,7 +418,7 @@ describe('opencode status plugin: recorded spike events map to the Claude hook s
   });
 });
 
-describe('opencode status plugin pushed branches (ADR-0020 amendment)', () => {
+describe('opencode status plugin pushed branches (ADR-0108)', () => {
   const declareWith = async (pushedBranches: unknown) => {
     await mkdir(env.AGENTDESK_STATE_DIR!, { recursive: true });
     await writeFile(

@@ -3,8 +3,8 @@ import { ids } from '../../src/mocks/dto/ids';
 import { INVOICER_API, ORG, seedLists, seedOnboarding } from './mock';
 
 /*
- * The Pagination control on the Runs screen (spec docs/superpowers/specs/2026-11-19-shared-pagination-design.md,
- * "E2E requirements": BR-2 to BR-10, BR-12 to BR-14, BR-16 and BR-39 to BR-43). Each test seeds its own list sizes
+ * The Pagination control on the Runs screen (ADR-0100:
+ * BR-2 to BR-10, BR-12 to BR-14, BR-16 and BR-39 to BR-43). Each test seeds its own list sizes
  * (mock.ts `seedLists`) and opens the Runs screen of invoicer-api. Runs are numbered total..1, newest first, so the
  * run at position p (1-based) of a list of `total` runs is number `total - p + 1`.
  */

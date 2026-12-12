@@ -21,11 +21,10 @@ The PR template ([`.github/pull_request_template.md`](../../.github/pull_request
 ## Related
 
 - Decisions and their rationale: [`docs/adr/`](../adr/README.md)
-- Feature specs and implementation plans: [`docs/superpowers/`](../superpowers/)
 
 ## Maintaining these docs
 
 - Rules use **MUST / MUST NOT / SHOULD**, each with a one-line why. Enforcement that doesn't exist yet is marked **(planned)**.
 - Keep commands out of conventions; put them in a runbook and link to it.
 - When a rule changes, update the convention in the same PR as the code. When a rule follows from a decision, link the ADR.
-- If a convention and a spec disagree, the newer accepted doc wins. Fix the stale one; don't leave both.
+- If a convention and an ADR disagree, the newer accepted doc wins. Fix the stale one; don't leave both.

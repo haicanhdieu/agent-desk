@@ -1,3 +1,5 @@
+> Historical PoC document. The current architecture is in [docs/adr/](adr/README.md).
+
 # Agent Desk — Architecture (PoC)
 
 Nov 11, 2026 · @Minh Nguyen
@@ -124,7 +126,7 @@ Entrypoint, simplified (exact flags are to be confirmed in M1):
 
 ```bash
 set -euo pipefail
-git clone "https://github.com/${REPO}.git" /workspace   # token comes from a git credential helper reading a mounted file (ADR 0021)
+git clone "https://github.com/${REPO}.git" /workspace   # token comes from a git credential helper reading a mounted file (ADR 0107)
 cd /workspace
 if [ "${TICKET_KIND}" = "pr" ]; then gh pr checkout "${TICKET_NUMBER}"; fi
 git config user.name  "agent-desk[bot]"
@@ -182,7 +184,7 @@ spec:
       containers:
         - name: agent
           image: agentdesk/runner-claude:poc
-          # PoC sketch. Real Jobs use explicit secretKeyRef env plus a mounted token file, no envFrom (ADR 0021).
+          # PoC sketch. Real Jobs use explicit secretKeyRef env plus a mounted token file, no envFrom (ADR 0107).
           envFrom: [{ secretRef: { name: run-{{runId}} } }]
           env:
             - { name: REPO, value: "{{owner/repo}}" }
@@ -197,14 +199,14 @@ spec:
 
 **Failure handling**
 
-| Situation                      | Detection                                                                                                           | Result                                                                                                                                                       |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Agent exits non-zero           | Runner end line `agent_exit` with the pod's non-zero exit code                                                      | Run `paused` (`agent_crashed`), volume kept, Resume offered ([run terminal lifecycle spec](superpowers/specs/2026-11-16-run-terminal-lifecycle-redesign.md)) |
-| Timeout                        | `DeadlineExceeded`                                                                                                  | Run `timed_out`                                                                                                                                              |
-| User cancels                   | API call deletes the Job with foreground propagation                                                                | Run `cancelled`                                                                                                                                              |
-| Image pull or scheduling error | Pod stuck `Pending` for over 2 minutes                                                                              | Run `failed` with the pod event message                                                                                                                      |
-| Idle timeout                   | Run idle with no terminal attached for 30 minutes (default; was 10 in the PoC, see the run terminal lifecycle spec) | Controller ends the tmux session, the Job completes, run succeeded                                                                                           |
-| Control plane restarts         | On startup, list Jobs by label and compare with `runs`                                                              | Status reconciled; log following resumes                                                                                                                     |
+| Situation                      | Detection                                                                                                                 | Result                                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Agent exits non-zero           | Runner end line `agent_exit` with the pod's non-zero exit code                                                            | Run `paused` (`agent_crashed`), volume kept, Resume offered ([ADR 0108](adr/0108-run-lifecycle.md)) |
+| Timeout                        | `DeadlineExceeded`                                                                                                        | Run `timed_out`                                                                                     |
+| User cancels                   | API call deletes the Job with foreground propagation                                                                      | Run `cancelled`                                                                                     |
+| Image pull or scheduling error | Pod stuck `Pending` for over 2 minutes                                                                                    | Run `failed` with the pod event message                                                             |
+| Idle timeout                   | Run idle with no terminal attached for 30 minutes (default; was 10 in the PoC, see [ADR 0108](adr/0108-run-lifecycle.md)) | Controller ends the tmux session, the Job completes, run succeeded                                  |
+| Control plane restarts         | On startup, list Jobs by label and compare with `runs`                                                                    | Status reconciled; log following resumes                                                            |
 
 ## 6. Live streaming and interaction
 
@@ -223,7 +225,7 @@ Approach A is the quickest to build and gives exactly the CLI experience.
 
 An interactive session does not exit when the agent finishes a turn, so the run needs an explicit end. A Claude Code `Stop` hook, configured in the image's user-level settings (not in the repo), writes a "turn finished" line to the container's stdout. The control plane sees it in the pod log and sets the run to `idle`, which means it waits for the user.
 
-The run ends when the user clicks "Finish" in the dashboard (`POST /api/runs/{id}/finish`), or when it has been idle with no terminal attached for an idle timeout (default 30 minutes; it was 10 in the PoC, see `docs/superpowers/specs/2026-11-16-run-terminal-lifecycle-redesign.md`). The controller then ends the tmux session, the Job completes, and the run becomes `succeeded`. The existing hard timeout and cancel still apply. Chaining is unaffected because the skill posts its handoff comment during the turn.
+The run ends when the user clicks "Finish" in the dashboard (`POST /api/runs/{id}/finish`), or when it has been idle with no terminal attached for an idle timeout (default 30 minutes; it was 10 in the PoC, see [ADR 0108](adr/0108-run-lifecycle.md)). The controller then ends the tmux session, the Job completes, and the run becomes `succeeded`. The existing hard timeout and cancel still apply. Chaining is unaffected because the skill posts its handoff comment during the turn.
 
 **History**
 
@@ -257,7 +259,7 @@ In the MVP, approach B becomes the default view and the terminal from A stays av
 
 ## 7. GitHub integration, secrets, and security
 
-One GitHub App provides sign-in, webhooks, and repo access (including the API calls the poller makes); the agent container holds only a one-hour token for one repo (replaced before it expires, so runs can last up to 7 days, ADR 0021) plus the Claude credential.
+One GitHub App provides sign-in, webhooks, and repo access (including the API calls the poller makes); the agent container holds only a one-hour token for one repo (replaced before it expires, so runs can last up to 7 days, ADR 0107) plus the Claude credential.
 
 **GitHub App**
 
@@ -358,16 +360,16 @@ The control plane is a single deployable (a modular monolith) that serves the we
 
 ## 9. Key decisions and evolution
 
-| Decision          | PoC choice                                                                                                                                          | Alternative set aside                                        | Revisit when                                                                                                  |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Trigger mechanism | Per project: GitHub App webhooks (default) or polling with conditional requests, both feeding one router                                            | GitHub Actions as the runner; polling as a dev-only fallback | Users need lower latency without a public URL, or GitHub adds a pull-based events feed                        |
-| Handoff           | Slash-command comment written by the skill                                                                                                          | `onSuccess` action declared on the rule                      | Chains stall because the model forgets the comment                                                            |
-| Rule storage      | Postgres                                                                                                                                            | YAML in the repo                                             | Users want rules reviewed and versioned with skills                                                           |
-| Queue             | Postgres table with `SKIP LOCKED`                                                                                                                   | NATS, Temporal                                               | Multiple control-plane replicas or long multi-step workflows                                                  |
-| Run isolation     | One Job per run, fresh clone                                                                                                                        | Long-lived agent pods, persistent volumes                    | Clone and dependency install dominate run time                                                                |
-| Streaming         | Terminal via tmux, pods/exec, and xterm.js                                                                                                          | Structured stream only                                       | The MVP adds the structured stream (approach B) as the default view                                           |
-| Agent abstraction | Agent adapter per kind (`agentAdapterFor`, [ADR 0026](adr/0026-agent-adapters-for-models-and-endpoint.md)) and `AgentRunner` interface, Claude only | Generic CLI plugin system                                    | Adding Codex: new image, new log parser, same Job flow                                                        |
-| Board abstraction | `BoardAdapter` interface, GitHub only                                                                                                               | Unified ticket model up front                                | Adding Jira: tickets and code live in different systems, so workspace and board must be configured separately |
+| Decision          | PoC choice                                                                                                                               | Alternative set aside                                        | Revisit when                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Trigger mechanism | Per project: GitHub App webhooks (default) or polling with conditional requests, both feeding one router                                 | GitHub Actions as the runner; polling as a dev-only fallback | Users need lower latency without a public URL, or GitHub adds a pull-based events feed                        |
+| Handoff           | Slash-command comment written by the skill                                                                                               | `onSuccess` action declared on the rule                      | Chains stall because the model forgets the comment                                                            |
+| Rule storage      | Postgres                                                                                                                                 | YAML in the repo                                             | Users want rules reviewed and versioned with skills                                                           |
+| Queue             | Postgres table with `SKIP LOCKED`                                                                                                        | NATS, Temporal                                               | Multiple control-plane replicas or long multi-step workflows                                                  |
+| Run isolation     | One Job per run, fresh clone                                                                                                             | Long-lived agent pods, persistent volumes                    | Clone and dependency install dominate run time                                                                |
+| Streaming         | Terminal via tmux, pods/exec, and xterm.js                                                                                               | Structured stream only                                       | The MVP adds the structured stream (approach B) as the default view                                           |
+| Agent abstraction | Agent adapter per kind (`agentAdapterFor`, [ADR 0111](adr/0111-agents-models-prompts-usage.md)) and `AgentRunner` interface, Claude only | Generic CLI plugin system                                    | Adding Codex: new image, new log parser, same Job flow                                                        |
+| Board abstraction | `BoardAdapter` interface, GitHub only                                                                                                    | Unified ticket model up front                                | Adding Jira: tickets and code live in different systems, so workspace and board must be configured separately |
 
 **After the PoC, in likely order**
 

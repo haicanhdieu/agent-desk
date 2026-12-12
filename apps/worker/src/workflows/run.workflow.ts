@@ -149,7 +149,7 @@ const EXCEEDS_ALLOCATION = 'RunExceedsAllocation';
 /** Marks runs where a Finish after a done Re-open re-parks the kept session; read once, right after `autoResume`. */
 const FINISH_REPARKS_PATCH = 'finish-reparks';
 /**
- * Marks runs where a reopened session of a succeeded run never changes the result (ADR 0032): Close session, idle timeout,
+ * Marks runs where a reopened session of a succeeded run never changes the result (ADR 0108): Close session, idle timeout,
  * pod crash and time limit re-park it as succeeded with a fresh keep time; Cancel and Stop are refused; a Finish on a
  * fresh Done run keeps the disk. Read once, right after `finishReparks`.
  */
@@ -266,7 +266,7 @@ function failureReason(err: unknown): string {
 }
 
 /**
- * Spec §6.2. One run: acquire a project slot, create the Job, follow its logs, react to signals, and always finish
+ * ADR-0108. One run: acquire a project slot, create the Job, follow its logs, react to signals, and always finish
  * through `finalize` (non-cancellable), which removes the Job, writes the final status, posts the finish comment once
  * and releases the slot once.
  *
@@ -485,7 +485,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       if (reopenKeeps) {
         if (reopened) closeHow ??= 'person';
         // Only a fresh run the agent declared done keeps its disk (ticket #203 "Done" decision). A Finish on a run that
-        // needs an answer (`idle`), or on one resumed from a pause, still ends it for good (ADR 0030 BR-2, unchanged).
+        // needs an answer (`idle`), or on one resumed from a pause, still ends it for good (ADR 0108, unchanged).
         else if (phase === 'agent_done' && resumedKeep === undefined) finishKeeps = true;
       }
       await condition(() => finishRunSettled(ending, phase));
@@ -644,7 +644,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
   /** Asks the gate for a slot of the project's runner size. A run from before the resource gate asks its own gate. */
   async function requestGate(c: RunContext, kind: RunKind): Promise<RequestSlotResult | undefined> {
     if (!resourceGate) {
-      // A run from before the resource gate keeps asking its own project gate (ADR 0043, rollout): its load result has
+      // A run from before the resource gate keeps asking its own project gate (ADR 0109, rollout): its load result has
       // no allocation, so the platform gate would know no limits for it. Same activity name as its recorded calls.
       return settled.requestSlot({ projectId: c.projectId, runId, limit: c.maxConcurrentRuns });
     }
@@ -745,7 +745,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
       const idleMs = (c.idleEndSeconds ?? IDLE_END_SECONDS_DEFAULT) * 1000;
       const current = pod;
       while (!current.done) {
-        // Temporal ends a workflow at 51,200 events with no cleanup; finish as failed well before that (spec, History size).
+        // Temporal ends a workflow at 51,200 events with no cleanup; finish as failed well before that (history size).
         if (historyTooLong(workflowInfo().historyLength, c.historyEventLimit)) {
           throw ApplicationFailure.nonRetryable(HISTORY_TOO_LONG_REASON);
         }
@@ -1071,7 +1071,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
         },
       );
 
-    // 4b. Keep the workspace token fresh for as long as the pod runs (ADR 0021). A workflow that started before this
+    // 4b. Keep the workspace token fresh for as long as the pod runs (ADR 0107). A workflow that started before this
     // existed replays without it.
     if (patched(TOKEN_REFRESH_PATCH)) {
       // `created` is undefined for a result recorded before the activity reported a delay.
@@ -1396,7 +1396,7 @@ export async function RunWorkflow(input: RunWorkflowInput): Promise<RunOutcome> 
     hardTimer.cancel();
     if (ctx === undefined) {
       // Stopped before loadRun returned (a cancel while it was in flight): load the context now so the finish comment
-      // still posts (spec step 6, ruling R20). Best effort: without it the comment is skipped.
+      // still posts (ADR-0108). Best effort: without it the comment is skipped.
       const late = await CancellationScope.nonCancellable(async (): Promise<RunContext | undefined> => {
         try {
           return await act.loadRun(orgId, runId);

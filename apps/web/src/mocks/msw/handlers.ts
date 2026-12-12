@@ -348,7 +348,7 @@ function createInvitation(orgId: string, body: CreateInvitationRequest): Invitat
   return toInvitationDto(row);
 }
 
-// The API's revoke says "not pending"; resend keeps the spec's "no longer pending".
+// The API's revoke says "not pending"; resend keeps "no longer pending".
 const notPending = () => conflict('Invitation is no longer pending');
 // Accept and decline as the API: the 409 detail carries the effective status (accepted, declined, revoked, expired).
 const notPendingStatus = (status: InvitationDto['status']) =>
@@ -667,7 +667,7 @@ const withAgentIdleEnd = (run: MockRun): MockRun => {
 
 /** How long the mock keeps a succeeded run's session after a close: the agent's default done keep time (1 day). */
 const DONE_KEEP_MS = 86_400_000;
-/** Runs resumed from a paused session: a Finish on them ends the run for good (the worker's rule, ADR 0030). */
+/** Runs resumed from a paused session: a Finish on them ends the run for good (the worker's rule, ADR 0108). */
 const resumedFromPause = new WeakSet<RunDto>();
 /** The API's answer to Cancel, Stop and Finish while a succeeded run's session is reopened. */
 const REOPENED_ONLY_CLOSE = 'This session is reopened; the run has already succeeded. Close the session instead';
@@ -1511,7 +1511,7 @@ const impl: Impl = {
     if (isFinal(run.status)) throw conflict('Run already ended');
     if (!FINISHABLE_RUN_STATUSES.some((s) => s === run.status)) throw conflict('Run is not waiting for you or done');
     if (slowActionRuns.has(run.number)) await slow();
-    // As the worker (ADR 0032): Finish on a fresh Done run keeps its disk for the normal keep time.
+    // As the worker (ADR 0108): Finish on a fresh Done run keeps its disk for the normal keep time.
     if (run.status === 'done' && !resumedFromPause.has(run)) {
       run.finishedAt = now();
       run.exitCode = 0;
@@ -1527,7 +1527,7 @@ const impl: Impl = {
     const { user } = session();
     const run = runOf(params.runId);
     if (run.reopenedAt === null) throw conflict('Only a reopened session can be closed');
-    // As the worker (ADR 0032): the run returns to succeeded with its disk kept for a fresh keep time, and no comment.
+    // As the worker (ADR 0108): the run returns to succeeded with its disk kept for a fresh keep time, and no comment.
     run.reopenedAt = null;
     run.finishedAt = now();
     run.exitCode = 0;
@@ -1580,7 +1580,7 @@ const impl: Impl = {
     if (!agentOf(run.projectId).credential.set) {
       throw conflict('This project has no agent credential, so the run cannot be resumed');
     }
-    // A reopened succeeded run keeps its result (ADR 0032): the flag marks it until Close session.
+    // A reopened succeeded run keeps its result (ADR 0108): the flag marks it until Close session.
     run.reopenedAt = run.status === 'succeeded' ? now() : null;
     if (run.status === 'paused') resumedFromPause.add(run);
     run.pausedAt = null;
@@ -1915,7 +1915,7 @@ const build = <K extends JsonKey>(key: K) => contractHandler(key, impl[key]);
 function streamProblem(key: StreamKey, params: Record<string, unknown>): Response | undefined {
   const user = mockDb.currentUser();
   if (!user) return problemResponse({ status: 401, title: 'Unauthorized', type: 'unauthorized' });
-  // The API refuses an SSE connect and a terminal attach of a suspended org like any other route (spec BR-38).
+  // The API refuses an SSE connect and a terminal attach of a suspended org like any other route (BR-38).
   try {
     refuseSuspendedOrg(user);
   } catch (e) {

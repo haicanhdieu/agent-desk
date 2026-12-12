@@ -1,4 +1,4 @@
-# Agent Desk runner image (control-plane spec §8, infra spec §5). Local/dev build:
+# Agent Desk runner image (ADR-0107, ADR-0113). Local/dev build:
 #   podman build -t agentdesk-runner:dev images/runner
 FROM node:22-slim
 
@@ -35,7 +35,7 @@ RUN groupadd -g 10001 runner \
 COPY --chown=10001:10001 settings.json /home/runner/.claude/settings.json
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY select-plugins.mjs /usr/local/lib/agentdesk/select-plugins.mjs
-# Plugin-declared CLI tools (e.g. glab) installed at pod start, and the wrapper linked on PATH as each tool (ADR 0046).
+# Plugin-declared CLI tools (e.g. glab) installed at pod start, and the wrapper linked on PATH as each tool (ADR 0107).
 COPY install-tools.mjs /usr/local/lib/agentdesk/install-tools.mjs
 COPY bin/agentdesk-tool /usr/local/lib/agentdesk/bin/agentdesk-tool
 # Rotating workspace token: git credential helper + `gh` wrapper (first on PATH) read $AGENTDESK_TOKEN_FILE per call.

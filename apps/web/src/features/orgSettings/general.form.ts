@@ -4,7 +4,7 @@ import { revalidateLogic, useField, useForm, useStore, type ValidationErrorMap }
 import { ORG_SWITCHED_MESSAGE, isOrgMismatch } from '../auth/orgResync';
 import { GENERIC_FORM_ERROR } from '../desk/problem';
 
-// The General form (spec BR-14 to BR-17): TanStack Form validated with the contract's UpdateOrgRequest, first on
+// The General form (BR-14 to BR-17): TanStack Form validated with the contract's UpdateOrgRequest, first on
 // submit and then on every change. The API's 400/409 stay the source of truth: they land on the field their JSON
 // Pointer names, else in a form banner.
 

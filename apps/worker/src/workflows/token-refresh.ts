@@ -1,5 +1,5 @@
 /**
- * Pure helpers for the workspace-token refresh loop (ADR 0021). No I/O and no clock: the workflow and the activities
+ * Pure helpers for the workspace-token refresh loop (ADR 0107). No I/O and no clock: the workflow and the activities
  * both import this, so it must stay deterministic.
  */
 

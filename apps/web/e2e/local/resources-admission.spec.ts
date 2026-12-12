@@ -36,7 +36,7 @@ import { createFakeProject } from './rbac-cast';
 exclusivePlatform();
 
 /*
- * Local end-to-end for admission (spec 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements":
+ * Local end-to-end for admission (ADR-0109:
  * TC-9.6, TC-10.1, TC-10.2, TC-11.1, TC-11.2, TC-19.4, TC-27.2, TC-29.4, TC-30.4).
  *
  * Every describe builds its own `e2e-adm-<rand>` org (orgs cannot be deleted) with a project, a runner size of one

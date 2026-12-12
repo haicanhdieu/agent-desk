@@ -6,8 +6,8 @@ import { REPO_P1, REPO_P2, createFakeProject, roleIdsOf, type Actor } from './rb
 import { withScope, type Org, type Scope } from './onboarding-scope';
 
 /*
- * Local end-to-end for reaching Settings, General and the API refusals (spec 2026-11-22-org-tenant-admin-design.md
- * "E2E requirements": TC-2.4, TC-2.5, TC-13.9, TC-14.1, TC-14.2, TC-16.3, TC-16.4, TC-18.1 to TC-18.8).
+ * Local end-to-end for reaching Settings, General and the API refusals (ADR-0103:
+ * TC-2.4, TC-2.5, TC-13.9, TC-14.1, TC-14.2, TC-16.3, TC-16.4, TC-18.1 to TC-18.8).
  *
  * Every test builds its own org with random `e2e-<rand>` handles and only the people it needs, one browser context per
  * person, and closes every context it opened. The Givens use the API; the Steps go through the UI, except BR-18, whose

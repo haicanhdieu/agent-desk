@@ -3,8 +3,8 @@ import { ids } from '../../src/mocks/dto/ids';
 import { INVOICER_API, ORG, seedLists, seedOnboarding } from './mock';
 
 /*
- * The other paged screens and the readers that need the whole set (spec
- * docs/superpowers/specs/2026-11-19-shared-pagination-design.md, "E2E requirements": BR-1, BR-3, BR-5, BR-9, BR-11,
+ * The other paged screens and the readers that need the whole set (ADR-0100:
+ * BR-1, BR-3, BR-5, BR-9, BR-11,
  * BR-13, BR-17, BR-18, BR-26 to BR-35). Each test seeds its own list sizes (mock.ts `seedLists`). The Runs screen and
  * the Pagination control itself are covered by runs-paging.spec.ts and pagination-control.spec.ts.
  *
@@ -348,7 +348,7 @@ test.describe('Desk Rules', () => {
     await expect(pane.getByRole('textbox', { name: 'Command' })).toHaveValue('code-task-22');
     await expect(nav(page)).toBeVisible();
     await expect(ruleRows(page).first()).toBeVisible();
-    // The sources do not say which page the list shows (Q1): use the page it does not show.
+    // The sources do not say which page the list shows: use the page it does not show.
     const onPageTwo = (await rangeOf(page).textContent())?.startsWith('Showing 21');
     await pageButton(page, onPageTwo ? 1 : 2).click();
     await expect(rangeOf(page)).toHaveText(onPageTwo ? 'Showing 1–20 of 24' : 'Showing 21–24 of 24');
@@ -409,7 +409,7 @@ test.describe('Desk Skills', () => {
     await expect(page.getByRole('heading', { name: 'skill-22', level: 2 })).toBeVisible();
     await expect(nav(page)).toBeVisible();
     await expect(skillItems(page).first()).toBeVisible();
-    // The sources do not say which page the list shows (Q1): use the page it does not show.
+    // The sources do not say which page the list shows: use the page it does not show.
     const onPageTwo = (await rangeOf(page).textContent())?.startsWith('Showing 21');
     await step(page, onPageTwo ? 'Previous' : 'Next').click();
     await expect(rangeOf(page)).toHaveText(onPageTwo ? 'Showing 1–20 of 22' : 'Showing 21–22 of 22');
@@ -488,7 +488,7 @@ test.describe('Whole-set readers', () => {
     await page.getByRole('button', { name: /^Switch project, currently / }).click();
     const menu = page.getByRole('dialog', { name: 'Projects' });
     await expect(menu).toBeVisible();
-    // The switcher's footer holds "All projects" and "New project" (shell spec BR-48); the count is of the projects.
+    // The switcher's footer holds "All projects" and "New project" (shell BR-48); the count is of the projects.
     return menu.getByRole('link').filter({ hasNotText: /^(All projects|New project)$/ });
   };
 

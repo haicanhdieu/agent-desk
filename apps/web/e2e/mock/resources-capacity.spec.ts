@@ -3,7 +3,7 @@ import { platformAllocationFixtures, resourcePoolFixtures } from '../../src/mock
 import { answerJson, answerRequest, cores, gb, seedPlatform } from './mock';
 
 /*
- * The platform admin's Capacity page (spec 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements":
+ * The platform admin's Capacity page (ADR-0109:
  * TC-1.1, TC-6.4, TC-6.5, TC-7.4, TC-23.1 to TC-23.5, TC-25.1 to TC-25.3, TC-26.1, TC-26.2, TC-30.1 to TC-30.3).
  *
  * The mock store (src/mocks/dto/resources.ts) holds five orgs and a pool of 64 CPU and 256 GB: Harbor Labs, Northwind

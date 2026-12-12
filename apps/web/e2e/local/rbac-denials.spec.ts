@@ -16,7 +16,7 @@ import {
 
 /*
  * Local end-to-end for RBAC foundation, refusals before lookup, missing targets, wrong-state controls and the 403 body
- * (spec "E2E requirements": BR-6, BR-7, BR-9, BR-12). Every case runs in a fresh org (`buildCast`).
+ * (ADR-0104: BR-6, BR-7, BR-9, BR-12). Every case runs in a fresh org (`buildCast`).
  */
 
 test.describe.configure({ timeout: 300_000 });
@@ -48,7 +48,7 @@ async function expectStatus(res: APIResponse, status: number, what: string): Pro
   expect(res.status(), `${what}: ${await body(res)}`).toBe(status);
 }
 
-/** The problem body of a refusal: the "not allowed" wording and a requestId (the spec leaves title or detail open, Q4). */
+/** The problem body of a refusal: the "not allowed" wording and a requestId (title or detail are both open). */
 async function expectNotAllowedBody(res: APIResponse, what: string): Promise<string> {
   await expectStatus(res, 403, what);
   const text = await res.text();
@@ -230,7 +230,7 @@ test.describe('BR-12: the 403 body says not allowed, with a requestId', () => {
   });
 
   test('the retired connections.sync route answers 404 to a member, a viewer and an admin of P1 only, and P1 keeps its connections', async () => {
-    // The org sync route is gone (a connection belongs to its project, ADR-0052): nothing is linked for any role.
+    // The org sync route is gone (a connection belongs to its project, ADR-0105): nothing is linked for any role.
     const { o, a, b, v, p1 } = cast;
     const connectionsOf = async (who: Actor): Promise<number> =>
       z

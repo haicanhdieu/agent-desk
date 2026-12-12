@@ -38,8 +38,8 @@ import {
 import { REPO_NEW, REPO_P1, REPO_P2 } from './rbac-cast';
 
 /*
- * Local end-to-end for runs started by comments through provider user mappings (provider user mapping spec "E2E
- * requirements": BR-12, BR-13, BR-15, BR-18, plus regressions kept from the linked-accounts version of this file). A
+ * Local end-to-end for runs started by comments through provider user mappings (ADR-0106:
+ * BR-12, BR-13, BR-15, BR-18, plus regressions kept from the linked-accounts version of this file). A
  * comment starts a run only when its author's provider user id is mapped, on the connection the event came from, to a
  * user who holds run:create on the project; the run then shows that user as its owner. An org admin (the owner of the
  * org here) maps people through the mapping route, one provider user per account; a `fake-board` account `n` comments

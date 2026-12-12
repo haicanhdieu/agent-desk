@@ -4,7 +4,7 @@ import { API, grant, ok } from './helpers';
 import { REPO_P1, REPO_P2, buildCast, disposeCast, watchTerminal, type Actor, type Cast } from './rbac-cast';
 
 /*
- * Local end-to-end for RBAC foundation, grants and revokes taking effect and a user's own access (spec "E2E requirements":
+ * Local end-to-end for RBAC foundation, grants and revokes taking effect and a user's own access (ADR-0104:
  * BR-34, BR-35, BR-36, BR-41, BR-63). A is the admin of P1 only, B the member of P1 and P2, C the member of P1, V the org
  * viewer, O the owner; RC is C's run. Every case runs in a fresh org (`buildCast`), so the assignments a case adds or
  * removes live and die with that org; the only thing a case leaves open (a terminal socket) is closed in a `finally`.

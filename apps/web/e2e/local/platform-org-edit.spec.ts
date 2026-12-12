@@ -4,8 +4,8 @@ import { expect, test, type APIRequestContext, type BrowserContext, type Locator
 import { API, asPlatformAdmin, createOrg, inviteAndSignIn, ok, platformAdminContext } from './helpers';
 
 /*
- * Local end-to-end for editing an organization from the platform org detail (spec 2026-11-23-platform-admin-dashboard-design.md
- * "E2E requirements": TC-53.3, TC-56.2, TC-58.1 to TC-58.3, TC-61.1). Every case makes fresh `e2e-<rand>` orgs (orgs
+ * Local end-to-end for editing an organization from the platform org detail (ADR-0103:
+ * TC-53.3, TC-56.2, TC-58.1 to TC-58.3, TC-61.1). Every case makes fresh `e2e-<rand>` orgs (orgs
  * cannot be deleted). `afterEach` restores each org's original name and slug (errors swallowed); an org made on a freed
  * slug is first moved to a unique slug so the original can be restored.
  */

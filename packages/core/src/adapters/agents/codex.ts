@@ -6,7 +6,7 @@ const OPENAI_MODELS_URL = 'https://api.openai.com/v1/models';
 
 const defaultHttp: AgentHttpGet = (url, headers, opts) => guardedGetJson(url, { headers, ...opts });
 
-// Built-in names from the Task 5 spike (packages/core/test/fixtures/agents/codex/spike.json).
+// Built-in names from the agent spike (packages/core/test/fixtures/agents/codex/spike.json).
 const BUILTIN = [
   { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' },
   { id: 'gpt-6-sol', label: 'GPT-6 Sol' },

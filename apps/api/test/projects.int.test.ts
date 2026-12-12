@@ -258,7 +258,7 @@ async function projectWithSides(body: Record<string, unknown>, cookie = alice, e
   };
   const code = await resolve(text('codeConnectionId') ?? text('connectionId'));
   const board = text('boardConnectionId') !== undefined ? await resolve(text('boardConnectionId')) : code;
-  // ADR-0053: a side can only be saved as Webhook on a configured connection. These tests mostly are not about that,
+  // ADR-0106: a side can only be saved as Webhook on a configured connection. These tests mostly are not about that,
   // so their connections start configured; the readiness tests clear it with `setWebhookConfigured`.
   await setWebhookConfigured([code, board], new Date());
   const boardPath = text('boardPath') ?? repoPath;
@@ -1146,7 +1146,7 @@ describe('POST /api/projects/:projectId/connection/poll (Check now)', () => {
     expect(t.temporal.manualPollIds()).toEqual([]);
   });
 
-  // A Webhook side has nothing to check on demand (ADR-0053): the user switches to Polling to check.
+  // A Webhook side has nothing to check on demand (ADR-0106): the user switches to Polling to check.
   it('refuses with 409 for a webhook project: switch to polling to check on demand', async () => {
     const p = (await createProject({})).json() as ProjectDto;
     t.temporal.reset();
@@ -2264,7 +2264,7 @@ describe('project sides: set, switch and clear (BR-18 to BR-22, BR-43, BR-47, BR
   });
 });
 
-describe('Webhook needs a configured connection (ADR-0053)', () => {
+describe('Webhook needs a configured connection (ADR-0106)', () => {
   type Problems = { errors?: { pointer: string; reason?: string }[] };
   let providerCalls: ReturnType<typeof vi.fn>;
   let repoSeq = 0;

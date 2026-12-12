@@ -17,7 +17,7 @@ import type { InviteOption } from '@/mocks/types';
 import { GENERIC_FORM_ERROR } from '../desk/problem';
 import { useCreateInvitation } from './mutations';
 
-// The invite dialog's form (spec BR-27 to BR-29): TanStack Form validated with the contract's CreateInvitationRequest,
+// The invite dialog's form (BR-27 to BR-29): TanStack Form validated with the contract's CreateInvitationRequest,
 // first on submit and then on every change. Server problems land on the field their JSON Pointer names, else in a
 // form banner. Nothing here reads the options from the server; the route passes what it loaded.
 

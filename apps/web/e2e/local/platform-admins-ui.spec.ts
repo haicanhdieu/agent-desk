@@ -12,7 +12,7 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the Platform admins page (spec "E2E requirements": TC-5.2, TC-6.2, TC-8.1, TC-12.1, TC-13.1,
+ * Local end-to-end for the Platform admins page (ADR-0103: TC-5.2, TC-6.2, TC-8.1, TC-12.1, TC-13.1,
  * TC-15.2, TC-16.4). "admin" is `admin@dev.local`, seeded by the local stack start; its own entry is never revoked.
  * A fresh user is an `e2e-<rand>` user invited (viewer) into the org `beforeAll` creates; dev login marks it verified.
  * Rows are found by email, never by position. Every entry a case grants is revoked in `afterEach`, errors swallowed.

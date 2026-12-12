@@ -2,8 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { INVOICER_API, ORG, seedLists } from './mock';
 
 /*
- * The Runs screen's data, grouping and server-fed numbers (spec docs/superpowers/specs/2026-11-19-shared-pagination-design.md,
- * "E2E requirements": BR-1, BR-11, BR-15, BR-17 to BR-19, BR-21 to BR-25 and BR-36). Each test seeds its own runs
+ * The Runs screen's data, grouping and server-fed numbers (ADR-0100:
+ * BR-1, BR-11, BR-15, BR-17 to BR-19, BR-21 to BR-25 and BR-36). Each test seeds its own runs
  * (mock.ts `seedLists`) and opens the Runs screen of invoicer-api. Runs are numbered total..1, newest first, so the run
  * at position p (1-based) of a list of `total` runs is number `total - p + 1`; runs sit under tickets 100, 101, ... in
  * chunks of `ticketSize` from the newest. The Pagination control itself is covered by pagination-control.spec.ts.

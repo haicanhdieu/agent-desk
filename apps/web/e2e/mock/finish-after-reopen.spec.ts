@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { INVOICER_API, ORG, PAUSED_RUN, runHeader } from './mock';
 
 /*
- * Reopen, Close session and Reopen again (ADR 0032, which amends the 2026-11-20 "finish after re-open" spec). Run 65 is a
+ * Reopen, Close session and Reopen again (ADR 0108). Run 65 is a
  * succeeded run with a kept session (dto/runs.ts); run 64 is paused. After a reopen the mock agent goes back to "done"
  * (10 s). The header shows the Succeeded · Session open pill and Close session as the only action.
  */

@@ -191,7 +191,7 @@ describe('parseWebhook', () => {
   });
 });
 
-describe('optional connection inputs (ADR 0045 G1)', () => {
+describe('optional connection inputs (ADR 0105)', () => {
   const extra = { callbackUrl: 'https://desk.test/hooks/c1', credential: { token: 'ghs_x' } };
   const connection = { connectionId: 'c1', externalId: 'other-installation' };
 

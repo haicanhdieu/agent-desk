@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Agent Desk: a control plane that turns tickets into Claude Code runs, each in its own Kubernetes Job sandbox, which people can watch and attach to. It's a PoC heading toward a multi-tenant/enterprise product. Code rules are in [docs/conventions/](docs/conventions/README.md) (read the relevant one before changing an area). How-tos are in [docs/runbooks/](docs/runbooks/README.md). ADRs are in `docs/adr/`; specs and plans are in `docs/superpowers/{specs,plans}/`.
+Agent Desk: a control plane that turns tickets into Claude Code runs, each in its own Kubernetes Job sandbox, which people can watch and attach to. It's a PoC heading toward a multi-tenant/enterprise product. Code rules are in [docs/conventions/](docs/conventions/README.md) (read the relevant one before changing an area). How-tos are in [docs/runbooks/](docs/runbooks/README.md). ADRs are in [docs/adr/](docs/adr/README.md): the long-term record of the architecture. Specs and plans are short-lived.
 
 ## Repo
 
@@ -8,7 +8,9 @@ Agent Desk: a control plane that turns tickets into Claude Code runs, each in it
 - `apps/worker`: Temporal workflows and activities
 - `apps/web`: Vite SPA, TanStack Router/Query, design system, Storybook
 - `packages/contracts`: Zod schemas and the route table, the API source of truth
-- `packages/core`: domain logic, provider adapters, router, KubeGateway, SecretStore, redaction
+- `packages/core`: domain logic, agent and price adapters, plugin registry, router, KubeGateway, SecretStore, redaction
+- `packages/plugin-sdk`, `plugins/*`: the provider plugin contract and one package per provider
+- `images/runner`: the image a run pod starts from
 - `packages/db`: Drizzle schema, migrations, `withOrg` (RLS)
 
 `design/archived-prototype/` is the retired HTML prototype: **never** read, search, edit or cite it (a hook blocks Claude Code). The UI truth is Storybook (`apps/web/src/{ds,components,screens}`); planned UI is its next version in `apps/web/design/next-stories/<slug>/`, copied and promoted only by `next-stories.mjs` ([frontend.md](docs/conventions/frontend.md) §8).
@@ -52,20 +54,32 @@ No devbox or Docker (a runner pod)? Run `pnpm env:detect` first and follow its `
 ## Rules ([docs/conventions/](docs/conventions/README.md))
 
 1. **Contracts first:** API changes start in `packages/contracts`; never duplicate those types. (architecture)
-2. **Layering:** `apps → core → db → contracts`; `web → contracts` only; no app imports another app. (architecture)
+2. **Layering:** `apps → core → db, contracts`; `db` imports no other package; `web → contracts` only; no app imports another app. (architecture)
 3. **Provider-agnostic names:** no `github_*` or other provider names in tables, types, modules or routes. Use generic concepts (connection, scm, ticket source); provider code goes only in adapters. (architecture)
 4. **Tenant scope:** every query goes through `withOrg` or is scoped by org/project; no unscoped repository methods. See "Access control and tenant isolation" below. (database)
 5. **Secrets** never go into Postgres, logs, events, errors or commits. Reference them by name and redact run output. (security)
 6. **Ticket, comment and repo text is untrusted:** never interpolate it into shell, k8s specs or SQL. (security)
-7. **Authz on every endpoint** (RBAC per ADR-0036, see below), including WebSocket/terminal attach. Verify webhook signatures (constant-time) before any side effect. (security)
+7. **Authz on every endpoint** (RBAC per ADR-0104, see below), including WebSocket/terminal attach. Verify webhook signatures (constant-time) before any side effect. (security)
 8. **Never edit an applied migration;** add a new one. (database)
 9. **Bug fix starts with a failing test.** No network in tests. (testing)
 10. **UI:** design tokens only; every shared component has a story; loading, empty and error states are required. (frontend)
 11. **Strict TS:** no `any`, no unexplained `!` or casts; parse `unknown` with Zod at boundaries. (typescript)
 
+## ADRs ([docs/adr/](docs/adr/README.md))
+
+One file per topic, stating the decision as the code implements it now.
+
+- **MUST** read the ADRs for every area you touch (index in `docs/adr/README.md`) before writing a spec, plan or code; an Accepted ADR binds.
+- **MUST** update the topic ADR in the same PR as a change that alters what it states. Rewrite the rule in place: no amendment logs, no "superseded by" files.
+- **MUST** add a new ADR file only for a topic no ADR covers; never reuse a number.
+- **MUST NOT** link or cite specs or plans from an ADR; cite code paths, other ADRs and issues/PRs only.
+- **MUST** verify every claim you add or change against the code on your branch and update the `Last verified` line.
+- **MUST** report a conflict between an ADR and the code, or between two ADRs, to the human (Talking to humans template); never resolve it silently.
+- **MUST NOT** copy a behaviour listed under "Consequences and known gaps" into new code.
+
 ## Access control and tenant isolation (mandatory)
 
-Applies to every spec, plan, implementation and test. Model: [ADR-0036](docs/adr/0036-rbac-permissions-roles-scope.md) (permission, role, scope; assignments add up; no deny). Read it before touching routes, queries, workflows, the terminal or the UI.
+Applies to every spec, plan, implementation and test. Model: [ADR-0104](docs/adr/0104-access-control-rbac.md) (permission, role, scope; assignments add up; no deny). Read it before touching routes, queries, workflows, the terminal or the UI.
 
 **Design**
 
@@ -75,8 +89,8 @@ Applies to every spec, plan, implementation and test. Model: [ADR-0036](docs/adr
 
 **Implementation**
 
-- **MUST** give every route (including SSE, WebSocket, terminal) a `routeAccess` entry and run it through `checkTenantAccess`. No entry is a bug.
-- **MUST** keep the ADR-0036 guard order: org membership, permission (403, before any id lookup), target/project scope (404), then `any`/`own` (403). Never 403 for another org's record.
+- **MUST** give every route (including SSE, WebSocket, terminal) a `routeAccess` entry; tenant routes go through `checkTenantAccess` (platform, user and public kinds do not, ADR-0104). No entry is a bug.
+- **MUST** keep the ADR-0104 guard order: session (401), org mismatch (409), active org membership (403), suspended org (403), path `:orgId` (404), permission (403, before any id lookup), target/project scope (404), then `any`/`own` (403). Never 403 for another org's record.
 - **MUST** respect permission levels: org-level permissions never come from a project grant.
 - **MUST** use `withOrg` only, and for project data also filter by `project_id` and check project access. RLS covers orgs only.
 - **MUST** take the tenant from the session, never the request body. Carry `orgId` through workflows, activities, k8s labels and Secret names.
@@ -93,7 +107,7 @@ Applies to every spec, plan, implementation and test. Model: [ADR-0036](docs/adr
 
 ## Workflow ([git-workflow.md](docs/conventions/git-workflow.md))
 
-- **Before coding:** a non-trivial feature needs a spec/plan in `docs/superpowers/`; an architectural choice needs an ADR.
+- **Before coding:** a non-trivial feature needs a spec/plan; an architectural choice needs an ADR.
 - **While coding:** stay in scope. Never weaken lint, type or test checks, or edit agent config, to make things pass. Record judgment calls in the PR.
 - **Before every commit:**
   1. Run `devbox run fix`.
@@ -109,7 +123,7 @@ Applies to every spec, plan, implementation and test. Model: [ADR-0036](docs/adr
 - **Skill subagents** are spawned by tier (`high`, `medium`, `low`), never by model name. The models for each tier are set in [`.agent/models.json`](.agent/models.json) ([agent-model-tiers.md](docs/runbooks/agent-model-tiers.md)).
 - **Self-review:** go through [code-review-checklist.md](docs/conventions/code-review-checklist.md) and fill in the PR template.
 - **Never commit** `.env`, credentials, or generated output (`storybook-static/`, `parity-out/`, `.devbox/`).
-- **When docs conflict,** the newer accepted doc wins. Fix the stale one in the same PR, or flag it.
+- **When docs conflict,** the code shows what is true today and the ADR shows the intended rule. Fix a plainly stale doc in the same PR; if the code may be wrong, ask.
 
 ## Agent work rules (spec, plan, implement, modify)
 

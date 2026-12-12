@@ -15,10 +15,10 @@ import {
 } from './mock';
 
 /*
- * The side-menu shell around error pages (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements":
+ * The side-menu shell around error pages (ADR-0101:
  * BR-12 error pages keep the shell, BR-13 an inaccessible name appears nowhere, BR-16 "Go to projects" never leads back
  * to the address that was refused). The local halves of TC-12.1, TC-12.2, TC-12.3, TC-12.5, TC-13.1 to TC-13.3 and
- * TC-16.1 to TC-16.3 are not in this file: Task 43 adds them to e2e/local.
+ * TC-16.1 to TC-16.3 are not in this file: they are in e2e/local.
  */
 test.describe.configure({ timeout: 60_000 });
 test.use({ timezoneId: 'UTC', locale: 'en-US' });
@@ -305,7 +305,7 @@ test.describe('BR-16: "Go to projects" never leads back to the refused address',
 });
 
 /*
- * Loading and failure states of the shell (same spec, "E2E requirements": BR-8 load error, BR-11 loading, BR-14 error and
+ * Loading and failure states of the shell (ADR-0101: BR-8 load error, BR-11 loading, BR-14 error and
  * collapsed landmarks, BR-15 a menu that fails to load). Failing reads are retried with growing pauses, so the first
  * appearance of an error waits up to RETRIED.
  */

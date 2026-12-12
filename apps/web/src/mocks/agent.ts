@@ -41,7 +41,7 @@ export const agentSettings: AgentSettings = {
 
 const AUTH_LABEL_OPENCODE_NONE = 'No sign-in';
 
-/** The row status words of the spec (UI/UX words); `no_credential` reads differently for a provider that needs none. */
+/** The row status words (UI/UX words); `no_credential` reads differently for a provider that needs none. */
 export function agentStatusView(a: AgentDto): AgentStatusView {
   const cap = AGENT_KIND_CAPABILITIES[a.provider];
   if (!a.credential.set) {

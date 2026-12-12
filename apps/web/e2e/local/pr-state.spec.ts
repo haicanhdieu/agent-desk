@@ -3,14 +3,14 @@ import type { PrState } from '@agentdesk/contracts';
 import { API, addFakeTicket, commentOn, runHeader, runOf, signInAndCreateProject } from './helpers';
 
 /*
- * Local end-to-end for live PR state colours against the real stack (spec
- * docs/superpowers/specs/2026-11-21-show-pr-status-colors-design.md): BR-1 and BR-2 (rows and a PR-led header, flat and
+ * Local end-to-end for live PR state colours against the real stack (ADR-0106):
+ * BR-1 and BR-2 (rows and a PR-led header, flat and
  * grouped), BR-3 and BR-15 (Run detail top bar and Ticket card), BR-5 (an issue keeps its icon), BR-8 (a PR with no
  * state stays neutral), BR-11 (a state changed at the source shows after the cache window) and BR-13 (a run that
  * arrives live is coloured). The stack runs with KUBE_MODE=fake and the fake provider; every test signs in as a new
  * dev-login user, creates its own project and uses random ticket numbers on the shared fake board.
  *
- * Not local, by the spec's Testing section: BR-4 closed-draft (a fake PR has one state; the display precedence is
+ * Not local: BR-4 closed-draft (a fake PR has one state; the display precedence is
  * proved by the unit tests), BR-7 (the fake board cannot fail or hang from e2e), BR-10 (GitHub mapping, adapter unit
  * tests), the exact BR-11 60 s window (a timer: the cache unit test with an injected Clock; here the test only polls up
  * to 90 s) and BR-16 (real Ignored rows have no ticket kind, so they stay issue icons).
@@ -90,7 +90,7 @@ test("Runs rows and a PR-led header show each PR's state; an issue keeps its ico
       await expectPrColour(icon.locator('xpath=..'), state);
     }
     await expect(runRow(page, bareRun).getByLabel(STATE_LABEL)).toHaveCount(0);
-    // BR-42 of the multi-provider spec: the ref is plain text as the provider gives it, beside an "Open in {provider}" link.
+    // BR-42: the ref is plain text as the provider gives it, beside an "Open in {provider}" link.
     await expect(runRow(page, bareRun)).toContainText(new RegExp(`Pull request #${bare}(?!\\d)`));
     await expect(
       runRow(page, bareRun)

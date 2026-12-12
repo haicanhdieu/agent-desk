@@ -4,7 +4,7 @@ import type { TenantAdminScenario } from '../../src/mocks/msw/tenantAdminScenari
 import { answerJson, answerRequest, cores, gb, ORG, resourcesOf, seedTenantAdmin } from './mock';
 
 /*
- * The org Resources tab (spec 2026-12-01-hierarchical-resource-allocation-design.md "E2E requirements": TC-2.1 to
+ * The org Resources tab (ADR-0109: TC-2.1 to
  * TC-2.3, TC-4.1, TC-5.3, TC-6.1 to TC-6.3, TC-7.1 to TC-7.3, TC-29.1 to TC-29.3, TC-29.9).
  *
  * The mock store (src/mocks/dto/resources.ts) holds the org (16 CPU and 64 GB guaranteed, 24 CPU and 96 GB maximum) and

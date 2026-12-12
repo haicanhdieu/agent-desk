@@ -2,8 +2,8 @@ import type { RunDto, RunEventDto } from '@agentdesk/contracts';
 import { ids } from './ids';
 import { runFixtures } from './runs';
 
-// Runs of invoicer-api in the states of automatic resume after an unexpected pod end (spec 2026-11-20-pod-crash-auto-resume
-// §3, §7). Built like lifecycleRuns.ts: seeded into the browser mock only (startMockWorker), so the unit tests' run
+// Runs of invoicer-api in the states of automatic resume after an unexpected pod end (ADR-0108).
+// Built like lifecycleRuns.ts: seeded into the browser mock only (startMockWorker), so the unit tests' run
 // lists and counts stay as they were; the mocked e2e specs open them by number.
 
 /** Pod lost, automatic resume ran out after 5 tries: paused with the gave-up line. */

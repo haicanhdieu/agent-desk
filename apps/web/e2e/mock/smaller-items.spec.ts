@@ -10,7 +10,7 @@ import {
 } from './mock';
 
 /*
- * Smaller items of the sidebar navigation shell (spec 2026-11-25-sidebar-navigation-shell-design.md "E2E requirements":
+ * Smaller items of the sidebar navigation shell (ADR-0101:
  * TC-28.1 to TC-28.3, TC-71.1, TC-74.1 to TC-74.3, TC-75.1, TC-75.2, TC-76.1, TC-76.2). TC-28.4 (the phone card) and
  * TC-70.1/TC-70.2 (the invitation card, in invitations.spec.ts) are not here.
  *

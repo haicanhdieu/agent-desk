@@ -214,7 +214,7 @@ test.describe('BR-3 the fallback note shows only the address host', () => {
     await setAgentModels(page, fallback('unreachable'));
     await open(page);
     const note = page.getByText(/Showing the standard names\./);
-    // The plan fixes this wording (Agent call for `unreachable` without an address; spec Q1 leaves it open).
+    // This wording is fixed (Agent call for `unreachable` without an address).
     await expect(note).toHaveText('Showing the standard names. The model list could not be loaded.');
     await expect(note).not.toContainText(/https?:\/\//);
     await expect(note).not.toContainText(/\bat\s+\S+\.\S+/);

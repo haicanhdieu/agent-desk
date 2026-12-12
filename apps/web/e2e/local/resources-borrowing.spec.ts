@@ -37,8 +37,8 @@ import { createFakeProject } from './rbac-cast';
 exclusivePlatform();
 
 /*
- * Local end-to-end for borrowing, waiting order and lowered limits (spec 2026-12-01-hierarchical-resource-allocation-design.md
- * "E2E requirements": TC-13.1, TC-13.2, TC-14.1 to TC-14.3, TC-15.1, TC-15.2, TC-16.1 to TC-16.3).
+ * Local end-to-end for borrowing, waiting order and lowered limits (ADR-0109:
+ * TC-13.1, TC-13.2, TC-14.1 to TC-14.3, TC-15.1, TC-15.2, TC-16.1 to TC-16.3).
  *
  * Every describe builds its own `e2e-adm-<rand>` orgs (orgs cannot be deleted) with projects, a runner size of one unit
  * (0.5 cores, 0.5 GB) and limits counted in units. A run that reaches `idle` holds its reservation until it is cancelled,

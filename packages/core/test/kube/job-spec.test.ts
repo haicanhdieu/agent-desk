@@ -72,7 +72,7 @@ describe('buildRunJob', () => {
     expect(envOf(body)).toContainEqual({ name: 'SETUP_SCRIPT', value: 'echo "héllo ✓"\r\nnpm ci $$(id)' });
   });
 
-  it('has the key fields of spec §8', () => {
+  it('has the key fields of the run Job', () => {
     const job = buildRunJob(input());
     const labels = { 'agentdesk/run-id': RUN, 'agentdesk/project-id': PROJECT, 'agentdesk/org-id': ORG };
     expect(job.metadata?.name).toBe(`run-${RUN}`);
@@ -284,7 +284,7 @@ describe('buildRunJob', () => {
     expect(env.map((e) => e.name)).not.toContain('MAX_TURNS');
   });
 
-  it('sets the deadline to the limit plus 120 s with no cap, up to 7 days (ADR 0021)', () => {
+  it('sets the deadline to the limit plus 120 s with no cap, up to 7 days (ADR 0108)', () => {
     expect(buildRunJob(input({ deadlineSeconds: 9999 })).spec?.activeDeadlineSeconds).toBe(10119);
     expect(buildRunJob(input({ deadlineSeconds: 604800 })).spec?.activeDeadlineSeconds).toBe(604920);
   });

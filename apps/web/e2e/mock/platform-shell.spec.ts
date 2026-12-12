@@ -4,7 +4,7 @@ import { ORG, SESSION_MOCK_NOW, seedPlatform, startSignedOut } from './mock';
 
 /*
  * The platform shell: the "Platform admin" entry of the org menu, and the forbidden and signed-out answers of /platform
- * (spec 2026-11-23-platform-admin-dashboard-design.md "E2E requirements": TC-1.1 to TC-1.3, TC-2.1 to TC-2.3, TC-3.1, TC-3.3, TC-3.4).
+ * (ADR-0103: TC-1.1 to TC-1.3, TC-2.1 to TC-2.3, TC-3.1, TC-3.3, TC-3.4).
  *
  * Every test seeds the case's platform scenario (mock.ts `seedPlatform`) before its first goto; the mock store reseeds on
  * every page load, so each test stays in the app after it (clicks, no second goto).

@@ -242,7 +242,7 @@ export function RunDetail({
   const parked = run.status === 'paused';
   const stoppable = STOPPABLE.includes(run.status);
   const busy = pendingNote !== undefined || resuming === true || stopping === true || closing === true;
-  // A reopened session of a succeeded run: its result is fixed, so Finish, Stop and Cancel are gone (ADR 0032).
+  // A reopened session of a succeeded run: its result is fixed, so Finish, Stop and Cancel are gone (ADR 0108).
   const reopened = data.reopened === true;
   const starting = run.status === 'queued' || run.status === 'starting';
 

@@ -159,7 +159,7 @@ interface WebhookIssue extends ValidationIssue {
   reason: typeof WEBHOOK_NOT_CONFIGURED;
 }
 
-/** The 400 for switching a side to Webhook on a connection that cannot take it yet (ADR-0053). */
+/** The 400 for switching a side to Webhook on a connection that cannot take it yet (ADR-0106). */
 function webhookNotConfigured(side: TicketSide, ready: WebhookReadyDto): ValidationProblemException {
   const issue: WebhookIssue = {
     pointer: side === 'board' ? '/triggerMode' : '/codeTriggerMode',
@@ -915,7 +915,7 @@ export class ProjectsService {
     // A refused switch changes nothing (BR-20): the cheap run check comes before the hook is registered at the
     // provider. The locked re-check in the transaction below stays the authority.
     if (touchesSides) await this.assertNoRunBlocksSides(org.orgId, projectId, targets);
-    // A side that moves to Webhook needs a ready connection (ADR-0053); a refusal writes nothing.
+    // A side that moves to Webhook needs a ready connection (ADR-0106); a refusal writes nothing.
     if (touchesTrigger || touchesSides) await this.assertWebhookReadyForUpdate(org.orgId, projectId, body, targets);
     const { before, after, ctx, changedSides } = await withOrg(this.db, org.orgId, async (tx) => {
       // FOR UPDATE: the forward-only setupStep check below must not race a concurrent PATCH, and a run create (which

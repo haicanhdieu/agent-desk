@@ -96,7 +96,7 @@ export const pollScheduleId = (projectId: string): string => `poll-${projectId}`
 /** A manual Check now: one at a time per project. */
 export const pollNowWorkflowId = (projectId: string): string => `poll-now-${projectId}`;
 export const pollResumeWorkflowId = (projectId: string): string => `poll-resume-${projectId}`;
-/** The `patched` id for the reconcile change that stops starting webhook checks (ADR-0053); old histories replay without it. */
+/** The `patched` id for the reconcile change that stops starting webhook checks (ADR-0106); old histories replay without it. */
 export const WEBHOOK_CHECK_STOP_PATCH = 'webhook-check-stop';
 export const webhookCheckWorkflowId = (connectionId: string): string => `webhook-check-${connectionId}`;
 /** The one-off poll when a side switches from Polling to Webhook. */

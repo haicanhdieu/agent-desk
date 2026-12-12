@@ -352,7 +352,7 @@ describe('General: URL validation (BR-17)', () => {
   });
 });
 
-describe('General: API answers the form does not map (spec error handling)', () => {
+describe('General: API answers the form does not map (error handling)', () => {
   it('an unmapped problem shows a Banner with the request id; the input is kept', async () => {
     const r = await open();
     scenarios.problem('orgs.update', { status: 500, title: 'Internal server error', requestId: 'req-g-1' });

@@ -20,7 +20,7 @@ export interface ReplyRouting {
 const ignore = (outcome: string, detail: string): ReplyRouting => ({ outcome, detail });
 
 /**
- * Decides what a `/reply` comment does, inside the intake transaction. Order (ADR-0036): the desk's own comments, empty
+ * Decides what a `/reply` comment does, inside the intake transaction. Order (ADR-0104): the desk's own comments, empty
  * text, author association, linked Agent Desk user, the one waiting run of this project and ticket (404-equivalent: no
  * detail about other tickets, projects or orgs), then `run:update` (own or any) against the run's owner. Nothing is
  * delivered here; the caller delivers `reply` after the transaction commits.

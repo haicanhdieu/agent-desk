@@ -6,7 +6,7 @@ import { firstSettingsTab } from '@/features/chrome/appBar';
 
 // Settings area: the shell draws the bar and the org menu; each page declares its own item (`staticData.item`). Without
 // any page the caller may open, this layout shows the no-access state (the shell keeps the org menu). Access only
-// shows or hides UI here; the API refuses each action (ADR-0036).
+// shows or hides UI here; the API refuses each action (ADR-0104).
 export const Route = createFileRoute('/o/$org/settings')({
   staticData: { chrome: { mode: 'standard', scope: 'org' } },
   component: SettingsLayout,

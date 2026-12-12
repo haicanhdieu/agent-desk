@@ -20,7 +20,7 @@ import type { PollInterval, TriggerMode } from '@/mocks/types';
 import { waitForPoll } from './checkNow';
 import { deskQueries, rulesKey, skillsKey } from './queries';
 
-// Skill submit and delete (spec §4.3): no optimistic update. A direct commit invalidates the affected desk keys. A
+// Skill submit and delete: no optimistic update. A direct commit invalidates the affected desk keys. A
 // change request is pending, not merged: the live skill is unchanged, so nothing is refetched or replaced.
 
 export const STALE_SKILL_TOAST = 'Skill changed elsewhere — reload';
@@ -82,7 +82,7 @@ export function useCreateSkillLinks(org: string, projectId: string) {
   });
 }
 
-// Rules (spec §4.3): the enable toggle is optimistic on every cached page of the rules list; create, edit and delete
+// Rules: the enable toggle is optimistic on every cached page of the rules list; create, edit and delete
 // invalidate them all.
 
 /** Per-rule toggle bookkeeping: the newest request, how many are in flight, and the last state the server confirmed. */
@@ -176,7 +176,7 @@ export function useDeleteRule(org: string, projectId: string) {
   });
 }
 
-// Project settings on the Agent & settings page (spec §4.3).
+// Project settings on the Agent & settings page.
 
 /**
  * Saves the trigger mode (and poll interval). Changes run one after another (a mutation scope per project), so the

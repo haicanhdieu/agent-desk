@@ -28,8 +28,8 @@ import {
 } from './helpers';
 
 /*
- * Local end-to-end for the runs and webhooks of a suspended organization (spec 2026-11-23-platform-admin-dashboard-design.md
- * "E2E requirements": TC-39.1 to TC-39.3, TC-40.1, TC-40.2, TC-41.1, TC-41.2, TC-42.2). Every case makes a fresh org with its
+ * Local end-to-end for the runs and webhooks of a suspended organization (ADR-0103:
+ * TC-39.1 to TC-39.3, TC-40.1, TC-40.2, TC-41.1, TC-41.2, TC-42.2). Every case makes a fresh org with its
  * owner and project on the fake ticket source, and registers every org it suspends so `afterEach` reactivates it (errors
  * swallowed) before it cancels the runs it started. No shared org is ever suspended.
  *

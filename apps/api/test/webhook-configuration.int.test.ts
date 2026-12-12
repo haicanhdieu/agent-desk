@@ -15,7 +15,7 @@ import { expectContract } from './helpers/contract';
 import { fakeHooks, freshStateDir, installFake, makeProject } from './helpers/fixtures';
 
 /**
- * Webhook configuration of a connection (ADR-0053): GET and PUT need connection:create at project level; the secret
+ * Webhook configuration of a connection (ADR-0106): GET and PUT need connection:create at project level; the secret
  * goes to the SecretStore and never comes back; saving it marks the connection ready; no provider is called.
  * Also holds the connect, disconnect, reconnect and intake cases of the manual webhook setup.
  */
