@@ -46,6 +46,7 @@ import { assertProjectVisible } from '../projects/project-access';
 import { SECRET_STORE } from '../secrets/secret-store.module';
 import { AGENT_HTTP } from './agent-http.provider';
 import { blockingRunsCondition } from './blocking-runs';
+import { ModelsCache, modelsCacheKey } from './models-cache';
 
 type AgentRow = typeof agents.$inferSelect;
 type AgentTestStatusWord = AgentTestStatus;
@@ -191,13 +192,17 @@ function checkAuthJson(value: string): void {
 export class AgentsService {
   private readonly logger = new Logger(AgentsService.name);
 
+  private readonly modelsCache: ModelsCache;
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SECRET_STORE) private readonly secrets: SecretStore,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(AGENT_HTTP) private readonly http: AgentHttpGet,
     @Inject(CLOCK) private readonly clock: Clock,
-  ) {}
+  ) {
+    this.modelsCache = new ModelsCache(clock);
+  }
 
   list(org: OrgContext, projectId: string, q: PageQuery): Promise<Page<AgentDto>> {
     const { limit, offset } = pageWindow(q);
@@ -584,32 +589,41 @@ export class AgentsService {
     });
     if (this.config.AGENT_MODELS_SOURCE === 'builtin') return fallback('disabled');
     if (agent.credentialType === null || agent.credentialUpdatedAt === null) return fallback('no_credential');
-    let stored: Record<string, string> | null;
-    try {
-      stored = await this.secrets.get(credentialSecretName(org.orgId, agentId));
-    } catch (err) {
-      this.logger.error(
-        `credential store read failed for agent ${agentId}: ${err instanceof Error ? err.name : 'unknown'}`,
-      );
-      // eslint-disable-next-line preserve-caught-error -- deliberate: the cause may echo secret material.
-      throw new Error('credential store unavailable');
-    }
-    // A missing or unusable Secret, or one saved for another address, is no credential; it is never sent anywhere.
-    const credential = parseCredentialSecret(stored);
-    if (!credential || !credentialMatchesAddress(credential, agent.baseUrl)) return fallback('no_credential');
-    try {
-      const list = await adapter.listModels({
-        credential: { type: credential.type, value: credential.value },
-        baseUrl: agent.baseUrl,
-      });
-      return list.length === 0 ? fallback('empty') : { source: 'live', reason: null, models: list };
-    } catch (err) {
-      const kind = err instanceof AgentModelsError ? err.kind : 'unreachable';
-      // Class and host only: never the upstream body, the credential or headers.
-      this.logger.warn(
-        `model list failed for agent ${agentId}: ${err instanceof Error ? err.name : 'unknown'} ${kind} host ${hostOf(agent.baseUrl)}`,
-      );
-      return fallback(kind === 'rejected' ? 'rejected' : 'unreachable');
-    }
+    // A live list is kept briefly per org and agent connection, so repeat reads do not spend the provider quota.
+    const key = modelsCacheKey({
+      orgId: org.orgId,
+      agentId,
+      credentialUpdatedAt: agent.credentialUpdatedAt,
+      baseUrl: agent.baseUrl,
+    });
+    return this.modelsCache.get(key, async () => {
+      let stored: Record<string, string> | null;
+      try {
+        stored = await this.secrets.get(credentialSecretName(org.orgId, agentId));
+      } catch (err) {
+        this.logger.error(
+          `credential store read failed for agent ${agentId}: ${err instanceof Error ? err.name : 'unknown'}`,
+        );
+        // eslint-disable-next-line preserve-caught-error -- deliberate: the cause may echo secret material.
+        throw new Error('credential store unavailable');
+      }
+      // A missing or unusable Secret, or one saved for another address, is no credential; it is never sent anywhere.
+      const credential = parseCredentialSecret(stored);
+      if (!credential || !credentialMatchesAddress(credential, agent.baseUrl)) return fallback('no_credential');
+      try {
+        const list = await adapter.listModels({
+          credential: { type: credential.type, value: credential.value },
+          baseUrl: agent.baseUrl,
+        });
+        return list.length === 0 ? fallback('empty') : { source: 'live', reason: null, models: list };
+      } catch (err) {
+        const kind = err instanceof AgentModelsError ? err.kind : 'unreachable';
+        // Class and host only: never the upstream body, the credential or headers.
+        this.logger.warn(
+          `model list failed for agent ${agentId}: ${err instanceof Error ? err.name : 'unknown'} ${kind} host ${hostOf(agent.baseUrl)}`,
+        );
+        return fallback(kind === 'rejected' ? 'rejected' : 'unreachable');
+      }
+    });
   }
 }
