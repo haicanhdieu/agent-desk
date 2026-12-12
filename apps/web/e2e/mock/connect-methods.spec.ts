@@ -198,22 +198,28 @@ async function fillConnect(dialog: Locator, values: Partial<Record<(typeof CONNE
 test.describe('BR-5: an empty value is a field error and nothing is saved', () => {
   const full = { 'API key': 'key-abc', 'API secret': 'secret-xyz', 'API token': 'token-123' };
 
-  for (const [id, empty] of [
-    ['TC-5.1', 'API key'],
-    ['TC-5.2', 'API secret'],
-    ['TC-5.3', 'API token'],
-  ] as const) {
-    test(`${id}: an empty ${empty} shows an error on it and sends nothing`, async ({ page }) => {
-      const sent = countConnectRequests(page);
-      const dialog = await openManagedConnect(page);
-      await fillConnect(dialog, { ...full, [empty]: '' });
-      await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
+  const emptyFieldCase = async (page: Page, empty: (typeof CONNECT_FIELDS)[number]) => {
+    const sent = countConnectRequests(page);
+    const dialog = await openManagedConnect(page);
+    await fillConnect(dialog, { ...full, [empty]: '' });
+    await dialog.getByRole('button', { name: 'Connect', exact: true }).click();
 
-      await expectFieldError(dialog, empty);
-      expect(sent()).toBe(0);
-      await expect(page.getByRole('listitem', { name: 'Trello connection' })).toHaveCount(0);
-    });
-  }
+    await expectFieldError(dialog, empty);
+    expect(sent()).toBe(0);
+    await expect(page.getByRole('listitem', { name: 'Trello connection' })).toHaveCount(0);
+  };
+
+  test('TC-5.1: an empty API key shows an error on it and sends nothing', async ({ page }) => {
+    await emptyFieldCase(page, 'API key');
+  });
+
+  test('TC-5.2: an empty API secret shows an error on it and sends nothing', async ({ page }) => {
+    await emptyFieldCase(page, 'API secret');
+  });
+
+  test('TC-5.3: an empty API token shows an error on it and sends nothing', async ({ page }) => {
+    await emptyFieldCase(page, 'API token');
+  });
 
   test('TC-5.4: spaces only in API secret are an error on it (values are trimmed)', async ({ page }) => {
     const sent = countConnectRequests(page);

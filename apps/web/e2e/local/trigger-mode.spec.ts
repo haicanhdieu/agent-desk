@@ -766,14 +766,9 @@ test.describe('BR-27: a provider refusal keeps the previous mode', () => {
 });
 
 test.describe('BR-28: fixing the cause and saving Webhook again', () => {
-  test.describe.configure({ mode: 'serial' });
-  let state: { conn: Conn; p: Proj } | undefined;
-
   // ADR-0053: the cause to fix is the missing webhook configuration (BR-11); there is no provider failure to retry.
   test('TC-28.2: Webhook still cannot be picked without a fix, also after a reload, and Polling stays', async () => {
     const p = await projectOn();
-    const conn = p.conn;
-    state = { conn, p };
     const page = await openDesk(p.id);
 
     await expect(modeRadio(page, 'Webhook')).toBeDisabled();
@@ -784,8 +779,8 @@ test.describe('BR-28: fixing the cause and saving Webhook again', () => {
   });
 
   test('TC-28.1: after the webhook is configured, picking Webhook saves it with no refusal left on the page', async () => {
-    if (!state) throw new Error('TC-28.2 did not run first');
-    const { conn, p } = state;
+    const p = await projectOn();
+    const conn = p.conn;
     await configureFakeWebhook(w().page.request, p.id, conn.dto);
     const page = await openDesk(p.id);
     await expect(modeRadio(page, 'Webhook')).toBeEnabled();
@@ -801,36 +796,41 @@ test.describe('BR-28: fixing the cause and saving Webhook again', () => {
 // ---- BR-30: connect adds no hook ----
 
 test.describe('BR-30: connecting adds no hook until a Webhook is saved', () => {
-  test.describe.configure({ mode: 'serial' });
-  let state: { conn: Conn; projectId: string; connection: ConnectionDto } | undefined;
-
-  test('TC-30.1: a newly connected fake connection has no hook', async () => {
+  // Each case builds its own connected project, so it runs alone as well as in order.
+  const connected = async () => {
     const { page } = w();
     const account = randomInt(100_000, 999_999);
     const { projectId } = await createBareProject(page);
     projectIds.push(projectId);
     const connection = await connectFake(page, projectId, 'app', account);
     const conn = connOf(projectId, connection, account, await mapOwner(projectId, connection.id));
-    state = { conn, projectId, connection };
-    expect(await hooksOf(conn)).toEqual([]);
+    return { conn, projectId, connection };
+  };
+  // The project has its connection; its repository and board are the same fake repo on it.
+  const withSides = async (s: Awaited<ReturnType<typeof connected>>) =>
+    setProjectSides(w().page, s.projectId, {
+      repository: { connection: s.connection, path: REPO },
+      board: { connection: s.connection, path: REPO },
+    });
+
+  test('TC-30.1: a newly connected fake connection has no hook', async () => {
+    const s = await connected();
+    expect(await hooksOf(s.conn)).toEqual([]);
   });
 
   test('TC-30.2: a project created on Polling on it still has no hook', async () => {
-    if (!state) throw new Error('TC-30.1 did not run first');
-    // The project has its connection; its repository and board are the same fake repo on it.
-    await setProjectSides(w().page, state.projectId, {
-      repository: { connection: state.connection, path: REPO },
-      board: { connection: state.connection, path: REPO },
-    });
-    expect(await hooksOf(state.conn)).toEqual([]);
+    const s = await connected();
+    await withSides(s);
+    expect(await hooksOf(s.conn)).toEqual([]);
   });
 
   test('TC-30.3: saving Webhook on its board adds no hook: the configured webhook is what delivers (ADR-0053)', async () => {
-    if (!state) throw new Error('TC-30.2 did not run first');
-    await configureFakeWebhook(w().page.request, state.projectId, state.connection);
-    const res = await saveMode(state.projectId, 'webhook');
+    const s = await connected();
+    await withSides(s);
+    await configureFakeWebhook(w().page.request, s.projectId, s.connection);
+    const res = await saveMode(s.projectId, 'webhook');
     expect(res.status(), await res.text()).toBe(200);
-    expect(await hooksOf(state.conn)).toEqual([]);
+    expect(await hooksOf(s.conn)).toEqual([]);
   });
 });
 

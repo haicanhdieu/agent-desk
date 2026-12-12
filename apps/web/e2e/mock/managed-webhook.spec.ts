@@ -575,24 +575,28 @@ test.describe('BR-20: Configure webhook needs connection:create', () => {
     await expect(page.getByRole('button', { name: 'Configure webhook', exact: true })).toBeVisible();
   });
 
-  for (const role of ['member', 'viewer'] as const) {
-    test(`TC-20.${role === 'member' ? 2 : 3}: a project ${role} cannot reach the Connections page`, async ({
-      page,
-    }) => {
-      await answerJson(page, [
-        {
-          path: '/api/me/access$',
-          body: access([
-            { roleKey: `project-${role}`, scope: { type: 'project', projectId: INVOICER_API }, permissions: [] },
-          ]),
-        },
-      ]);
-      await seed(page, {});
-      await page.goto(CONNECTIONS);
-      await expect(page.getByRole('heading', { name: "You don't have access", level: 1 })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Configure webhook' })).toHaveCount(0);
-    });
-  }
+  const cannotReach = async (page: Page, role: 'member' | 'viewer') => {
+    await answerJson(page, [
+      {
+        path: '/api/me/access$',
+        body: access([
+          { roleKey: `project-${role}`, scope: { type: 'project', projectId: INVOICER_API }, permissions: [] },
+        ]),
+      },
+    ]);
+    await seed(page, {});
+    await page.goto(CONNECTIONS);
+    await expect(page.getByRole('heading', { name: "You don't have access", level: 1 })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Configure webhook' })).toHaveCount(0);
+  };
+
+  test('TC-20.2: a project member cannot reach the Connections page', async ({ page }) => {
+    await cannotReach(page, 'member');
+  });
+
+  test('TC-20.3: a project viewer cannot reach the Connections page', async ({ page }) => {
+    await cannotReach(page, 'viewer');
+  });
 
   test('TC-20.4: an admin of another project only gets no Connections page for this one', async ({ page }) => {
     await answerJson(page, [{ path: '/api/me/access$', body: access([admin(OTHER_PROJECT)]) }]);

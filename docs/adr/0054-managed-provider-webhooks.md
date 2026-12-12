@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-12
 - Source: [Trello connect flow design](../superpowers/specs/2026-12-12-trello-connect-flow-design.md); [plan](../superpowers/plans/2026-12-12-trello-connect-flow.md); issue #469
-- Amends: [0051](0051-provider-user-mapping-replaces-account-linking.md) (`TRELLO_API_KEY` and `TRELLO_API_SECRET` stay), [0053](0053-manual-webhook-configuration.md) (BR-1: no webhook secret on a connect form)
+- Amends: [0051](0051-provider-user-mapping-replaces-account-linking.md) (`TRELLO_API_KEY` and `TRELLO_API_SECRET` are removed: no deployment key), [0053](0053-manual-webhook-configuration.md) (BR-1: no webhook secret on a connect form)
 - Exception to: [0050](0050-trigger-mode-per-side-and-on-demand-webhooks.md), [0053](0053-manual-webhook-configuration.md) (Agent Desk never creates or removes webhooks)
 - Relates to: [0036](0036-rbac-permissions-roles-scope.md), [0045](0045-provider-plugin-sdk-and-independent-plugin-packages.md), [0052](0052-project-scoped-connections.md)
 
