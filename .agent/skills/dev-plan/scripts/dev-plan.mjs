@@ -254,8 +254,7 @@ const TOKEN_RULES = [
   ],
   [
     '@storybook-registry',
-    (path) =>
-      ['design/prototype/project/canvas.json', 'apps/web/src/screens/storyIds.ts', 'scripts/parity.mjs'].includes(path),
+    (path) => ['apps/web/src/screens/storyIds.ts', 'apps/web/scripts/parity.mjs'].includes(path),
     true,
   ],
 ];

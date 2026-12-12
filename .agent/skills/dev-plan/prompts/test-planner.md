@@ -21,6 +21,6 @@ For every rule, in id order, giving the last rule the same care as the first:
 4. Env: the rule's env from "## Testing". A case that needs a different env than its rule says goes under Open questions instead of changing it.
 5. Use the sources' own wording for labels, messages and formats, and cite nothing you did not read. Where no source states a label or format, describe it without inventing one ("a control to cancel the run"), and add an open question.
 
-Reading rule: read only the spec, the sibling requirement sources it cites (other specs, ADRs, prototype boards), and the template and guide files named above. Do not open `apps/*/src`, `packages/*/src`, stories, mocks, fixtures, implementation plans or the running app.
+Reading rule: read only the spec, the sibling requirement sources it cites (other specs, ADRs), and the template and guide files named above. Do not open `apps/*/src`, `packages/*/src`, stories, mocks, fixtures, implementation plans or the running app.
 
 Reply with one line: rules covered, rules not e2e, total cases, cases per env, open questions.

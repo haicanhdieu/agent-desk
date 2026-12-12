@@ -1,5 +1,7 @@
 # Parity and accessibility notes
 
+Legacy: the parity notes below are about the boards of the retired prototype (`design/archived-prototype/`).
+
 Reproduce the screenshots with `npm run build-storybook && node scripts/parity.mjs` in `web/` (set `PARITY_CHROMIUM` to a
 Chromium binary, or run `npx playwright install chromium`). Output goes to `web/parity-out/` as 24 `<board>.story.png` /
 `<board>.proto.png` pairs at the `canvas.json` artboard size.

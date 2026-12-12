@@ -28,9 +28,9 @@ All files live in the run's work directory (`<workdir>`).
     {
       "id": "R2",
       "text": "Step 3 shows a warning banner when no runner image is configured.",
-      "source": "prototype board setup-step-3.png",
+      "source": "docs/adr/0007-setup.md, "Step 3"",
       "verbatim": false,
-      "note": "read from the board image; no text source"
+      "note": "read from the image; no text source"
     }
   ],
   "rules": [

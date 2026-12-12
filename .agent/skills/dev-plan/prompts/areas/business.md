@@ -24,7 +24,7 @@ Work through every item. An item the requirement does not touch gets one line in
     - **Follow backend changes outward.** "A now stores X" is not a rule; "When a member saves A with X, the list shows X after a reload" is. When a change reaches several screens or flows, each is a rule.
     - **Each rule** is `BR-<n>`, has a category from the checklist, and reads "When <condition>, <actor> <does what> → <what they then see>". It names the input, control or request and the observable result, never a table, queue, workflow, function or file. Items 4 to 7 and 12 are sources of rules too: each state move, limit, edge case, permission and visible side effect a user can observe is a rule.
     - **Not observable:** a decision no user can see at that surface is listed with the reason, never dropped.
-    - **From the requirement, not the code.** A rule says what should happen. Today's code is evidence of current behaviour (item 11), never the source of a rule: a rule copied from it would make the tests agree with a bug. A label, format or empty, loading or error state the requirement leaves out is looked up in sibling specs, ADRs and prototype boards first and cited; only what none states is asked.
+    - **From the requirement, not the code.** A rule says what should happen. Today's code is evidence of current behaviour (item 11), never the source of a rule: a rule copied from it would make the tests agree with a bug. A label, format or empty, loading or error state the requirement leaves out is looked up in sibling specs and ADRs first and cited; only what none states is asked.
     - **Ids are stable across rounds.** Never renumber; a dropped rule's id is not reused.
 
 ## Design fields (in your `STATUS: design` reply)

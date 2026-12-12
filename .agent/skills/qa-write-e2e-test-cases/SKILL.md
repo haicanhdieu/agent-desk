@@ -7,7 +7,7 @@ description: Use when asked to write, design or plan e2e test cases for a requir
 
 Turn a requirement scope into business rules, group the rules into clusters, write end-to-end test cases per cluster, and publish them as one GitHub issue for the scope with one sub-issue per cluster. The issues are the only output: a person can read them, and an agent can implement the tests from them later.
 
-The run needs no human in the loop. Reviews are done by subagents. The product is built on its specs, so the tests follow the specs: a detail the scope doc leaves out (a label, a format, an empty or error state) is looked up in the sibling specs and prototype boards first. Only a gap no requirement source answers becomes an open question on the issues, raised once.
+The run needs no human in the loop. Reviews are done by subagents. The product is built on its specs, so the tests follow the specs: a detail the scope doc leaves out (a label, a format, an empty or error state) is looked up in the sibling specs first. Only a gap no requirement source answers becomes an open question on the issues, raised once.
 
 ## Input
 
@@ -31,7 +31,7 @@ If no scope is given, ask for it. Ask nothing else.
 **May read:**
 
 - the spec or description given (the **scope doc**);
-- every other **requirement source** that covers the same feature: all of `docs/superpowers/specs/*.md`, `docs/Agent Desk — PRD (PoC).md`, `docs/Agent Desk — Architecture (PoC).md`, `docs/adr/*`, `docs/conventions/*` where they state product behaviour (not code style), and the prototype boards and images any of these cite;
+- every other **requirement source** that covers the same feature: all of `docs/superpowers/specs/*.md`, `docs/Agent Desk — PRD (PoC).md`, `docs/Agent Desk — Architecture (PoC).md`, `docs/adr/*`, `docs/conventions/*` where they state product behaviour (not code style), and the images any of these cite;
 - `inventory-e2e.txt` and `inventory-lower.txt` (existing test titles);
 - existing spec files under `apps/web/e2e/`, to confirm coverage only, never to learn an expected result;
 - this skill's files.
@@ -41,7 +41,7 @@ If no scope is given, ask for it. Ask nothing else.
 When a detail is missing, resolve it in this order, and stop at the first that answers:
 
 1. **The scope doc.**
-2. **Sibling sources:** the other specs, the PRD and Architecture docs, ADRs, and the prototype boards they cite. Search them for the feature's terms; they often hold the labels, formats, loading, empty and error states the scope doc leaves out. Use what they state as the expected result and cite file and section.
+2. **Sibling sources:** the other specs, the PRD and Architecture docs, ADRs. Search them for the feature's terms; they often hold the labels, formats, loading, empty and error states the scope doc leaves out. Use what they state as the expected result and cite file and section.
 3. **Only then an open question**, for a genuine gap (no source states it) or a contradiction between sources (the newer accepted doc wins; record the contradiction). The case is not blocked: it follows the closest behaviour or convention a source does state, asserts only what the sources support (format-agnostic where the format is unstated), and references the question.
 
 Never fill a gap from the code, from the app, or from what seems likely.
@@ -102,7 +102,7 @@ Create a todo per step. Do not skip or reorder them.
 
 Follow [guides/extracting-rules.md](guides/extracting-rules.md) and write `<workdir>/scope.json` (no `clusters` yet):
 
-1. **Find every source** (its step 0): the scope doc plus every sibling spec, ADR, PRD or Architecture section and prototype board that covers the feature. List all of them in `scope.json` `sources`; the subagents read exactly that list.
+1. **Find every source** (its step 0): the scope doc plus every sibling spec, ADR, PRD or Architecture section that covers the feature. List all of them in `scope.json` `sources`; the subagents read exactly that list.
 2. **Extract** requirements and rules from all of them.
 3. **Resolve before asking.** For every gap you would turn into an open question, search the sibling sources first. Where one answers, put the answer in the rule (cite file and section) and raise nothing. Where none does, register the question once in `scope.json` `openQuestions` (the registry), with `about` naming every requirement or rule it touches; the case writers then reference it by id instead of restating it. The rule reviewer checks this: a question a listed source answers, or one registered twice, is a finding.
 4. **Dedupe.** Run `validate.mjs <workdir> rules` and resolve every near-duplicate or over-split report, errors and warnings alike: merge the rules (or questions), or, if they really need different tests, name the other id in `distinctFrom` with the reason (shape in [schemas.md](schemas.md)). Rerun until it prints `clean.` with no warning left unjudged.
@@ -155,8 +155,8 @@ Reply with: the parent issue URL; a table of cluster id, issue number, rules, ca
 | Spawning a writer to apply review findings                         | Edit the JSON as the proposal says and run `validate.mjs`                         |
 | A cluster of 12 rules because they share a page                    | Split by flow or sub-screen; at most 8 rules                                      |
 | Writing all cases yourself to save spawns                          | Writers per cluster; one context covering every rule thins out the later ones     |
-| Opening a component or route file "just to learn the button label" | Search the sibling specs and prototype boards for it; only then an open question  |
-| Asking an open question after reading only the scope doc           | Search every sibling spec, ADR and board first; cite the one that answers         |
+| Opening a component or route file "just to learn the button label" | Search the sibling specs for it; only then an open question                       |
+| Asking an open question after reading only the scope doc           | Search every sibling spec and ADR first; cite the one that answers                |
 | Re-raising a registry question in each rule it affects             | Register it once in `scope.json`; each rule file uses `{"ref":"Qn"}`              |
 | Blocking a case because a format or label is unstated              | Follow the closest stated convention, assert format-agnostically, reference the Q |
 | Splitting one rule by field, by message type, or per column        | One rule with more coverage rows; split only when the tests would differ          |

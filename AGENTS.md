@@ -11,6 +11,8 @@ Agent Desk: a control plane that turns tickets into Claude Code runs, each in it
 - `packages/core`: domain logic, provider adapters, router, KubeGateway, SecretStore, redaction
 - `packages/db`: Drizzle schema, migrations, `withOrg` (RLS)
 
+`design/archived-prototype/` is the retired HTML prototype: **never** read, search, edit or cite it (a hook blocks Claude Code). The UI truth is Storybook (`apps/web/src/{ds,components,screens}`).
+
 ## Commands
 
 devbox pins Node 22, pnpm 10 and docker-compose; you also need a Docker-compatible engine ([local-dev.md](docs/runbooks/local-dev.md)). Plain `pnpm` works inside `devbox shell`.

@@ -111,7 +111,7 @@ describe('dev-plan graph tokens', () => {
 
   it('only warns about @routeTree and @storybook-registry between parallel tasks', () => {
     const run = graphOf([
-      ['none', ['- Create: `apps/web/src/app/routes/a.tsx`', '- Modify: `scripts/parity.mjs`']],
+      ['none', ['- Create: `apps/web/src/app/routes/a.tsx`', '- Modify: `apps/web/scripts/parity.mjs`']],
       ['none', ['- Create: `apps/web/src/app/routes/b.tsx`', '- Modify: `apps/web/src/screens/storyIds.ts`']],
     ]);
     expect(run.status).toBe(0);

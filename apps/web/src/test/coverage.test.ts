@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { toId, storyNameFromExport, isExportStory } from 'storybook/internal/csf';
-import { boardStories, stateStories, storyHref } from '@/screens/storyIds';
+import { boardStories, screenStories, stateStories, storyHref, type BoardStory } from '@/screens/storyIds';
 
 const canvas = JSON.parse(
-  readFileSync(resolve(__dirname, '../../../../design/prototype/project/canvas.json'), 'utf8'),
+  readFileSync(resolve(__dirname, '../../../../design/archived-prototype/project/canvas.json'), 'utf8'),
 ) as { order: string[] };
 const order = canvas.order.map((f) => f.replace(/\.dc\.html$/, ''));
 
@@ -42,10 +42,20 @@ describe('storybook coverage of prototype boards', () => {
     },
   );
 
-  it('has no screen story export that maps to no board or listed state', () => {
-    const known = new Set(
-      [...Object.values(boardStories), ...Object.values(stateStories)].map((b) => `${b.title}#${b.exportName}`),
-    );
+  it('has a story for every screen story registered without a board', () => {
+    for (const { title, exportName } of Object.values<BoardStory>(screenStories)) {
+      const mod = boardModules.find((m) => m.default.title === title);
+      expect(Object.keys(mod ?? {}), `${title} lacks export ${exportName}`).toContain(exportName);
+    }
+  });
+
+  it('has no screen story export that maps to no board or listed story', () => {
+    const listed: BoardStory[] = [
+      ...Object.values(boardStories),
+      ...Object.values(stateStories),
+      ...Object.values<BoardStory>(screenStories),
+    ];
+    const known = new Set(listed.map((b) => `${b.title}#${b.exportName}`));
     const orphans: string[] = [];
     for (const m of modules) {
       for (const key of Object.keys(m)) {

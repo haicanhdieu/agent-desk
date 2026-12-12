@@ -1,5 +1,18 @@
 {
   "enabledPlugins": {
     "superpowers@anthropic-plugin-directory": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Grep|Glob|Bash|Edit|Write|NotebookEdit|mcp__serena__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/archived-prototype-guard.mjs"
+          }
+        ]
+      }
+    ]
   }
 }
